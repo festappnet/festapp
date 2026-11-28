@@ -35,8 +35,9 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
   d.runtime_supported AND NOT d.demo,d.destination_configured,d.policy_revision,d.conversion_eligible,
   d.conversion_eligible AND d.runtime_supported AND NOT d.demo AND d.destination_configured,
   CASE WHEN NOT d.demo AND d.paused_at IS NULL THEN d.connector_unit END,
-  CASE WHEN (d.connector_unit IS NOT NULL AND NOT d.demo) OR d.settings->>'purchase_timing'='paid'
-   THEN 'paid' ELSE 'order' END
+  -- Browser purchase is always released at order acceptance. Meta CAPI is an
+  -- independent server channel for paid orders; legacy 'paid' settings are ignored.
+  'order'::text
  FROM readiness d;
 $$;
 REVOKE ALL ON FUNCTION public.form_measurement_decision_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;

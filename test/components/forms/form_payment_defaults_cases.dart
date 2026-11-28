@@ -181,7 +181,7 @@ void main() {
               findsOneWidget,
             );
             await save();
-            expect(saved.last?['analytics'], {'enabled': true, 'purchase_timing': 'order'});
+            expect(saved.last?['analytics'], {'enabled': true, 'purchase_timing': null});
             expect(RightsService.currentUnit()?.data, {
               'measurement_enabled': unitEnabled,
             });
@@ -189,7 +189,7 @@ void main() {
             await tester.tap(toggle);
             await tester.pumpAndSettle();
             await save();
-            expect(saved.last?['analytics'], {'enabled': false, 'purchase_timing': 'order'});
+            expect(saved.last?['analytics'], {'enabled': false, 'purchase_timing': null});
             rights(false);
             await tester.pumpAndSettle();
             expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
@@ -200,7 +200,7 @@ void main() {
             await tester.ensureVisible(title);
             await tester.enterText(title, 'Podzimní koncert');
             await save();
-            expect(saved.last?['analytics'], {'enabled': false, 'purchase_timing': 'order'});
+            expect(saved.last?['analytics'], {'enabled': false, 'purchase_timing': null});
           }
           expect(tester.takeException(), isNull);
         },

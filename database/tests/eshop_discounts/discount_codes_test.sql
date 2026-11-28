@@ -237,9 +237,12 @@ BEGIN
  PERFORM assert_eq(r#>>'{data,code}','200','online discounted order: '||r::text);oid:=(r#>>'{data,order,id}')::bigint;
  PERFORM assert_eq((SELECT amount_minor FROM eshop.stripe_checkout_attempts WHERE order_id=oid),9000::bigint,'installed online connector receives net');
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),90::numeric,'online order receives same net');
- PERFORM assert_eq(r#>>'{data,analytics,event}','purchase','default order mode emits discounted purchase before payment');
- PERFORM assert_eq((r#>>'{data,analytics,ecommerce,value}')::numeric,90::numeric,'purchase uses the charged discounted value');
- PERFORM assert_eq(r#>>'{data,analytics,event_id}',r#>>'{data,analytics,ecommerce,transaction_id}','discounted purchase shares its UUID');
+ PERFORM assert_true(r#>'{data,analytics}' IS NULL OR r#>'{data,analytics}'='null'::jsonb,'a hosted card order waits for provider confirmation');
+ UPDATE eshop.orders SET state='paid' WHERE id=oid;
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event','purchase','the confirmed card order releases the discounted purchase');
+ PERFORM assert_eq((public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,value}')::numeric,90::numeric,'purchase uses the charged discounted value');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event_id',public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,transaction_id}','discounted purchase shares its UUID');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'payment_status','paid','the confirmed card purchase is marked paid');
 END $$;
 
 DO $$

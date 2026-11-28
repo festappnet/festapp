@@ -100,7 +100,8 @@ BEGIN
  PERFORM assert_eq((SELECT cf.payload FROM analytics.conversion_facts cf WHERE cf."order"=oid AND cf.kind='order_fully_paid'),
   '{"currency":"CZK","value":123.45}'::jsonb,'confirmed card payment records the exact paid amount once');
  PERFORM assert_eq(public.create_ticket_order_client_sync_v1(payload,command,client)#>>'{data,analytics,event_id}',
-  (SELECT cf.event_id::text FROM analytics.conversion_facts cf WHERE cf."order"=oid AND cf.kind='order_fully_paid'),'non-CAPI paid card projection shares the confirmed fact UUID without a delivery row');
+  (SELECT cf.event_id::text FROM analytics.conversion_facts cf WHERE cf."order"=oid AND cf.kind='purchase'),'confirmed card purchase keeps the order identity shared with Meta CAPI');
+ PERFORM assert_eq(public.create_ticket_order_client_sync_v1(payload,command,client)#>>'{data,analytics,payment_status}','paid','confirmed card purchase is marked paid');
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=pi),123.45::numeric,'gross amount exact');
  SELECT count(*) INTO count_before FROM public.email_messages WHERE order_id=oid AND message_kind='order_tickets';
  PERFORM assert_true(count_before>0,'paid transition creates existing ticket email intent');

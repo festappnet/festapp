@@ -137,7 +137,10 @@ export function analyticsPayload(input) {
     }
     const result = {event: input.event, ecommerce};
     // Released payloads omitted event_id; normalize them at the wire boundary.
-    return conversion ? withUserData({...result,event_id:source.transaction_id,meta_purchase_allowed:input.meta_purchase_allowed ?? true,
+    // Order-time purchases state whether the order is already paid.
+    const paymentStatus = input.event === 'purchase' && ['paid','pending'].includes(input.payment_status)
+        ? {payment_status: input.payment_status} : {};
+    return conversion ? withUserData({...result,event_id:source.transaction_id,...paymentStatus,meta_purchase_allowed:input.meta_purchase_allowed ?? true,
         ...(hasMetaExpiry ? {meta_purchase_expires_at:metaExpiry} : {})}) : result;
 }
 

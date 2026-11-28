@@ -1120,6 +1120,22 @@
           "bank_sync_email_candidates_internal"
         ]
       }
+    },
+    {
+      "migration": "20261128230000_purchase_at_order_capi_after_payment.sql",
+      "active": true,
+      "header": "-- Release browser purchase at order acceptance; Meta CAPI stays an independent paid-order channel sharing the purchase identity.",
+      "sources": [
+        "eshop_forms/form_measurement_decision.sql",
+        "eshop_forms/form_datalayer.sql",
+        "eshop_forms/meta_purchase_worker.sql",
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_forms/form_datalayer.sql": ["form_purchase_datalayer_internal"],
+        "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"],
+        "eshop_forms/meta_purchase_worker.sql": ["claim_meta_purchase_deliveries", "prepare_meta_purchase_delivery", "wake_meta_purchase_worker"]
+      }
     }
   ]
 }

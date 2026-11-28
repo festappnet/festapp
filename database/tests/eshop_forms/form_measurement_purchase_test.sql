@@ -13,7 +13,7 @@ DECLARE
  bank_id bigint;
  deposit_id bigint;
  balance_id bigint;
- paid_id uuid;
+ paid_id uuid; snapshot_id uuid;
  paid_created_at timestamptz;
  claimed uuid;
  prepared jsonb;
@@ -67,7 +67,12 @@ BEGIN
 
  receipt:=public.create_ticket_order_client_sync_v1(checkout,command_id,client_id);
  PERFORM assert_eq(receipt#>>'{data,code}','200','bank checkout succeeds');
- PERFORM assert_eq(receipt#>'{data,analytics}','null'::jsonb,'unpaid checkout has no purchase');
+ PERFORM assert_eq(receipt#>>'{data,analytics,event}','purchase','an unpaid bank checkout releases Purchase at order acceptance');
+ PERFORM assert_eq(receipt#>>'{data,analytics,payment_status}','pending','the unpaid bank order is marked pending');
+ PERFORM assert_eq(receipt#>'{data,analytics,meta_purchase_allowed}','false'::jsonb,'a CAPI order keeps Purchase out of Pixel');
+ snapshot_id:=(receipt#>>'{data,analytics,event_id}')::uuid;
+ PERFORM assert_eq(snapshot_id,(SELECT event_id FROM analytics.conversion_facts WHERE "order"=(receipt#>>'{data,order,id}')::bigint AND kind='purchase'),
+  'the order-time purchase uses the immutable order identity');
  v_order_id:=(receipt#>>'{data,order,id}')::bigint;
  SELECT payment_info INTO STRICT payment_id FROM eshop.orders WHERE id=v_order_id;
  PERFORM assert_true(EXISTS(SELECT FROM analytics.meta_purchase_deliveries d WHERE d.order_id=v_order_id),
@@ -78,9 +83,9 @@ BEGIN
 
  UPDATE eshop.payment_info SET deposit_amount=30 WHERE id=payment_id RETURNING bank_account INTO bank_id;
 
- PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(form_id)),'paid','CAPI overrides legacy order setting');
- PERFORM assert_eq(public.create_ticket_order_client_sync_v1(checkout,command_id,client_id)#>'{data,analytics}',
-  'null'::jsonb,'checkout replay suppresses historical order-time purchase');
+ PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(form_id)),'order','CAPI no longer delays the browser purchase');
+ PERFORM assert_eq(public.create_ticket_order_client_sync_v1(checkout,command_id,client_id)#>>'{data,analytics,event_id}',
+  snapshot_id::text,'checkout replay keeps the same order-time purchase');
 
  UPDATE eshop.payment_info SET paid_externally=70 WHERE id=payment_id;
  INSERT INTO eshop.transactions(bank_account_id,amount,currency,date,ingest_source,vs)
@@ -112,16 +117,17 @@ BEGIN
  SELECT event_id INTO STRICT paid_id FROM analytics.conversion_facts WHERE "order"=v_order_id AND kind='order_fully_paid';
  PERFORM assert_eq((SELECT payload FROM analytics.conversion_facts WHERE event_id=paid_id),
   '{"currency":"CZK","value":100}'::jsonb,'actual bank receipts cover the full order');
- PERFORM assert_eq(public.form_order_purchase_timing_internal(v_order_id),'paid','CAPI order creation freezes paid cohort');
+ PERFORM assert_eq(public.form_order_purchase_timing_internal(v_order_id),'order','CAPI order creation keeps the order-time browser cohort');
  PERFORM assert_true(public.form_order_purchase_capi_required_internal(v_order_id),'CAPI order creation freezes server-send requirement');
- PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'event_id',paid_id::text,'pending CAPI does not block general paid analytics');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'event_id',snapshot_id::text,'payment does not create a second browser purchase identity');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'payment_status','paid','a fully paid order is marked paid');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->'meta_purchase_allowed','false'::jsonb,'general purchase suppresses early Pixel for original CAPI cohort');
  PERFORM assert_true(public.form_meta_purchase_datalayer_internal(v_order_id) IS NULL,'pending CAPI blocks only Meta companion');
  UPDATE analytics.meta_purchase_connectors SET enabled=false WHERE unit=connector_unit;
  PERFORM assert_true(public.form_meta_purchase_datalayer_internal(v_order_id) IS NULL,'CAPI disable cannot remove frozen Meta server-send requirement');
  UPDATE analytics.meta_purchase_connectors SET enabled=true WHERE unit=connector_unit;
  PERFORM assert_eq(public.create_ticket_order_client_sync_v1(checkout,command_id,client_id)#>>'{data,analytics,event_id}',
-  paid_id::text,'authorized replay exposes general paid purchase before CAPI send');
+  snapshot_id::text,'authorized replay keeps the order-time purchase before CAPI send');
  PERFORM assert_true(public.get_customer_order_overview_internal(repeat('b',64),v_order_id)->>'code'<>'200','invalid capability cannot read purchase');
  INSERT INTO eshop.bank_account_users(bank_account,"user",is_admin) VALUES(bank_id,(fixture->>'actor')::uuid,true);
  INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(connector_unit,(fixture->>'actor')::uuid,true);
@@ -135,7 +141,9 @@ BEGIN
  SELECT d.lease INTO STRICT claimed FROM public.claim_meta_purchase_deliveries(8) d WHERE d.order_id=v_order_id;
  PERFORM assert_eq((SELECT count(*) FROM public.claim_meta_purchase_deliveries(8)),0::bigint,'active lease excludes a second worker');
  prepared:=public.prepare_meta_purchase_delivery(v_order_id,claimed);
- PERFORM assert_eq(prepared->>'eventId',paid_id::text,'the stable settlement ID reaches the payload');
+ PERFORM assert_eq(prepared->>'eventId',snapshot_id::text,'CAPI shares the order-time purchase identity with the browser');
+ PERFORM assert_eq((prepared->>'eventTime')::bigint,floor(extract(epoch FROM (SELECT created_at FROM analytics.conversion_facts WHERE event_id=paid_id)))::bigint,
+  'CAPI still reports the settlement time');
  PERFORM assert_eq(prepared->>'testEventCode','TEST4242','test code is bound to the dataset and consent');
  PERFORM assert_eq(prepared->>'emailHash',encode(extensions.digest('regression@example.invalid','sha256'),'hex'),
   'only the normalized hash is returned to the worker');
@@ -148,7 +156,7 @@ BEGIN
  UPDATE analytics.meta_purchase_deliveries d SET next_attempt_at=now()-interval '1 second' WHERE d.order_id=v_order_id;
  SELECT d.lease INTO STRICT claimed FROM public.claim_meta_purchase_deliveries(8) d WHERE d.order_id=v_order_id;
  prepared:=public.prepare_meta_purchase_delivery(v_order_id,claimed);
- PERFORM assert_eq(prepared->>'eventId',paid_id::text,'retry preserves event ID');
+ PERFORM assert_eq(prepared->>'eventId',snapshot_id::text,'retry preserves event ID');
  PERFORM assert_eq((prepared->>'eventTime')::bigint,first_event_time,'retry preserves settlement time');
  PERFORM assert_true(public.finish_meta_purchase_delivery(v_order_id,claimed,'credentials'),'bad token reports to the connector');
  PERFORM assert_true((SELECT paused_at IS NOT NULL FROM analytics.meta_purchase_connectors WHERE unit=connector_unit),'bad credentials pause the connector');
@@ -189,6 +197,12 @@ BEGIN
  PERFORM assert_true(public.finish_meta_purchase_delivery(second_order_id,claimed,'sent'),'a confirmed Meta receipt completes delivery');
  PERFORM assert_false(public.finish_meta_purchase_delivery(second_order_id,claimed,'sent'),'replaying acknowledgment does not deliver twice');
  SELECT event_id,created_at INTO STRICT paid_id,paid_created_at FROM analytics.conversion_facts WHERE "order"=second_order_id AND kind='order_fully_paid';
+ PERFORM assert_eq(prepared->>'eventId',(SELECT event_id::text FROM analytics.conversion_facts WHERE "order"=second_order_id AND kind='purchase'),
+  'a sent CAPI purchase uses the order-time purchase identity');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(second_order_id)->>'event_id',prepared->>'eventId','browser and CAPI share one purchase identity');
+ PERFORM assert_true(public.form_meta_purchase_datalayer_internal(second_order_id) IS NULL,'order-time cohorts have no Meta companion');
+ -- Orders created before this change keep the paid cohort and its companion.
+ UPDATE analytics.conversion_facts SET payload=payload||'{"purchase_timing":"paid"}' WHERE "order"=second_order_id AND kind='purchase';
  PERFORM assert_eq(public.form_purchase_datalayer_internal(second_order_id)->>'event_id',paid_id::text,'general purchase retains shared UUID');
  PERFORM assert_eq(public.form_meta_purchase_datalayer_internal(second_order_id)->>'event_id',paid_id::text,'sent CAPI exposes matching Meta companion UUID');
  PERFORM assert_eq(public.form_meta_purchase_datalayer_internal(second_order_id)->>'event','meta_purchase','Meta companion has a dedicated destination event');

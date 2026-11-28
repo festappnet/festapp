@@ -96,9 +96,11 @@
       ecommerce.transaction_id = source.transaction_id;
     }
     const result = { event: input.event, ecommerce };
+    const paymentStatus = input.event === "purchase" && ["paid", "pending"].includes(input.payment_status) ? { payment_status: input.payment_status } : {};
     return conversion ? withUserData({
       ...result,
       event_id: source.transaction_id,
+      ...paymentStatus,
       meta_purchase_allowed: input.meta_purchase_allowed ?? true,
       ...hasMetaExpiry ? { meta_purchase_expires_at: metaExpiry } : {}
     }) : result;

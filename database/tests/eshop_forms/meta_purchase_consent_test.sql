@@ -247,7 +247,7 @@ BEGIN
     PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'no browser item payload is exported');
    ELSE
     PERFORM public.publish_form_measurement_event_internal('waitlist_offer_accepted',oid);
-    PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'paid','offer timing follows its form');
+    PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','an accepted offer releases purchase at order acceptance');
    END IF;
   END IF;
   SELECT event_id INTO STRICT order_event FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
@@ -259,11 +259,11 @@ BEGIN
    DELETE FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
   END IF;
   UPDATE analytics.meta_purchase_connectors SET enabled=true WHERE unit=un;
-  PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'paid','current CAPI setting requests paid');
+  PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','CAPI never delays the browser purchase');
   IF mode IN ('order','legacy') THEN
    PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','old order cohort remains order after enablement');
   ELSIF mode='paid_without_capi' THEN
-   PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'paid','paid-only browser cohort is frozen before CAPI enablement');
+   PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','a legacy paid setting no longer creates a paid browser cohort');
   ELSIF mode='missing' THEN
    PERFORM assert_true(public.form_order_purchase_timing_internal(oid) IS NULL,'missing snapshot confers no paid cohort');
   END IF;
@@ -326,7 +326,7 @@ BEGIN
    PERFORM assert_eq(prepared->>'phoneHash',encode(extensions.digest('420777123456','sha256'),'hex'),'prepared payload carries phone hash');
    PERFORM assert_eq(prepared->>'fbp','fb.1.1795000000000.1234','prepared payload carries validated browser identifier');
    PERFORM assert_true(prepared->>'fbc' IS NULL,'malformed browser identifier is omitted');
-   PERFORM assert_eq(prepared->>'eventId',paid_event::text,'paid cohort still prepares the original paid fact');
+   PERFORM assert_eq(prepared->>'eventId',order_event::text,'CAPI shares the order-time purchase identity with the browser');
    UPDATE analytics.meta_purchase_deliveries SET prepared=false,client_ip='192.0.2.1',consent_at=clock_timestamp()-interval '8 days' WHERE order_id=oid;
    prepared:=public.prepare_meta_purchase_delivery(oid,claimed);
    PERFORM assert_true(prepared IS NOT NULL AND prepared->>'clientIp' IS NULL,'prepare independently suppresses expired raw addresses');
@@ -585,11 +585,11 @@ BEGIN
  PERFORM assert_eq((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)),un,'configured organizer selected');
  UPDATE analytics.meta_purchase_connectors SET paused_at=clock_timestamp() WHERE unit=un;
  PERFORM assert_true((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)) IS NULL,'pause blocks CAPI collection');
- PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'paid','pause preserves paid browser timing');
+ PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','pause keeps the order-time browser purchase');
  UPDATE analytics.meta_purchase_connectors SET paused_at=NULL WHERE unit=un;
  UPDATE analytics.meta_purchase_connectors SET enabled=false WHERE unit=un;
  PERFORM assert_true((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)) IS NULL,'connector disabled blocks collection');
- PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','explicitly disabling the connector restores the form purchase timing');
+ PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','disabling the connector keeps the order-time browser purchase');
  PERFORM assert_false(public.meta_purchase_snapshot_valid_internal(un,'{}'::jsonb),'connector disabled blocks consent');
  UPDATE analytics.meta_purchase_connectors SET enabled=true WHERE unit=un;
  PERFORM public.delete_unit_meta_purchase(un);

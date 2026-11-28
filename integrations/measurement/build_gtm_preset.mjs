@@ -25,7 +25,7 @@ const variable=(name,type,parameter)=>{
 };
 const dl=path=>'dl.'+path;
 for(const path of ['form_embedded','meta_purchase_allowed','ecommerce.transaction_id','ecommerce.value','ecommerce.currency','ecommerce.items',
- 'user_data.email','user_data.phone_number',...contextNames,...leadNames]) {
+ 'user_data.email','user_data.phone_number',...contextNames,...leadNames,'payment_status']) {
  variable(dl(path),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name',path)]);
 }
 const constants={
@@ -81,6 +81,7 @@ const tag=(name,type,parameter,firingTriggerId,consentSettings)=>tags.push(withF
 for(const event of events.filter(event=>!event.metaOnly)) {
  const parameters=contextNames.map(name=>[name,dl(name)]);
  if(event.name==='generate_lead')parameters.push(...leadNames.map(name=>[name,leadVariables[name]]));
+ if(event.name==='purchase')parameters.push(['payment_status',dl('payment_status')]);
  if(event.contact)parameters.push(['user_data',userProvided]);
  tag('GA4 - Festapp - '+event.name,'gaawe',[
   p('sendEcommerceData',!!event.ecommerce,'BOOLEAN'),
