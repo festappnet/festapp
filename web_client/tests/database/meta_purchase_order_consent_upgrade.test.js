@@ -65,6 +65,8 @@ test('order consent migration preserves historical pending grants and Complianz 
     VALUES($1,'123456',vault.create_secret(repeat('t',40)),'https://tickets.example',false)
     RETURNING revision`,[disabled.unit])).rows[0].revision;
   await db.query(read('supabase/migrations/20261121020000_self_service_meta_capi.sql'));
+  // Finish the upgrade at the current CAPI claim/prepare owner: orders now freeze the order-time browser cohort.
+  await db.query(read('supabase/migrations/20261128230000_purchase_at_order_capi_after_payment.sql'));
   const migrated=(await db.query('SELECT enabled,revision FROM analytics.meta_purchase_connectors WHERE unit=$1',[blocked.unit])).rows[0];
   assert.equal(migrated.enabled,false,'a previously blocked connector stays off');
   assert.notEqual(migrated.revision,blockedRevision,'earlier pending deliveries cannot resume on manual enable');
