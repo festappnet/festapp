@@ -438,7 +438,7 @@ asynchronous withdrawal. The next order-overview visit can submit the saved
 refusal again; closing or reloading a page alone does not revoke an order.
 The RPC transport has no dedicated keepalive option.
 
-The Edge worker claims only the original CAPI-enabled paid cohort after a full
+The Edge worker claims only orders frozen with `capi_required` after a full
 payment fact exists. Before sending, it rechecks the saved snapshot, live binding,
 destination and eligible balance. It sends the normalized email hash, checkout
 user agent, canonical source URL, amount and currency with the first settlement
@@ -493,7 +493,9 @@ website consent, enables form measurement and selects forms for CAPI in the
 administration. Verify the consent notice and privacy policy cover Meta and
 retire earlier Festapp Purchase tags for the selected forms. Use Meta Test Events
 to check a bank balance payment, a card payment and withdrawal before settlement.
-Compare the stable event ID and value with the private settlement record.
+Compare the event ID with the order's `purchase` `event_id` (the legacy paid cohort
+uses the settlement record) and the value with the paid amount. Automated
+(headless) browsers may not appear in Test Events.
 
 Token errors pause the connector. The organizer saves a replacement token in
 administration to clear the pause atomically. The overview shows pending, sent,

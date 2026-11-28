@@ -1127,6 +1127,7 @@
       "header": "-- Release browser purchase at order acceptance; Meta CAPI stays an independent paid-order channel sharing the purchase identity.",
       "sources": [
         "eshop_forms/form_measurement_decision.sql",
+        "eshop_forms/form_measurement_publisher.sql",
         "eshop_forms/form_datalayer.sql",
         "eshop_forms/meta_purchase_worker.sql",
         "eshop_waitlist/order_overview.sql"

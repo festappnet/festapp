@@ -218,7 +218,7 @@ DECLARE x jsonb; un bigint; fid bigint;
  mode text; email_event jsonb; email_connection bigint; email_bank bigint; email_receipt jsonb; receipt jsonb; oid bigint; snapshot jsonb; payment_id bigint; transaction_id bigint;
  paid_event uuid; order_event uuid; claimed uuid; prepared jsonb; order_data jsonb; reason_case text; expected_reason text; baseline analytics.meta_purchase_deliveries; paid_at timestamptz; overview jsonb;
 BEGIN
- FOREACH mode IN ARRAY ARRAY['order','legacy','missing','paid_without_capi','legacy_capi_flag','paid','no_browser_items','waitlist_acceptance','confirmed_email'] LOOP
+ FOREACH mode IN ARRAY ARRAY['order','legacy','missing','paid_without_capi','legacy_capi_flag','paid','legacy_paid_capi','no_browser_items','waitlist_acceptance','confirmed_email'] LOOP
   x:=pg_temp.fixture(NULL);un:=(x->>'unit')::bigint;fid:=(x->>'form')::bigint;
  PERFORM set_config('request.jwt.claim.sub','',true);
  UPDATE public.organizations SET data=data||'{"DEFAULT_URL":"https://tickets.example"}' WHERE id=(x->>'organization')::bigint;
@@ -233,7 +233,7 @@ BEGIN
   -- browser order created before enablement must also remain excluded.
   UPDATE public.forms SET data=jsonb_set(data,'{analytics,purchase_timing}',
    to_jsonb(CASE WHEN mode='paid_without_capi' THEN 'paid'::text ELSE 'order'::text END)) WHERE id=fid;
-  UPDATE analytics.meta_purchase_connectors SET enabled=(mode IN ('paid','legacy_capi_flag','no_browser_items','waitlist_acceptance','confirmed_email')) WHERE unit=un;
+  UPDATE analytics.meta_purchase_connectors SET enabled=(mode IN ('paid','legacy_paid_capi','legacy_capi_flag','no_browser_items','waitlist_acceptance','confirmed_email')) WHERE unit=un;
   receipt:=public.create_ticket_order_client_sync_v1(pg_temp.checkout(x)||jsonb_build_object('email','consent-'||mode||'-'||un::text||'@example.invalid'),gen_random_uuid(),gen_random_uuid());
   PERFORM assert_eq(receipt#>>'{data,code}','200','cohort fixture checkout succeeds');
   oid:=(receipt#>>'{data,order,id}')::bigint;
@@ -255,6 +255,9 @@ BEGIN
    UPDATE analytics.conversion_facts SET payload=payload-'purchase_timing' WHERE "order"=oid AND kind='purchase';
   ELSIF mode='legacy_capi_flag' THEN
    UPDATE analytics.conversion_facts SET payload=payload-'capi_required' WHERE "order"=oid AND kind='purchase';
+  ELSIF mode='legacy_paid_capi' THEN
+   -- An order created before this model froze the paid browser cohort with CAPI.
+   UPDATE analytics.conversion_facts SET payload=payload||'{"purchase_timing":"paid"}' WHERE "order"=oid AND kind='purchase';
   ELSIF mode='missing' THEN
    DELETE FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
   END IF;
@@ -266,8 +269,10 @@ BEGIN
    PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','a legacy paid setting no longer creates a paid browser cohort');
   ELSIF mode='missing' THEN
    PERFORM assert_true(public.form_order_purchase_timing_internal(oid) IS NULL,'missing snapshot confers no paid cohort');
+  ELSIF mode='legacy_paid_capi' THEN
+   PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'paid','a legacy paid CAPI cohort stays paid');
   END IF;
-  PERFORM assert_true(public.form_order_purchase_capi_required_internal(oid) IS NOT DISTINCT FROM (mode IN ('paid','no_browser_items','confirmed_email')),
+  PERFORM assert_true(public.form_order_purchase_capi_required_internal(oid) IS NOT DISTINCT FROM (mode IN ('paid','legacy_paid_capi','no_browser_items','confirmed_email')),
    'CAPI is required only when frozen at creation, missing flag fails closed');
   snapshot:=jsonb_build_object('source','klaro','capturedAt',to_char((clock_timestamp()-interval '1 second') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
    'websiteOrigin','https://tickets.example','consentRevision',public.unit_measurement_consent_scope_internal(un)->>'consentRevision',
@@ -305,7 +310,7 @@ BEGIN
   SELECT event_id INTO STRICT paid_event FROM analytics.conversion_facts WHERE "order"=oid AND kind='order_fully_paid';
   PERFORM assert_true(paid_event<>order_event,'paid fact already exists with a distinct event UUID');
   PERFORM assert_true(public.form_paid_conversion_eligible_internal(oid),'payment and live policy qualify independently of cohort');
-  IF mode NOT IN ('paid','no_browser_items','confirmed_email') THEN
+  IF mode NOT IN ('paid','legacy_paid_capi','no_browser_items','confirmed_email') THEN
    PERFORM assert_false(EXISTS(SELECT FROM public.claim_meta_purchase_deliveries(20) d WHERE d.order_id=oid),
     'order/legacy/missing/non-CAPI-paid cohort is never claimed despite captured paid fact');
    -- Simulate an older worker claim: prepare must independently fence it.
@@ -326,7 +331,8 @@ BEGIN
    PERFORM assert_eq(prepared->>'phoneHash',encode(extensions.digest('420777123456','sha256'),'hex'),'prepared payload carries phone hash');
    PERFORM assert_eq(prepared->>'fbp','fb.1.1795000000000.1234','prepared payload carries validated browser identifier');
    PERFORM assert_true(prepared->>'fbc' IS NULL,'malformed browser identifier is omitted');
-   PERFORM assert_eq(prepared->>'eventId',order_event::text,'CAPI shares the order-time purchase identity with the browser');
+   PERFORM assert_eq(prepared->>'eventId',CASE WHEN mode='legacy_paid_capi' THEN paid_event ELSE order_event END::text,
+    'CAPI shares the browser purchase identity: order-time for new orders, the paid fact for legacy paid cohorts');
    UPDATE analytics.meta_purchase_deliveries SET prepared=false,client_ip='192.0.2.1',consent_at=clock_timestamp()-interval '8 days' WHERE order_id=oid;
    prepared:=public.prepare_meta_purchase_delivery(oid,claimed);
    PERFORM assert_true(prepared IS NOT NULL AND prepared->>'clientIp' IS NULL,'prepare independently suppresses expired raw addresses');

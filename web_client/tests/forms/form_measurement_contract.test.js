@@ -103,6 +103,8 @@ test('order-time purchase carries only a valid payment status to the dataLayer',
     assert.equal('payment_status' in analyticsPayload(purchase('refunded')),false,'unknown status is dropped');
     assert.equal('payment_status' in analyticsPayload({...purchase('paid'),event:'meta_purchase',meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000}),false,
         'the legacy Meta companion carries no payment status');
+    const cash=purchase('pending');cash.ecommerce.payment_type='cash';
+    assert.equal(analyticsPayload(cash).ecommerce.payment_type,'cash','cash reservations keep their payment method');
     const layer=measurementDataLayerPayload(purchase('pending'));
     assert.equal(layer.payment_status,'pending');
     assert.equal(layer.meta_purchase_allowed,false);

@@ -352,7 +352,7 @@ void main() {
             'eligible': reasons.isEmpty,
             if (name == 'no destination') ...{
               'meta_purchase_enabled': true,
-              'purchase_timing': 'paid',
+              'purchase_timing': 'order',
             },
             'organization_allowed': name != 'platform block editor',
             'runtime_supported': name != 'platform block editor',

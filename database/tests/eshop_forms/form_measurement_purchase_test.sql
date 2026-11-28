@@ -93,6 +93,7 @@ BEGIN
  RETURNING id INTO deposit_id;
  PERFORM assert_eq(public.match_bank_transaction(deposit_id)->>'verdict','paired','automatic deposit match');
  PERFORM assert_true((SELECT state IN ('paid','sent') FROM eshop.orders WHERE id=v_order_id),'deposit activates admission');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'payment_status','pending','a paid deposit is still awaiting full payment');
  PERFORM assert_false(EXISTS(SELECT FROM analytics.conversion_facts WHERE "order"=v_order_id AND kind='order_fully_paid'),
   'deposit and external settlement cannot produce a purchase');
 
@@ -121,6 +122,9 @@ BEGIN
  PERFORM assert_true(public.form_order_purchase_capi_required_internal(v_order_id),'CAPI order creation freezes server-send requirement');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'event_id',snapshot_id::text,'payment does not create a second browser purchase identity');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->>'payment_status','paid','a fully paid order is marked paid');
+ PERFORM public.issue_order_overview_internal(v_order_id,pg_temp.delivery('fixture',repeat('d',64),v_order_id),gen_random_uuid());
+ PERFORM assert_eq(coalesce(jsonb_typeof(public.get_customer_order_overview_internal(repeat('d',64),v_order_id)#>'{orders,0,analytics}'),'null'),'null',
+  'a bank order never repeats its purchase from the order overview');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(v_order_id)->'meta_purchase_allowed','false'::jsonb,'general purchase suppresses early Pixel for original CAPI cohort');
  PERFORM assert_true(public.form_meta_purchase_datalayer_internal(v_order_id) IS NULL,'pending CAPI blocks only Meta companion');
  UPDATE analytics.meta_purchase_connectors SET enabled=false WHERE unit=connector_unit;

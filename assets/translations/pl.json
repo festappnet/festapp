@@ -602,7 +602,7 @@
     "labelPaymentQrInEmail": "Wyświetlaj kod QR do płatności w e-mailach",
     "helperPaymentQrInEmail": "Po wyłączeniu kod QR nadal można pobrać z załącznika.",
     "purchaseTiming": "Zdarzenie zakupu",
-    "purchaseTimingHelp": "Wysyłane na stronie z podziękowaniem zaraz po złożeniu zamówienia, także przed płatnością. Parametr payment_status pokazuje, czy jest opłacone (paid), czy czeka na płatność (pending).",
+    "purchaseTimingHelp": "Przy przelewie i gotówce wysyłane na stronie z podziękowaniem zaraz po złożeniu zamówienia, także przed płatnością. Przy płatności kartą dopiero po potwierdzeniu płatności. Parametr payment_status pokazuje, czy jest opłacone (paid), czy czeka na płatność (pending).",
     "measurementBrowserChannel": "Pomiar w przeglądarce",
     "measurementMetaCapiHelp": "Festapp wysyła opłacone zakupy do Mety z serwera po sparowaniu płatności. Jeśli Meta Pixel działa w Twoim GTM, nie wysyłaj Purchase ze zdarzeń purchase z meta_purchase_allowed = false. W przeciwnym razie Meta policzy zakupy dwukrotnie, łącznie z nieopłaconymi zamówieniami.",
     "measurementPolicySummary": "Polityka prywatności",

@@ -62,7 +62,8 @@ BEGIN
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
-    CASE WHEN public.payment_method_is_online_internal((SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)) THEN 'card' ELSE 'bank_transfer' END));
+    CASE WHEN public.payment_method_is_online_internal((SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)) THEN 'card'
+     WHEN (SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)='cash' THEN 'cash' ELSE 'bank_transfer' END));
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;

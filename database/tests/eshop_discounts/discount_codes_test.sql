@@ -239,6 +239,8 @@ BEGIN
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),90::numeric,'online order receives same net');
  PERFORM assert_true(r#>'{data,analytics}' IS NULL OR r#>'{data,analytics}'='null'::jsonb,'a hosted card order waits for provider confirmation');
  UPDATE eshop.orders SET state='paid' WHERE id=oid;
+ PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'an admission state without the full-payment fact releases no card purchase');
+ INSERT INTO analytics.conversion_facts("order",kind,event_id,payload) VALUES(oid,'order_fully_paid',gen_random_uuid(),'{"value":90,"currency":"CZK"}');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event','purchase','the confirmed card order releases the discounted purchase');
  PERFORM assert_eq((public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,value}')::numeric,90::numeric,'purchase uses the charged discounted value');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event_id',public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,transaction_id}','discounted purchase shares its UUID');

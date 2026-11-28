@@ -1127,7 +1127,9 @@ export class FormPage extends Component {
             ? this.waitlistCommands.command('register', waitlistRegistrationPayload(this.currentSession))
                 .then(data => ({ success: true, data: { ...data, ticketOrder: { order: data.order, analytics:data.analytics } } }))
             : formModel.offerBundle
-            ? this.waitlistCommands.accept(pinnedScope, pinnedTicketIds, acceptanceOrder, {reusePendingOnly:!!retrySubmission}).then(data => ({ success: true, data }))
+            // Offer acceptance answers like checkout, so its order-time purchase reaches the dataLayer.
+            ? this.waitlistCommands.accept(pinnedScope, pinnedTicketIds, acceptanceOrder, {reusePendingOnly:!!retrySubmission})
+                .then(data => ({ success: true, data: data?.ticketOrder ? data : { ...data, ticketOrder: { order: data?.order, analytics: data?.analytics } } }))
             : FormNetwork.submitOrder(payload, {
                 reusePendingOnly: !!retrySubmission,
                 canSendMetaPurchaseConsent: () => this.purchaseConsentOrders?.canDispatch(consentAttempt),

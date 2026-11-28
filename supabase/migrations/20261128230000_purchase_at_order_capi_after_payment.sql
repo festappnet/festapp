@@ -45,6 +45,94 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 $$;
 REVOKE ALL ON FUNCTION public.form_measurement_decision_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
+-- SOURCE: eshop_forms/form_measurement_publisher.sql
+-- Business callers own authorization, replay and their transaction. Only
+-- these four business moments may mint a conversion identity.
+CREATE OR REPLACE FUNCTION public.publish_form_measurement_event_internal(p_event text,p_order bigint)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SET search_path=public,extensions AS $$
+DECLARE
+ o eshop.orders;
+ decision record;
+ fact_kind text;
+ items jsonb;
+ total numeric;
+ payload jsonb;
+ identity uuid:=gen_random_uuid();
+ published uuid;
+ brand text;
+BEGIN
+ IF (p_event IN ('checkout_finalized','waitlist_registered','waitlist_offer_accepted','order_fully_paid')) IS NOT TRUE THEN
+  RAISE invalid_parameter_value USING MESSAGE='Unknown form measurement event';
+ END IF;
+ BEGIN
+ SELECT * INTO o FROM eshop.orders WHERE id=p_order;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+
+ fact_kind:=CASE
+  WHEN p_event='order_fully_paid' THEN 'order_fully_paid'
+  WHEN p_event='waitlist_registered' AND o.state='waitlisted' THEN 'waitlist'
+  WHEN p_event IN ('checkout_finalized','waitlist_offer_accepted') AND o.state IS DISTINCT FROM 'waitlisted' THEN
+   CASE WHEN o.price=0 THEN 'free_registration'
+        WHEN o.price>0 AND trim(o.currency_code) ~ '^[A-Z]{3}$' THEN 'purchase' END
+ END;
+ IF fact_kind IS NULL THEN RETURN NULL; END IF;
+
+ SELECT c.event_id INTO published FROM analytics.conversion_facts c WHERE c."order"=p_order AND c.kind=fact_kind;
+ IF FOUND THEN RETURN published; END IF;
+
+ IF p_event='order_fully_paid' THEN
+  -- Payment owners hold the order and payment locks. A write failure must
+  -- abort settlement so its retry can publish in the same transaction.
+  IF NOT public.form_paid_conversion_eligible_internal(p_order) THEN RETURN NULL; END IF;
+ ELSE
+  SELECT * INTO decision FROM public.form_measurement_decision_internal(o.form);
+  IF decision.conversion_eligible IS NOT TRUE THEN RETURN NULL; END IF;
+ END IF;
+
+ IF p_event='order_fully_paid' THEN
+  payload:=jsonb_build_object('value',o.price,'currency',trim(o.currency_code));
+ ELSIF fact_kind IN ('waitlist','free_registration') THEN
+  payload:=jsonb_build_object('event','generate_lead','event_id',identity,'currency',coalesce(nullif(trim(o.currency_code),''),'CZK'),
+   'value',0,'lead_source',fact_kind);
+ ELSE
+  -- Freeze the checkout cohort even if there is no safe browser item projection.
+  payload:=jsonb_build_object('purchase_timing',decision.purchase_timing,
+   'capi_required',p_event='checkout_finalized' AND decision.capi_unit IS NOT NULL);
+  BEGIN
+  SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
+  -- Labels stay out of the grouping: they cannot split a line or change the total.
+  SELECT jsonb_agg(jsonb_build_object('item_id','product_'||x.id,'item_name',x.title,'price',x.price,'quantity',x.quantity)||
+    jsonb_strip_nulls(jsonb_build_object('item_category',nullif(left(btrim(x.category),100),''),'item_brand',nullif(left(btrim(brand),100),''))) ORDER BY x.id,x.price),
+   sum(x.price*x.quantity) INTO items,total
+  FROM (SELECT p->>'id' id,p->>'title' title,(p->>'price')::numeric price,count(*) quantity,min(p->>'type_title') category
+   FROM jsonb_array_elements(o.data->'tickets') t CROSS JOIN LATERAL jsonb_array_elements(t->'products') p
+   GROUP BY p->>'id',p->>'title',(p->>'price')::numeric) x;
+  IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
+   payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
+    'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
+    CASE WHEN public.payment_method_is_online_internal((SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)) THEN 'card'
+     WHEN (SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)='cash' THEN 'cash' ELSE 'bank_transfer' END));
+  END IF;
+  EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
+  END;
+ END IF;
+
+ INSERT INTO analytics.conversion_facts("order",kind,event_id,payload)
+ VALUES(p_order,fact_kind,identity,payload)
+ ON CONFLICT("order",kind) DO NOTHING
+ RETURNING event_id INTO published;
+ IF NOT FOUND THEN
+  SELECT c.event_id INTO published FROM analytics.conversion_facts c WHERE c."order"=p_order AND c.kind=fact_kind;
+ END IF;
+ RETURN published;
+ EXCEPTION WHEN OTHERS THEN
+  IF p_event='order_fully_paid' THEN RAISE; END IF;
+  -- Optional measurement cannot stop checkout or waitlist registration.
+  RETURN NULL;
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.publish_form_measurement_event_internal(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 -- SOURCE: eshop_forms/form_datalayer.sql
 CREATE OR REPLACE FUNCTION public.form_purchase_datalayer_internal(p_order bigint)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
@@ -52,20 +140,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  THEN snapshot.payload||jsonb_build_object('event_id',snapshot.event_id)
  ELSE jsonb_set(snapshot.payload,'{ecommerce,transaction_id}',to_jsonb(paid.event_id::text))
    ||jsonb_build_object('event_id',paid.event_id)
- END ||jsonb_build_object('payment_status',CASE WHEN o.state IN ('paid','sent') THEN 'paid' ELSE 'pending' END)
+ -- Paid means the eligible full-payment fact exists; a paid deposit stays pending.
+ END ||jsonb_build_object('payment_status',CASE WHEN paid.event_id IS NOT NULL THEN 'paid' ELSE 'pending' END)
  ||jsonb_build_object('meta_purchase_allowed',NOT public.form_order_purchase_capi_required_internal(o.id)
    AND meta.expires_at>statement_timestamp(),
    'meta_purchase_expires_at',floor(extract(epoch FROM meta.expires_at)*1000)::bigint) FROM eshop.orders o
  JOIN analytics.conversion_facts snapshot ON snapshot."order"=o.id AND snapshot.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')
  LEFT JOIN analytics.conversion_facts paid ON paid."order"=o.id AND paid.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
- CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order'
+ CROSS JOIN LATERAL (SELECT public.payment_method_is_online_internal((SELECT pi.payment_method FROM eshop.payment_info pi
+   WHERE pi.id=o.payment_info)) IS TRUE AS online) method
+ CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order' AND NOT method.online
    THEN snapshot.created_at ELSE paid.created_at END + interval '47 hours' expires_at) meta
  WHERE o.id=p_order AND jsonb_typeof(snapshot.payload->'ecommerce')='object'
  AND EXISTS(SELECT FROM public.form_measurement_decision_internal(o.form) d WHERE d.conversion_eligible)
  -- Offline payments release at order acceptance; hosted card payments only after
- -- the provider confirms, so an abandoned card checkout is never a purchase.
- AND ((public.form_order_purchase_timing_internal(o.id)='order' AND (o.state IN ('paid','sent') OR NOT
-   public.payment_method_is_online_internal((SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)))) OR
+ -- the eligible full-payment fact, so an abandoned card checkout is never a purchase.
+ AND ((public.form_order_purchase_timing_internal(o.id)='order' AND (NOT method.online OR paid.event_id IS NOT NULL)) OR
    (paid.event_id IS NOT NULL
     AND public.form_paid_conversion_eligible_internal(o.id)
     AND snapshot.payload#>'{ecommerce,value}'=paid.payload->'value'
@@ -263,8 +353,11 @@ BEGIN
   'discount',o.data->'discount',
   'metaAnalytics',public.form_meta_purchase_datalayer_internal(o.id),
   -- Paid cohorts and hosted card payments release purchase when the buyer returns.
-  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR public.payment_method_is_online_internal(
-   (SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)) THEN public.form_purchase_datalayer_internal(o.id) END,
+  -- Card purchases stay replayable only shortly after payment, not on a ticket check weeks later.
+  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.payment_method_is_online_internal(
+   (SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)) IS TRUE AND EXISTS(SELECT FROM analytics.conversion_facts pf
+   WHERE pf."order"=o.id AND pf.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
+    AND pf.created_at>statement_timestamp()-interval '47 hours')) THEN public.form_purchase_datalayer_internal(o.id) END,
   'payment',public.customer_order_payment_internal(o.id),
   'answers',public.customer_order_answers_internal(f.id,o.data,false),
   'ticketIds',(SELECT coalesce(jsonb_agg(t.id ORDER BY t.id),'[]') FROM public.get_order_tickets_internal(o.id) t),

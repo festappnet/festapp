@@ -22,20 +22,22 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  THEN snapshot.payload||jsonb_build_object('event_id',snapshot.event_id)
  ELSE jsonb_set(snapshot.payload,'{ecommerce,transaction_id}',to_jsonb(paid.event_id::text))
    ||jsonb_build_object('event_id',paid.event_id)
- END ||jsonb_build_object('payment_status',CASE WHEN o.state IN ('paid','sent') THEN 'paid' ELSE 'pending' END)
+ -- Paid means the eligible full-payment fact exists; a paid deposit stays pending.
+ END ||jsonb_build_object('payment_status',CASE WHEN paid.event_id IS NOT NULL THEN 'paid' ELSE 'pending' END)
  ||jsonb_build_object('meta_purchase_allowed',NOT public.form_order_purchase_capi_required_internal(o.id)
    AND meta.expires_at>statement_timestamp(),
    'meta_purchase_expires_at',floor(extract(epoch FROM meta.expires_at)*1000)::bigint) FROM eshop.orders o
  JOIN analytics.conversion_facts snapshot ON snapshot."order"=o.id AND snapshot.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')
  LEFT JOIN analytics.conversion_facts paid ON paid."order"=o.id AND paid.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
- CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order'
+ CROSS JOIN LATERAL (SELECT public.payment_method_is_online_internal((SELECT pi.payment_method FROM eshop.payment_info pi
+   WHERE pi.id=o.payment_info)) IS TRUE AS online) method
+ CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order' AND NOT method.online
    THEN snapshot.created_at ELSE paid.created_at END + interval '47 hours' expires_at) meta
  WHERE o.id=p_order AND jsonb_typeof(snapshot.payload->'ecommerce')='object'
  AND EXISTS(SELECT FROM public.form_measurement_decision_internal(o.form) d WHERE d.conversion_eligible)
  -- Offline payments release at order acceptance; hosted card payments only after
- -- the provider confirms, so an abandoned card checkout is never a purchase.
- AND ((public.form_order_purchase_timing_internal(o.id)='order' AND (o.state IN ('paid','sent') OR NOT
-   public.payment_method_is_online_internal((SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)))) OR
+ -- the eligible full-payment fact, so an abandoned card checkout is never a purchase.
+ AND ((public.form_order_purchase_timing_internal(o.id)='order' AND (NOT method.online OR paid.event_id IS NOT NULL)) OR
    (paid.event_id IS NOT NULL
     AND public.form_paid_conversion_eligible_internal(o.id)
     AND snapshot.payload#>'{ecommerce,value}'=paid.payload->'value'
