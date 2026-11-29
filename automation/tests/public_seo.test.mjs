@@ -499,6 +499,28 @@ test('missing scripts and failed asset responses are never cached', async () => 
   }
 });
 
+test('payment return measurement module is never cached on GET or HEAD', async () => {
+  const requests = [];
+  const assets = {fetch: async request => {
+    requests.push({method: request.method, url: new URL(request.url)});
+    return new Response('export const updatePaymentReturnMeasurement = () => {};', {
+      headers: {'cache-control': 'public, max-age=14400, must-revalidate', 'content-type': 'application/javascript'},
+    });
+  }};
+  for (const method of ['GET', 'HEAD']) {
+    const response = await worker.fetch(new Request('https://tickets.invalid/payment-return-measurement.js?v=0.20.664%2B1227', {method}), {ASSETS: assets});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store, max-age=0');
+    assert.equal(response.headers.get('content-type'), 'application/javascript');
+    if (method === 'GET') assert.match(await response.text(), /updatePaymentReturnMeasurement/);
+    else assert.equal(await response.text(), '');
+  }
+  assert.deepEqual(requests.map(({method, url}) => [method, url.pathname, url.search]), [
+    ['GET', '/payment-return-measurement.js', '?v=0.20.664%2B1227'],
+    ['HEAD', '/payment-return-measurement.js', '?v=0.20.664%2B1227'],
+  ]);
+});
+
 test('marketing runtime serves independent script assets only for enabled tenants', async () => {
   const script = '/organizers-assets/release/runtime/account_header.js';
   const fixture = {ASSETS: {fetch: async () => new Response('export {};', {

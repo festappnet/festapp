@@ -2058,6 +2058,7 @@
       "filters": [
         "database/tests/eshop/reminders/",
         "database/tests/eshop/deposit/",
+        "database/tests/eshop/transactions/bank_sync_email_confirmation_test.sql",
         "required_ticket_spot_transport_test",
         "required_seat_checkout_test",
         "paid_then_manual_ticket_delivery_test",

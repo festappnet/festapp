@@ -1184,6 +1184,18 @@
         "eshop_barion/runtime.sql": ["barion_runtime_internal"],
         "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"]
       }
+    },
+    {
+      "migration": "20261129224000_bank_email_queue_acl.sql",
+      "active": true,
+      "header": "-- Enforce the authenticated Unit summary and keep inbox row selection internal.",
+      "sources": ["eshop_bank_sync/bank_sync_email_confirmation.sql"],
+      "privilegeSelectors": {
+        "eshop_bank_sync/bank_sync_email_confirmation.sql": [
+          "public.bank_sync_email_pending_rows_internal(bigint)",
+          "public.get_unit_bank_email_queue_summary_v1(bigint)"
+        ]
+      }
     }
   ]
 }

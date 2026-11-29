@@ -41,6 +41,7 @@ node --test \
   tests/components/blueprint_escape.test.js \
   tests/forms/form_loading.test.js \
   tests/forms/order_overview.test.js \
+  tests/services/stripe_callback_bootstrap.test.js \
   tests/forms/public_link_loading.test.js \
   tests/forms/order_editor_button_lifecycle.test.js \
   tests/core/google_auth_service.test.js

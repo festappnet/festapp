@@ -105,6 +105,26 @@ class ForwardOwnerTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'migration-only SQL'):
             owners.check_frozen(self.root, self.old)
 
+    def test_privilege_selection_pins_exact_signature_and_order(self):
+        revoke = 'REVOKE ALL ON FUNCTION public.sample(bigint) FROM PUBLIC,anon;'
+        grant = 'GRANT EXECUTE ON FUNCTION public.sample(bigint) TO authenticated;'
+        source = '\n'.join([
+            self.current,
+            'REVOKE ALL ON FUNCTION public.sample(text) FROM PUBLIC;',
+            revoke,
+            grant,
+        ])
+        self.write('database/functions/owner.sql', source)
+        config = {'header': '-- ACL', 'sources': ['owner.sql'],
+                  'privilegeSelectors': {'owner.sql': ['public.sample(bigint)']}}
+        self.write('automation/forward.json', json.dumps(config))
+        _, content = owners.render_forward(self.root, self.entries[1])
+        self.assertEqual(content, f'-- ACL\n\n-- SOURCE: owner.sql\n{revoke}\n{grant}\n')
+        config['privilegeSelectors']['owner.sql'] = ['public.sample(integer)']
+        self.write('automation/forward.json', json.dumps(config))
+        with self.assertRaisesRegex(SystemExit, 'Missing selected canonical privileges'):
+            owners.render_forward(self.root, self.entries[1])
+
     def test_stale_forward_is_rejected_even_when_later_function_is_current(self):
         self.write('supabase/migrations/' + self.new, '-- missing a non-function statement\n' + self.current)
         with self.assertRaisesRegex(SystemExit, 'missing or stale'):
