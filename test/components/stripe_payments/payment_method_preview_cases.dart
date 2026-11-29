@@ -162,6 +162,98 @@ void main() {
       expect(h.paymentMethod, isNull);
     },
   );
+  Map<String, dynamic> bankAndCard() => {
+    ...options(),
+    'bank': {'available': true},
+  };
+  Future<FormHolder> confirm(
+    WidgetTester tester, {
+    required Map<String, dynamic> payments,
+    double totalPrice = 100,
+    String surface = 'web',
+    String? choose,
+  }) async {
+    final h = holder();
+    await env().pumpWidget(
+      tester,
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: OrderPreviewScreen(
+            formHolder: h,
+            totalPrice: totalPrice,
+            payments: payments,
+            paymentSurface: surface,
+            onSendPressed: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    if (choose != null) {
+      final option = find.text(catalog['PaymentMethods'][choose]);
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    final submit = find.byType(FilledButton);
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    expect(tester.takeException(), isNull);
+    return h;
+  }
+
+  testWidgets(
+    'bank chosen next to a ready card provider is submitted as bank',
+    (tester) async {
+      final h = await confirm(tester, payments: bankAndCard(), choose: 'bank');
+      expect(h.paymentOrderFields('web'), {'payment_method': 'bank'});
+    },
+  );
+  testWidgets(
+    'the only method shown in an embed without a choice is still submitted',
+    (tester) async {
+      final h = await confirm(
+        tester,
+        payments: bankAndCard(),
+        surface: 'embed',
+      );
+      expect(find.byType(RadioListTile<String>), findsNothing);
+      expect(h.paymentOrderFields('embed'), {'payment_method': 'bank'});
+    },
+  );
+  testWidgets('cash-only order submits cash', (tester) async {
+    final h = await confirm(
+      tester,
+      payments: {
+        'available': ['cash'],
+        'cashEnabled': true,
+        'cash': {'available': true},
+        'bank': {'available': false},
+      },
+    );
+    expect(h.paymentOrderFields('web'), {'payment_method': 'cash'});
+  });
+  testWidgets('card order keeps its hosted checkout fields', (tester) async {
+    final h = await confirm(
+      tester,
+      payments: bankAndCard(),
+      totalPrice: 123.45,
+    );
+    expect(h.paymentOrderFields('web'), {
+      'payment_method': 'stripe',
+      'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+      'payment_type': 'full',
+      'expected_payment_amount_minor': 12345,
+      'expected_payment_currency': 'CZK',
+      'stripe_connection_id': connection,
+      'payment_surface': 'web',
+    });
+  });
+  testWidgets('free order submits no payment method', (tester) async {
+    final h = await confirm(tester, payments: bankAndCard(), totalPrice: 0);
+    expect(h.paymentOrderFields('web'), isEmpty);
+  });
   test('A06 editor save retains chosen configuration and excludes server availability', () {
     final draft = FormEditorDraft.fromJson({
       'id': 1,

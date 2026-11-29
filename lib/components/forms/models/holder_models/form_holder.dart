@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:fstapp/components/blueprint/blueprint_seat.dart';
 import 'package:festapp_core/eshop.dart';
+import 'package:festapp_core/payments.dart';
 import 'field_holder.dart';
 import 'id_document_field_holder.dart';
 import 'birth_date_field_holder.dart';
@@ -72,6 +73,25 @@ class FormHolder {
   int? paymentAmountMinor;
   String? paymentCurrency;
   String? paymentConnectionId;
+
+  /// Order fields for the method confirmed in the preview. A single method
+  /// shown without a choice is submitted too: the server never guesses among
+  /// several offered methods. Free orders confirm no method and submit none.
+  Map<String, dynamic> paymentOrderFields(String surface) {
+    final method = paymentMethod;
+    if (method == null) return {};
+    final hosted = paymentConnectors.getHosted(method);
+    if (hosted == null) return {'payment_method': method};
+    return {
+      'payment_method': method,
+      'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+      'payment_type': 'full',
+      'expected_payment_amount_minor': paymentAmountMinor,
+      'expected_payment_currency': paymentCurrency,
+      hosted.orderConnectionField: paymentConnectionId,
+      'payment_surface': surface,
+    };
+  }
 
   TicketHolder? getTicket() =>
       fields.firstWhereOrNull((f) => f is TicketHolder) as TicketHolder?;

@@ -13,8 +13,6 @@ import '../sale_opening_strings.dart';
 import '../widgets_view/sale_opening_notification.dart';
 import '../form_appearance_theme.dart';
 
-import 'package:festapp_core/payments.dart';
-
 import '../payment_quote_refresh.dart';
 
 import 'package:intl/intl.dart';
@@ -667,21 +665,7 @@ class _FormPageState extends State<FormPage> {
     if (formHolder!.paymentType != null) {
       data['payment_type'] = formHolder!.paymentType;
     }
-    if (paymentConnectors.containsHosted(formHolder!.paymentMethod)) {
-      data['payment_method'] = formHolder!.paymentMethod;
-      data['client_capabilities'] = [
-        'cash_reservations',
-        'no_payment_deadline',
-      ];
-      data['payment_type'] = 'full';
-      data['expected_payment_amount_minor'] = formHolder!.paymentAmountMinor;
-      data['expected_payment_currency'] = formHolder!.paymentCurrency;
-      data[paymentConnectors
-              .get(formHolder!.paymentMethod)!
-              .orderConnectionField] =
-          formHolder!.paymentConnectionId;
-      data['payment_surface'] = paymentSurface();
-    }
+    data.addAll(formHolder!.paymentOrderFields(paymentSurface()));
     formResult = data;
     await submittingController.rememberReservation();
     final submittedCapability = submittingController.capability;
