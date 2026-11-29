@@ -47,6 +47,16 @@ class RichHtmlEditor extends StatefulWidget {
 }
 
 class _RichHtmlEditorState extends State<RichHtmlEditor> {
+  // Use the document layout for horizontal caret movement. Waiting for the
+  // browser's selection updates can leave the caret behind hardware key events.
+  static final _imeKeyboardActions = defaultImeKeyboardActions
+      .where(
+        (action) =>
+            action != pasteWhenCmdVIsPressed &&
+            action != doNothingWithLeftRightArrowKeysAtMiddleOfTextOnWeb,
+      )
+      .toList(growable: false);
+
   bool get _sideToolbar =>
       widget.fullscreen && MediaQuery.sizeOf(context).width >= 600;
   double _documentWidth = 600;
@@ -1163,10 +1173,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                 if (widget.onCancel != null)
                                                   _cancelShortcut,
                                                 if (!kIsWeb) _pasteShortcut,
-                                                ...defaultImeKeyboardActions
-                                                    .where((action) =>
-                                                        action !=
-                                                        pasteWhenCmdVIsPressed)
+                                                ..._imeKeyboardActions,
                                               ],
                                             ),
                                             if (controller.authoring != null)
