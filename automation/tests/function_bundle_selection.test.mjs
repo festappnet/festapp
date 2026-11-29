@@ -151,6 +151,26 @@ test('selected shared code cannot pull changed unselected dependencies or a chan
  const changedLock=fixture(t);writeFileSync(join(changedLock.source,'deno.lock'),'changed');
  assert.notEqual(changedLock.select(['_shared/common.ts']).status,0);
 });
+test('exact Meta Purchase sender replacement preserves the installed lock and rejects dependencies', t => {
+ const f=fixture(t),sender='process-meta-purchases/metaPurchase.ts';
+ for(const root of [f.base,f.source]) mkdirSync(join(root,'process-meta-purchases'));
+ writeFileSync(join(f.base,sender),'export const outcome = "sent";');
+ writeFileSync(join(f.source,sender),'export const outcome = "sent_test_inactive";');
+ writeFileSync(join(f.source,'deno.lock'),'new unrelated lock');
+ const current=f.run('inventory',[]);assert.equal(current.status,0,current.stderr);
+ const inventory=join(f.root,'base.json');writeFileSync(inventory,current.stdout);
+ const plan=()=>spawnSync('python3',[script,'plan-exact-shared','--root',f.source,'--base',inventory,'--shared-modules',sender],{encoding:'utf8'});
+ const selected=plan();assert.equal(selected.status,0,selected.stderr);
+ const stage=join(f.root,'exact-stage');mkdirSync(join(stage,'process-meta-purchases'),{recursive:true});
+ cpSync(join(f.source,sender),join(stage,sender));
+ writeFileSync(f.manifest,JSON.stringify({exact_shared_replacement:JSON.parse(selected.stdout)}));
+ const staged=f.run('stage-exact-shared',['--stage',stage,'--manifest',f.manifest]);assert.equal(staged.status,0,staged.stderr);
+ assert.equal(readFileSync(join(stage,'deno.lock'),'utf8'),'{}');
+ assert.equal(readFileSync(join(stage,sender),'utf8'),'export const outcome = "sent_test_inactive";');
+ writeFileSync(join(f.source,sender),'import "../_shared/common.ts"; export const outcome = "sent";');
+ assert.notEqual(plan().status,0);
+});
+
 for (const exact of [false, true]) test(
     `canonical builder packages ${exact ? 'an exact shared replacement' : 'explicit shared code with a Function'} for the pinned base`, t=>{
  const f=fixture(t),repo=join(f.root,'repo'),output=join(f.root,'bundles');

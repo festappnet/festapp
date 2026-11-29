@@ -218,6 +218,11 @@ Roboto font match canonical source, allowing the pinned earlier QR module
 whose sample artwork uses the same renderer. Staging permits the handler to
 import the installed QR renderer and Deno's built-in Node buffer module.
 
+The dependency-free `process-meta-purchases/metaPurchase.ts` sender also supports
+exact replacement. This preserves the pinned runtime tree, including its Deno
+lock and the installed `index.ts`. Install the matching SQL finalizer first when
+adding a receipt outcome accepted by the sender.
+
 ### Deliberate Functions environment changes
 
 The normal restart command preserves the existing environment. A reviewed
