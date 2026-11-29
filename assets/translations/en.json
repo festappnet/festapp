@@ -2381,7 +2381,13 @@
     "emailOutcomePossibleDuplicate": "Not paired: a possible duplicate transaction already exists. Compare the related transactions below, then either dismiss this observation or confirm it as a separate payment.",
     "emailDuplicatePaidOrder": "Paired with order {order}",
     "emailDuplicateUnpaired": "Unpaired bank transaction",
-    "emailPendingQueueExpand": "Pending email payments",
+    "incomingPayments": "Incoming payments",
+    "incomingPaymentsHint": {
+      "one": "{count} payment waiting to be paired",
+      "few": "{count} payments waiting to be paired",
+      "many": "{count} payments waiting to be paired",
+      "other": "{count} payments waiting to be paired"
+    },
     "apiDuplicateReviewTitle": "Review possible duplicate",
     "apiDuplicateReviewInstruction": "Compare the movements in your online banking and choose the result.",
     "apiDuplicateSame": "This is the same movement",

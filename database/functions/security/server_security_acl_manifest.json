@@ -3807,6 +3807,16 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.get_unit_bank_email_queue_summary_v1(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.bank_sync_email_pending_rows_internal(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
     "public.get_bank_sync_email_queue_page_v1(bigint,integer,jsonb)": {
       "anon": false,
       "authenticated": true,

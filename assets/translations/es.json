@@ -2369,7 +2369,13 @@
     "emailOutcomePossibleDuplicate": "No asociado: ya existe una posible transacción duplicada. Compare las transacciones relacionadas a continuación y descarte esta observación o confírmela como un pago independiente.",
     "emailDuplicatePaidOrder": "Asociada al pedido {order}",
     "emailDuplicateUnpaired": "Transacción bancaria sin asociar",
-    "emailPendingQueueExpand": "Pagos por correo pendientes",
+    "incomingPayments": "Pagos recibidos",
+    "incomingPaymentsHint": {
+      "one": "{count} pago pendiente de asociar",
+      "few": "{count} pagos pendientes de asociar",
+      "many": "{count} pagos pendientes de asociar",
+      "other": "{count} pagos pendientes de asociar"
+    },
     "apiDuplicateReviewTitle": "Revisar posible duplicado",
     "apiDuplicateReviewInstruction": "Compara los movimientos en tu banca en línea y elige el resultado de la revisión.",
     "apiDuplicateSame": "Es el mismo movimiento",

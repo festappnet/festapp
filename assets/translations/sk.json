@@ -429,7 +429,13 @@
     "emailOutcomePossibleDuplicate": "Nespárované: už existuje možná duplicitná transakcia. Porovnajte súvisiace transakcie nižšie a záznam buď odmietnite, alebo potvrďte ako samostatnú platbu.",
     "emailDuplicatePaidOrder": "Spárované s objednávkou {order}",
     "emailDuplicateUnpaired": "Nespárovaná banková transakcia",
-    "emailPendingQueueExpand": "Nevybavené e-mailové platby",
+    "incomingPayments": "Prijaté platby",
+    "incomingPaymentsHint": {
+      "one": "{count} platba čaká na spárovanie",
+      "few": "{count} platby čakajú na spárovanie",
+      "many": "{count} platieb čaká na spárovanie",
+      "other": "{count} platieb čaká na spárovanie"
+    },
     "apiDuplicateReviewTitle": "Preverte možnú duplicitu",
     "apiDuplicateReviewInstruction": "Porovnajte pohyby v internetovom bankovníctve a vyberte výsledok kontroly.",
     "apiDuplicateSame": "Ide o ten istý pohyb",

@@ -287,7 +287,13 @@
     "emailOutcomePossibleDuplicate": "Nie przypisano: istnieje już możliwy duplikat transakcji. Porównaj powiązane transakcje poniżej, a następnie odrzuć obserwację lub potwierdź ją jako osobną płatność.",
     "emailDuplicatePaidOrder": "Przypisano do zamówienia {order}",
     "emailDuplicateUnpaired": "Nieprzypisana transakcja bankowa",
-    "emailPendingQueueExpand": "Oczekujące płatności e-mail",
+    "incomingPayments": "Wpłaty przychodzące",
+    "incomingPaymentsHint": {
+      "one": "{count} wpłata czeka na przypisanie",
+      "few": "{count} wpłaty czekają na przypisanie",
+      "many": "{count} wpłat czeka na przypisanie",
+      "other": "{count} wpłat czeka na przypisanie"
+    },
     "apiDuplicateReviewTitle": "Sprawdź możliwy duplikat",
     "apiDuplicateReviewInstruction": "Porównaj transakcje w bankowości internetowej i wybierz wynik sprawdzenia.",
     "apiDuplicateSame": "To ta sama transakcja",

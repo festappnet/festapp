@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
 import 'package:fstapp/components/email_delivery/email_delivery_history.dart';
 
 import 'notification_center_controller.dart';
@@ -294,7 +295,13 @@ class _NotificationCenterBellState extends State<NotificationCenterBell>
         )) {
       await pushRootPath(
         context.router.root,
-        '/unit/$unit/edit/bank-accounts/$account/connection',
+        RightsService.hasCapability(AuthorizationCapabilities.unitAdministrationRead)
+            ? NavigationPaths.unitIncomingPayments(
+                unit,
+                accountId: account,
+                connectionIssue: true,
+              )
+            : NavigationPaths.bankConnection(account),
       );
       return;
     }

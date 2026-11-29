@@ -42,6 +42,8 @@ BEGIN
  PERFORM assert_false(EXISTS(SELECT FROM eshop.transactions WHERE bank_account_id=bank),'email never automatically credits');
  rows:=(public.get_bank_sync_email_queue_page_v1(bank)->'items');
  PERFORM assert_eq(jsonb_array_length(rows),1,'email queue contains the observation');
+ PERFORM assert_eq((SELECT pending_count FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  1::bigint,'Unit summary counts the same actionable observation');
  PERFORM assert_eq(jsonb_array_length(rows->0->'candidates'),2,'exact account/currency/VS candidates');
  PERFORM assert_true((rows#>>'{0,candidates,0,amount_matches}')::boolean,'SQL remaining due comparison');
  PERFORM assert_eq(rows#>>'{0,candidates,0,variable_symbol}','1007'::text,'candidate shows its variable symbol for manual comparison');
@@ -76,6 +78,14 @@ BEGIN
  PERFORM pg_temp.confirm_error(bank,delivery,pi,'BANK_SYNC_TARGET_MISMATCH');
  UPDATE eshop.payment_info SET bank_account=bank WHERE id=pi;
  INSERT INTO public.units(title,organization) VALUES('Other unit',(x->>'organization')::bigint) RETURNING id INTO other_unit;
+ BEGIN
+  PERFORM * FROM public.get_unit_bank_email_queue_summary_v1(other_unit);
+  RAISE EXCEPTION 'Unit summary allowed unmanaged Unit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(other_unit,actor,true);
+ PERFORM assert_eq((SELECT count(*) FROM public.get_unit_bank_email_queue_summary_v1(other_unit)),
+  0::bigint,'management of another Unit exposes only its linked accounts');
+ DELETE FROM public.unit_users WHERE unit=other_unit AND "user"=actor;
  UPDATE public.occasions SET unit=other_unit WHERE id=oc;
  PERFORM pg_temp.confirm_error(bank,delivery,pi,'BANK_SYNC_TARGET_MISMATCH');
  UPDATE public.occasions SET unit=un WHERE id=oc;
@@ -87,6 +97,15 @@ BEGIN
  PERFORM pg_temp.confirm_error(bank,delivery,pi,'User is not an admin for the specified bank account.');
  UPDATE eshop.bank_account_users SET is_admin=true WHERE bank_account=bank AND "user"=actor;
  UPDATE eshop.organization_payment_method_policies SET enabled=false WHERE organization_id=(x->>'organization')::bigint AND method='bank';
+ PERFORM assert_eq((SELECT pending_count FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  1::bigint,'disabling new bank payments does not hide incoming receipts');
+ INSERT INTO eshop.bank_sync_inbox(instance_id,consumer_app_id,delivery_id,body_sha256,event_version,remote_transaction_id,
+  connection_id,payload,outcome,received_at)
+ SELECT instance_id,consumer_app_id,'01K00000000000000000000999',body_sha256,event_version,remote_transaction_id,
+  connection_id,payload,outcome,received_at+interval '1 second'
+ FROM eshop.bank_sync_inbox WHERE connection_id=conn AND delivery_id=delivery;
+ PERFORM assert_eq((SELECT pending_count FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  1::bigint,'retry delivery does not increase pending count');
  receipt:=public.confirm_bank_sync_email_observation(bank,delivery,pi,repeat('a',64),true);
  tx:=(receipt->>'transaction_id')::bigint;
  PERFORM assert_eq(receipt->>'actor_id',actor::text,'resolution actor');
@@ -100,6 +119,8 @@ BEGIN
  PERFORM pg_temp.confirm_error(bank,delivery,pi2,'BANK_SYNC_ALREADY_RESOLVED');
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=pi),100::numeric,'one credit');
  PERFORM assert_eq(jsonb_array_length((public.get_bank_sync_email_queue_page_v1(bank)->'items')),0,'resolved row leaves queue');
+ PERFORM assert_eq((SELECT pending_count FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  0::bigint,'a resolved source also excludes unresolved retry deliveries');
  PERFORM assert_true(public.form_paid_conversion_eligible_internal(oid),'confirmed full bank receipt is conversion eligible');
  UPDATE eshop.bank_account_users SET is_admin=false WHERE bank_account=bank AND "user"=actor;
  PERFORM pg_temp.confirm_error(bank,delivery,pi,'User is not an admin for the specified bank account.');
@@ -127,8 +148,18 @@ BEGIN
  INSERT INTO eshop.bank_sync_account_aliases(bank_account_id,connection_id) VALUES(alias_bank,conn);
  INSERT INTO eshop.bank_account_users(bank_account,"user",is_admin) VALUES(alias_bank,actor,true);
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account) VALUES(un,alias_bank);
+ PERFORM assert_eq((SELECT count(*) FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  1::bigint,'canonical account and alias share a single connection summary');
+ PERFORM assert_eq((SELECT accounts#>>'{1,id}' FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  alias_bank::text,'manageable linked alias is available for order lookup');
+ UPDATE eshop.bank_account_users SET is_admin=false WHERE bank_account=alias_bank AND "user"=actor;
+ PERFORM assert_eq((SELECT jsonb_array_length(accounts) FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  1,'unmanaged alias is omitted from choices');
+ UPDATE eshop.bank_account_users SET is_admin=true WHERE bank_account=alias_bank AND "user"=actor;
  UPDATE eshop.payment_info SET bank_account=alias_bank WHERE id=pi2;
  UPDATE eshop.bank_account_users SET is_admin=false WHERE bank_account=bank AND "user"=actor;
+ PERFORM assert_eq((SELECT count(*) FROM public.get_unit_bank_email_queue_summary_v1(un) WHERE connection_id=conn),
+  0::bigint,'alias-only administration cannot see the canonical connection or count');
  PERFORM pg_temp.confirm_error(alias_bank,delivery,pi,'User is not an admin for the specified bank account.',true,repeat('b',64));
  BEGIN
   PERFORM (public.get_bank_sync_email_queue_page_v1(alias_bank)->'items');

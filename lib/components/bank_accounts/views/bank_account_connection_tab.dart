@@ -12,9 +12,7 @@ import 'package:fstapp/services/toast_helper.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
-import '../db_bank_accounts.dart';
 import 'bank_account_dialog_scope.dart';
-import 'bank_sync_email_queue.dart';
 
 class BankAccountConnectionTab extends StatefulWidget {
   final BankAccountModel account;
@@ -27,6 +25,7 @@ class BankAccountConnectionTab extends StatefulWidget {
   final ValueChanged<bool>? onSynchronizationChanged;
   final bool isChangingSynchronization;
   final Future<void> Function()? onRefreshConnection;
+  final VoidCallback? onOpenIncomingPayments;
 
   // FIO token fields
   final TextEditingController tokenController;
@@ -46,6 +45,7 @@ class BankAccountConnectionTab extends StatefulWidget {
     this.onSynchronizationChanged,
     this.isChangingSynchronization = false,
     this.onRefreshConnection,
+    this.onOpenIncomingPayments,
     required this.tokenController,
     required this.expiryDate,
     required this.onExpiryDateChanged,
@@ -81,28 +81,6 @@ class _BankAccountConnectionTabState extends State<BankAccountConnectionTab> {
       ? widget.account.bankSync!.tokenMasked
       : widget.account.tokenMasked;
   DateTime? get _lastBankPull => widget.account.bankSync?.bankPullAt;
-
-  Widget _buildEmailQueue() => BankSyncEmailQueue(
-    key: ValueKey((widget.account.id, widget.account.bankSync)),
-    readOnly: widget.isReadOnly,
-    compact: widget.account.bankSync?.mode != 'email',
-    loadPage: (cursor) =>
-        DbBankAccounts.current.getEmailQueuePage(widget.account.id, cursor),
-    lookup: (facts, query) => DbBankAccounts.current.findEmailTargets(
-      widget.account.id,
-      facts,
-      query,
-    ),
-    dismiss: (row, reason) =>
-        DbBankAccounts.current.dismissEmail(widget.account.id, row, reason),
-    confirm: (row, payment, {bool notDuplicate = false}) =>
-        DbBankAccounts.current.confirmEmail(
-          widget.account.id,
-          row,
-          payment,
-          notDuplicate: notDuplicate,
-        ),
-  );
 
   Widget _buildLastFailure(BuildContext context, BankSyncFailure failure) {
     final sync = widget.account.bankSync!;
@@ -336,12 +314,20 @@ class _BankAccountConnectionTabState extends State<BankAccountConnectionTab> {
                 Text(BankAccountStrings.emailConfirmationRequired),
                 Text(BankAccountStrings.emailIdentityNotice),
               ],
-              if (!widget.isReadOnly &&
+              if (widget.onOpenIncomingPayments != null &&
+                  !widget.isReadOnly &&
                   RightsService.hasBankCapability(
                     widget.account.id,
                     AuthorizationCapabilities.bankSyncManage,
                   ))
-                _buildEmailQueue(),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: widget.onOpenIncomingPayments,
+                    icon: const Icon(Icons.inbox_outlined),
+                    label: Text(BankAccountStrings.incomingPayments),
+                  ),
+                ),
               const SizedBox(height: 16),
             ],
             if (widget.isFio && !widget.isReadOnly)
