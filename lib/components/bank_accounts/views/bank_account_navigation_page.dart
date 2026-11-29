@@ -6,6 +6,7 @@ import '../../eshop/orders_strings.dart';
 import 'package:fstapp/app_router.gr.dart';
 
 import 'bank_accounts_load_scope.dart';
+import 'unit_incoming_payments_view.dart';
 
 import 'package:fstapp/components/bank_accounts/views/unit_bank_accounts_screen.dart';
 import 'package:fstapp/components/bank_accounts/bank_account_strings.dart';
@@ -16,6 +17,38 @@ import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/bank_accounts/db_bank_accounts.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_settings_screen.dart';
 import 'package:fstapp/components/unit/views/unit_admin_page.dart';
+
+@RoutePage()
+class UnitIncomingPaymentsPage extends StatelessWidget {
+  const UnitIncomingPaymentsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final unitId = UnitAdministrationScope.of(context).unit.id!;
+    if (!RightsService.hasCapability(
+      AuthorizationCapabilities.bankAccountsUnitManage,
+    )) {
+      return const SizedBox.shrink();
+    }
+    final query = context.routeData.queryParams;
+    final accountId = int.tryParse(query.optString('accountId') ?? '');
+    final hasConnectionIssue = query.optString('connectionIssue') == 'true';
+    return UnitIncomingPaymentsView(
+      key: ValueKey((unitId, RightsService.currentUser()?.id)),
+      unitId: unitId,
+      bank: DbBankAccounts.current,
+      focusedAccountId: accountId,
+      connectionSettingsAccountId:
+          hasConnectionIssue &&
+              RightsService.hasBankCapability(
+                accountId,
+                AuthorizationCapabilities.bankSyncManage,
+              )
+          ? accountId
+          : null,
+    );
+  }
+}
 
 @RoutePage()
 class UnitBankAccountsNavigationPage extends StatelessWidget {

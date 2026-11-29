@@ -10,6 +10,9 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/bank_accounts/bank_account_strings.dart';
+import 'package:fstapp/components/bank_accounts/bank_email_queue_summary.dart';
+import 'package:fstapp/components/bank_accounts/supabase_bank_accounts.dart';
+import 'package:fstapp/components/bank_accounts/views/unit_incoming_payments_view.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_sync_email_queue.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_connection_tab.dart';
 import 'package:festapp_core/eshop.dart';
@@ -23,6 +26,50 @@ class _Translations extends AssetLoader {
         File('assets/translations/${locale.languageCode}.json')
             .readAsStringSync(),
       ) as Map<String, dynamic>;
+}
+
+class _UnitQueueBank implements SupabaseBankAccounts {
+  final openedAccounts = <int>[];
+  int? openedUnit;
+
+  @override
+  Future<List<BankEmailQueueSummary>> getUnitEmailQueueSummary(
+    int unitId,
+  ) async {
+    openedUnit = unitId;
+    return const [
+      BankEmailQueueSummary(
+        connectionId: 1,
+        pendingCount: 2,
+        accounts: [
+          BankEmailQueueAccount(3, 'Festival account', '1007/2010'),
+          BankEmailQueueAccount(4, 'Festival alias', '1007/2010'),
+        ],
+      ),
+      BankEmailQueueSummary(
+        connectionId: 2,
+        pendingCount: 0,
+        accounts: [BankEmailQueueAccount(5, 'Empty account', '333/2010')],
+      ),
+      BankEmailQueueSummary(
+        connectionId: 3,
+        pendingCount: 1,
+        accounts: [BankEmailQueueAccount(6, 'Tickets account', '123/2010')],
+      ),
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> getEmailQueuePage(
+    int accountId,
+    Map<String, dynamic>? cursor,
+  ) async {
+    openedAccounts.add(accountId);
+    return _page([_observation]);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final _observation = <String, dynamic>{
@@ -99,7 +146,7 @@ Map<String, dynamic> _page(
 BankSyncEmailQueue _queue({
   Map<String, dynamic>? observation,
   bool readOnly = false,
-  bool compact = false,
+  String? accountLabel,
   Future<Map<String, dynamic>> Function(Map<String, dynamic>?)? loadPage,
   ConfirmBankEmail? confirm,
   Future<List<Map<String, dynamic>>> Function(Map<String, dynamic>, String)?
@@ -114,7 +161,7 @@ BankSyncEmailQueue _queue({
   lookup: lookup,
   dismiss: dismiss,
   readOnly: readOnly,
-  compact: compact,
+  accountLabel: accountLabel,
 );
 
 const _confirmed = {'action': 'confirmed', 'transaction_paired': true};
@@ -167,6 +214,33 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     timezone_data.OccasionTimeContext.initializeTimeZones();
   });
+
+  testWidgets(
+    'incoming payments use one queue per connection and switch order scope',
+    (tester) async {
+      final bank = _UnitQueueBank();
+      await _pump(tester, UnitIncomingPaymentsView(unitId: 17, bank: bank));
+      expect(bank.openedUnit, 17);
+      expect(bank.openedAccounts, [3, 6]);
+      expect(find.byType(BankSyncEmailQueue), findsNWidgets(2));
+      expect(find.textContaining('Empty account'), findsNothing);
+      expect(
+        find.text(
+          '${BankAccountStrings.bankAccount}: Festival account · 1007/2010',
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byType(DropdownButton<int>));
+      await _tap(tester, find.text('Festival alias · 1007/2010').last);
+      expect(bank.openedAccounts, [3, 6, 4]);
+      expect(
+        find.text(
+          '${BankAccountStrings.bankAccount}: Festival alias · 1007/2010',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'queue dialogs stay above the routed bank account and return focus',
@@ -423,12 +497,15 @@ void main() {
     await _pump(
       tester,
       _queue(
-        compact: true,
+        accountLabel: 'Ticketing · 1007/2010',
         loadPage: (_) async => _page(reason == null ? [_observation] : []),
         dismiss: (_, value) async => reason = value,
       ),
     );
-    await _tap(tester, find.text(BankAccountStrings.emailPendingQueueExpand));
+    expect(
+      find.text('${BankAccountStrings.bankAccount}: Ticketing · 1007/2010'),
+      findsOneWidget,
+    );
     await _tap(tester, find.text(BankAccountStrings.emailDismiss));
     expect(_canSubmit(tester), isFalse);
     await tester.enterText(
@@ -458,7 +535,6 @@ void main() {
     await _pump(
       tester,
       _queue(
-        compact: true,
         loadPage: (after) async {
           loads++;
           requested = after;
@@ -477,7 +553,6 @@ void main() {
         },
       ),
     );
-    await _tap(tester, find.byType(ExpansionTile));
     expect(loads, 1);
     await _tap(tester, find.text(BankAccountStrings.emailLoadMore));
     expect(requested, cursor);

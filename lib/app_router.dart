@@ -154,6 +154,10 @@ class AppRouter extends RootStackRouter {
               path: NavigationPaths.cardPayments,
             ),
             AutoRoute(
+              page: UnitIncomingPaymentsRoute.page,
+              path: NavigationPaths.incomingPayments,
+            ),
+            AutoRoute(
               page: UnitBankAccountsNavigationRoute.page,
               path: NavigationPaths.bankAccounts,
               children: [

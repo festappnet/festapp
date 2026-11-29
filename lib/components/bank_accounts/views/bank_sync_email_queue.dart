@@ -27,9 +27,11 @@ class BankSyncEmailQueue extends StatefulWidget {
     required this.readOnly,
     this.lookup,
     this.dismiss,
-    this.compact = false,
+    this.accountLabel,
+    this.title,
   });
-  final bool compact;
+  final String? accountLabel;
+  final String? title;
   final ConfirmBankEmail confirm;
   final bool readOnly;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>? cursor)
@@ -49,7 +51,6 @@ class BankSyncEmailQueue extends StatefulWidget {
 class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
   List<Map<String, dynamic>>? _rows;
   bool _loading = true;
-  bool _showEmptyAfterAction = false;
   String? _feedback;
   final _refreshFocus = FocusNode();
 
@@ -109,7 +110,6 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
   }
 
   Future<void> _refreshAfterAction(Map<String, dynamic> row) async {
-    _showEmptyAfterAction = true;
     await _load();
     if (!mounted ||
         _rows?.any((item) => item['delivery_id'] == row['delivery_id']) !=
@@ -140,6 +140,11 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
     final facts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (widget.accountLabel case final label?)
+          Text(
+            '${BankAccountStrings.bankAccount}: $label',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         BankEmailFacts(facts: Map<String, dynamic>.from(row['facts'] as Map)),
         BankEmailPossibleDuplicates(
           duplicates: _mapList(row['possible_duplicates']),
@@ -202,20 +207,17 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.compact &&
-        !_showEmptyAfterAction &&
-        (_rows?.isEmpty == true || (_rows == null && _loading))) {
-      return const SizedBox.shrink();
-    }
-    if (_rows == null && !_loading) {
-      return TextButton(onPressed: _load, child: Text(CommonStrings.retry));
-    }
-    final content = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Expanded(child: Text(BankAccountStrings.emailQueue)),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(widget.title ?? BankAccountStrings.emailQueue),
+              ),
+            ),
             IconButton(
               focusNode: _refreshFocus,
               onPressed: _loading ? null : _load,
@@ -224,7 +226,10 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
             ),
           ],
         ),
-        if (_loading) const LinearProgressIndicator(),
+        if (_loading)
+          const LinearProgressIndicator()
+        else if (_rows == null)
+          Text(CommonStrings.unexpectedError),
         if (_feedback case final feedback?)
           Text(
             feedback,
@@ -243,14 +248,6 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
           ),
       ],
     );
-    return widget.compact
-        ? ExpansionTile(
-            key: const ValueKey('bank-pending-email-queue'),
-            tilePadding: EdgeInsets.zero,
-            title: Text(BankAccountStrings.emailPendingQueueExpand),
-            children: [content],
-          )
-        : content;
   }
 }
 

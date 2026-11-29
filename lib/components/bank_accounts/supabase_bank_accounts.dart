@@ -12,6 +12,8 @@ import 'package:crypto/crypto.dart';
 import 'package:fstapp/services/app_logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'bank_email_queue_summary.dart';
+
 bool isBankAccountOrderConflict(Object error) =>
     error is _BankAccountOrderChanged;
 
@@ -23,6 +25,17 @@ class SupabaseBankAccounts {
   SupabaseBankAccounts(this._supabase);
   final SupabaseClient _supabase;
   final Map<int, int> _accountUnitContexts = {};
+
+  Future<List<BankEmailQueueSummary>> getUnitEmailQueueSummary(int unitId) async {
+    final rows = await _rpc(
+      'get_unit_bank_email_queue_summary_v1',
+      params: {'p_unit_id': unitId},
+    ) as List;
+    return rows
+        .cast<Map<String, dynamic>>()
+        .map(BankEmailQueueSummary.fromJson)
+        .toList();
+  }
 
   Future<Map<String, dynamic>> getEmailQueuePage(
     int accountId,

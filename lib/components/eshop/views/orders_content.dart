@@ -1,3 +1,4 @@
+import '../../bank_accounts/views/bank_email_order_hint.dart';
 import '../order_blueprint_cache.dart';
 
 import 'package:flutter/services.dart';
@@ -922,7 +923,22 @@ class _OrdersContentState extends State<OrdersContent> {
       isDirty: () => _detail?.dirty == true || _detail?.busy == true,
       confirm: _allowDetailLeave,
       child: OrderDetailSplitPane(
-        table: grid,
+        table: Column(
+          children: [
+            if (unitId != null &&
+                RightsService.hasCapability(
+                  AuthorizationCapabilities.bankAccountsUnitManage,
+                ) &&
+                RightsService.hasCapability(
+                  AuthorizationCapabilities.unitAdministrationRead,
+                ))
+              BankEmailOrderHint(
+                key: ValueKey((unitId, RightsService.currentUser()?.id)),
+                unitId: unitId!,
+              ),
+            Expanded(child: grid),
+          ],
+        ),
         detail: active == null
             ? null
             : ListenableBuilder(

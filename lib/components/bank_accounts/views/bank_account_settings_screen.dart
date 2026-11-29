@@ -9,6 +9,7 @@ import 'package:festapp_core/eshop.dart';
 import 'package:collection/collection.dart';
 import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/navigation/navigation_paths.dart';
+import 'package:fstapp/components/navigation/root_route_navigation.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -743,7 +744,9 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
       onNationalAccountChanged: _onNationalAccountChanged,
     );
   }
-  Widget _connection(BuildContext context) => BankAccountConnectionTab(
+  Widget _connection(BuildContext context) {
+    final unitId = widget.unitId ?? RightsService.currentUnit()?.id;
+    return BankAccountConnectionTab(
         account: _account,
         isReadOnly: _isReadOnly,
         isFio: _isFio,
@@ -758,10 +761,23 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
         onSaveToken: _saveToken,
         onSynchronizationChanged: _changeSynchronization,
         isChangingSynchronization: _isChangingSynchronization,
+        onOpenIncomingPayments: unitId != null &&
+                RightsService.hasCapability(
+                  AuthorizationCapabilities.unitAdministrationRead,
+                )
+            ? () => pushRootPath(
+                  context.router.root,
+                  NavigationPaths.unitIncomingPayments(
+                    unitId,
+                    accountId: _account.id,
+                  ),
+                )
+            : null,
         onRefreshConnection: widget.readOnly || _account.id == 0
             ? null
             : () => _loadBankSyncConnection(background: true),
       );
+  }
   Widget _users(BuildContext context) => BankAccountUsersTab(
         accountId: _account.id,
         unitId: widget.unitId!,
