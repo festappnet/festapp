@@ -147,12 +147,14 @@ test('host dataLayer bridge carries the saved CAPI snapshot while keeping host t
         assert.equal(win.dataLayer,undefined,'a stale iframe choice cannot bypass a current denial at the host');
         saved=choice();
         for (const event of ['purchase','meta_purchase']) {
-            const payload={...purchase,event,meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,user_data:{email:'buyer@example.test'}};
+            const payload={...purchase,event,...(event==='purchase' ? {payment_status:'pending'} : {}),meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,user_data:{email:'buyer@example.test'}};
             host.receive(frame,record,{type:'analytics',measurement:{protocol:3,manifest:record.manifest,generation:1,leaseId:record.lease.id},payload});
             assert.equal(win.dataLayer.at(-2).event,event);
-            assert.deepEqual(JSON.parse(JSON.stringify(win.dataLayer.at(-1))),{form_embedded:false,user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,page_type:null,user_type:null,language:null});
+            assert.equal(win.dataLayer.at(-2).payment_status,event==='purchase' ? 'pending' : undefined);
+            assert.equal(win.dataLayer.at(-3).payment_status,null);
+            assert.deepEqual(JSON.parse(JSON.stringify(win.dataLayer.at(-1))),{form_embedded:false,user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null,page_type:null,user_type:null,language:null});
             const retained=Object.assign({},...win.dataLayer,{event:'native_event'});
-            for (const key of ['meta_purchase_allowed','event_id','ecommerce','user_data','page_type']) assert.equal(retained[key],null);
+            for (const key of ['meta_purchase_allowed','event_id','ecommerce','user_data','page_type','payment_status']) assert.equal(retained[key],null);
         }
         assert.equal(JSON.stringify(win.dataLayer).includes('fb.1.'),false,'browser identifiers never enter dataLayer');
         host.stopHeartbeat(record);
