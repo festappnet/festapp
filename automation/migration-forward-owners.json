@@ -1137,7 +1137,7 @@
     },
     {
       "migration": "20261128230000_purchase_at_order_capi_after_payment.sql",
-      "sha256": "0d78d762b15d68f83c738e987a30d7ece15b29231445ff8dfb241e8208b53f45",
+      "sha256": "1fa617d9c0a63e87d9a9b8e9aae5172488d8965cc3f42cbf3c1e1336dd433070",
       "checkSources": true,
       "header": "-- Release offline browser purchases at order acceptance and enable paid-return cohorts on verified storefronts.",
       "sources": [

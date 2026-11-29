@@ -1,6 +1,6 @@
 -- Enable paid-return cohorts only for storefronts running the receiver.
 ALTER TABLE analytics.organization_policy
- ADD COLUMN card_return_origins text[] NOT NULL DEFAULT '{}';
+ ADD COLUMN IF NOT EXISTS card_return_origins text[] NOT NULL DEFAULT '{}';
 
 CREATE OR REPLACE FUNCTION public.form_card_return_receiver_enabled_internal(p_order bigint,p_method text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
