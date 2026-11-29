@@ -81,8 +81,9 @@ BEGIN
  PERFORM assert_eq(result#>>'{data,code}','200','signed-in visitor checkout succeeds');
  oid:=(result#>>'{data,order,id}')::bigint;
  PERFORM assert_true(EXISTS(SELECT FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase'),'signed-in visitor records immutable purchase snapshot');
- PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'paid','signed-in visitor snapshot retains selected timing');
- PERFORM assert_true(result#>'{data,analytics}' IS NULL OR result#>'{data,analytics}'='null','signed-in paid response waits for payment');
+ PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','a legacy paid setting no longer delays the browser purchase');
+ PERFORM assert_eq(result#>>'{data,analytics,event}','purchase','signed-in visitor gets Purchase at order acceptance');
+ PERFORM assert_eq(result#>>'{data,analytics,payment_status}','pending','an unpaid bank order is marked pending');
  UPDATE public.forms SET data=jsonb_set(data,'{analytics,purchase_timing}','"order"') WHERE id=(x->>'form')::bigint;
  command:=gen_random_uuid();
  result:=public.create_ticket_order_client_sync_v1(pg_temp.checkout(x)||'{"email":"signed-in-order@example.invalid"}',command,client);

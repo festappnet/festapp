@@ -18,21 +18,26 @@ REVOKE ALL ON FUNCTION public.form_order_purchase_capi_required_internal(bigint)
 -- Only called after receipt/capability authorization. No fact is created on read.
 CREATE OR REPLACE FUNCTION public.form_purchase_datalayer_internal(p_order bigint)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order'
+ SELECT CASE WHEN cohort.timing IN ('order','card_paid')
  THEN snapshot.payload||jsonb_build_object('event_id',snapshot.event_id)
  ELSE jsonb_set(snapshot.payload,'{ecommerce,transaction_id}',to_jsonb(paid.event_id::text))
    ||jsonb_build_object('event_id',paid.event_id)
- END ||jsonb_build_object('meta_purchase_allowed',NOT public.form_order_purchase_capi_required_internal(o.id)
+ -- Paid means the eligible full-payment fact exists; a paid deposit stays pending.
+ END ||jsonb_build_object('payment_status',CASE WHEN paid.event_id IS NOT NULL THEN 'paid' ELSE 'pending' END)
+ ||jsonb_build_object('meta_purchase_allowed',NOT public.form_order_purchase_capi_required_internal(o.id)
    AND meta.expires_at>statement_timestamp(),
    'meta_purchase_expires_at',floor(extract(epoch FROM meta.expires_at)*1000)::bigint) FROM eshop.orders o
  JOIN analytics.conversion_facts snapshot ON snapshot."order"=o.id AND snapshot.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')
  LEFT JOIN analytics.conversion_facts paid ON paid."order"=o.id AND paid.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
- CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order'
+ CROSS JOIN LATERAL (SELECT coalesce(snapshot.payload->>'purchase_timing','order') AS timing) cohort
+ CROSS JOIN LATERAL (SELECT CASE WHEN cohort.timing='order'
    THEN snapshot.created_at ELSE paid.created_at END + interval '47 hours' expires_at) meta
  WHERE o.id=p_order AND jsonb_typeof(snapshot.payload->'ecommerce')='object'
  AND EXISTS(SELECT FROM public.form_measurement_decision_internal(o.form) d WHERE d.conversion_eligible)
- AND (public.form_order_purchase_timing_internal(o.id)='order' OR
-   (paid.event_id IS NOT NULL
+ -- Keep timing frozen at order creation. New hosted cards and legacy
+ -- paid-mode orders both require a still-eligible full payment.
+ AND (cohort.timing='order' OR
+   (cohort.timing IN ('paid','card_paid') AND paid.event_id IS NOT NULL
     AND public.form_paid_conversion_eligible_internal(o.id)
     AND snapshot.payload#>'{ecommerce,value}'=paid.payload->'value'
     AND snapshot.payload#>'{ecommerce,currency}'=paid.payload->'currency'));

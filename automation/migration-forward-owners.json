@@ -1012,7 +1012,8 @@
     },
     {
       "migration": "20261125130000_gopay_sandbox_connector.sql",
-      "active": true,
+      "sha256": "b506efc6e182645411c3c5661cbcf5d4fd547cb5a524e83872c7c41067adb334",
+      "checkSources": true,
       "header": "-- Install the disabled-by-default GoPay sandbox connector.",
       "sources": [
         "eshop_gopay/schema.sql",
@@ -1135,6 +1136,25 @@
       }
     },
     {
+      "migration": "20261128230000_purchase_at_order_capi_after_payment.sql",
+      "sha256": "1fa617d9c0a63e87d9a9b8e9aae5172488d8965cc3f42cbf3c1e1336dd433070",
+      "checkSources": true,
+      "header": "-- Release offline browser purchases at order acceptance and enable paid-return cohorts on verified storefronts.",
+      "sources": [
+        "eshop_forms/card_purchase_timing.sql",
+        "eshop_forms/form_measurement_decision.sql",
+        "eshop_forms/form_measurement_publisher.sql",
+        "eshop_forms/form_datalayer.sql",
+        "eshop_forms/meta_purchase_worker.sql",
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_forms/form_datalayer.sql": ["form_purchase_datalayer_internal"],
+        "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"],
+        "eshop_forms/meta_purchase_worker.sql": ["claim_meta_purchase_deliveries", "prepare_meta_purchase_delivery", "wake_meta_purchase_worker"]
+      }
+    },
+    {
       "migration": "20261129221000_bank_email_unit_queue.sql",
       "active": true,
       "header": "-- Share pending email bank observations between account pagination and Unit payment summaries.",
@@ -1145,6 +1165,24 @@
           "get_unit_bank_email_queue_summary_v1",
           "get_bank_sync_email_queue_page_v1"
         ]
+      }
+    },
+    {
+      "migration": "20261129222000_card_payment_return_measurement.sql",
+      "active": true,
+      "header": "-- Read recent paid card measurement through the buyer return capability without issuing order access.",
+      "sources": [
+        "eshop_forms/card_purchase_return.sql",
+        "eshop_stripe/checkout.sql",
+        "eshop_gopay/runtime.sql",
+        "eshop_barion/runtime.sql",
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_stripe/checkout.sql": ["read_stripe_return_internal"],
+        "eshop_gopay/runtime.sql": ["gopay_runtime_internal"],
+        "eshop_barion/runtime.sql": ["barion_runtime_internal"],
+        "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"]
       }
     }
   ]

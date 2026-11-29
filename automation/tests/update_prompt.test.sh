@@ -222,6 +222,8 @@ printf '<script>window.__FESTAPP_BUILD_VERSION__ = "1.2.3+456";</script><script>
 for script in festapp_update_prompt.js festapp_flutter_bootstrap_guard.js festapp_pwa_bridge.js; do
   printf '<script src="%s?v=1.2.3%%2B456" defer></script>\n' "${script%.js}.1.2.3-456.js" >> "$BUILD_DIR/flutter"
 done
+printf '<script>(() => import("/payment-return-measurement.js"));</script>\n' >> "$BUILD_DIR/flutter"
+printf 'const update = () => {}; export {update as updatePaymentReturnMeasurement};\n' > "$BUILD_DIR/payment-return-measurement.js"
 CONFIG_APP_SUPPORTED="$(sed -n 's/^IS_APP_SUPPORTED=//p' "$PROJECT_ROOT/automation/project.conf")"
 printf 'const IS_APP_SUPPORTED = %s; const BUILD_VERSION = "1.2.3+456"; const FORCED_OCCASION_PATH = "/test-occasion"; // FESTAPP_QUERY_BUILD_VERSION\n' "$CONFIG_APP_SUPPORTED" > "$BUILD_DIR/festapp_service_worker.js"
 printf '{"start_url":"/test-occasion/"}\n' > "$BUILD_DIR/site.webmanifest"
@@ -267,6 +269,16 @@ if (context.pages.some(page => page.id === "press")) {
   }
 }
 if (context.updates) fs.writeFileSync(path.join(build,"platform-updates.json"), JSON.stringify(context.updates.feed));
+const {localizedPublicDocuments} = await import(path.join(path.dirname(process.argv[4]), "verify.mjs"));
+for (const doc of await localizedPublicDocuments(readConfig(config))) {
+  const file = path.join(build, doc.file);
+  fs.mkdirSync(path.dirname(file), {recursive:true});
+  if (fs.existsSync(file)) {
+    fs.appendFileSync(file, doc.alternates);
+  } else {
+    fs.writeFileSync(file, `<html lang="${doc.locale}"><link rel="canonical" href="${escape(doc.canonical)}">${doc.alternates}`);
+  }
+}
 MARKETING
 node "$TMP_ROOT/marketing-fixture.mjs" "$BUILD_DIR" "$PROJECT_ROOT/automation/project.conf" "$PROJECT_ROOT/automation/release/organizers/context.mjs"
 refresh_csp_fixture() {
@@ -287,6 +299,17 @@ if node "$PROJECT_ROOT/automation/verify_web_build.mjs" "$BUILD_DIR" "1.2.3+456"
 else
     echo "  FAIL: coherent web release was rejected by the build gate"; fail=1
 fi
+cp "$BUILD_DIR/payment-return-measurement.js" "$TMP_ROOT/return-measurement.js"
+printf 'export {};\n' > "$BUILD_DIR/payment-return-measurement.js"
+if node "$PROJECT_ROOT/automation/verify_web_build.mjs" "$BUILD_DIR" "1.2.3+456" \
+    > "$TMP_ROOT/return-measurement.log" 2>&1; then
+    echo "  FAIL: build gate accepted an unusable payment measurement module"; fail=1
+elif grep -Fq 'Payment return measurement module must export its public entry point' "$TMP_ROOT/return-measurement.log"; then
+    echo "  ok: build gate rejects a missing payment measurement export"
+else
+    echo "  FAIL: build gate rejected the payment measurement module for the wrong reason"; fail=1
+fi
+cp "$TMP_ROOT/return-measurement.js" "$BUILD_DIR/payment-return-measurement.js"
 
 # A completed transition bundle must bind the entire canonical profile. Merely
 # changing the source organization after compilation must invalidate both JS

@@ -59,6 +59,7 @@ const metaProperties=js('Meta properties',`
   });
  }
  return result;`);
+variable(dl('payment_status'),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name','payment_status')]);
 const equals=(name,value)=>({type:'EQUALS',parameter:[p('arg0',ref(name)),p('arg1',value)]});
 const triggers=events.map((event,index)=>withFolder({triggerId:String(index+1),name:'event - Festapp - '+event.name,
  type:'CUSTOM_EVENT',customEventFilter:[equals('_event',event.name)],filter:[equals(dl('form_embedded'),'true')]}));
@@ -81,6 +82,7 @@ const tag=(name,type,parameter,firingTriggerId,consentSettings)=>tags.push(withF
 for(const event of events.filter(event=>!event.metaOnly)) {
  const parameters=contextNames.map(name=>[name,dl(name)]);
  if(event.name==='generate_lead')parameters.push(...leadNames.map(name=>[name,leadVariables[name]]));
+ if(event.name==='purchase')parameters.push(['payment_status',dl('payment_status')]);
  if(event.contact)parameters.push(['user_data',userProvided]);
  tag('GA4 - Festapp - '+event.name,'gaawe',[
   p('sendEcommerceData',!!event.ecommerce,'BOOLEAN'),

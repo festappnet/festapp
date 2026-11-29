@@ -38,7 +38,8 @@ BEGIN
     UPDATE eshop.gopay_attempts SET next_reconcile_at=least(next_reconcile_at,greatest(stamp,coalesce(last_synced_at,'-infinity')+interval '6 seconds')) WHERE id=a.id;
    END IF;
   END IF;
-  RETURN public.provider_order_payment_projection_internal(a.order_id);
+  RETURN public.provider_order_payment_projection_internal(a.order_id)
+   ||CASE WHEN cap.scope='return_read' THEN public.form_payment_return_measurement_internal(a.order_id) ELSE '{}'::jsonb END;
  ELSIF p_operation='source' THEN
   SELECT jsonb_build_object('sealed',s.sealed,'contentHash',s.content_hash,'tokenHash',s.token_hash,
    'payBaseUrl',regexp_replace(a.return_base_url,'/payments/gopay/return$','/payments/gopay/pay'),'payment',public.provider_order_payment_projection_internal(a.order_id)) INTO result

@@ -65,7 +65,7 @@ void main() {
         expect(row.cells[field]!.value, contains('Kč'));
 
       }
-      expect(row.cells[EshopColumnIds.PAYMENT_INFO_PAID]!.value, contains('110,78'));
+      expect(row.cells[EshopColumnIds.PAYMENT_INFO_PAID]!.value, contains(expectedPrice));
       expect(row.cells[EshopColumnIds.PAYMENT_INFO_RETURNED]!.value,
           contains(expectedRefund));
       expect(

@@ -134,10 +134,17 @@ export function analyticsPayload(input) {
         if (!eventIdentity(source.transaction_id) ||
             (input.event_id !== undefined && input.event_id !== source.transaction_id)) return null;
         ecommerce.transaction_id = source.transaction_id;
+        // A compatible payment_type lets older clients keep accepting the event.
+        if (input.event === 'purchase' && ecommerce.payment_type === 'bank_transfer' && source.payment_method === 'cash') {
+            ecommerce.payment_method = 'cash';
+        }
     }
     const result = {event: input.event, ecommerce};
     // Released payloads omitted event_id; normalize them at the wire boundary.
-    return conversion ? withUserData({...result,event_id:source.transaction_id,meta_purchase_allowed:input.meta_purchase_allowed ?? true,
+    // Order-time purchases state whether the order is already paid.
+    const paymentStatus = input.event === 'purchase' && ['paid','pending'].includes(input.payment_status)
+        ? {payment_status: input.payment_status} : {};
+    return conversion ? withUserData({...result,event_id:source.transaction_id,...paymentStatus,meta_purchase_allowed:input.meta_purchase_allowed ?? true,
         ...(hasMetaExpiry ? {meta_purchase_expires_at:metaExpiry} : {})}) : result;
 }
 

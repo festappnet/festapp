@@ -1,5 +1,25 @@
 import {measurementConsent} from './form_measurement_contract.js';
 
+export function measurementConsentCookieName(policy) {
+    return `festapp-measurement-${policy.organization}-${policy.unit}-${policy.processing_revision}`;
+}
+
+// A provider return can use an explicit local choice from the same storefront.
+// A legacy imported choice belongs to its organizer visit and cannot be reused.
+export function savedLocalMeasurementConsent(policy, win) {
+    const denied = measurementConsent(false);
+    const name = measurementConsentCookieName(policy);
+    try {
+        const cookies = win.document.cookie.split(/;\s*/);
+        if (cookies.some(cookie => cookie.startsWith(name + '-source='))) return denied;
+        const saved = cookies.filter(cookie => cookie.startsWith(name + '='));
+        if (saved.length !== 1) return denied;
+        const choice = JSON.parse(decodeURIComponent(saved[0].slice(name.length + 1)));
+        if (typeof choice?.analytics !== 'boolean' || typeof choice?.marketing !== 'boolean') return denied;
+        return measurementConsent(choice);
+    } catch {return denied;}
+}
+
 // Keep the pinned Klaro 0.7.21 choice/draft model at this adapter boundary.
 // Confirm a verified remote choice only in that model, without saveConsents or
 // storage changes. Null retires the visit choice without deleting shared cookies.

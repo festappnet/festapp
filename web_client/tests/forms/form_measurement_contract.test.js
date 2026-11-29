@@ -93,3 +93,27 @@ test('semantic scope survives current projection and mismatched frozen peers sta
  assert.equal(measurementManifest({...input,consent_revision:'bad'},'summer'),null);
  assert.equal(measurementManifest(policy,'summer').consent_revision,undefined);
 });
+
+test('order-time purchase carries valid status and compatible cash details to the dataLayer', async () => {
+    const id='5f0a6f4e-2f4b-4c39-9b5e-1d2c3b4a5f60';
+    const purchase=status=>({event:'purchase',event_id:id,payment_status:status,meta_purchase_allowed:false,
+        ecommerce:{transaction_id:id,currency:'CZK',value:100,payment_type:'bank_transfer',items:[{item_id:'product_1',item_name:'Ticket',price:100,quantity:1}]}});
+    assert.equal(analyticsPayload(purchase('pending')).payment_status,'pending');
+    assert.equal(analyticsPayload(purchase('paid')).payment_status,'paid');
+    assert.equal('payment_status' in analyticsPayload(purchase('refunded')),false,'unknown status is dropped');
+    assert.equal('payment_status' in analyticsPayload({...purchase('paid'),event:'meta_purchase',meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000}),false,
+        'the legacy Meta companion carries no payment status');
+    const cash=purchase('pending');cash.ecommerce.payment_method='cash';
+    assert.equal(analyticsPayload(cash).ecommerce.payment_type,'bank_transfer','the released payment type stays compatible');
+    assert.equal(analyticsPayload(cash).ecommerce.payment_method,'cash','cash is an additive purchase detail');
+    const previous = await import('../fixtures/measurement_protocol_3/contract.mjs');
+    const legacyCash = previous.analyticsPayload(analyticsPayload(cash));
+    assert.equal(legacyCash.event, 'purchase', 'released peers keep the cash purchase event');
+    assert.equal(legacyCash.ecommerce.transaction_id, id);
+    assert.equal(legacyCash.ecommerce.payment_type, 'bank_transfer');
+    cash.ecommerce.payment_type='card';
+    assert.equal('payment_method' in analyticsPayload(cash).ecommerce,false,'a card purchase cannot carry the cash detail');
+    const layer=measurementDataLayerPayload(purchase('pending'));
+    assert.equal(layer.payment_status,'pending');
+    assert.equal(layer.meta_purchase_allowed,false);
+});

@@ -94,11 +94,16 @@
     if (["purchase", "meta_purchase"].includes(input.event)) {
       if (!eventIdentity(source.transaction_id) || input.event_id !== void 0 && input.event_id !== source.transaction_id) return null;
       ecommerce.transaction_id = source.transaction_id;
+      if (input.event === "purchase" && ecommerce.payment_type === "bank_transfer" && source.payment_method === "cash") {
+        ecommerce.payment_method = "cash";
+      }
     }
     const result = { event: input.event, ecommerce };
+    const paymentStatus = input.event === "purchase" && ["paid", "pending"].includes(input.payment_status) ? { payment_status: input.payment_status } : {};
     return conversion ? withUserData({
       ...result,
       event_id: source.transaction_id,
+      ...paymentStatus,
       meta_purchase_allowed: input.meta_purchase_allowed ?? true,
       ...hasMetaExpiry ? { meta_purchase_expires_at: metaExpiry } : {}
     }) : result;
@@ -1377,9 +1382,9 @@
           if (payload.event === "meta_purchase" && !hasCurrentPurchaseConsent(readChoice(frame, record))) return true;
           if (!payload.event) record.pageContext = payload;
           window.dataLayer = window.dataLayer || [];
-          if (payload.ecommerce || payload.event === "generate_lead") window.dataLayer.push({ ecommerce: null, user_data: null, meta_purchase_allowed: null, event_id: null });
+          if (payload.ecommerce || payload.event === "generate_lead") window.dataLayer.push({ ecommerce: null, user_data: null, meta_purchase_allowed: null, payment_status: null, event_id: null });
           window.dataLayer.push(payload);
-          window.dataLayer.push({ ...["purchase", "meta_purchase"].includes(payload.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, page_type: null, user_type: null, language: null } : payload.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
+          window.dataLayer.push({ ...["purchase", "meta_purchase"].includes(payload.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, payment_status: null, page_type: null, user_type: null, language: null } : payload.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
         }
         return true;
       }

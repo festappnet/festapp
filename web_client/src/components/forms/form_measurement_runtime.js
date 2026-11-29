@@ -4,8 +4,8 @@ import {analyticsPayload, attributionContext, measurementId, measurementNamespac
 
 // Mechanical isolated transport. Only the session supplies a grant.
 export class FormMeasurementRuntime {
-    constructor({win=window, model, campaign=()=>({}), embedded=false, local=false}) {
-        Object.assign(this,{win,model,campaign,embedded,local});
+    constructor({win=window, model, campaign=()=>({}), embedded=false, local=false, includeNavigationAttribution=true}) {
+        Object.assign(this,{win,model,campaign,embedded,local,includeNavigationAttribution});
         this.onMessage=event=>{
             const data=event.data, grant=this.grant;
             if(!grant || !this.live() || event.source!==this.frame?.contentWindow || event.origin!==this.origin ||
@@ -23,8 +23,11 @@ export class FormMeasurementRuntime {
         if(this.disposed || !grant)return;
         const origin=measurementOrigin(grant.runtimeOrigin,this.local);
         if(!origin || origin===this.win.location.origin)return;
-        const input={...Object.fromEntries(new URLSearchParams(this.win.location.search)),...this.campaign(),
-            form_embedded:this.embedded, page_location:new URL('/form/'+grant.manifest.form_link,this.win.location.origin).href,page_referrer:this.win.document.referrer};
+        const navigation=this.includeNavigationAttribution
+            ? {...Object.fromEntries(new URLSearchParams(this.win.location.search)),...this.campaign(),page_referrer:this.win.document.referrer}
+            : {};
+        const input={...navigation,form_embedded:this.embedded,
+            page_location:new URL('/form/'+grant.manifest.form_link,this.win.location.origin).href};
         this.context=attributionContext(input);if(!this.context)return;
         this.grant=grant;this.consent=grant.consent;this.origin=origin;this.instance=randomUuid(this.win.crypto);this.until=grant.expiresAt;
         const frame=this.frame=this.win.document.createElement('iframe');

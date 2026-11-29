@@ -48,9 +48,15 @@ Deno.test({
  INSERT INTO eshop.barion_connections(id,organization_id,unit_id,account_id,enabled,business_name,sandbox_form_ids)
  VALUES(c,org,u,'${snapshot.accountId}',true,'Testovací pořadatel',ARRAY[(fx->>'form')::bigint]);
  INSERT INTO eshop.payment_info(amount,currency_code,payment_method,barion_connection_id) VALUES(1,'CZK','barion',c) RETURNING id INTO pi;
- UPDATE public.forms SET data=jsonb_build_object('payments',jsonb_build_object('bankEnabled',false,'providerConnections',jsonb_build_object('barion',c))) WHERE id=(fx->>'form')::bigint;
+ UPDATE public.organizations SET data=coalesce(data,'{}')||'{"FORM_MEASUREMENT_ENABLED":true}'::jsonb WHERE id=org;
+ UPDATE public.units SET data=coalesce(data,'{}')||'{"measurement_enabled":true,"measurement_privacy_url":"https://organizer.example/privacy"}'::jsonb WHERE id=u;
+ INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason) VALUES(org,true,1,'test','disposable conversion fixture');
+ UPDATE public.forms SET is_open=true,link='barion-card-return-test',
+  data=jsonb_build_object('analytics','{"enabled":true}'::jsonb,'payments',jsonb_build_object('bankEnabled',false,'providerConnections',jsonb_build_object('barion',c))) WHERE id=(fx->>'form')::bigint;
  UPDATE eshop.payment_info SET deadline=clock_timestamp()+interval '20 minutes' WHERE id=pi;
  UPDATE eshop.orders SET payment_info=pi,price=1,currency_code='CZK',state='ordered' WHERE id=oid;
+ INSERT INTO analytics.conversion_facts("order",kind,event_id,payload) VALUES(oid,'purchase',extensions.gen_random_uuid(),
+  '{"event":"purchase","purchase_timing":"card_paid","ecommerce":{"value":1,"currency":"CZK","payment_type":"card"}}');
  UPDATE eshop.tickets SET state='ordered' WHERE id=t;
  PERFORM assert_eq(public.provider_paid_guard_internal(oid)->>'code','409','missing Barion attempt cannot authorize manual paid');
  INSERT INTO eshop.barion_attempts(id,order_id,payment_info_id,organization_id,unit_id,connection_id,amount_minor,currency,created_at,reservation_expires_at,return_base_url,remote_id)
@@ -76,6 +82,7 @@ Deno.test({
  r:=public.barion_runtime_internal('commit_checkout',jsonb_build_object('attemptId',a,'lease',lease,'checkout',jsonb_build_object('id','${success.PaymentId}','url','https://secure.test.barion.com/Pay?Id=${success.PaymentId}',
   'expiresAt',(SELECT extract(epoch FROM reservation_expires_at)::bigint FROM eshop.barion_attempts WHERE id=a))));
  PERFORM assert_eq(r#>>'{payment,status}','open','canonical remote checkout committed through store');
+ PERFORM assert_false(public.barion_runtime_internal('read',jsonb_build_object('token',repeat('b',64),'scope','return_read')) ? 'returnMeasurement','open Barion return waits for settlement');
  -- Reset only this disposable fixture to separately exercise a lost response.
  UPDATE eshop.barion_attempts SET remote_id=NULL,state='preparing',dispatched_at=NULL WHERE id=a;
  claim:=public.barion_runtime_internal('claim_checkout',jsonb_build_object('token',repeat('a',64)));lease:=(claim->>'lease')::uuid;
@@ -91,6 +98,9 @@ Deno.test({
  claim:=public.barion_runtime_internal('claim_sync',jsonb_build_object('attemptId',a,'accountId','${snapshot.accountId}')); lease:=(claim->>'lease')::uuid;
  r:=public.barion_runtime_internal('ingest',jsonb_build_object('attemptId',a,'lease',lease,'facts',${paid}));
  PERFORM assert_eq((SELECT state FROM eshop.orders WHERE id=oid),'paid','real normalized Barion facts use shared paid owner');
+ PERFORM assert_eq(public.barion_runtime_internal('read',jsonb_build_object('token',repeat('b',64),'scope','return_read'))#>>'{returnMeasurement,purchase,event_id}',
+  (SELECT event_id::text FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase'),'paid Barion return exposes the order event ID');
+ PERFORM assert_false(public.barion_runtime_internal('read',jsonb_build_object('token',repeat('a',64),'scope','order_pay')) ? 'returnMeasurement','Barion pay token cannot obtain return measurement');
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=pi),1::numeric,'customer received excludes processing fee');
  PERFORM assert_true(public.provider_ticket_admission_allowed_internal(t),'settled admission allowed');
  -- A current valid lease is mandatory even for identical financial replay.
@@ -106,6 +116,7 @@ Deno.test({
  r:=public.barion_runtime_internal('ingest',jsonb_build_object('attemptId',a,'lease',lease,'facts',${refund}));
  PERFORM assert_eq((SELECT returned FROM eshop.payment_info WHERE id=pi),0.5::numeric,'external partial refund stored');
  PERFORM assert_eq(r#>>'{payment,status}','partially_refunded','refund does not depend on PaymentStatus changing');
+ PERFORM assert_false(public.barion_runtime_internal('read',jsonb_build_object('token',repeat('b',64),'scope','return_read')) ? 'returnMeasurement','partially refunded Barion return withholds Purchase');
  -- An incomplete history cannot erase a previously confirmed refund; it holds admission.
  UPDATE eshop.barion_attempts SET last_synced_at=NULL WHERE id=a;
  claim:=public.barion_runtime_internal('claim_sync',jsonb_build_object('attemptId',a,'accountId','${snapshot.accountId}'));lease:=(claim->>'lease')::uuid;

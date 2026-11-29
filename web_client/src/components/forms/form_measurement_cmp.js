@@ -1,7 +1,7 @@
 import {purchaseObservation} from '../../embed/purchase_observation.js';
 import klaro from 'klaro';
 import {prepareConsentLink, requestLinkedConsent} from './form_consent_link.js';
-import {applyKlaroVisitChoice, bindKlaroConsent} from './form_measurement_consent.js';
+import {applyKlaroVisitChoice, bindKlaroConsent, measurementConsentCookieName} from './form_measurement_consent.js';
 import {FormStrings} from './form_strings.js';
 import {AppConfig} from '../../app_config.js';
 import {ColorUtils} from '../../utils/color_utils.js';
@@ -66,7 +66,7 @@ export function startMeasurementConsent({win = window, model, setConsent, host, 
     const description = ownText ? ownText + ' ' + FormStrings.measurementConsentChangeChoice : FormStrings.measurementConsentDescription;
     const config = {
         version:1, elementID:'festapp-measurement-consent',
-        storageName:`festapp-measurement-${policy.organization}-${policy.unit}-${policy.processing_revision}`,
+        storageName:measurementConsentCookieName(policy),
         storageMethod:'cookie', cookieExpiresAfterDays:180, cookiePath:'/',
         lang, fallbackLang:lang,
         // In Klaro 0.7.21 mustConsent forces the detailed modal. The modal

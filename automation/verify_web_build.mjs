@@ -69,6 +69,11 @@ assert.match(
   new RegExp(`window\\.__FESTAPP_BUILD_VERSION__\\s*=\\s*"${escapedVersion}"`),
   'Flutter HTML has a different build version',
 );
+assert.ok(flutterHtml.includes('/payment-return-measurement.js'),
+  'Flutter payment return must reference its measurement module');
+const paymentReturnMeasurement = await readFile(path.join(buildDir, 'payment-return-measurement.js'), 'utf8');
+assert.match(paymentReturnMeasurement, /\bexport\s*\{[^}]*\bupdatePaymentReturnMeasurement\b/,
+  'Payment return measurement module must export its public entry point');
 assert.ok(
   flutterHtml.includes(`"mainJsPath":"${manifest.main}"`),
   'Flutter HTML does not load its immutable versioned main bundle',

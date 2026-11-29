@@ -103,6 +103,10 @@ class _PaymentLinkPageState extends State<PaymentLinkPage> {
                       token: token,
                       connector: connector,
                       returnOnly: widget.returnOnly,
+                      onReturnMeasurement:
+                          widget.returnOnly && paymentSurface() == 'web'
+                          ? updatePaymentReturnMeasurement
+                          : null,
                       handoff: handoff,
                       paymentSurface: paymentSurface,
                       rememberPayment: (token) =>

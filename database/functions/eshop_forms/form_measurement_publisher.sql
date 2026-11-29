@@ -12,6 +12,7 @@ DECLARE
  identity uuid:=gen_random_uuid();
  published uuid;
  brand text;
+ payment_method text;
 BEGIN
  IF (p_event IN ('checkout_finalized','waitlist_registered','waitlist_offer_accepted','order_fully_paid')) IS NOT TRUE THEN
   RAISE invalid_parameter_value USING MESSAGE='Unknown form measurement event';
@@ -48,7 +49,11 @@ BEGIN
    'value',0,'lead_source',fact_kind);
  ELSE
   -- Freeze the checkout cohort even if there is no safe browser item projection.
-  payload:=jsonb_build_object('purchase_timing',decision.purchase_timing,
+  SELECT pi.payment_method INTO payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info;
+  payload:=jsonb_build_object('purchase_timing',CASE
+   WHEN public.form_card_return_receiver_enabled_internal(o.id,payment_method) THEN 'card_paid'
+   WHEN public.payment_method_is_online_internal(payment_method) THEN decision.purchase_timing
+   ELSE 'order' END,
    'capi_required',p_event='checkout_finalized' AND decision.capi_unit IS NOT NULL);
   BEGIN
   SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
@@ -62,7 +67,8 @@ BEGIN
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
-    CASE WHEN public.payment_method_is_online_internal((SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)) THEN 'card' ELSE 'bank_transfer' END));
+    CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card' ELSE 'bank_transfer' END)
+    ||CASE WHEN payment_method='cash' THEN '{"payment_method":"cash"}'::jsonb ELSE '{}'::jsonb END);
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;

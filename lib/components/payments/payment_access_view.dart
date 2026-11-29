@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:festapp_core/payments.dart';
 import 'package:fstapp/components/forms/card_payment_strings.dart';
@@ -17,6 +19,7 @@ class PaymentAccessView extends StatefulWidget {
     this.handoff = false,
     this.paymentSurface,
     this.openCheckout,
+    this.onReturnMeasurement,
   });
   final String token;
   final PaymentGateway gateway;
@@ -26,6 +29,7 @@ class PaymentAccessView extends StatefulWidget {
   final bool handoff;
   final String Function()? paymentSurface;
   final Future<bool> Function(String)? openCheckout;
+  final void Function(Map<String, dynamic>?)? onReturnMeasurement;
   @override
   State<PaymentAccessView> createState() => _PaymentAccessViewState();
 }
@@ -35,6 +39,9 @@ class _PaymentAccessViewState extends State<PaymentAccessView>
   Map<String, dynamic>? _payment;
   bool _busy = false, _failed = false;
   int _generation = 0;
+  Timer? _returnRefresh;
+  int _returnRefreshCount = 0;
+  static const _returnRefreshDelays = [2, 4, 8, 16];
   String get _surface => widget.paymentSurface?.call() ?? 'native';
   bool get _invalidHandoff =>
       widget.handoff && (widget.returnOnly || _surface != 'web');
@@ -48,6 +55,8 @@ class _PaymentAccessViewState extends State<PaymentAccessView>
   @override
   void dispose() {
     _generation++;
+    _returnRefresh?.cancel();
+    _updateReturnMeasurement(widget, null);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -59,9 +68,13 @@ class _PaymentAccessViewState extends State<PaymentAccessView>
         old.returnOnly != widget.returnOnly ||
         old.handoff != widget.handoff ||
         old.paymentSurface != widget.paymentSurface ||
+        old.onReturnMeasurement != widget.onReturnMeasurement ||
         old.connector.id != widget.connector.id ||
         old.gateway != widget.gateway) {
       _generation++;
+      _returnRefresh?.cancel();
+      _returnRefreshCount = 0;
+      _updateReturnMeasurement(old, null);
       _payment = null;
       _busy = false;
       _read();
@@ -70,11 +83,48 @@ class _PaymentAccessViewState extends State<PaymentAccessView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _read();
+    if (state == AppLifecycleState.resumed) {
+      _read();
+    } else {
+      _returnRefresh?.cancel();
+    }
+  }
+
+  void _updateReturnMeasurement(
+    PaymentAccessView owner,
+    Map<String, dynamic>? payment,
+  ) {
+    final publish = owner.onReturnMeasurement;
+    if (!owner.returnOnly || publish == null) return;
+    final measurement = payment != null && payment['status'] == 'paid'
+        ? payment['returnMeasurement']
+        : null;
+    try {
+      publish(measurement is Map ? measurement.cast<String, dynamic>() : null);
+    } catch (_) {
+      // Measurement is optional and must not change the payment result.
+    }
+  }
+
+  void _scheduleReturnRefresh() {
+    if (!widget.returnOnly ||
+        widget.onReturnMeasurement == null ||
+        _returnRefreshCount >= _returnRefreshDelays.length ||
+        !{'preparing', 'open', 'pending'}.contains(_payment?['status'])) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    final delay = Duration(seconds: _returnRefreshDelays[_returnRefreshCount]);
+    _returnRefresh = Timer(delay, () {
+      _returnRefreshCount++;
+      _read();
+    });
   }
 
   Future<void> _read() async {
     if (_busy || _invalidHandoff) return;
+    _returnRefresh?.cancel();
     final generation = ++_generation;
     setState(() => _busy = true);
     try {
@@ -89,9 +139,15 @@ class _PaymentAccessViewState extends State<PaymentAccessView>
           _payment = payment;
           _failed = false;
         });
+        _updateReturnMeasurement(widget, payment);
+        _scheduleReturnRefresh();
       }
     } catch (_) {
-      if (mounted && generation == _generation) setState(() => _failed = true);
+      if (mounted && generation == _generation) {
+        setState(() => _failed = true);
+        _updateReturnMeasurement(widget, null);
+        _scheduleReturnRefresh();
+      }
     } finally {
       if (mounted && generation == _generation) setState(() => _busy = false);
     }

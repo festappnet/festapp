@@ -11,6 +11,7 @@ const excludedNames = new Set([
   '_worker.js',
   'backend-activation.json',
   'client-sync-config.json',
+  'payment-return-measurement.js',
   'flutter_service_worker.js',
   'festapp_service_worker.js',
   'organizers-page',

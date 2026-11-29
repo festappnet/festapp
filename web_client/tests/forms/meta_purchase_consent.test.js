@@ -147,12 +147,14 @@ test('host dataLayer bridge carries the saved CAPI snapshot while keeping host t
         assert.equal(win.dataLayer,undefined,'a stale iframe choice cannot bypass a current denial at the host');
         saved=choice();
         for (const event of ['purchase','meta_purchase']) {
-            const payload={...purchase,event,meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,user_data:{email:'buyer@example.test'}};
+            const payload={...purchase,event,...(event==='purchase' ? {payment_status:'pending'} : {}),meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,user_data:{email:'buyer@example.test'}};
             host.receive(frame,record,{type:'analytics',measurement:{protocol:3,manifest:record.manifest,generation:1,leaseId:record.lease.id},payload});
             assert.equal(win.dataLayer.at(-2).event,event);
-            assert.deepEqual(JSON.parse(JSON.stringify(win.dataLayer.at(-1))),{form_embedded:false,user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,page_type:null,user_type:null,language:null});
+            assert.equal(win.dataLayer.at(-2).payment_status,event==='purchase' ? 'pending' : undefined);
+            assert.equal(win.dataLayer.at(-3).payment_status,null);
+            assert.deepEqual(JSON.parse(JSON.stringify(win.dataLayer.at(-1))),{form_embedded:false,user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null,page_type:null,user_type:null,language:null});
             const retained=Object.assign({},...win.dataLayer,{event:'native_event'});
-            for (const key of ['meta_purchase_allowed','event_id','ecommerce','user_data','page_type']) assert.equal(retained[key],null);
+            for (const key of ['meta_purchase_allowed','event_id','ecommerce','user_data','page_type','payment_status']) assert.equal(retained[key],null);
         }
         assert.equal(JSON.stringify(win.dataLayer).includes('fb.1.'),false,'browser identifiers never enter dataLayer');
         host.stopHeartbeat(record);
@@ -481,4 +483,28 @@ test('ordinary-invalid source without a purchase snapshot remains unknown even f
  const scope={consentRevision:'b'.repeat(32),requiredPurposes:['analytics','marketing'],includePurchaseConsent:true};
  for(const purchaseConsent of [null,undefined])assert.equal(readConsentSource({read:()=>({consentRevision:scope.consentRevision,
   analytics:false,marketing:false,ordinaryValid:false,purchaseConsent})},scope),null);
+});
+
+test('an accepted waitlist offer hands its order-time purchase to measurement',async t=>{
+    register('../css_loader.mjs',import.meta.url);
+    const {JSDOM}=await import('jsdom');
+    const win=new JSDOM('<body></body>',{url:'https://tickets.example/form/pilot'}).window;
+    const globals={window:win,document:win.document,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent};
+    const previous=Object.fromEntries(Object.keys(globals).map(key=>[key,globalThis[key]]));
+    Object.assign(globalThis,globals);
+    t.after(()=>{Object.assign(globalThis,previous);win.close();});
+    const {FormPage}=await import('../../src/components/forms/form_page.js');
+    const analytics={event:'purchase',event_id:'5f0a6f4e-2f4b-4c39-9b5e-1d2c3b4a5f60',payment_status:'pending'};
+    let measured;let finished;const shown=new Promise(resolve=>finished=resolve);
+    const page=Object.assign(Object.create(FormPage.prototype),{
+        currentSession:{payload:{ticket:[]},formModel:{key:'pilot',visibleFields:[]},state:{tickets:[]},
+            awaitPendingReservations:async()=>{},captureReservationCapability:()=>null,completeReservation:()=>{}},
+        analytics:{captureSubmission:()=>(success,data)=>{measured={success,data};}},
+        waitlistCommands:{accept:async()=>({code:200,order:{id:7},analytics}),overview:async()=>{throw Error('OVERVIEW_UNAVAILABLE');}},
+        closePreview:()=>{},showFullScreenLoader:()=>({remove(){}}),showFullScreenResult:()=>finished(),
+    });
+    page.submitOrder(win.document.createElement('form'),{offerBundle:true});
+    await shown;
+    assert.equal(measured.success,true);
+    assert.deepEqual(measured.data.ticketOrder.analytics,analytics,'offer acceptance reaches the same purchase sink as checkout');
 });

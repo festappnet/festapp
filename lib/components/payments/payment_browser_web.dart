@@ -1,4 +1,5 @@
 import 'package:festapp_core/payments.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'dart:convert';
 
@@ -12,6 +13,31 @@ import 'package:web/web.dart' as web;
 external JSString? get _link;
 @JS('__festappPaymentLink')
 external set _link(JSString? value);
+@JS('__festappUpdatePaymentReturnMeasurement')
+external JSFunction? get _returnMeasurement;
+
+void updatePaymentReturnMeasurement(Map<String, dynamic>? measurement) {
+  final update = _returnMeasurement;
+  if (update == null || paymentSurface() != 'web') return;
+  final link = measurement?['formLink'];
+  if (link is! String || !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(link)) {
+    update.callAsFunction(null, null, null);
+    return;
+  }
+  Future<JSString> readPolicy() async {
+    final policy = await Supabase.instance.client
+        .rpc('get_form_measurement_policy', params: {'p_form_link': link})
+        .timeout(const Duration(seconds: 8));
+    return jsonEncode(policy).toJS;
+  }
+
+  update.callAsFunction(
+    null,
+    jsonEncode(measurement).toJS,
+    (() => readPolicy().toJS).toJS,
+  );
+}
+
 String paymentSurface() => web.window.top == web.window ? 'web' : 'embed';
 
 Listenable? get paymentLinkChanges => null;
@@ -48,7 +74,8 @@ void rememberPaymentLink(
       !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
     return;
   }
-  if (connector.hostedCheckout == null || !uri.path.endsWith(connector.payPath)) return;
+  if (connector.hostedCheckout == null || !uri.path.endsWith(connector.payPath))
+    return;
   final state = web.window.history.state.dartify();
   web.window.history.replaceState(
     {

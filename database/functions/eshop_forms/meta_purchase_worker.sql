@@ -8,7 +8,6 @@ BEGIN
   JOIN analytics.meta_purchase_connectors c ON c.unit=d.unit
   JOIN analytics.conversion_facts f ON f."order"=d.order_id AND f.kind=public.form_measurement_subscription_kind_internal('meta_purchase')
   WHERE d.status='pending' AND c.enabled AND c.paused_at IS NULL
-    AND public.form_order_purchase_timing_internal(d.order_id)='paid'
     AND public.form_order_purchase_capi_required_internal(d.order_id) IS TRUE
     AND d.next_attempt_at<=clock_timestamp() AND (d.lease_until IS NULL OR d.lease_until<=clock_timestamp())
   ORDER BY d.next_attempt_at,d.order_id LIMIT least(greatest(coalesce(p_limit,1),1),20)
@@ -47,8 +46,7 @@ BEGIN
  -- Closed reason vocabulary; the first matching guard owns the outcome.
  invalid_reason:=CASE
   WHEN delivery.connector_revision IS DISTINCT FROM connector.revision THEN 'connector_changed'
-  WHEN public.form_order_purchase_timing_internal(p_order_id) IS DISTINCT FROM 'paid'
-    OR public.form_order_purchase_capi_required_internal(p_order_id) IS DISTINCT FROM true
+  WHEN public.form_order_purchase_capi_required_internal(p_order_id) IS DISTINCT FROM true
     OR (SELECT d.capi_unit FROM public.form_measurement_decision_internal(o.form) d) IS DISTINCT FROM connector.unit
     OR fact.payload IS DISTINCT FROM jsonb_build_object('value',o.price,'currency',trim(o.currency_code))
     OR NOT public.form_paid_conversion_eligible_internal(p_order_id) THEN 'order_ineligible'
@@ -75,7 +73,12 @@ BEGIN
  IF delivery.consent_at<=clock_timestamp()-interval '7 days' THEN delivery.client_ip:=NULL; END IF;
  UPDATE analytics.meta_purchase_deliveries SET client_ip=delivery.client_ip,attempts=attempts+1,prepared=true,prepared_at=clock_timestamp() WHERE order_id=p_order_id;
  RETURN jsonb_build_object('dataset',connector.dataset,'accessToken',token,'testEventCode',connector.test_event_code,
-  'eventId',fact.event_id,'eventTime',floor(extract(epoch FROM fact.created_at)),
+  -- Order-time browser purchases and CAPI share one identity, so Meta can
+  -- deduplicate an organizer Pixel that still sends Purchase (48 h window).
+  'eventId',CASE WHEN public.form_order_purchase_timing_internal(p_order_id) IN ('order','card_paid') THEN coalesce((SELECT c.event_id
+   FROM analytics.conversion_facts c WHERE c."order"=p_order_id
+    AND c.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')),fact.event_id) ELSE fact.event_id END,
+  'eventTime',floor(extract(epoch FROM fact.created_at)),
   'value',fact.payload->'value','currency',fact.payload->>'currency',
   'phoneHash',CASE WHEN delivery.phone_hash ~ '^[0-9a-f]{64}$' THEN delivery.phone_hash END,'fbp',public.meta_purchase_browser_id_internal(delivery.fbp),
   'fbc',public.meta_purchase_browser_id_internal(delivery.fbc),'clientIp',host(delivery.client_ip),
@@ -148,7 +151,6 @@ BEGIN
   WHERE d.status='pending' AND d.next_attempt_at<=clock_timestamp()
    AND (d.lease_until IS NULL OR d.lease_until<=clock_timestamp())
    -- Same cohort filter as claiming, so unclaimable rows do not wake the worker.
-   AND public.form_order_purchase_timing_internal(d.order_id)='paid'
    AND public.form_order_purchase_capi_required_internal(d.order_id) IS TRUE
 ) THEN RETURN; END IF;
  SELECT regexp_replace(worker_url,'/process-email-queue$','/process-meta-purchases') INTO endpoint

@@ -27,3 +27,5 @@ Uri? paymentHandoffUri(
   String? token, {
   PaymentConnector? connector,
 }) => null;
+
+void updatePaymentReturnMeasurement(Map<String, dynamic>? measurement) {}

@@ -24,7 +24,7 @@ recovery is described below. See [Contact in conversions](#contact-in-conversion
   `modal`), `measurement_consent_title` (80 characters) and
   `measurement_consent_text` (500 characters) shape the consent notice. Existing Unit managers edit these
   through the normal Unit settings aggregate/UI/MCP. Disabling preserves ID and script text.
-- Form: `forms.data.analytics` contains `{enabled:boolean,purchase_timing?:"order"|"paid"}` (timing defaults to `order`). Existing form
+- Form: `forms.data.analytics` contains `{enabled:boolean}`. Saves preserve any legacy `purchase_timing` for hosted checkouts whose return site still runs an earlier build. Existing form
   authors toggle it through the same form aggregate/UI/MCP as other settings.
   Form-level destination code and the `enhanced_conversions` key are rejected.
 
@@ -101,7 +101,7 @@ JSON projections.
 | --- | --- | --- |
 | `conversion_eligible` | The form, Unit and organization enable measurement, the platform permits it, and the privacy URL is valid. | Checkout or settlement provides the order and amount. The order's creation snapshot fixes its cohort and event ID. |
 | `browser_eligible` | Conversion eligibility plus a supported browser runtime and a configured destination. | The browser applies current consent and the runtime's origin policy. |
-| `capi_unit` and `purchase_timing` | The owning Unit's enabled connector sets paid timing even during a pause. A paused connector supplies no delivery destination. | Meta also requires current conversion eligibility, an eligible fully paid order, the saved advertising grant, and a matching connector and consent revision. |
+| `capi_unit` and `purchase_timing` | The owning Unit's enabled connector selects the CAPI cohort. A paused connector supplies no delivery destination. The decision also carries the timing for hosted cards on older return sites. | Meta also requires current conversion eligibility, an eligible fully paid order, the saved advertising grant, and a matching connector and consent revision. |
 
 Self-service connector settings belong to the Unit and use its authorized
 organizer settings. Provisioning a browser runtime remains a platform
@@ -307,46 +307,54 @@ and its countdown. GA4's automatic form-interaction event uses a session-level
 scope and cannot observe the form from our isolated runtime. Map the supplied
 event once in GTM; do not add another collector for the same interaction.
 
-The browser reports the confirmation page when checkout succeeds. Organizers
-select `analytics.purchase_timing`: `order` (the backwards-compatible default)
-or `paid`. Order mode emits `purchase` for an accepted priced order, including
-unpaid orders. Paid mode emits only after eligible bank or online funds cover
-the full price. Deposits, cash and administrative settlements do not qualify.
-Free registrations and waiting-list entries remain `generate_lead` events.
-Authorized receipt replay projects the same immutable snapshot under current
-form policy; repeated callbacks are deduplicated within the browser lifecycle.
+The browser reports the confirmation page when checkout succeeds. `purchase` is
+released at order acceptance for offline payments (bank transfer, cash),
+including unpaid orders, and after provider confirmation for hosted card
+payments on storefronts activated for the new return flow. Every
+purchase carries `payment_status` (`pending` or `paid`) and
+`ecommerce.payment_type`. Cash purchases retain the released `bank_transfer`
+value for older consumers and add `ecommerce.payment_method: 'cash'`.
+Free registrations and waiting-list entries remain
+`generate_lead` events. Authorized receipt replay projects the same immutable
+snapshot; repeated callbacks are deduplicated within the browser lifecycle.
 
-Purchase timing is frozen in the immutable creation snapshot. Changing the form setting or enabling CAPI later does not change an existing order’s cohort or UUID. Legacy order-mode snapshots cannot become paid browser or CAPI purchases.
+The purchase identity is the immutable order snapshot UUID, projected into the
+top-level `event_id` and `ecommerce.transaction_id` (both must match). Map it to
+Meta's `eventID`, as the supplied preset does.
 
-CAPI-connected forms require paid mode. The settings editor displays this
-requirement and disables order mode; SQL enforces it even for older editors.
-The private `order_fully_paid` fact retains exactly `{value,currency}`. Its UUID
-is projected into browser top-level `event_id` and `ecommerce.transaction_id` (both must match); map that value to Meta's
-`eventID`, as the supplied preset does. CAPI uses the same fact UUID as
-`event_id`. Never generate a second Pixel ID or mix order-mode Meta Purchase
-with paid CAPI for the same form.
+Meta CAPI is an independent server channel. Orders created while the connector
+is enabled freeze `capi_required`; their server Purchase is sent after the
+eligible full payment (bank or online funds; deposits, cash and administrative
+settlements do not qualify), with the order snapshot UUID as `event_id` and the
+settlement time as `event_time`. Such orders carry `meta_purchase_allowed:false`:
+organizers who run Meta Pixel in their own GTM must not send Purchase from these
+events, and the supplied preset excludes them. If Pixel still sends Purchase,
+the shared `event_id` lets Meta deduplicate it within its 48-hour window, but a
+late settlement outside that window may be counted twice, and unpaid orders may be counted. A waitlist
+offer has no CAPI consent capture and stays browser-only. Enabling CAPI later
+cannot adopt existing orders.
 
-Delayed payments can emit a browser Purchase when the buyer opens or refreshes
-the authorized order overview. This uses the current visitor policy, CMP consent
-and isolated runtime. Capability tokens and overview URLs are never exported.
-An immutable `capi_required` flag also records whether CAPI was enabled at
-creation. A waitlist offer has no CAPI consent capture and stays in the
-browser-only cohort, with the form's purchase timing. Enabling CAPI later cannot
-adopt existing browser-only orders.
-The general `purchase` event remains available for GA4 and Ads even when
-advertising consent is denied or CAPI fails. For the immutable CAPI cohort it
-carries `meta_purchase_allowed:false`, so the preset excludes it from Pixel.
-After successful CAPI delivery, a separate `meta_purchase` companion may fire
-Pixel Purchase with the same UUID. That companion is available only within 47
-hours of the paid fact, with the deadline rechecked before the browser hands it
-to tags. It never fires GA4 or Ads tags. Non-CAPI purchases can
-fire Pixel from the general purchase event. A browser event requires a visit
-and is not guaranteed delivery. Configure other containers with the same routing
-rules; do not map every ecommerce event to every destination. The website preset
-targets embedded events; standalone overview events need corresponding triggers
-in the isolated container (`form_embedded = false`).
-Snapshots whose line totals/currency differ from the paid fact are suppressed.
-The payment transaction and paid fact commit together; failed fact writes keep
+Orders created before this model keep their frozen cohort: legacy paid-mode
+orders still release the browser purchase after payment and may use the
+`meta_purchase` companion within 47 hours of the paid fact. New orders never
+emit the companion.
+
+The general `purchase` remains available for GA4 and Ads even when advertising
+consent is denied or CAPI fails. A browser event requires a visit and is not
+guaranteed delivery. Configure other containers with the same routing rules; do
+not map every ecommerce event to every destination. The website preset targets
+embedded events. Configure corresponding standalone triggers
+(`form_embedded = false`) in the isolated Festapp container for the authorized
+order overview and the Stripe, GoPay or Barion return. The browser checks briefly
+for provider confirmation and keeps manual refresh available. The return uses
+the buyer's existing consent choice on the storefront and does not prompt for a
+new one or import consent and attribution from the provider or organizer site.
+A GTM container installed only on the organizer site cannot see the standalone
+return. Keep the frozen transaction ID in GA4 and Google Ads so repeat visits on
+the authorized surfaces can be deduplicated. For releases gated on payment, a
+refunded order or a snapshot whose
+line totals or currency differ from the paid fact is suppressed. The
+payment transaction and paid fact commit together; failed fact writes keep
 payment processing retryable.
 
 ### Meta CAPI settings
@@ -376,7 +384,7 @@ See [Meta's setup instructions](https://developers.facebook.com/docs/marketing-a
 The section shows active/off/paused, a 30-day queue summary and a redacted last
 error. The last error distinguishes pending retries from final failures with no
 further attempts. Credential errors pause sending and collection. Saving a replacement
-token clears the pause. Browser Purchase keeps its paid timing while CAPI is paused. Orders already `failed` after six attempts are never
+token clears the pause. Browser Purchase is unaffected while CAPI is paused. Orders already `failed` after six attempts are never
 retried; pending orders remain eligible only within seven days of full payment.
 Changing dataset, website or test code advances the connector revision: pending
 orders captured for an earlier revision are invalidated and scrubbed by the
@@ -449,7 +457,7 @@ asynchronous withdrawal. The next order-overview visit can submit the saved
 refusal again; closing or reloading a page alone does not revoke an order.
 The RPC transport has no dedicated keepalive option.
 
-The Edge worker claims only the original CAPI-enabled paid cohort after a full
+The Edge worker claims only orders frozen with `capi_required` after a full
 payment fact exists. Before sending, it rechecks the saved snapshot, live binding,
 destination and eligible balance. It sends the normalized email hash, checkout
 user agent, canonical source URL, amount and currency with the first settlement
@@ -508,7 +516,9 @@ website consent, enables form measurement and selects forms for CAPI in the
 administration. Verify the consent notice and privacy policy cover Meta and
 retire earlier Festapp Purchase tags for the selected forms. Use Meta Test Events
 to check a bank balance payment, a card payment and withdrawal before settlement.
-Compare the stable event ID and value with the private settlement record.
+Compare the event ID with the order's `purchase` `event_id` (the legacy paid cohort
+uses the settlement record) and the value with the paid amount. Automated
+(headless) browsers may not appear in Test Events.
 
 Token errors pause the connector. The organizer saves a replacement token in
 administration to clear the pause atomically. The overview shows pending, sent,
@@ -556,6 +566,15 @@ Run the affected lanes through `automation/test_ci.sh`; measurement-specific
 browser checks are available as the `test:measurement-*` scripts in
 `web_client/package.json`. Runtime build/deployment instructions and required
 collector origins are in `workers/form-measurement/README.md`.
+Enable paid-return measurement after verifying the returned web application and
+its measurement module on the provider's exact HTTPS storefront origin. The
+platform operator adds that origin to the organization policy's
+`card_return_origins`. Order creation compares it with the provider attempt's
+stored return URL. New orders on other return origins keep their existing card
+timing. Remove the origin before rolling that storefront back to a build
+without the receiver. Keep SQL compatibility with the paid-return snapshots
+already recorded for that origin.
+
 Implementation and local verification do not publish a runtime, migrate a live
 database, enable an organization/Unit, or publish a GTM workspace. Those steps
 remain unperformed; no domain purchase or setup was requested.
