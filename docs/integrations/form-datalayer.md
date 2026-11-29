@@ -329,7 +329,7 @@ settlement time as `event_time`. Such orders carry `meta_purchase_allowed:false`
 organizers who run Meta Pixel in their own GTM must not send Purchase from these
 events, and the supplied preset excludes them. If Pixel still sends Purchase,
 the shared `event_id` lets Meta deduplicate it within its 48-hour window, but a
-later payment is then counted twice and unpaid orders are included. A waitlist
+late settlement outside that window may be counted twice, and unpaid orders may be counted. A waitlist
 offer has no CAPI consent capture and stays browser-only. Enabling CAPI later
 cannot adopt existing orders.
 
@@ -343,8 +343,10 @@ consent is denied or CAPI fails. A browser event requires a visit and is not
 guaranteed delivery. Configure other containers with the same routing rules; do
 not map every ecommerce event to every destination. The website preset targets
 embedded events; standalone overview events need corresponding triggers in the
-isolated container (`form_embedded = false`). For legacy paid cohorts, snapshots
-whose line totals or currency differ from the paid fact are suppressed. The
+isolated container (`form_embedded = false`). The provider return screen can show
+payment status without opening the order overview. Host-only GTM cannot measure
+that return. For releases gated on payment, a refunded order or a snapshot whose
+line totals or currency differ from the paid fact is suppressed. The
 payment transaction and paid fact commit together; failed fact writes keep
 payment processing retryable.
 
@@ -383,6 +385,13 @@ Organization administrators may disconnect even after platform approval is remov
 A prepared delivery with a live lease retains only its receipt fence: finishing
 without the connector still records `sent_in_flight` for success and never retries
 or restores matching data. Unprepared or expired leases are cleared.
+
+When Meta accepts an event but reports that its `test_event_code` has no active
+Test Events session for the dataset and action source, the worker finishes it as
+`sent_test_inactive`: the delivery is `sent` with `error_code`
+`test_events_inactive`, which the settings show as the last result until a new
+test code is saved (a new connector revision). Production events without a test
+code never get this notice.
 
 ### Meta CAPI consent
 

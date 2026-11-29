@@ -1122,6 +1122,19 @@
       }
     },
     {
+      "migration": "20261127020000_meta_purchase_test_session_notice.sql",
+      "active": true,
+      "header": "-- Record Meta receipts whose test event code has no active Test Events session.",
+      "sources": [
+        "eshop_forms/meta_purchase_worker.sql",
+        "eshop_forms/meta_purchase_settings.sql"
+      ],
+      "selectors": {
+        "eshop_forms/meta_purchase_worker.sql": ["finish_meta_purchase_delivery"],
+        "eshop_forms/meta_purchase_settings.sql": ["get_unit_meta_purchase"]
+      }
+    },
+    {
       "migration": "20261128230000_purchase_at_order_capi_after_payment.sql",
       "active": true,
       "header": "-- Release browser purchase at order acceptance; Meta CAPI stays an independent paid-order channel sharing the purchase identity.",

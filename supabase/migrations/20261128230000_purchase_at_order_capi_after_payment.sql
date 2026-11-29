@@ -60,6 +60,7 @@ DECLARE
  identity uuid:=gen_random_uuid();
  published uuid;
  brand text;
+ payment_method text;
 BEGIN
  IF (p_event IN ('checkout_finalized','waitlist_registered','waitlist_offer_accepted','order_fully_paid')) IS NOT TRUE THEN
   RAISE invalid_parameter_value USING MESSAGE='Unknown form measurement event';
@@ -96,7 +97,9 @@ BEGIN
    'value',0,'lead_source',fact_kind);
  ELSE
   -- Freeze the checkout cohort even if there is no safe browser item projection.
-  payload:=jsonb_build_object('purchase_timing',decision.purchase_timing,
+  SELECT pi.payment_method INTO payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info;
+  payload:=jsonb_build_object('purchase_timing',CASE WHEN public.payment_method_is_online_internal(payment_method)
+   THEN 'card_paid' ELSE decision.purchase_timing END,
    'capi_required',p_event='checkout_finalized' AND decision.capi_unit IS NOT NULL);
   BEGIN
   SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
@@ -110,8 +113,8 @@ BEGIN
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
-    CASE WHEN public.payment_method_is_online_internal((SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)) THEN 'card'
-     WHEN (SELECT payment_method FROM eshop.payment_info WHERE id=o.payment_info)='cash' THEN 'cash' ELSE 'bank_transfer' END));
+    CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card'
+     WHEN payment_method='cash' THEN 'cash' ELSE 'bank_transfer' END));
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;
@@ -136,7 +139,7 @@ REVOKE ALL ON FUNCTION public.publish_form_measurement_event_internal(text,bigin
 -- SOURCE: eshop_forms/form_datalayer.sql
 CREATE OR REPLACE FUNCTION public.form_purchase_datalayer_internal(p_order bigint)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order'
+ SELECT CASE WHEN cohort.timing IN ('order','card_paid')
  THEN snapshot.payload||jsonb_build_object('event_id',snapshot.event_id)
  ELSE jsonb_set(snapshot.payload,'{ecommerce,transaction_id}',to_jsonb(paid.event_id::text))
    ||jsonb_build_object('event_id',paid.event_id)
@@ -147,16 +150,15 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    'meta_purchase_expires_at',floor(extract(epoch FROM meta.expires_at)*1000)::bigint) FROM eshop.orders o
  JOIN analytics.conversion_facts snapshot ON snapshot."order"=o.id AND snapshot.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')
  LEFT JOIN analytics.conversion_facts paid ON paid."order"=o.id AND paid.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
- CROSS JOIN LATERAL (SELECT public.payment_method_is_online_internal((SELECT pi.payment_method FROM eshop.payment_info pi
-   WHERE pi.id=o.payment_info)) IS TRUE AS online) method
- CROSS JOIN LATERAL (SELECT CASE WHEN public.form_order_purchase_timing_internal(o.id)='order' AND NOT method.online
+ CROSS JOIN LATERAL (SELECT coalesce(snapshot.payload->>'purchase_timing','order') AS timing) cohort
+ CROSS JOIN LATERAL (SELECT CASE WHEN cohort.timing='order'
    THEN snapshot.created_at ELSE paid.created_at END + interval '47 hours' expires_at) meta
  WHERE o.id=p_order AND jsonb_typeof(snapshot.payload->'ecommerce')='object'
  AND EXISTS(SELECT FROM public.form_measurement_decision_internal(o.form) d WHERE d.conversion_eligible)
- -- Offline payments release at order acceptance; hosted card payments only after
- -- the eligible full-payment fact, so an abandoned card checkout is never a purchase.
- AND ((public.form_order_purchase_timing_internal(o.id)='order' AND (NOT method.online OR paid.event_id IS NOT NULL)) OR
-   (paid.event_id IS NOT NULL
+ -- Keep timing frozen at order creation. New hosted cards and legacy
+ -- paid-mode orders both require a still-eligible full payment.
+ AND (cohort.timing='order' OR
+   (cohort.timing IN ('paid','card_paid') AND paid.event_id IS NOT NULL
     AND public.form_paid_conversion_eligible_internal(o.id)
     AND snapshot.payload#>'{ecommerce,value}'=paid.payload->'value'
     AND snapshot.payload#>'{ecommerce,currency}'=paid.payload->'currency'));
@@ -237,7 +239,7 @@ BEGIN
  RETURN jsonb_build_object('dataset',connector.dataset,'accessToken',token,'testEventCode',connector.test_event_code,
   -- Order-time browser purchases and CAPI share one identity, so Meta can
   -- deduplicate an organizer Pixel that still sends Purchase (48 h window).
-  'eventId',CASE WHEN public.form_order_purchase_timing_internal(p_order_id)='order' THEN coalesce((SELECT c.event_id
+  'eventId',CASE WHEN public.form_order_purchase_timing_internal(p_order_id) IN ('order','card_paid') THEN coalesce((SELECT c.event_id
    FROM analytics.conversion_facts c WHERE c."order"=p_order_id
     AND c.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')),fact.event_id) ELSE fact.event_id END,
   'eventTime',floor(extract(epoch FROM fact.created_at)),
@@ -354,8 +356,7 @@ BEGIN
   'metaAnalytics',public.form_meta_purchase_datalayer_internal(o.id),
   -- Paid cohorts and hosted card payments release purchase when the buyer returns.
   -- Card purchases stay replayable only shortly after payment, not on a ticket check weeks later.
-  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.payment_method_is_online_internal(
-   (SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)) IS TRUE AND EXISTS(SELECT FROM analytics.conversion_facts pf
+  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.form_order_purchase_timing_internal(o.id)='card_paid' AND EXISTS(SELECT FROM analytics.conversion_facts pf
    WHERE pf."order"=o.id AND pf.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
     AND pf.created_at>statement_timestamp()-interval '47 hours')) THEN public.form_purchase_datalayer_internal(o.id) END,
   'payment',public.customer_order_payment_internal(o.id),

@@ -25,7 +25,7 @@ const variable=(name,type,parameter)=>{
 };
 const dl=path=>'dl.'+path;
 for(const path of ['form_embedded','meta_purchase_allowed','ecommerce.transaction_id','ecommerce.value','ecommerce.currency','ecommerce.items',
- 'user_data.email','user_data.phone_number',...contextNames,...leadNames,'payment_status']) {
+ 'user_data.email','user_data.phone_number',...contextNames,...leadNames]) {
  variable(dl(path),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name',path)]);
 }
 const constants={
@@ -59,6 +59,7 @@ const metaProperties=js('Meta properties',`
   });
  }
  return result;`);
+variable(dl('payment_status'),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name','payment_status')]);
 const equals=(name,value)=>({type:'EQUALS',parameter:[p('arg0',ref(name)),p('arg1',value)]});
 const triggers=events.map((event,index)=>withFolder({triggerId:String(index+1),name:'event - Festapp - '+event.name,
  type:'CUSTOM_EVENT',customEventFilter:[equals('_event',event.name)],filter:[equals(dl('form_embedded'),'true')]}));

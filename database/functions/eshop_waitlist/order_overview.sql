@@ -168,8 +168,7 @@ BEGIN
   'metaAnalytics',public.form_meta_purchase_datalayer_internal(o.id),
   -- Paid cohorts and hosted card payments release purchase when the buyer returns.
   -- Card purchases stay replayable only shortly after payment, not on a ticket check weeks later.
-  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.payment_method_is_online_internal(
-   (SELECT pi.payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info)) IS TRUE AND EXISTS(SELECT FROM analytics.conversion_facts pf
+  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.form_order_purchase_timing_internal(o.id)='card_paid' AND EXISTS(SELECT FROM analytics.conversion_facts pf
    WHERE pf."order"=o.id AND pf.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
     AND pf.created_at>statement_timestamp()-interval '47 hours')) THEN public.form_purchase_datalayer_internal(o.id) END,
   'payment',public.customer_order_payment_internal(o.id),

@@ -53,6 +53,10 @@ BEGIN
  replay:=public.create_ticket_order_client_sync_v1(jsonb_set(payload,'{stripePaymentSource,tokenHash}',to_jsonb(repeat('d',64))),command,client);
  PERFORM assert_eq(replay#>>'{data,order,id}',oid::text,'same command retains original order and source');
  PERFORM assert_eq(replay#>'{data,analytics}','null'::jsonb,'receipt replay has no purchase');
+ PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'card_paid','only new hosted card orders wait for payment');
+ UPDATE analytics.conversion_facts f SET payload=jsonb_set(f.payload,'{purchase_timing}','"order"') WHERE "order"=oid AND kind='purchase';
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'payment_status','pending','legacy order-time card facts preserve their original release timing');
+ UPDATE analytics.conversion_facts f SET payload=jsonb_set(f.payload,'{purchase_timing}','"card_paid"') WHERE "order"=oid AND kind='purchase';
  PERFORM assert_eq((SELECT count(*) FROM eshop.stripe_checkout_attempts WHERE order_id=oid),1::bigint,'replay cannot create another attempt');
 
  PERFORM public.attach_stripe_handoff_internal(oid,command,encode(extensions.digest(repeat('e',64),'sha256'),'hex'),false);
@@ -155,6 +159,8 @@ BEGIN
  event:=event||jsonb_build_object('id','evt_cardFull','type','refund.updated');
  PERFORM public.ingest_stripe_payment_internal(attempt.id,(sync_claim->>'lease')::uuid,event,facts);
  PERFORM assert_eq(public.stripe_order_payment_projection_internal(oid)->>'status','refunded','full refund remains distinct from debt');
+ PERFORM assert_true(EXISTS(SELECT FROM analytics.conversion_facts WHERE "order"=oid AND kind='order_fully_paid'),'original paid fact remains available for auditing');
+ PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'a fully refunded card order cannot release a paid browser purchase');
  PERFORM assert_eq((SELECT count(*) FROM public.get_order_tickets_internal(oid) WHERE state<>'storno'),0::bigint,'full refund cancels unused tickets');
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),123.45::numeric,'refund preserves original sale amount');
  sync_claim:=public.claim_stripe_sync_internal('acct_createFixture',false,attempt.id,NULL,'pi_cardOrder');
