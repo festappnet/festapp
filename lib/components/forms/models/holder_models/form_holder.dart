@@ -74,23 +74,31 @@ class FormHolder {
   String? paymentCurrency;
   String? paymentConnectionId;
 
-  /// Order fields for the method confirmed in the preview. A single method
-  /// shown without a choice is submitted too: the server never guesses among
-  /// several offered methods. Free orders confirm no method and submit none.
-  Map<String, dynamic> paymentOrderFields(String surface) {
+  /// Checkout fields every native order submits, including waitlist offer
+  /// acceptance and free orders. Like the web checkout, the client declares
+  /// that it renders cash reservations and orders without a payment deadline;
+  /// the server refuses those instructions to clients that do not.
+  ///
+  /// The method confirmed in the preview is submitted too, also a single one
+  /// shown without a choice: the server never guesses among several offered
+  /// methods. Free orders confirm no method and submit none. Hosted checkout
+  /// supports only full payment and overrides a preview deposit choice.
+  Map<String, dynamic> orderSubmissionFields(String surface) {
     final method = paymentMethod;
-    if (method == null) return {};
-    final hosted = paymentConnectors.getHosted(method);
-    if (hosted == null) return {'payment_method': method};
-    return {
-      'payment_method': method,
+    final fields = <String, dynamic>{
+      if (paymentType != null) 'payment_type': paymentType,
+      if (method != null) 'payment_method': method,
       'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
-      'payment_type': 'full',
-      'expected_payment_amount_minor': paymentAmountMinor,
-      'expected_payment_currency': paymentCurrency,
-      hosted.orderConnectionField: paymentConnectionId,
-      'payment_surface': surface,
     };
+    final hosted = paymentConnectors.getHosted(method);
+    if (hosted != null) {
+      fields['payment_type'] = 'full';
+      fields['expected_payment_amount_minor'] = paymentAmountMinor;
+      fields['expected_payment_currency'] = paymentCurrency;
+      fields[hosted.orderConnectionField] = paymentConnectionId;
+      fields['payment_surface'] = surface;
+    }
+    return fields;
   }
 
   TicketHolder? getTicket() =>

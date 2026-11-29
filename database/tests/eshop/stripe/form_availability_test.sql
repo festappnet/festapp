@@ -100,4 +100,28 @@ BEGIN
  PERFORM assert_eq((SELECT pi.payment_method FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info WHERE o.id=oid),'bank','order records the chosen bank transfer');
  PERFORM assert_eq((SELECT pi.bank_account FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info WHERE o.id=oid),bank,'bank order is paid to the organizer account');
  PERFORM assert_eq((SELECT count(*) FROM eshop.stripe_checkout_attempts WHERE order_id=oid),0::bigint,'bank order never creates a card checkout');
+ -- Without a payment deadline, the order is accepted only from a client that
+ -- declares it can present one; current web and native checkouts do.
+ UPDATE public.forms SET data=data||'{"payment_deadline":{"mode":"none"}}'::jsonb WHERE id=f;
+ SELECT count(*) INTO orders_before FROM eshop.orders WHERE form=f;
+ result:=public.create_ticket_order_client_sync_v1((payload-'client_capabilities')||'{"payment_method":"bank"}'::jsonb,extensions.gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','PAYMENT_CLIENT_UPDATE_REQUIRED','an undeclared client cannot receive an order without a deadline: '||result::text);
+ PERFORM assert_eq((SELECT count(*) FROM eshop.orders WHERE form=f),orders_before,'a refused client creates no order');
+ result:=public.create_ticket_order_client_sync_v1(payload||'{"payment_method":"bank"}'::jsonb,extensions.gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','bank without a deadline succeeds with declared capabilities: '||result::text);
+ oid:=(result#>>'{data,order,id}')::bigint;
+ PERFORM assert_true((SELECT pi.payment_method='bank' AND pi.deadline IS NULL FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info WHERE o.id=oid),'bank order has no payment deadline');
+ -- Cash is offered alone. The method and the cash capability are both declared.
+ UPDATE public.forms SET data='{"payments":{"bankEnabled":false,"cashEnabled":true,"cashInstructions":"Pay at the entrance.","providerConnections":{}}}'::jsonb,bank_account=NULL WHERE id=f;
+ DELETE FROM eshop.unit_bank_accounts WHERE unit=u;
+ PERFORM public.validate_form_payment_configuration_internal(f);
+ PERFORM assert_eq(public.form_payment_availability_internal(f)->'available','["cash"]'::jsonb,'cash alone is offered');
+ SELECT count(*) INTO orders_before FROM eshop.orders WHERE form=f;
+ result:=public.create_ticket_order_client_sync_v1((payload-'client_capabilities')||'{"payment_method":"cash"}'::jsonb,extensions.gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','PAYMENT_CLIENT_UPDATE_REQUIRED','an undeclared client cannot receive a cash reservation: '||result::text);
+ PERFORM assert_eq((SELECT count(*) FROM eshop.orders WHERE form=f),orders_before,'a refused cash client creates no order');
+ result:=public.create_ticket_order_client_sync_v1(payload||'{"payment_method":"cash"}'::jsonb,extensions.gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','cash with declared capabilities succeeds: '||result::text);
+ oid:=(result#>>'{data,order,id}')::bigint;
+ PERFORM assert_eq((SELECT pi.payment_method FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info WHERE o.id=oid),'cash','order records cash');
 END $$;

@@ -662,10 +662,8 @@ class _FormPageState extends State<FormPage> {
         'code': confirmedDiscount['code'],
         'fingerprint': confirmedDiscount['fingerprint'],
       };
-    if (formHolder!.paymentType != null) {
-      data['payment_type'] = formHolder!.paymentType;
-    }
-    data.addAll(formHolder!.paymentOrderFields(paymentSurface()));
+    // Shared by checkout and waitlist offer acceptance below.
+    data.addAll(formHolder!.orderSubmissionFields(paymentSurface()));
     formResult = data;
     await submittingController.rememberReservation();
     final submittedCapability = submittingController.capability;

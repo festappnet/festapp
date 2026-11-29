@@ -10,7 +10,12 @@ import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/holder_models/form_holder.dart';
 import 'package:fstapp/components/forms/models/holder_models/ticket_holder.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
+import 'package:fstapp/components/forms/waitlist_commands.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../support/fixtures/client_command_response_fixture.dart';
 import '../../support/fixtures/widget_environment_fixture.dart';
 
 const connection = '12345678-1234-4234-8234-123456789abc';
@@ -166,14 +171,16 @@ void main() {
     ...options(),
     'bank': {'available': true},
   };
+  const capabilities = ['cash_reservations', 'no_payment_deadline'];
   Future<FormHolder> confirm(
     WidgetTester tester, {
     required Map<String, dynamic> payments,
     double totalPrice = 100,
     String surface = 'web',
     String? choose,
+    String? paymentType,
   }) async {
-    final h = holder();
+    final h = holder()..paymentType = paymentType;
     await env().pumpWidget(
       tester,
       MaterialApp(
@@ -203,11 +210,28 @@ void main() {
     return h;
   }
 
+  // The same merge FormPage._sendOrder applies to the mounted form answers
+  // before sending a checkout or a waitlist offer acceptance.
+  Map<String, dynamic> order(FormHolder h, String surface) =>
+      {'form': 'form-key', 'email': 'buyer@example.test'}
+        ..addAll(h.orderSubmissionFields(surface));
+
   testWidgets(
     'bank chosen next to a ready card provider is submitted as bank',
     (tester) async {
-      final h = await confirm(tester, payments: bankAndCard(), choose: 'bank');
-      expect(h.paymentOrderFields('web'), {'payment_method': 'bank'});
+      final h = await confirm(
+        tester,
+        payments: bankAndCard(),
+        choose: 'bank',
+        paymentType: 'deposit',
+      );
+      expect(order(h, 'web'), {
+        'form': 'form-key',
+        'email': 'buyer@example.test',
+        'payment_type': 'deposit',
+        'payment_method': 'bank',
+        'client_capabilities': capabilities,
+      });
     },
   );
   testWidgets(
@@ -219,10 +243,18 @@ void main() {
         surface: 'embed',
       );
       expect(find.byType(RadioListTile<String>), findsNothing);
-      expect(h.paymentOrderFields('embed'), {'payment_method': 'bank'});
+      expect(order(h, 'embed'), {
+        'form': 'form-key',
+        'email': 'buyer@example.test',
+        'payment_type': 'full',
+        'payment_method': 'bank',
+        'client_capabilities': capabilities,
+      });
     },
   );
-  testWidgets('cash-only order submits cash', (tester) async {
+  testWidgets('cash-only order declares cash reservation support', (
+    tester,
+  ) async {
     final h = await confirm(
       tester,
       payments: {
@@ -232,27 +264,79 @@ void main() {
         'bank': {'available': false},
       },
     );
-    expect(h.paymentOrderFields('web'), {'payment_method': 'cash'});
+    expect(order(h, 'web'), {
+      'form': 'form-key',
+      'email': 'buyer@example.test',
+      'payment_type': 'full',
+      'payment_method': 'cash',
+      'client_capabilities': capabilities,
+    });
   });
-  testWidgets('card order keeps its hosted checkout fields', (tester) async {
+  testWidgets('card order keeps hosted fields and forces full payment', (
+    tester,
+  ) async {
     final h = await confirm(
       tester,
       payments: bankAndCard(),
       totalPrice: 123.45,
+      paymentType: 'deposit',
     );
-    expect(h.paymentOrderFields('web'), {
-      'payment_method': 'stripe',
-      'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+    expect(order(h, 'web'), {
+      'form': 'form-key',
+      'email': 'buyer@example.test',
       'payment_type': 'full',
+      'payment_method': 'stripe',
+      'client_capabilities': capabilities,
       'expected_payment_amount_minor': 12345,
       'expected_payment_currency': 'CZK',
       'stripe_connection_id': connection,
       'payment_surface': 'web',
     });
   });
-  testWidgets('free order submits no payment method', (tester) async {
+  testWidgets('free order declares capabilities without a payment method', (
+    tester,
+  ) async {
     final h = await confirm(tester, payments: bankAndCard(), totalPrice: 0);
-    expect(h.paymentOrderFields('web'), isEmpty);
+    expect(order(h, 'web'), {
+      'form': 'form-key',
+      'email': 'buyer@example.test',
+      'payment_type': 'full',
+      'client_capabilities': capabilities,
+    });
+  });
+  test('waitlist offer acceptance sends the same checkout fields', () async {
+    // As confirmed by the preview for bank chosen next to a card provider.
+    final h = holder()
+      ..paymentType = 'full'
+      ..paymentMethod = 'bank';
+    final sent = <Map<String, dynamic>>[];
+    final client = SupabaseClient(
+      'https://example.test',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sent.add(body);
+        return http.Response(
+          jsonEncode(
+            commandResponseFixture(body['commandId'], data: {'code': 200}),
+          ),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final details = order(h, 'web');
+    await WaitlistCommands(client).accept(
+      offerId: 'offer',
+      token: 'capability',
+      ticketIds: [1],
+      orderDetails: details,
+    );
+    expect(sent.single['orderDetails'], details);
+    expect(sent.single['orderDetails']['payment_method'], 'bank');
+    expect(sent.single['orderDetails']['client_capabilities'], capabilities);
   });
   test('A06 editor save retains chosen configuration and excludes server availability', () {
     final draft = FormEditorDraft.fromJson({
