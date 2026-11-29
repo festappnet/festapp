@@ -13,6 +13,7 @@ import shutil
 
 
 AUTHORING_CONTEXT = 'send-custom-email/authoringContext.ts'
+META_PURCHASE_SENDER = 'process-meta-purchases/metaPurchase.ts'
 APPLE_WALLET_MODULE = '_shared/appleWallet.ts'
 ORDER_SEATING_CONSUMERS = {'_shared/orderOverview.ts', '_shared/changeOverview.ts'}
 TICKET_RENDER_MODULE = '_shared/ticketRenderData.ts'
@@ -163,11 +164,13 @@ def exact_shared_plan(source, base, modules):
     planned = {}
     for name in sorted(modules):
         path = source / name
-        require((name in {AUTHORING_CONTEXT, EMAIL_PREVIEW_FIXTURE} or re.fullmatch(
+        require((name in {AUTHORING_CONTEXT, EMAIL_PREVIEW_FIXTURE, META_PURCHASE_SENDER} or re.fullmatch(
                     r'_shared/(?:[A-Za-z][A-Za-z0-9_.-]*\.(?:ts|js|mjs)|translations/translations\.[a-z]{2}\.ts)', name))
                 and name in base['files'] and path.is_file()
                 and path.resolve() == source.resolve() / name,
                 'Exact replacement requires an existing allowed runtime file')
+        if name == META_PURCHASE_SENDER:
+            require(not imports(path), 'Exact Meta Purchase sender must be dependency-free')
         if name == APPLE_WALLET_MODULE:
             require(all(asset in base['files'] for asset in APPLE_ICON_ASSETS),
                     'Exact Apple Wallet replacement requires installed icons')
@@ -202,6 +205,8 @@ def stage_exact_shared(current, stage, manifest):
             require(before <= after and after - before <= AUTHORING_QR_IMPORTS
                     and all(resource in base['files'] for resource in AUTHORING_QR_RESOURCES),
                     'Exact authoring replacement changes dependencies')
+        elif name == META_PURCHASE_SENDER:
+            require(not before and not after, 'Exact Meta Purchase replacement changes dependencies')
         elif name in ORDER_SEATING_CONSUMERS and TICKET_RENDER_MODULE in modules:
             require(after - before <= {'./ticketRenderData.ts'},
                     'Exact order overview replacement changes dependencies')
