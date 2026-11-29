@@ -217,6 +217,7 @@ BEGIN
 END $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(NULL); c jsonb; p jsonb; q jsonb; r jsonb; oid bigint; conn uuid; source jsonb;
+ attempt eshop.stripe_checkout_attempts; claim jsonb; facts jsonb; event jsonb; prior_role text:=current_setting('request.jwt.claim.role',true);
 BEGIN
  UPDATE public.forms SET is_open=true WHERE id=(x->>'form')::bigint;
  UPDATE public.occasions SET features='[{"code":"discount_codes","is_enabled":true}]' WHERE id=(x->>'occasion')::bigint;
@@ -241,6 +242,24 @@ BEGIN
  UPDATE eshop.orders SET state='paid' WHERE id=oid;
  PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'an admission state without the full-payment fact releases no card purchase');
  INSERT INTO analytics.conversion_facts("order",kind,event_id,payload) VALUES(oid,'order_fully_paid',gen_random_uuid(),'{"value":90,"currency":"CZK"}');
+ PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'a stored fact without settled funds releases no card purchase');
+ DELETE FROM analytics.conversion_facts WHERE "order"=oid AND kind='order_fully_paid';
+ UPDATE eshop.orders SET state='ordered' WHERE id=oid;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ SELECT * INTO STRICT attempt FROM eshop.stripe_checkout_attempts WHERE order_id=oid;
+ claim:=public.claim_stripe_checkout_internal(repeat('1',64),false);
+ PERFORM assert_eq(claim->>'disposition','dispatch','discounted order can start Stripe checkout');
+ PERFORM public.commit_stripe_checkout_session_internal(attempt.id,(claim->>'lease')::uuid,'cs_test_discountCard',
+  'https://checkout.stripe.com/c/pay/cs_test_discountCard',extract(epoch FROM attempt.reservation_expires_at)::bigint);
+ claim:=public.claim_stripe_sync_internal('acct_discountFixture',false,attempt.id,'cs_test_discountCard',NULL);
+ facts:=jsonb_build_object('observedAt',clock_timestamp(),'sessionId','cs_test_discountCard','paymentIntentId','pi_discountCard','sessionStatus','complete',
+  'movements',jsonb_build_array(jsonb_build_object('providerId','pi_discountCard','kind','payment','amountMinor',9000,'currency','CZK',
+   'occurredAt',extract(epoch FROM attempt.created_at)::bigint)), 'disputes','[]'::jsonb);
+ event:=jsonb_build_object('id','evt_discountCardPaid','bodyHash',repeat('a',64),'accountId','acct_discountFixture','livemode',false,
+  'type','checkout.session.completed','created',extract(epoch FROM now())::bigint);
+ r:=public.ingest_stripe_payment_internal(attempt.id,(claim->>'lease')::uuid,event,facts);
+ PERFORM assert_eq(r#>>'{data,committed}','true','provider settlement commits the discounted payment');
+ PERFORM set_config('request.jwt.claim.role',coalesce(prior_role,''),true);
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event','purchase','the confirmed card order releases the discounted purchase');
  PERFORM assert_eq((public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,value}')::numeric,90::numeric,'purchase uses the charged discounted value');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event_id',public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,transaction_id}','discounted purchase shares its UUID');
