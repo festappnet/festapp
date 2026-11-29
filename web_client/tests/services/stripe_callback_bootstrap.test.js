@@ -103,8 +103,11 @@ for (const [provider, path, extraQuery] of [
     const { measurementManifest, measurementProtocol, measurementNamespace } = await import('../../src/components/forms/form_measurement_contract.js');
     const { policy, purchase, settle } = await import('../support/measurement_fixture.js');
     const update = createPaymentReturnMeasurement(win);
+    win.__FESTAPP_BUILD_VERSION__ = '0.20.664+1227';
     win.measurementModule = Promise.resolve({updatePaymentReturnMeasurement:update});
-    const execute = bootstrap.replace("import('/payment-return-measurement.js')", 'window.measurementModule');
+    let importedModuleUrl;
+    win.loadMeasurementModule = url => { importedModuleUrl = url; return win.measurementModule; };
+    const execute = bootstrap.replace('import(measurementModuleUrl)', 'window.loadMeasurementModule(measurementModuleUrl)');
     assert.notEqual(execute, bootstrap, 'invoke the actual return bootstrap adapter');
     win.eval(execute);
     assert.deepEqual(JSON.parse(win.__festappPaymentLink), {provider, kind:'return', token});
@@ -138,6 +141,7 @@ for (const [provider, path, extraQuery] of [
     win.document.cookie = consentCookie + '-source=; Max-Age=0; Path=/';
 
     read(fact, readPolicy);await settle();
+    assert.equal(importedModuleUrl, '/payment-return-measurement.js?v=0.20.664%2B1227');
     const frame = win.document.querySelector('iframe');
     assert.ok(frame);
     assert.equal(frame.referrerPolicy, 'no-referrer');
