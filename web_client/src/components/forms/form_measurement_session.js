@@ -20,10 +20,11 @@ export function hasBrowserSession(win) {
 // Construction is inert. Sources and transports never decide to grant access.
 export class FormMeasurementSession {
     constructor({win=window, model, policySource, consentSource, identitySource, transport,
-        entryAllowed, authorizedOrderScope=null, onActive=()=>{}, onConsent=()=>{}, allowMetaPurchase=()=>true, clock=()=>Date.now()}) {
+        entryAllowed, authorizedOrderScope=null, authorizedPaymentReturnPath=null, onActive=()=>{}, onConsent=()=>{}, allowMetaPurchase=()=>true, clock=()=>Date.now()}) {
         Object.assign(this,{win,model,policySource,consentSource,identitySource,transport,onActive,onConsent,allowMetaPurchase,clock});
         this.authorizedOrderScope=authorizedOrderScope;
-        this.entryAllowed=this.orderContextAllowed() || (entryAllowed ?? publicFormLocation(win.location,{entry:true})) && documentEntryAllowed(win);
+        this.authorizedPaymentReturnPath=authorizedPaymentReturnPath;
+        this.entryAllowed=this.orderContextAllowed() || this.paymentReturnContextAllowed() || (entryAllowed ?? publicFormLocation(win.location,{entry:true})) && documentEntryAllowed(win);
         this.policyVerification=0; this.contextEpoch=0; this.pendingConversions=new Map(); this.deliveredConversions=new Set();
         this.generation=0; this.state='blocked'; this.consent=measurementConsent(false);
     }
@@ -79,7 +80,7 @@ export class FormMeasurementSession {
         const {location}=this.win;
         // Only the already allowed public form overlays share a context with
         // the form beneath them. Query, private routes and identity keep their gates.
-        return publicFormLocation(location,{link:this.model.link}) ? location.href.split('#')[0] : null;
+        return (this.paymentReturnContextAllowed() || publicFormLocation(location,{link:this.model.link})) ? location.href.split('#')[0] : null;
     }
     // Set only after a successful buyer-capability RPC. Never exported to runtime.
     orderContextAllowed() {
@@ -96,9 +97,16 @@ export class FormMeasurementSession {
         return q.get('token')===scope.token && q.get('order_id')===String(scope.orderId) &&
             /^[a-f0-9]{64}$/.test(scope.token) && Number.isSafeInteger(scope.orderId) && scope.orderId>0;
     }
+    // Set only by the paid return projection adapter, after bootstrap removed provider parameters.
+    paymentReturnContextAllowed() {
+        const {pathname, search, hash}=this.win.location;
+        return pathname===this.authorizedPaymentReturnPath && !search && !hash &&
+            /^\/(?:app\/)?(?:stripe|payments\/[a-z][a-z0-9_-]{0,31})\/return$/.test(pathname) &&
+            this.win.self===this.win.top;
+    }
     contextAllowed() {
         try {return !this.disposed && !this.suspended && this.entryAllowed &&
-            !this.model.demoSimulation && (this.orderContextAllowed() || publicFormLocation(this.win.location,{link:this.model.link}));} catch {return false;}
+            !this.model.demoSimulation && (this.orderContextAllowed() || this.paymentReturnContextAllowed() || publicFormLocation(this.win.location,{link:this.model.link}));} catch {return false;}
     }
     refresh() {
         if (this.disposed) return Promise.resolve();
@@ -118,6 +126,7 @@ export class FormMeasurementSession {
             if (consentChanged) this.consentManifest=consentManifest;
             this.until=this.clock()+Math.min(60,Math.max(0,Number(policy?.valid_for_seconds)||0))*1000;
             if (consentChanged || !this.consentConnected || this.consentStaff!==(policy?.visitor_role==='staff')) this.connectConsent();
+            else this.consentSource.refresh?.(policy);
             this.win.clearTimeout(this.expiry);
             this.expiry=this.win.setTimeout(()=>{this.invalidate();},Math.max(0,this.until-this.clock()));
             this.transport.renew?.(this.consentDeadline());

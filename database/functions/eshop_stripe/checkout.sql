@@ -88,7 +88,9 @@ BEGIN
   AND c.scope='return_read' AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
   AND EXISTS(SELECT 1 FROM eshop.stripe_checkout_attempts WHERE id=c.attempt_id AND livemode=p_livemode);
  IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
- RETURN public.provider_order_payment_projection_internal(cap.order_id)-'allowedActions'||jsonb_build_object('allowedActions',jsonb_build_array('refresh'));
+ RETURN public.provider_order_payment_projection_internal(cap.order_id)-'allowedActions'
+  ||jsonb_build_object('allowedActions',jsonb_build_array('refresh'))
+  ||public.form_payment_return_measurement_internal(cap.order_id);
 END $$;
 REVOKE ALL ON FUNCTION public.read_stripe_return_internal(text,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.read_stripe_return_internal(text,boolean) TO service_role;

@@ -227,7 +227,8 @@ BEGIN
  VALUES((x->>'organization')::bigint,(x->>'unit')::bigint,'acct_discountFixture',false,'connected',false,true,true,true) RETURNING id INTO conn;
  INSERT INTO eshop.stripe_runtime_policy(organization_id,livemode,new_payments_enabled,online_admission_verified,reservation_policy_verified,dispute_policy_accepted,supported_surfaces)
  VALUES((x->>'organization')::bigint,false,true,true,true,true,ARRAY['web']);
- INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason) VALUES((x->>'organization')::bigint,true,1,'fixture','discount conversion');
+ INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason,card_return_origins)
+ VALUES((x->>'organization')::bigint,true,1,'fixture','discount conversion',ARRAY['https://tickets.example']);
  UPDATE public.forms SET data=jsonb_build_object('analytics',jsonb_build_object('enabled',true),'payments',jsonb_build_object('bankEnabled',false,'providerConnections',jsonb_build_object('stripe',conn))) WHERE id=(x->>'form')::bigint;
  c:=public.save_discount_code((x->>'occasion')::bigint,'{"code":"CARD10","kind":"percent","value":1000,"isActive":true}');
  source:=jsonb_build_object('tokenHash',encode(extensions.digest(repeat('1',64),'sha256'),'hex'),'returnHash',encode(extensions.digest(repeat('2',64),'sha256'),'hex'),'contentHash',repeat('c',64),'sealed',jsonb_build_object('v','1','iv','fixture','ciphertext','fixture'));

@@ -44,6 +44,9 @@
   Cache-Control: no-store
   Referrer-Policy: no-referrer
 
+/payment-return-measurement.js
+  Cache-Control: no-store
+
 /stripe/return
   Cache-Control: no-store
   Referrer-Policy: no-referrer

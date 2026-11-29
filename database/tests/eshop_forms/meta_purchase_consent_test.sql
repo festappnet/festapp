@@ -289,7 +289,7 @@ BEGIN
    DELETE FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
   END IF;
   UPDATE analytics.meta_purchase_connectors SET enabled=true WHERE unit=un;
-  PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','CAPI never delays the browser purchase');
+  PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'paid','the legacy card cohort still honors CAPI');
   IF mode IN ('order','legacy') THEN
    PERFORM assert_eq(public.form_order_purchase_timing_internal(oid),'order','old order cohort remains order after enablement');
   ELSIF mode='paid_without_capi' THEN
@@ -618,7 +618,7 @@ BEGIN
  PERFORM assert_eq((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)),un,'configured organizer selected');
  UPDATE analytics.meta_purchase_connectors SET paused_at=clock_timestamp() WHERE unit=un;
  PERFORM assert_true((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)) IS NULL,'pause blocks CAPI collection');
- PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'order','pause keeps the order-time browser purchase');
+ PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(fid)),'paid','pause preserves the legacy browser timing for unverified storefronts');
  UPDATE analytics.meta_purchase_connectors SET paused_at=NULL WHERE unit=un;
  UPDATE analytics.meta_purchase_connectors SET enabled=false WHERE unit=un;
  PERFORM assert_true((SELECT capi_unit FROM public.form_measurement_decision_internal(fid)) IS NULL,'connector disabled blocks collection');

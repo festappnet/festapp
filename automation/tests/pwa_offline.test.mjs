@@ -243,7 +243,7 @@ try {
       if (url.includes('/web-assets/index.js')) {
         return new Response('web client bundle');
       }
-      if (url.includes('/payments/other/')) return new Response('private payment from network');
+      if (url.includes('/payments/other/') || url.endsWith('/payment-return-measurement.js')) return new Response('private payment from network');
       if (url.includes('/napoveda/')) return new Response('public help from network');
       throw new Error(`unexpected network request: ${url}`);
     },
@@ -839,8 +839,8 @@ try {
   networkAvailable=false;
   assert.equal(await (await dispatchFetch(marketingRoot)).text(),'<html>generic event list</html>');
   networkAvailable = true;
-  for (const path of ['/payments/other/pay', '/app/payments/other/return']) {
-    const request = new Request('https://app.test' + path + '?token=private-proof');
+  for (const path of ['/payments/other/pay', '/app/payments/other/return', '/payment-return-measurement.js']) {
+    const request = new Request('https://app.test' + path + (path.endsWith('.js') ? '' : '?token=private-proof'));
     assert.equal(await (await dispatchFetch(request)).text(), 'private payment from network');
     networkAvailable = false;
     await assert.rejects(dispatchFetch(request), /offline/, 'private payment cannot fall back to an offline shell');

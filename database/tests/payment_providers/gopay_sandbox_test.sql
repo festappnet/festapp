@@ -14,6 +14,10 @@ BEGIN
  SELECT other_occasion,'Druhý prodej',gen_random_uuid()::text,true,bank_account FROM public.forms WHERE id=f
  RETURNING id INTO other_form;
  PERFORM set_config('request.jwt.claim.role','service_role',true);
+ UPDATE public.organizations SET data=coalesce(data,'{}')||'{"FORM_MEASUREMENT_ENABLED":true}'::jsonb WHERE id=org;
+ UPDATE public.units SET data=coalesce(data,'{}')||'{"measurement_enabled":true,"measurement_privacy_url":"https://organizer.example/privacy"}'::jsonb WHERE id=unit_id;
+ UPDATE public.forms SET data=coalesce(data,'{}')||'{"analytics":{"enabled":true}}'::jsonb WHERE id=f;
+ INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason,card_return_origins) VALUES(org,true,1,'test','disposable conversion fixture',ARRAY[merchant_origin]);
  connection:=public.configure_gopay_sandbox_connection_internal(org,unit_id,'8123456789',merchant_origin,'Testovací pořadatel',ARRAY[f,other_form]);
  BEGIN
   PERFORM public.configure_gopay_sandbox_connection_internal(org,unit_id,'8123456789',
@@ -60,6 +64,7 @@ BEGIN
   'connectorState',jsonb_build_object('goPayState','PAYMENT_METHOD_CHOSEN'),'movements','[]'::jsonb,'disputes','[]'::jsonb);
  result:=public.gopay_runtime_internal('ingest',jsonb_build_object('attemptId',attempt.id,'lease',claim->>'lease','facts',facts));
  PERFORM assert_eq(result#>>'{payment,status}','pending','pending authorization removes pay action');
+ PERFORM assert_false(public.gopay_runtime_internal('read',jsonb_build_object('token',repeat('b',64),'scope','return_read')) ? 'returnMeasurement','GoPay return waits for confirmed settlement');
  UPDATE eshop.gopay_attempts SET last_synced_at=clock_timestamp()-interval '7 seconds' WHERE id=attempt.id;
  PERFORM public.gopay_runtime_internal('callback_schedule',jsonb_build_object('paymentId',remote_id));
  claim:=public.gopay_runtime_internal('claim_sync',jsonb_build_object('attemptId',attempt.id,'accountId','8123456789'));
@@ -69,6 +74,10 @@ BEGIN
    'currency','CZK','occurredAt',extract(epoch FROM attempt.created_at)::bigint)),'disputes','[]'::jsonb);
  PERFORM public.gopay_runtime_internal('ingest',jsonb_build_object('attemptId',attempt.id,'lease',claim->>'lease','facts',facts));
  PERFORM assert_eq((SELECT state FROM eshop.orders WHERE id=new_order),'paid','verified GoPay status grants paid via shared lifecycle');
+ result:=public.gopay_runtime_internal('read',jsonb_build_object('token',repeat('b',64),'scope','return_read'));
+ PERFORM assert_eq(result#>>'{returnMeasurement,purchase,event_id}',
+  (SELECT event_id::text FROM analytics.conversion_facts WHERE "order"=new_order AND kind='purchase'),'GoPay return projects the frozen purchase identity');
+ PERFORM assert_false(public.gopay_runtime_internal('read',jsonb_build_object('token',repeat('a',64),'scope','order_pay')) ? 'returnMeasurement','GoPay pay token cannot obtain return measurement');
  PERFORM assert_true(EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=new_order AND message_kind='order_tickets'),'shared lifecycle queues ticket delivery');
  PERFORM assert_true((SELECT next_reconcile_at='infinity' FROM eshop.gopay_attempts WHERE id=attempt.id),'completed payments are not polled cyclically');
 END $$;

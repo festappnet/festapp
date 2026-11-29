@@ -166,11 +166,8 @@ BEGIN
  'orders',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'symbol',o.order_symbol,'state',o.state,'total',o.price,'currency',o.currency_code,
   'discount',o.data->'discount',
   'metaAnalytics',public.form_meta_purchase_datalayer_internal(o.id),
-  -- Paid cohorts and hosted card payments release purchase when the buyer returns.
-  -- Card purchases stay replayable only shortly after payment, not on a ticket check weeks later.
-  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid' OR (public.form_order_purchase_timing_internal(o.id)='card_paid' AND EXISTS(SELECT FROM analytics.conversion_facts pf
-   WHERE pf."order"=o.id AND pf.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
-    AND pf.created_at>statement_timestamp()-interval '47 hours')) THEN public.form_purchase_datalayer_internal(o.id) END,
+  'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid'
+   THEN public.form_purchase_datalayer_internal(o.id) ELSE public.form_card_purchase_datalayer_internal(o.id) END,
   'payment',public.customer_order_payment_internal(o.id),
   'answers',public.customer_order_answers_internal(f.id,o.data,false),
   'ticketIds',(SELECT coalesce(jsonb_agg(t.id ORDER BY t.id),'[]') FROM public.get_order_tickets_internal(o.id) t),

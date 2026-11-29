@@ -52,8 +52,23 @@
         if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) {
           window.__festappPaymentLink = JSON.stringify({provider,kind:isReturn?'return':handoff?'handoff':'pay',token});
         }
-        for (const key of ['return_handle','pay','handoff']) target.searchParams.delete(key);
-        if (provider === 'gopay' && isReturn) target.searchParams.delete('id');
+        if (isReturn) {
+          // Provider return parameters may contain payment identifiers. Preserve
+          // only the return capability in memory until Flutter consumes it.
+          target.search = '';
+          let revision = 0;
+          let measurement;
+          window.__festappUpdatePaymentReturnMeasurement = (payload, readPolicy) => {
+            const current = ++revision;
+            if (!measurement && !payload) return;
+            measurement ||= import('/payment-return-measurement.js');
+            measurement.then(module => {
+              if (current === revision) module.updatePaymentReturnMeasurement(payload, readPolicy);
+            }).catch(() => {}); // A measurement failure cannot affect payment status.
+          };
+        } else {
+          for (const key of ['return_handle','pay','handoff']) target.searchParams.delete(key);
+        }
         target.hash = '';
         window.history.replaceState(window.history.state, '', target.pathname + target.search);
         return;
@@ -559,7 +574,7 @@ installRuntimeState(window);
     atomic updates and offline cold starts.
   -->
   <script>
-    window.__FESTAPP_BUILD_VERSION__ = "0.20.664+1225";
+    window.__FESTAPP_BUILD_VERSION__ = "0.20.664+1226";
     window.__FESTAPP_LOCAL_DEVELOPMENT__ =
       ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
   </script>

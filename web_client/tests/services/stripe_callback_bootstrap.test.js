@@ -87,3 +87,93 @@ test('Barion departure and real shell bootstrap share the provider-bound history
   assert.deepEqual(JSON.parse(dom.window.__festappPaymentLink),{provider:'barion',kind:'pay',token});
  } finally {controller?.dispose();dom.window.close();Object.assign(globalThis,previous);}
 });
+
+for (const [provider, path, extraQuery] of [
+  ['stripe', '/stripe/return', ''],
+  ['gopay', '/app/payments/gopay/return', '&id=private-order'],
+  ['barion', '/payments/barion/return', '&paymentId=private-order'],
+]) {
+  test(`${provider} paid return uses the isolated runtime once with the existing consent and frozen event ID`, async t => {
+    const token = 'a'.repeat(64);
+    const { window: win } = new JSDOM('', {
+      url: `https://tickets.example${path}?return_handle=${token}${extraQuery}&gclid=untrusted#private`,
+      referrer: 'https://provider.example/checkout', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    const { createPaymentReturnMeasurement } = await import('../../src/components/forms/payment_return_measurement.js');
+    const { measurementManifest, measurementProtocol, measurementNamespace } = await import('../../src/components/forms/form_measurement_contract.js');
+    const { policy, purchase, settle } = await import('../support/measurement_fixture.js');
+    const update = createPaymentReturnMeasurement(win);
+    win.measurementModule = Promise.resolve({updatePaymentReturnMeasurement:update});
+    const execute = bootstrap.replace("import('/payment-return-measurement.js')", 'window.measurementModule');
+    assert.notEqual(execute, bootstrap, 'invoke the actual return bootstrap adapter');
+    win.eval(execute);
+    assert.deepEqual(JSON.parse(win.__festappPaymentLink), {provider, kind:'return', token});
+    assert.equal(win.location.href, 'https://tickets.example' + path);
+    delete win.__festappPaymentLink; // Flutter consumes this before it asks for status.
+    t.after(() => {update(null);win.close();});
+    const read = win.__festappUpdatePaymentReturnMeasurement;
+    let currentPolicy = {...policy};
+    const readPolicy = async () => JSON.stringify(currentPolicy);
+    const consentCookie = `festapp-measurement-1-2-${policy.processing_revision}`;
+    const fact = JSON.stringify({formLink:'summer',purchase:{
+      ...purchase, payment_status:'paid', meta_purchase_allowed:false, user_data:{email:'private@example.test'},
+      ecommerce:{...purchase.ecommerce,payment_type:'card'},
+    }});
+    const cookie = value => win.document.cookie = consentCookie + '=' + encodeURIComponent(JSON.stringify(value)) + '; Path=/';
+    read(null, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), null, 'an unpaid return has no runtime');
+    read(fact, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), null, 'no local choice means no return measurement');
+    read(null);await settle();
+    cookie({analytics:true,marketing:false});
+    currentPolicy.visitor_role = 'staff';
+    read(fact, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), null, 'staff are excluded');
+    read(null);await settle();
+    currentPolicy = {...policy};
+    win.document.cookie = consentCookie + '-source=legacy; Path=/';
+    read(fact, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), null, 'an imported host choice cannot be reused here');
+    read(null);await settle();
+    win.document.cookie = consentCookie + '-source=; Max-Age=0; Path=/';
+
+    read(fact, readPolicy);await settle();
+    const frame = win.document.querySelector('iframe');
+    assert.ok(frame);
+    assert.equal(frame.referrerPolicy, 'no-referrer');
+    assert.equal(frame.getAttribute('sandbox'), 'allow-scripts allow-same-origin');
+    const sent = [];
+    Object.defineProperty(frame.contentWindow,'postMessage',{value:(data, origin) => sent.push({data,origin})});
+    const manifest = measurementManifest(policy, 'summer');
+    const reply = (type, fields={}) => win.dispatchEvent(new win.MessageEvent('message', {
+      source:frame.contentWindow, origin:policy.runtime_origin,
+      data:{namespace:measurementNamespace,protocol:measurementProtocol,manifest,type,...fields},
+    }));
+    reply('ready');
+    const init = sent[0].data;
+    assert.deepEqual(init.context, {page_location:'https://tickets.example/form/summer',form_embedded:false});
+    assert.deepEqual(init.consent, {analytics:true,marketing:false});
+    reply('ack',{instance:init.instance,generation:init.generation});
+    read(fact, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), frame, 'a repeated status read retains the same runtime');
+    const wireEvents = sent.filter(message => message.data.type === 'event');
+    assert.equal(wireEvents[0].data.payload.page_type, 'confirmation');
+    const events = wireEvents.filter(message => message.data.payload.event === 'purchase');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].data.payload.event_id, purchase.event_id);
+    assert.equal(events[0].data.payload.ecommerce.transaction_id, purchase.event_id);
+    assert.equal(events[0].data.payload.meta_purchase_allowed, false);
+    assert.doesNotMatch(JSON.stringify(sent), /untrusted|private-order|provider\.example|private@example|aaaaaaa/);
+    cookie({analytics:false,marketing:true});
+    win.document.dispatchEvent(new win.Event('visibilitychange'));await settle();
+    assert.deepEqual(sent.filter(message => message.data.type === 'consent').at(-1).data.consent,
+      {analytics:false,marketing:true}, 'renews both purposes on the current frame');
+    assert.equal(sent.filter(message => message.data.payload?.event === 'purchase').length, 1);
+    read(null);await settle();
+    assert.equal(win.document.querySelector('iframe'), null);
+    read(fact, readPolicy);await settle();
+    assert.equal(win.document.querySelector('iframe'), null, 'same-document retry preserves deduplication');
+    assert.equal(win.localStorage.length, 0);
+    assert.equal(win.sessionStorage.length, 0);
+  });
+}

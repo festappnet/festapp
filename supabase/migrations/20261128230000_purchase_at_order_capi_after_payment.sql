@@ -1,4 +1,28 @@
--- Release browser purchase at order acceptance; Meta CAPI stays an independent paid-order channel sharing the purchase identity.
+-- Release offline browser purchases at order acceptance and enable paid-return cohorts on verified storefronts.
+
+-- SOURCE: eshop_forms/card_purchase_timing.sql
+-- Enable paid-return cohorts only for storefronts running the receiver.
+ALTER TABLE analytics.organization_policy
+ ADD COLUMN card_return_origins text[] NOT NULL DEFAULT '{}';
+
+CREATE OR REPLACE FUNCTION public.form_card_return_receiver_enabled_internal(p_order bigint,p_method text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT EXISTS(
+  SELECT FROM (
+   SELECT organization_id,return_base_url FROM eshop.stripe_checkout_attempts
+    WHERE p_method='stripe' AND order_id=p_order
+   UNION ALL
+   SELECT organization_id,return_base_url FROM eshop.gopay_attempts
+    WHERE p_method='gopay' AND order_id=p_order
+   UNION ALL
+   SELECT organization_id,return_base_url FROM eshop.barion_attempts
+    WHERE p_method='barion' AND order_id=p_order
+  ) attempt
+  JOIN analytics.organization_policy policy ON policy.organization=attempt.organization_id
+  WHERE substring(attempt.return_base_url FROM '^https://[^/?#]+')=ANY(policy.card_return_origins)
+ );
+$$;
+REVOKE ALL ON FUNCTION public.form_card_return_receiver_enabled_internal(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: eshop_forms/form_measurement_decision.sql
 -- Evaluate each form's current configuration once per caller. The order
@@ -38,9 +62,10 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
   d.runtime_supported AND NOT d.demo,d.destination_configured,d.policy_revision,d.conversion_eligible,
   d.conversion_eligible AND d.runtime_supported AND NOT d.demo AND d.destination_configured,
   CASE WHEN NOT d.demo AND d.paused_at IS NULL THEN d.connector_unit END,
-  -- Browser purchase is always released at order acceptance. Meta CAPI is an
-  -- independent server channel for paid orders; legacy 'paid' settings are ignored.
-  'order'::text
+  -- Preserve the legacy cohort for hosted cards whose return is still served
+  -- by an older web build. The snapshot publisher chooses timing per payment.
+  CASE WHEN (d.connector_unit IS NOT NULL AND NOT d.demo) OR d.settings->>'purchase_timing'='paid'
+   THEN 'paid' ELSE 'order' END
  FROM readiness d;
 $$;
 REVOKE ALL ON FUNCTION public.form_measurement_decision_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
@@ -98,8 +123,10 @@ BEGIN
  ELSE
   -- Freeze the checkout cohort even if there is no safe browser item projection.
   SELECT pi.payment_method INTO payment_method FROM eshop.payment_info pi WHERE pi.id=o.payment_info;
-  payload:=jsonb_build_object('purchase_timing',CASE WHEN public.payment_method_is_online_internal(payment_method)
-   THEN 'card_paid' ELSE decision.purchase_timing END,
+  payload:=jsonb_build_object('purchase_timing',CASE
+   WHEN public.form_card_return_receiver_enabled_internal(o.id,payment_method) THEN 'card_paid'
+   WHEN public.payment_method_is_online_internal(payment_method) THEN decision.purchase_timing
+   ELSE 'order' END,
    'capi_required',p_event='checkout_finalized' AND decision.capi_unit IS NOT NULL);
   BEGIN
   SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
@@ -113,8 +140,8 @@ BEGIN
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
-    CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card'
-     WHEN payment_method='cash' THEN 'cash' ELSE 'bank_transfer' END));
+    CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card' ELSE 'bank_transfer' END)
+    ||CASE WHEN payment_method='cash' THEN '{"payment_method":"cash"}'::jsonb ELSE '{}'::jsonb END);
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;

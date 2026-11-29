@@ -83,7 +83,7 @@ BEGIN
 
  UPDATE eshop.payment_info SET deposit_amount=30 WHERE id=payment_id RETURNING bank_account INTO bank_id;
 
- PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(form_id)),'order','CAPI no longer delays the browser purchase');
+ PERFORM assert_eq((SELECT purchase_timing FROM public.form_measurement_decision_internal(form_id)),'paid','the legacy card cohort still honors CAPI');
  PERFORM assert_eq(public.create_ticket_order_client_sync_v1(checkout,command_id,client_id)#>>'{data,analytics,event_id}',
   snapshot_id::text,'checkout replay keeps the same order-time purchase');
 

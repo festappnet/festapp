@@ -19,11 +19,14 @@ export default defineConfig({
     assetsDir: 'web-assets',
     manifest: true,
     rolldownOptions: {
-      input: { index: path.resolve('index.html'), landing: path.resolve('src/marketing/landing.js'), help: path.resolve('src/marketing/help.js'), occasionCardPreview: path.resolve('occasion-card-preview.html') },
+      preserveEntrySignatures: 'exports-only',
+      input: { index: path.resolve('index.html'), landing: path.resolve('src/marketing/landing.js'), help: path.resolve('src/marketing/help.js'), occasionCardPreview: path.resolve('occasion-card-preview.html'),
+        paymentReturnMeasurement: path.resolve('src/components/forms/payment_return_measurement.js') },
       output: {
-        // Version the entry filename so shared chunks refer to the same module
-        // identity and cached failures cannot survive a release.
-        entryFileNames: `web-assets/[name]-[hash]-${APP_VERSION.replace('+', '-')}.js`,
+        // The Flutter shell imports the no-store return entry by name. Other
+        // entries keep versioned paths so cached failures do not survive releases.
+        entryFileNames: chunk => chunk.name === 'paymentReturnMeasurement' ? 'payment-return-measurement.js' :
+          `web-assets/[name]-[hash]-${APP_VERSION.replace('+', '-')}.js`,
       },
     }
   }

@@ -667,10 +667,10 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     }
 
     if (_canManageMeasurement && _showMeasurement) {
+      final analytics = metadata['analytics'];
       metadata['analytics'] = {
+        if (analytics is Map<String, dynamic>) ...analytics,
         'enabled': _measurementEnabled,
-        // Purchase is always released at order acceptance; clear legacy values.
-        'purchase_timing': null,
       };
     }
 

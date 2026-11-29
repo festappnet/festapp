@@ -3657,6 +3657,11 @@
       "authenticated": false,
       "service_role": false
     },
+    "public.form_card_return_receiver_enabled_internal(bigint,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
     "public.publish_form_measurement_event_internal(text,bigint)": {
       "anon": false,
       "authenticated": false,

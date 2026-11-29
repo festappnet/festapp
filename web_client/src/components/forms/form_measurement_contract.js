@@ -127,13 +127,17 @@ export function analyticsPayload(input) {
     if (Math.round(value * 100) !== cents) return null;
     const ecommerce = {currency: source.currency, items, value};
     if (input.event === 'add_payment_info' || ['purchase','meta_purchase'].includes(input.event)) {
-        if (!['bank_transfer', 'card', 'cash', 'free'].includes(source.payment_type)) return null;
+        if (!['bank_transfer', 'card', 'free'].includes(source.payment_type)) return null;
         ecommerce.payment_type = source.payment_type;
     }
     if (['purchase','meta_purchase'].includes(input.event)) {
         if (!eventIdentity(source.transaction_id) ||
             (input.event_id !== undefined && input.event_id !== source.transaction_id)) return null;
         ecommerce.transaction_id = source.transaction_id;
+        // A compatible payment_type lets older clients keep accepting the event.
+        if (input.event === 'purchase' && ecommerce.payment_type === 'bank_transfer' && source.payment_method === 'cash') {
+            ecommerce.payment_method = 'cash';
+        }
     }
     const result = {event: input.event, ecommerce};
     // Released payloads omitted event_id; normalize them at the wire boundary.

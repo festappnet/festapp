@@ -27,6 +27,7 @@ class PaymentGatewayFake implements PaymentGateway {
   int prepares = 0, handoffReads = 0, handoffPrepares = 0;
   bool handoffConsumed = false;
   String status = 'open';
+  Map<String, dynamic>? returnMeasurement;
   Completer<Map<String, dynamic>>? pending;
   @override
   Future<Map<String, dynamic>> read(
@@ -34,7 +35,10 @@ class PaymentGatewayFake implements PaymentGateway {
     bool returnOnly = false,
   }) async {
     reads.add(returnOnly);
-    return payment(status);
+    return {
+      ...payment(status),
+      if (returnMeasurement != null) 'returnMeasurement': returnMeasurement,
+    };
   }
 
   @override
@@ -84,6 +88,7 @@ void main() {
     bool handoff = false,
     String? surface,
     Future<bool> Function(String)? open,
+    void Function(Map<String, dynamic>?)? onReturnMeasurement,
   }) => MaterialApp(
     builder: DependencyMaterialBridge.builder,
     home: Scaffold(
@@ -95,6 +100,7 @@ void main() {
         handoff: handoff,
         paymentSurface: surface == null ? null : () => surface,
         openCheckout: open,
+        onReturnMeasurement: onReturnMeasurement,
       ),
     ),
   );
@@ -110,6 +116,35 @@ void main() {
         findsNothing,
       );
       expect(gateway.prepares, 0);
+
+      final measurement = <String, dynamic>{
+        'formLink': 'summer',
+        'purchase': {'event': 'purchase'},
+      };
+      gateway.status = 'pending';
+      gateway.returnMeasurement = measurement;
+      final projected = <Map<String, dynamic>?>[];
+      await env().pumpWidget(
+        tester,
+        page(gateway, returnOnly: true, onReturnMeasurement: projected.add),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(projected.whereType<Map<String, dynamic>>(), isEmpty);
+      final waitingReads = gateway.reads.length;
+
+      gateway.status = 'paid';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(gateway.reads.length, waitingReads + 1);
+      expect(projected.whereType<Map<String, dynamic>>().toList(), [
+        measurement,
+      ]);
+      expect(find.text(catalog['CardPayments']['paid']), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(projected.whereType<Map<String, dynamic>>().length, 1);
     },
   );
   testWidgets(

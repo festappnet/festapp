@@ -31,7 +31,8 @@ BEGIN
  ELSIF p_operation IN ('source','attach_handoff') THEN SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE order_id=(p_args->>'orderId')::bigint;
  ELSE SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE id=(p_args->>'attemptId')::uuid; END IF;
  SELECT * INTO STRICT c FROM eshop.barion_connections WHERE id=a.connection_id;
- IF p_operation='read' THEN RETURN public.provider_order_payment_projection_internal(a.order_id);
+ IF p_operation='read' THEN RETURN public.provider_order_payment_projection_internal(a.order_id)
+   ||CASE WHEN cap.scope='return_read' THEN public.form_payment_return_measurement_internal(a.order_id) ELSE '{}'::jsonb END;
  ELSIF p_operation='source' THEN
   SELECT jsonb_build_object('sealed',s.sealed,'contentHash',s.content_hash,'tokenHash',s.token_hash,
    'payBaseUrl',regexp_replace(a.return_base_url,'/payments/barion/return$','/payments/barion/pay'),'payment',public.provider_order_payment_projection_internal(a.order_id)) INTO result

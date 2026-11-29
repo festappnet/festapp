@@ -24,7 +24,7 @@ recovery is described below. See [Contact in conversions](#contact-in-conversion
   `modal`), `measurement_consent_title` (80 characters) and
   `measurement_consent_text` (500 characters) shape the consent notice. Existing Unit managers edit these
   through the normal Unit settings aggregate/UI/MCP. Disabling preserves ID and script text.
-- Form: `forms.data.analytics` contains `{enabled:boolean}`; a legacy `purchase_timing` value is accepted and ignored. Existing form
+- Form: `forms.data.analytics` contains `{enabled:boolean}`. Saves preserve any legacy `purchase_timing` for hosted checkouts whose return site still runs an earlier build. Existing form
   authors toggle it through the same form aggregate/UI/MCP as other settings.
   Form-level destination code and the `enhanced_conversions` key are rejected.
 
@@ -101,7 +101,7 @@ JSON projections.
 | --- | --- | --- |
 | `conversion_eligible` | The form, Unit and organization enable measurement, the platform permits it, and the privacy URL is valid. | Checkout or settlement provides the order and amount. The order's creation snapshot fixes its cohort and event ID. |
 | `browser_eligible` | Conversion eligibility plus a supported browser runtime and a configured destination. | The browser applies current consent and the runtime's origin policy. |
-| `capi_unit` and `purchase_timing` | The owning Unit's enabled connector selects the CAPI cohort; browser timing is always `order`. A paused connector supplies no delivery destination. | Meta also requires current conversion eligibility, an eligible fully paid order, the saved advertising grant, and a matching connector and consent revision. |
+| `capi_unit` and `purchase_timing` | The owning Unit's enabled connector selects the CAPI cohort. A paused connector supplies no delivery destination. The decision also carries the timing for hosted cards on older return sites. | Meta also requires current conversion eligibility, an eligible fully paid order, the saved advertising grant, and a matching connector and consent revision. |
 
 Self-service connector settings belong to the Unit and use its authorized
 organizer settings. Provisioning a browser runtime remains a platform
@@ -310,10 +310,11 @@ event once in GTM; do not add another collector for the same interaction.
 The browser reports the confirmation page when checkout succeeds. `purchase` is
 released at order acceptance for offline payments (bank transfer, cash),
 including unpaid orders, and after provider confirmation for hosted card
-payments, when the buyer returns to the authorized order overview. Every
+payments on storefronts activated for the new return flow. Every
 purchase carries `payment_status` (`pending` or `paid`) and
-`ecommerce.payment_type`. `analytics.purchase_timing` is accepted for
-compatibility and ignored. Free registrations and waiting-list entries remain
+`ecommerce.payment_type`. Cash purchases retain the released `bank_transfer`
+value for older consumers and add `ecommerce.payment_method: 'cash'`.
+Free registrations and waiting-list entries remain
 `generate_lead` events. Authorized receipt replay projects the same immutable
 snapshot; repeated callbacks are deduplicated within the browser lifecycle.
 
@@ -342,10 +343,16 @@ The general `purchase` remains available for GA4 and Ads even when advertising
 consent is denied or CAPI fails. A browser event requires a visit and is not
 guaranteed delivery. Configure other containers with the same routing rules; do
 not map every ecommerce event to every destination. The website preset targets
-embedded events; standalone overview events need corresponding triggers in the
-isolated container (`form_embedded = false`). The provider return screen can show
-payment status without opening the order overview. Host-only GTM cannot measure
-that return. For releases gated on payment, a refunded order or a snapshot whose
+embedded events. Configure corresponding standalone triggers
+(`form_embedded = false`) in the isolated Festapp container for the authorized
+order overview and the Stripe, GoPay or Barion return. The browser checks briefly
+for provider confirmation and keeps manual refresh available. The return uses
+the buyer's existing consent choice on the storefront and does not prompt for a
+new one or import consent and attribution from the provider or organizer site.
+A GTM container installed only on the organizer site cannot see the standalone
+return. Keep the frozen transaction ID in GA4 and Google Ads so repeat visits on
+the authorized surfaces can be deduplicated. For releases gated on payment, a
+refunded order or a snapshot whose
 line totals or currency differ from the paid fact is suppressed. The
 payment transaction and paid fact commit together; failed fact writes keep
 payment processing retryable.
@@ -559,6 +566,15 @@ Run the affected lanes through `automation/test_ci.sh`; measurement-specific
 browser checks are available as the `test:measurement-*` scripts in
 `web_client/package.json`. Runtime build/deployment instructions and required
 collector origins are in `workers/form-measurement/README.md`.
+Enable paid-return measurement after verifying the returned web application and
+its measurement module on the provider's exact HTTPS storefront origin. The
+platform operator adds that origin to the organization policy's
+`card_return_origins`. Order creation compares it with the provider attempt's
+stored return URL. New orders on other return origins keep their existing card
+timing. Remove the origin before rolling that storefront back to a build
+without the receiver. Keep SQL compatibility with the paid-return snapshots
+already recorded for that origin.
+
 Implementation and local verification do not publish a runtime, migrate a live
 database, enable an organization/Unit, or publish a GTM workspace. Those steps
 remain unperformed; no domain purchase or setup was requested.

@@ -5,7 +5,7 @@ DECLARE org bigint; u bigint; occ bigint; f bigint; pt bigint; p bigint; conn uu
  source jsonb:=jsonb_build_object('tokenHash',encode(extensions.digest(repeat('1',64),'sha256'),'hex'),'returnHash',encode(extensions.digest(repeat('2',64),'sha256'),'hex'),'contentHash',repeat('c',64),
   'sealed',jsonb_build_object('v','1','iv','fixture','ciphertext','fixture'));
  command uuid:=extensions.gen_random_uuid(); client uuid:=extensions.gen_random_uuid(); oid bigint; pi bigint; attempt eshop.stripe_checkout_attempts; claim jsonb; sync_claim jsonb; facts jsonb; event jsonb; response jsonb; count_before bigint;
- legacy_bank bigint; manager uuid; flow jsonb; original_attempts jsonb;
+ legacy_bank bigint; legacy_card bigint; manager uuid; flow jsonb; original_attempts jsonb;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('request.jwt.claim.sub','',true);
@@ -21,15 +21,25 @@ BEGIN
  VALUES(org,u,'acct_createFixture',false,'connected',false,true,true,true) RETURNING id INTO conn;
  INSERT INTO eshop.stripe_runtime_policy(organization_id,livemode,new_payments_enabled,online_admission_verified,reservation_policy_verified,dispute_policy_accepted,supported_surfaces)
  VALUES(org,false,true,true,true,true,ARRAY['web']);
- INSERT INTO public.forms(occasion,data,is_open,key) VALUES(occ,jsonb_build_object('payments',jsonb_build_object('bankEnabled',false,'stripeConnectionId',conn)),true,extensions.gen_random_uuid()) RETURNING id INTO f;
+ INSERT INTO public.forms(occasion,data,is_open,key,link) VALUES(occ,jsonb_build_object('payments',jsonb_build_object('bankEnabled',false,'stripeConnectionId',conn)),true,extensions.gen_random_uuid(),'stripe-card-return-test') RETURNING id INTO f;
  INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason) VALUES(org,true,1,'test','disposable conversion fixture');
- UPDATE public.forms SET data=data||'{"analytics":{"enabled":true,"purchase_timing":"paid"}}'::jsonb WHERE id=f;
+ UPDATE public.forms SET data=data||'{"analytics":{"enabled":true,"purchase_timing":"order"}}'::jsonb WHERE id=f;
  INSERT INTO eshop.product_types(occasion,title,type) VALUES(occ,'Card tickets','spot') RETURNING id INTO pt;
  INSERT INTO eshop.products(product_type,occasion,title,price,currency_code,is_hidden) VALUES(pt,occ,'Card ticket',123.45,'CZK',false) RETURNING id INTO p;
  INSERT INTO public.form_fields(form,product_type,type) VALUES(f,pt,'product_type');
  payload:=jsonb_build_object('form',(SELECT key FROM public.forms WHERE id=f),'email','card@example.test','payment_method','stripe',
   'payment_type','full','expected_payment_amount_minor',12345,'expected_payment_currency','CZK','stripe_connection_id',conn,'payment_surface','web','stripePaymentSource',source,
   'ticket',jsonb_build_array(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',p)))));
+ -- This order's older storefront must keep the original at-order timing.
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(jsonb_set(payload,
+  '{stripePaymentSource,tokenHash}',to_jsonb(repeat('4',64))),'{stripePaymentSource,returnHash}',to_jsonb(repeat('5',64))),
+  extensions.gen_random_uuid(),extensions.gen_random_uuid());
+ PERFORM assert_eq(result#>>'{data,code}','200','pre-activation card checkout succeeds: '||result::text);
+ legacy_card:=(result#>>'{data,order,id}')::bigint;
+ PERFORM assert_eq(result#>>'{data,analytics,event}','purchase','old storefront still receives its at-order event');
+ PERFORM assert_eq(public.form_order_purchase_timing_internal(legacy_card),'order','pre-activation card stores the original timing');
+ UPDATE analytics.organization_policy SET card_return_origins=ARRAY['https://tickets.example'] WHERE organization=org;
+ PERFORM assert_eq(public.form_order_purchase_timing_internal(legacy_card),'order','activation never changes existing orders');
  result:=public.create_ticket_order_client_sync_v1(payload,command,client);
  PERFORM assert_eq(result#>>'{data,code}','200','canonical card create succeeds: '||result::text);
  PERFORM assert_eq(result#>'{data,analytics}','null'::jsonb,'card checkout has no purchase before the provider confirms payment');
@@ -47,6 +57,8 @@ BEGIN
 
  PERFORM assert_true((SELECT bank_account IS NULL AND variable_symbol IS NULL AND creditor_reference IS NULL AND deposit_amount IS NULL FROM eshop.payment_info WHERE id=pi),'card needs no bank account or bank instructions');
  PERFORM assert_eq((SELECT state FROM eshop.orders WHERE id=oid),'ordered','return/create is not proof of payment');
+ PERFORM assert_false(public.read_stripe_return_internal(repeat('2',64),false) ? 'returnMeasurement','return while payment is still open has no Purchase');
+ PERFORM assert_eq(public.get_customer_order_overview_internal(repeat('2',64),oid)->>'errorCode','INVALID_CAPABILITY','provider return cannot authorize customer order access');
  PERFORM assert_eq((SELECT count(*) FROM eshop.stripe_payment_link_sources WHERE command_id=command),1::bigint,'source commits with order');
  PERFORM assert_true(NOT (SELECT data ? 'stripePaymentSource' FROM eshop.orders WHERE id=oid),'sealed capability excluded from order history and projection');
  PERFORM assert_eq(result#>>'{data,payment,method}','stripe','safe payment projection accompanies order');
@@ -106,6 +118,15 @@ BEGIN
  PERFORM assert_eq(public.create_ticket_order_client_sync_v1(payload,command,client)#>>'{data,analytics,event_id}',
   (SELECT cf.event_id::text FROM analytics.conversion_facts cf WHERE cf."order"=oid AND cf.kind='purchase'),'confirmed card purchase keeps the order identity shared with Meta CAPI');
  PERFORM assert_eq(public.create_ticket_order_client_sync_v1(payload,command,client)#>>'{data,analytics,payment_status}','paid','confirmed card purchase is marked paid');
+ PERFORM public.issue_order_overview_internal(oid,jsonb_build_object(
+  'tokenHash',encode(extensions.digest(repeat('3',64),'sha256'),'hex'),'contentHash',repeat('c',64),'sealed','{}'::jsonb),extensions.gen_random_uuid());
+ response:=public.read_stripe_return_internal(repeat('2',64),false);
+ PERFORM assert_eq(response#>>'{returnMeasurement,formLink}','stripe-card-return-test','paid return resolves the correct buyer form');
+ PERFORM assert_eq(response#>>'{returnMeasurement,purchase,event_id}',
+  public.get_customer_order_overview_internal(repeat('3',64),oid)#>>'{orders,0,analytics,event_id}','paid return and authorized overview share the order identity');
+ PERFORM assert_eq(response#>>'{returnMeasurement,purchase,event_id}',response#>>'{returnMeasurement,purchase,ecommerce,transaction_id}','tag identity is shared across both fields');
+ PERFORM assert_true(NOT (response->'returnMeasurement' ?| array['orderId','token','orders']) AND NOT response::text LIKE '%card@example.test%','return projects only anonymous order analytics');
+ PERFORM assert_false(public.read_stripe_pay_status_internal(repeat('1',64),false) ? 'returnMeasurement','pay credential receives payment status without return measurement');
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=pi),123.45::numeric,'gross amount exact');
  SELECT count(*) INTO count_before FROM public.email_messages WHERE order_id=oid AND message_kind='order_tickets';
  PERFORM assert_true(count_before>0,'paid transition creates existing ticket email intent');
@@ -161,6 +182,7 @@ BEGIN
  PERFORM assert_eq(public.stripe_order_payment_projection_internal(oid)->>'status','refunded','full refund remains distinct from debt');
  PERFORM assert_true(EXISTS(SELECT FROM analytics.conversion_facts WHERE "order"=oid AND kind='order_fully_paid'),'original paid fact remains available for auditing');
  PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NULL,'a fully refunded card order cannot release a paid browser purchase');
+ PERFORM assert_false(public.read_stripe_return_internal(repeat('2',64),false) ? 'returnMeasurement','fully refunded card return withholds Purchase');
  PERFORM assert_eq((SELECT count(*) FROM public.get_order_tickets_internal(oid) WHERE state<>'storno'),0::bigint,'full refund cancels unused tickets');
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),123.45::numeric,'refund preserves original sale amount');
  sync_claim:=public.claim_stripe_sync_internal('acct_createFixture',false,attempt.id,NULL,'pi_cardOrder');
