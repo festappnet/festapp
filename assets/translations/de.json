@@ -285,7 +285,13 @@
     "emailOutcomePossibleDuplicate": "Nicht zugeordnet: Es existiert bereits eine mögliche doppelte Transaktion. Vergleichen Sie die zugehörigen Transaktionen unten und verwerfen Sie die Beobachtung oder bestätigen Sie sie als separate Zahlung.",
     "emailDuplicatePaidOrder": "Zugeordnet zu Bestellung {order}",
     "emailDuplicateUnpaired": "Nicht zugeordnete Banktransaktion",
-    "emailPendingQueueExpand": "Ausstehende E-Mail-Zahlungen",
+    "incomingPayments": "Eingehende Zahlungen",
+    "incomingPaymentsHint": {
+      "one": "{count} Zahlung wartet auf Zuordnung",
+      "few": "{count} Zahlungen warten auf Zuordnung",
+      "many": "{count} Zahlungen warten auf Zuordnung",
+      "other": "{count} Zahlungen warten auf Zuordnung"
+    },
     "apiDuplicateReviewTitle": "Mögliches Duplikat prüfen",
     "apiDuplicateReviewInstruction": "Vergleichen Sie die Buchungen im Onlinebanking und wählen Sie das Prüfergebnis.",
     "apiDuplicateSame": "Es ist dieselbe Buchung",

@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:intl/intl.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 
 class BankAccountStrings {
@@ -44,8 +45,20 @@ class BankAccountStrings {
       'BankAccount.emailDuplicatePaidOrder'.tr(namedArgs: {'order': order});
   static String get emailDuplicateUnpaired =>
       'BankAccount.emailDuplicateUnpaired'.tr();
-  static String get emailPendingQueueExpand =>
-      'BankAccount.emailPendingQueueExpand'.tr();
+  static String get incomingPayments => 'BankAccount.incomingPayments'.tr();
+  static String incomingPaymentsHint(int count, String locale) {
+    String form(String category) => 'BankAccount.incomingPaymentsHint.$category'
+        .tr(namedArgs: {'count': '$count'});
+    return Intl.plural(
+      count,
+      locale: locale,
+      one: form('one'),
+      few: form('few'),
+      many: form('many'),
+      other: form('other'),
+    );
+  }
+
   static String get emailLookupPayableOnly =>
       'BankAccount.emailLookupPayableOnly'.tr();
 

@@ -2,6 +2,7 @@
 abstract final class NavigationPaths {
   static const admin = 'admin';
   static const bankAccounts = 'bank-accounts';
+  static const incomingPayments = 'incoming-payments';
   static const cardPayments = 'card-payments';
   static const blueprint = 'blueprint';
   static const changes = 'changes';
@@ -46,4 +47,22 @@ abstract final class NavigationPaths {
   static const types = 'types';
   static const users = 'users';
   static const volunteers = 'volunteers';
+  static String unitIncomingPayments(
+    int unitId, {
+    int? accountId,
+    bool connectionIssue = false,
+  }) => Uri(
+    path: '/unit/$unitId/edit/$incomingPayments',
+    queryParameters: accountId == null
+        ? null
+        : {
+            'accountId': '$accountId',
+            if (connectionIssue) 'connectionIssue': 'true',
+          },
+  ).toString();
+
+  static String bankConnection(int accountId, {int? unitId}) {
+    final accountPath = '/$bankAccounts/$accountId/$connection';
+    return unitId == null ? accountPath : '/unit/$unitId/edit$accountPath';
+  }
 }

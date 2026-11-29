@@ -3539,6 +3539,10 @@
       "signature": "public.find_bank_sync_email_targets_v1(bigint,jsonb,text)",
       "source": "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql"
     },
+    "b05a475b57b1824b2bcc660c373243a251ab9d439f57770578f28e987c35aee1": {
+      "signature": "public.get_unit_bank_email_queue_summary_v1(bigint)",
+      "source": "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql"
+    },
     "ffec945a6cb8511129ba9fc7792fc55196eb08dd9dda2f49095902336632aeef": {
       "signature": "public.get_bank_sync_email_queue_page_v1(bigint,integer,jsonb)",
       "source": "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql"

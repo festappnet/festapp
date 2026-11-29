@@ -3122,6 +3122,22 @@ class UnitEmailTemplatesRoute extends _i77.PageRouteInfo<void> {
 }
 
 /// generated route for
+/// [_i3.UnitIncomingPaymentsPage]
+class UnitIncomingPaymentsRoute extends _i77.PageRouteInfo<void> {
+  const UnitIncomingPaymentsRoute({List<_i77.PageRouteInfo>? children})
+    : super(UnitIncomingPaymentsRoute.name, initialChildren: children);
+
+  static const String name = 'UnitIncomingPaymentsRoute';
+
+  static _i77.PageInfo page = _i77.PageInfo(
+    name,
+    builder: (data) {
+      return const _i3.UnitIncomingPaymentsPage();
+    },
+  );
+}
+
+/// generated route for
 /// [_i71.UnitLegalProfilePage]
 class UnitLegalProfileRoute extends _i77.PageRouteInfo<void> {
   const UnitLegalProfileRoute({List<_i77.PageRouteInfo>? children})

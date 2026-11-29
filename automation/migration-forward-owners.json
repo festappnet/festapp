@@ -1133,6 +1133,19 @@
         "eshop_forms/meta_purchase_worker.sql": ["finish_meta_purchase_delivery"],
         "eshop_forms/meta_purchase_settings.sql": ["get_unit_meta_purchase"]
       }
+    },
+    {
+      "migration": "20261129221000_bank_email_unit_queue.sql",
+      "active": true,
+      "header": "-- Share pending email bank observations between account pagination and Unit payment summaries.",
+      "sources": ["eshop_bank_sync/bank_sync_email_confirmation.sql"],
+      "selectors": {
+        "eshop_bank_sync/bank_sync_email_confirmation.sql": [
+          "bank_sync_email_pending_rows_internal",
+          "get_unit_bank_email_queue_summary_v1",
+          "get_bank_sync_email_queue_page_v1"
+        ]
+      }
     }
   ]
 }

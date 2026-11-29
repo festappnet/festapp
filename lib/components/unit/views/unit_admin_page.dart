@@ -461,6 +461,13 @@ class UnitAdministrationTabsPage extends StatelessWidget {
             route: const UnitBankAccountsNavigationRoute(),
             label: BankAccountStrings.bankAccountsTitle,
             icon: Icons.account_balance),
+      if (RightsService.hasCapability(
+          AuthorizationCapabilities.bankAccountsUnitManage))
+        RoutedTabDefinition(
+            slug: NavigationPaths.incomingPayments,
+            route: const UnitIncomingPaymentsRoute(),
+            label: BankAccountStrings.incomingPayments,
+            icon: Icons.inbox_outlined),
       if (managedPaymentEditors.isNotEmpty)
         RoutedTabDefinition(slug: NavigationPaths.cardPayments,
             route: const UnitCardPaymentsRoute(),
