@@ -37,7 +37,10 @@ def render_forward(root: Path, entry):
     config = manifest(root, entry)
     parts = [config['header']]
     for source in sources(root, entry):
-        body = selected_source(root, entry, source) if source in config.get('selectors', {}) else migration_inputs.read_text(root / 'database/functions' / source).rstrip()
+        if source in config.get('selectors', {}) or source in config.get('privilegeSelectors', {}):
+            body = selected_source(root, entry, source)
+        else:
+            body = migration_inputs.read_text(root / 'database/functions' / source).rstrip()
         parts.append('-- SOURCE: ' + source + '\n' + body)
     return root / 'supabase/migrations' / entry['migration'], '\n\n'.join(parts) + '\n'
 
@@ -67,15 +70,44 @@ def historical_source(root: Path, migration: str, source: str):
     raise SystemExit('Historical migration has no source block: ' + source)
 
 
+def selected_privileges(text, signatures, source):
+    """Copy explicit function ACLs without including grants for other overloads."""
+    from generate_canonical_source_contract import statements
+    patterns = {
+        signature: re.compile(
+            r'^(?:REVOKE\s+ALL|GRANT\s+EXECUTE)\s+ON\s+FUNCTION\s+'
+            + re.escape(signature) + r'\s+(?:FROM|TO)\b', re.I
+        )
+        for signature in signatures
+    }
+    blocks, matched = [], set()
+    for statement in statements(text):
+        sql = re.sub(r'(?s)^(?:\s|--[^\n]*(?:\n|$)|/\*.*?\*/)*', '', statement)
+        for signature, pattern in patterns.items():
+            if pattern.match(sql):
+                blocks.append(sql)
+                matched.add(signature)
+                break
+    missing = patterns.keys() - matched
+    if missing:
+        raise SystemExit(f'Missing selected canonical privileges in {source}: {", ".join(sorted(missing))}')
+    return blocks
+
+
 def selected_source(root: Path, entry, source):
     text = migration_inputs.read_text(root / 'database/functions' / source)
-    names = manifest(root, entry).get('selectors', {}).get(source)
-    if names:
-        blocks = [re.search(r'CREATE OR REPLACE FUNCTION public\.' + re.escape(name) + r'\([\s\S]*?\$\$;', text) for name in names]
-        if not all(blocks):
-            raise SystemExit('Missing selected canonical function: ' + source)
-        text = '\n'.join(block.group(0) for block in blocks)
-    return text.strip()
+    config = manifest(root, entry)
+    names = config.get('selectors', {}).get(source, [])
+    privileges = config.get('privilegeSelectors', {}).get(source, [])
+    if not names and not privileges:
+        return text.strip()
+    blocks = [re.search(r'CREATE OR REPLACE FUNCTION public\.' + re.escape(name) + r'\([\s\S]*?\$\$;', text) for name in names]
+    if not all(blocks):
+        raise SystemExit('Missing selected canonical function: ' + source)
+    selected = [block.group(0) for block in blocks]
+    if privileges:
+        selected.extend(selected_privileges(text, privileges, source))
+    return '\n'.join(selected)
 
 
 def check_runtime_source(root: Path, source):

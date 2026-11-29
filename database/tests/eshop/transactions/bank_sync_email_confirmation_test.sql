@@ -1,4 +1,25 @@
 -- test-setup: database/tests/helpers/form_measurement_fixture.sql
+DO $$
+DECLARE
+ pending regprocedure:='public.bank_sync_email_pending_rows_internal(bigint)'::regprocedure;
+ summary regprocedure:='public.get_unit_bank_email_queue_summary_v1(bigint)'::regprocedure;
+BEGIN
+ PERFORM assert_false(EXISTS(
+  SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) privileges
+  WHERE p.oid IN (pending,summary) AND privileges.grantee=0 AND privileges.privilege_type='EXECUTE'
+ ),'migration does not grant PUBLIC execution of either queue function');
+ PERFORM assert_false(EXISTS(
+  SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) AS caller
+  WHERE has_function_privilege(caller,pending,'EXECUTE')
+ ),'inbox row selection is private to the database');
+ PERFORM assert_true(
+  has_function_privilege('authenticated',summary,'EXECUTE')
+  AND NOT has_function_privilege('anon',summary,'EXECUTE')
+  AND NOT has_function_privilege('service_role',summary,'EXECUTE'),
+  'Unit summary is callable only by authenticated clients and checks their bank permissions'
+ );
+END;
+$$;
 CREATE FUNCTION pg_temp.confirm_error(bank bigint,delivery text,payment bigint,expected text,checked boolean DEFAULT true,hash text DEFAULT repeat('a',64),not_duplicate boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
