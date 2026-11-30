@@ -59,6 +59,9 @@ BEGIN
    'expiresAt',extract(epoch FROM attempt.reservation_expires_at)::bigint)));
  PERFORM public.gopay_runtime_internal('callback_schedule',jsonb_build_object('paymentId',remote_id));
  PERFORM assert_true((SELECT next_reconcile_at<=clock_timestamp() FROM eshop.gopay_attempts WHERE id=attempt.id),'known callback schedules a read');
+ PERFORM assert_eq(public.gopay_runtime_internal('recoverable','{}'),jsonb_build_array(
+  jsonb_build_object('attemptId',attempt.id,'accountId','8123456789')),
+  'recovery lists the scheduled checkout and its merchant');
  claim:=public.gopay_runtime_internal('claim_sync',jsonb_build_object('attemptId',attempt.id,'accountId','8123456789'));
  facts:=jsonb_build_object('checkoutId',remote_id,'paymentId',remote_id,'checkoutStatus','complete',
   'connectorState',jsonb_build_object('goPayState','PAYMENT_METHOD_CHOSEN'),'movements','[]'::jsonb,'disputes','[]'::jsonb);
@@ -80,4 +83,8 @@ BEGIN
  PERFORM assert_false(public.gopay_runtime_internal('read',jsonb_build_object('token',repeat('a',64),'scope','order_pay')) ? 'returnMeasurement','GoPay pay token cannot obtain return measurement');
  PERFORM assert_true(EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=new_order AND message_kind='order_tickets'),'shared lifecycle queues ticket delivery');
  PERFORM assert_true((SELECT next_reconcile_at='infinity' FROM eshop.gopay_attempts WHERE id=attempt.id),'completed payments are not polled cyclically');
+ PERFORM assert_eq(public.gopay_runtime_internal('purge','{}'),'0'::jsonb,'maintenance preserves a valid payment source');
+ UPDATE eshop.gopay_capabilities SET expires_at=clock_timestamp()-interval '1 minute'
+ WHERE attempt_id=attempt.id AND scope='order_pay';
+ PERFORM assert_eq(public.gopay_runtime_internal('purge','{}'),'1'::jsonb,'maintenance purges the expired payment source');
 END $$;
