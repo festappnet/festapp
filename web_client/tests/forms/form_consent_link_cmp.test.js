@@ -580,7 +580,7 @@ for(const timing of ['active','ready-during-fetch','ready-after-render'])test(`r
   }
   const returned=structuredClone(form.events);
   assert.deepEqual(returned.map(p=>p.event),[undefined,'page_view','view_item'],'legacy receivers can restore the fresh catalog and page context');
-  assert.equal(page.analytics.previous[0].quantity,1);
+  assert.equal(page.analytics.previous.length,1);
   page.analytics.observe(page.currentSession);await settle();
   assert.equal(form.events.some(p=>p.event==='add_to_cart'),false,'initial selection is a baseline, not a cart delta');
   // This is main's old full-teardown behavior, using the same production
@@ -692,7 +692,7 @@ for(const timing of ['active','ready-during-fetch'])test(`embedded return restor
   const returned=JSON.parse(JSON.stringify(site.win.dataLayer));
   assert.deepEqual(returned.map(p=>p.event),['festapp_view_item'],'one self-contained event, no page context or pre-clear');
   assert.equal(returned[0]._clear,true);
-  assert.equal(page.analytics.previous[0].quantity,1);
+  assert.equal(page.analytics.previous.length,1);
   page.analytics.observe(page.currentSession);await settle();
   assert.equal(site.win.dataLayer.some(p=>p.event==='add_to_cart'),false);
   // Compare with main's full-teardown behavior over the same real bridge and host adapter.

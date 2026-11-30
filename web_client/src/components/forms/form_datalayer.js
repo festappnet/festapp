@@ -21,38 +21,45 @@ const rendersSeatPlan = model => {
         (field.subFields || []).some(sub => sub.type === 'spot' && sub.isHidden !== true)) || visit(field.subFields));
     return visit(model.visibleFields || model.relatedFields);
 };
-// Quantities are compared per product and currency, never per price line, so
-// discount allocation or rounding cannot invent an addition or a removal.
 const lineKey = item => `${item.item_id} ${item.currency}`;
-const units = lines => {
-    const result = new Map();
-    for (const line of lines) {
-        const list = result.get(lineKey(line)) || [];
-        for (let unit = 0; unit < line.quantity; unit++) list.push(line);
-        result.set(lineKey(line), list);
+const byProduct = units => {
+    const groups = new Map();
+    for (const unit of units) {
+        const key = lineKey(unit.item);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(unit);
     }
-    return result;
+    return groups;
 };
-const merge = list => {
+const merge = units => {
     const result = [];
-    for (const line of list) {
-        const existing = result.find(item => item.item_id === line.item_id && item.currency === line.currency && item.price === line.price && item.discount === line.discount);
+    for (const {item} of units) {
+        const existing = result.find(line => lineKey(line) === lineKey(item) && line.price === item.price && line.discount === item.discount);
         if (existing) existing.quantity++;
-        else result.push({...line, quantity: 1});
+        else result.push({...item});
     }
     return result;
 };
-// Units present in `from` beyond the quantity of the same product in `to`.
-const delta = (from, to) => {
-    const target = units(to), result = [];
-    for (const [key, list] of units(from)) result.push(...merge(list.slice(target.get(key)?.length || 0)));
-    return result;
+const unpaired = (from, to) => {
+    const counts = new Map();
+    for (const {selectionKey} of to) counts.set(selectionKey, (counts.get(selectionKey) ?? 0) + 1);
+    return from.filter(({selectionKey}) => {
+        const count = counts.get(selectionKey) ?? 0;
+        if (!count) return true;
+        counts.set(selectionKey, count - 1);
+        return false;
+    });
 };
-// Units of `from` that `to` also has, per product and currency.
-const common = (from, to) => {
-    const target = units(to), result = [];
-    for (const [key, list] of units(from)) result.push(...merge(list.slice(0, Math.min(target.get(key)?.length || 0, list.length))));
-    return result;
+// Product quantities decide whether to emit. Selection identity decides which
+// unit prices to use when a product's quantity actually changes.
+const delta = (from, to) => {
+    const target = byProduct(to), excess = [];
+    for (const [key, list] of byProduct(from)) {
+        const others = target.get(key) ?? [];
+        const quantity = list.length - others.length;
+        if (quantity > 0) excess.push(...unpaired(list, others).slice(0, quantity));
+    }
+    return merge(excess);
 };
 const signature = lines => JSON.stringify(lines.map(line => [line.item_id, line.currency, line.price, line.discount, line.quantity]).sort());
 // A rejected hold restores the confirmed selection and settles cleanly. An
@@ -143,12 +150,14 @@ export class FormDataLayer {
         this.page(this.legacyPageType);
         const activation = this.activation = (this.activation || 0) + 1;
         this.cancelPending(); // Observations from before activation are not replayed.
-        const {nonSeat, seats, quoted} = this.lines(session?.payload, session);
-        const activationSeats = quoted ? common(quoted, seats) : seats;
-        this.previous = nonSeat; this.previousSeats = [];
+        const {units} = this.lines(session?.payload, session);
+        const activationSeats = units.filter(unit => unit.seat);
+        this.previous = units.filter(unit => !unit.seat); this.previousSeats = [];
         this.baseline = settled(session).then(confirmed => {
             if (activation !== this.activation || this.disposed || !confirmed) return;
-            const kept = common(activationSeats, this.lines(session?.payload, session).seats);
+            const current = new Map(this.lines(session?.payload, session).units
+                .filter(unit => unit.seat).map(unit => [unit.selectionKey, lineKey(unit.item)]));
+            const kept = activationSeats.filter(unit => current.get(unit.selectionKey) === lineKey(unit.item));
             this.previousSeats = kept; this.previous = [...this.previous, ...kept];
         });
         if (this.catalogReady) this.view(session);
@@ -249,67 +258,62 @@ export class FormDataLayer {
             return catalogItem(current, currency, current.type_title ?? known?.item_category, this.model.occasionTitle);
         return known ?? null;
     }
-    // Item data for cart lines. Reading the cart never changes the catalog.
+    // Preserve private selection identity until after quote projection and cart
+    // comparison. Only the aggregated public items are passed to measurement.
     lines(payload = {}, session) {
-        const selection = new Map(), seats = new Map(), seen = new Map();
-        const add = (target, item) => {
-            seen.set(item.item_id, item);
-            target.set(item.item_id, {...item, quantity: (target.get(item.item_id)?.quantity || 0) + 1});
-        };
-        const choose = (value, fallback) => {
+        const fields = [], tickets = [];
+        const choose = (target, value, selectionKey, fallback) => {
             for (const id of Array.isArray(value) ? value : String(value ?? '').split(' | ')) {
                 const item = this.#product(id, fallback);
-                if (item) add(selection, item);
+                if (item) target.push({selectionKey, item});
             }
         };
         for (const field of payload?.fields || []) {
-            for (const id of this.fields.keys()) if (Object.prototype.hasOwnProperty.call(field, id)) choose(field[id]);
+            for (const id of this.fields.keys()) {
+                if (Object.prototype.hasOwnProperty.call(field,id)) choose(fields,field[id],`form:${id}`);
+            }
         }
         for (const [index, ticket] of (payload?.ticket || []).entries()) {
+            const state = session?.state?.tickets?.[index];
+            const ticketKey = state?.id ?? ticket.ticketId ?? index;
+            // The SQL quote follows ticket order, then product-answer order,
+            // with the reserved seat's product last for each ticket.
+            for (const field of ticket.fields || []) {
+                if (Object.prototype.hasOwnProperty.call(field,'product_type')) {
+                    choose(tickets,field.product_type,`ticket:${ticketKey}:${field._subFieldId ?? ''}`,state?._blueprintProduct);
+                }
+            }
             if (ticket.spot) {
                 const cached = session?.spotModels?.get(String(ticket.spot));
                 const product = cached?.productModel || cached?.product;
-                const item = product && this.#product(product.id, {...product,
-                    currency_code: product.currency_code || product.currencyCode || product.currency || session?.state?.currency});
-                // Seat labels and spot IDs never leave; only the seat's product.
-                if (item) add(seats, item);
-            }
-            const area = session?.state?.tickets?.[index]?._blueprintProduct;
-            // Only a catalog product is accepted. Notes and all answers are ignored.
-            for (const field of ticket.fields || []) if (Object.prototype.hasOwnProperty.call(field, 'product_type')) choose(field.product_type, area);
-        }
-        let quoted = null;
-        const quoteLines = session?.discountCode?.valid ? session.discountCode.quote?.lines : null;
-        // A quote without lines covers nothing; keep the selection.
-        if (Array.isArray(quoteLines) && quoteLines.length) {
-            // Project the SQL line snapshot. Never derive a discount from catalog prices.
-            quoted = [];
-            for (const line of quoteLines) {
-                const product = seen.get(`product_${line.productId}`) || this.products.get(String(line.productId));
-                // An unknown line cannot become an item; keep the selection instead.
-                if (!product || !currencies(line.currency) || !Number.isFinite(Number(line.net))) { quoted = null; break; }
-                const discount = Number(line.discount) || 0;
-                const existing = quoted.find(item => item.item_id === product.item_id && item.price === Number(line.net) && item.currency === line.currency && item.discount === discount);
-                if (existing) existing.quantity++;
-                else quoted.push({...product, price:Number(line.net), discount, quantity:1, currency:line.currency});
+                const item = product && this.#product(product.id,{...product,
+                    currency_code:product.currency_code || product.currencyCode || product.currency || session?.state?.currency});
+                if (item) tickets.push({selectionKey:`seat:${ticket.spot}`,item,seat:true});
             }
         }
-        const seatLines = [...seats.values()], selectionLines = [...selection.values()];
-        // The non-seat part keeps quoted net prices while seats are unknown.
-        return {selection: selectionLines, seats: seatLines, quoted, nonSeat: quoted ? delta(quoted, seatLines) : selectionLines};
+        const quote = session?.discountCode?.valid ? session.discountCode.quote?.lines : null;
+        if (Array.isArray(quote) && quote.length && quote.length === tickets.length && quote.every((line,index) =>
+            tickets[index].item.item_id === `product_${line?.productId}` &&
+            tickets[index].item.currency === line.currency && Number.isFinite(Number(line.net)))) {
+            const units = tickets.map((unit,index) => ({
+                ...unit,
+                item:{...unit.item,price:Number(quote[index].net),discount:Number(quote[index].discount) || 0},
+            }));
+            return {units, quoted:true};
+        }
+        return {units:[...fields,...tickets],quoted:false};
     }
     cart(payload = {}, session) {
-        const {selection, seats, quoted} = this.lines(payload, session);
-        return quoted ?? [...selection, ...seats];
+        return merge(this.lines(payload,session).units);
     }
-    // confirmed=false: a hold expired or is unresolved. Every other change still
-    // flows; seats stay as last confirmed until the reservation is reconciled.
+    // A hold can expire or stay unresolved while non-seat selections change.
+    // Keep the last confirmed seats until the reservation reconciles.
     update(payload, session, send = input=>this.emit(input), {confirmed = true} = {}) {
-        const {selection, seats, quoted, nonSeat} = this.lines(payload, session);
-        const next = confirmed ? quoted ?? [...selection, ...seats] : [...nonSeat, ...this.previousSeats];
-        if (confirmed) this.previousSeats = quoted ? common(quoted, seats) : seats;
-        this.groups('add_to_cart', delta(next, this.previous), {}, send);
-        this.groups('remove_from_cart', delta(this.previous, next), {}, send);
+        const {units} = this.lines(payload,session);
+        const next = confirmed ? units : [...units.filter(unit => !unit.seat),...this.previousSeats];
+        if (confirmed) this.previousSeats = units.filter(unit => unit.seat);
+        this.groups('add_to_cart',delta(next,this.previous),{},send);
+        this.groups('remove_from_cart',delta(this.previous,next),{},send);
         this.previous = next;
     }
     observe(session) {
@@ -332,16 +336,16 @@ export class FormDataLayer {
     // Repeated only when the cart changed since the last begin_checkout.
     review(payload, session) {
         this.page('checkout');
-        const {selection, seats, quoted} = this.lines(payload, session);
-        const items = quoted ?? [...selection, ...seats];
+        const {units, quoted} = this.lines(payload,session);
+        const items = merge(units);
         const coupon = quoted ? this.coupon(session) : {};
         const current = JSON.stringify([signature(items), coupon.coupon ?? null]);
         if (!items.length || current === this.checkoutSignature) return;
         if (this.groups('begin_checkout', items, coupon)) this.checkoutSignature = current;
     }
     payment(payload, method, session) {
-        const {selection, seats, quoted} = this.lines(payload, session);
-        const items = quoted ?? [...selection, ...seats];
+        const {units, quoted} = this.lines(payload,session);
+        const items = merge(units);
         const coupon = quoted ? this.coupon(session) : {};
         const payment = items.every(item => item.price === 0) ? {payment_type: 'free'}
             : isCardPaymentMethod(method) ? {payment_type: 'card'}

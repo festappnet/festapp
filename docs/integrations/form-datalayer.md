@@ -293,7 +293,9 @@ What the browser counts:
   the catalog.
 - `festapp_add_to_cart` and `festapp_remove_from_cart` compare quantities per
   product and currency, so discount re-pricing or rounding into several net
-  prices is neither an addition nor a removal. A seat counts after its hold
+  prices is neither an addition nor a removal. When quantity changes, the
+  item price comes from the specific selection that entered or left the cart,
+  including a seat and a standing admission sharing the same product. A seat counts after its hold
   succeeds; a rejected hold publishes nothing. While a hold is expired or
   unresolved, other changes still flow (at the quoted net price when a discount
   applies) and the seats stay as last confirmed; the authoritative reconcile then

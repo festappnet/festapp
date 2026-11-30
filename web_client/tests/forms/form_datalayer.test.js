@@ -224,7 +224,7 @@ test('begin_checkout is retried when the first one could not be delivered',()=>{
 
 test('switching coupon codes repeats begin_checkout even with identical prices and discounts',()=>{
  const f=layerFixture();
- f.session.payload={fields:[{4:'11'}],ticket:[]};
+ f.session.payload={fields:[],ticket:[{fields:[{product_type:11}]}]};
  f.session.discountCode={valid:true,quote:{code:'PROMO10',analyticsCoupon:couponReference,lines:[{productId:11,base:100,net:90,discount:10,currency:'CZK'}]}};
  f.layer.review(f.session.payload,f.session);f.layer.review(f.session.payload,f.session);
  assert.equal(f.sent.length,1,'the same coupon is deduplicated');
@@ -276,7 +276,7 @@ test('discount re-pricing and minor-unit rounding never invent cart changes',asy
 
 test('a quote line with an unknown product keeps the confirmed selection',async()=>{
  const f=layerFixture();f.layer.activate(f.session);await settle();
- f.session.payload={fields:[{4:'11'}],ticket:[]};f.layer.observe(f.session);await settle();
+ f.session.payload={fields:[],ticket:[{fields:[{product_type:11}]}]};f.layer.observe(f.session);await settle();
  f.session.discountCode={valid:true,quote:{lines:[{productId:11,net:'80',currency:'CZK'},{productId:999,net:'1',currency:'CZK'}]}};
  f.layer.observe(f.session);await settle();
  assert.equal(f.events().includes('remove_from_cart'),false);
@@ -403,7 +403,7 @@ test('an unresolved hold with a valid discount publishes add-ons at the quoted n
  f.session.spotModels.set('700',{productModel:seat});
  f.session.payload={fields:[],ticket:[{spot:700}]};f.layer.activate(f.session);await settle();
  f.session.reservation=()=>Promise.reject(new Error('reservation_expired'));
- f.session.payload={fields:[{4:'11'}],ticket:[{spot:700}]};
+ f.session.payload={fields:[],ticket:[{spot:700},{fields:[{product_type:11}]}]};
  f.session.discountCode={valid:true,quote:{lines:[{productId:51,net:'270',currency:'CZK'},{productId:11,net:'90',currency:'CZK'}]}};
  f.layer.observe(f.session);await settle();
  assert.deepEqual(f.sent.filter(p=>p.event!=='view_item').map(p=>[p.event,...items(p)]),[['add_to_cart',['product_11',1,90]]]);
@@ -507,23 +507,44 @@ test('unrelated observations and an unresolved hold keep the activated discounte
 });
 
 
-test('seat and area of the same product partition split rounded quote prices',async t=>{
- const r=await realSeatSession(t,{price:100});
- r.session.spotModels.set('700',r.seat);
- r.session.addTicket({spot:700,spotPrice:100});
- r.session.setAreaQuantity({nodeId:'a1',productId:51},1,10,r.seat.productModel);
- r.session.discountCode={valid:true,quote:{lines:[{productId:51,net:'89.99',currency:'CZK'},{productId:51,net:'90.00',currency:'CZK'}]}};
- const sent=[];const sink={record:input=>{const wire=analyticsPayload(input);if(wire)sent.push(wire);return !!wire;},capture:()=>sink.record};
- const layer=new FormDataLayer({win:{crypto:globalThis.crypto},model:r.model,sink});
- layer.activate(r.session);await settle();
- assert.equal(layer.previous.reduce((sum,line)=>sum+Math.round(line.price*100)*line.quantity,0),17999);
- r.session.state.tickets=[];r.session._syncPayloadFromState();r.session.discountCode=null;
- layer.observe(r.session);await settle();
- const removed=sent.filter(p=>p.event==='remove_from_cart');
- assert.equal(removed.length,1);assert.equal(removed[0].ecommerce.value,179.99);
- assert.deepEqual(items(removed[0]).sort(),[['product_51',1,89.99],['product_51',1,90]].sort());
- layer.dispose();
-});
+for (const first of ['seat','area']) for (const removed of ['seat','area']) {
+ test(`removing a ${removed} uses its own rounded quote price with ${first} first`,async t=>{
+  const r=await realSeatSession(t,{price:100});
+  r.session.spotModels.set('700',r.seat);
+  const area={nodeId:'a1',productId:51};
+  const add={
+   seat:()=>r.session.addTicket({spot:700,spotPrice:100}),
+   area:()=>r.session.setAreaQuantity(area,1,10,r.seat.productModel),
+  };
+  add[first]();
+  add[first==='seat'?'area':'seat']();
+  r.session.discountCode={valid:true,quote:{lines:[
+   {productId:51,net:'89.99',currency:'CZK'},{productId:51,net:'90.00',currency:'CZK'},
+  ]}};
+  const sent=[];
+  const sink={record:input=>{const wire=analyticsPayload(input);if(wire)sent.push(wire);return !!wire;},capture:()=>sink.record};
+  const layer=new FormDataLayer({win:{crypto:globalThis.crypto},model:r.model,sink});
+  t.after(()=>layer.dispose());
+  layer.activate(r.session);await settle();
+  layer.review(r.session.payload,r.session);
+  assert.equal(sent.find(p=>p.event==='begin_checkout').ecommerce.value,179.99);
+  if(removed==='seat')await r.session.removeTicket(r.session.state.tickets.findIndex(ticket=>ticket.spot),true);
+  else r.session.setAreaQuantity(area,0,10,r.seat.productModel);
+  r.session.discountCode=null;
+  if(removed==='seat'){
+   const pending=t.mock.method(r.session,'awaitPendingReservations',async()=>{throw Error('reservation_state_unknown');});
+   layer.observe(r.session);await settle();
+   assert.equal(sent.some(p=>p.event==='remove_from_cart'),false,'wait for confirmed release');
+   pending.mock.restore();
+  }
+  layer.observe(r.session);await settle();
+  layer.observe(r.session);await settle();
+  const events=sent.filter(p=>p.event==='remove_from_cart');
+  assert.equal(events.length,1);
+  assert.deepEqual(items(events[0]),[['product_51',1,removed===first?89.99:90]]);
+  assert.doesNotMatch(JSON.stringify(events),/"spot"|700|a1/);
+ });
+}
 
 async function draftPageFixture(t){
  const {register}=await import('node:module');register('../css_loader.mjs',import.meta.url);
@@ -691,7 +712,7 @@ test('discounted purchase projection keeps coupon and clears all nested discount
 });
 
 test('equal net prices with different discounts stay separate without creating cart quantity deltas',()=>{
- const f=layerFixture();f.session.payload={fields:[{4:'11 | 11'}]};
+ const f=layerFixture();f.session.payload={fields:[],ticket:[{fields:[{product_type:11}]},{fields:[{product_type:11}]}]};
  f.session.discountCode={valid:true,quote:{code:'SAVE',lines:[
   {productId:11,net:90,discount:10,currency:'CZK'},{productId:11,net:90,discount:20,currency:'CZK'}]}};
  f.layer.update(f.session.payload,f.session);
