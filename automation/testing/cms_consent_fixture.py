@@ -84,6 +84,31 @@ def run(command,cwd=ROOT,extra=None,capture=False,label='command',timeout=180):
   if result.returncode:raise RuntimeError(f'{Path(str(command[0])).name} failed ({result.returncode}); private log: {log}')
  return result.stdout if capture else ''
 
+# The hosted WordPress lane uses all three engines. Keep its native libraries
+# and browsers together in the official image matching the pinned JS package.
+browser_image=None
+if env.get('GITHUB_ACTIONS')=='true' and args.suite=='wordpress':
+ browser_image=('mcr.microsoft.com/playwright:v1.65.1-noble'
+                '@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579')
+
+def run_browser(extra,label):
+ script=['node','scripts/test_cms_managed_consent_browser.mjs']
+ command=script
+ if browser_image:
+  client=ROOT/'web_client'
+  # Linux host networking reaches the same loopback-only fixture and database.
+  # Only the browser test inputs and its optional telemetry file enter the image.
+  command=['docker','run','--rm','--init','--network=host','--shm-size=256m',
+           '--user',f'{os.getuid()}:{os.getgid()}','--env','HOME=/tmp',
+           '--volume',f'{client}:{client}:ro','--workdir',client]
+  if timing_file:=env.get('FESTAPP_TIMINGS'):
+   Path(timing_file).touch(mode=0o600,exist_ok=True)
+   command+=['--volume',f'{timing_file}:{timing_file}','--env',f'FESTAPP_TIMINGS={timing_file}']
+  for key in extra:
+   command+=['--env',key]
+  command+=[browser_image,'timeout','--kill-after=5s','165s',*script]
+ return run(command,cwd=ROOT/'web_client',extra=extra,capture=True,label=label)
+
 def start(command,cwd=ROOT):
  with log.open('a') as output:
   p=subprocess.Popen([str(v) for v in command],cwd=cwd,env=env,stdout=output,stderr=output,start_new_session=True)
@@ -159,6 +184,11 @@ try:
     run(['docker','exec','--user','www-data',jprefix+'-'+str(major),'php','cli/joomla.php','extension:install','--path','/tmp/'+archive])
   run(['python3','tests/consent-installed.py'],joomla)
  def prepare_browsers():
+  if browser_image:
+   if not sys.platform.startswith('linux'):
+    raise RuntimeError('The CMS browser image requires Linux host networking')
+   run(['docker','pull',browser_image],label='browsers.pull-image')
+   return
   browser_cache=Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH',Path.home()/('Library/Caches/ms-playwright' if sys.platform=='darwin' else '.cache/ms-playwright')))
   def cache_bytes():return sum(p.stat().st_size for p in browser_cache.rglob('*') if p.is_file()) if browser_cache.exists() else 0
   cache_before=cache_bytes();browser_started=time.monotonic()
@@ -295,7 +325,7 @@ try {
   if platform=='wix':extra['FESTAPP_CMS_TEST_IFRAME']='1'
   if coop:extra['FESTAPP_CMS_EXPECT_COOP']='1'
   else:extra['FESTAPP_CMS_TEST_WITHDRAWAL']='1'
-  output=run(['node','web_client/scripts/test_cms_managed_consent_browser.mjs'],extra=extra,capture=True,label=f'case.{case_index}.{platform}.{engine}')
+  output=run_browser(extra,label=f'case.{case_index}.{platform}.{engine}')
   lines=[line for line in output.splitlines() if line.startswith('PASS ')];assert lines,output
   for line in lines:phase(line)
   results.append({'platform':platform,'variant':variant,'engine':engine,'result':'passed','scenario':'blocked COOP fallback' if coop else 'grant/refusal/withdrawal/disable/stale export','boundary':'modeled CMP; modeled Wix Site mode'})
