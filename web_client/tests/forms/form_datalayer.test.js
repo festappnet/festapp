@@ -415,7 +415,13 @@ test('the form page rebuilds a retained layer for a refreshed model and reuses a
  const dom=new JSDOM('<div id="page"></div>',{url:'https://tickets.test/form/summer'});
  Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,CustomEvent:dom.window.CustomEvent});
  const [{FormPage},{DbForms}]=await Promise.all([import('../../src/components/forms/form_page.js'),import('../../src/components/forms/db_forms.js')]);
- const reads=t.mock.method(DbForms,'getBlueprint',async()=>({products:[{id:61,title:'Parter',price:1,currency_code:'CZK'}]}));
+ const reads=t.mock.method(DbForms,'getBlueprint',async()=>({
+  layout:{nodes:[]},
+  products:[{id:61,title:'Parter',price:1,currency_code:'CZK'},{id:63,title:'Balkon',price:1,currency_code:'CZK'},
+   {id:64,title:'Stání',price:1,currency_code:'CZK'}],
+  seatBindings:[{nodeId:'a',spotId:1,productId:61,status:'available'},{nodeId:'b',spotId:2,productId:63,status:'ordered'}],
+  areaBindings:[{nodeId:'c',productId:64}],areaAvailability:[{nodeId:'c',available:0}],
+ }));
  const page=new FormPage('page');t.after(()=>{page.clear();dom.window.close();Object.assign(globalThis,originalGlobals);});
  const model=fields=>({link:'summer',occasionTitle:occasion,data:{},blueprint:{id:5},key:'k',visibleFields:fields});
  const first=model([productField(4,[product(11,100)])]),refreshed=model([productField(4,[product(11,120)])]);

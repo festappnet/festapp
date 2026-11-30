@@ -426,7 +426,7 @@ export class FormPage extends Component {
                     const blueprint = await DbForms.getBlueprint(latest.secret, latest.key, latest.blueprint.id || latest.blueprint);
                     plan = new BlueprintLayoutAdapter(blueprint);
                     spots = [...plan.models.values()];
-                    blueprintProducts = blueprint.products || null;
+                    blueprintProducts = plan.measurementProducts;
                 }
                 if (this.currentSession !== current || this.currentLink !== link) return;
                 if (FormAvailabilityService.renderStatus(this.host, latest, FormAvailabilityService.getStatus(latest))) return;
@@ -639,7 +639,7 @@ export class FormPage extends Component {
         const blueprint = typeof formModel.blueprint === 'object' ? formModel.blueprint?.id : formModel.blueprint;
         if (!blueprint) return Promise.resolve([]);
         return DbForms.getBlueprint(formModel.secret, formModel.key, blueprint).then(data => {
-            const products = Array.isArray(data?.products) ? data.products : [];
+            const products = new BlueprintLayoutAdapter(data).measurementProducts;
             if (this.currentSession?.formModel === formModel) this.currentSession.blueprintProducts = products;
             return products;
         });
