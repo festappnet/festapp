@@ -118,6 +118,7 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null));
       var opened = 0;
       var paymentsOpened = 0;
+      var historyOpened = 0;
       var unlinked = 0;
       var movedDown = 0;
       final account = BankAccountModel.fromJson({
@@ -166,6 +167,7 @@ void main() {
                             onOpen: () => opened++,
                             pendingPayments: 2,
                             onOpenPayments: () => paymentsOpened++,
+                            onHistory: () => historyOpened++,
                             onUnlink: () => unlinked++,
                             onMoveDown: () => movedDown++)
                       ],
@@ -178,14 +180,28 @@ void main() {
       expect(find.byType(ReorderableDragStartListener).hitTestable(), findsOneWidget);
       expect(find.text(account.title!), findsOneWidget);
       expect(find.byIcon(Icons.star), findsNWidgets(2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, 1);
+
       await tester.tap(find.text(account.title!));
+      await tester.tap(find.text('EUR'));
+      await tester.tapAt(
+        tester.getRect(find.byType(Card)).bottomRight - const Offset(24, 12),
+      );
+      expect(opened, 4);
+
+      await tester.tap(find.byIcon(Icons.history));
       await tester.tap(find.byIcon(Icons.inbox_outlined));
       await tester.tap(find.byIcon(Icons.link_off));
       final moveUp = find.widgetWithIcon(IconButton, Icons.arrow_upward);
       expect(tester.widget<IconButton>(moveUp).onPressed, isNull);
+      await tester.tap(moveUp);
+      await tester.tap(find.byType(ReorderableDragStartListener));
       await tester.tap(find.byIcon(Icons.arrow_downward));
       expect(movedDown, 1);
-      expect(opened, 1);
+      expect(opened, 4);
+      expect(historyOpened, 1);
       expect(paymentsOpened, 1);
       expect(unlinked, 1);
       expect(tester.takeException(), isNull);
@@ -204,6 +220,17 @@ void main() {
       }
 
       await capture('card');
+      tester.view.physicalSize = const Size(1000, 800);
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        tester.getRect(find.byType(Card)).bottomRight - const Offset(24, 12),
+      );
+      expect(opened, 5);
+      await capture('card-wide');
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(360, 800);
+      await tester.pumpAndSettle();
+
       final warningButton =
           find.widgetWithIcon(IconButton, Icons.warning_amber_rounded);
       final tooltip = tester.widget<IconButton>(warningButton).tooltip!;
@@ -212,6 +239,7 @@ void main() {
       expect(tooltip, isNot(contains('admin@example.test')));
       await tester.tap(warningButton);
       await tester.pumpAndSettle();
+      expect(opened, 5);
       expect(find.widgetWithText(SelectableText, 'admin@example.test'),
           findsOneWidget);
       expect(find.byType(CopyButton), findsOneWidget);
@@ -221,6 +249,7 @@ void main() {
       expect(clipboard, 'admin@example.test');
       expect(find.byIcon(Icons.check), findsOneWidget);
       expect(tester.takeException(), isNull);
+
       await tester.pumpWidget(const SizedBox());
     });
   }
