@@ -83,6 +83,7 @@ jobs:
 
   wordpress-checkout-compatibility:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    # WordPress exercises Chromium, Firefox and WebKit on the supported LTS image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps: *cms-lane-steps
