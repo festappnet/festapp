@@ -1200,8 +1200,15 @@
     },
     {
       "migration": "20261130083000_gopay_sandbox_gateway_url.sql",
-      "active": true,
+      "sha256": "88ac64772e735fbb68dea3f2fb9836f3dbd780c825db9dad7c25947b02d25623",
+      "checkSources": true,
       "header": "-- Accept the current hosted GoPay sandbox checkout URL.",
+      "sources": ["eshop_gopay/runtime.sql"]
+    },
+    {
+      "migration": "20261130094000_gopay_sandbox_recovery.sql",
+      "active": true,
+      "header": "-- Disambiguate GoPay recovery and source cleanup table aliases.",
       "sources": ["eshop_gopay/runtime.sql"]
     }
   ]
