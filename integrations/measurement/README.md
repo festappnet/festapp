@@ -18,7 +18,9 @@ copies cookies or promises a shared session with an isolated Unit runtime.
    unprefixed events (including the four-tag and gallery-template versions) as
    a released consumer. Follow the [receiver and container rollout](../../docs/integrations/form-datalayer.md#attribution-and-gtm-profile)
    before upgrading an existing host or Unit receiver. Check for overlapping
-   website event and conversion tags in the target workspace.
+   website event and conversion tags in the target workspace. The
+   `festapp_*` preset requires `data-festapp-datalayer="2"` on the embed
+   or `FESTAPP_DATALAYER_VERSION=2` on the isolated Pages project.
 3. Keep the website's existing Google tag and Conversion Linker. This preset
    adds no Google initialization or native website page-view tag. Festapp
    publishes no page views, and its events are prefixed `festapp_`, so the

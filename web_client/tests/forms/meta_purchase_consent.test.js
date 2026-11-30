@@ -98,7 +98,7 @@ test('host dataLayer bridge carries the saved CAPI snapshot while keeping host t
         win.document.cookie='_fbp=fb.1.1795000000000.1234; path=/';
         win.document.cookie='_fbc=fb.1.1795000000000.Click_123; path=/';
         win.eval(bundle.outputFiles[0].text);
-        const messages=[],matchingResponses=[],frame=win.document.createElement('iframe');frame.setAttribute('data-festapp-datalayer','');
+        const messages=[],matchingResponses=[],frame=win.document.createElement('iframe');frame.setAttribute('data-festapp-datalayer','2');
         const record={manifest:{organization:1,unit:2,processing_revision:'revision',consent_revision:'b'.repeat(32),measurement_consent_bridge:true,
             website_consent_bindings:[{websiteOrigin:notice.origin,effective:true,id:'11111111-1111-1111-1111-111111111111',version:1}]},channel:{send:(type,data)=>type==='meta-checkout-matching' ? matchingResponses.push(data) : messages.push(data.measurement)}};
         let saved=choice(),notify;

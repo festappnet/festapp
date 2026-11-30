@@ -213,6 +213,25 @@ export function measurementDataLayerReset(payload) {
     return set.length ? Object.fromEntries(set.map(key => [key, null])) : null;
 }
 
+// Released projection for a consumer that has not yet migrated its triggers.
+export function legacyMeasurementDataLayerPayload(input, {embedded = false, pageContext = null} = {}) {
+    const wire = analyticsPayload(input);
+    const routed = wire && currentMetaPurchaseRouting(wire);
+    if (!routed) return null;
+    const {meta_purchase_expires_at: _deadline, ...payload}=routed;
+    // A shared host layer cannot infer an event's context from its last push:
+    // another embed may have published in between. Rebuild only public fields.
+    const page = payload.event
+        ? analyticsPayload({page_type: pageContext?.page_type, language: pageContext?.language})
+        : null;
+    const eventContext = payload.event
+        ? {page_type: page?.page_type ?? null, user_type: 'b2c', language: page?.language ?? null}
+        : {};
+    return {...eventContext, ...payload,
+        ...(payload.event === 'page_view' && embedded === true ? {event: 'form_page_view'} : {}),
+        form_embedded: embedded === true};
+}
+
 // Identity of the SQL snapshot that actually supplies the runtime code.
 export function measurementManifest(policy, formLink) {
     if (!policy || policy.consent_only === true || policy.measurement_protocol !== measurementProtocol || !Number.isSafeInteger(policy.organization) || !Number.isSafeInteger(policy.unit) || policy.organization<1 || policy.unit<1 ||

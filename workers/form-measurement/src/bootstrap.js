@@ -1,15 +1,17 @@
 import {measurementProtocol} from '../../../web_client/src/components/forms/form_measurement_contract.js';
-import {measurementDataLayerPayload, measurementDataLayerReset, attributionContext, campaignKeys, measurementConsent, measurementPageLocation, measurementId, measurementNamespace, sameMeasurementManifest} from '../../../web_client/src/components/forms/form_measurement_contract.js';
+import {measurementDataLayerPayload, measurementDataLayerReset, legacyMeasurementDataLayerPayload, attributionContext, campaignKeys, measurementConsent, measurementPageLocation, measurementId, measurementNamespace, sameMeasurementManifest} from '../../../web_client/src/components/forms/form_measurement_contract.js';
 
 const config = JSON.parse(document.getElementById('measurement-config').textContent);
 let instance;
 let generation;
 let context;
+let pageContext = null;
+const legacy = config.data_layer_version !== 2;
 let consent;
 // Public attribution only. Whether the form is embedded stays on the wire.
 const consentContext = () => {
     const {form_embedded: _embedded, ...attribution} = context;
-    return {...attribution, festapp_consent:{...consent}};
+    return {...(legacy ? context : attribution), festapp_consent:{...consent}};
 };
 window.dataLayer = [];
 
@@ -26,6 +28,16 @@ const consentState = ({analytics, marketing}) => {
 };
 
 function push(input) {
+    if (legacy) {
+        const payload = legacyMeasurementDataLayerPayload(input, {embedded: context.form_embedded, pageContext});
+        if (!payload) return;
+        if (!payload.event) pageContext = payload;
+        if (payload.ecommerce || payload.event === 'generate_lead') dataLayer.push({ecommerce:null,user_data:null,event_id:null,meta_purchase_allowed:null,payment_status:null});
+        dataLayer.push({...consentContext(),...payload});
+        if (['purchase','meta_purchase'].includes(payload.event)) dataLayer.push({user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null});
+        else if (payload.event === 'generate_lead') dataLayer.push({user_data:null});
+        return;
+    }
     const payload = measurementDataLayerPayload(input);
     if (!payload) return;
     dataLayer.push({...consentContext(),...payload});

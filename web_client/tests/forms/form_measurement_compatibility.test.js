@@ -13,8 +13,9 @@ import {runtimeSource as oldSource} from '../fixtures/measurement_protocol_2/boo
 import {policy,purchase,fixture as sessionFixture} from '../support/measurement_fixture.js';
 
 const parentOrigin='https://tickets.example',runtimeOrigin='https://unit-measurement.pages.dev';
-for (const [name,Client,manifestForClient,source,manifestForWorker,expectsActive,contact] of [
+for (const [name,Client,manifestForClient,source,manifestForWorker,expectsActive,contact,dataLayerVersion=2] of [
  ['new/new',FormMeasurementRuntime,measurementManifest,runtimeSource,measurementManifest,true,true],
+ ['new/new with legacy GTM',FormMeasurementRuntime,measurementManifest,runtimeSource,measurementManifest,true,true,1],
  ['new/old',FormMeasurementRuntime,measurementManifest,oldSource,oldManifest,false,false],
  ['old/new',OldRuntime,oldManifest,runtimeSource,measurementManifest,false,false],
  ['old/old with new SQL',OldRuntime,oldManifest,oldSource,oldManifest,true,false],
@@ -30,13 +31,13 @@ for (const [name,Client,manifestForClient,source,manifestForWorker,expectsActive
  const frame=transport.frame.contentWindow;
  Object.defineProperty(worker.window,'parent',{value:{postMessage:message=>parent.window.dispatchEvent(new parent.window.MessageEvent('message',{source:frame,origin:runtimeOrigin,data:message}))}});
  frame.postMessage=message=>worker.window.dispatchEvent(new worker.window.MessageEvent('message',{source:worker.window.parent,origin:parentOrigin,data:message}));
- worker.window.document.getElementById('measurement-config').textContent=JSON.stringify({manifest:workerManifest,parent_origin:parentOrigin,form_link:'summer'});
+ worker.window.document.getElementById('measurement-config').textContent=JSON.stringify({manifest:workerManifest,parent_origin:parentOrigin,form_link:'summer',data_layer_version:dataLayerVersion});
  worker.window.eval(source);
  assert.equal(active,expectsActive);
  const sent=transport.track({...purchase,user_data:{email:'buyer@example.test'}});
  assert.equal(sent,expectsActive);
- // A current runtime publishes festapp_purchase; a released one keeps purchase.
- const conversions=worker.window.dataLayer.filter(entry=>entry.event===(source===runtimeSource?'festapp_purchase':'purchase'));
+ // A migrated runtime publishes festapp_purchase. Legacy GTM still receives purchase.
+ const conversions=worker.window.dataLayer.filter(entry=>entry.event===(source===runtimeSource&&dataLayerVersion===2?'festapp_purchase':'purchase'));
  assert.equal(conversions.length,expectsActive?1:0);
  if(expectsActive)assert.equal(Boolean(conversions[0].user_data),contact);
  else {for(const {fn,delay} of [...timers.values()])if(delay===8000)fn();assert.equal(transport.frame,null);}

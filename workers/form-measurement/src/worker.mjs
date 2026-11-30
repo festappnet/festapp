@@ -51,7 +51,8 @@ export async function serveMeasurement(request, env, fetchConfig = async args =>
         const manifest=measurementManifest(config.policy,form);
         if(!manifest || manifest.organization!==config.organization || manifest.unit!==config.unit)return fail();
         const boot={manifest,organization:config.organization,unit:config.unit,form_id:config.form_id,form_link:form,parent_origin:parent,
-            gtm_container:config.gtm_container||null,scripts:config.scripts||null};
+            gtm_container:config.gtm_container||null,scripts:config.scripts||null,
+            data_layer_version:env.FESTAPP_DATALAYER_VERSION==='2'?2:1};
         const html=`<!doctype html><meta charset="utf-8"><title>Festapp measurement</title><script type="application/json" id="measurement-config">${json(boot)}</script><script src="/runtime.js"></script>`;
         return new Response(html,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':csp}});
     } catch {return fail();} // Do not disclose backend errors, scripts or secrets.

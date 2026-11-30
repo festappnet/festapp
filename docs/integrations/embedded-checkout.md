@@ -269,7 +269,8 @@ telefonem. Za nastavení tagů a použití údajů odpovídá pořadatel. Poruch
 starší helper nebrání nákupu ani layoutu.
 
 Nově generovaný kód předvolí `window.dataLayer` hostitele a výslovně přidá
-`data-festapp-datalayer`. Tagy a souhlasy pak řídí GTM a CMP webu. Bez atributu
+`data-festapp-datalayer`. Pro nový preset po aktualizaci GTM použijte
+`data-festapp-datalayer="2"`. Tagy a souhlasy pak řídí GTM a CMP webu. Bez atributu
 zůstává oddělený runtime jednotky, takže starší vložení po aktualizaci helperu
 nezmění příjemce údajů. Generátory při volbě jednotky atribut vynechají, což funguje
 i se staršími helpery. Změna atributu za běhu transport znovu inicializuje.
