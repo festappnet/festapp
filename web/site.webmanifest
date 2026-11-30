@@ -1,7 +1,7 @@
 {
-  "name": "vstupenky.online",
-  "short_name": "vstupenky.online",
-  "description": "Prodej vstupenek a registrace na plesy, kulturní akce, tábory a kurzy. Vytvořte vlastní akci a spravujte objednávky na jednom místě.",
+  "name": "GoPay pilot - vstupenky.online",
+  "short_name": "GoPay pilot",
+  "description": "Testovací prodej vstupenek přes GoPay.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

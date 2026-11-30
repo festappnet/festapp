@@ -1,13 +1,13 @@
 import { APP_VERSION } from './version.js';
 
 export class AppConfig {
-  static organizerLandingEnabled = true;
+  static organizerLandingEnabled = false;
     static maxTicketsPerOrder = 20;
     static version = APP_VERSION;
-    static appName = 'vstupenky.online';
-    static appTitleShort = 'vstupenky.online';
-    static supabaseUrl = 'https://kjdpmixlnhntmxjedpxh.supabase.co';
-    static anonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtqZHBtaXhsbmhudG14amVkcHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDE5NDI5NzEsImV4cCI6MjAxNzUxODk3MX0.06nTXCL-i1GxLckfEyCNlVVwt62QTzKUezqmsYSR_MI';
+    static appName = 'GoPay pilot - vstupenky.online';
+    static appTitleShort = 'GoPay pilot';
+    static supabaseUrl = 'https://milk-fcc-telecom-acquisitions.trycloudflare.com';
+    static anonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJvbGUiOiJhbm9uIiwiZXhwIjoxOTgzODEyOTk2fQ.wtjgMUeeqKnEpDXTocG5FSxZuKGVDGLbgJjyVFEo8C8';
     static backendActivationTenantId = '';
     static backendActivationManifestUrl = '';
     static backendActivationCanonicalManifestSha256 = '';
@@ -18,27 +18,27 @@ export class AppConfig {
     static organization = 1;
     static forceOccasionLink = null;
     static isAllUnit = false;
-    static isAppSupported = true;
+    static isAppSupported = false;
     static flutterAppUrl = '';
-    static webLink = "https://vstupenky.online";
-    static privacyUrl = "https://vstupenky.online/privacy/";
-    static privacyChoicesUrl = "https://vstupenky.online/privacy/choices/";
-    static termsUrl = "https://vstupenky.online/terms/";
-    static supportUrl = "https://vstupenky.online/support/";
-    static deleteAccountUrl = "https://vstupenky.online/delete-account/";
-    static imageApiUrl = 'https://image-api.festapp.net';
+    static webLink = "https://prodej-gopay.vstupenky.online";
+    static privacyUrl = "https://prodej-gopay.vstupenky.online/privacy/";
+    static privacyChoicesUrl = "https://prodej-gopay.vstupenky.online/privacy/choices/";
+    static termsUrl = "https://prodej-gopay.vstupenky.online/terms/";
+    static supportUrl = "https://prodej-gopay.vstupenky.online/support/";
+    static deleteAccountUrl = "https://prodej-gopay.vstupenky.online/delete-account/";
+    static imageApiUrl = 'https://milk-fcc-telecom-acquisitions.trycloudflare.com';
     static imageProjectId = 'default';
     static compatibleUrls = [AppConfig.webLink];
 
     
     // Localization
-    static supportedLanguages = ['cs', 'en', 'es', 'sk'];
-    static legacyAutoLanguage = null;
+    static supportedLanguages = ['cs', 'sk'];
+    static legacyAutoLanguage = 'cs';
     static defaultLanguage = 'cs';
 
     // Local Storage Keys
     static Keys = {
         theme: 'theme',
-        auth: 'sb-kjdpmixlnhntmxjedpxh-auth-token'
+        auth: 'sb-gopay-pilot-v1-auth-token'
     };
 }

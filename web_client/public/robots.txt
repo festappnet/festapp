@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://vstupenky.online/sitemap.xml
+Sitemap: https://prodej-gopay.vstupenky.online/sitemap.xml
