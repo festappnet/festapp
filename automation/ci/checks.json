@@ -3719,6 +3719,7 @@
     "web_client/tests/forms/order_overview_details.test.js",
     "web_client/tests/forms/order_overview_page.test.js",
     "web_client/tests/forms/order_overview_translations.test.js",
+    "web_client/tests/forms/order_payment_method_submission.test.js",
     "web_client/tests/forms/order_result_immediate_render.test.js",
     "web_client/tests/forms/order_result_payment_reference.test.js",
     "web_client/tests/forms/order_result_qr.test.js",
