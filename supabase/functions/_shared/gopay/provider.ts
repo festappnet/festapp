@@ -29,7 +29,7 @@ export function validateGoPayCheckoutUrl(value: string): string {
   const url = new URL(value);
   if (
     url.origin !== gateway || url.username || url.password || url.search ||
-    url.hash || !/^\/gw\/v3\/[A-Za-z0-9_-]+$/.test(url.pathname)
+    url.hash || !/^\/(?:gw|gw-ui\/rest)\/v3\/[A-Za-z0-9_-]+$/.test(url.pathname)
   ) {
     throw new PaymentError("gopay_checkout_url_invalid", true);
   }

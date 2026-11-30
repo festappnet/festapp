@@ -52,5 +52,9 @@ test('an enabled pilot uses one GoPay storefront for both forms without moving p
     assert.equal(goPayStorefrontUrl(projection, new URL('https://vstupenky.online/form/ples')), null);
     assert.equal(goPayPaymentConnector.validateCheckoutUrl('https://gw.sandbox.gopay.com/gw/v3/test-id'),
         'https://gw.sandbox.gopay.com/gw/v3/test-id');
+    const sandboxCheckout = 'https://gw.sandbox.gopay.com/gw-ui/rest/v3/' + 'a'.repeat(32);
+    assert.equal(goPayPaymentConnector.validateCheckoutUrl(sandboxCheckout), sandboxCheckout);
+    assert.throws(() => goPayPaymentConnector.validateCheckoutUrl(sandboxCheckout + '?extra=1'));
+    assert.throws(() => goPayPaymentConnector.validateCheckoutUrl(sandboxCheckout.replace('.com/', '.com.example/')));
     assert.throws(() => goPayPaymentConnector.validateCheckoutUrl('https://gate.gopay.cz/gw/v3/live-id'));
 });

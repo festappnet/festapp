@@ -20,7 +20,7 @@ const snapshot: CheckoutSnapshot = {
   returnUrl: `${origin}/payments/gopay/return?return_handle=${"f".repeat(64)}`,
 };
 
-function fixture(state = "CREATED", amount = 50000) {
+function fixture(state = "CREATED", amount = 50000, gatewayUrl = checkoutUrl) {
   const requests: Request[] = [];
   const provider = new GoPaySandboxProvider({
     goId: snapshot.accountId,
@@ -42,7 +42,7 @@ function fixture(state = "CREATED", amount = 50000) {
           target: { type: "ACCOUNT", goid: Number(snapshot.accountId) },
           amount,
           currency: "CZK",
-          gw_url: checkoutUrl,
+          gw_url: gatewayUrl,
           state,
         }),
     );
@@ -83,6 +83,23 @@ Deno.test("GoPay creates one CZK sandbox card checkout for the bound organizer",
     })
   );
   strictEqual(requests.length, 2);
+});
+
+Deno.test("GoPay accepts the gateway URL returned by the current sandbox", async () => {
+  const url = `https://gw.sandbox.gopay.com/gw-ui/rest/v3/${"a".repeat(32)}`;
+  const { connector } = fixture("CREATED", 50000, url);
+  strictEqual((await connector.createOrRecoverCheckout(snapshot)).url, url);
+  for (const invalid of [
+    url.replace(".com/", ".com.example/"),
+    url.replace("/rest/", "/other/"),
+    url + "?unexpected=1",
+    url + "#unexpected",
+  ]) {
+    const { connector } = fixture("CREATED", 50000, invalid);
+    await rejects(() => connector.createOrRecoverCheckout(snapshot), {
+      message: "gopay_checkout_url_invalid",
+    });
+  }
 });
 
 Deno.test("GoPay records bound PAID once and uses a stable first-observed time", async () => {

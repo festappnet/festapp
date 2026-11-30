@@ -1169,7 +1169,8 @@
     },
     {
       "migration": "20261129222000_card_payment_return_measurement.sql",
-      "active": true,
+      "sha256": "a500f74f25943416c626dcf7d5ac7e5b990c8c654a275f7e6e9f50fce67105d9",
+      "checkSources": true,
       "header": "-- Read recent paid card measurement through the buyer return capability without issuing order access.",
       "sources": [
         "eshop_forms/card_purchase_return.sql",
@@ -1196,6 +1197,12 @@
           "public.get_unit_bank_email_queue_summary_v1(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261130083000_gopay_sandbox_gateway_url.sql",
+      "active": true,
+      "header": "-- Accept the current hosted GoPay sandbox checkout URL.",
+      "sources": ["eshop_gopay/runtime.sql"]
     }
   ]
 }

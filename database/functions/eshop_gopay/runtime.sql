@@ -99,7 +99,7 @@ BEGIN
  IF p_operation='commit_checkout' THEN
   facts:=p_args->'checkout';
   IF facts->>'id' IS NULL OR facts->>'id' !~ '^[1-9][0-9]{0,15}$' OR (a.remote_id IS NOT NULL AND a.remote_id<>facts->>'id')
-   OR (facts->>'url' IS NULL OR facts->>'url' !~ '^https://gw\.sandbox\.gopay\.com/gw/v3/[A-Za-z0-9_-]+$')
+   OR (facts->>'url' IS NULL OR facts->>'url' !~ '^https://gw\.sandbox\.gopay\.com/(gw|gw-ui/rest)/v3/[A-Za-z0-9_-]+$')
    OR (facts->>'expiresAt')::bigint IS DISTINCT FROM extract(epoch FROM a.reservation_expires_at)::bigint THEN RAISE EXCEPTION 'GOPAY_CHECKOUT_INVALID'; END IF;
   UPDATE eshop.gopay_attempts SET remote_id=facts->>'id',checkout_url=facts->>'url',reconcile_failures=0,state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END,
    lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=least(a.reservation_expires_at,
