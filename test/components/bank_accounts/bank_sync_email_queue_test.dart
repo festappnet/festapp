@@ -5,6 +5,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
+import 'package:fstapp/app_router.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_settings_screen.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,11 +13,13 @@ import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/bank_accounts/bank_account_strings.dart';
 import 'package:fstapp/components/bank_accounts/bank_email_queue_summary.dart';
 import 'package:fstapp/components/bank_accounts/supabase_bank_accounts.dart';
-import 'package:fstapp/components/bank_accounts/views/unit_incoming_payments_view.dart';
+import 'package:fstapp/components/bank_accounts/views/bank_account_incoming_payments_view.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_sync_email_queue.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_connection_tab.dart';
 import 'package:festapp_core/eshop.dart';
 import 'package:festapp_core/time.dart' as timezone_data;
+
+import '../navigation/tab_route_contract_cases.dart' show flatten;
 
 class _Translations extends AssetLoader {
   const _Translations();
@@ -65,7 +68,7 @@ class _UnitQueueBank implements SupabaseBankAccounts {
     Map<String, dynamic>? cursor,
   ) async {
     openedAccounts.add(accountId);
-    return _page([_observation]);
+    return _page(accountId == 5 ? [] : [_observation]);
   }
 
   @override
@@ -215,32 +218,73 @@ void main() {
     timezone_data.OccasionTimeContext.initializeTimeZones();
   });
 
+  test('incoming payments belong to an account; the old URL opens the list', () {
+    final matcher = AppRouter().matcher;
+    final account = flatten(matcher.match(
+      '/unit/5/edit/bank-accounts/9/incoming-payments',
+      includePrefixMatches: false,
+    )!).toList();
+    expect(account.last.name, 'BankAccountIncomingPaymentsRoute');
+    expect(
+      account.singleWhere((route) => route.name == 'BankAccountDetailRoute')
+          .params.getInt('accountId'),
+      9,
+    );
+    expect(
+      flatten(matcher.match(
+        '/unit/5/edit/incoming-payments',
+        includePrefixMatches: false,
+      )!).last.name,
+      'UnitBankAccountsListRoute',
+    );
+  });
+
   testWidgets(
-    'incoming payments use one queue per connection and switch order scope',
+    'account detail opens only its shared queue and defaults to its alias',
     (tester) async {
       final bank = _UnitQueueBank();
-      await _pump(tester, UnitIncomingPaymentsView(unitId: 17, bank: bank));
+      await _pump(
+        tester,
+        BankAccountIncomingPaymentsView(unitId: 17, accountId: 4, bank: bank),
+      );
+
       expect(bank.openedUnit, 17);
-      expect(bank.openedAccounts, [3, 6]);
-      expect(find.byType(BankSyncEmailQueue), findsNWidgets(2));
+      expect(bank.openedAccounts, [4]);
+      expect(find.byType(BankSyncEmailQueue), findsOneWidget);
+      expect(
+        find.text(BankAccountStrings.incomingPaymentsPairingAccount),
+        findsOneWidget,
+      );
       expect(find.textContaining('Empty account'), findsNothing);
-      expect(
-        find.text(
-          '${BankAccountStrings.bankAccount}: Festival account · 1007/2010',
-        ),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Tickets account'), findsNothing);
+
       await _tap(tester, find.byType(DropdownButton<int>));
-      await _tap(tester, find.text('Festival alias · 1007/2010').last);
-      expect(bank.openedAccounts, [3, 6, 4]);
-      expect(
-        find.text(
-          '${BankAccountStrings.bankAccount}: Festival alias · 1007/2010',
-        ),
-        findsOneWidget,
-      );
+      await _tap(tester, find.text('Festival account · 1007/2010').last);
+      expect(bank.openedAccounts, [4, 3]);
     },
   );
+
+  testWidgets('empty and unavailable account queues have distinct states', (
+    tester,
+  ) async {
+    final bank = _UnitQueueBank();
+    await _pump(
+      tester,
+      BankAccountIncomingPaymentsView(unitId: 17, accountId: 5, bank: bank),
+    );
+    expect(find.text(BankAccountStrings.emailQueueEmpty), findsOneWidget);
+    expect(find.byType(DropdownButton<int>), findsNothing);
+
+    await _pump(
+      tester,
+      BankAccountIncomingPaymentsView(unitId: 17, accountId: 999, bank: bank),
+    );
+    expect(
+      find.text(BankAccountStrings.incomingPaymentsUnavailable),
+      findsOneWidget,
+    );
+    expect(bank.openedAccounts, [5]);
+  });
 
   testWidgets(
     'queue dialogs stay above the routed bank account and return focus',

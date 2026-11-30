@@ -26,6 +26,7 @@ class _Translations extends AssetLoader {
 
 bool _includeAccount = false;
 List<Map<String, Object>>? _bankAccounts;
+List<Map<String, Object>> _pendingPayments = [];
 bool _failBank = false;
 bool _failOrganization = false;
 int _bankRequests = 0;
@@ -82,6 +83,8 @@ void main() {
                     }
                   ]
                 : []);
+          case '/rest/v1/rpc/get_unit_bank_email_queue_summary_v1':
+            response = _pendingPayments;
           case '/rest/v1/rpc/get_linkable_bank_accounts':
             response = [];
           case '/rest/v1/rpc/get_current_organization_data':
@@ -108,6 +111,7 @@ void main() {
   setUp(() {
     _includeAccount = false;
     _bankAccounts = null;
+    _pendingPayments = [];
     _failBank = false;
     _failOrganization = false;
     _bankRequests = 0;
@@ -190,6 +194,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(_bankRequests, 2);
     expectOrder([12, 35], [{'EUR', 'PLN'}, {'CZK'}]);
+  });
+
+  testWidgets('shared pending payments appear once even when bank sales are off',
+      (tester) async {
+    final rights = RightsContextFixture.bankAccounts(
+      unitId: 1,
+      canManageUnit: true,
+      manageableAccounts: {35, 12},
+      bankEnabled: false,
+    );
+    addTearDown(rights.dispose);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    _bankAccounts = [
+      {'id': 35, 'title': 'Účet pro vstupenky', 'type': 'FIO'},
+      {'id': 12, 'title': 'Účet pro vstupenky v eurech', 'type': 'FIO'},
+    ];
+    _pendingPayments = [
+      {
+        'connection_id': 1,
+        'accounts': [
+          {'id': 35},
+          {'id': 12},
+        ],
+        'pending_count': 2,
+      },
+    ];
+    await tester.pumpWidget(_screen());
+    await tester.pumpAndSettle();
+
+    final cards = tester.widgetList<UnitBankAccountCard>(
+      find.byType(UnitBankAccountCard),
+    );
+    expect(cards.map((card) => card.pendingPayments), [2, 0]);
+    expect(find.text('2 platby čekají na spárování'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final width in [1200.0, 400.0]) {

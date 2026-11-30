@@ -46,6 +46,13 @@ class BankAccountStrings {
   static String get emailDuplicateUnpaired =>
       'BankAccount.emailDuplicateUnpaired'.tr();
   static String get incomingPayments => 'BankAccount.incomingPayments'.tr();
+  static String get incomingPaymentsPairingAccount =>
+      'BankAccount.incomingPaymentsPairingAccount'.tr();
+  static String get incomingPaymentsShared =>
+      'BankAccount.incomingPaymentsShared'.tr();
+  static String get incomingPaymentsUnavailable =>
+      'BankAccount.incomingPaymentsUnavailable'.tr();
+
   static String incomingPaymentsHint(int count, String locale) {
     String form(String category) => 'BankAccount.incomingPaymentsHint.$category'
         .tr(namedArgs: {'count': '$count'});

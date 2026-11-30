@@ -1,5 +1,6 @@
 import '../../eshop/views/search_transactions_dialog.dart';
 import 'package:fstapp/services/app_logger.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'unit_bank_account_card.dart';
 import 'package:fstapp/components/bank_accounts/supabase_bank_accounts.dart'
@@ -34,6 +35,8 @@ class UnitBankAccountsScreen extends StatefulWidget {
 
 class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
   List<BankAccountModel> _unitAccounts = [];
+  Map<int, int> _pendingPayments = const {};
+  int _paymentsLoadRevision = 0;
 
   bool _isLoading = true;
   bool _hasLoaded = false;
@@ -71,6 +74,7 @@ class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
               DbBankAccounts.current.getBankAccountsForUnit(widget.unitId));
       if (mounted && revision == _accountLoadRevision) {
         setState(() => _unitAccounts = accounts);
+        await _loadPendingPayments();
       }
     } catch (error) {
       AppLogger.error('Could not refresh bank account cards: $error');
@@ -104,8 +108,10 @@ class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
 
   Future<void> _loadData() async {
     _accountLoadRevision++;
+    _paymentsLoadRevision++;
     setState(() {
       _orderFeedback = null;
+      _pendingPayments = const {};
       _isLoading = true;
       _accountsLoadFailed = false;
     });
@@ -126,7 +132,54 @@ class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
-    await organization;
+    await Future.wait([organization, _loadPendingPayments()]);
+  }
+
+  Future<void> _loadPendingPayments() async {
+    if (!mounted ||
+        _accountsLoadFailed ||
+        !RightsService.hasCapability(
+          AuthorizationCapabilities.bankAccountsUnitManage,
+        ) ||
+        !_unitAccounts.any(
+          (account) => RightsService.hasBankCapability(
+            account.id,
+            AuthorizationCapabilities.bankSyncManage,
+          ),
+        )) {
+      return;
+    }
+    final revision = ++_paymentsLoadRevision;
+    try {
+      final groups = await DbBankAccounts.current.getUnitEmailQueueSummary(
+        widget.unitId,
+      );
+      if (!mounted || revision != _paymentsLoadRevision) return;
+      setState(() {
+        // A physical connection can have several aliases. Count it once
+        // against the first eligible account supplied by the server.
+        _pendingPayments = {
+          for (final group in groups)
+            if (group.accounts.isNotEmpty && group.pendingCount > 0)
+              group.accounts.first.id: group.pendingCount,
+        };
+      });
+    } catch (error) {
+      if (!mounted || revision != _paymentsLoadRevision) return;
+      setState(() => _pendingPayments = const {});
+      AppLogger.error('Could not load pending bank payments: $error');
+    }
+  }
+
+  void _openIncomingPayments(int accountId) {
+    context.router.push(
+      BankAccountDetailRoute(
+        accountId: accountId.toString(),
+        children: const [
+          BankAccountTabsRoute(children: [BankAccountIncomingPaymentsRoute()]),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadOrganization() async {
@@ -504,6 +557,9 @@ class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
   Widget build(BuildContext context) {
     final canConfigure = RightsService.canConfigureUnitBankAccounts() &&
         !_accountsLoadFailed;
+    final canReviewPayments = RightsService.hasCapability(
+      AuthorizationCapabilities.bankAccountsUnitManage,
+    );
     return Scaffold(
       appBar: AppBar(
         title: Text(BankAccountStrings.bankAccountsTitle),
@@ -572,6 +628,12 @@ class _UnitBankAccountsScreenState extends State<UnitBankAccountsScreen> {
                                     .contains(currency))
                                 .toSet(),
                             index: index,
+                            pendingPayments: canReviewPayments
+                                ? _pendingPayments[account.id] ?? 0
+                                : 0,
+                            onOpenPayments: _isReordering
+                                ? null
+                                : () => _openIncomingPayments(account.id),
                             reordering: _isReordering || !canConfigure,
                             onMoveUp: canConfigure && index > 0
                                 ? () => _onReorder(index, index - 1)

@@ -320,6 +320,22 @@ class BankAccountGeneralRoute extends _i77.PageRouteInfo<void> {
 }
 
 /// generated route for
+/// [_i2.BankAccountIncomingPaymentsPage]
+class BankAccountIncomingPaymentsRoute extends _i77.PageRouteInfo<void> {
+  const BankAccountIncomingPaymentsRoute({List<_i77.PageRouteInfo>? children})
+    : super(BankAccountIncomingPaymentsRoute.name, initialChildren: children);
+
+  static const String name = 'BankAccountIncomingPaymentsRoute';
+
+  static _i77.PageInfo page = _i77.PageInfo(
+    name,
+    builder: (data) {
+      return const _i2.BankAccountIncomingPaymentsPage();
+    },
+  );
+}
+
+/// generated route for
 /// [_i2.BankAccountTabsPage]
 class BankAccountTabsRoute extends _i77.PageRouteInfo<void> {
   const BankAccountTabsRoute({List<_i77.PageRouteInfo>? children})
@@ -3117,22 +3133,6 @@ class UnitEmailTemplatesRoute extends _i77.PageRouteInfo<void> {
     name,
     builder: (data) {
       return const _i69.UnitEmailTemplatesPage();
-    },
-  );
-}
-
-/// generated route for
-/// [_i3.UnitIncomingPaymentsPage]
-class UnitIncomingPaymentsRoute extends _i77.PageRouteInfo<void> {
-  const UnitIncomingPaymentsRoute({List<_i77.PageRouteInfo>? children})
-    : super(UnitIncomingPaymentsRoute.name, initialChildren: children);
-
-  static const String name = 'UnitIncomingPaymentsRoute';
-
-  static _i77.PageInfo page = _i77.PageInfo(
-    name,
-    builder: (data) {
-      return const _i3.UnitIncomingPaymentsPage();
     },
   );
 }

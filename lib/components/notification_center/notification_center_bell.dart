@@ -296,11 +296,7 @@ class _NotificationCenterBellState extends State<NotificationCenterBell>
       await pushRootPath(
         context.router.root,
         RightsService.hasCapability(AuthorizationCapabilities.unitAdministrationRead)
-            ? NavigationPaths.unitIncomingPayments(
-                unit,
-                accountId: account,
-                connectionIssue: true,
-              )
+            ? NavigationPaths.bankConnection(account, unitId: unit)
             : NavigationPaths.bankConnection(account),
       );
       return;

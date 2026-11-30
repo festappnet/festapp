@@ -25,7 +25,6 @@ class BankAccountConnectionTab extends StatefulWidget {
   final ValueChanged<bool>? onSynchronizationChanged;
   final bool isChangingSynchronization;
   final Future<void> Function()? onRefreshConnection;
-  final VoidCallback? onOpenIncomingPayments;
 
   // FIO token fields
   final TextEditingController tokenController;
@@ -45,7 +44,6 @@ class BankAccountConnectionTab extends StatefulWidget {
     this.onSynchronizationChanged,
     this.isChangingSynchronization = false,
     this.onRefreshConnection,
-    this.onOpenIncomingPayments,
     required this.tokenController,
     required this.expiryDate,
     required this.onExpiryDateChanged,
@@ -314,20 +312,6 @@ class _BankAccountConnectionTabState extends State<BankAccountConnectionTab> {
                 Text(BankAccountStrings.emailConfirmationRequired),
                 Text(BankAccountStrings.emailIdentityNotice),
               ],
-              if (widget.onOpenIncomingPayments != null &&
-                  !widget.isReadOnly &&
-                  RightsService.hasBankCapability(
-                    widget.account.id,
-                    AuthorizationCapabilities.bankSyncManage,
-                  ))
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: widget.onOpenIncomingPayments,
-                    icon: const Icon(Icons.inbox_outlined),
-                    label: Text(BankAccountStrings.incomingPayments),
-                  ),
-                ),
               const SizedBox(height: 16),
             ],
             if (widget.isFio && !widget.isReadOnly)

@@ -430,6 +430,9 @@
     "emailDuplicatePaidOrder": "Spárované s objednávkou {order}",
     "emailDuplicateUnpaired": "Nespárovaná banková transakcia",
     "incomingPayments": "Prijaté platby",
+    "incomingPaymentsPairingAccount": "Účet na spárovanie objednávky",
+    "incomingPaymentsShared": "Tieto účty zdieľajú prichádzajúce platby. Vyberte účet, v ktorom sa má vyhľadať objednávka.",
+    "incomingPaymentsUnavailable": "Kontrola prichádzajúcich platieb nie je pre tento účet dostupná.",
     "incomingPaymentsHint": {
       "one": "{count} platba čaká na spárovanie",
       "few": "{count} platby čakajú na spárovanie",
@@ -459,7 +462,7 @@
     "emailAttestation": "Túto platbu som overil/a v internetovom bankovníctve",
     "emailConfirm": "Potvrdiť a spárovať",
     "emailQueueEmpty": "Žiadne platby nečakajú na potvrdenie.",
-    "emailQueue": "E-mailové platby čakajúce na potvrdenie",
+    "emailQueue": "Platby z bankových e-mailov na potvrdenie",
     "emailConfirmationRequired": "E-mail · vyžaduje potvrdenie správcu",
     "formAccountDefaultPlain": "Podľa poradia organizácie",
     "formAccountLabel": "Účet pre bankové prevody",
