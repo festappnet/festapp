@@ -49,6 +49,7 @@ const metaProperties=js('Meta properties',`
  var event=${ref('Event')}, result={};
  if (event === '${layerEvent('generate_lead')}') {
   result.currency=${ref(leadVariables.currency)}; result.value=${ref(leadVariables.value)};
+  result.content_category=${ref(leadVariables.lead_source)};
  } else if (${JSON.stringify(ecommerceNames)}.indexOf(event) >= 0) {
   result.currency=${ref(dl('ecommerce.currency'))}; result.value=${ref(dl('ecommerce.value'))};
   var items=${ref(dl('ecommerce.items'))};
@@ -58,6 +59,8 @@ const metaProperties=js('Meta properties',`
  }
  return result;`);
 variable(dl('payment_status'),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name','payment_status')]);
+for(const path of ['page_location','page_referrer'])
+ variable(dl(path),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name',path)]);
 const equals=(name,value)=>({type:'EQUALS',parameter:[p('arg0',ref(name)),p('arg1',value)]});
 // The festapp_ prefix alone scopes a trigger; no marker field is needed.
 const triggers=events.map((event,index)=>withFolder({triggerId:String(index+1),name:'event - Festapp - '+event.layerEvent,
@@ -80,7 +83,8 @@ const tags=[];
 const tag=(name,type,parameter,firingTriggerId,consentSettings)=>tags.push(withFolder({tagId:String(tags.length+1),name,type,
  parameter,firingTriggerId,tagFiringOption:'ONCE_PER_EVENT',paused:true,consentSettings}));
 for(const event of events) {
- const parameters=[];
+ // No default: absent host attribution resolves to undefined, not an empty URL.
+ const parameters=[['page_location',dl('page_location')],['page_referrer',dl('page_referrer')]];
  if(event.name==='generate_lead')parameters.push(...leadNames.map(name=>[name,leadVariables[name]]));
  if(event.name==='purchase')parameters.push(['payment_status',dl('payment_status')]);
  if(event.contact)parameters.push(['user_data',userProvided]);
