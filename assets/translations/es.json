@@ -2367,6 +2367,9 @@
     "emailDuplicatePaidOrder": "Asociada al pedido {order}",
     "emailDuplicateUnpaired": "Transacción bancaria sin asociar",
     "incomingPayments": "Pagos recibidos",
+    "incomingPaymentsPairingAccount": "Cuenta para vincular el pedido",
+    "incomingPaymentsShared": "Estas cuentas comparten los pagos recibidos. Selecciona la cuenta en la que quieres buscar el pedido.",
+    "incomingPaymentsUnavailable": "La revisión de pagos recibidos no está disponible para esta cuenta.",
     "incomingPaymentsHint": {
       "one": "{count} pago pendiente de asociar",
       "few": "{count} pagos pendientes de asociar",
@@ -2395,7 +2398,7 @@
     "emailAttestation": "He comprobado este pago en la banca en línea",
     "emailConfirm": "Confirmar y asociar",
     "emailQueueEmpty": "No hay pagos pendientes de confirmación.",
-    "emailQueue": "Pagos por correo pendientes de confirmación",
+    "emailQueue": "Pagos de avisos bancarios por confirmar",
     "emailConfirmationRequired": "Correo · requiere confirmación del administrador",
     "formAccountDefaultPlain": "Según el orden de la organización",
     "formAccountLabel": "Cuenta para transferencias bancarias",

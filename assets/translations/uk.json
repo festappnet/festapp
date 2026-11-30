@@ -1409,6 +1409,9 @@
     "emailDuplicatePaidOrder": "Зіставлено із замовленням {order}",
     "emailDuplicateUnpaired": "Незіставлена банківська транзакція",
     "incomingPayments": "Вхідні платежі",
+    "incomingPaymentsPairingAccount": "Рахунок для зіставлення із замовленням",
+    "incomingPaymentsShared": "Ці рахунки мають спільні вхідні платежі. Виберіть рахунок, у якому потрібно шукати замовлення.",
+    "incomingPaymentsUnavailable": "Перевірка вхідних платежів недоступна для цього рахунку.",
     "incomingPaymentsHint": {
       "one": "{count} платіж очікує на прив’язку",
       "few": "{count} платежі очікують на прив’язку",
@@ -1438,7 +1441,7 @@
     "emailAttestation": "Я перевірив/перевірила цей платіж в інтернет-банкінгу",
     "emailConfirm": "Підтвердити та зіставити",
     "emailQueueEmpty": "Немає платежів, що очікують підтвердження.",
-    "emailQueue": "Платежі з пошти, що очікують підтвердження",
+    "emailQueue": "Платежі з банківських сповіщень для підтвердження",
     "emailConfirmationRequired": "Ел. пошта · потрібне підтвердження адміністратора",
     "formAccountDefaultPlain": "За порядком організації",
     "formAccountLabel": "Рахунок для банківських переказів",

@@ -1,7 +1,5 @@
-import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/drag_handle_dots.dart';
 import 'package:festapp_core/eshop.dart';
 
@@ -13,6 +11,8 @@ class UnitBankAccountCard extends StatelessWidget {
   final Set<String> primaryCurrencies;
   final int index;
   final VoidCallback? onOpen;
+  final int pendingPayments;
+  final VoidCallback? onOpenPayments;
   final VoidCallback? onHistory;
   final VoidCallback? onUnlink;
   final VoidCallback? onMoveUp;
@@ -27,6 +27,8 @@ class UnitBankAccountCard extends StatelessWidget {
     required this.primaryCurrencies,
     required this.index,
     this.onOpen,
+    this.pendingPayments = 0,
+    this.onOpenPayments,
     this.onHistory,
     this.onUnlink,
     this.onMoveUp,
@@ -47,20 +49,6 @@ class UnitBankAccountCard extends StatelessWidget {
       children: [
         if (selection != null) selection!,
         if (onHistory != null) IconButton(tooltip: BankAccountStrings.bankAccount, icon: const Icon(Icons.history), onPressed: onHistory),
-        if (onOpen != null)
-          IconButton(
-            tooltip: RightsService.hasBankCapability(
-                    account.id, AuthorizationCapabilities.bankAccountsWrite)
-                ? CommonStrings.edit
-                : BankAccountStrings.bankAccountSettingsTitle,
-            icon: Icon(
-              RightsService.hasBankCapability(
-                      account.id, AuthorizationCapabilities.bankAccountsWrite)
-                  ? Icons.edit_outlined
-                  : Icons.visibility_outlined,
-            ),
-            onPressed: onOpen,
-          ),
         if (onUnlink != null)
           IconButton(
             tooltip: BankAccountStrings.unlink,
@@ -94,8 +82,9 @@ class UnitBankAccountCard extends StatelessWidget {
           ),
       ],
     );
-    final details = Column(
+    final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(
           account.title ?? BankAccountStrings.untitled,
@@ -106,6 +95,28 @@ class UnitBankAccountCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(number, style: Theme.of(context).textTheme.bodyMedium),
         ],
+      ],
+    );
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (onOpen == null)
+          identity
+        else
+          InkWell(
+            onTap: onOpen,
+            borderRadius: BorderRadius.circular(4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Flexible(child: identity),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ),
         BankAccountSyncStatus(account: account, showHelp: showSyncHelp),
         if (account.supportedCurrencies.isNotEmpty) ...[
           const SizedBox(height: 4),
@@ -157,6 +168,17 @@ class UnitBankAccountCard extends StatelessWidget {
             ],
           ),
         ],
+        if (pendingPayments > 0)
+          TextButton.icon(
+            onPressed: onOpenPayments,
+            icon: const Icon(Icons.inbox_outlined),
+            label: Text(
+              BankAccountStrings.incomingPaymentsHint(
+                pendingPayments,
+                Localizations.localeOf(context).toString(),
+              ),
+            ),
+          ),
       ],
     );
     return Card(

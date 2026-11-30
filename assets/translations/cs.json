@@ -2380,6 +2380,9 @@
     "emailDuplicatePaidOrder": "Spárováno s objednávkou {order}",
     "emailDuplicateUnpaired": "Nespárovaná bankovní transakce",
     "incomingPayments": "Příchozí platby",
+    "incomingPaymentsPairingAccount": "Účet pro spárování objednávky",
+    "incomingPaymentsShared": "Tyto účty sdílejí příchozí platby. Výběrem určíte, ve kterém účtu se hledá objednávka.",
+    "incomingPaymentsUnavailable": "Kontrola příchozích plateb není pro tento účet dostupná.",
     "incomingPaymentsHint": {
       "one": "{count} platba čeká na spárování",
       "few": "{count} platby čekají na spárování",
@@ -2408,7 +2411,7 @@
     "emailAttestation": "Tuto platbu jsem ověřil/a v internetovém bankovnictví",
     "emailConfirm": "Potvrdit a spárovat",
     "emailQueueEmpty": "Žádné platby nečekají na potvrzení.",
-    "emailQueue": "E-mailové platby čekající na potvrzení",
+    "emailQueue": "Platby z bankovních e-mailů k potvrzení",
     "emailConfirmationRequired": "E-mail · vyžaduje potvrzení správce",
     "formAccountDefaultPlain": "Podle pořadí organizace",
     "formAccountLabel": "Účet pro bankovní převody",
