@@ -13,6 +13,7 @@ DECLARE
  published uuid;
  brand text;
  payment_method text;
+ coupon text;
 BEGIN
  IF (p_event IN ('checkout_finalized','waitlist_registered','waitlist_offer_accepted','order_fully_paid')) IS NOT TRUE THEN
   RAISE invalid_parameter_value USING MESSAGE='Unknown form measurement event';
@@ -57,6 +58,8 @@ BEGIN
    'capi_required',p_event='checkout_finalized' AND decision.capi_unit IS NOT NULL);
   BEGIN
   SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
+  SELECT public.order_discount_analytics_coupon_internal(code_id) INTO coupon
+   FROM eshop.order_discounts WHERE order_id=p_order;
   -- Labels stay out of the grouping: they cannot split a line or change the total.
   -- The sold per-unit discount splits a line; price stays the sold net price.
   SELECT jsonb_agg(jsonb_build_object('item_id','product_'||x.id,'item_name',x.title,'price',x.price,'quantity',x.quantity)||
@@ -74,9 +77,7 @@ BEGIN
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
     CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card' ELSE 'bank_transfer' END)
     ||CASE WHEN payment_method='cash' THEN '{"payment_method":"cash"}'::jsonb ELSE '{}'::jsonb END
-    -- The applied code from the immutable sale snapshot, never the current definition.
-    ||CASE WHEN jsonb_typeof(o.data#>'{discount,code}')='string' AND (o.data#>>'{discount,code}') COLLATE "C" ~ '^[A-Z0-9-]{1,64}$'
-     THEN jsonb_build_object('coupon',o.data#>>'{discount,code}') ELSE '{}'::jsonb END);
+    ||CASE WHEN coupon IS NOT NULL THEN jsonb_build_object('coupon',coupon) ELSE '{}'::jsonb END);
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;

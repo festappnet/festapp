@@ -475,9 +475,8 @@ The customer's existing email overview link shows the granted code and original
 sale breakdown, including after feature suspension. A cancelled order labels
 that breakdown as historical and displays its current payment balance separately.
 Commerce review/payment events project SQL net lines, and SQL conversion facts
-use those same sold amounts. The applied server-quoted code (never typed input)
-is exported as `ecommerce.coupon` with per-unit item `discount` on checkout and
-purchase events. Financial semantics,
+use those same sold amounts. Checkout and purchase events carry the SQL-issued analytics reference as
+`ecommerce.coupon` and the per-unit amount as item `discount`. Financial semantics,
 refunds and immutable snapshots are owned by the
 [Eshop contract](../eshop/README.md#discount-codes-and-sold-prices).
 

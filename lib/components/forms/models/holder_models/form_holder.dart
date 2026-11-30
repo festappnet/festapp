@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:fstapp/components/blueprint/blueprint_seat.dart';
 import 'package:festapp_core/eshop.dart';
+import 'package:festapp_core/payments.dart';
 import 'field_holder.dart';
 import 'id_document_field_holder.dart';
 import 'birth_date_field_holder.dart';
@@ -72,6 +73,33 @@ class FormHolder {
   int? paymentAmountMinor;
   String? paymentCurrency;
   String? paymentConnectionId;
+
+  /// Checkout fields every native order submits, including waitlist offer
+  /// acceptance and free orders. Like the web checkout, the client declares
+  /// that it renders cash reservations and orders without a payment deadline;
+  /// the server refuses those instructions to clients that do not.
+  ///
+  /// The method confirmed in the preview is submitted too, also a single one
+  /// shown without a choice: the server never guesses among several offered
+  /// methods. Free orders confirm no method and submit none. Hosted checkout
+  /// supports only full payment and overrides a preview deposit choice.
+  Map<String, dynamic> orderSubmissionFields(String surface) {
+    final method = paymentMethod;
+    final fields = <String, dynamic>{
+      if (paymentType != null) 'payment_type': paymentType,
+      if (method != null) 'payment_method': method,
+      'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+    };
+    final hosted = paymentConnectors.getHosted(method);
+    if (hosted != null) {
+      fields['payment_type'] = 'full';
+      fields['expected_payment_amount_minor'] = paymentAmountMinor;
+      fields['expected_payment_currency'] = paymentCurrency;
+      fields[hosted.orderConnectionField] = paymentConnectionId;
+      fields['payment_surface'] = surface;
+    }
+    return fields;
+  }
 
   TicketHolder? getTicket() =>
       fields.firstWhereOrNull((f) => f is TicketHolder) as TicketHolder?;

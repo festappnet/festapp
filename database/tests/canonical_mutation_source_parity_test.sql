@@ -1582,8 +1582,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_rate_limit_v1(text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='7ec2550368783cd6773cae4b2b559128'),'current SQL source parity: public.google_auth_rate_limit_v1(text,integer)');
 -- supabase/migrations/20261125130000_gopay_sandbox_connector.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.gopay_payment_provider_internal(text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='5bd1d3ba33a6157cd27717eb6b8463b8'),'current SQL source parity: public.gopay_payment_provider_internal(text,jsonb)');
--- supabase/migrations/20261130083000_gopay_sandbox_gateway_url.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.gopay_runtime_internal(text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='2a8dcfba16909d09f70390895003f93a'),'current SQL source parity: public.gopay_runtime_internal(text,jsonb)');
+-- supabase/migrations/20261130094000_gopay_sandbox_recovery.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.gopay_runtime_internal(text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='bf45aaee7c9fbcac67d0f84146ce3f3e'),'current SQL source parity: public.gopay_runtime_internal(text,jsonb)');
 -- supabase/baseline/20261107170000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.group_assignments_write_rule(boolean,boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='0221c1b7823f38a4d5afa4abe5e0912f'),'current SQL source parity: public.group_assignments_write_rule(boolean,boolean,boolean,boolean)');
 -- supabase/baseline/20261107170000_schema.sql
@@ -2032,7 +2032,9 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_admin_places_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ad05ba8fb95993532de693e85bc49b8b'),'current SQL source parity: public.order_admin_places_internal(bigint)');
 -- supabase/baseline/20261107170000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_delete_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='6fdbd70c92f774e10d2be6e0e30eb219'),'current SQL source parity: public.order_delete_rule(boolean,boolean,boolean)');
--- supabase/migrations/20261115120000_discount_codes.sql
+-- supabase/migrations/20261130120000_measurement_coupon_discount.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_discount_analytics_coupon_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='c28ec818f34ec69674a339389b1d39e4'),'current SQL source parity: public.order_discount_analytics_coupon_internal(bigint)');
+-- supabase/migrations/20261130120000_measurement_coupon_discount.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_discount_quote_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='efdd57f2184de715bc0754329c595cd7'),'current SQL source parity: public.order_discount_quote_internal(jsonb)');
 -- supabase/baseline/20261107170000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_editor_membership_as_actor_internal(uuid,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='aa05414eef3f73d8792cdaaa22023c39'),'current SQL source parity: public.order_editor_membership_as_actor_internal(uuid,bigint)');
@@ -2193,7 +2195,7 @@ DO $$ BEGIN
 -- supabase/migrations/20261116010000_customer_cancellation_cutover.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.publish_customer_order_request_internal(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='8bdd61798e85d7b87f5d0494ee562168'),'current SQL source parity: public.publish_customer_order_request_internal(uuid)');
 -- supabase/migrations/20261130120000_measurement_coupon_discount.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.publish_form_measurement_event_internal(text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='b156684aa7ea55ceb82909b0d258ce7c'),'current SQL source parity: public.publish_form_measurement_event_internal(text,bigint)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.publish_form_measurement_event_internal(text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='8aef158cd2121408e6abb831ca6b9b34'),'current SQL source parity: public.publish_form_measurement_event_internal(text,bigint)');
 -- supabase/baseline/20261107170000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.publish_news_client_sync_v1(bigint,boolean,text,boolean,text,text,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='6e75754f4e71e6e882c6e9582db90e74'),'current SQL source parity: public.publish_news_client_sync_v1(bigint,boolean,text,boolean,text,text,jsonb,uuid)');
 -- supabase/migrations/20261110220000_automatic_form_blueprints.sql
@@ -2212,8 +2214,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.queue_payment_reminders(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='1bc214a80564b2091713a7611f8bc4cd'),'current SQL source parity: public.queue_payment_reminders(bigint,bigint)');
 -- supabase/migrations/20261120100000_transactional_order_email_admission.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.queue_payment_reminders_internal(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='28e7a4dea2d63b5785535f3a478c3850'),'current SQL source parity: public.queue_payment_reminders_internal(bigint,bigint)');
--- supabase/migrations/20261115120000_discount_codes.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.quote_order_discount(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='6fb4e6ec33e895411cfb6deafb1cbf84'),'current SQL source parity: public.quote_order_discount(jsonb)');
+-- supabase/migrations/20261130120000_measurement_coupon_discount.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.quote_order_discount(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='4a68442ddf57ab0c3e81cae2dec887b2'),'current SQL source parity: public.quote_order_discount(jsonb)');
 -- supabase/baseline/20261107170000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.read_stripe_handoff_internal(text,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='4614717714c858bb6d1977535ef4c933'),'current SQL source parity: public.read_stripe_handoff_internal(text,boolean,boolean)');
 -- supabase/migrations/20261112210000_payment_policy_release_integration.sql

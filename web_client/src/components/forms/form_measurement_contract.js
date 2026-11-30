@@ -75,7 +75,7 @@ const money = value => Number.isFinite(value) && value >= 0 && value <= 99999999
 // GA4 checkout semantics for an applied SQL-normalized discount code. A
 // malformed value is left out, never the event.
 const discountEvents = new Set(['begin_checkout', 'add_payment_info', 'purchase', 'meta_purchase']);
-const couponCode = value => typeof value === 'string' && /^[A-Z0-9-]{1,64}$/.test(value) ? value : '';
+const couponReference = value => typeof value === 'string' && value.length === 41 && /^DISCOUNT-[0-9A-F]{32}$/.test(value) ? value : '';
 // Per-unit discount on top of the net price. Zero means no discount.
 const unitDiscount = (value, price) => {
     const discount = money(value);
@@ -138,7 +138,7 @@ export function analyticsPayload(input) {
     const value = cents / 100;
     if (Math.round(value * 100) !== cents) return null;
     const ecommerce = {currency: source.currency, items, value};
-    const coupon = discountEvents.has(input.event) ? couponCode(source.coupon) : '';
+    const coupon = discountEvents.has(input.event) ? couponReference(source.coupon) : '';
     if (coupon) ecommerce.coupon = coupon;
     if (input.event === 'add_payment_info' || ['purchase','meta_purchase'].includes(input.event)) {
         if (!['bank_transfer', 'card', 'free'].includes(source.payment_type)) return null;

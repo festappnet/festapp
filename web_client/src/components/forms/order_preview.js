@@ -158,9 +158,10 @@ export class OrderPreview {
                  // Capture payment_type from deposit radio if present
                  const selectedRadio = overlay.querySelector('input[name="payment_type"]:checked');
                  const paymentType = selectedRadio ? selectedRadio.value : null;
-                 if (onConfirm && (data.totalPrice <= 0 || paymentChoice.selected)) onConfirm(overlay, paymentType, paymentChoice.selected || 'bank',{
+                 // A quote exists only for a method the picker actually offered.
+                 if (onConfirm && (data.totalPrice <= 0 || paymentChoice.selected)) onConfirm(overlay, paymentType, paymentChoice.selected || 'bank', paymentChoice.selected ? {
                      amountMinor:Math.round(data.totalPrice*100),currency:data.currency,connectionId:paymentOptions.providers[paymentChoice.selected]?.recipient?.connectionId,surface:isEmbed()?'embed':'web',
-                 });
+                 } : null);
             };
         }
 

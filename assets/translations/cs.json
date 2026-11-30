@@ -5948,7 +5948,6 @@
     "description": "Umožněte zákazníkům použít slevový kód při nákupu.",
     "prompt": "Máte slevový kód?",
     "code": "Slevový kód",
-    "analyticsNotice": "Při zapnutém měření formulářů se text kódu při objednávce posílá do dataLayer webu. Uvidí ho všechny skripty na stránce i analytika (GTM, GA4, Meta). Nepoužívejte v kódu jména ani jiné osobní údaje.",
     "apply": "Uplatnit",
     "remove": "Odebrat",
     "invalid": "Kód nelze pro tento výběr použít. Zkontrolujte jej nebo odeberte.",

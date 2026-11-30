@@ -5932,7 +5932,6 @@
     "description": "Permite que los clientes apliquen un código de descuento al pagar.",
     "prompt": "¿Tienes un código de descuento?",
     "code": "Código de descuento",
-    "analyticsNotice": "Con la medición de formularios activada, el texto del código se envía al dataLayer del sitio web durante la compra. Lo ven todos los scripts de la página y la analítica (GTM, GA4, Meta). No uses nombres ni otros datos personales en los códigos.",
     "apply": "Aplicar",
     "remove": "Quitar",
     "invalid": "Este código no se puede usar para esta selección. Revísalo o quítalo.",

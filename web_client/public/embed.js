@@ -40,7 +40,7 @@
   var itemLabel = (value) => typeof value === "string" && !unsafeText.test(value) ? value.trim().slice(0, 100) : "";
   var money = (value) => Number.isFinite(value) && value >= 0 && value <= 999999999 ? Math.round((value + Number.EPSILON) * 100) / 100 : null;
   var discountEvents = /* @__PURE__ */ new Set(["begin_checkout", "add_payment_info", "purchase", "meta_purchase"]);
-  var couponCode = (value) => typeof value === "string" && /^[A-Z0-9-]{1,64}$/.test(value) ? value : "";
+  var couponReference = (value) => typeof value === "string" && value.length === 41 && /^DISCOUNT-[0-9A-F]{32}$/.test(value) ? value : "";
   var unitDiscount = (value, price) => {
     const discount = money(value);
     return discount && money(price + discount) !== null ? discount : null;
@@ -95,7 +95,7 @@
     const value = cents / 100;
     if (Math.round(value * 100) !== cents) return null;
     const ecommerce = { currency: source.currency, items, value };
-    const coupon = discountEvents.has(input.event) ? couponCode(source.coupon) : "";
+    const coupon = discountEvents.has(input.event) ? couponReference(source.coupon) : "";
     if (coupon) ecommerce.coupon = coupon;
     if (input.event === "add_payment_info" || ["purchase", "meta_purchase"].includes(input.event)) {
       if (!["bank_transfer", "card", "free"].includes(source.payment_type)) return null;

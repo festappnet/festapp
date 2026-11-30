@@ -5,6 +5,9 @@ import {FormDataLayer} from '../../src/components/forms/form_datalayer.js';
 import {publicFormLocation} from '../../src/utils/public_form_location.js';
 import {fixture,purchase,settle} from '../support/measurement_fixture.js';
 const paid={item_id:'product_11',item_name:'Concert',price:100,quantity:2};
+const couponReference = 'DISCOUNT-1234567890ABCDEF1234567890ABCDEF';
+const secondCouponReference = 'DISCOUNT-ABCDEF1234567890ABCDEF1234567890';
+
 test('item labels are optional, bounded, contact-free and never change item identity or value',()=>{
  const label=(item_category,item_brand)=>({...paid,item_category,item_brand});
  const payload=item=>analyticsPayload({...purchase,ecommerce:{...purchase.ecommerce,items:[item]}}).ecommerce;
@@ -171,14 +174,15 @@ test('a failing blueprint read still offers the form catalog',async()=>{
 });
 
 test('a seat plan loaded after a failed blueprint read still sends view_item',async()=>{
- const f=layerFixture({fields:[seatTicket],model:{blueprint:5},blueprintCatalog:()=>Promise.reject(new Error('offline'))});
+ const f=layerFixture({fields:[productField(4,[product(11,100)]),seatTicket],model:{blueprint:5},blueprintCatalog:()=>Promise.reject(new Error('offline'))});
  f.layer.activate(f.session);await settle();await settle();
- assert.equal(f.sent.length,0);
+ assert.deepEqual(items(f.last('view_item')),[ ['product_11',1,100] ]);
  // Opening the plan stores its products on the session (BlueprintLayoutAdapter).
  f.session.blueprintProducts=[{id:51,title:'Parter',type_title:'Sezení',price:300,currency_code:'CZK',isAvailable:true}];
  f.layer.observe(f.session);await settle();
  assert.deepEqual(items(f.last('view_item')),[['product_51',1,300]]);
- f.layer.observe(f.session);await settle();assert.equal(f.events().length,1);
+ assert.deepEqual(f.sent.filter(p=>p.event==='view_item').map(items),[[['product_11',1,100]],[['product_51',1,300]]]);
+ f.layer.observe(f.session);await settle();assert.equal(f.events().length,2);
 });
 
 test('no blueprint read without a rendered seat plan',async()=>{
@@ -220,13 +224,13 @@ test('begin_checkout is retried when the first one could not be delivered',()=>{
 test('switching coupon codes repeats begin_checkout even with identical prices and discounts',()=>{
  const f=layerFixture();
  f.session.payload={fields:[{4:'11'}],ticket:[]};
- f.session.discountCode={valid:true,quote:{code:'PROMO10',lines:[{productId:11,base:100,net:90,discount:10,currency:'CZK'}]}};
+ f.session.discountCode={valid:true,quote:{code:'PROMO10',analyticsCoupon:couponReference,lines:[{productId:11,base:100,net:90,discount:10,currency:'CZK'}]}};
  f.layer.review(f.session.payload,f.session);f.layer.review(f.session.payload,f.session);
  assert.equal(f.sent.length,1,'the same coupon is deduplicated');
- f.session.discountCode.quote.code='VIP10';
+ f.session.discountCode.quote.analyticsCoupon=secondCouponReference;
  f.layer.review(f.session.payload,f.session);f.layer.review(f.session.payload,f.session);
  assert.deepEqual(f.events(),['begin_checkout','begin_checkout']);
- assert.deepEqual(f.sent.map(event=>event.ecommerce.coupon),['PROMO10','VIP10']);
+ assert.deepEqual(f.sent.map(event=>event.ecommerce.coupon),[couponReference,secondCouponReference]);
  assert.deepEqual(f.sent[0].ecommerce.items,f.sent[1].ecommerce.items);
  assert.equal(f.sent[0].ecommerce.value,f.sent[1].ecommerce.value);
 });
@@ -238,7 +242,7 @@ for(const [name,lines] of [
 ])test(`a valid coupon with ${name} is omitted from fallback checkout and payment items`,()=>{
  const f=layerFixture();
  f.session.payload={fields:[{4:'11'}],ticket:[]};
- f.session.discountCode={valid:true,quote:{code:'PROMO10',lines}};
+ f.session.discountCode={valid:true,quote:{code:'PROMO10',analyticsCoupon:couponReference,lines}};
  f.layer.review(f.session.payload,f.session);f.layer.payment(f.session.payload,'bank',f.session);
  assert.deepEqual(f.events(),['begin_checkout','add_payment_info']);
  for(const event of f.sent){
@@ -438,9 +442,12 @@ test('the form page rebuilds a retained layer for a refreshed model and reuses a
  const measured=new FormDataLayer({win:{crypto:globalThis.crypto},model:old.formModel,sink,blueprintCatalog:()=>Promise.resolve(catalog(50))});
  measured.activate(old);await settle();await settle();measured.review(old.payload,old);
  assert.deepEqual(items(sent.find(p=>p.event==='begin_checkout')),[['product_53',2,50]]);
+ const freshPlan=(products, bindings=[['a1',{nodeId:'a1',productId:53}]], remaining=10)=>({
+  areaProducts:new Map(bindings.map(([id,binding])=>[id,products.find(p=>p.id===binding.productId)])),
+  areaBindings:new Map(bindings),areaAvailability:new Map([['a1',remaining]]),
+ });
  const restored=new FormSession(areaModel(),{backend:null});
- restored.restoreDraft(old,[]);
- page.adoptBlueprintProducts(restored,catalog(60));
+ restored.restoreDraft(old,[],freshPlan(catalog(60)));
  assert.equal(restored.state.tickets.length,2);
  assert.equal(restored.state.totalPrice,120);
  assert.ok(restored.payload.ticket.every(ticket=>ticket.fields.some(field=>field.product_type===53&&field.price===60&&field.currency_code==='CZK')));
@@ -452,10 +459,20 @@ test('the form page rebuilds a retained layer for a refreshed model and reuses a
  assert.deepEqual(items(sent.find(p=>p.event==='add_payment_info')),[['product_53',2,60]]);
  for(const invalid of [[],[{...catalog(60)[0],is_hidden:true}],[{...catalog(60)[0],isAvailable:false}],
   [{...catalog(60)[0],is_dynamically_available:false}],[{...catalog(60)[0],is_available_dynamic_capacity:false}],[{...catalog(60)[0],price:NaN}]]){
-  const fresh=new FormSession(areaModel(),{backend:null});fresh.restoreDraft(old,[]);page.adoptBlueprintProducts(fresh,invalid);
+  const fresh=new FormSession(areaModel(),{backend:null});fresh.restoreDraft(old,[],freshPlan(invalid));
   assert.equal(fresh.state.tickets.length,0);assert.equal(fresh.payload.ticket.length,0);assert.equal(fresh.state.totalPrice,0);
  }
- page.adoptBlueprintProducts(restored,catalog(0));assert.equal(restored.state.totalPrice,0);
+ const removedOrRebound=[
+  freshPlan(catalog(60),[['a2',{nodeId:'a2',productId:53}]]),
+  freshPlan([...catalog(60),{...catalog(60)[0],id:54}],[['a1',{nodeId:'a1',productId:54}],['a2',{nodeId:'a2',productId:53}]]),
+ ];
+ for(const plan of removedOrRebound){
+  restored.restoreDraft(old,[],plan);
+  assert.equal(restored.payload.ticket.length,0,'the old product offered elsewhere cannot restore this area');
+ }
+ restored.restoreDraft(old,[],freshPlan(catalog(60),undefined,1));
+ assert.equal(restored.payload.ticket.length,1,'restoration honors the current area capacity');
+ restored.restoreDraft(old,[],freshPlan(catalog(0)));assert.equal(restored.state.totalPrice,0);
  assert.ok(restored.payload.ticket.every(ticket=>ticket.fields[0].price===0));
  measured.dispose();
  assert.deepEqual(await page.measurementBlueprintCatalog({...first,blueprint:null}),[]);assert.equal(reads.mock.callCount(),2);
@@ -548,7 +565,10 @@ test('rendering a restored draft without a fresh blueprint drops stale areas bef
 test('restoring an area keeps its product when the duplicate sub-field disappeared',async t=>{
  const {page,old,model,sent}=await draftPageFixture(t);
  assert.equal(old.state.tickets[0].fields[0]._subFieldId,10);
- page.renderForm(model(),false,{previous:old,spots:[],blueprintProducts:[{id:53,title:'Stání',price:60,currency_code:'CZK'}]});
+ const product={id:53,title:'Stání',price:60,currency_code:'CZK'};
+ const plan={areaProducts:new Map([['a1',product]]),
+  areaBindings:new Map([['a1',{nodeId:'a1',productId:53}]]),areaAvailability:new Map([['a1',10]])};
+ page.renderForm(model(),false,{previous:old,spots:[],blueprintProducts:[product],plan});
  const session=page.currentSession;
  assert.equal(session.state.tickets.length,1);
  assert.equal(Object.hasOwn(session.state.tickets[0].fields[0],'_subFieldId'),false);
@@ -561,18 +581,18 @@ test('restoring an area keeps its product when the duplicate sub-field disappear
 test('applied coupon and per-unit discount are optional checkout fields that never change value',()=>{
  const discounted={...paid,price:90,discount:10};
  const project=(event,ecommerce={},item=discounted)=>analyticsPayload(['purchase','meta_purchase'].includes(event)
-  ? {...purchase,event,meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,ecommerce:{...purchase.ecommerce,coupon:'SUMMER-10',...ecommerce,items:[item]}}
-  : {event,ecommerce:{currency:'CZK',payment_type:'bank_transfer',coupon:'SUMMER-10',...ecommerce,items:[item]}}).ecommerce;
+  ? {...purchase,event,meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,ecommerce:{...purchase.ecommerce,coupon:couponReference,...ecommerce,items:[item]}}
+  : {event,ecommerce:{currency:'CZK',payment_type:'bank_transfer',coupon:couponReference,...ecommerce,items:[item]}}).ecommerce;
  for(const event of ['begin_checkout','add_payment_info','purchase','meta_purchase']){
   const result=project(event);
-  assert.equal(result.coupon,'SUMMER-10',event);assert.deepEqual(result.items,[discounted],event);
+  assert.equal(result.coupon,couponReference,event);assert.deepEqual(result.items,[discounted],event);
   assert.equal(result.value,180,event+' value stays the net total');
  }
  for(const event of ['view_item','add_to_cart','remove_from_cart']){
   const result=project(event);
   assert.equal('coupon' in result,false,event);assert.deepEqual(result.items,[{...paid,price:90}],event);
  }
- for(const coupon of ['summer','SUM MER','A@B','X'.repeat(65),'','A\nB',7,null,{code:'X'}]){
+ for(const coupon of ['SAVE30',couponReference+'\n','summer','SUM MER','A@B','X'.repeat(65),'','A\nB',7,null,{code:'X'}]){
   const result=project('purchase',{coupon});
   assert.equal('coupon' in result,false,JSON.stringify(coupon));assert.equal(result.value,180);
  }
@@ -593,19 +613,20 @@ test('checkout projects the confirmed quote code and allocation without merging 
  const payload={ticket:[{fields:[{product_type:11}]},{fields:[{product_type:11}]},{fields:[{product_type:11}]},{fields:[{product_type:12}]}]};
  const lines=[{productId:11,base:100,discount:10,net:90,currency:'CZK'},{productId:11,base:100,discount:10.01,net:89.99,currency:'CZK'},
   {productId:11,base:100,discount:10,net:90,currency:'CZK'},{productId:12,base:20,discount:0,net:20,currency:'CZK'}];
- const session={payload,discountCode:{valid:true,quote:{code:'SAVE30',lines}}};
+ const session={payload,discountCode:{valid:true,quote:{code:'SAVE30',analyticsCoupon:couponReference,lines}}};
  layer.review(payload,session);layer.payment(payload,'bank',session);
  const [checkout,info]=sent.filter(p=>['begin_checkout','add_payment_info'].includes(p?.event));
  for(const event of [checkout,info]){
-  assert.equal(event.ecommerce.coupon,'SAVE30');assert.equal(event.ecommerce.value,289.99);
+  assert.equal(event.ecommerce.coupon,couponReference);assert.equal(event.ecommerce.value,289.99);
   assert.deepEqual(event.ecommerce.items.map(i=>[i.item_id,i.price,i.discount,i.quantity]),
    [['product_11',90,10,2],['product_11',89.99,10.01,1],['product_12',20,undefined,1]]);
  }
  assert.equal(info.ecommerce.payment_type,'bank_transfer');
+ assert.doesNotMatch(JSON.stringify(sent),/SAVE30/,'redeemable text stays in checkout');
  // Cart deltas under a valid code: adding all four, then removing parking and one concert.
  layer.update(payload,session);
  const smaller={ticket:payload.ticket.slice(0,2)};
- layer.update(smaller,{payload:smaller,discountCode:{valid:true,quote:{code:'SAVE30',lines:lines.slice(0,2)}}});
+ layer.update(smaller,{payload:smaller,discountCode:{valid:true,quote:{code:'SAVE30',analyticsCoupon:couponReference,lines:lines.slice(0,2)}}});
  const deltas=sent.filter(p=>['add_to_cart','remove_from_cart'].includes(p?.event));
  assert.deepEqual(deltas.map(p=>p.event),['add_to_cart','remove_from_cart'],'both cart deltas were sent');
  for(const delta of deltas){
@@ -615,7 +636,7 @@ test('checkout projects the confirmed quote code and allocation without merging 
  }
  assert.deepEqual(deltas[1].ecommerce.items.map(i=>[i.item_id,i.quantity]),[['product_11',1],['product_12',1]]);
  sent.length=0;
- layer.review(payload,{payload,discountCode:{valid:false,quote:{code:'SAVE30',lines}}});
+ layer.review(payload,{payload,discountCode:{valid:false,quote:{code:'SAVE30',analyticsCoupon:couponReference,lines}}});
  assert.equal('coupon' in sent.find(p=>p?.event==='begin_checkout').ecommerce,false,'a stale quote has no code');
 });
 
@@ -625,7 +646,7 @@ const quotedCheckout=lines=>{
   {id:4,type:'product_type',productTypeData:{title:'Vstupenky'},options:[{id:11,title:'Concert',price:100,currency:'CZK'}]}]},
   sink:{record:p=>{sent.push(analyticsPayload(p));return true;}}});
  const payload={ticket:lines.map(()=>({fields:[{product_type:11}]}))};
- const session={payload,discountCode:{valid:true,quote:{code:'FREE-ALL',lines}}};
+ const session={payload,discountCode:{valid:true,quote:{code:'FREE-ALL',analyticsCoupon:couponReference,lines}}};
  layer.review(payload,session);layer.payment(payload,'bank',session);
  return sent.filter(p=>['begin_checkout','add_payment_info'].includes(p?.event));
 };
@@ -634,27 +655,27 @@ test('a 100 % code keeps coupon and full per-unit discount on a net-zero checkou
  const events=quotedCheckout([{productId:11,base:100,discount:100,net:0,currency:'CZK'},{productId:11,base:100,discount:100,net:0,currency:'CZK'}]);
  assert.deepEqual(events.map(e=>e.event),['begin_checkout','add_payment_info']);
  for(const event of events){
-  assert.equal(event.ecommerce.coupon,'FREE-ALL',event.event);assert.equal(event.ecommerce.value,0,event.event);
+  assert.equal(event.ecommerce.coupon,couponReference,event.event);assert.equal(event.ecommerce.value,0,event.event);
   assert.deepEqual(event.ecommerce.items.map(i=>[i.item_id,i.price,i.discount,i.quantity]),[['product_11',0,100,2]],event.event+' discount equals the base price');
  }
  assert.equal(events[1].ecommerce.payment_type,'free','a net-zero order pays nothing');
 });
 
 test('a discount that rounds to zero cents is omitted while the item and coupon remain',()=>{
- const purchaseItem=discount=>analyticsPayload({...purchase,ecommerce:{...purchase.ecommerce,coupon:'SUMMER-10',items:[{...paid,discount}]}}).ecommerce;
+ const purchaseItem=discount=>analyticsPayload({...purchase,ecommerce:{...purchase.ecommerce,coupon:couponReference,items:[{...paid,discount}]}}).ecommerce;
  const tiny=purchaseItem(0.004);
- assert.deepEqual(tiny.items,[paid],'0.004 rounds to 0 and is dropped');assert.equal(tiny.coupon,'SUMMER-10');assert.equal(tiny.value,200);
+ assert.deepEqual(tiny.items,[paid],'0.004 rounds to 0 and is dropped');assert.equal(tiny.coupon,couponReference);assert.equal(tiny.value,200);
  assert.equal(purchaseItem(0.005).items[0].discount,0.01,'half a cent still rounds up');
  const [checkout]=quotedCheckout([{productId:11,base:100,discount:0.004,net:100,currency:'CZK'}]);
  assert.deepEqual(checkout.ecommerce.items.map(i=>[i.item_id,i.price,i.quantity]),[['product_11',100,1]]);
  assert.equal('discount' in checkout.ecommerce.items[0],false,'the client allocation is dropped at the boundary');
- assert.equal(checkout.ecommerce.coupon,'FREE-ALL');assert.equal(checkout.ecommerce.value,100);
+ assert.equal(checkout.ecommerce.coupon,couponReference);assert.equal(checkout.ecommerce.value,100);
 });
 
 test('discounted purchase projection keeps coupon and clears all nested discount data in one reset',()=>{
- const projected=measurementDataLayerPayload({...purchase,ecommerce:{...purchase.ecommerce,coupon:'SAVE10',items:[{...paid,price:90,discount:10}]}});
+ const projected=measurementDataLayerPayload({...purchase,ecommerce:{...purchase.ecommerce,coupon:couponReference,items:[{...paid,price:90,discount:10}]}});
  assert.equal(projected.event,'festapp_purchase');assert.equal(projected._clear,true);
- assert.equal(projected.ecommerce.coupon,'SAVE10');assert.equal(projected.ecommerce.value,180);
+ assert.equal(projected.ecommerce.coupon,couponReference);assert.equal(projected.ecommerce.value,180);
  assert.equal(projected.ecommerce.items[0].discount,10);
  const reset=measurementDataLayerReset(projected);
  assert.deepEqual(Object.keys(reset).sort(),Object.keys(projected).filter(key=>!['event','_clear'].includes(key)).sort());

@@ -4002,9 +4002,6 @@
       "standingNoAdmissionType": "Najprv vytvorte pre túto akciu prihlasovací formulár. Ten pripraví potrebný typ vstupného."
     }
   },
-  "DiscountCodes": {
-    "analyticsNotice": "Pri zapnutom meraní formulárov sa text kódu pri objednávke posiela do dataLayer webu. Uvidia ho všetky skripty na stránke aj analytika (GTM, GA4, Meta). Nepoužívajte v kóde mená ani iné osobné údaje."
-  },
   "MetaCapi": {
     "configuredOff": "Nastavené, vypnuté",
     "invalidCount": "Neplatné",

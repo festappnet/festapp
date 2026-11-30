@@ -419,5 +419,23 @@ exit 73
         assert.ok(calls.lastIndexOf('receiver') < calls.indexOf('upload'));
       }
     }
+    const projectConfig = join(directory, 'automation/project.conf');
+    const baseConfig = (await readFile(projectConfig, 'utf8'))
+      .replace('BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID=3\n', 'BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID=\n');
+    for (const [backend, expectedReceiverCalls] of [
+      ['https://api.festapp.net', 2],
+      ['https://sandbox.example', 0],
+    ]) {
+      await writeFile(projectConfig, baseConfig + `SUPABASE_URL=${backend}\nORGANIZATION_ID=3\n`);
+      await writeFile(join(directory, 'calls'), '');
+      const result = spawnSync('bash', ['automation/deploy_direct.sh', '--skip-build', '--branch', 'prod/festapptickets'], {
+        cwd: directory, encoding: 'utf8', env: {...process.env, PATH: `${directory}/bin:${process.env.PATH}`,
+          CLOUDFLARE_API_TOKEN: 'test-only-not-a-credential', VITE_TEST_INPUT: 'original'},
+      });
+      const calls = (await readFile(join(directory, 'calls'), 'utf8')).trim().split('\n');
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(calls.filter(line => line === 'receiver').length, expectedReceiverCalls);
+      assert.ok(calls.includes('upload'));
+    }
   } finally { await rm(directory,{recursive:true,force:true}); }
 });

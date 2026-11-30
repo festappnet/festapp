@@ -305,8 +305,8 @@ What the browser counts:
   without lines keeps the selection. Confirmed seats in the activation baseline
   retain the valid quote net price for a later removal. Standing-area drafts
   retain their product identity even without a duplicate form product field;
-  a refresh validates and re-prices them from the fresh blueprint catalog and
-  synchronizes the checkout payload before measuring the cart.
+  a refresh validates the current area-to-product binding and available quantity,
+  then restores the checkout payload at the current offer price.
 - `festapp_begin_checkout` is repeated only when the cart (items, quantities,
   prices or currency) changed since the last one.
 - Seat labels, spot IDs, answers and notes never leave.
@@ -330,9 +330,23 @@ transport publishes page context, an embed marker or technical page events; see
 page context and `form_embedded` attribution flag; only the final receiver applies
 `measurementDataLayerPayload` from the shared contract. Mechanical transports do
 not rename events. Older protocol 3 receivers still accept every wire event and
-keep their previous destination output until upgraded, so a Unit runtime publishes
-the new events only after its redeploy. There is no silent event loss.
-Deploy receivers first for consistent destination semantics during rollout.
+keep their previous destination output until upgraded. Destination triggers must
+be migrated before changing the receiving embed asset or Unit runtime. A container
+that only listens to the released unprefixed events will miss conversions after
+the receiver switches.
+
+1. Inventory every affected host and Unit GTM container, including custom tags
+   and Unit scripts. Record the released triggers and current container version.
+2. Prepare a container version that handles both event names during rollout.
+   Keep the older host trigger scoped to `form_embedded=true`. Map both trigger
+   families to the same destination tags and keep the purchase consent and CAPI
+   predicates for each family. The receiver emits one naming family at a time.
+3. Verify the prepared configuration with representative purchase and lead
+   events in GTM Preview. Confirm one conversion per event and preserve the
+   previous container and receiver versions as the rollback pair.
+4. Publish the prepared containers before activating their new receivers.
+   Verify both converted and untouched receivers against their containers.
+   Remove the old triggers once the eligible receivers have switched.
 
 WordPress and Joomla expose an explicit `measurement` choice (`unit` or `host`).
 Missing or invalid settings retain `unit`, preserving existing installed blocks,
@@ -624,23 +638,18 @@ the sum of net price × quantity, so a discount is never subtracted twice.
 
 `festapp_begin_checkout`, `festapp_add_payment_info` and `festapp_purchase` add GA4 discount fields when a valid code is applied:
 
-- `ecommerce.coupon`: the applied code, normalized to upper case by SQL. There is
-  no separate code name. The browser uses only the code of the current server
-  quote, never typed input; `festapp_purchase` reads the immutable sale snapshot
-  (`orders.data.discount.code`), never the current code definition.
-  The code text is always exported when a code is applied; there is no opt-out.
-  From `festapp_begin_checkout` on it is in the organizer page's dataLayer, so every
-  script on that page can read it, and it is stored in GA4 and any other tool
-  the container forwards it to. Codes must therefore never contain names, email
-  addresses or other personal data. The discount code editor shows the same
-  warning.
+- `ecommerce.coupon` is an analytics reference issued by SQL for the applied
+  code. The browser takes it from the current valid quote. Purchase recovers
+  the same reference from the immutable discount receipt. The reference lets
+  analytics group uses of the same discount while the redeemable text and
+  entered code stay in checkout and order records.
 - item `discount`: the per-unit discount amount from the quote line or the sold
   `discount_amount`. Items are grouped by product, net price and per-unit
   discount, so rounding allocation (for example 90.00 and 89.99) keeps separate
   rows. An item without a discount, such as an ineligible product in a partially
   eligible cart, has no `discount` key.
 
-Both keys are omitted without a code. A malformed code or amount is omitted
+Both keys are omitted without a discount. An invalid reference or amount is omitted
 while the event remains; in the stored purchase snapshot a malformed, negative
 or sub-cent sold amount counts as no discount and never splits an item row. `festapp_view_item`, `festapp_add_to_cart` and `festapp_remove_from_cart` carry
 neither field. Purchases stored before this change remain valid without them and
@@ -664,7 +673,7 @@ stays a `festapp_purchase` with `coupon`.
     "currency": "CZK",
     "value": 199.99,
     "payment_type": "bank_transfer",
-    "coupon": "SUMMER-20",
+    "coupon": "DISCOUNT-1234567890ABCDEF1234567890ABCDEF",
     "items": [
       {"item_id": "product_11", "item_name": "Concert", "price": 89.99, "discount": 10.01, "quantity": 1},
       {"item_id": "product_11", "item_name": "Concert", "price": 90, "discount": 10, "quantity": 1},

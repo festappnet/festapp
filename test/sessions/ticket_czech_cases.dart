@@ -8,6 +8,8 @@ import '../components/occasion/occasion_setup_ticket_gallery_cases.dart'
 import '../components/eshop/order_payment_summary_cases.dart' as suite4;
 import '../components/stripe_payments/form_payment_settings_cases.dart'
     as suite5;
+import '../components/stripe_payments/payment_method_preview_cases.dart'
+    as suite6;
 
 void main() {
   registerClientSuites({
@@ -17,5 +19,6 @@ void main() {
     'occasion_setup_ticket_gallery': suite3.main,
     'order_payment_summary': suite4.main,
     'form_payment_settings': suite5.main,
+    'payment_method_preview': suite6.main,
   });
 }

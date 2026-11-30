@@ -306,13 +306,12 @@ Bank, cash and hosted payments use the ordinary payment engine with the net
 amount. Discounted Fakturoid orders use its existing invoice preparation lease
 and receipt for unknown-outcome recovery, and invoice the stored net lines with
 the adapter's existing zero-VAT treatment. There is no second tax/payment engine.
-Public quote responses disclose only totals and the selected public product
-lines; definitions, audit and usage statistics require the typed organizer
-predicates. Raw codes never belong in URLs or generic error logs. The one
-deliberate export is form measurement: an applied, SQL-normalized code is
-`ecommerce.coupon` on checkout and purchase events (see
-[form dataLayer](../../../docs/integrations/form-datalayer.md)), so codes must
-not contain personal data; the editor warns organizers about this.
+Public discount quotes return the validated code, net product lines and an
+analytics reference. Definitions, audit records and usage statistics require
+organizer permissions. Form measurement uses the same reference from the quote
+or the immutable receipt. Redeemable code text stays in the checkout and order
+records. See [form dataLayer](../../../docs/integrations/form-datalayer.md).
+
 
 The local forward is assembled with
 `python3 automation/assemble-discount-codes-migration.py`; application and

@@ -1200,15 +1200,25 @@
     },
     {
       "migration": "20261130083000_gopay_sandbox_gateway_url.sql",
-      "active": true,
+      "sha256": "88ac64772e735fbb68dea3f2fb9836f3dbd780c825db9dad7c25947b02d25623",
+      "checkSources": true,
       "header": "-- Accept the current hosted GoPay sandbox checkout URL.",
+      "sources": ["eshop_gopay/runtime.sql"]
+    },
+    {
+      "migration": "20261130094000_gopay_sandbox_recovery.sql",
+      "active": true,
+      "header": "-- Disambiguate GoPay recovery and source cleanup table aliases.",
       "sources": ["eshop_gopay/runtime.sql"]
     },
     {
       "migration": "20261130120000_measurement_coupon_discount.sql",
       "active": true,
-      "header": "-- Carry the applied discount code and per-unit item discounts in browser purchase snapshots.",
-      "sources": ["eshop_forms/form_measurement_publisher.sql"]
+      "header": "-- Carry an analytics coupon reference and per-unit item discounts in checkout measurement.",
+      "sources": [
+        "eshop_discounts/quote.sql",
+        "eshop_forms/form_measurement_publisher.sql"
+      ]
     }
   ]
 }

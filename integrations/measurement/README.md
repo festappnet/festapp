@@ -14,9 +14,11 @@ copies cookies or promises a shared session with an isolated Unit runtime.
 2. Fill the five destination constants once: **GA4 ID - Festapp**, **GAds ID -
    Festapp**, **GAds label - Festapp - Purchase**, **GAds label - Festapp -
    Registrace**, and **FB Pixel ID - Festapp**. Use the website's intended measurement destinations. Placeholder
-   values are not a working destination. Retire the previous four-tag Festapp
-   preset (two grouped GA4 tags, Ads purchase and Meta Custom HTML) before
-   enabling this version, and review any other overlapping event/conversion tags.
+   values are not a working destination. Treat a preset that listens to
+   unprefixed events (including the four-tag and gallery-template versions) as
+   a released consumer. Follow the [receiver and container rollout](../../docs/integrations/form-datalayer.md#attribution-and-gtm-profile)
+   before upgrading an existing host or Unit receiver. Check for overlapping
+   website event and conversion tags in the target workspace.
 3. Keep the website's existing Google tag and Conversion Linker. This preset
    adds no Google initialization or native website page-view tag. Festapp
    publishes no page views, and its events are prefixed `festapp_`, so the

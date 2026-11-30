@@ -42,6 +42,14 @@ BEGIN
  result:=public.calculate_order_discount_internal(lines,c.kind,c.value,digits)||jsonb_build_object('currency',currency,'code',c.normalized_code,'codeId',c.id,'revision',c.revision);
  RETURN result||jsonb_build_object('fingerprint',encode(extensions.digest(convert_to(jsonb_build_object('quote',result,'policy',policy,'form',f.id,'selection',p_input->'ticket')::text,'UTF8'),'sha256'),'hex'));
 END $$;
+-- Public analytics groups by the immutable coupon identity, without exposing
+-- either the redeemable text or the internal discount table ID.
+CREATE OR REPLACE FUNCTION public.order_discount_analytics_coupon_internal(p_code_id bigint)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,extensions AS $$
+ SELECT 'DISCOUNT-' || upper(left(encode(extensions.digest('festapp:discount-coupon:' || p_code_id::text,'sha256'),'hex'),32))
+$$;
+REVOKE ALL ON FUNCTION public.order_discount_analytics_coupon_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.quote_order_discount(p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE f public.forms; un bigint; org bigint; result jsonb;
@@ -55,7 +63,8 @@ BEGIN
  BEGIN
   result:=public.order_discount_quote_internal(p_input);
   -- No IDs, availability, customers or definitions leave this boundary.
-  RETURN jsonb_build_object('code',200,'quote',(result-ARRAY['codeId','lines'])||jsonb_build_object('lines',(
+  RETURN jsonb_build_object('code',200,'quote',(result-ARRAY['codeId','lines'])||jsonb_build_object(
+   'analyticsCoupon',public.order_discount_analytics_coupon_internal((result->>'codeId')::bigint),'lines',(
    SELECT jsonb_agg(jsonb_build_object('productId',l->'productId','base',l->'base','discount',l->'discount','net',l->'net','currency',l->'currency') ORDER BY n)
    FROM jsonb_array_elements(result->'lines') WITH ORDINALITY rows(l,n))));
  EXCEPTION WHEN OTHERS THEN RETURN jsonb_build_object('code',400,'errorCode','DISCOUNT_INVALID')||CASE WHEN public.can_manage_discount_codes(f.occasion) AND SQLERRM ~ '^DISCOUNT_[A-Z_]+$' THEN jsonb_build_object('reason',SQLERRM) ELSE '{}'::jsonb END; END;

@@ -5946,7 +5946,6 @@
     "description": "Let customers apply a discount code at checkout.",
     "prompt": "Have a discount code?",
     "code": "Discount code",
-    "analyticsNotice": "With form measurement on, the code text is sent to the website's dataLayer at checkout. Every script on the page and your analytics (GTM, GA4, Meta) can see it. Do not use names or other personal data in codes.",
     "apply": "Apply",
     "remove": "Remove",
     "invalid": "This code cannot be used for this selection. Check or remove it.",

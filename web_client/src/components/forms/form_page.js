@@ -8,7 +8,7 @@ import { FormDataLayer } from './form_datalayer.js';
 import { publicFormLocation } from '../../utils/public_form_location.js';
 import {FormMeasurementSession, hasBrowserSession} from './form_measurement_session.js';
 import { FormMeasurementRuntime } from './form_measurement_runtime.js';
-import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
+import {paymentConnectors} from './payment_connector_registry.js';
 import {goPayStorefrontUrl} from './connectors/gopay.js';
 import { isEmbed } from '../../services/embed_context.js';
 import { EmbedBridge, revealEmbedStep } from '../../services/embed_bridge.js';
@@ -420,18 +420,19 @@ export class FormPage extends Component {
                 if (latest.registrationMode === 'waitlist' && !window.confirm(WaitlistStrings.explanation)) return;
                 // Keep the reservation capability while reading fresh seat prices.
                 latest.secret = model.secret;
-                let spots = [], blueprintProducts = null;
+                let spots = [], plan = null, blueprintProducts = null;
                 // Seats and standing areas both take fresh prices from the plan.
                 if (current.state.tickets.some(ticket => ticket.spot || ticket._blueprintArea) && latest.blueprint && latest.registrationMode !== 'waitlist') {
                     const blueprint = await DbForms.getBlueprint(latest.secret, latest.key, latest.blueprint.id || latest.blueprint);
-                    spots = [...new BlueprintLayoutAdapter(blueprint).models.values()];
+                    plan = new BlueprintLayoutAdapter(blueprint);
+                    spots = [...plan.models.values()];
                     blueprintProducts = blueprint.products || null;
                 }
                 if (this.currentSession !== current || this.currentLink !== link) return;
                 if (FormAvailabilityService.renderStatus(this.host, latest, FormAvailabilityService.getStatus(latest))) return;
                 this._pendingPaymentType = this._pendingPaymentMethod = this._pendingPaymentQuote = null;
                 this._paymentReviewPending = false;
-                this.renderForm(latest, false, { previous: current, spots, blueprintProducts, review: reviewRequired });
+                this.renderForm(latest, false, { previous: current, spots, plan, blueprintProducts, review: reviewRequired });
             } catch {
                 text.textContent = paymentMethodText('refreshFailed');
             } finally { button.disabled = false; }
@@ -644,28 +645,6 @@ export class FormPage extends Component {
         });
     }
 
-    // Fresh plan products after a refresh. A restored standing-area ticket keeps
-    // its product identity, not its old price.
-    adoptBlueprintProducts(session, products) {
-        session.blueprintProducts = products;
-        if (!session.state) return;
-        session.state.tickets = (session.state?.tickets || []).filter(ticket => {
-            if (!ticket._blueprintArea || !ticket._blueprintProduct) return true;
-            const fresh = products.find(product => String(product.id) === String(ticket._blueprintProduct.id));
-            if (!fresh || !Number.isFinite(fresh.price) || fresh.is_hidden === true || fresh.isAvailable === false ||
-                fresh.is_dynamically_available === false || fresh.is_available_dynamic_capacity === false) return false;
-            const currency = fresh.currency_code || fresh.currencyCode || fresh.currency || session.state.currency;
-            ticket._blueprintProduct = {id:fresh.id, title:fresh.title, type_title:fresh.type_title, price:fresh.price, currency_code:currency};
-            for (const field of ticket.fields || []) if (String(field.product_type) === String(fresh.id)) {
-                field.price = fresh.price;
-                field.currency_code = currency;
-            }
-            return true;
-        });
-        session._syncPayloadFromState();
-        session._recalculate();
-    }
-
     createMeasurementLayer(formModel, measurement) {
         return new FormDataLayer({model:formModel, sink:measurement, blueprintCatalog:model => this.measurementBlueprintCatalog(model)});
     }
@@ -746,14 +725,8 @@ export class FormPage extends Component {
         prepareOfferSession(session, formModel);
         if (restoredDraft) {
             window.FestappRuntime?.protectDraft();
-            session.restoreDraft(restoredDraft.previous, restoredDraft.spots);
-            if (Array.isArray(restoredDraft.blueprintProducts)) this.adoptBlueprintProducts(session, restoredDraft.blueprintProducts);
-            else if (session.state.tickets.some(ticket => ticket._blueprintArea)) {
-                // No fresh plan (removed, or waitlist): stale areas go, like seats.
-                session.state.tickets = session.state.tickets.filter(ticket => !ticket._blueprintArea);
-                session._syncPayloadFromState();
-                session._recalculate();
-            }
+            if (Array.isArray(restoredDraft.blueprintProducts)) session.blueprintProducts = restoredDraft.blueprintProducts;
+            session.restoreDraft(restoredDraft.previous, restoredDraft.spots, restoredDraft.plan);
         }
 
         // Subscribe to Validation Changes
@@ -1140,7 +1113,10 @@ export class FormPage extends Component {
 
         // 4. Submit via Network
         if(!retrySubmission && this._pendingPaymentMethod){
-            if(isCardPaymentMethod(this._pendingPaymentMethod)){
+            // Submit the method the buyer got, including a single one shown without
+            // a choice: the server never guesses among several offered methods.
+            // Without a quote (free order) no method was offered or selected.
+            if(this._pendingPaymentQuote){
                 Object.assign(payload, paymentConnectors.get(this._pendingPaymentMethod).quote(payload, this._pendingPaymentQuote));
             }
             this._pendingPaymentMethod=null;this._pendingPaymentQuote=null;

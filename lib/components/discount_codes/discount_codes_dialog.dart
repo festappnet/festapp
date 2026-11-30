@@ -401,24 +401,6 @@ class _DiscountEditorState extends State<_DiscountEditor> {
                   ? null
                   : DiscountStrings.text('invalid'),
             ),
-            // The code text itself reaches website analytics on checkout.
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(DiscountStrings.text('analyticsNotice')),
-                  ),
-                ],
-              ),
-            ),
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: kind,

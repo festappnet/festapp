@@ -135,10 +135,6 @@ void main() {
         await tester.tap(find.text('SLEVA30'));
         await tester.pumpAndSettle();
         expect(find.byType(AppDialogActions), findsNWidgets(2));
-        // Organizers are warned that the code text reaches website analytics.
-        final notice = find.textContaining('dataLayer');
-        expect(notice, findsOneWidget);
-        expect(tester.widget<Text>(notice).data, contains('osobní údaje'));
         final save = find.widgetWithText(FilledButton, 'Uložit');
         await tester.tap(save);
         await tester.pumpAndSettle();
