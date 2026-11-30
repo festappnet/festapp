@@ -305,8 +305,8 @@ What the browser counts:
   without lines keeps the selection. Confirmed seats in the activation baseline
   retain the valid quote net price for a later removal. Standing-area drafts
   retain their product identity even without a duplicate form product field;
-  a refresh validates and re-prices them from the fresh blueprint catalog and
-  synchronizes the checkout payload before measuring the cart.
+  a refresh validates the current area-to-product binding and available quantity,
+  then restores the checkout payload at the current offer price.
 - `festapp_begin_checkout` is repeated only when the cart (items, quantities,
   prices or currency) changed since the last one.
 - Seat labels, spot IDs, answers and notes never leave.
@@ -330,9 +330,23 @@ transport publishes page context, an embed marker or technical page events; see
 page context and `form_embedded` attribution flag; only the final receiver applies
 `measurementDataLayerPayload` from the shared contract. Mechanical transports do
 not rename events. Older protocol 3 receivers still accept every wire event and
-keep their previous destination output until upgraded, so a Unit runtime publishes
-the new events only after its redeploy. There is no silent event loss.
-Deploy receivers first for consistent destination semantics during rollout.
+keep their previous destination output until upgraded. Destination triggers must
+be migrated before changing the receiving embed asset or Unit runtime. A container
+that only listens to the released unprefixed events will miss conversions after
+the receiver switches.
+
+1. Inventory every affected host and Unit GTM container, including custom tags
+   and Unit scripts. Record the released triggers and current container version.
+2. Prepare a container version that handles both event names during rollout.
+   Keep the older host trigger scoped to `form_embedded=true`. Map both trigger
+   families to the same destination tags and keep the purchase consent and CAPI
+   predicates for each family. The receiver emits one naming family at a time.
+3. Verify the prepared configuration with representative purchase and lead
+   events in GTM Preview. Confirm one conversion per event and preserve the
+   previous container and receiver versions as the rollback pair.
+4. Publish the prepared containers before activating their new receivers.
+   Verify both converted and untouched receivers against their containers.
+   Remove the old triggers once the eligible receivers have switched.
 
 WordPress and Joomla expose an explicit `measurement` choice (`unit` or `host`).
 Missing or invalid settings retain `unit`, preserving existing installed blocks,

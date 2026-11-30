@@ -63,7 +63,7 @@ export class FormDataLayer {
     constructor({win = window, model, sink, blueprintCatalog = null}) {
         this.win=win; this.sink=sink; this.blueprintCatalog=blueprintCatalog;
         this.previous=[]; this.previousSeats=[];
-        this.viewedCurrencies=new Set(); this.conversions=new Set();
+        this.viewedItems=new Map(); this.conversions=new Set();
         this.catalogGeneration=0;
         this.setModel(model);
     }
@@ -108,9 +108,11 @@ export class FormDataLayer {
         // One read per catalog; the page reuses a blueprint it already holds.
         // Waiting for pending holds lets a reservation restore supply it.
         settled(this.session).then(() => this.blueprintCatalog(model)).then(products => {
-            if (generation !== this.catalogGeneration) return;
+            if (generation !== this.catalogGeneration || this.disposed) return;
             for (const product of Array.isArray(products) ? products : []) this.#register(product, product?.currency_code, product?.type_title);
-        }).catch(() => {}).then(() => {
+            this.catalogReady = true;
+            this.view(this.session);
+        }).catch(() => {
             if (generation !== this.catalogGeneration || this.disposed) return;
             this.catalogReady = true;
             this.view(this.session);
@@ -122,6 +124,7 @@ export class FormDataLayer {
         const products = session?.blueprintProducts;
         if (!this.seatPlan || !Array.isArray(products) || products === this.adoptedBlueprint ||
             (session.formModel && session.formModel !== this.model)) return;
+        this.catalogReady = true;
         this.adoptedBlueprint = products;
         for (const product of products) this.#register(product, product?.currency_code, product?.type_title);
     }
@@ -197,7 +200,8 @@ export class FormDataLayer {
         }
         return delivered;
     }
-    // Once per currency, and only for the currency the visitor has selected.
+    // Each offered product is viewed once per currency. A recovered plan can
+    // add products without reporting the already viewed form catalog again.
     view(session = this.session) {
         this.#adoptSessionCatalog(session);
         if (!this.activated || !this.catalogReady || this.disposed) return false;
@@ -207,10 +211,13 @@ export class FormDataLayer {
         const selected = session?.state?.currency;
         const known = new Set([...this.products.values()].map(item => item.currency));
         const currency = currencies(selected) && known.has(selected) ? selected : offered[0]?.currency;
-        if (!currency || this.viewedCurrencies.has(currency)) return false;
-        const items = offered.filter(item => item.currency === currency);
-        if (items.length && this.emit({event:'view_item', ecommerce:{currency, items}})) this.viewedCurrencies.add(currency);
-        return this.viewedCurrencies.has(currency);
+        if (!currency) return false;
+        const viewed = this.viewedItems.get(currency) ?? new Set();
+        const items = offered.filter(item => item.currency === currency && !viewed.has(item.item_id));
+        if (!items.length || !this.emit({event:'view_item', ecommerce:{currency, items}})) return false;
+        for (const item of items) viewed.add(item.item_id);
+        this.viewedItems.set(currency, viewed);
+        return true;
     }
     // A seat or area product from the session is the validated current offer
     // and wins over the catalog snapshot; the catalog supplies missing labels.

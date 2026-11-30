@@ -171,14 +171,15 @@ test('a failing blueprint read still offers the form catalog',async()=>{
 });
 
 test('a seat plan loaded after a failed blueprint read still sends view_item',async()=>{
- const f=layerFixture({fields:[seatTicket],model:{blueprint:5},blueprintCatalog:()=>Promise.reject(new Error('offline'))});
+ const f=layerFixture({fields:[productField(4,[product(11,100)]),seatTicket],model:{blueprint:5},blueprintCatalog:()=>Promise.reject(new Error('offline'))});
  f.layer.activate(f.session);await settle();await settle();
- assert.equal(f.sent.length,0);
+ assert.deepEqual(items(f.last('view_item')),[ ['product_11',1,100] ]);
  // Opening the plan stores its products on the session (BlueprintLayoutAdapter).
  f.session.blueprintProducts=[{id:51,title:'Parter',type_title:'Sezení',price:300,currency_code:'CZK',isAvailable:true}];
  f.layer.observe(f.session);await settle();
  assert.deepEqual(items(f.last('view_item')),[['product_51',1,300]]);
- f.layer.observe(f.session);await settle();assert.equal(f.events().length,1);
+ assert.deepEqual(f.sent.filter(p=>p.event==='view_item').map(items),[[['product_11',1,100]],[['product_51',1,300]]]);
+ f.layer.observe(f.session);await settle();assert.equal(f.events().length,2);
 });
 
 test('no blueprint read without a rendered seat plan',async()=>{
@@ -406,9 +407,12 @@ test('the form page rebuilds a retained layer for a refreshed model and reuses a
  const measured=new FormDataLayer({win:{crypto:globalThis.crypto},model:old.formModel,sink,blueprintCatalog:()=>Promise.resolve(catalog(50))});
  measured.activate(old);await settle();await settle();measured.review(old.payload,old);
  assert.deepEqual(items(sent.find(p=>p.event==='begin_checkout')),[['product_53',2,50]]);
+ const freshPlan=(products, bindings=[['a1',{nodeId:'a1',productId:53}]], remaining=10)=>({
+  areaProducts:new Map(bindings.map(([id,binding])=>[id,products.find(p=>p.id===binding.productId)])),
+  areaBindings:new Map(bindings),areaAvailability:new Map([['a1',remaining]]),
+ });
  const restored=new FormSession(areaModel(),{backend:null});
- restored.restoreDraft(old,[]);
- page.adoptBlueprintProducts(restored,catalog(60));
+ restored.restoreDraft(old,[],freshPlan(catalog(60)));
  assert.equal(restored.state.tickets.length,2);
  assert.equal(restored.state.totalPrice,120);
  assert.ok(restored.payload.ticket.every(ticket=>ticket.fields.some(field=>field.product_type===53&&field.price===60&&field.currency_code==='CZK')));
@@ -420,10 +424,20 @@ test('the form page rebuilds a retained layer for a refreshed model and reuses a
  assert.deepEqual(items(sent.find(p=>p.event==='add_payment_info')),[['product_53',2,60]]);
  for(const invalid of [[],[{...catalog(60)[0],is_hidden:true}],[{...catalog(60)[0],isAvailable:false}],
   [{...catalog(60)[0],is_dynamically_available:false}],[{...catalog(60)[0],is_available_dynamic_capacity:false}],[{...catalog(60)[0],price:NaN}]]){
-  const fresh=new FormSession(areaModel(),{backend:null});fresh.restoreDraft(old,[]);page.adoptBlueprintProducts(fresh,invalid);
+  const fresh=new FormSession(areaModel(),{backend:null});fresh.restoreDraft(old,[],freshPlan(invalid));
   assert.equal(fresh.state.tickets.length,0);assert.equal(fresh.payload.ticket.length,0);assert.equal(fresh.state.totalPrice,0);
  }
- page.adoptBlueprintProducts(restored,catalog(0));assert.equal(restored.state.totalPrice,0);
+ const removedOrRebound=[
+  freshPlan(catalog(60),[['a2',{nodeId:'a2',productId:53}]]),
+  freshPlan([...catalog(60),{...catalog(60)[0],id:54}],[['a1',{nodeId:'a1',productId:54}],['a2',{nodeId:'a2',productId:53}]]),
+ ];
+ for(const plan of removedOrRebound){
+  restored.restoreDraft(old,[],plan);
+  assert.equal(restored.payload.ticket.length,0,'the old product offered elsewhere cannot restore this area');
+ }
+ restored.restoreDraft(old,[],freshPlan(catalog(60),undefined,1));
+ assert.equal(restored.payload.ticket.length,1,'restoration honors the current area capacity');
+ restored.restoreDraft(old,[],freshPlan(catalog(0)));assert.equal(restored.state.totalPrice,0);
  assert.ok(restored.payload.ticket.every(ticket=>ticket.fields[0].price===0));
  measured.dispose();
  assert.deepEqual(await page.measurementBlueprintCatalog({...first,blueprint:null}),[]);assert.equal(reads.mock.callCount(),2);
@@ -516,7 +530,10 @@ test('rendering a restored draft without a fresh blueprint drops stale areas bef
 test('restoring an area keeps its product when the duplicate sub-field disappeared',async t=>{
  const {page,old,model,sent}=await draftPageFixture(t);
  assert.equal(old.state.tickets[0].fields[0]._subFieldId,10);
- page.renderForm(model(),false,{previous:old,spots:[],blueprintProducts:[{id:53,title:'Stání',price:60,currency_code:'CZK'}]});
+ const product={id:53,title:'Stání',price:60,currency_code:'CZK'};
+ const plan={areaProducts:new Map([['a1',product]]),
+  areaBindings:new Map([['a1',{nodeId:'a1',productId:53}]]),areaAvailability:new Map([['a1',10]])};
+ page.renderForm(model(),false,{previous:old,spots:[],blueprintProducts:[product],plan});
  const session=page.currentSession;
  assert.equal(session.state.tickets.length,1);
  assert.equal(Object.hasOwn(session.state.tickets[0].fields[0],'_subFieldId'),false);
