@@ -14,8 +14,8 @@ export const goPayPaymentConnector = Object.freeze({
     },
     validateCheckoutUrl(value) {
         const url = new URL(value);
-        if (url.origin !== 'https://gw.sandbox.gopay.com' || url.username || url.password ||
-            url.search || url.hash || !/^\/(?:gw|gw-ui\/rest)\/v3\/[A-Za-z0-9_-]+$/.test(url.pathname)) throw new Error('payment_checkout_url_invalid');
+        if (url.href !== 'https://gw.sandbox.gopay.com' + url.pathname ||
+            !/^\/(?:gw|gw-ui\/rest)\/v3\/[A-Za-z0-9_-]+$/.test(url.pathname)) throw new Error('payment_checkout_url_invalid');
         return url.href;
     },
     availability(value, surface) {

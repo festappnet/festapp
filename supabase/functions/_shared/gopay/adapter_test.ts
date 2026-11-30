@@ -92,6 +92,9 @@ Deno.test("GoPay accepts the gateway URL returned by the current sandbox", async
   for (const invalid of [
     url.replace(".com/", ".com.example/"),
     url.replace("/rest/", "/other/"),
+    url.replace("//", "//user@"),
+    url + "?",
+    url + "#",
     url + "?unexpected=1",
     url + "#unexpected",
   ]) {

@@ -12,6 +12,7 @@ class PaymentConnector {
     this.hintKey = 'cardHint',
     this.checkoutPath,
     this.checkoutGuidParameter,
+    this.checkoutTokenPathPrefix,
     this.checkoutTokenPathPrefixes = const [],
     this.authorizationHost,
     this.authorizationPath,
@@ -30,7 +31,7 @@ class PaymentConnector {
   String get checkoutHost => hostedCheckout?.checkoutHost ?? (throw StateError('payment_hosted_checkout_unavailable'));
   final String orderConnectionField, unavailableReasonField, labelKey, hintKey;
   final bool legacyAvailability;
-  final String? checkoutPath, checkoutGuidParameter;
+  final String? checkoutPath, checkoutGuidParameter, checkoutTokenPathPrefix;
   final List<String> checkoutTokenPathPrefixes;
   final String? authorizationHost, authorizationPath, callbackEndpoint;
   Uri authorizationUri(String value) {
@@ -58,10 +59,14 @@ class PaymentConnector {
     if (checkoutPath != null && uri.path.toLowerCase() != checkoutPath) {
       throw StateError('payment_checkout_url_invalid');
     }
-    if (checkoutTokenPathPrefixes.isNotEmpty &&
+    final tokenPathPrefixes = [
+      ?checkoutTokenPathPrefix,
+      ...checkoutTokenPathPrefixes,
+    ];
+    if (tokenPathPrefixes.isNotEmpty &&
         (uri.hasQuery ||
             uri.hasFragment ||
-            !checkoutTokenPathPrefixes.any(
+            !tokenPathPrefixes.any(
               (prefix) =>
                   uri.path.startsWith(prefix) &&
                   RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(
