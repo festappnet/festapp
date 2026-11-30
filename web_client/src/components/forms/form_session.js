@@ -120,6 +120,20 @@ export class FormSession extends EventTarget {
                 delete restored.spotName;
             }
             for (const answer of ticket.fields || []) {
+                // Blueprint areas need no duplicate product field. Keep their
+                // identity until adoptBlueprintProducts validates the fresh offer.
+                // The last known price stays until a fresh blueprint replaces it.
+                if (ticket._blueprintArea && ticket._blueprintProduct &&
+                    String(answer.product_type) === String(ticket._blueprintProduct.id)) {
+                    const field = { ...answer };
+                    const def = this._getTicketSubDef(answer._subFieldId);
+                    if (!def || def.type !== 'product_type' || !optionsFor(def).some(option =>
+                        String(option.id) === String(answer.product_type) && option.isAvailable !== false)) {
+                        delete field._subFieldId;
+                    }
+                    restored.fields.push(field);
+                    continue;
+                }
                 const def = this._getTicketSubDef(answer._subFieldId);
                 if (!def || def.type === 'spot') continue;
                 const value = restoreValue(def, answer[def.type] ?? answer[def.id]);

@@ -5,11 +5,10 @@ const p=(key,value,type='TEMPLATE')=>({type,key,value:String(value)});
 const ref=name=>'{{'+name+'}}';
 const folderId='1';
 const withFolder=value=>({...value,parentFolderId:folderId});
-const contextNames=['page_type','user_type','language'];
 const leadNames=['currency','value','lead_source','event_id'];
 // One destination specification, not another runtime event producer/validator.
+// Festapp pushes festapp_<name>; GA4 receives the standard <name>.
 const events=[
- {name:'form_page_view'}, {name:'form_start'}, {name:'form_submit_error'},
  {name:'view_item',ecommerce:true,meta:'ViewContent'},
  {name:'add_to_cart',ecommerce:true,meta:'AddToCart'},
  {name:'remove_from_cart',ecommerce:true},
@@ -17,15 +16,15 @@ const events=[
  {name:'add_payment_info',ecommerce:true,meta:'AddPaymentInfo'},
  {name:'generate_lead',contact:true,meta:'Lead'},
  {name:'purchase',ecommerce:true,contact:true,meta:'Purchase'},
- {name:'meta_purchase',ecommerce:true,contact:true,metaOnly:true},
-];
+].map(event=>({...event,layerEvent:'festapp_'+event.name}));
+const layerEvent=name=>events.find(event=>event.name===name).layerEvent;
 const variables=[];
 const variable=(name,type,parameter)=>{
  variables.push(withFolder({variableId:String(variables.length+1),name,type,parameter}));return name;
 };
 const dl=path=>'dl.'+path;
-for(const path of ['form_embedded','meta_purchase_allowed','ecommerce.transaction_id','ecommerce.value','ecommerce.currency','ecommerce.items',
- 'user_data.email','user_data.phone_number',...contextNames,...leadNames]) {
+for(const path of ['meta_purchase_allowed','ecommerce.transaction_id','ecommerce.value','ecommerce.currency','ecommerce.items',
+ 'user_data.email','user_data.phone_number',...leadNames]) {
  variable(dl(path),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name',path)]);
 }
 const constants={
@@ -36,7 +35,7 @@ const constants={
  meta:variable('FB Pixel ID - Festapp','c',[p('value','000000000000000')]),
 };
 const js=(name,body)=>variable('cjs - Festapp - '+name,'jsm',[p('javascript','function () { '+body+' }')]);
-const contactGuard=`if (${ref(dl('form_embedded'))} !== true || ['generate_lead','purchase','meta_purchase'].indexOf(${ref('Event')}) < 0) return;`;
+const contactGuard=`if (${JSON.stringify([layerEvent('generate_lead'),layerEvent('purchase')])}.indexOf(${ref('Event')}) < 0) return;`;
 const email=js('email',contactGuard+` var v=${ref(dl('user_data.email'))}; if (typeof v === 'string') return v;`);
 const phone=js('phone',contactGuard+` var v=${ref(dl('user_data.phone_number'))}; if (typeof v === 'string' && v.charAt(0) === '+' && /^[1-9][0-9]{7,14}$/.test(v.substring(1))) return v;`);
 const metaPhone=js('Meta phone',`var v=${ref(phone)}; if (typeof v === 'string') return v.substring(1);`);
@@ -44,12 +43,11 @@ const userProvided=variable('User-Provided Data - Festapp - manual','awec',[
  p('mode','MANUAL'),p('email',ref(email)),p('phone_number',ref(phone)),
 ]);
 const leadVariables=Object.fromEntries(leadNames.map(name=>[name,js('lead '+name,
- `if (${ref(dl('form_embedded'))} === true && ${ref('Event')} === 'generate_lead') return ${ref(dl(name))};`)]));
-const ecommerceNames=events.filter(event=>event.ecommerce).map(event=>event.name);
+ `if (${ref('Event')} === '${layerEvent('generate_lead')}') return ${ref(dl(name))};`)]));
+const ecommerceNames=events.filter(event=>event.ecommerce).map(event=>event.layerEvent);
 const metaProperties=js('Meta properties',`
- if (${ref(dl('form_embedded'))} !== true) return {};
  var event=${ref('Event')}, result={};
- if (event === 'generate_lead') {
+ if (event === '${layerEvent('generate_lead')}') {
   result.currency=${ref(leadVariables.currency)}; result.value=${ref(leadVariables.value)};
  } else if (${JSON.stringify(ecommerceNames)}.indexOf(event) >= 0) {
   result.currency=${ref(dl('ecommerce.currency'))}; result.value=${ref(dl('ecommerce.value'))};
@@ -61,47 +59,49 @@ const metaProperties=js('Meta properties',`
  return result;`);
 variable(dl('payment_status'),'v',[p('dataLayerVersion',2,'INTEGER'),p('setDefaultValue',false,'BOOLEAN'),p('name','payment_status')]);
 const equals=(name,value)=>({type:'EQUALS',parameter:[p('arg0',ref(name)),p('arg1',value)]});
-const triggers=events.map((event,index)=>withFolder({triggerId:String(index+1),name:'event - Festapp - '+event.name,
- type:'CUSTOM_EVENT',customEventFilter:[equals('_event',event.name)],filter:[equals(dl('form_embedded'),'true')]}));
+// The festapp_ prefix alone scopes a trigger; no marker field is needed.
+const triggers=events.map((event,index)=>withFolder({triggerId:String(index+1),name:'event - Festapp - '+event.layerEvent,
+ type:'CUSTOM_EVENT',customEventFilter:[equals('_event',event.layerEvent)]}));
 // A completed free registration is narrower than waitlist/opening-interest leads.
-const registrationTrigger=withFolder({triggerId:String(triggers.length+1),name:'event - Festapp - generate_lead - free_registration',
- type:'CUSTOM_EVENT',customEventFilter:[equals('_event','generate_lead')],
- filter:[equals(dl('form_embedded'),'true'),equals(dl('lead_source'),'free_registration')]});
+const registrationTrigger=withFolder({triggerId:String(triggers.length+1),name:'event - Festapp - '+layerEvent('generate_lead')+' - free_registration',
+ type:'CUSTOM_EVENT',customEventFilter:[equals('_event',layerEvent('generate_lead'))],
+ filter:[equals(dl('lead_source'),'free_registration')]});
 triggers.push(registrationTrigger);
-const pixelPurchaseTrigger=withFolder({triggerId:String(triggers.length+1),name:'event - Festapp - purchase - Meta allowed',
- type:'CUSTOM_EVENT',customEventFilter:[equals('_event','purchase')],
- filter:[equals(dl('form_embedded'),'true'),equals(dl('meta_purchase_allowed'),'true')]});
+// A CAPI-delivered purchase states meta_purchase_allowed:false; Pixel waits for true.
+const pixelPurchaseTrigger=withFolder({triggerId:String(triggers.length+1),name:'event - Festapp - '+layerEvent('purchase')+' - Meta allowed',
+ type:'CUSTOM_EVENT',customEventFilter:[equals('_event',layerEvent('purchase'))],
+ filter:[equals(dl('meta_purchase_allowed'),'true')]});
 triggers.push(pixelPurchaseTrigger);
 const triggerFor=name=>triggers[events.findIndex(event=>event.name===name)].triggerId;
-const eventParameters=entries=>({type:'LIST',key:'eventSettingsTable',list:entries.map(([name,value])=>({type:'MAP',map:[p('parameter',name),p('parameterValue',ref(value))]}))});
+const eventParameters=entries=>entries.length?[{type:'LIST',key:'eventSettingsTable',list:entries.map(([name,value])=>({type:'MAP',map:[p('parameter',name),p('parameterValue',ref(value))]}))}]:[];
 const googleConsent={consentStatus:'NOT_NEEDED'};
 const metaConsent={consentStatus:'NEEDED',consentType:{type:'LIST',list:[{type:'TEMPLATE',value:'ad_storage'}]}};
 const tags=[];
 const tag=(name,type,parameter,firingTriggerId,consentSettings)=>tags.push(withFolder({tagId:String(tags.length+1),name,type,
  parameter,firingTriggerId,tagFiringOption:'ONCE_PER_EVENT',paused:true,consentSettings}));
-for(const event of events.filter(event=>!event.metaOnly)) {
- const parameters=contextNames.map(name=>[name,dl(name)]);
+for(const event of events) {
+ const parameters=[];
  if(event.name==='generate_lead')parameters.push(...leadNames.map(name=>[name,leadVariables[name]]));
  if(event.name==='purchase')parameters.push(['payment_status',dl('payment_status')]);
  if(event.contact)parameters.push(['user_data',userProvided]);
  tag('GA4 - Festapp - '+event.name,'gaawe',[
   p('sendEcommerceData',!!event.ecommerce,'BOOLEAN'),
   ...(event.ecommerce?[p('getEcommerceDataFrom','dataLayer')]:[]),
-  p('eventName',event.name),p('measurementIdOverride',ref(constants.ga4)),eventParameters(parameters),
+  p('eventName',event.name),p('measurementIdOverride',ref(constants.ga4)),...eventParameters(parameters),
  ],[triggerFor(event.name)],googleConsent);
 }
 tag('GAds - Festapp - Registrace','awct',[
  p('conversionId',ref(constants.ads)),p('conversionLabel',ref(constants.registration)),p('orderId',ref(leadVariables.event_id)),
  p('conversionValue',ref(leadVariables.value)),p('currencyCode',ref(leadVariables.currency)),
  ...['enableNewCustomerReporting','enableProductReporting','enableShippingData','rdp'].map(key=>p(key,false,'BOOLEAN')),
- p('enableConversionLinker',true,'BOOLEAN'),eventParameters([['user_data',userProvided]]),
+ p('enableConversionLinker',true,'BOOLEAN'),...eventParameters([['user_data',userProvided]]),
 ],[registrationTrigger.triggerId],googleConsent);
 
 tag('GAds - Festapp - Purchase','awct',[
  p('conversionId',ref(constants.ads)),p('conversionLabel',ref(constants.purchase)),
  p('orderId',ref(dl('ecommerce.transaction_id'))),p('conversionValue',ref(dl('ecommerce.value'))),
  p('currencyCode',ref(dl('ecommerce.currency'))),p('enableConversionLinker',true,'BOOLEAN'),
- eventParameters([['user_data',userProvided]]),
+ ...eventParameters([['user_data',userProvided]]),
 ],[triggerFor('purchase')],googleConsent);
 
 const metaTemplate=JSON.parse(readFileSync(new URL('./meta-pixel-template.json',import.meta.url),'utf8'));
@@ -116,7 +116,7 @@ for(const event of events.filter(event=>event.meta)) {
   ...(event.contact?[{type:'LIST',key:'advancedMatchingList',list:matching}]:[]),
   p('enhancedEcommerce',false,'BOOLEAN'),p('useGA4Ecommerce',false,'BOOLEAN'),
   p('objectPropertiesFromVariable',ref(metaProperties)),
- ],event.name==='purchase'?[pixelPurchaseTrigger.triggerId,triggerFor('meta_purchase')]:[triggerFor(event.name)],metaConsent);
+ ],event.name==='purchase'?[pixelPurchaseTrigger.triggerId]:[triggerFor(event.name)],metaConsent);
 }
 export const preset={exportFormatVersion:2,exportTime:'2026-11-11 00:00:00',containerVersion:{
  name:'Festapp website measurement - paused setup preset',accountId:'0',containerId:'0',containerVersionId:'0',

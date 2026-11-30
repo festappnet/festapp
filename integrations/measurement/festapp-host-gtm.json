@@ -17,252 +17,6 @@
     "tag": [
       {
         "tagId": "1",
-        "name": "GA4 - Festapp - form_page_view",
-        "type": "gaawe",
-        "parameter": [
-          {
-            "type": "BOOLEAN",
-            "key": "sendEcommerceData",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "eventName",
-            "value": "form_page_view"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "measurementIdOverride",
-            "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "firingTriggerId": [
-          "1"
-        ],
-        "tagFiringOption": "ONCE_PER_EVENT",
-        "paused": true,
-        "consentSettings": {
-          "consentStatus": "NOT_NEEDED"
-        },
-        "parentFolderId": "1"
-      },
-      {
-        "tagId": "2",
-        "name": "GA4 - Festapp - form_start",
-        "type": "gaawe",
-        "parameter": [
-          {
-            "type": "BOOLEAN",
-            "key": "sendEcommerceData",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "eventName",
-            "value": "form_start"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "measurementIdOverride",
-            "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "firingTriggerId": [
-          "2"
-        ],
-        "tagFiringOption": "ONCE_PER_EVENT",
-        "paused": true,
-        "consentSettings": {
-          "consentStatus": "NOT_NEEDED"
-        },
-        "parentFolderId": "1"
-      },
-      {
-        "tagId": "3",
-        "name": "GA4 - Festapp - form_submit_error",
-        "type": "gaawe",
-        "parameter": [
-          {
-            "type": "BOOLEAN",
-            "key": "sendEcommerceData",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "eventName",
-            "value": "form_submit_error"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "measurementIdOverride",
-            "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "firingTriggerId": [
-          "3"
-        ],
-        "tagFiringOption": "ONCE_PER_EVENT",
-        "paused": true,
-        "consentSettings": {
-          "consentStatus": "NOT_NEEDED"
-        },
-        "parentFolderId": "1"
-      },
-      {
-        "tagId": "4",
         "name": "GA4 - Festapp - view_item",
         "type": "gaawe",
         "parameter": [
@@ -285,61 +39,10 @@
             "type": "TEMPLATE",
             "key": "measurementIdOverride",
             "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
           }
         ],
         "firingTriggerId": [
-          "4"
+          "1"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -349,7 +52,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "5",
+        "tagId": "2",
         "name": "GA4 - Festapp - add_to_cart",
         "type": "gaawe",
         "parameter": [
@@ -372,61 +75,10 @@
             "type": "TEMPLATE",
             "key": "measurementIdOverride",
             "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
           }
         ],
         "firingTriggerId": [
-          "5"
+          "2"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -436,7 +88,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "6",
+        "tagId": "3",
         "name": "GA4 - Festapp - remove_from_cart",
         "type": "gaawe",
         "parameter": [
@@ -459,61 +111,10 @@
             "type": "TEMPLATE",
             "key": "measurementIdOverride",
             "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
           }
         ],
         "firingTriggerId": [
-          "6"
+          "3"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -523,7 +124,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "7",
+        "tagId": "4",
         "name": "GA4 - Festapp - begin_checkout",
         "type": "gaawe",
         "parameter": [
@@ -546,61 +147,10 @@
             "type": "TEMPLATE",
             "key": "measurementIdOverride",
             "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
           }
         ],
         "firingTriggerId": [
-          "7"
+          "4"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -610,7 +160,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "8",
+        "tagId": "5",
         "name": "GA4 - Festapp - add_payment_info",
         "type": "gaawe",
         "parameter": [
@@ -633,61 +183,10 @@
             "type": "TEMPLATE",
             "key": "measurementIdOverride",
             "value": "{{GA4 ID - Festapp}}"
-          },
-          {
-            "type": "LIST",
-            "key": "eventSettingsTable",
-            "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              }
-            ]
           }
         ],
         "firingTriggerId": [
-          "8"
+          "5"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -697,7 +196,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "9",
+        "tagId": "6",
         "name": "GA4 - Festapp - generate_lead",
         "type": "gaawe",
         "parameter": [
@@ -720,51 +219,6 @@
             "type": "LIST",
             "key": "eventSettingsTable",
             "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              },
               {
                 "type": "MAP",
                 "map": [
@@ -844,7 +298,7 @@
           }
         ],
         "firingTriggerId": [
-          "9"
+          "6"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -854,7 +308,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "10",
+        "tagId": "7",
         "name": "GA4 - Festapp - purchase",
         "type": "gaawe",
         "parameter": [
@@ -882,51 +336,6 @@
             "type": "LIST",
             "key": "eventSettingsTable",
             "list": [
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "page_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.page_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "user_type"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.user_type}}"
-                  }
-                ]
-              },
-              {
-                "type": "MAP",
-                "map": [
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameter",
-                    "value": "language"
-                  },
-                  {
-                    "type": "TEMPLATE",
-                    "key": "parameterValue",
-                    "value": "{{dl.language}}"
-                  }
-                ]
-              },
               {
                 "type": "MAP",
                 "map": [
@@ -961,7 +370,7 @@
           }
         ],
         "firingTriggerId": [
-          "10"
+          "7"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -971,7 +380,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "11",
+        "tagId": "8",
         "name": "GAds - Festapp - Registrace",
         "type": "awct",
         "parameter": [
@@ -1048,7 +457,7 @@
           }
         ],
         "firingTriggerId": [
-          "12"
+          "8"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -1058,7 +467,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "12",
+        "tagId": "9",
         "name": "GAds - Festapp - Purchase",
         "type": "awct",
         "parameter": [
@@ -1115,7 +524,7 @@
           }
         ],
         "firingTriggerId": [
-          "10"
+          "7"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -1125,7 +534,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "13",
+        "tagId": "10",
         "name": "Meta Pixel - Festapp - ViewContent",
         "type": "cvt_0_1",
         "parameter": [
@@ -1143,6 +552,146 @@
             "type": "TEMPLATE",
             "key": "standardEventName",
             "value": "ViewContent"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "consent",
+            "value": "true"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "optInMetaCAPI",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "advancedMatching",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "enhancedEcommerce",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "useGA4Ecommerce",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "objectPropertiesFromVariable",
+            "value": "{{cjs - Festapp - Meta properties}}"
+          }
+        ],
+        "firingTriggerId": [
+          "1"
+        ],
+        "tagFiringOption": "ONCE_PER_EVENT",
+        "paused": true,
+        "consentSettings": {
+          "consentStatus": "NEEDED",
+          "consentType": {
+            "type": "LIST",
+            "list": [
+              {
+                "type": "TEMPLATE",
+                "value": "ad_storage"
+              }
+            ]
+          }
+        },
+        "parentFolderId": "1"
+      },
+      {
+        "tagId": "11",
+        "name": "Meta Pixel - Festapp - AddToCart",
+        "type": "cvt_0_1",
+        "parameter": [
+          {
+            "type": "TEMPLATE",
+            "key": "pixelId",
+            "value": "{{FB Pixel ID - Festapp}}"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "eventName",
+            "value": "standard"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "standardEventName",
+            "value": "AddToCart"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "consent",
+            "value": "true"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "optInMetaCAPI",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "advancedMatching",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "enhancedEcommerce",
+            "value": "false"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "useGA4Ecommerce",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "objectPropertiesFromVariable",
+            "value": "{{cjs - Festapp - Meta properties}}"
+          }
+        ],
+        "firingTriggerId": [
+          "2"
+        ],
+        "tagFiringOption": "ONCE_PER_EVENT",
+        "paused": true,
+        "consentSettings": {
+          "consentStatus": "NEEDED",
+          "consentType": {
+            "type": "LIST",
+            "list": [
+              {
+                "type": "TEMPLATE",
+                "value": "ad_storage"
+              }
+            ]
+          }
+        },
+        "parentFolderId": "1"
+      },
+      {
+        "tagId": "12",
+        "name": "Meta Pixel - Festapp - InitiateCheckout",
+        "type": "cvt_0_1",
+        "parameter": [
+          {
+            "type": "TEMPLATE",
+            "key": "pixelId",
+            "value": "{{FB Pixel ID - Festapp}}"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "eventName",
+            "value": "standard"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "standardEventName",
+            "value": "InitiateCheckout"
           },
           {
             "type": "BOOLEAN",
@@ -1195,8 +744,8 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "14",
-        "name": "Meta Pixel - Festapp - AddToCart",
+        "tagId": "13",
+        "name": "Meta Pixel - Festapp - AddPaymentInfo",
         "type": "cvt_0_1",
         "parameter": [
           {
@@ -1212,7 +761,7 @@
           {
             "type": "TEMPLATE",
             "key": "standardEventName",
-            "value": "AddToCart"
+            "value": "AddPaymentInfo"
           },
           {
             "type": "BOOLEAN",
@@ -1265,147 +814,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "15",
-        "name": "Meta Pixel - Festapp - InitiateCheckout",
-        "type": "cvt_0_1",
-        "parameter": [
-          {
-            "type": "TEMPLATE",
-            "key": "pixelId",
-            "value": "{{FB Pixel ID - Festapp}}"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "eventName",
-            "value": "standard"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "standardEventName",
-            "value": "InitiateCheckout"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "consent",
-            "value": "true"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "optInMetaCAPI",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "advancedMatching",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "enhancedEcommerce",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "useGA4Ecommerce",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "objectPropertiesFromVariable",
-            "value": "{{cjs - Festapp - Meta properties}}"
-          }
-        ],
-        "firingTriggerId": [
-          "7"
-        ],
-        "tagFiringOption": "ONCE_PER_EVENT",
-        "paused": true,
-        "consentSettings": {
-          "consentStatus": "NEEDED",
-          "consentType": {
-            "type": "LIST",
-            "list": [
-              {
-                "type": "TEMPLATE",
-                "value": "ad_storage"
-              }
-            ]
-          }
-        },
-        "parentFolderId": "1"
-      },
-      {
-        "tagId": "16",
-        "name": "Meta Pixel - Festapp - AddPaymentInfo",
-        "type": "cvt_0_1",
-        "parameter": [
-          {
-            "type": "TEMPLATE",
-            "key": "pixelId",
-            "value": "{{FB Pixel ID - Festapp}}"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "eventName",
-            "value": "standard"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "standardEventName",
-            "value": "AddPaymentInfo"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "consent",
-            "value": "true"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "optInMetaCAPI",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "advancedMatching",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "enhancedEcommerce",
-            "value": "false"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "useGA4Ecommerce",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "objectPropertiesFromVariable",
-            "value": "{{cjs - Festapp - Meta properties}}"
-          }
-        ],
-        "firingTriggerId": [
-          "8"
-        ],
-        "tagFiringOption": "ONCE_PER_EVENT",
-        "paused": true,
-        "consentSettings": {
-          "consentStatus": "NEEDED",
-          "consentType": {
-            "type": "LIST",
-            "list": [
-              {
-                "type": "TEMPLATE",
-                "value": "ad_storage"
-              }
-            ]
-          }
-        },
-        "parentFolderId": "1"
-      },
-      {
-        "tagId": "17",
+        "tagId": "14",
         "name": "Meta Pixel - Festapp - Lead",
         "type": "cvt_0_1",
         "parameter": [
@@ -1492,7 +901,7 @@
           }
         ],
         "firingTriggerId": [
-          "9"
+          "6"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -1511,7 +920,7 @@
         "parentFolderId": "1"
       },
       {
-        "tagId": "18",
+        "tagId": "15",
         "name": "Meta Pixel - Festapp - Purchase",
         "type": "cvt_0_1",
         "parameter": [
@@ -1603,8 +1012,7 @@
           }
         ],
         "firingTriggerId": [
-          "13",
-          "11"
+          "9"
         ],
         "tagFiringOption": "ONCE_PER_EVENT",
         "paused": true,
@@ -1626,7 +1034,7 @@
     "trigger": [
       {
         "triggerId": "1",
-        "name": "event - Festapp - form_page_view",
+        "name": "event - Festapp - festapp_view_item",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1640,24 +1048,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "form_page_view"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_view_item"
               }
             ]
           }
@@ -1666,7 +1057,7 @@
       },
       {
         "triggerId": "2",
-        "name": "event - Festapp - form_start",
+        "name": "event - Festapp - festapp_add_to_cart",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1680,24 +1071,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "form_start"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_add_to_cart"
               }
             ]
           }
@@ -1706,7 +1080,7 @@
       },
       {
         "triggerId": "3",
-        "name": "event - Festapp - form_submit_error",
+        "name": "event - Festapp - festapp_remove_from_cart",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1720,24 +1094,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "form_submit_error"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_remove_from_cart"
               }
             ]
           }
@@ -1746,7 +1103,7 @@
       },
       {
         "triggerId": "4",
-        "name": "event - Festapp - view_item",
+        "name": "event - Festapp - festapp_begin_checkout",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1760,24 +1117,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "view_item"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_begin_checkout"
               }
             ]
           }
@@ -1786,7 +1126,7 @@
       },
       {
         "triggerId": "5",
-        "name": "event - Festapp - add_to_cart",
+        "name": "event - Festapp - festapp_add_payment_info",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1800,24 +1140,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "add_to_cart"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_add_payment_info"
               }
             ]
           }
@@ -1826,7 +1149,7 @@
       },
       {
         "triggerId": "6",
-        "name": "event - Festapp - remove_from_cart",
+        "name": "event - Festapp - festapp_generate_lead",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1840,24 +1163,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "remove_from_cart"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_generate_lead"
               }
             ]
           }
@@ -1866,7 +1172,7 @@
       },
       {
         "triggerId": "7",
-        "name": "event - Festapp - begin_checkout",
+        "name": "event - Festapp - festapp_purchase",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1880,24 +1186,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "begin_checkout"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
+                "value": "festapp_purchase"
               }
             ]
           }
@@ -1906,7 +1195,7 @@
       },
       {
         "triggerId": "8",
-        "name": "event - Festapp - add_payment_info",
+        "name": "event - Festapp - festapp_generate_lead - free_registration",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -1920,187 +1209,12 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "add_payment_info"
+                "value": "festapp_generate_lead"
               }
             ]
           }
         ],
         "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "triggerId": "9",
-        "name": "event - Festapp - generate_lead",
-        "type": "CUSTOM_EVENT",
-        "customEventFilter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{_event}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "generate_lead"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "triggerId": "10",
-        "name": "event - Festapp - purchase",
-        "type": "CUSTOM_EVENT",
-        "customEventFilter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{_event}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "purchase"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "triggerId": "11",
-        "name": "event - Festapp - meta_purchase",
-        "type": "CUSTOM_EVENT",
-        "customEventFilter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{_event}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "meta_purchase"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "triggerId": "12",
-        "name": "event - Festapp - generate_lead - free_registration",
-        "type": "CUSTOM_EVENT",
-        "customEventFilter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{_event}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "generate_lead"
-              }
-            ]
-          }
-        ],
-        "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          },
           {
             "type": "EQUALS",
             "parameter": [
@@ -2120,8 +1234,8 @@
         "parentFolderId": "1"
       },
       {
-        "triggerId": "13",
-        "name": "event - Festapp - purchase - Meta allowed",
+        "triggerId": "9",
+        "name": "event - Festapp - festapp_purchase - Meta allowed",
         "type": "CUSTOM_EVENT",
         "customEventFilter": [
           {
@@ -2135,27 +1249,12 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "purchase"
+                "value": "festapp_purchase"
               }
             ]
           }
         ],
         "filter": [
-          {
-            "type": "EQUALS",
-            "parameter": [
-              {
-                "type": "TEMPLATE",
-                "key": "arg0",
-                "value": "{{dl.form_embedded}}"
-              },
-              {
-                "type": "TEMPLATE",
-                "key": "arg1",
-                "value": "true"
-              }
-            ]
-          },
           {
             "type": "EQUALS",
             "parameter": [
@@ -2178,29 +1277,6 @@
     "variable": [
       {
         "variableId": "1",
-        "name": "dl.form_embedded",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "form_embedded"
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "variableId": "2",
         "name": "dl.meta_purchase_allowed",
         "type": "v",
         "parameter": [
@@ -2223,7 +1299,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "3",
+        "variableId": "2",
         "name": "dl.ecommerce.transaction_id",
         "type": "v",
         "parameter": [
@@ -2246,7 +1322,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "4",
+        "variableId": "3",
         "name": "dl.ecommerce.value",
         "type": "v",
         "parameter": [
@@ -2269,7 +1345,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "5",
+        "variableId": "4",
         "name": "dl.ecommerce.currency",
         "type": "v",
         "parameter": [
@@ -2292,7 +1368,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "6",
+        "variableId": "5",
         "name": "dl.ecommerce.items",
         "type": "v",
         "parameter": [
@@ -2315,7 +1391,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "7",
+        "variableId": "6",
         "name": "dl.user_data.email",
         "type": "v",
         "parameter": [
@@ -2338,7 +1414,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "8",
+        "variableId": "7",
         "name": "dl.user_data.phone_number",
         "type": "v",
         "parameter": [
@@ -2361,76 +1437,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "9",
-        "name": "dl.page_type",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "page_type"
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "variableId": "10",
-        "name": "dl.user_type",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "user_type"
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "variableId": "11",
-        "name": "dl.language",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "language"
-          }
-        ],
-        "parentFolderId": "1"
-      },
-      {
-        "variableId": "12",
+        "variableId": "8",
         "name": "dl.currency",
         "type": "v",
         "parameter": [
@@ -2453,7 +1460,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "13",
+        "variableId": "9",
         "name": "dl.value",
         "type": "v",
         "parameter": [
@@ -2476,7 +1483,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "14",
+        "variableId": "10",
         "name": "dl.lead_source",
         "type": "v",
         "parameter": [
@@ -2499,7 +1506,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "15",
+        "variableId": "11",
         "name": "dl.event_id",
         "type": "v",
         "parameter": [
@@ -2522,7 +1529,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "16",
+        "variableId": "12",
         "name": "GA4 ID - Festapp",
         "type": "c",
         "parameter": [
@@ -2535,7 +1542,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "17",
+        "variableId": "13",
         "name": "GAds ID - Festapp",
         "type": "c",
         "parameter": [
@@ -2548,7 +1555,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "18",
+        "variableId": "14",
         "name": "GAds label - Festapp - Purchase",
         "type": "c",
         "parameter": [
@@ -2561,7 +1568,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "19",
+        "variableId": "15",
         "name": "GAds label - Festapp - Registrace",
         "type": "c",
         "parameter": [
@@ -2574,7 +1581,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "20",
+        "variableId": "16",
         "name": "FB Pixel ID - Festapp",
         "type": "c",
         "parameter": [
@@ -2587,33 +1594,33 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "21",
+        "variableId": "17",
         "name": "cjs - Festapp - email",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} !== true || ['generate_lead','purchase','meta_purchase'].indexOf({{Event}}) < 0) return; var v={{dl.user_data.email}}; if (typeof v === 'string') return v; }"
+            "value": "function () { if ([\"festapp_generate_lead\",\"festapp_purchase\"].indexOf({{Event}}) < 0) return; var v={{dl.user_data.email}}; if (typeof v === 'string') return v; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "22",
+        "variableId": "18",
         "name": "cjs - Festapp - phone",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} !== true || ['generate_lead','purchase','meta_purchase'].indexOf({{Event}}) < 0) return; var v={{dl.user_data.phone_number}}; if (typeof v === 'string' && v.charAt(0) === '+' && /^[1-9][0-9]{7,14}$/.test(v.substring(1))) return v; }"
+            "value": "function () { if ([\"festapp_generate_lead\",\"festapp_purchase\"].indexOf({{Event}}) < 0) return; var v={{dl.user_data.phone_number}}; if (typeof v === 'string' && v.charAt(0) === '+' && /^[1-9][0-9]{7,14}$/.test(v.substring(1))) return v; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "23",
+        "variableId": "19",
         "name": "cjs - Festapp - Meta phone",
         "type": "jsm",
         "parameter": [
@@ -2626,7 +1633,7 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "24",
+        "variableId": "20",
         "name": "User-Provided Data - Festapp - manual",
         "type": "awec",
         "parameter": [
@@ -2649,72 +1656,72 @@
         "parentFolderId": "1"
       },
       {
-        "variableId": "25",
+        "variableId": "21",
         "name": "cjs - Festapp - lead currency",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} === true && {{Event}} === 'generate_lead') return {{dl.currency}}; }"
+            "value": "function () { if ({{Event}} === 'festapp_generate_lead') return {{dl.currency}}; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "26",
+        "variableId": "22",
         "name": "cjs - Festapp - lead value",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} === true && {{Event}} === 'generate_lead') return {{dl.value}}; }"
+            "value": "function () { if ({{Event}} === 'festapp_generate_lead') return {{dl.value}}; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "27",
+        "variableId": "23",
         "name": "cjs - Festapp - lead lead_source",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} === true && {{Event}} === 'generate_lead') return {{dl.lead_source}}; }"
+            "value": "function () { if ({{Event}} === 'festapp_generate_lead') return {{dl.lead_source}}; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "28",
+        "variableId": "24",
         "name": "cjs - Festapp - lead event_id",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { if ({{dl.form_embedded}} === true && {{Event}} === 'generate_lead') return {{dl.event_id}}; }"
+            "value": "function () { if ({{Event}} === 'festapp_generate_lead') return {{dl.event_id}}; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "29",
+        "variableId": "25",
         "name": "cjs - Festapp - Meta properties",
         "type": "jsm",
         "parameter": [
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { \n if ({{dl.form_embedded}} !== true) return {};\n var event={{Event}}, result={};\n if (event === 'generate_lead') {\n  result.currency={{cjs - Festapp - lead currency}}; result.value={{cjs - Festapp - lead value}};\n } else if ([\"view_item\",\"add_to_cart\",\"remove_from_cart\",\"begin_checkout\",\"add_payment_info\",\"purchase\",\"meta_purchase\"].indexOf(event) >= 0) {\n  result.currency={{dl.ecommerce.currency}}; result.value={{dl.ecommerce.value}};\n  var items={{dl.ecommerce.items}};\n  if (items instanceof Array) result.contents=items.slice(0,200).map(function (item) {\n   return {id:item.item_id,quantity:item.quantity,item_price:item.price};\n  });\n }\n return result; }"
+            "value": "function () { \n var event={{Event}}, result={};\n if (event === 'festapp_generate_lead') {\n  result.currency={{cjs - Festapp - lead currency}}; result.value={{cjs - Festapp - lead value}};\n } else if ([\"festapp_view_item\",\"festapp_add_to_cart\",\"festapp_remove_from_cart\",\"festapp_begin_checkout\",\"festapp_add_payment_info\",\"festapp_purchase\"].indexOf(event) >= 0) {\n  result.currency={{dl.ecommerce.currency}}; result.value={{dl.ecommerce.value}};\n  var items={{dl.ecommerce.items}};\n  if (items instanceof Array) result.contents=items.slice(0,200).map(function (item) {\n   return {id:item.item_id,quantity:item.quantity,item_price:item.price};\n  });\n }\n return result; }"
           }
         ],
         "parentFolderId": "1"
       },
       {
-        "variableId": "30",
+        "variableId": "26",
         "name": "dl.payment_status",
         "type": "v",
         "parameter": [

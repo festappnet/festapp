@@ -11,8 +11,9 @@ GTM and Unit scripts as soon as the form loads, and dataLayer is always filled. 
 choice in the consent notice is state for Google Consent Mode, evaluated by the
 organizer's container, which the organizer configures and answers for. Missing or
 broken consent sources report denied state and measurement continues.
-`purchase`, `meta_purchase` and `generate_lead` can carry available `user_data` on immediate delivery; contact-free
-recovery is described below. See [Contact in conversions](#contact-in-conversions).
+`festapp_purchase` and `festapp_generate_lead` can carry available `user_data` on immediate delivery; contact-free
+recovery is described below. See [Contact in conversions](#contact-in-conversions) and
+[dataLayer events](#datalayer-events).
 
 ## Configuration and ownership
 
@@ -224,9 +225,91 @@ capture is forever no-op. `captureSubmission(payload)` captures before submit;
 `observe()` captures before awaiting reservations. A replaced grant cannot revive
 those senders. Successful order submissions separately retain a contact-free fact
 for verified recovery through `captureConversion()`; cart changes and page context
-from stale callbacks are not replayed. Activation sets current cart baseline and page/catalog context
-without replaying old interactions. Dedupe survives inactive periods. Measurement
+from stale callbacks are not replayed. Activation sets the current cart baseline, after pending
+seat holds settle, and shows the catalog without replaying old interactions. Dedupe survives inactive periods. Measurement
 failure never controls business success.
+
+## dataLayer events
+
+Both destinations, the website dataLayer (`data-festapp-datalayer`) and the
+organizer GTM in the isolated Unit runtime, receive exactly these events:
+
+| dataLayer event | Wire event | GA4 (preset) | Meta Pixel (preset) |
+| --- | --- | --- | --- |
+| `festapp_view_item` | `view_item` | `view_item` | ViewContent |
+| `festapp_add_to_cart` | `add_to_cart` | `add_to_cart` | AddToCart |
+| `festapp_remove_from_cart` | `remove_from_cart` | `remove_from_cart` | – |
+| `festapp_begin_checkout` | `begin_checkout` | `begin_checkout` | InitiateCheckout |
+| `festapp_add_payment_info` | `add_payment_info` | `add_payment_info` | AddPaymentInfo |
+| `festapp_purchase` | `purchase` | `purchase` | Purchase only when `meta_purchase_allowed` is `true` |
+| `festapp_generate_lead` | `generate_lead` | `generate_lead` | Lead |
+
+Each event is self-contained. Every event carries `_clear: true` (ecommerce events
+with the whole `ecommerce` object, and `festapp_generate_lead`), so GTM replaces
+the keys in that push instead of merging into earlier values; unrelated earlier
+keys stay. There is no separate `{ecommerce: null}` push before an event.
+`festapp_purchase` always states `payment_status` and `user_data` (`null` when
+unknown) and `festapp_generate_lead` always states `user_data`, so a website value
+for these keys never reaches a Festapp tag. There is no page context, `page_type`,
+`user_type`, `language` or `form_embedded` field. Exactly one reset push follows
+`festapp_purchase` and `festapp_generate_lead`; it nulls exactly the keys that
+event set (purchase: `ecommerce`, `user_data`, `event_id`, `payment_status`,
+`meta_purchase_allowed`; lead: `user_data`, `event_id`, `lead_source`, `value`,
+`currency`) and leaves other website keys untouched. Nothing follows the funnel
+events:
+
+```js
+{event: 'festapp_view_item', ecommerce: {currency: 'CZK', value: 10, items: [{item_id: 'product_2151', item_name: 'Vstupenka', price: 10, quantity: 1, item_category: 'Vstupenky', item_brand: 'Letní fest'}]}, _clear: true}
+{event: 'festapp_add_to_cart', ecommerce: {currency: 'CZK', value: 10, items: [/* … */]}, _clear: true}
+{event: 'festapp_begin_checkout', ecommerce: {currency: 'CZK', value: 10, items: [/* … */]}, _clear: true}
+{event: 'festapp_add_payment_info', ecommerce: {currency: 'CZK', value: 10, payment_type: 'bank_transfer', items: [/* … */]}, _clear: true}
+{event: 'festapp_purchase', event_id: '<uuid>', payment_status: 'pending', meta_purchase_allowed: false,
+ ecommerce: {transaction_id: '<uuid>', value: 10, currency: 'CZK', payment_type: 'bank_transfer', items: [/* … */]},
+ user_data: {email: 'buyer@example.test', phone_number: '+420601234567'}, _clear: true}
+{ecommerce: null, user_data: null, event_id: null, payment_status: null, meta_purchase_allowed: null}
+```
+
+`payment_type` is `bank_transfer`, `cash`, `card` (Stripe, GoPay, Barion and any
+hosted-checkout connector) or `free` (every item costs 0). Besides these seven
+commerce events, the isolated Unit runtime keeps its pre-existing pushes: the
+initial consent/attribution context push before `gtm.js`, Consent Mode commands,
+and `festapp_consent_update` after a changed choice. It also adds its validated
+attribution and `festapp_consent` to each event push. The embed host publishes
+only the seven events and their resets.
+
+What the browser counts:
+
+- `festapp_view_item` lists what a visitor can buy now in the selected currency:
+  form product choices, including choices nested in a hidden ticket block (which
+  only disables ticket issuance), and, when the form renders a seating plan (a
+  ticket block with a visible spot field on a form bound to a blueprint), the seat
+  and standing-area products of the blueprint (`get_blueprint`, read once and
+  reused when a hold restore, plan or price refresh has already read it; a plan
+  read after a failed first read still completes the catalog). Sold-out and
+  otherwise unavailable products are left out. It is sent once per currency; a
+  currency switch sends it once for the new currency. The session currency counts
+  only when the catalog has it, so a plan-only form priced in EUR is not filtered
+  by the CZK default. A refreshed form model (capacity, price or offer) rebuilds
+  the catalog.
+- `festapp_add_to_cart` and `festapp_remove_from_cart` compare quantities per
+  product and currency, so discount re-pricing or rounding into several net
+  prices is neither an addition nor a removal. A seat counts after its hold
+  succeeds; a rejected hold publishes nothing. While a hold is expired or
+  unresolved, other changes still flow (at the quoted net price when a discount
+  applies) and the seats stay as last confirmed; the authoritative reconcile then
+  removes the expired seats. The activation baseline is the cart at activation;
+  its seats join it only once their holds are confirmed, so a seat whose hold was
+  unresolved at activation is added when it is confirmed and never removed
+  unadded. Cart lines use the seat's or standing area's current validated product
+  price; the `festapp_view_item` catalog is not changed by it. A discount quote
+  without lines keeps the selection. Confirmed seats in the activation baseline
+  retain the valid quote net price for a later removal. Standing-area drafts
+  retain their product identity even without a duplicate form product field;
+  a refresh validates and re-prices them from the fresh blueprint catalog and
+  synchronizes the checkout payload before measuring the cart.
+- `festapp_begin_checkout` is repeated only when the cart (items, quantities,
+  prices or currency) changed since the last one.
+- Seat labels, spot IDs, answers and notes never leave.
 
 ## Attribution and GTM profile
 
@@ -239,24 +322,16 @@ has 1 to 256 characters, without controls or `@`. Any other query parameter keep
 outside measurement. Host
 campaign data is separately rebuilt during the pinned embed handshake; the raw
 host URL, unknown query values and capability URLs are never forwarded.
-`form_embedded` is a strict boolean in the initial context push and every
-measurement event in both transports: `false` for direct visits and `true` for
-embeds (`?embed=1` / EmbedBridge), including sale-opening pages. Missing or
-non-boolean runtime context input becomes `false`; host transport always sets `true`.
-Direct visits emit `page_view`; embeds emit `form_page_view` instead in both host
-and Unit runtime transport, with the same once-per-`page_type` deduplication and
-page context. They never emit both for a page view. Host pushes add no
-`page_location` or host URL data. Ecommerce and `user_data` clearing pushes remain
-unchanged. Host pushes reset `form_embedded` to `false` immediately afterward,
-so subsequent website events do not inherit the embedded marker. Page context
-is stored per frame and grant, and every event carries its own validated
-`page_type`, `user_type` and language (or null when unknown), preventing
-interleaved embeds from borrowing another form's context. The runtime uses
-the same projection within its isolated layer. The wire event remains `page_view`; only the final receiver applies
-`measurementDataLayerPayload` from the shared contract to select the destination
-name and strict embedded marker. Mechanical transports do not rename events.
-Older protocol 3 receivers still accept every wire event and temporarily retain
-their previous `page_view` output until upgraded. There is no silent event loss.
+The isolated runtime adds this validated attribution (`page_location`,
+`page_referrer`, campaign/click values) and `festapp_consent` to its initial push and
+to every event push. Host pushes add no `page_location` or host URL data. Neither
+transport publishes page context, an embed marker or technical page events; see
+[dataLayer events](#datalayer-events). The wire keeps its released event names,
+page context and `form_embedded` attribution flag; only the final receiver applies
+`measurementDataLayerPayload` from the shared contract. Mechanical transports do
+not rename events. Older protocol 3 receivers still accept every wire event and
+keep their previous destination output until upgraded, so a Unit runtime publishes
+the new events only after its redeploy. There is no silent event loss.
 Deploy receivers first for consistent destination semantics during rollout.
 
 WordPress and Joomla expose an explicit `measurement` choice (`unit` or `host`).
@@ -268,7 +343,7 @@ measurement. The approved-origin, eligibility, staff and live-lease gates apply
 to both choices. Website tags and the website CMP own consent in host mode;
 Unit mode reads website Consent Mode only after the organizer opts in; an explicit adapter replaces it.
 Containers must map `page_location`, `page_referrer`, campaign/click data and
-approved ecommerce events from dataLayer, and avoid duplicate automatic pageviews.
+the `festapp_` events from dataLayer, and avoid duplicate automatic pageviews.
 
 Profile `gtm-v1` permits intentional inline Unit code inside the separate runtime,
 with CSP-restricted collectors. Unsafe-eval, nested frames, workers, popups and
@@ -279,7 +354,7 @@ prove Google/Meta delivery or arbitrary future container compatibility.
 
 ## Contact in conversions
 
-**dataLayer contains the readable e-mail and phone.** Immediate `purchase` and `generate_lead` delivery carries available `user_data: {email, phone_number}`, whatever the visitor chose,
+**dataLayer contains the readable e-mail and phone.** Immediate `festapp_purchase` and `festapp_generate_lead` delivery carries available `user_data: {email, phone_number}`, whatever the visitor chose,
 so every tag and Unit script in the container can read them. Being in dataLayer is
 not the same as being sent: Google tags honour `ad_user_data`, and the organizer is
 responsible for how tags use the values and for describing it in its privacy policy.
@@ -287,10 +362,10 @@ responsible for how tags use the values and for describing it in its privacy pol
 The form document reads the answers it already holds: the e-mail trimmed and
 lowercased, the phone in E.164. Every receiver rebuilds `user_data` and passes only
 these two fields, an e-mail up to 254 characters and an E.164 phone. Anything else is
-left out, including a national number whose country is not known. Other interaction events do not carry contacts. The Meta-only Purchase companion may carry the same bounded conversion contacts. Nothing is stored in `conversion_facts`, logged or put in a URL.
+left out, including a national number whose country is not known. A conversion without a usable contact states `user_data: null`, so it never inherits a website value. Other events do not carry contacts. Nothing is stored in `conversion_facts`, logged or put in a URL.
 Recovery after a grant replacement deliberately omits contacts and retains only
-the conversion fact in memory. Reading it cannot affect the order. The frame and host clear `user_data` after the
-event, which stops it reaching later events but does not erase dataLayer history.
+the conversion fact in memory. Reading it cannot affect the order. The frame and host follow each conversion with one
+reset push that nulls exactly the keys the conversion set, which stops them reaching later events but does not erase dataLayer history.
 
 Host transport delivers to approved `parent_origins` only, like every measurement
 event. The form-level `enhanced_conversions` key remains rejected. In GTM, map
@@ -298,24 +373,21 @@ event. The form-level `enhanced_conversions` key remains rejected. In GTM, map
 
 ## Conversions and migration
 
-`form_start` is sent once per form load on the first visitor answer change or
-ticket/seat action. It carries no field names or values. Merely
-focusing or leaving a field, opening the seat picker, rendering defaults and
-restoring a draft do not count.
-This event is independent of the scheduled sale-opening time (`start_time`)
-and its countdown. GA4's automatic form-interaction event uses a session-level
-scope and cannot observe the form from our isolated runtime. Map the supplied
-event once in GTM; do not add another collector for the same interaction.
+The browser no longer publishes `page_view`/`form_page_view`, `form_start`,
+`form_submit_error` or page context (`page_type`, `user_type`, `language`). Older
+peers may still send them on the wire; receivers drop them.
 
-The browser reports the confirmation page when checkout succeeds. `purchase` is
+`festapp_purchase` is
 released at order acceptance for offline payments (bank transfer, cash),
 including unpaid orders, and after provider confirmation for hosted card
 payments on storefronts activated for the new return flow. Every
 purchase carries `payment_status` (`pending` or `paid`) and
-`ecommerce.payment_type`. Cash purchases retain the released `bank_transfer`
-value for older consumers and add `ecommerce.payment_method: 'cash'`.
+`ecommerce.payment_type`. On the wire and in `conversion_facts`, cash keeps the
+released `bank_transfer` value with `ecommerce.payment_method: 'cash'` for older
+consumers; the dataLayer projection reports `payment_type: 'cash'` instead and
+drops `payment_method`.
 Free registrations and waiting-list entries remain
-`generate_lead` events. Authorized receipt replay projects the same immutable
+`festapp_generate_lead` events. Authorized receipt replay projects the same immutable
 snapshot; repeated callbacks are deduplicated within the browser lifecycle.
 
 The purchase identity is the immutable order snapshot UUID, projected into the
@@ -335,17 +407,18 @@ offer has no CAPI consent capture and stays browser-only. Enabling CAPI later
 cannot adopt existing orders.
 
 Orders created before this model keep their frozen cohort: legacy paid-mode
-orders still release the browser purchase after payment and may use the
-`meta_purchase` companion within 47 hours of the paid fact. New orders never
-emit the companion.
+orders still release the browser purchase after payment. Their Meta-only
+`meta_purchase` companion is still accepted on the wire from older peers, but is
+no longer published to any dataLayer or forwarded by the order overview; Meta
+receives those purchases through CAPI. New orders never emit the companion.
 
-The general `purchase` remains available for GA4 and Ads even when advertising
+The general `festapp_purchase` remains available for GA4 and Ads even when advertising
 consent is denied or CAPI fails. A browser event requires a visit and is not
 guaranteed delivery. Configure other containers with the same routing rules; do
-not map every ecommerce event to every destination. The website preset targets
-embedded events. Configure corresponding standalone triggers
-(`form_embedded = false`) in the isolated Festapp container for the authorized
-order overview and the Stripe, GoPay or Barion return. The browser checks briefly
+not map every ecommerce event to every destination. The isolated Festapp
+container receives the same `festapp_` events as the website, so the preset's
+triggers also cover the authorized order overview and the Stripe, GoPay or
+Barion return there. The browser checks briefly
 for provider confirmation and keeps manual refresh available. The return uses
 the buyer's existing consent choice on the storefront and does not prompt for a
 new one or import consent and attribution from the provider or organizer site.
@@ -516,7 +589,7 @@ website consent, enables form measurement and selects forms for CAPI in the
 administration. Verify the consent notice and privacy policy cover Meta and
 retire earlier Festapp Purchase tags for the selected forms. Use Meta Test Events
 to check a bank balance payment, a card payment and withdrawal before settlement.
-Compare the event ID with the order's `purchase` `event_id` (the legacy paid cohort
+Compare the event ID with the order's `festapp_purchase` `event_id` (the legacy paid cohort
 uses the settlement record) and the value with the paid amount. Automated
 (headless) browsers may not appear in Test Events.
 
@@ -546,7 +619,8 @@ are added when they exist in browser ecommerce events:
 Labels are limited to 100 characters. A label with controls or `@` is omitted while the item
 remains. The labels never affect `value`.
 `item_variant`, `coupon` and `discount` are not exported. Discounted cart items use
-net prices from the server quote.
+net prices from the server quote; a quote line for an unknown product keeps the
+confirmed selection at catalog prices instead.
 Discount codes themselves are never exported. A product is the selected option;
 a seat section is not known consistently in the cart. The negative `meta_surcharge`
 is informational and does not change the charged price.
@@ -616,13 +690,10 @@ start this stack. Presale content without an active sign-up stays unmeasured.
 
 | Event | Presale behavior |
 | --- | --- |
-| Initial push | `page_type: 'sale_opening'`, `user_type: 'b2c'`, language |
-| `page_view` | Direct visits only, once per page type (including sale-opening) |
-| `form_page_view` | Embeds only, both transports, once per page type (including sale-opening) |
-| `form_start` | First e-mail input, once per visit |
-| `generate_lead` | Successful notification subscribe only, once per submission |
+| `festapp_generate_lead` | Successful notification subscribe only, once per submission |
 
-The `generate_lead` allowlist is `free_registration`, `waitlist`, and
+A sale-opening page has no catalog, so it publishes no `festapp_view_item` and no
+page context. The `generate_lead` allowlist is `free_registration`, `waitlist`, and
 `sale_opening_notification`. Notification leads carry `value: 0`, the first
 available form currency (the same default as checkout, CZK if none), a fresh UUID
 `event_id` and `user_data: {email}` trimmed and lowercased. The sender is captured
@@ -634,54 +705,59 @@ ledger stores order leads and private settlement facts.
 
 ## Complete conversion payload examples
 
-These example payloads use fictional contacts. Order leads use a
-server-generated `event_id`; notification
+These example payloads use fictional contacts and show the dataLayer projection.
+Order leads use a server-generated `event_id`; notification
 subscriptions use a client UUID created for that submission. Replays keep the
 same fact ID. Deduplicate by that ID; do not generate a new ID on retry. Product
 IDs identify catalog products. Example IDs must be replaced with actual event
-IDs, never reused for real conversions. `user_data` is optional when no usable
+IDs, never reused for real conversions. `user_data` is `null` when no usable
 contact is available; sale-opening subscriptions provide email only. Successful
-recovery after transport replacement contains the conversion fact without
-`user_data`. Consent remains the current state passed to tags, including denial.
+recovery after transport replacement contains the conversion fact with
+`user_data: null`. Consent remains the current state passed to tags, including
+denial. Each conversion is followed by the reset push shown in
+[dataLayer events](#datalayer-events).
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "free_registration",
+  "event": "festapp_generate_lead",
   "event_id": "d5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "free_registration",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test",
     "phone_number": "+420601234567"
-  }
+  },
+  "_clear": true
 }
 ```
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "waitlist",
+  "event": "festapp_generate_lead",
   "event_id": "e5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "waitlist",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test",
     "phone_number": "+420601234567"
-  }
+  },
+  "_clear": true
 }
 ```
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "sale_opening_notification",
+  "event": "festapp_generate_lead",
   "event_id": "f5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "sale_opening_notification",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test"
-  }
+  },
+  "_clear": true
 }
 ```
 
@@ -963,8 +1039,9 @@ website tags and consent must be configured before enabling host measurement.
 
 A paused, importable website GTM preset and setup instructions are available in
 [`integrations/measurement`](../../integrations/measurement/README.md). Configure
-and preview merchant destinations before publishing. The preset has ten fixed
-GA4 event tags, two Ads actions and six gallery-template Meta tags. The Ads
+and preview merchant destinations before publishing. The preset has seven fixed
+GA4 event tags, two Ads actions and six gallery-template Meta tags, all triggered
+by the `festapp_` events. The Ads
 registration trigger selects `free_registration` only; waitlist/opening-interest
 remain generic leads. Native Google User-Provided Data is mapped only on
 conversion events, while the Meta adapter alone strips the E.164 leading plus.

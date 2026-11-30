@@ -1,13 +1,16 @@
 import {measurementProtocol} from '../../../web_client/src/components/forms/form_measurement_contract.js';
-import {measurementDataLayerPayload, attributionContext, campaignKeys, measurementConsent, measurementPageLocation, measurementId, measurementNamespace, sameMeasurementManifest} from '../../../web_client/src/components/forms/form_measurement_contract.js';
+import {measurementDataLayerPayload, measurementDataLayerReset, attributionContext, campaignKeys, measurementConsent, measurementPageLocation, measurementId, measurementNamespace, sameMeasurementManifest} from '../../../web_client/src/components/forms/form_measurement_contract.js';
 
 const config = JSON.parse(document.getElementById('measurement-config').textContent);
 let instance;
 let generation;
 let context;
-let pageContext = null;
 let consent;
-const consentContext = () => ({...context, festapp_consent:{...consent}});
+// Public attribution only. Whether the form is embedded stays on the wire.
+const consentContext = () => {
+    const {form_embedded: _embedded, ...attribution} = context;
+    return {...attribution, festapp_consent:{...consent}};
+};
 window.dataLayer = [];
 
 // Consent commands must be Arguments objects, as in Google's gtag snippet;
@@ -23,13 +26,11 @@ const consentState = ({analytics, marketing}) => {
 };
 
 function push(input) {
-    const payload = measurementDataLayerPayload(input, {embedded: context.form_embedded, pageContext});
+    const payload = measurementDataLayerPayload(input);
     if (!payload) return;
-    if (!payload.event) pageContext = payload;
-    if (payload.ecommerce || payload.event === 'generate_lead') dataLayer.push({ecommerce:null,user_data:null,event_id:null,meta_purchase_allowed:null,payment_status:null});
     dataLayer.push({...consentContext(),...payload});
-    if (['purchase','meta_purchase'].includes(payload.event)) dataLayer.push({user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null});
-    else if (payload.event === 'generate_lead') dataLayer.push({user_data:null});
+    const reset = measurementDataLayerReset(payload);
+    if (reset) dataLayer.push(reset);
 }
 function reply(type) {
     parent.postMessage({namespace:measurementNamespace,protocol:measurementProtocol,type,instance,generation,manifest:config.manifest},config.parent_origin);

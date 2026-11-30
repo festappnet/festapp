@@ -611,7 +611,7 @@
     "purchaseTiming": "Kaufereignis",
     "purchaseTimingHelp": "Bei Überweisung und Barzahlung wird es auf der Dankesseite direkt nach der Bestellung gesendet, auch vor der Zahlung. Bei Kartenzahlung erst nach bestätigter Zahlung. Der Parameter payment_status zeigt, ob bezahlt ist (paid) oder die Zahlung aussteht (pending).",
     "measurementBrowserChannel": "Messung im Browser",
-    "measurementMetaCapiHelp": "Festapp sendet bezahlte Käufe nach dem Zuordnen der Zahlung vom Server an Meta. Wenn das Meta Pixel in Ihrem GTM läuft, senden Sie bei purchase-Ereignissen mit meta_purchase_allowed = false kein Purchase. Sonst zählt Meta Käufe doppelt, einschließlich unbezahlter Bestellungen.",
+    "measurementMetaCapiHelp": "Festapp sendet bezahlte Käufe nach dem Zuordnen der Zahlung vom Server an Meta. Wenn das Meta Pixel in Ihrem GTM läuft, senden Sie bei festapp_purchase-Ereignissen mit meta_purchase_allowed = false kein Purchase. Sonst zählt Meta Käufe doppelt, einschließlich unbezahlter Bestellungen.",
     "measurementPolicySummary": "Datenschutz",
     "measurementBannerFallback": "Wird beim separaten Öffnen des Formulars verwendet.",
     "measurementBasics": "Grundeinstellungen",

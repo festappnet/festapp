@@ -18,8 +18,8 @@ The isolated `gtm-v1` frame sets Google's `cookie_flags` to
 this cross-site context. Consent Mode still determines whether storage is granted;
 the cookie setting does not grant either purpose.
 
-`purchase` and `generate_lead` carry `user_data` with the buyer's e-mail and E.164
-phone, allowlisted at every boundary and cleared after the event. Nothing else from
+`festapp_purchase` and `festapp_generate_lead` carry `user_data` with the buyer's e-mail and E.164
+phone, allowlisted at every boundary and cleared by one reset push after the event. Nothing else from
 form answers leaves, and contacts do not enter SQL conversion facts. Purchase means
 an accepted order, not a settled payment. SQL facts retain stable event IDs on
 authorized replay and remain independent of temporary runtime outages. Browser
@@ -148,19 +148,27 @@ compatibility cases. `/runtime` and `/runtime.js` must be one immutable build;
 a dynamic policy hash alone does not identify the executing JavaScript.
 
 
-## Stable page-event contract
+## Stable wire contract and dataLayer projection
 
-`page_view` is the protocol 3 wire event. The shared contract's
-`measurementDataLayerPayload` owns the sole destination projection, producing
-`form_page_view` for embeds and `page_view` for direct visits, with a strict
-`form_embedded` marker. Neither the embed bridge nor the runtime transport
-changes event names. Receivers retain their own page context and the shared
-projection attaches it to each event. Host frame context is cleared on revocation
-and grant-generation changes. The host resets the embedded marker after each
-push so native website events do not inherit it. Frozen pre-change protocol 3 receiver tests protect the
-rolling-upgrade boundary. Existing receivers accept new senders and retain their
-previous page-event name until upgraded. Deploy receivers before the client to
-establish the new destination semantics without losing events.
+The protocol 3 wire keeps its released event names (`view_item` … `purchase`,
+`generate_lead`, and from older peers `page_view`, `form_start`,
+`form_submit_error`, page context and `meta_purchase`). The shared contract's
+`measurementDataLayerPayload` owns the sole destination projection, used by this
+runtime and by the embed host: it publishes only the seven `festapp_` events,
+each self-contained (`_clear: true` on every event; `payment_status` and
+`user_data` stated as `null` when unknown), and `measurementDataLayerReset` adds one
+reset push after `festapp_purchase` and `festapp_generate_lead` that nulls exactly
+the keys that event set. Besides the seven events the runtime keeps its existing
+consent/attribution context push, Consent Mode commands and
+`festapp_consent_update`. Page context, technical
+events, the legacy Meta companion and `form_embedded` are dropped. The runtime
+adds its validated attribution (`page_location`, `page_referrer`, campaign/click
+values) and `festapp_consent` to each push; `form_embedded` stays on the wire
+context only. Neither the embed bridge nor the runtime transport changes event
+names. Frozen pre-change protocol 3 receiver tests protect the rolling-upgrade
+boundary. Existing receivers accept new senders and keep their previous
+destination output until upgraded, so every Unit runtime must be redeployed to
+publish the `festapp_` events.
 
 ## Deployment
 

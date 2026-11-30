@@ -17,7 +17,7 @@ try {
     const origin=`http://127.0.0.1:${server.httpServer.address().port}`;owner.allow(origin);context=await owner.context();page=await context.newPage();await owner.setTopLevelColorScheme(page,'light');
     await page.goto(`${origin}/form/test`);await page.waitForFunction('window.fixtureReady');
     const run=code=>page.evaluate(code);
-    const count = () => run("window.sent.filter(x => x.event === 'form_start').length");
+    const count = () => run("window.sent.filter(x => x.interaction === 'first').length");
     const reset = async options => { await run(`window.resetFixture(${JSON.stringify(options || {})})`); assert.equal(await count(), 0, 'render/restoration must be silent'); };
     await reset({restored:true});
     await run("document.querySelector('input[type=email]').dispatchEvent(new Event('input',{bubbles:true}))");
@@ -27,7 +27,7 @@ try {
     await page.locator('input[type=email]').first().fill('a@example.test');
     assert.equal(await count(), 1, 'trusted typing starts form');
     await page.locator('input[type=email]').first().fill('b@example.test');
-    assert.equal(await count(), 1, 'form_start is emitted once');
+    assert.equal(await count(), 1, 'the first interaction is recorded once');
     await reset(); await page.locator('.btn-add-ticket').first().click();
     assert.equal(await count(), 1, 'adding a ticket starts form');
     await reset({restored:true}); await page.locator('.btn-remove-ticket').first().click();

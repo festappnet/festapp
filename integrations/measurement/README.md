@@ -11,15 +11,16 @@ copies cookies or promises a shared session with an isolated Unit runtime.
    **Merge** and **Rename conflicting tags, triggers and variables**. Review the
    conflict preview, including the gallery template. Do not overwrite published
    configuration. All 15 imported tags remain paused in the **Festapp** folder.
-2. Fill the four destination constants once: **GA4 ID - Festapp**, **GAds ID -
-   Festapp**, **GAds label - Festapp - Registrace**, and **FB Pixel ID -
-   Festapp**. Use the website's intended measurement destinations. Placeholder
+2. Fill the five destination constants once: **GA4 ID - Festapp**, **GAds ID -
+   Festapp**, **GAds label - Festapp - Purchase**, **GAds label - Festapp -
+   Registrace**, and **FB Pixel ID - Festapp**. Use the website's intended measurement destinations. Placeholder
    values are not a working destination. Retire the previous four-tag Festapp
    preset (two grouped GA4 tags, Ads purchase and Meta Custom HTML) before
    enabling this version, and review any other overlapping event/conversion tags.
 3. Keep the website's existing Google tag and Conversion Linker. This preset
-   adds no Google initialization or native website page-view tag. Embedded
-   `form_page_view` stays distinct from the website's `page_view`.
+   adds no Google initialization or native website page-view tag. Festapp
+   publishes no page views, and its events are prefixed `festapp_`, so the
+   website's own `purchase`, `view_item` or `page_view` never fire these tags.
 4. Review the existing Meta installation before enabling our Meta tags. The
    official template loads/reuses the SDK and initializes its configured pixel;
    Advanced Matching can reinitialize that same pixel with customer data. Use
@@ -39,7 +40,7 @@ choosing basic Consent Mode needs a separately reviewed website setup.
 
 GA4 `purchase` / `generate_lead` and the Ads purchase / registration tags use the native
 **User-Provided Data - Festapp - manual** variable. It reads only the existing
-canonical email/phone from those embedded conversion events. Configure GA4's
+canonical email/phone from `festapp_purchase` and `festapp_generate_lead`. Configure GA4's
 user-provided-data feature, required Ads linking/data capabilities and relevant
 Google Ads enhanced-conversion eligibility/policies in the merchant accounts
 before enabling those destinations. The preset accepts no policies, enables no
@@ -73,16 +74,25 @@ Pixel Purchase receives `eventID` from the canonical `ecommerce.transaction_id`,
 
 ## Event meanings
 
-- Ten fixed-name GA4 tags share scoped event triggers; ecommerce is enabled only
-  for view/cart/checkout/payment/purchase events. Non-ecommerce events cannot
-  inherit the website's earlier ecommerce payload.
+- Seven GA4 tags, one per `festapp_` event, send the standard GA4 names
+  (`view_item`, `add_to_cart`, `remove_from_cart`, `begin_checkout`,
+  `add_payment_info`, `purchase`, `generate_lead`). Ecommerce is read from the
+  dataLayer for the six ecommerce events. Every Festapp event is self-contained
+  (`_clear: true` on all seven, `payment_status` and `user_data` stated as `null`
+  when unknown) and each conversion is followed by one reset push of exactly the
+  keys it set, so no event inherits the website's or an earlier Festapp payload
+  and the website's other keys stay. No variable or filter uses
+  `form_embedded`, `page_type`, `user_type` or `language`; those fields no longer
+  exist.
+- `ecommerce.payment_type` is `bank_transfer`, `cash`, `card` or `free`. GA4
+  `purchase` also sends `payment_status` (`pending` or `paid`).
 - Remove overlapping Festapp Purchase tags before enabling the preset.
   The preset sends checkout interactions, Purchase and registration leads.
-- Ads **Registrace** uses a dedicated `generate_lead` trigger restricted to
+- Ads **Registrace** uses a dedicated `festapp_generate_lead` trigger restricted to
   `lead_source = free_registration`. Waitlist and sale-opening interest stay
   generic leads for GA4/Meta and do not count as completed registrations. The dedicated subtype filter does not include paid purchases.
-- Meta uses ViewContent, AddToCart, InitiateCheckout, AddPaymentInfo and
-  Purchase and Lead. It sends no duplicate website PageView. Lead value remains zero.
+- Meta uses ViewContent, AddToCart, InitiateCheckout, AddPaymentInfo,
+  Purchase (only when `meta_purchase_allowed` is `true`) and Lead. It sends no duplicate website PageView. Lead value remains zero.
 - VAT/net-revenue policy and estimated lead values are separate domain changes.
   The preset preserves the current charged item amounts and never invents a
   VAT rate, subtracts assumed taxes or estimates a lead's commercial value.
@@ -122,53 +132,59 @@ server-generated `event_id`; notification
 subscriptions use a client UUID created for that submission. Replays keep the
 same fact ID. Deduplicate by that ID; do not generate a new ID on retry. Product
 IDs identify catalog products. Example IDs must be replaced with actual event
-IDs, never reused for real conversions. `user_data` is optional when no usable
+IDs, never reused for real conversions. `user_data` is `null` when no usable
 contact is available; sale-opening subscriptions provide email only. Successful
-recovery after transport replacement contains the conversion fact without
-`user_data`. Consent remains the current state passed to tags, including denial.
+recovery after transport replacement contains the conversion fact with
+`user_data: null`. Consent remains the current state passed to tags, including denial.
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "free_registration",
+  "event": "festapp_generate_lead",
   "event_id": "d5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "free_registration",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test",
     "phone_number": "+420601234567"
-  }
+  },
+  "_clear": true
 }
 ```
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "waitlist",
+  "event": "festapp_generate_lead",
   "event_id": "e5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "waitlist",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test",
     "phone_number": "+420601234567"
-  }
+  },
+  "_clear": true
 }
 ```
 
 ```json
 {
-  "event": "generate_lead",
-  "lead_source": "sale_opening_notification",
+  "event": "festapp_generate_lead",
   "event_id": "f5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
-  "currency": "CZK",
+  "lead_source": "sale_opening_notification",
   "value": 0,
+  "currency": "CZK",
   "user_data": {
     "email": "buyer@example.test"
-  }
+  },
+  "_clear": true
 }
 ```
+
+Each lead is followed by `{user_data: null, event_id: null, lead_source: null, value: null, currency: null}`
+and each purchase by `{ecommerce: null, user_data: null, event_id: null, payment_status: null, meta_purchase_allowed: null}`.
 
 Initial measurement approval is handled manually by the platform administrator,
 who replies by email. No standard processing time is specified.
 
-Purchase timing is configured per form: order (default) or paid. CAPI forms require paid. The preset restores GA4 purchase, Ads Purchase and Meta Purchase; Meta eventID is ecommerce.transaction_id, the shared paid fact UUID. Paid browser events require a visit to the authorized order overview and current policy and consent. General GA4/Ads purchase does not depend on advertising consent or CAPI success. The original CAPI cohort sets meta_purchase_allowed=false on purchase; only its separate meta_purchase companion can fire Pixel after successful CAPI delivery and within 47 hours after full payment. That companion never fires GA4/Ads tags. Standalone overview events have form_embedded=false and need separate triggers in the isolated container.
+`festapp_purchase` is released at order acceptance for offline payments (bank transfer, cash, `payment_status: pending` until paid) and after provider confirmation for hosted card payments (`payment_status: paid`); `analytics.purchase_timing` applies only to the legacy card cohort. Meta CAPI independently sends paid orders from the server and does not change the browser timing. The preset maps GA4 purchase, Ads Purchase and Meta Purchase; Meta eventID is ecommerce.transaction_id, equal to event_id and the order snapshot UUID shared with CAPI. Browser purchases on the authorized order overview or a payment return require a visit and current policy and consent. General GA4/Ads purchase does not depend on advertising consent or CAPI success. The CAPI cohort sets meta_purchase_allowed=false on festapp_purchase, so Pixel Purchase does not fire and Meta receives the purchase from the server. The legacy meta_purchase companion is no longer published to any dataLayer. The isolated Festapp container receives the same festapp_ events on the authorized order overview and payment returns, so the same triggers apply there.

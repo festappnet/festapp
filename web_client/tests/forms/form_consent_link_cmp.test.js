@@ -568,7 +568,6 @@ for(const timing of ['active','ready-during-fetch','ready-after-render'])test(`r
   if(timing==='ready-during-fetch')t.mock.method(DbForms,'getFormByLink',()=>new Promise(resolve=>resolveFetch=resolve));
   let pendingGrant;
   if(timing==='ready-after-render')form.log.transport.activate=grant=>{pendingGrant=grant;};
-  page.analytics.page('confirmation');
   form.events.length=0;
   await back();
   if(timing==='ready-during-fetch'){
@@ -580,8 +579,7 @@ for(const timing of ['active','ready-during-fetch','ready-after-render'])test(`r
    pendingGrant.onReady();await settle();
   }
   const returned=structuredClone(form.events);
-  assert.deepEqual(returned.filter(p=>p.event).map(p=>p.event),['page_view','view_item']);
-  assert.equal(returned.find(p=>p.page_type).page_type,'product');
+  assert.deepEqual(returned.map(p=>p.event),['view_item'],'the fresh session shows the catalog without page context');
   assert.equal(page.analytics.previous[0].quantity,1);
   page.analytics.observe(page.currentSession);await settle();
   assert.equal(form.events.some(p=>p.event==='add_to_cart'),false,'initial selection is a baseline, not a cart delta');
@@ -685,15 +683,15 @@ for(const timing of ['active','ready-during-fetch'])test(`embedded return restor
   const {back}=await returningPage(t,form);
   let release;
   if(timing==='ready-during-fetch')t.mock.method(win.testModules.DbForms,'getFormByLink',()=>new Promise(resolve=>release=resolve));
-  page.analytics.page('confirmation');await settle();site.win.dataLayer=[];
+  await settle();site.win.dataLayer=[];
   await back();
   if(release){
    assert.equal(page.analytics,null);assert.equal(form.session.state,'active');
    release(win.returnModel(form.policy));await settle(80);
   }
   const returned=JSON.parse(JSON.stringify(site.win.dataLayer));
-  assert.deepEqual(returned.filter(p=>p.event).map(p=>p.event),['form_page_view','view_item']);
-  assert.equal(returned.find(p=>p.event==='form_page_view').page_type,'product');
+  assert.deepEqual(returned.map(p=>p.event),['festapp_view_item'],'one self-contained event, no page context or pre-clear');
+  assert.equal(returned[0]._clear,true);
   assert.equal(page.analytics.previous[0].quantity,1);
   page.analytics.observe(page.currentSession);await settle();
   assert.equal(site.win.dataLayer.some(p=>p.event==='add_to_cart'),false);

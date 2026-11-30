@@ -138,7 +138,7 @@
     "purchaseTiming": "Подія покупки",
     "purchaseTimingHelp": "Для переказу та готівки надсилається на сторінці подяки одразу після оформлення замовлення, навіть до оплати. Для оплати карткою лише після підтвердження платежу. Параметр payment_status показує, чи оплачено (paid), чи очікується оплата (pending).",
     "measurementBrowserChannel": "Вимірювання у браузері",
-    "measurementMetaCapiHelp": "Festapp надсилає оплачені покупки до Meta із сервера після зіставлення платежу. Якщо Meta Pixel працює у вашому GTM, не надсилайте Purchase з подій purchase із meta_purchase_allowed = false. Інакше Meta врахує покупки двічі, разом із неоплаченими замовленнями.",
+    "measurementMetaCapiHelp": "Festapp надсилає оплачені покупки до Meta із сервера після зіставлення платежу. Якщо Meta Pixel працює у вашому GTM, не надсилайте Purchase з подій festapp_purchase із meta_purchase_allowed = false. Інакше Meta врахує покупки двічі, разом із неоплаченими замовленнями.",
     "measurementPolicySummary": "Політика конфіденційності",
     "measurementBannerFallback": "Використовується у формі, відкритій окремо.",
     "measurementBasics": "Основні налаштування",

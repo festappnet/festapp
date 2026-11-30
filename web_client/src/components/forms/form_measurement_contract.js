@@ -129,15 +129,16 @@ export function analyticsPayload(input) {
     if (input.event === 'add_payment_info' || ['purchase','meta_purchase'].includes(input.event)) {
         if (!['bank_transfer', 'card', 'free'].includes(source.payment_type)) return null;
         ecommerce.payment_type = source.payment_type;
+        // Cash stays a compatible bank_transfer on the wire, so released peers
+        // keep accepting the event. Only the destination projection names it.
+        if (input.event !== 'meta_purchase' && ecommerce.payment_type === 'bank_transfer' && source.payment_method === 'cash') {
+            ecommerce.payment_method = 'cash';
+        }
     }
     if (['purchase','meta_purchase'].includes(input.event)) {
         if (!eventIdentity(source.transaction_id) ||
             (input.event_id !== undefined && input.event_id !== source.transaction_id)) return null;
         ecommerce.transaction_id = source.transaction_id;
-        // A compatible payment_type lets older clients keep accepting the event.
-        if (input.event === 'purchase' && ecommerce.payment_type === 'bank_transfer' && source.payment_method === 'cash') {
-            ecommerce.payment_method = 'cash';
-        }
     }
     const result = {event: input.event, ecommerce};
     // Released payloads omitted event_id; normalize them at the wire boundary.
@@ -154,24 +155,48 @@ export function currentMetaPurchaseRouting(payload, now = Date.now()) {
     return payload.event === 'meta_purchase' ? null : {...payload,meta_purchase_allowed:false};
 }
 
+// Public dataLayer events. The wire keeps its released names; only this
+// projection, shared by the embed host and the isolated runtime, renames them.
+export const dataLayerEvents = Object.freeze({view_item:'festapp_view_item', add_to_cart:'festapp_add_to_cart',
+    remove_from_cart:'festapp_remove_from_cart', begin_checkout:'festapp_begin_checkout',
+    add_payment_info:'festapp_add_payment_info', purchase:'festapp_purchase', generate_lead:'festapp_generate_lead'});
+// Exactly the keys each conversion sets. One reset after it keeps later website
+// events clean without touching website keys the conversion never set.
+const conversionKeys = {
+    festapp_purchase: ['ecommerce', 'user_data', 'event_id', 'payment_status', 'meta_purchase_allowed'],
+    festapp_generate_lead: ['user_data', 'event_id', 'lead_source', 'value', 'currency'],
+};
+
 // The sole projection from the stable wire contract to the destination dataLayer.
-// Transport peers keep page_view on the wire, including across rolling upgrades.
-export function measurementDataLayerPayload(input, {embedded = false, pageContext = null} = {}) {
+// Each event is self-contained: no page context, embed marker or companion.
+// _clear makes GTM replace, not merge, so no website or earlier value leaks in;
+// a conversion without contacts or payment status states null for the same reason.
+// Older peers may still send page context, technical events or the legacy
+// Meta companion on the wire; none of them reaches the dataLayer.
+export function measurementDataLayerPayload(input) {
     const wire = analyticsPayload(input);
     const routed = wire && currentMetaPurchaseRouting(wire);
-    if (!routed) return null;
-    const {meta_purchase_expires_at: _deadline, ...payload}=routed;
-    // A shared host layer cannot infer an event's context from its last push:
-    // another embed may have published in between. Rebuild only public fields.
-    const page = payload.event
-        ? analyticsPayload({page_type: pageContext?.page_type, language: pageContext?.language})
-        : null;
-    const eventContext = payload.event
-        ? {page_type: page?.page_type ?? null, user_type: 'b2c', language: page?.language ?? null}
-        : {};
-    return {...eventContext, ...payload,
-        ...(payload.event === 'page_view' && embedded === true ? {event: 'form_page_view'} : {}),
-        form_embedded: embedded === true};
+    const event = routed && Object.hasOwn(dataLayerEvents, routed.event) ? dataLayerEvents[routed.event] : null;
+    if (!event) return null;
+    if (routed.event === 'generate_lead') {
+        const {currency, value, lead_source, event_id, user_data} = routed;
+        return {event, event_id, lead_source, value, currency, user_data: user_data ?? null, _clear: true};
+    }
+    const {payment_method, ...ecommerce} = routed.ecommerce;
+    if (payment_method === 'cash') ecommerce.payment_type = 'cash';
+    if (routed.event !== 'purchase') return {event, ecommerce, _clear: true};
+    const {transaction_id, value, currency, payment_type, items} = ecommerce;
+    return {event, event_id: routed.event_id, payment_status: routed.payment_status ?? null,
+        meta_purchase_allowed: routed.meta_purchase_allowed,
+        ecommerce: {transaction_id, value, currency, payment_type, items},
+        user_data: routed.user_data ?? null, _clear: true};
+}
+
+// The only follow-up push: after a conversion, never after funnel events.
+export function measurementDataLayerReset(payload) {
+    const keys = Object.hasOwn(conversionKeys, payload?.event ?? '') ? conversionKeys[payload.event] : null;
+    const set = (keys || []).filter(key => Object.hasOwn(payload, key));
+    return set.length ? Object.fromEntries(set.map(key => [key, null])) : null;
 }
 
 // Identity of the SQL snapshot that actually supplies the runtime code.

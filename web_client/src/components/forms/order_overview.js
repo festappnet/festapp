@@ -409,9 +409,9 @@ function updateOverviewPurchases(host, data, scope, client) {
         const publish=()=>{
             const session=host._purchaseSession;
             if(!session)return;
-            session.record({page_type:'confirmation'});
-            for(const order of host._purchaseOrders||[])for(const payload of [order.analytics,order.metaAnalytics])
-                if(payload)session.captureConversion()(payload);
+            // The legacy Meta-only companion (metaAnalytics) is not published;
+            // a dataLayer carries one purchase per order.
+            for(const order of host._purchaseOrders||[])if(order.analytics)session.captureConversion()(order.analytics);
         };
         let identity=hasBrowserSession(win)?'authenticated':'anonymous';
         host._purchaseSession=new FormMeasurementSession({win,model,transport,

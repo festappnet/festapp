@@ -90,13 +90,13 @@
     if (input.event === "add_payment_info" || ["purchase", "meta_purchase"].includes(input.event)) {
       if (!["bank_transfer", "card", "free"].includes(source.payment_type)) return null;
       ecommerce.payment_type = source.payment_type;
+      if (input.event !== "meta_purchase" && ecommerce.payment_type === "bank_transfer" && source.payment_method === "cash") {
+        ecommerce.payment_method = "cash";
+      }
     }
     if (["purchase", "meta_purchase"].includes(input.event)) {
       if (!eventIdentity(source.transaction_id) || input.event_id !== void 0 && input.event_id !== source.transaction_id) return null;
       ecommerce.transaction_id = source.transaction_id;
-      if (input.event === "purchase" && ecommerce.payment_type === "bank_transfer" && source.payment_method === "cash") {
-        ecommerce.payment_method = "cash";
-      }
     }
     const result = { event: input.event, ecommerce };
     const paymentStatus = input.event === "purchase" && ["paid", "pending"].includes(input.payment_status) ? { payment_status: input.payment_status } : {};
@@ -112,19 +112,46 @@
     if (payload.meta_purchase_expires_at === void 0 || payload.meta_purchase_expires_at > now) return payload;
     return payload.event === "meta_purchase" ? null : { ...payload, meta_purchase_allowed: false };
   }
-  function measurementDataLayerPayload(input, { embedded = false, pageContext = null } = {}) {
+  var dataLayerEvents = Object.freeze({
+    view_item: "festapp_view_item",
+    add_to_cart: "festapp_add_to_cart",
+    remove_from_cart: "festapp_remove_from_cart",
+    begin_checkout: "festapp_begin_checkout",
+    add_payment_info: "festapp_add_payment_info",
+    purchase: "festapp_purchase",
+    generate_lead: "festapp_generate_lead"
+  });
+  var conversionKeys = {
+    festapp_purchase: ["ecommerce", "user_data", "event_id", "payment_status", "meta_purchase_allowed"],
+    festapp_generate_lead: ["user_data", "event_id", "lead_source", "value", "currency"]
+  };
+  function measurementDataLayerPayload(input) {
     const wire = analyticsPayload(input);
     const routed = wire && currentMetaPurchaseRouting(wire);
-    if (!routed) return null;
-    const { meta_purchase_expires_at: _deadline, ...payload } = routed;
-    const page = payload.event ? analyticsPayload({ page_type: pageContext?.page_type, language: pageContext?.language }) : null;
-    const eventContext = payload.event ? { page_type: page?.page_type ?? null, user_type: "b2c", language: page?.language ?? null } : {};
+    const event = routed && Object.hasOwn(dataLayerEvents, routed.event) ? dataLayerEvents[routed.event] : null;
+    if (!event) return null;
+    if (routed.event === "generate_lead") {
+      const { currency: currency2, value: value2, lead_source, event_id, user_data } = routed;
+      return { event, event_id, lead_source, value: value2, currency: currency2, user_data: user_data ?? null, _clear: true };
+    }
+    const { payment_method, ...ecommerce } = routed.ecommerce;
+    if (payment_method === "cash") ecommerce.payment_type = "cash";
+    if (routed.event !== "purchase") return { event, ecommerce, _clear: true };
+    const { transaction_id, value, currency, payment_type, items } = ecommerce;
     return {
-      ...eventContext,
-      ...payload,
-      ...payload.event === "page_view" && embedded === true ? { event: "form_page_view" } : {},
-      form_embedded: embedded === true
+      event,
+      event_id: routed.event_id,
+      payment_status: routed.payment_status ?? null,
+      meta_purchase_allowed: routed.meta_purchase_allowed,
+      ecommerce: { transaction_id, value, currency, payment_type, items },
+      user_data: routed.user_data ?? null,
+      _clear: true
     };
+  }
+  function measurementDataLayerReset(payload) {
+    const keys2 = Object.hasOwn(conversionKeys, payload?.event ?? "") ? conversionKeys[payload.event] : null;
+    const set = (keys2 || []).filter((key) => Object.hasOwn(payload, key));
+    return set.length ? Object.fromEntries(set.map((key) => [key, null])) : null;
   }
   function measurementManifest(policy, formLink) {
     if (!policy || policy.consent_only === true || policy.measurement_protocol !== measurementProtocol || !Number.isSafeInteger(policy.organization) || !Number.isSafeInteger(policy.unit) || policy.organization < 1 || policy.unit < 1 || !Number.isSafeInteger(policy.runtime_revision) || policy.runtime_revision < 1 || !Number.isSafeInteger(policy.policy_revision) || policy.policy_revision < 1 || typeof policy.processing_revision !== "string" || !policy.processing_revision || policy.processing_revision.length > 128 || policy.profile !== "gtm-v1" || !measurementId(formLink) || JSON.stringify(policy.required_purposes) !== JSON.stringify(["analytics", "marketing"])) return null;
@@ -1224,7 +1251,6 @@
     };
     const revoke = (frame, record) => {
       record.lease = null;
-      record.pageContext = null;
       if (record.manifest && currentRecord(frame, record)) sendConsent(frame, record);
     };
     const syncConsent = (frame, record) => {
@@ -1370,21 +1396,18 @@
         const m = data.measurement;
         if (m?.protocol !== measurementProtocol || !measurementManifest(m.manifest, m.manifest?.form_link) || !record.lease || Date.now() >= record.lease.until || m.leaseId !== record.lease.id || !sameMeasurementManifest(m.manifest, record.manifest) || !Number.isSafeInteger(m.generation)) return true;
         if (data.type === "measurement-activate") {
-          if (record.lease.generation !== m.generation) record.pageContext = null;
           record.lease.generation = m.generation;
           record.channel.send("measurement-ack", { measurement: m });
           return true;
         }
         if (record.lease.generation !== m.generation) return true;
         if (usesHostDataLayer(frame)) {
-          const payload = measurementDataLayerPayload(data.payload, { embedded: true, pageContext: record.pageContext });
+          const payload = measurementDataLayerPayload(data.payload);
           if (!payload) return true;
-          if (payload.event === "meta_purchase" && !hasCurrentPurchaseConsent(readChoice(frame, record))) return true;
-          if (!payload.event) record.pageContext = payload;
           window.dataLayer = window.dataLayer || [];
-          if (payload.ecommerce || payload.event === "generate_lead") window.dataLayer.push({ ecommerce: null, user_data: null, meta_purchase_allowed: null, payment_status: null, event_id: null });
           window.dataLayer.push(payload);
-          window.dataLayer.push({ ...["purchase", "meta_purchase"].includes(payload.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, payment_status: null, page_type: null, user_type: null, language: null } : payload.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
+          const reset = measurementDataLayerReset(payload);
+          if (reset) window.dataLayer.push(reset);
         }
         return true;
       }

@@ -30,6 +30,8 @@ export class BlueprintLayoutAdapter {
         this.areaAvailability = new Map((data.areaAvailability || []).map(area => [area.nodeId, area.reason ? 0 : area.available]));
         this.areaReasons = new Map((data.areaAvailability || []).map(area => [area.nodeId, area.reason]));
         const products = new Map((data.products || []).map(p => [String(p.id), p]));
+        // The offered seat/area catalog for measurement; no further read needed.
+        if (this.session && Array.isArray(data.products)) this.session.blueprintProducts = data.products;
         this.areaProducts = new Map([...this.areaBindings].map(([id, binding]) => [id, products.get(String(binding.productId))]));
         const spots = new Map((data.spots || []).map(s => [String(s.id), s]));
         for (const binding of data.seatBindings || []) {

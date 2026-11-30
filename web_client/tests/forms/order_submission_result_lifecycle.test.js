@@ -160,7 +160,7 @@ test('real dataLayer preserves confirmed Purchase exactly once after a result-re
     await new Promise(resolve=>setImmediate(resolve));assert.equal(window.dataLayer,undefined);
     confirm({success:true,data:{ticketOrder:{order:{payment_info:{amount:200}},analytics:{event:'purchase',ecommerce:{transaction_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',currency:'CZK',payment_type:'bank_transfer',items:[{item_id:'product_12',item_name:'Concert ticket',price:100,quantity:2}]}}}}});
     await finished;
-    assert.deepEqual(sent.filter(item=>item.event).map(item=>item.event),['page_view','purchase']);
+    assert.deepEqual(sent.map(item=>item.event),['purchase'],'no confirmation page context precedes the conversion');
     assert.equal(sent.find(item=>item.event==='purchase').event_id,'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44');
     assert.equal(sent.find(item=>item.event==='purchase').ecommerce.value,200);
     assert.equal(JSON.stringify(sent).includes('private'),false);

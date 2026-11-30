@@ -50,9 +50,8 @@ test('real session activation waits for the host ACK and delivers initial funnel
     message('measurement-ack',{measurement:activation.measurement});
     message('measurement-ack',{measurement:activation.measurement});
     assert.equal(activations,1,'onActive announces each usable grant once');
-    layer.page('product');
-    assert.equal(sent.filter(([m])=>m.type==='analytics' && m.payload.event==='page_view').length,1);
-    assert.deepEqual(sent.filter(([message])=>message.type==='analytics').map(([message])=>message.payload.event).filter(Boolean),['page_view','view_item']);
+    await settle();layer.view();
+    assert.deepEqual(sent.filter(([message])=>message.type==='analytics').map(([message])=>message.payload.event),['view_item'],'the catalog is shown once, with no page context');
 });
 
 test('live host/runtime switches revoke old grants and activate the selected transport',async t=>{

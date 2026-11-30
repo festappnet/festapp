@@ -50,13 +50,13 @@ for(const mode of ['success','failure','unsubscribe','preview'])test('notificati
  if(mode==='success'){
   submit();const leads=sent.filter(p=>p.event==='generate_lead');assert.equal(leads.length,1);
   assert.deepEqual(leads[0],{event:'generate_lead',lead_source:'sale_opening_notification',value:0,currency:'EUR',event_id:leads[0].event_id,user_data:{email:'jana@example.com'}});
-  assert.match(leads[0].event_id,/^[0-9a-f-]{36}$/);assert.equal(sent.filter(p=>p.event==='form_start').length,1);
+  assert.match(leads[0].event_id,/^[0-9a-f-]{36}$/);assert.equal(sent.length,1,'typing the e-mail publishes nothing; only the lead is measured');
  }else assert.equal(sent.some(p=>p.event==='generate_lead'),false);
 });
 
-test('sale-opening page and captured lead use the normal session boundary',async t=>{
- const f=fixture(t);f.session.onActive=()=>f.layer.page('sale_opening');await f.start();
- assert.deepEqual(f.sent,[{page_type:'sale_opening',user_type:'b2c',language:'cs'},{event:'page_view'}]);
+test('sale-opening activation publishes no page context and the captured lead uses the normal session boundary',async t=>{
+ const f=fixture(t);f.session.onActive=()=>{};await f.start();
+ assert.deepEqual(f.sent,[]);
  const complete=f.layer.captureSaleOpening(' JANA@example.com ');complete();complete();
  assert.equal(f.sent.filter(p=>p.event==='generate_lead').length,1);
  const stale=f.layer.captureSaleOpening('jana@example.com');f.identity('staff');stale();
@@ -79,5 +79,6 @@ for(const role of ['anonymous','staff','ineligible'])test('shared presale stack 
  const layer=page.startMeasurement(model,false,'sale_opening');await settle();
  assert.equal(page.startMeasurement(model,false,'sale_opening'),layer,'one stack per page');
  assert.equal(attached,page.measurementRuntime);assert.equal(attached.embedded,true);assert.equal(connected,1);
- assert.deepEqual(sent,role==='anonymous'?[{page_type:'sale_opening',user_type:'b2c'},{event:'page_view'}]:[]);
+ assert.deepEqual(sent,[],'a sale opening has no catalog and no page context');
+ assert.equal(page.measurementSession.state==='active',role==='anonymous','policy exclusion still owns the stack');
 });

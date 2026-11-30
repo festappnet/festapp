@@ -2,7 +2,7 @@ import {randomUuid} from '../utils/random_uuid.js';
 import {validId} from './protocol.js';
 import {hasCurrentPurchaseConsent, metaBrowserMatching, publicPurchaseDecision} from '../components/forms/meta_purchase_consent.js';
 import {consentScope, readConsentSource, managedConsentOrigin, sameConsentBinding} from '../components/forms/measurement_consent_source.js';
-import {measurementProtocol, measurementConsent, measurementManifest, consentTransportManifest, sameMeasurementManifest, measurementDataLayerPayload} from '../components/forms/form_measurement_contract.js';
+import {measurementProtocol, measurementConsent, measurementManifest, consentTransportManifest, sameMeasurementManifest, measurementDataLayerPayload, measurementDataLayerReset} from '../components/forms/form_measurement_contract.js';
 import {createHostConsentMode} from './host_consent_mode.js';
 import {bindKlaroConsent} from '../components/forms/form_measurement_consent.js';
 // Presence is the long-lived public opt-in; absent preserves existing embeds.
@@ -30,7 +30,6 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
             ttl:record.lease ? 60000 : 0, binding:record.consentBinding, consent:choice}}); };
     const revoke = (frame, record) => {
         record.lease = null;
-        record.pageContext = null;
         if (record.manifest && currentRecord(frame, record)) sendConsent(frame, record);
     };
     // Liveness belongs to the record, independently of the visitor's choice.
@@ -161,24 +160,18 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
                 if(m?.protocol!==measurementProtocol || !measurementManifest(m.manifest,m.manifest?.form_link) || !record.lease || Date.now()>=record.lease.until ||
                     m.leaseId!==record.lease.id || !sameMeasurementManifest(m.manifest,record.manifest) || !Number.isSafeInteger(m.generation))return true;
                 if(data.type==='measurement-activate') {
-                    if(record.lease.generation!==m.generation)record.pageContext=null;
                     record.lease.generation=m.generation;
                     record.channel.send('measurement-ack', {measurement:m});return true;
                 }
                 if(record.lease.generation!==m.generation)return true;
                 if(usesHostDataLayer(frame)) {
-                    const payload=measurementDataLayerPayload(data.payload,{embedded:true,pageContext:record.pageContext});if(!payload)return true;
-                    // A denial can reach the parent before the iframe sees its updated choice.
-                    if(payload.event==='meta_purchase' && !hasCurrentPurchaseConsent(readChoice(frame,record)))return true;
-                    if(!payload.event)record.pageContext=payload;
+                    // Self-contained events with _clear: the website shares this
+                    // model, so only a conversion is followed by one reset.
+                    const payload=measurementDataLayerPayload(data.payload);if(!payload)return true;
                     window.dataLayer=window.dataLayer||[];
-                    if(payload.ecommerce || payload.event==='generate_lead')window.dataLayer.push({ecommerce:null,user_data:null,meta_purchase_allowed:null,payment_status:null,event_id:null});
                     window.dataLayer.push(payload);
-                    // The website shares this retained model. Scope our marker to
-                    // this push so later native website events cannot inherit it.
-                    window.dataLayer.push({...(['purchase','meta_purchase'].includes(payload.event)
-                        ? {user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null,page_type:null,user_type:null,language:null}
-                        : payload.event==='generate_lead' ? {user_data:null} : {}),form_embedded:false});
+                    const reset=measurementDataLayerReset(payload);
+                    if(reset)window.dataLayer.push(reset);
                 }
                 return true;
             }
