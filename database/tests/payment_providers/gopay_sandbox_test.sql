@@ -55,7 +55,7 @@ BEGIN
  PERFORM assert_true((SELECT a.remote_id IS NULL FROM eshop.gopay_attempts a WHERE a.id=attempt.id),'untied webhook cannot associate payment');
  PERFORM public.gopay_runtime_internal('commit_checkout',jsonb_build_object(
   'attemptId',attempt.id,'lease',claim->>'lease','checkout',jsonb_build_object(
-   'id',remote_id,'url','https://gw.sandbox.gopay.com/gw/v3/Fixture',
+   'id',remote_id,'url','https://gw.sandbox.gopay.com/gw-ui/rest/v3/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
    'expiresAt',extract(epoch FROM attempt.reservation_expires_at)::bigint)));
  PERFORM public.gopay_runtime_internal('callback_schedule',jsonb_build_object('paymentId',remote_id));
  PERFORM assert_true((SELECT next_reconcile_at<=clock_timestamp() FROM eshop.gopay_attempts WHERE id=attempt.id),'known callback schedules a read');

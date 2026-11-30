@@ -30,6 +30,15 @@ void main() {
     }
     expect(stripePaymentConnector.checkoutUri('https://checkout.stripe.com/c/pay/cs_fixture').host, 'checkout.stripe.com');
   });
+  test('GoPay accepts both sandbox gateway routes only on the sandbox host', () {
+    final connector = paymentConnectors.get('gopay')!;
+    const origin = 'https://gw.sandbox.gopay.com';
+    for (final path in ['/gw/v3/test-id', '/gw-ui/rest/v3/${'a' * 32}']) {
+      expect(connector.checkoutUri('$origin$path').path, path);
+      expect(() => connector.checkoutUri('$origin$path?extra=1'), throwsStateError);
+      expect(() => connector.checkoutUri('https://gate.gopay.cz$path'), throwsStateError);
+    }
+  });
   test(
     'another provider has its own checkout policy and isolated availability',
     () {

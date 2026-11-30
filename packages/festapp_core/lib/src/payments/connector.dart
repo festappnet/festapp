@@ -13,6 +13,7 @@ class PaymentConnector {
     this.checkoutPath,
     this.checkoutGuidParameter,
     this.checkoutTokenPathPrefix,
+    this.checkoutTokenPathPrefixes = const [],
     this.authorizationHost,
     this.authorizationPath,
     this.callbackEndpoint,
@@ -31,6 +32,7 @@ class PaymentConnector {
   final String orderConnectionField, unavailableReasonField, labelKey, hintKey;
   final bool legacyAvailability;
   final String? checkoutPath, checkoutGuidParameter, checkoutTokenPathPrefix;
+  final List<String> checkoutTokenPathPrefixes;
   final String? authorizationHost, authorizationPath, callbackEndpoint;
   Uri authorizationUri(String value) {
     final uri = Uri.parse(value);
@@ -57,10 +59,20 @@ class PaymentConnector {
     if (checkoutPath != null && uri.path.toLowerCase() != checkoutPath) {
       throw StateError('payment_checkout_url_invalid');
     }
-    final prefix = checkoutTokenPathPrefix;
-    if (prefix != null &&
-        (uri.hasQuery || uri.hasFragment || !uri.path.startsWith(prefix) ||
-            !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(uri.path.substring(prefix.length)))) {
+    final tokenPathPrefixes = [
+      ?checkoutTokenPathPrefix,
+      ...checkoutTokenPathPrefixes,
+    ];
+    if (tokenPathPrefixes.isNotEmpty &&
+        (uri.hasQuery ||
+            uri.hasFragment ||
+            !tokenPathPrefixes.any(
+              (prefix) =>
+                  uri.path.startsWith(prefix) &&
+                  RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(
+                    uri.path.substring(prefix.length),
+                  ),
+            ))) {
       throw StateError('payment_checkout_url_invalid');
     }
     if (checkoutGuidParameter != null &&

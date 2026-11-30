@@ -6,6 +6,6 @@ const goPayPaymentConnector = PaymentConnector(
   payPath: '/payments/gopay/pay',
   returnPath: '/payments/gopay/return',
   checkoutHost: 'gw.sandbox.gopay.com',
-  checkoutTokenPathPrefix: '/gw/v3/',
+  checkoutTokenPathPrefixes: ['/gw/v3/', '/gw-ui/rest/v3/'],
   currencies: ['CZK'],
 );
