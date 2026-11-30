@@ -265,8 +265,122 @@ BEGIN
  PERFORM assert_eq((public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,value}')::numeric,90::numeric,'purchase uses the charged discounted value');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'event_id',public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,transaction_id}','discounted purchase shares its UUID');
  PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)->>'payment_status','paid','the confirmed card purchase is marked paid');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,coupon}',
+  (SELECT public.order_discount_analytics_coupon_internal(code_id) FROM eshop.order_discounts WHERE order_id=oid),
+  'the card-return purchase keeps the analytics coupon reference');
+ PERFORM assert_eq((public.form_purchase_datalayer_internal(oid)#>>'{ecommerce,items,0,discount}')::numeric,10::numeric,'the card-return purchase keeps the item discount');
 END $$;
 
+-- Browser purchase snapshots carry the applied code and the sold per-unit allocation.
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(NULL); oc bigint:=(x->>'occasion')::bigint; parking bigint; scenario record; p jsonb; r jsonb;
+ measured jsonb:='{}'; orders jsonb:='{}'; quote_coupons jsonb:='{}'; quoted jsonb; a jsonb; unit_items jsonb; oid bigint; bad record;
+BEGIN
+ UPDATE public.forms SET is_open=true,data=data||'{"analytics":{"enabled":true}}' WHERE id=(x->>'form')::bigint;
+ UPDATE public.occasions SET features='[{"code":"discount_codes","is_enabled":true}]' WHERE id=oc;
+ INSERT INTO analytics.organization_policy(organization,enabled,revision,operator,reason)
+ VALUES((x->>'organization')::bigint,true,1,'fixture','discount measurement');
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion) VALUES('Parking',(x->>'type')::bigint,20,'CZK',oc) RETURNING id INTO parking;
+ PERFORM public.save_discount_code(oc,jsonb_build_object('code','SPLIT-2001','kind','fixed','value',20.01,'currency','CZK','isActive',true,'productIds',jsonb_build_array(x->'product')));
+ PERFORM public.save_discount_code(oc,'{"code":"TEN-PCT","kind":"percent","value":1000,"isActive":true}');
+ PERFORM public.save_discount_code(oc,'{"code":"FREE-ALL","kind":"percent","value":10000,"isActive":true}');
+ PERFORM public.save_discount_code(oc,jsonb_build_object('code','QUARTER-ADM','kind','percent','value',2500,'isActive',true,'productIds',jsonb_build_array(x->'product')));
+ PERFORM public.save_discount_code(oc,jsonb_build_object('code','FREE-ADM','kind','percent','value',10000,'isActive',true,'productIds',jsonb_build_array(x->'product')));
+ PERFORM set_config('request.jwt.claim.sub','',true);
+ FOR scenario IN SELECT * FROM (VALUES
+  ('split','SPLIT-2001',ARRAY[(x->>'product')::bigint,(x->>'product')::bigint,parking]),
+  ('percent','ten-pct',ARRAY[(x->>'product')::bigint,(x->>'product')::bigint]),
+  ('partial','QUARTER-ADM',ARRAY[parking,(x->>'product')::bigint]),
+  ('free-item','FREE-ADM',ARRAY[(x->>'product')::bigint,parking]),
+  ('plain',NULL,ARRAY[(x->>'product')::bigint,parking]),
+  ('free','FREE-ALL',ARRAY[(x->>'product')::bigint])) s(label,code,products) LOOP
+  p:=jsonb_build_object('form',x->'key','email','discount-measure-'||scenario.label||'@example.invalid','ticket',
+   (SELECT jsonb_agg(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',id))) ORDER BY n) FROM unnest(scenario.products) WITH ORDINALITY u(id,n)));
+  IF scenario.code IS NOT NULL THEN
+   p:=p||jsonb_build_object('discount',jsonb_build_object('code',scenario.code));
+   quoted:=public.quote_order_discount(p)->'quote';
+   quote_coupons:=quote_coupons||jsonb_build_object(scenario.label,quoted->'analyticsCoupon');
+   p:=jsonb_set(p,'{discount,fingerprint}',quoted->'fingerprint');
+  END IF;
+  r:=public.create_ticket_order_client_sync_v1(p,gen_random_uuid(),gen_random_uuid());
+  PERFORM assert_eq(r#>>'{data,code}','200',scenario.label||' checkout: '||r::text);
+  measured:=measured||jsonb_build_object(scenario.label,r#>'{data,analytics}');
+  orders:=orders||jsonb_build_object(scenario.label,r#>'{data,order,id}');
+ END LOOP;
+
+ a:=measured->'split';
+ PERFORM assert_eq(a->>'event','purchase','fixed discounted checkout releases purchase: '||a::text);
+ PERFORM assert_eq(a#>>'{ecommerce,coupon}',quote_coupons->>'split','quote and purchase share the discount reference');
+ PERFORM assert_true(a#>>'{ecommerce,coupon}' ~ '^DISCOUNT-[0-9A-F]{32}$','the reference is separate from redeemable text');
+ PERFORM assert_false(a::text LIKE '%SPLIT-2001%','redeemable text is private');
+ PERFORM assert_true(quote_coupons->>'split' IS DISTINCT FROM quote_coupons->>'percent','separate codes have separate references');
+ PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,199.99,'value is the charged net total');
+ SELECT jsonb_agg(jsonb_build_object('id',i->'item_id','price',i->'price','discount',i->'discount','quantity',i->'quantity') ORDER BY i->>'item_id'=('product_'||parking),(i->>'price')::numeric)
+  INTO unit_items FROM jsonb_array_elements(a#>'{ecommerce,items}') i;
+ PERFORM assert_eq(unit_items,jsonb_build_array(
+  jsonb_build_object('id','product_'||(x->>'product'),'price',89.99,'discount',10.01,'quantity',1),
+  jsonb_build_object('id','product_'||(x->>'product'),'price',90,'discount',10,'quantity',1),
+  jsonb_build_object('id','product_'||parking,'price',20,'discount',NULL,'quantity',1)),'rounded allocation splits lines; an ineligible line has no discount: '||unit_items::text);
+ PERFORM assert_eq((SELECT sum((i->>'price')::numeric*(i->>'quantity')::numeric) FROM jsonb_array_elements(a#>'{ecommerce,items}') i),199.99,'items sum net once');
+ PERFORM assert_false(EXISTS(SELECT FROM jsonb_array_elements(a#>'{ecommerce,items}') i WHERE i->>'item_id'='product_'||parking AND i ? 'discount'),'the ineligible item has no discount key');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal((orders->>'split')::bigint)#>'{ecommerce,coupon}',a#>'{ecommerce,coupon}','the stored purchase reader keeps the coupon');
+ PERFORM assert_eq(public.form_purchase_datalayer_internal((orders->>'split')::bigint)#>'{ecommerce,items}',a#>'{ecommerce,items}','the stored purchase reader keeps item discounts');
+
+ a:=measured->'percent';
+ PERFORM assert_eq(a#>>'{ecommerce,coupon}',quote_coupons->>'percent','typed lower-case code maps to the quote reference');
+ PERFORM assert_eq(jsonb_array_length(a#>'{ecommerce,items}'),1,'equal allocations group per unit');
+ PERFORM assert_eq((a#>>'{ecommerce,items,0,discount}')::numeric,10::numeric,'percent per-unit discount');
+ PERFORM assert_eq((a#>>'{ecommerce,items,0,price}')::numeric,90::numeric,'percent net unit price');
+ PERFORM assert_eq(a#>>'{ecommerce,items,0,quantity}','2','grouped quantity');
+
+ a:=measured->'partial';
+ PERFORM assert_eq(a->>'event','purchase','partially eligible percent checkout releases purchase: '||a::text);
+ PERFORM assert_eq(a#>>'{ecommerce,coupon}',quote_coupons->>'partial','percent coupon reference in the purchase snapshot');
+ PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,95::numeric,'value is the charged net total');
+ SELECT jsonb_agg(jsonb_build_object('id',i->'item_id','price',i->'price','discount',i->'discount','quantity',i->'quantity') ORDER BY i->>'item_id'=('product_'||parking))
+  INTO unit_items FROM jsonb_array_elements(a#>'{ecommerce,items}') i;
+ PERFORM assert_eq(unit_items,jsonb_build_array(
+  jsonb_build_object('id','product_'||(x->>'product'),'price',75,'discount',25,'quantity',1),
+  jsonb_build_object('id','product_'||parking,'price',20,'discount',NULL,'quantity',1)),'only the eligible product carries the percent discount: '||unit_items::text);
+ PERFORM assert_false(EXISTS(SELECT FROM jsonb_array_elements(a#>'{ecommerce,items}') i WHERE i->>'item_id'='product_'||parking AND i ? 'discount'),'the ineligible percent item has no discount key');
+ PERFORM assert_eq(a#>>'{ecommerce,items,0,discount}','25.00','the sold amount is exported in cents scale');
+
+ a:=measured->'free-item';
+ PERFORM assert_eq(a->>'event','purchase','one fully discounted item with a paid item stays a purchase: '||a::text);
+ PERFORM assert_eq(a#>>'{ecommerce,coupon}',quote_coupons->>'free-item','coupon reference on a partially free purchase');
+ PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,20::numeric,'only the paid item is charged');
+ SELECT jsonb_agg(jsonb_build_object('id',i->'item_id','price',(i->>'price')::numeric,'discount',(i->>'discount')::numeric,'quantity',i->'quantity') ORDER BY i->>'item_id'=('product_'||parking))
+  INTO unit_items FROM jsonb_array_elements(a#>'{ecommerce,items}') i;
+ PERFORM assert_eq(unit_items,jsonb_build_array(
+  jsonb_build_object('id','product_'||(x->>'product'),'price',0,'discount',100,'quantity',1),
+  jsonb_build_object('id','product_'||parking,'price',20,'discount',NULL,'quantity',1)),'a free item keeps price 0 and its full discount: '||unit_items::text);
+
+ a:=measured->'plain';
+ PERFORM assert_eq(a->>'event','purchase','undiscounted purchase');
+ PERFORM assert_false(a->'ecommerce' ? 'coupon','no code means no coupon key');
+ PERFORM assert_false(jsonb_path_exists(a,'$.ecommerce.items[*].discount'),'no code means no item discount');
+
+ -- Malformed sold amounts keep the purchase; its coupon reference comes from the receipt.
+ oid:=(orders->>'percent')::bigint;
+ FOR bad IN SELECT * FROM (VALUES ('"bad"'::jsonb,'"ten pct"'::jsonb),('"-5"','"X@Y"'),('-5','123'),('0.004','null'),('"NaN"','"ten-pct"'),('{"x":1}','""')) v(amount,code) LOOP
+  DELETE FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
+  UPDATE eshop.orders SET data=jsonb_set(jsonb_set(jsonb_set(data,'{tickets,0,products,0,discount_amount}',bad.amount),
+   '{tickets,1,products,0,discount_amount}','-5'),'{discount,code}',bad.code) WHERE id=oid;
+  PERFORM public.publish_form_measurement_event_internal('checkout_finalized',oid);
+  SELECT payload INTO a FROM analytics.conversion_facts WHERE "order"=oid AND kind='purchase';
+  PERFORM assert_eq(a->>'event','purchase','malformed '||bad.amount::text||' keeps the purchase: '||coalesce(a::text,'null'));
+  PERFORM assert_eq(a#>>'{ecommerce,coupon}',quote_coupons->>'percent','coupon reference comes from the discount receipt');
+  PERFORM assert_eq(jsonb_array_length(a#>'{ecommerce,items}'),1,'invalid amounts never split a row: '||a::text);
+  PERFORM assert_eq((a#>>'{ecommerce,items,0,price}')::numeric,90::numeric,'net price stays');
+  PERFORM assert_eq(a#>>'{ecommerce,items,0,quantity}','2','both units stay in one row');
+  PERFORM assert_false(jsonb_path_exists(a,'$.ecommerce.items[*].discount'),'malformed '||bad.amount::text||' is no discount');
+ END LOOP;
+
+ a:=measured->'free';
+ PERFORM assert_eq(a->>'event','generate_lead','a fully discounted order remains a free registration lead: '||a::text);
+ PERFORM assert_eq(a->>'lead_source','free_registration','free lead source');
+ PERFORM assert_false(a ? 'coupon' OR a ? 'ecommerce','the lead keeps its fixed contract without coupon');
+END $$;
 DO $$
 DECLARE role_name text; q jsonb;
 BEGIN

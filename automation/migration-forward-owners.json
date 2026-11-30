@@ -1210,6 +1210,15 @@
       "active": true,
       "header": "-- Disambiguate GoPay recovery and source cleanup table aliases.",
       "sources": ["eshop_gopay/runtime.sql"]
+    },
+    {
+      "migration": "20261130120000_measurement_coupon_discount.sql",
+      "active": true,
+      "header": "-- Carry an analytics coupon reference and per-unit item discounts in checkout measurement.",
+      "sources": [
+        "eshop_discounts/quote.sql",
+        "eshop_forms/form_measurement_publisher.sql"
+      ]
     }
   ]
 }

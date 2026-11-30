@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Form measurement publishes only seven self-contained dataLayer events, `festapp_view_item`, `festapp_add_to_cart`, `festapp_remove_from_cart`, `festapp_begin_checkout`, `festapp_add_payment_info`, `festapp_purchase` and `festapp_generate_lead`, with `_clear: true` and, after each conversion, one reset of exactly the keys it set. Page context, `form_page_view`/`page_view`, `form_start`, `form_submit_error`, `form_embedded` and the Meta-only `meta_purchase` companion are no longer published; the wire and SQL facts are unchanged. Cash is reported as `payment_type: 'cash'` and GoPay/Barion as `card`. `festapp_view_item` covers seat and standing-area products, products nested in a hidden ticket block and only available products in the selected currency; cart changes keep flowing after a seat hold expires, seats join the cart only once their hold is confirmed, cart lines use the current seat and area price, discount rounding no longer creates cart changes and `festapp_begin_checkout` repeats only after a cart change. The paused website GTM preset is rebuilt on the new events, and Unit runtimes need a redeploy.
+- Form measurement adds an analytics reference for the applied discount as `ecommerce.coupon` and per-unit item `discount` to checkout and purchase events.
 
 - Let organization managers request platform approval for Meta CAPI from their organizer settings.
 - Accept the account email at operator login, with an explicit CLI option for an internal sign-in address.
