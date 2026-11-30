@@ -2379,6 +2379,9 @@
     "emailDuplicatePaidOrder": "Paired with order {order}",
     "emailDuplicateUnpaired": "Unpaired bank transaction",
     "incomingPayments": "Incoming payments",
+    "incomingPaymentsPairingAccount": "Account for matching orders",
+    "incomingPaymentsShared": "These accounts share incoming payments. Choose the account to search for an order.",
+    "incomingPaymentsUnavailable": "Payment review is unavailable for this account.",
     "incomingPaymentsHint": {
       "one": "{count} payment waiting to be paired",
       "few": "{count} payments waiting to be paired",
@@ -2407,7 +2410,7 @@
     "emailAttestation": "I checked this payment in internet banking",
     "emailConfirm": "Confirm and pair",
     "emailQueueEmpty": "No payments awaiting confirmation.",
-    "emailQueue": "Email payments awaiting confirmation",
+    "emailQueue": "Payments from bank emails awaiting confirmation",
     "emailConfirmationRequired": "Email · administrator confirmation required",
     "formAccountDefaultPlain": "By organization order",
     "formAccountLabel": "Account for bank transfers",

@@ -153,9 +153,9 @@ class AppRouter extends RootStackRouter {
               page: UnitCardPaymentsRoute.page,
               path: NavigationPaths.cardPayments,
             ),
-            AutoRoute(
-              page: UnitIncomingPaymentsRoute.page,
+            RedirectRoute(
               path: NavigationPaths.incomingPayments,
+              redirectTo: NavigationPaths.bankAccounts,
             ),
             AutoRoute(
               page: UnitBankAccountsNavigationRoute.page,
@@ -186,6 +186,10 @@ class AppRouter extends RootStackRouter {
                         AutoRoute(
                           page: BankAccountConnectionRoute.page,
                           path: NavigationPaths.connection,
+                        ),
+                        AutoRoute(
+                          page: BankAccountIncomingPaymentsRoute.page,
+                          path: NavigationPaths.incomingPayments,
                         ),
                         AutoRoute(
                           page: BankAccountUsersRoute.page,

@@ -47,19 +47,11 @@ abstract final class NavigationPaths {
   static const types = 'types';
   static const users = 'users';
   static const volunteers = 'volunteers';
-  static String unitIncomingPayments(
-    int unitId, {
-    int? accountId,
-    bool connectionIssue = false,
-  }) => Uri(
-    path: '/unit/$unitId/edit/$incomingPayments',
-    queryParameters: accountId == null
-        ? null
-        : {
-            'accountId': '$accountId',
-            if (connectionIssue) 'connectionIssue': 'true',
-          },
-  ).toString();
+  static String unitBankAccounts(int unitId) =>
+      '/unit/$unitId/edit/$bankAccounts';
+
+  static String bankIncomingPayments(int unitId, int accountId) =>
+      '${unitBankAccounts(unitId)}/$accountId/$incomingPayments';
 
   static String bankConnection(int accountId, {int? unitId}) {
     final accountPath = '/$bankAccounts/$accountId/$connection';

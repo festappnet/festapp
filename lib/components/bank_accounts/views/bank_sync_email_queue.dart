@@ -51,6 +51,7 @@ class BankSyncEmailQueue extends StatefulWidget {
 class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
   List<Map<String, dynamic>>? _rows;
   bool _loading = true;
+  bool _loadFailed = false;
   String? _feedback;
   final _refreshFocus = FocusNode();
 
@@ -64,6 +65,7 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
     );
     if (!mounted) return;
     setState(() {
+      _loadFailed = page == null;
       if (page != null) {
         final rows = _mapList(page['items']);
         _rows = more ? [...?_rows, ...rows] : rows;
@@ -157,12 +159,12 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         FilledButton.tonal(
-          onPressed: () => _confirm(row),
+          onPressed: _loading ? null : () => _confirm(row),
           child: Text(BankAccountStrings.emailConfirm),
         ),
         if (widget.dismiss != null)
           TextButton(
-            onPressed: () => _dismiss(row),
+            onPressed: _loading ? null : () => _dismiss(row),
             child: Text(BankAccountStrings.emailDismiss),
           ),
       ],
@@ -215,7 +217,10 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(widget.title ?? BankAccountStrings.emailQueue),
+                child: Text(
+                  widget.title ?? BankAccountStrings.emailQueue,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
             ),
             IconButton(
@@ -226,26 +231,36 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
             ),
           ],
         ),
-        if (_loading)
-          const LinearProgressIndicator()
-        else if (_rows == null)
-          Text(CommonStrings.unexpectedError),
+        if (_loading) const LinearProgressIndicator(),
+        if (!_loading && _loadFailed)
+          Row(
+            children: [
+              Expanded(child: Text(CommonStrings.unexpectedError)),
+              TextButton(onPressed: _load, child: Text(CommonStrings.retry)),
+            ],
+          ),
         if (_feedback case final feedback?)
-          Text(
-            feedback,
-            style: TextStyle(
-              color: feedback == BankAccountStrings.emailConflict
-                  ? Theme.of(context).colorScheme.error
-                  : Theme.of(context).colorScheme.primary,
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              feedback,
+              style: TextStyle(
+                color: feedback == BankAccountStrings.emailConflict
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.primary,
+              ),
             ),
           ),
-        if (_rows?.isEmpty == true) Text(BankAccountStrings.emailQueueEmpty),
-        for (final row in _rows ?? []) _observationCard(row),
-        if (_cursor != null)
-          TextButton(
-            onPressed: _loading ? null : () => _load(more: true),
-            child: Text(BankAccountStrings.emailLoadMore),
-          ),
+        if (!_loadFailed) ...[
+          if (!_loading && _rows?.isEmpty == true)
+            Text(BankAccountStrings.emailQueueEmpty),
+          for (final row in _rows ?? []) _observationCard(row),
+          if (_cursor != null)
+            TextButton(
+              onPressed: _loading ? null : () => _load(more: true),
+              child: Text(BankAccountStrings.emailLoadMore),
+            ),
+        ],
       ],
     );
   }

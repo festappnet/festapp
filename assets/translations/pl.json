@@ -288,6 +288,9 @@
     "emailDuplicatePaidOrder": "Przypisano do zamówienia {order}",
     "emailDuplicateUnpaired": "Nieprzypisana transakcja bankowa",
     "incomingPayments": "Wpłaty przychodzące",
+    "incomingPaymentsPairingAccount": "Konto do dopasowania zamówienia",
+    "incomingPaymentsShared": "Te konta współdzielą płatności przychodzące. Wybierz konto, na którym ma zostać wyszukane zamówienie.",
+    "incomingPaymentsUnavailable": "Weryfikacja płatności przychodzących jest niedostępna dla tego konta.",
     "incomingPaymentsHint": {
       "one": "{count} wpłata czeka na przypisanie",
       "few": "{count} wpłaty czekają na przypisanie",
@@ -317,7 +320,7 @@
     "emailAttestation": "Sprawdziłem/sprawdziłam tę płatność w bankowości internetowej",
     "emailConfirm": "Potwierdź i przypisz",
     "emailQueueEmpty": "Brak płatności oczekujących na potwierdzenie.",
-    "emailQueue": "Płatności e-mail oczekujące na potwierdzenie",
+    "emailQueue": "Płatności z powiadomień bankowych do potwierdzenia",
     "emailConfirmationRequired": "E-mail · wymagane potwierdzenie administratora",
     "formAccountDefaultPlain": "Według kolejności organizacji",
     "formAccountLabel": "Konto do przelewów bankowych",

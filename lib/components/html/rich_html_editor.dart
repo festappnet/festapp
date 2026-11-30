@@ -49,13 +49,79 @@ class RichHtmlEditor extends StatefulWidget {
 class _RichHtmlEditorState extends State<RichHtmlEditor> {
   // Use the document layout for horizontal caret movement. Waiting for the
   // browser's selection updates can leave the caret behind hardware key events.
-  static final _imeKeyboardActions = defaultImeKeyboardActions
-      .where(
-        (action) =>
-            action != pasteWhenCmdVIsPressed &&
-            action != doNothingWithLeftRightArrowKeysAtMiddleOfTextOnWeb,
-      )
-      .toList(growable: false);
+  static final _imeKeyboardActions = [
+    for (final action in defaultImeKeyboardActions)
+      if (action != pasteWhenCmdVIsPressed &&
+          action != doNothingWithLeftRightArrowKeysAtMiddleOfTextOnWeb)
+        action == moveUpAndDownWithArrowKeys ? _moveVertically : action,
+  ];
+
+  static ExecutionInstruction _moveVertically({
+    required SuperEditorContext editContext,
+    required KeyEvent keyEvent,
+  }) {
+    final previous = editContext.composer.selection;
+    final result = moveUpAndDownWithArrowKeys(
+      editContext: editContext,
+      keyEvent: keyEvent,
+    );
+    final keyboard = HardwareKeyboard.instance;
+    if (result != ExecutionInstruction.haltExecution ||
+        keyEvent.logicalKey != LogicalKeyboardKey.arrowDown ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        previous == null) {
+      return result;
+    }
+
+    final extent = previous.extent;
+    final offset = extent.nodePosition;
+    final moved = editContext.composer.selection?.extent;
+    final movedOffset = moved?.nodePosition;
+    final node = editContext.document.getNodeById(extent.nodeId);
+    if (offset is! TextNodePosition ||
+        movedOffset is! TextNodePosition ||
+        moved?.nodeId != extent.nodeId ||
+        movedOffset.offset != offset.offset ||
+        node is! TextNode ||
+        node.text.placeholders[offset.offset] is! TemplateTokenPlaceholder) {
+      return result;
+    }
+
+    // The estimated line height can place Down inside the same tall inline
+    // widget. Locate the next line using the rendered widget's lower edge.
+    final layout = editContext.documentLayout;
+    final caret = layout.getRectForPosition(extent);
+    final variable = layout.getRectForSelection(
+      extent,
+      DocumentPosition(
+        nodeId: extent.nodeId,
+        nodePosition: TextNodePosition(offset: offset.offset + 1),
+      ),
+    );
+    if (caret == null || variable == null) return result;
+    final below = layout.getDocumentPositionNearestToOffset(
+      Offset(caret.left, variable.bottom + caret.height / 2),
+    );
+    if (below == null ||
+        (layout.getRectForPosition(below)?.top ?? caret.top) <= caret.top) {
+      return result;
+    }
+    final expand = keyboard.isShiftPressed;
+    editContext.editor.execute([
+      ChangeSelectionRequest(
+        expand
+            ? previous.expandTo(below)
+            : DocumentSelection.collapsed(position: below),
+        expand
+            ? SelectionChangeType.expandSelection
+            : SelectionChangeType.collapseSelection,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    return result;
+  }
 
   bool get _sideToolbar =>
       widget.fullscreen && MediaQuery.sizeOf(context).width >= 600;

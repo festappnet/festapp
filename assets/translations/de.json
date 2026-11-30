@@ -286,6 +286,9 @@
     "emailDuplicatePaidOrder": "Zugeordnet zu Bestellung {order}",
     "emailDuplicateUnpaired": "Nicht zugeordnete Banktransaktion",
     "incomingPayments": "Eingehende Zahlungen",
+    "incomingPaymentsPairingAccount": "Konto für die Zuordnung von Bestellungen",
+    "incomingPaymentsShared": "Diese Konten teilen sich die Zahlungseingänge. Wählen Sie das Konto aus, in dem nach der Bestellung gesucht werden soll.",
+    "incomingPaymentsUnavailable": "Die Prüfung von Zahlungseingängen ist für dieses Konto nicht verfügbar.",
     "incomingPaymentsHint": {
       "one": "{count} Zahlung wartet auf Zuordnung",
       "few": "{count} Zahlungen warten auf Zuordnung",
@@ -315,7 +318,7 @@
     "emailAttestation": "Ich habe diese Zahlung im Onlinebanking geprüft",
     "emailConfirm": "Bestätigen und zuordnen",
     "emailQueueEmpty": "Keine Zahlungen warten auf Bestätigung.",
-    "emailQueue": "E-Mail-Zahlungen zur Bestätigung",
+    "emailQueue": "Zahlungen aus Bank-E-Mails zur Bestätigung",
     "emailConfirmationRequired": "E-Mail · Bestätigung durch Administrator erforderlich",
     "formAccountDefaultPlain": "Nach Reihenfolge der Organisation",
     "formAccountLabel": "Konto für Banküberweisungen",

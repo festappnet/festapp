@@ -9,7 +9,6 @@ import 'package:festapp_core/eshop.dart';
 import 'package:collection/collection.dart';
 import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/navigation/navigation_paths.dart';
-import 'package:fstapp/components/navigation/root_route_navigation.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +19,7 @@ import 'package:fstapp/components/bank_accounts/db_bank_accounts.dart';
 import 'package:fstapp/services/toast_helper.dart';
 import 'package:fstapp/components/bank_accounts/bank_account_strings.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_general_tab.dart';
+import 'package:fstapp/components/bank_accounts/views/bank_account_incoming_payments_view.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_connection_tab.dart';
 import 'package:fstapp/components/bank_accounts/views/bank_account_users_tab.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -745,7 +745,6 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
     );
   }
   Widget _connection(BuildContext context) {
-    final unitId = widget.unitId ?? RightsService.currentUnit()?.id;
     return BankAccountConnectionTab(
         account: _account,
         isReadOnly: _isReadOnly,
@@ -761,23 +760,33 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
         onSaveToken: _saveToken,
         onSynchronizationChanged: _changeSynchronization,
         isChangingSynchronization: _isChangingSynchronization,
-        onOpenIncomingPayments: unitId != null &&
-                RightsService.hasCapability(
-                  AuthorizationCapabilities.unitAdministrationRead,
-                )
-            ? () => pushRootPath(
-                  context.router.root,
-                  NavigationPaths.unitIncomingPayments(
-                    unitId,
-                    accountId: _account.id,
-                  ),
-                )
-            : null,
         onRefreshConnection: widget.readOnly || _account.id == 0
             ? null
             : () => _loadBankSyncConnection(background: true),
       );
   }
+  bool get _canReviewIncomingPayments =>
+      !_isReadOnly &&
+      RightsService.hasCapability(
+        AuthorizationCapabilities.bankAccountsUnitManage,
+      ) &&
+      RightsService.hasBankCapability(
+        _account.id,
+        AuthorizationCapabilities.bankSyncManage,
+      );
+
+  Widget _incomingPayments(BuildContext context) =>
+      BankAccountIncomingPaymentsView(
+        key: ValueKey((
+          widget.unitId,
+          _account.id,
+          RightsService.currentUser()?.id,
+        )),
+        unitId: widget.unitId!,
+        accountId: _account.id,
+        bank: DbBankAccounts.current,
+      );
+
   Widget _users(BuildContext context) => BankAccountUsersTab(
         accountId: _account.id,
         unitId: widget.unitId!,
@@ -807,6 +816,7 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
         child: BankAccountEditorScope(
           general: _general,
           connection: _connection,
+          incomingPayments: _canReviewIncomingPayments ? _incomingPayments : null,
           users: _users,
           child: const AutoRouter(),
         ),
@@ -1009,11 +1019,13 @@ class _RoutedBankAccountDialogState extends State<RoutedBankAccountDialog> {
 class BankAccountEditorScope extends InheritedWidget {
   final WidgetBuilder general;
   final WidgetBuilder connection;
+  final WidgetBuilder? incomingPayments;
   final WidgetBuilder users;
   const BankAccountEditorScope({
     super.key,
     required this.general,
     required this.connection,
+    required this.incomingPayments,
     required this.users,
     required super.child,
   });
@@ -1040,6 +1052,15 @@ class BankAccountConnectionPage extends StatelessWidget {
 }
 
 @RoutePage()
+class BankAccountIncomingPaymentsPage extends StatelessWidget {
+  const BankAccountIncomingPaymentsPage({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      BankAccountEditorScope.of(context).incomingPayments?.call(context) ??
+      const SizedBox.shrink();
+}
+
+@RoutePage()
 class BankAccountUsersPage extends StatelessWidget {
   const BankAccountUsersPage({super.key});
   @override
@@ -1053,41 +1074,54 @@ class BankAccountTabsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Localizations.localeOf(context);
+    final tabs = [
+      RoutedTabDefinition(
+        slug: NavigationPaths.general,
+        route: const BankAccountGeneralRoute(),
+        label: BankAccountStrings.generalTab,
+        icon: Icons.account_balance,
+      ),
+      if (BankAccountEditorScope.of(context).incomingPayments != null)
+        RoutedTabDefinition(
+          slug: NavigationPaths.incomingPayments,
+          route: const BankAccountIncomingPaymentsRoute(),
+          label: BankAccountStrings.incomingPayments,
+          icon: Icons.inbox_outlined,
+        ),
+      RoutedTabDefinition(
+        slug: NavigationPaths.connection,
+        route: const BankAccountConnectionRoute(),
+        label: BankAccountStrings.bankConnectionTab,
+        icon: Icons.link,
+      ),
+      RoutedTabDefinition(
+        slug: NavigationPaths.users,
+        route: const BankAccountUsersRoute(),
+        label: BankAccountStrings.usersTab,
+        icon: Icons.people,
+      ),
+    ];
     return RoutedTabScaffold(
+      tabs: tabs,
       builder: (context, child, controller) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TabBar(
-            controller: controller,
-            labelColor: Theme.of(context).primaryColor,
-            tabs: [
-              Tab(text: BankAccountStrings.generalTab),
-              Tab(text: BankAccountStrings.bankConnectionTab),
-              Tab(text: BankAccountStrings.usersTab),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final minTabWidth = MediaQuery.textScalerOf(context).scale(120);
+              final scrollable = constraints.maxWidth < tabs.length * minTabWidth;
+              return TabBar(
+                controller: controller,
+                isScrollable: scrollable,
+                tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+                labelColor: Theme.of(context).primaryColor,
+                tabs: [for (final tab in tabs) Tab(text: tab.label)],
+              );
+            },
           ),
           Expanded(child: child),
         ],
       ),
-      tabs: [
-        RoutedTabDefinition(
-          slug: NavigationPaths.general,
-          route: const BankAccountGeneralRoute(),
-          label: BankAccountStrings.generalTab,
-          icon: Icons.account_balance,
-        ),
-        RoutedTabDefinition(
-          slug: NavigationPaths.connection,
-          route: const BankAccountConnectionRoute(),
-          label: BankAccountStrings.bankConnectionTab,
-          icon: Icons.link,
-        ),
-        RoutedTabDefinition(
-          slug: NavigationPaths.users,
-          route: const BankAccountUsersRoute(),
-          label: BankAccountStrings.usersTab,
-          icon: Icons.people,
-        ),
-      ],
     );
   }
 }

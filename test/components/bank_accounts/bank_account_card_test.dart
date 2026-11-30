@@ -117,6 +117,7 @@ void main() {
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, null));
       var opened = 0;
+      var paymentsOpened = 0;
       var unlinked = 0;
       var movedDown = 0;
       final account = BankAccountModel.fromJson({
@@ -163,6 +164,8 @@ void main() {
                             primaryCurrencies: const {'CZK', 'EUR'},
                             index: 0,
                             onOpen: () => opened++,
+                            pendingPayments: 2,
+                            onOpenPayments: () => paymentsOpened++,
                             onUnlink: () => unlinked++,
                             onMoveDown: () => movedDown++)
                       ],
@@ -175,17 +178,20 @@ void main() {
       expect(find.byType(ReorderableDragStartListener).hitTestable(), findsOneWidget);
       expect(find.text(account.title!), findsOneWidget);
       expect(find.byIcon(Icons.star), findsNWidgets(2));
-      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.tap(find.text(account.title!));
+      await tester.tap(find.byIcon(Icons.inbox_outlined));
       await tester.tap(find.byIcon(Icons.link_off));
       final moveUp = find.widgetWithIcon(IconButton, Icons.arrow_upward);
       expect(tester.widget<IconButton>(moveUp).onPressed, isNull);
       await tester.tap(find.byIcon(Icons.arrow_downward));
       expect(movedDown, 1);
       expect(opened, 1);
+      expect(paymentsOpened, 1);
       expect(unlinked, 1);
       expect(tester.takeException(), isNull);
       Future<void> capture(String suffix) async {
-        if (!const bool.fromEnvironment('BANK_UI_SCREENSHOTS')) return;
+        if (!const bool.fromEnvironment('BANK_UI_SCREENSHOTS') ||
+            brightness != Brightness.light) return;
         final boundary = previewKey.currentContext!.findRenderObject()
             as RenderRepaintBoundary;
         await tester.runAsync(() async {

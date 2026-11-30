@@ -536,18 +536,30 @@ void main() {
           expect(screen.account.isAdmin, isTrue);
           expect(screen.unitId, isNull);
           expect(find.byType(Switch), findsOneWidget);
-          final disabled = RightsContextFixture.bankAccounts(
+          final salesDisabled = RightsContextFixture.bankAccounts(
             manageableAccounts: {42},
             canManageUnit: true,
             unitId: 9,
             bankEnabled: false,
           );
-          addTearDown(disabled.dispose);
+          addTearDown(salesDisabled.dispose);
+          await tester.pumpAndSettle();
+          expect(
+            find.byType(BankAccountSettingsScreen),
+            findsOneWidget,
+            reason: 'an authorized account remains available for recovery',
+          );
+          final accessRevoked = RightsContextFixture.bankAccounts(
+            canManageUnit: true,
+            unitId: 9,
+            bankEnabled: false,
+          );
+          addTearDown(accessRevoked.dispose);
           await tester.pumpAndSettle();
           expect(
             find.byType(BankAccountSettingsScreen),
             findsNothing,
-            reason: 'current policy revocation clears an already open bank settings destination',
+            reason: 'revoking account access clears the open destination',
           );
         } else {
           expect(
