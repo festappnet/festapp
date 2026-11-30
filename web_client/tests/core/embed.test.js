@@ -488,10 +488,10 @@ test('new child uses one native reveal with a legacy host for end and nearest al
 
 const measurement={measurement_protocol:measurementProtocol,organization:1,unit:2,form_link:'summer',processing_revision:'a',runtime_revision:1,policy_revision:1,profile:'gtm-v1',required_purposes:['analytics','marketing']};
 const plain=value=>JSON.parse(JSON.stringify(value));
-function measurementHost() {
+function measurementHost(dataLayerVersion='2') {
  const f=host(),{dom,frames:[frame],sent,message}=f;
  Object.defineProperty(dom.window.document,'hidden',{value:false,configurable:true});
- frame.setAttribute('data-festapp-datalayer','');const instance=sent[0][0][0].instance;
+ frame.setAttribute('data-festapp-datalayer',dataLayerVersion);const instance=sent[0][0][0].instance;
  const send=(type,values={},origin='https://tickets.invalid',source=frame.contentWindow)=>message(frame,origin,envelope(type,instance,values),source);
  send('measurement-context',{measurement:{protocol:measurementProtocol,manifest:measurement}});
  return {...f,frame,instance,send,last:()=>sent[0].at(-1)[0]};
@@ -985,7 +985,7 @@ function retainedMeasurementHost(t) {
  };
  const activate=(index,generation=1,manifest={...measurement,form_link:index===0?'a':'b'})=>{
   const frame=f.frames[index],instance=f.sent[index][0][0].instance;
-  frame.setAttribute('data-festapp-datalayer','');
+  frame.setAttribute('data-festapp-datalayer','2');
   const send=(type,values)=>f.message(frame,new URL(frame.src).origin,envelope(type,instance,values));
   send('measurement-context',{measurement:{protocol:measurementProtocol,manifest}});
   const leaseId=f.sent[index].findLast(([m])=>m.type==='measurement-consent')[0].measurement.leaseId;
@@ -1030,4 +1030,18 @@ test('interleaved embeds publish self-contained events and a retired grant publi
  assert.equal(f.events.length,3,'a retired generation cannot publish');
  next.emit({event:'view_item',ecommerce:{currency:'CZK',items:hostItems}});
  assert.equal(f.events.length,4);
+});
+
+test('existing host embeds still receive one legacy event family',t=>{
+ const f=measurementHost('');t.after(()=>f.dom.window.close());
+ const m={protocol:measurementProtocol,manifest:measurement,generation:1,leaseId:f.last().measurement.leaseId};
+ f.send('measurement-activate',{measurement:m});
+ for(const payload of [{page_type:'checkout',language:'cs'},{event:'page_view'},{event:'form_start'},
+  {event:'purchase',ecommerce:{currency:'CZK',transaction_id:hostOrder,payment_type:'bank_transfer',items:hostItems}}]){
+  f.send('analytics',{measurement:m,payload});
+ }
+ const events=f.dom.window.dataLayer.filter(row=>row.event);
+ assert.deepEqual(plain(events.map(row=>row.event)),['form_page_view','form_start','purchase']);
+ assert.ok(events.every(event=>event.form_embedded===true && event.page_type==='checkout'));
+ assert.equal(f.dom.window.dataLayer.at(-1).form_embedded,false);
 });

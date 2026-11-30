@@ -409,9 +409,11 @@ function updateOverviewPurchases(host, data, scope, client) {
         const publish=()=>{
             const session=host._purchaseSession;
             if(!session)return;
-            // The legacy Meta-only companion (metaAnalytics) is not published;
-            // a dataLayer carries one purchase per order.
-            for(const order of host._purchaseOrders||[])if(order.analytics)session.captureConversion()(order.analytics);
+            for (const order of host._purchaseOrders||[]) {
+                const send=session.captureConversion();
+                if (order.analytics) send(order.analytics);
+                if (order.metaAnalytics) send(order.metaAnalytics);
+            }
         };
         let identity=hasBrowserSession(win)?'authenticated':'anonymous';
         host._purchaseSession=new FormMeasurementSession({win,model,transport,

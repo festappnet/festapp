@@ -60,8 +60,11 @@ const signature = lines => JSON.stringify(lines.map(line => [line.item_id, line.
 const settled = session => Promise.resolve().then(() => session?.awaitPendingReservations?.({recover: false})).then(() => true, () => false);
 
 export class FormDataLayer {
-    constructor({win = window, model, sink, blueprintCatalog = null}) {
+    constructor({win = window, model, sink, blueprintCatalog = null, legacySignals = false}) {
         this.win=win; this.sink=sink; this.blueprintCatalog=blueprintCatalog;
+        this.legacySignals = legacySignals;
+        this.legacyPageType = 'product';
+        this.viewedPages = new Set();
         this.previous=[]; this.previousSeats=[];
         this.viewedItems=new Map(); this.conversions=new Set();
         this.catalogGeneration=0;
@@ -137,6 +140,7 @@ export class FormDataLayer {
     activate(session) {
         this.session = session;
         this.activated = true;
+        this.page(this.legacyPageType);
         const activation = this.activation = (this.activation || 0) + 1;
         this.cancelPending(); // Observations from before activation are not replayed.
         const {nonSeat, seats, quoted} = this.lines(session?.payload, session);
@@ -166,12 +170,15 @@ export class FormDataLayer {
             return {email: isValidEmail(email) ? email : null, phone_number: phone};
         } catch { return null; }
     }
-    // Only the SQL-confirmed conversion is published; a failed submit sends nothing.
     captureSubmission(payload) {
-        const sendConversion=this.sink.captureConversion?.() || this.sink.capture();
+        const send=this.sink.capture();
+        const sendConversion=this.sink.captureConversion?.() || send;
         const contact=this.contact(payload);
         return (success,data)=>{
-            if(this.disposed || !success)return;
+            if(this.disposed)return;
+            if(!success){if(this.legacySignals)send({event:'form_submit_error'});return;}
+            this.legacyPageType = 'confirmation';
+            this.#publishLegacyPage(this.legacyPageType,send);
             const lead=analyticsPayload(data?.ticketOrder?.analytics);
             const identity=lead?.ecommerce?.transaction_id || lead?.event_id;
             if(!['purchase','generate_lead'].includes(lead?.event) || this.conversions.has(identity))return;
@@ -193,6 +200,19 @@ export class FormDataLayer {
         };
     }
 
+    page(pageType) {
+        this.legacyPageType = pageType;
+        this.#publishLegacyPage(pageType,input=>this.emit(input));
+    }
+    #publishLegacyPage(pageType, send) {
+        if (!this.legacySignals) return;
+        const language = this.win.document?.documentElement.lang?.slice(0,2);
+        if (!send({page_type:pageType,language})) return;
+        if (!this.viewedPages.has(pageType) && send({event:'page_view'})) this.viewedPages.add(pageType);
+    }
+    started() {
+        if (this.legacySignals && !this.formStarted && this.emit({event:'form_start'})) this.formStarted=true;
+    }
     groups(event, items, extra = {}, send = input=>this.emit(input)) {
         let delivered = true;
         for (const currency of new Set(items.map(item => item.currency))) {
@@ -311,6 +331,7 @@ export class FormDataLayer {
     }
     // Repeated only when the cart changed since the last begin_checkout.
     review(payload, session) {
+        this.page('checkout');
         const {selection, seats, quoted} = this.lines(payload, session);
         const items = quoted ?? [...selection, ...seats];
         const coupon = quoted ? this.coupon(session) : {};

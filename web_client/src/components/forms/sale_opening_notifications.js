@@ -44,6 +44,7 @@ export function renderSaleOpening(container, model, {preview = false, scope = nu
         const field = doc.createElement('div'); field.className = 'sale-opening-email';
         input = doc.createElement('input'); input.type = 'email'; input.autocomplete = 'email'; input.name = 'sale-opening-email';
         input.required = true; input.maxLength = 320; input.disabled = preview; input.className = 'form-control';
+        input.addEventListener('input', () => { if (!preview) analytics?.started?.(); });
         input.placeholder = saleOpeningText('email'); input.setAttribute('aria-label', saleOpeningText('email'));
         field.append(input); form.append(field);
     }

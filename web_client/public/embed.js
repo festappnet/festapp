@@ -163,6 +163,20 @@
     const set = (keys2 || []).filter((key) => Object.hasOwn(payload, key));
     return set.length ? Object.fromEntries(set.map((key) => [key, null])) : null;
   }
+  function legacyMeasurementDataLayerPayload(input, { embedded = false, pageContext = null } = {}) {
+    const wire = analyticsPayload(input);
+    const routed = wire && currentMetaPurchaseRouting(wire);
+    if (!routed) return null;
+    const { meta_purchase_expires_at: _deadline, ...payload } = routed;
+    const page = payload.event ? analyticsPayload({ page_type: pageContext?.page_type, language: pageContext?.language }) : null;
+    const eventContext = payload.event ? { page_type: page?.page_type ?? null, user_type: "b2c", language: page?.language ?? null } : {};
+    return {
+      ...eventContext,
+      ...payload,
+      ...payload.event === "page_view" && embedded === true ? { event: "form_page_view" } : {},
+      form_embedded: embedded === true
+    };
+  }
   function measurementManifest(policy, formLink) {
     if (!policy || policy.consent_only === true || policy.measurement_protocol !== measurementProtocol || !Number.isSafeInteger(policy.organization) || !Number.isSafeInteger(policy.unit) || policy.organization < 1 || policy.unit < 1 || !Number.isSafeInteger(policy.runtime_revision) || policy.runtime_revision < 1 || !Number.isSafeInteger(policy.policy_revision) || policy.policy_revision < 1 || typeof policy.processing_revision !== "string" || !policy.processing_revision || policy.processing_revision.length > 128 || policy.profile !== "gtm-v1" || !measurementId(formLink) || JSON.stringify(policy.required_purposes) !== JSON.stringify(["analytics", "marketing"])) return null;
     if (policy.consent_revision !== void 0 && (typeof policy.consent_revision !== "string" || !/^[a-f0-9]{32}$/.test(policy.consent_revision))) return null;
@@ -1261,6 +1275,7 @@
     };
     const revoke = (frame, record) => {
       record.lease = null;
+      record.pageContext = null;
       if (record.manifest && currentRecord(frame, record)) sendConsent(frame, record);
     };
     const syncConsent = (frame, record) => {
@@ -1406,12 +1421,24 @@
         const m = data.measurement;
         if (m?.protocol !== measurementProtocol || !measurementManifest(m.manifest, m.manifest?.form_link) || !record.lease || Date.now() >= record.lease.until || m.leaseId !== record.lease.id || !sameMeasurementManifest(m.manifest, record.manifest) || !Number.isSafeInteger(m.generation)) return true;
         if (data.type === "measurement-activate") {
+          if (record.lease.generation !== m.generation) record.pageContext = null;
           record.lease.generation = m.generation;
           record.channel.send("measurement-ack", { measurement: m });
           return true;
         }
         if (record.lease.generation !== m.generation) return true;
         if (usesHostDataLayer(frame)) {
+          if (frame.getAttribute("data-festapp-datalayer") !== "2") {
+            const payload2 = legacyMeasurementDataLayerPayload(data.payload, { embedded: true, pageContext: record.pageContext });
+            if (!payload2) return true;
+            if (payload2.event === "meta_purchase" && !hasCurrentPurchaseConsent(readChoice(frame, record))) return true;
+            if (!payload2.event) record.pageContext = payload2;
+            window.dataLayer = window.dataLayer || [];
+            if (payload2.ecommerce || payload2.event === "generate_lead") window.dataLayer.push({ ecommerce: null, user_data: null, meta_purchase_allowed: null, payment_status: null, event_id: null });
+            window.dataLayer.push(payload2);
+            window.dataLayer.push({ ...["purchase", "meta_purchase"].includes(payload2.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, payment_status: null, page_type: null, user_type: null, language: null } : payload2.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
+            return true;
+          }
           const payload = measurementDataLayerPayload(data.payload);
           if (!payload) return true;
           window.dataLayer = window.dataLayer || [];

@@ -579,7 +579,7 @@ for(const timing of ['active','ready-during-fetch','ready-after-render'])test(`r
    pendingGrant.onReady();await settle();
   }
   const returned=structuredClone(form.events);
-  assert.deepEqual(returned.map(p=>p.event),['view_item'],'the fresh session shows the catalog without page context');
+  assert.deepEqual(returned.map(p=>p.event),[undefined,'page_view','view_item'],'legacy receivers can restore the fresh catalog and page context');
   assert.equal(page.analytics.previous[0].quantity,1);
   page.analytics.observe(page.currentSession);await settle();
   assert.equal(form.events.some(p=>p.event==='add_to_cart'),false,'initial selection is a baseline, not a cart delta');
@@ -667,7 +667,7 @@ for(const timing of ['active','ready-during-fetch'])test(`embedded return restor
   win.history.replaceState(null,'','/form/test?embed=1');
   win.ResizeObserver=class {observe(){} disconnect(){}};
   let host;
-  const frame=site.win.document.createElement('iframe');frame.setAttribute('data-festapp-datalayer','');
+  const frame=site.win.document.createElement('iframe');frame.setAttribute('data-festapp-datalayer','2');
   const record={};const frames=new Map([[frame,record]]);
   const parent={postMessage:data=>setTimeout(()=>host?.receive(frame,record,structuredClone(data)),0)};
   Object.defineProperty(win,'parent',{value:parent});

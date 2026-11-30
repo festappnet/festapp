@@ -237,6 +237,9 @@ Every project API lookup validates production plain-text ORGANIZATION_ID,
 UNIT_ID and FESTAPP_API_URL against the selected registry entry and canonical
 backend before upload. Raw bindings and secrets never leave the sanitizer.
 No project variables or DNS records are changed and no projects are created.
+The scoped production variable `FESTAPP_DATALAYER_VERSION=2` opts a receiver
+into the `festapp_*` projection after its GTM container has been migrated.
+Unset projects continue to publish the released event family.
 The project's compatibility date remains managed in Cloudflare; this script does
 not enforce equality across projects.
 

@@ -63,9 +63,9 @@ for(const hidden of [false,true])test('expiry destroys the runtime even when hid
  await new Promise(r=>setTimeout(r,30));assert.equal(f.transport.frame,null);assert.equal(f.transport.track({event:'page_view'}),false);
 });
 const unitScripts=f=>[...f.win.document.querySelectorAll('script')].filter(s=>s.textContent.includes('tagRuns') && s.id!=='measurement-config').length;
-function bootstrap(t,consent={analytics:true,marketing:true},manifestOverride=manifest){
+function bootstrap(t,consent={analytics:true,marketing:true},manifestOverride=manifest,dataLayerVersion=2){
  const boot={...config,manifest};const dom=new JSDOM('<head><script type="application/json" id="measurement-config"></script></head>',{url:runtime+'/runtime',runScripts:'outside-only'});
- const win=dom.window;win.document.getElementById('measurement-config').textContent=JSON.stringify({...boot,gtm_container:'GTM-AB12',scripts:'window.tagRuns=(window.tagRuns||0)+1'});win.eval(runtimeSource);
+ const win=dom.window;win.document.getElementById('measurement-config').textContent=JSON.stringify({...boot,data_layer_version:dataLayerVersion,gtm_container:'GTM-AB12',scripts:'window.tagRuns=(window.tagRuns||0)+1'});win.eval(runtimeSource);
  const send=(type,extra={})=>win.dispatchEvent(new win.MessageEvent('message',{source:win.parent,origin:parent,data:{namespace:'festapp-measurement',protocol:measurementProtocol,type,manifest:manifestOverride,instance:'instance',generation:7,consent,context:{page_location:parent+'/form/summer',gclid:'click'},...extra}}));
  t.after(()=>win.close());return{win,send};
 }
@@ -208,4 +208,17 @@ test('the legacy Meta companion is not published and a purchase is followed by o
  const retained=Object.assign({},...entries.filter(p=>p && !Object.hasOwn(p,'0')));
  assert.equal(retained.user_data,null);assert.equal(retained.lead_source,null);assert.equal(retained.meta_purchase_allowed,null);
  assert.equal(entries.filter(p=>p.event==='festapp_generate_lead').length,1);
+});
+
+test('the Worker preserves the installed GTM contract until an operator selects version 2',async t=>{
+ for(const [setting,version] of [[undefined,1],['2',2],['other',1]]) {
+  const response=await serveMeasurement(request,{...env,FESTAPP_DATALAYER_VERSION:setting},async()=>config);
+  const html=await response.text();
+  assert.ok(html.includes('"data_layer_version":'+version));
+ }
+ const f=bootstrap(t,undefined,undefined,1);f.send('init');
+ for(const payload of [{page_type:'product',language:'cs'},{event:'page_view'},purchase]) f.send('event',{payload});
+ assert.equal(f.win.dataLayer.filter(row=>row.event==='purchase').length,1);
+ assert.equal(f.win.dataLayer.filter(row=>row.event==='page_view').length,1);
+ assert.equal(f.win.dataLayer.some(row=>row.event==='festapp_purchase'),false);
 });

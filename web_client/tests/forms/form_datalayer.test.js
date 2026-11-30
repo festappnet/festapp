@@ -55,7 +55,8 @@ test('a failed submit and interaction publish nothing; no synthetic conversion',
  f.layer.captureSubmission()(false,{});
  f.layer.captureSubmission()(true,{ticketOrder:{order:{payment_info:{amount:0}}}});
  assert.equal(f.sent.length,before);
- assert.equal(typeof f.layer.page,'undefined');assert.equal(typeof f.layer.started,'undefined');
+ f.layer.page('checkout');f.layer.started();
+ assert.equal(f.sent.length,before,'legacy signals are opt-in at the form layer');
 });
 
 test('purchase event_id is the transaction UUID, including released payload normalization',()=>{

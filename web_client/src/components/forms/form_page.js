@@ -628,7 +628,8 @@ export class FormPage extends Component {
         if (!measurement || measurement.disposed || measurement.state !== 'active' ||
             this.measurementLayerGeneration !== this.loadGeneration || this.analytics?.sink !== measurement) return;
         // A sale opening has no catalog; only its notification lead is measured.
-        if (this.measurementPageType !== 'sale_opening') this.analytics.activate(this.currentSession);
+        if (this.measurementPageType === 'sale_opening') this.analytics.page?.(this.measurementPageType);
+        else this.analytics.activate(this.currentSession);
     }
 
     // The blueprint offers seats and standing areas. Reuse the read a hold
@@ -646,7 +647,7 @@ export class FormPage extends Component {
     }
 
     createMeasurementLayer(formModel, measurement) {
-        return new FormDataLayer({model:formModel, sink:measurement, blueprintCatalog:model => this.measurementBlueprintCatalog(model)});
+        return new FormDataLayer({model:formModel, sink:measurement, blueprintCatalog:model => this.measurementBlueprintCatalog(model), legacySignals:true});
     }
 
     startMeasurement(formModel, showPreview = false, pageType = 'product') {
@@ -739,6 +740,7 @@ export class FormPage extends Component {
         FormRenderer.render(this.host, session, formModel, showPreview, {
             onSubmit: (form, model) => {
                 window.FestappRuntime?.protectDraft();
+                this.analytics?.started?.();
                 return this.validateAndSubmit(form, model);
             },
             onInteraction: () => {
@@ -1008,6 +1010,7 @@ export class FormPage extends Component {
                      this.submitOrder(form, formModel, overlay || document.body, null,
                          snapshot ? {...snapshot,userAgent:window.navigator.userAgent} : null);
                  }, () => {
+                     this.analytics?.page?.('product');
                      if (this.identityFooter) this.pageHost.append(this.identityFooter.host);
                  }, precalculatedPayload);
                  this.analytics?.review(precalculatedPayload, this.currentSession);

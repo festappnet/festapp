@@ -331,7 +331,7 @@ page context and `form_embedded` attribution flag; only the final receiver appli
 `measurementDataLayerPayload` from the shared contract. Mechanical transports do
 not rename events. Older protocol 3 receivers still accept every wire event and
 keep their previous destination output until upgraded. Destination triggers must
-be migrated before changing the receiving embed asset or Unit runtime. A container
+be migrated before selecting version 2 on the receiving embed or Unit runtime. A container
 that only listens to the released unprefixed events will miss conversions after
 the receiver switches.
 
@@ -344,9 +344,14 @@ the receiver switches.
 3. Verify the prepared configuration with representative purchase and lead
    events in GTM Preview. Confirm one conversion per event and preserve the
    previous container and receiver versions as the rollback pair.
-4. Publish the prepared containers before activating their new receivers.
-   Verify both converted and untouched receivers against their containers.
-   Remove the old triggers once the eligible receivers have switched.
+4. Publish the prepared containers first. For a website embed, set
+   `data-festapp-datalayer="2"`. For a Unit runtime, set its production
+   Cloudflare Pages variable `FESTAPP_DATALAYER_VERSION=2` and redeploy that
+   project. Existing embeds and runtime projects select the released event
+   family by default. Each receiver sends a single family.
+5. Verify both converted and untouched receivers against their containers.
+   Remove the old triggers once the eligible receivers have switched. Restore
+   the previous setting to roll a receiver back.
 
 WordPress and Joomla expose an explicit `measurement` choice (`unit` or `host`).
 Missing or invalid settings retain `unit`, preserving existing installed blocks,
@@ -423,8 +428,7 @@ cannot adopt existing orders.
 Orders created before this model keep their frozen cohort: legacy paid-mode
 orders still release the browser purchase after payment. Their Meta-only
 `meta_purchase` companion is still accepted on the wire from older peers, but is
-no longer published to any dataLayer or forwarded by the order overview; Meta
-receives those purchases through CAPI. New orders never emit the companion.
+published only to legacy receivers when the existing consent and expiry checks permit it. Version 2 uses the general purchase event and CAPI. New orders never emit the companion.
 
 The general `festapp_purchase` remains available for GA4 and Ads even when advertising
 consent is denied or CAPI fails. A browser event requires a visit and is not

@@ -161,7 +161,7 @@ for (const [provider, path, extraQuery] of [
     read(fact, readPolicy);await settle();
     assert.equal(win.document.querySelector('iframe'), frame, 'a repeated status read retains the same runtime');
     const wireEvents = sent.filter(message => message.data.type === 'event');
-    assert.deepEqual(wireEvents.map(message => message.data.payload.event), ['purchase'], 'no page context precedes the return purchase');
+    assert.deepEqual(wireEvents.map(message => message.data.payload.event), [undefined,'purchase'], 'the legacy receiver can restore the confirmation context');
     const events = wireEvents.filter(message => message.data.payload.event === 'purchase');
     assert.equal(events.length, 1);
     assert.equal(events[0].data.payload.event_id, purchase.event_id);
