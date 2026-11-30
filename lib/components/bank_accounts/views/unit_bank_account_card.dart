@@ -41,46 +41,64 @@ class UnitBankAccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final canReorder = selection == null && RightsService.canConfigureUnitBankAccounts();
+    final canReorder =
+        selection == null && RightsService.canConfigureUnitBankAccounts();
     final localizations = MaterialLocalizations.of(context);
-    final actions = Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (selection != null) selection!,
-        if (onHistory != null) IconButton(tooltip: BankAccountStrings.bankAccount, icon: const Icon(Icons.history), onPressed: onHistory),
-        if (onUnlink != null)
-          IconButton(
-            tooltip: BankAccountStrings.unlink,
-            icon: const Icon(Icons.link_off),
-            onPressed: onUnlink,
-          ),
-        if (canReorder && (onMoveUp != null || onMoveDown != null)) ...[
-          IconButton(
-            tooltip: localizations.reorderItemUp,
-            icon: const Icon(Icons.arrow_upward),
-            onPressed: reordering ? null : onMoveUp,
-          ),
-          IconButton(
-            tooltip: localizations.reorderItemDown,
-            icon: const Icon(Icons.arrow_downward),
-            onPressed: reordering ? null : onMoveDown,
-          ),
-        ],
-        if (canReorder)
-          ReorderableDragStartListener(
-            enabled: !reordering,
-            index: index,
-            child: const SizedBox(
-              width: 48,
-              height: 48,
-              child: ColoredBox(
-                color: Colors.transparent,
-                child: DragHandleDots(),
+    // Inactive buttons and a stationary tap on the drag handle belong to the
+    // action area too. Active controls still handle their own gestures first.
+    final actions = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onOpen == null ? null : () {},
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (selection != null) selection!,
+          if (onHistory != null)
+            IconButton(
+              tooltip: BankAccountStrings.bankAccount,
+              icon: const Icon(Icons.history),
+              onPressed: onHistory,
+            ),
+          if (onUnlink != null)
+            IconButton(
+              tooltip: BankAccountStrings.unlink,
+              icon: const Icon(Icons.link_off),
+              onPressed: onUnlink,
+            ),
+          if (canReorder && (onMoveUp != null || onMoveDown != null)) ...[
+            IconButton(
+              tooltip: localizations.reorderItemUp,
+              icon: const Icon(Icons.arrow_upward),
+              onPressed: reordering ? null : onMoveUp,
+            ),
+            IconButton(
+              tooltip: localizations.reorderItemDown,
+              icon: const Icon(Icons.arrow_downward),
+              onPressed: reordering ? null : onMoveDown,
+            ),
+          ],
+          if (canReorder)
+            MouseRegion(
+              cursor: reordering
+                  ? SystemMouseCursors.basic
+                  : SystemMouseCursors.grab,
+              child: ReorderableDragStartListener(
+                enabled: !reordering,
+                index: index,
+                child: const SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: ColoredBox(
+                    color: Colors.transparent,
+                    child: DragHandleDots(),
+                  ),
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
     final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -103,18 +121,14 @@ class UnitBankAccountCard extends StatelessWidget {
         if (onOpen == null)
           identity
         else
-          InkWell(
-            onTap: onOpen,
-            borderRadius: BorderRadius.circular(4),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                children: [
-                  Flexible(child: identity),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                Flexible(child: identity),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right),
+              ],
             ),
           ),
         BankAccountSyncStatus(account: account, showHelp: showSyncHelp),
@@ -183,34 +197,38 @@ class UnitBankAccountCard extends StatelessWidget {
     );
     return Card(
       elevation: 0,
+      clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(color: colors.outlineVariant),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxWidth < 420) {
-              return Column(
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 420) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    details,
+                    const SizedBox(height: 8),
+                    Align(alignment: Alignment.centerRight, child: actions),
+                  ],
+                );
+              }
+              return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  details,
-                  const SizedBox(height: 8),
-                  Align(alignment: Alignment.centerRight, child: actions),
+                  Expanded(child: details),
+                  const SizedBox(width: 12),
+                  actions,
                 ],
               );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: details),
-                const SizedBox(width: 12),
-                actions,
-              ],
-            );
-          },
+            },
+          ),
         ),
       ),
     );
