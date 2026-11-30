@@ -3735,6 +3735,9 @@
       "releaseTemporaryReservationProtected": "Einige Plätze gehören bereits zu einer Bestellung. Verwalten Sie deren Anmeldungen separat."
     }
   },
+  "DiscountCodes": {
+    "analyticsNotice": "Bei aktivierter Formularmessung wird der Codetext beim Bestellen an den dataLayer der Website gesendet. Alle Skripte auf der Seite und Ihre Analyse (GTM, GA4, Meta) können ihn sehen. Verwenden Sie in Codes keine Namen oder anderen personenbezogenen Daten."
+  },
   "MetaCapi": {
     "configuredOff": "Konfiguriert, deaktiviert",
     "invalidCount": "Ungültig",

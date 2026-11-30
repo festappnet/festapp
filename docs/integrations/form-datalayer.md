@@ -618,10 +618,66 @@ are added when they exist in browser ecommerce events:
 
 Labels are limited to 100 characters. A label with controls or `@` is omitted while the item
 remains. The labels never affect `value`.
-`item_variant`, `coupon` and `discount` are not exported. Discounted cart items use
-net prices from the server quote; a quote line for an unknown product keeps the
-confirmed selection at catalog prices instead.
-Discount codes themselves are never exported. A product is the selected option;
+`item_variant`, item-level `coupon` and `affiliation` are not exported. Discounted cart items use
+net prices from the server quote; `price` is always the net unit price and `value` is
+the sum of net price × quantity, so a discount is never subtracted twice.
+
+`festapp_begin_checkout`, `festapp_add_payment_info` and `festapp_purchase` add GA4 discount fields when a valid code is applied:
+
+- `ecommerce.coupon`: the applied code, normalized to upper case by SQL. There is
+  no separate code name. The browser uses only the code of the current server
+  quote, never typed input; `festapp_purchase` reads the immutable sale snapshot
+  (`orders.data.discount.code`), never the current code definition.
+  The code text is always exported when a code is applied; there is no opt-out.
+  From `festapp_begin_checkout` on it is in the organizer page's dataLayer, so every
+  script on that page can read it, and it is stored in GA4 and any other tool
+  the container forwards it to. Codes must therefore never contain names, email
+  addresses or other personal data. The discount code editor shows the same
+  warning.
+- item `discount`: the per-unit discount amount from the quote line or the sold
+  `discount_amount`. Items are grouped by product, net price and per-unit
+  discount, so rounding allocation (for example 90.00 and 89.99) keeps separate
+  rows. An item without a discount, such as an ineligible product in a partially
+  eligible cart, has no `discount` key.
+
+Both keys are omitted without a code. A malformed code or amount is omitted
+while the event remains; in the stored purchase snapshot a malformed, negative
+or sub-cent sold amount counts as no discount and never splits an item row. `festapp_view_item`, `festapp_add_to_cart` and `festapp_remove_from_cart` carry
+neither field. Purchases stored before this change remain valid without them and
+are never enriched. A 100 % discount produces a zero-price order, which stays a
+`festapp_generate_lead` with `lead_source: free_registration`; that lead keeps its fixed
+contract without `coupon`. The preceding `festapp_begin_checkout` and `festapp_add_payment_info`
+still carry `coupon`, items with price 0 and `discount` equal to the base price,
+and `payment_type: free`. A cart where only some items are free (total above 0)
+stays a `festapp_purchase` with `coupon`.
+
+```json
+{
+  "event": "festapp_purchase",
+  "event_id": "c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
+  "payment_status": "pending",
+  "meta_purchase_allowed": false,
+  "user_data": null,
+  "_clear": true,
+  "ecommerce": {
+    "transaction_id": "c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44",
+    "currency": "CZK",
+    "value": 199.99,
+    "payment_type": "bank_transfer",
+    "coupon": "SUMMER-20",
+    "items": [
+      {"item_id": "product_11", "item_name": "Concert", "price": 89.99, "discount": 10.01, "quantity": 1},
+      {"item_id": "product_11", "item_name": "Concert", "price": 90, "discount": 10, "quantity": 1},
+      {"item_id": "product_12", "item_name": "Parking", "price": 20, "quantity": 1}
+    ]
+  }
+}
+```
+
+A quote line for an unknown product keeps the confirmed selection at catalog prices instead.
+
+The supplied GA4 tags read ecommerce from the dataLayer, so `coupon` and item
+`discount` reach GA4 without extra mapping. A product is the selected option;
 a seat section is not known consistently in the cart. The negative `meta_surcharge`
 is informational and does not change the charged price.
 

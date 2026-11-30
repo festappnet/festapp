@@ -3737,6 +3737,9 @@
       "releaseTemporaryReservationProtected": "Niektóre miejsca należą już do zamówienia. Zarządzaj ich zgłoszeniami oddzielnie."
     }
   },
+  "DiscountCodes": {
+    "analyticsNotice": "Przy włączonym pomiarze formularzy treść kodu jest wysyłana przy zamówieniu do dataLayer strony. Widzą ją wszystkie skrypty na stronie i analityka (GTM, GA4, Meta). Nie używaj w kodach imion ani innych danych osobowych."
+  },
   "MetaCapi": {
     "configuredOff": "Skonfigurowano, wyłączono",
     "invalidCount": "Nieważne",

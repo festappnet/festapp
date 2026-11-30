@@ -72,6 +72,15 @@ const textValue = (value, limit = 256) => typeof value === 'string' && !/[\u0000
 // Optional public catalog labels. A rejected label is omitted, never the item.
 const itemLabel = value => typeof value === 'string' && !unsafeText.test(value) ? value.trim().slice(0, 100) : '';
 const money = value => Number.isFinite(value) && value >= 0 && value <= 999999999 ? Math.round((value + Number.EPSILON) * 100) / 100 : null;
+// GA4 checkout semantics for an applied SQL-normalized discount code. A
+// malformed value is left out, never the event.
+const discountEvents = new Set(['begin_checkout', 'add_payment_info', 'purchase', 'meta_purchase']);
+const couponCode = value => typeof value === 'string' && /^[A-Z0-9-]{1,64}$/.test(value) ? value : '';
+// Per-unit discount on top of the net price. Zero means no discount.
+const unitDiscount = (value, price) => {
+    const discount = money(value);
+    return discount && money(price + discount) !== null ? discount : null;
+};
 
 // Only these two bounded fields pass. Anything else, or a malformed value, is left out.
 function contactUserData(input) {
@@ -118,6 +127,9 @@ export function analyticsPayload(input) {
             const label = itemLabel(item[key]);
             if (label) entry[key] = label;
         }
+        // price stays net, so value never subtracts the discount a second time.
+        const discount = discountEvents.has(input.event) ? unitDiscount(item.discount, price) : null;
+        if (discount) entry.discount = discount;
         items.push(entry);
     }
     // Integer cents keep values such as 0.10 × 3 stable across both boundaries.
@@ -126,6 +138,8 @@ export function analyticsPayload(input) {
     const value = cents / 100;
     if (Math.round(value * 100) !== cents) return null;
     const ecommerce = {currency: source.currency, items, value};
+    const coupon = discountEvents.has(input.event) ? couponCode(source.coupon) : '';
+    if (coupon) ecommerce.coupon = coupon;
     if (input.event === 'add_payment_info' || ['purchase','meta_purchase'].includes(input.event)) {
         if (!['bank_transfer', 'card', 'free'].includes(source.payment_type)) return null;
         ecommerce.payment_type = source.payment_type;
@@ -188,7 +202,7 @@ export function measurementDataLayerPayload(input) {
     const {transaction_id, value, currency, payment_type, items} = ecommerce;
     return {event, event_id: routed.event_id, payment_status: routed.payment_status ?? null,
         meta_purchase_allowed: routed.meta_purchase_allowed,
-        ecommerce: {transaction_id, value, currency, payment_type, items},
+        ecommerce: {transaction_id, value, currency, payment_type, items, ...(ecommerce.coupon ? {coupon: ecommerce.coupon} : {})},
         user_data: routed.user_data ?? null, _clear: true};
 }
 

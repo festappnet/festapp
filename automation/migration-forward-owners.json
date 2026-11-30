@@ -1203,6 +1203,12 @@
       "active": true,
       "header": "-- Accept the current hosted GoPay sandbox checkout URL.",
       "sources": ["eshop_gopay/runtime.sql"]
+    },
+    {
+      "migration": "20261130120000_measurement_coupon_discount.sql",
+      "active": true,
+      "header": "-- Carry the applied discount code and per-unit item discounts in browser purchase snapshots.",
+      "sources": ["eshop_forms/form_measurement_publisher.sql"]
     }
   ]
 }

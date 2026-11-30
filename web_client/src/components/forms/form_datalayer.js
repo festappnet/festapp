@@ -36,7 +36,7 @@ const units = lines => {
 const merge = list => {
     const result = [];
     for (const line of list) {
-        const existing = result.find(item => item.item_id === line.item_id && item.currency === line.currency && item.price === line.price);
+        const existing = result.find(item => item.item_id === line.item_id && item.currency === line.currency && item.price === line.price && item.discount === line.discount);
         if (existing) existing.quantity++;
         else result.push({...line, quantity: 1});
     }
@@ -54,7 +54,7 @@ const common = (from, to) => {
     for (const [key, list] of units(from)) result.push(...merge(list.slice(0, Math.min(target.get(key)?.length || 0, list.length))));
     return result;
 };
-const signature = lines => JSON.stringify(lines.map(line => [line.item_id, line.currency, line.price, line.quantity]).sort());
+const signature = lines => JSON.stringify(lines.map(line => [line.item_id, line.currency, line.price, line.discount, line.quantity]).sort());
 // A rejected hold restores the confirmed selection and settles cleanly. An
 // expired or unresolved hold leaves the seats unknown until a reconcile.
 const settled = session => Promise.resolve().then(() => session?.awaitPendingReservations?.({recover: false})).then(() => true, () => false);
@@ -261,9 +261,10 @@ export class FormDataLayer {
                 const product = seen.get(`product_${line.productId}`) || this.products.get(String(line.productId));
                 // An unknown line cannot become an item; keep the selection instead.
                 if (!product || !currencies(line.currency) || !Number.isFinite(Number(line.net))) { quoted = null; break; }
-                const existing = quoted.find(item => item.item_id === product.item_id && item.price === Number(line.net) && item.currency === line.currency);
+                const discount = Number(line.discount) || 0;
+                const existing = quoted.find(item => item.item_id === product.item_id && item.price === Number(line.net) && item.currency === line.currency && item.discount === discount);
                 if (existing) existing.quantity++;
-                else quoted.push({...product, price:Number(line.net), quantity:1, currency:line.currency});
+                else quoted.push({...product, price:Number(line.net), discount, quantity:1, currency:line.currency});
             }
         }
         const seatLines = [...seats.values()], selectionLines = [...selection.values()];
@@ -296,18 +297,26 @@ export class FormDataLayer {
             this.view(session);
         });
     }
+    // Only the code SQL confirmed for the current selection, never typed input.
+    coupon(session) {
+        return session?.discountCode?.valid && session.discountCode.quote?.code ? {coupon: session.discountCode.quote.code} : {};
+    }
     // Repeated only when the cart changed since the last begin_checkout.
     review(payload, session) {
-        const items = this.cart(payload, session);
-        const current = signature(items);
+        const {selection, seats, quoted} = this.lines(payload, session);
+        const items = quoted ?? [...selection, ...seats];
+        const coupon = quoted ? this.coupon(session) : {};
+        const current = JSON.stringify([signature(items), coupon.coupon ?? null]);
         if (!items.length || current === this.checkoutSignature) return;
-        if (this.groups('begin_checkout', items)) this.checkoutSignature = current;
+        if (this.groups('begin_checkout', items, coupon)) this.checkoutSignature = current;
     }
     payment(payload, method, session) {
-        const items = this.cart(payload, session);
+        const {selection, seats, quoted} = this.lines(payload, session);
+        const items = quoted ?? [...selection, ...seats];
+        const coupon = quoted ? this.coupon(session) : {};
         const payment = items.every(item => item.price === 0) ? {payment_type: 'free'}
             : isCardPaymentMethod(method) ? {payment_type: 'card'}
             : method === 'cash' ? {payment_type: 'bank_transfer', payment_method: 'cash'} : {payment_type: 'bank_transfer'};
-        this.groups('add_payment_info', items, payment);
+        this.groups('add_payment_info', items, {...payment, ...coupon});
     }
 }

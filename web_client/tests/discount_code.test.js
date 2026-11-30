@@ -21,7 +21,7 @@ test('a late quote cannot overwrite a removed code or changed selection',async()
  const pending=discount.apply();discount.clear();resolve({data:{code:200,quote:{code:'SAVE10'}}});
  assert.equal(await pending,false);assert.equal(session.payload.discount,undefined);
 });
-test('invalid discount does not retain an old quote or leak a raw code through analytics',async()=> {
+test('invalid discount does not retain an old quote or leak a rejected code through analytics',async()=> {
  const session={payload:{ticket:[]}};
  const discount=new DiscountCode(session,async()=>({data:{code:400,errorCode:'DISCOUNT_INVALID'}}));discount.code='PRIVATE-CODE';
  await assert.rejects(discount.apply());assert.equal(discount.quote,null);
@@ -29,7 +29,7 @@ test('invalid discount does not retain an old quote or leak a raw code through a
  assert.equal(JSON.stringify(result).includes('PRIVATE-CODE'),false);
 });
 
-test('checkout measurement projects SQL net lines and never the raw code',async()=>{
+test('checkout measurement projects SQL net lines and never exports a typed code the quote did not confirm',async()=>{
  const {FormDataLayer}=await import('../src/components/forms/form_datalayer.js');
  const sent=[];
  const layer=new FormDataLayer({win:{document:{documentElement:{lang:'en'}}},model:{occasionTitle:'Dance',visibleFields:[{id:1,type:'product_type',options:[{id:1,title:'Admission',price:100,currency_code:'CZK'}]}]},sink:{record:p=>{sent.push(p);return true;}}});

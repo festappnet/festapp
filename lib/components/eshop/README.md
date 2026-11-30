@@ -308,7 +308,11 @@ and receipt for unknown-outcome recovery, and invoice the stored net lines with
 the adapter's existing zero-VAT treatment. There is no second tax/payment engine.
 Public quote responses disclose only totals and the selected public product
 lines; definitions, audit and usage statistics require the typed organizer
-predicates. Raw codes never belong in URLs, analytics or generic error logs.
+predicates. Raw codes never belong in URLs or generic error logs. The one
+deliberate export is form measurement: an applied, SQL-normalized code is
+`ecommerce.coupon` on checkout and purchase events (see
+[form dataLayer](../../../docs/integrations/form-datalayer.md)), so codes must
+not contain personal data; the editor warns organizers about this.
 
 The local forward is assembled with
 `python3 automation/assemble-discount-codes-migration.py`; application and

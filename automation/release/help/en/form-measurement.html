@@ -31,7 +31,7 @@ IDs, never reused for real conversions. user_data is null when no usable
 contact is available; sale-opening subscriptions provide email only. Successful
 recovery after transport replacement contains the conversion fact with
 user_data null. Consent remains the current state passed to tags, including denial.
- Discounted items use net prices from the server quote; coupon and discount are not exported.</p>
+ Discounted items use net prices from the server quote. Checkout and purchase events add the applied code as <code>ecommerce.coupon</code> and the per-unit discount as item <code>discount</code>; <code>value</code> stays the charged total. The code text is always exported: from <code>festapp_begin_checkout</code> on, every script on your page can read it and GA4 stores it. Never put names or other personal data in discount codes.</p>
 <pre><code tabindex="0">{
   &quot;event&quot;: &quot;festapp_generate_lead&quot;,
   &quot;event_id&quot;: &quot;d5c624bd-01b6-4dcf-9bf9-00dcb73a7b44&quot;,

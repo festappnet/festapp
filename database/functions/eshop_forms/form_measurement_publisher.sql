@@ -58,17 +58,25 @@ BEGIN
   BEGIN
   SELECT title INTO brand FROM public.occasions WHERE id=o.occasion;
   -- Labels stay out of the grouping: they cannot split a line or change the total.
+  -- The sold per-unit discount splits a line; price stays the sold net price.
   SELECT jsonb_agg(jsonb_build_object('item_id','product_'||x.id,'item_name',x.title,'price',x.price,'quantity',x.quantity)||
-    jsonb_strip_nulls(jsonb_build_object('item_category',nullif(left(btrim(x.category),100),''),'item_brand',nullif(left(btrim(brand),100),''))) ORDER BY x.id,x.price),
+    jsonb_strip_nulls(jsonb_build_object('item_category',nullif(left(btrim(x.category),100),''),'item_brand',nullif(left(btrim(brand),100),''),
+     'discount',nullif(x.discount,0))) ORDER BY x.id,x.price,x.discount),
    sum(x.price*x.quantity) INTO items,total
-  FROM (SELECT p->>'id' id,p->>'title' title,(p->>'price')::numeric price,count(*) quantity,min(p->>'type_title') category
+  FROM (SELECT p->>'id' id,p->>'title' title,(p->>'price')::numeric price,d.discount,count(*) quantity,min(p->>'type_title') category
    FROM jsonb_array_elements(o.data->'tickets') t CROSS JOIN LATERAL jsonb_array_elements(t->'products') p
-   GROUP BY p->>'id',p->>'title',(p->>'price')::numeric) x;
+   -- A malformed, negative or sub-cent amount is no discount: it never splits a line or drops the event.
+   CROSS JOIN LATERAL (SELECT CASE WHEN p->>'discount_amount' ~ '^[0-9]{1,9}([.][0-9]{1,20})?$'
+    THEN round((p->>'discount_amount')::numeric,2) ELSE 0 END discount) d
+   GROUP BY p->>'id',p->>'title',(p->>'price')::numeric,d.discount) x;
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',
     CASE WHEN public.payment_method_is_online_internal(payment_method) THEN 'card' ELSE 'bank_transfer' END)
-    ||CASE WHEN payment_method='cash' THEN '{"payment_method":"cash"}'::jsonb ELSE '{}'::jsonb END);
+    ||CASE WHEN payment_method='cash' THEN '{"payment_method":"cash"}'::jsonb ELSE '{}'::jsonb END
+    -- The applied code from the immutable sale snapshot, never the current definition.
+    ||CASE WHEN jsonb_typeof(o.data#>'{discount,code}')='string' AND (o.data#>>'{discount,code}') COLLATE "C" ~ '^[A-Z0-9-]{1,64}$'
+     THEN jsonb_build_object('coupon',o.data#>>'{discount,code}') ELSE '{}'::jsonb END);
   END IF;
   EXCEPTION WHEN OTHERS THEN NULL; -- Preserve the cohort without exporting invalid browser lines.
   END;
