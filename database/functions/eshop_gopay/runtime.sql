@@ -9,16 +9,21 @@ BEGIN
  PERFORM public.require_service_role();
  IF p_operation='recoverable' THEN
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('attemptId',q.id,'accountId',q.account_id)),'[]') FROM (
-   SELECT a.id,c.account_id FROM eshop.gopay_attempts a JOIN eshop.gopay_connections c ON c.id=a.connection_id
-   WHERE a.next_reconcile_at<=stamp AND (a.lease_expires_at IS NULL OR a.lease_expires_at<=stamp)
-   ORDER BY a.next_reconcile_at,a.id LIMIT 10) q);
+   SELECT attempt_row.id,connection_row.account_id
+   FROM eshop.gopay_attempts attempt_row
+   JOIN eshop.gopay_connections connection_row ON connection_row.id=attempt_row.connection_id
+   WHERE attempt_row.next_reconcile_at<=stamp AND (attempt_row.lease_expires_at IS NULL OR attempt_row.lease_expires_at<=stamp)
+   ORDER BY attempt_row.next_reconcile_at,attempt_row.id LIMIT 10) q);
  ELSIF p_operation='callback_schedule' THEN
   IF p_args->>'paymentId' IS NULL OR p_args->>'paymentId' !~ '^[1-9][0-9]{0,15}$' THEN RAISE EXCEPTION 'GOPAY_CALLBACK_INVALID'; END IF;
   -- Coalesce bursts; callback cannot cause a remote create or overwrite facts.
   UPDATE eshop.gopay_attempts SET next_reconcile_at=least(next_reconcile_at,greatest(stamp,coalesce(last_synced_at,'-infinity')+interval '6 seconds')) WHERE remote_id=p_args->>'paymentId';
   RETURN NULL;
  ELSIF p_operation='purge' THEN
-  WITH selected AS (SELECT s.attempt_id FROM eshop.gopay_sources s JOIN eshop.gopay_capabilities c USING(token_hash) WHERE c.expires_at<=stamp ORDER BY c.expires_at LIMIT 100),
+  WITH selected AS (
+   SELECT source_row.attempt_id FROM eshop.gopay_sources source_row
+   JOIN eshop.gopay_capabilities capability_row USING(token_hash)
+   WHERE capability_row.expires_at<=stamp ORDER BY capability_row.expires_at LIMIT 100),
    removed AS (DELETE FROM eshop.gopay_sources WHERE attempt_id IN(SELECT attempt_id FROM selected) RETURNING 1) SELECT count(*) INTO total FROM removed;
   RETURN to_jsonb(total);
  END IF;

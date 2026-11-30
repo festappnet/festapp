@@ -8,7 +8,7 @@ import { FormDataLayer } from './form_datalayer.js';
 import { publicFormLocation } from '../../utils/public_form_location.js';
 import {FormMeasurementSession, hasBrowserSession} from './form_measurement_session.js';
 import { FormMeasurementRuntime } from './form_measurement_runtime.js';
-import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
+import {paymentConnectors} from './payment_connector_registry.js';
 import {goPayStorefrontUrl} from './connectors/gopay.js';
 import { isEmbed } from '../../services/embed_context.js';
 import { EmbedBridge, revealEmbedStep } from '../../services/embed_bridge.js';
@@ -1113,7 +1113,10 @@ export class FormPage extends Component {
 
         // 4. Submit via Network
         if(!retrySubmission && this._pendingPaymentMethod){
-            if(isCardPaymentMethod(this._pendingPaymentMethod)){
+            // Submit the method the buyer got, including a single one shown without
+            // a choice: the server never guesses among several offered methods.
+            // Without a quote (free order) no method was offered or selected.
+            if(this._pendingPaymentQuote){
                 Object.assign(payload, paymentConnectors.get(this._pendingPaymentMethod).quote(payload, this._pendingPaymentQuote));
             }
             this._pendingPaymentMethod=null;this._pendingPaymentQuote=null;

@@ -101,8 +101,19 @@ export BRANCH
 # Only the selected tenant's registered receivers are release prerequisites.
 # This probes public HTTP responses without executing tags or creating events.
 verify_measurement_receivers() {
+  local organization="${BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID:-}"
+  local backend_origin="${SUPABASE_URL:-}"
+  if [[ -z "$organization" ]]; then
+    # The receiver registry is scoped to the canonical backend. A separate
+    # backend can reuse the same numeric organization ID for unrelated data.
+    if [[ "${backend_origin%/}" != "https://api.festapp.net" ]]; then
+      echo "No canonical measurement receivers for this backend."
+      return 0
+    fi
+    organization="${ORGANIZATION_ID:?Missing organization for canonical measurement verification}"
+  fi
   node automation/verify_measurement_runtimes.mjs \
-    --organization "${BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID:-}" --require-probe
+    --organization "$organization" --require-probe
 }
 verify_measurement_receivers
 if [ "$USE_WRANGLER_OAUTH" -eq 1 ]; then
