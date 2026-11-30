@@ -55,6 +55,7 @@ Deno.test("Meta response determines retry, credential pause or permanent failure
       [400, { error: { code: 613 } }, "retry"],
       [400, { error: { code: 80004 } }, "retry"],
       [400, { error: { code: 100 } }, "rejected"],
+      [408, {}, "retry"],
       [429, {}, "retry"],
       [500, {}, "retry"],
       [400, { error: { is_transient: true } }, "retry"],

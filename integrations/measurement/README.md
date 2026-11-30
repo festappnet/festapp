@@ -74,7 +74,7 @@ No access token or server destination is configured. This opt-out does not mean
 that no external library can load: the pinned official template can load its
 client parameter builder from jsDelivr/unpkg behind a Meta SDK gate. Its gallery
 permissions/dependencies are retained and must be included in the site's review.
-Pixel Purchase receives `eventID` from the canonical `ecommerce.transaction_id`, equal to top-level `event_id` and the CAPI paid-fact UUID. Do not generate a second ID in GTM.
+Pixel Purchase receives `eventID` from the canonical `ecommerce.transaction_id`, equal to top-level `event_id` and the CAPI purchase identity (the order snapshot UUID for new orders, the paid-fact UUID for legacy paid-mode orders). Do not generate a second ID in GTM.
 
 ## Event meanings
 
