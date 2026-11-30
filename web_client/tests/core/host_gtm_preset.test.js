@@ -7,9 +7,11 @@ import {preset} from '../../../integrations/measurement/build_gtm_preset.mjs';
 const root=new URL('../../../',import.meta.url),cv=preset.containerVersion;
 const parameters=object=>Object.fromEntries((object.parameter??[]).map(entry=>[entry.key,entry]));
 const simple=object=>Object.fromEntries((object.parameter??[]).filter(entry=>'value'in entry).map(entry=>[entry.key,entry.type==='BOOLEAN'?entry.value==='true':entry.value]));
-const eventNames=['form_page_view','form_start','form_submit_error','view_item','add_to_cart','remove_from_cart','begin_checkout','add_payment_info','generate_lead','purchase'];
+// GA4 receives standard names; Festapp pushes them with the festapp_ prefix.
+const eventNames=['view_item','add_to_cart','remove_from_cart','begin_checkout','add_payment_info','generate_lead','purchase'];
 const ecommerceEvents=['view_item','add_to_cart','remove_from_cart','begin_checkout','add_payment_info','purchase'];
 const contactEvents=['generate_lead','purchase'];
+const layerEvent=name=>'festapp_'+name;
 const clean=value=>JSON.parse(JSON.stringify(value));
 const get=(object,path)=>path.split('.').reduce((value,key)=>value?.[key],object);
 
@@ -34,20 +36,24 @@ function resolver(event,layer={},overrides={}) {
 }
 const triggerMatches=(trigger,event,layer)=>{
  const read=resolver(event,layer);
- return [...trigger.customEventFilter,...trigger.filter].every(filter=>{
+ return [...trigger.customEventFilter,...(trigger.filter??[])].every(filter=>{
   const args=Object.fromEntries(filter.parameter.map(param=>[param.key,param.value]));
   return String(read(args.arg0.slice(2,-2)))===args.arg1;
  });
 };
-const conversionLayer=()=>({form_embedded:true,meta_purchase_allowed:true,page_type:'confirmation',user_type:'b2c',language:'cs',
+const conversionLayer=()=>({meta_purchase_allowed:true,
  ecommerce:{currency:'CZK',value:200,transaction_id:'order',items:[{item_id:'product_1',quantity:2,price:100,email:'never-export'}]},
  user_data:{email:'buyer@example.test',phone_number:'+420777123456'},currency:'CZK',value:0,lead_source:'free_registration',event_id:'lead-id'});
 
 test('paused import owns one folder, constants, valid references and scoped event triggers',()=>{
- assert.equal(cv.tag.length,18);assert.ok(cv.tag.every(tag=>tag.paused));
+ assert.equal(cv.tag.length,15);assert.ok(cv.tag.every(tag=>tag.paused));
  assert.deepEqual(cv.folder,[{folderId:'1',name:'Festapp'}]);
  for(const item of [...cv.tag,...cv.trigger,...cv.variable])assert.equal(item.parentFolderId,'1');
- for(const trigger of cv.trigger){assert.equal(trigger.type,'CUSTOM_EVENT');assert.equal(triggerMatches(trigger,'native_event',{form_embedded:true}),false);}
+ for(const trigger of cv.trigger){
+  assert.equal(trigger.type,'CUSTOM_EVENT');assert.equal(triggerMatches(trigger,'native_event',conversionLayer()),false);
+  for(const name of eventNames)assert.equal(triggerMatches(trigger,name,conversionLayer()),false,'a native website '+name+' never fires Festapp tags');
+ }
+ assert.doesNotMatch(JSON.stringify({tags:cv.tag,triggers:cv.trigger,variables:cv.variable}),/form_embedded|page_type|user_type|language|meta_purchase'|form_page_view|form_start|form_submit_error/);
  assert.ok(cv.tag.every(tag=>tag.firingTriggerId.every(id=>cv.trigger.some(trigger=>trigger.triggerId===id))));
  const names=new Set([...cv.variable.map(variable=>variable.name),'Event','_event']);
  const config=JSON.stringify({tags:cv.tag,triggers:cv.trigger,variables:cv.variable});
@@ -59,15 +65,18 @@ test('paused import owns one folder, constants, valid references and scoped even
  assert.deepEqual(JSON.parse(readFileSync(new URL('integrations/measurement/festapp-host-gtm.json',root),'utf8')),preset);
 });
 test('GA4 uses fixed per-event names and ecommerce only on ecommerce events',()=>{
- const ga=cv.tag.filter(tag=>tag.type==='gaawe');assert.equal(ga.length,10);
+ const ga=cv.tag.filter(tag=>tag.type==='gaawe');assert.equal(ga.length,7);
  assert.deepEqual(ga.map(tag=>simple(tag).eventName).sort(),[...eventNames].sort());
  for(const tag of ga){const p=simple(tag),event=p.eventName;
   assert.equal(p.sendEcommerceData,ecommerceEvents.includes(event));
   assert.equal(tag.firingTriggerId.length,1);
   const trigger=cv.trigger.find(trigger=>trigger.triggerId===tag.firingTriggerId[0]);
-  assert.equal(triggerMatches(trigger,event,{form_embedded:true}),true);
-  assert.equal(triggerMatches(trigger,'native_event',{form_embedded:true}),false);
+  assert.equal(triggerMatches(trigger,layerEvent(event),{}),true);
+  assert.equal(triggerMatches(trigger,event,{}),false);
+  if(p.sendEcommerceData)assert.equal(p.getEcommerceDataFrom,'dataLayer');
  }
+ const purchase=ga.find(tag=>simple(tag).eventName==='purchase');
+ assert.ok(parameters(purchase).eventSettingsTable.list.some(row=>row.map.some(field=>field.value==='payment_status')),'purchase keeps payment_status');
 });
 test('native Google tags use built-in consent; Meta explicitly requires ad_storage',()=>{
  for(const tag of cv.tag){
@@ -79,7 +88,7 @@ test('Google contact mapping is native/manual and present only on conversion tag
  const upd=cv.variable.find(variable=>variable.type==='awec');assert.ok(upd);assert.deepEqual(simple(upd),{mode:'MANUAL',email:'{{cjs - Festapp - email}}',phone_number:'{{cjs - Festapp - phone}}'});
  assert.doesNotMatch(JSON.stringify(upd),/dom|selector|autoDetect/i);
  for(const tag of cv.tag.filter(tag=>['gaawe','awct'].includes(tag.type))){
-  const list=parameters(tag).eventSettingsTable.list;
+  const list=parameters(tag).eventSettingsTable?.list??[];
   const hasContact=list.some(row=>row.map.some(field=>field.key==='parameter'&&field.value==='user_data'));
   assert.equal(hasContact,tag.type==='awct'||contactEvents.includes(simple(tag).eventName));
  }
@@ -89,28 +98,30 @@ test('Ads Registration excludes waitlist and opening-interest leads',()=>{
  const registration=ads[0];assert.ok(registration.name.endsWith('Registrace'));
  const trigger=cv.trigger.find(trigger=>trigger.triggerId===registration.firingTriggerId[0]);
  for(const lead_source of ['free_registration','waitlist','sale_opening_notification'])
-  assert.equal(triggerMatches(trigger,'generate_lead',{form_embedded:true,lead_source}),lead_source==='free_registration');
- assert.equal(triggerMatches(trigger,'purchase',{form_embedded:true,lead_source:'free_registration'}),false);
- const generic=cv.trigger.find(trigger=>trigger.name==='event - Festapp - generate_lead');
- for(const lead_source of ['free_registration','waitlist','sale_opening_notification'])assert.equal(triggerMatches(generic,'generate_lead',{form_embedded:true,lead_source}),true);
+  assert.equal(triggerMatches(trigger,'festapp_generate_lead',{lead_source}),lead_source==='free_registration');
+ assert.equal(triggerMatches(trigger,'festapp_purchase',{lead_source:'free_registration'}),false);
+ assert.equal(triggerMatches(trigger,'generate_lead',{lead_source:'free_registration'}),false);
+ const generic=cv.trigger.find(trigger=>trigger.name==='event - Festapp - festapp_generate_lead');
+ for(const lead_source of ['free_registration','waitlist','sale_opening_notification'])assert.equal(triggerMatches(generic,'festapp_generate_lead',{lead_source}),true);
 });
 test('contact projections retain Google E.164 and transform only Meta, with event/host scoping',()=>{
  const layer=conversionLayer();
- for(const event of contactEvents){const read=resolver(event,layer);assert.equal(read('cjs - Festapp - email'),'buyer@example.test');assert.equal(read('cjs - Festapp - phone'),'+420777123456');assert.equal(read('cjs - Festapp - Meta phone'),'420777123456');}
- for(const event of eventNames.filter(event=>!contactEvents.includes(event)))assert.equal(resolver(event,layer)('cjs - Festapp - email'),undefined);
- assert.equal(resolver('generate_lead',{...layer,form_embedded:false})('cjs - Festapp - phone'),undefined);
- for(const phone_number of [undefined,'777123456','+not-a-number','+0123456789'])assert.equal(resolver('generate_lead',{...layer,user_data:{phone_number}})('cjs - Festapp - Meta phone'),undefined);
+ for(const event of contactEvents.map(layerEvent)){const read=resolver(event,layer);assert.equal(read('cjs - Festapp - email'),'buyer@example.test');assert.equal(read('cjs - Festapp - phone'),'+420777123456');assert.equal(read('cjs - Festapp - Meta phone'),'420777123456');}
+ for(const event of eventNames.filter(event=>!contactEvents.includes(event)).map(layerEvent))assert.equal(resolver(event,layer)('cjs - Festapp - email'),undefined);
+ for(const event of contactEvents)assert.equal(resolver(event,layer)('cjs - Festapp - phone'),undefined,'a native website '+event+' never supplies Festapp contacts');
+ for(const phone_number of [undefined,'777123456','+not-a-number','+0123456789'])assert.equal(resolver('festapp_generate_lead',{...layer,user_data:{phone_number}})('cjs - Festapp - Meta phone'),undefined);
  assert.equal(layer.user_data.phone_number,'+420777123456','source is never rewritten');
 });
 test('Meta projection is allowlisted and generic/lead events cannot inherit ecommerce/contact',()=>{
  const layer=conversionLayer();
- assert.deepEqual(clean(resolver('view_item',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:200,contents:[{id:'product_1',quantity:2,item_price:100}]});
- assert.deepEqual(clean(resolver('generate_lead',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:0});
- assert.deepEqual(clean(resolver('form_start',layer)('cjs - Festapp - Meta properties')),{});
- assert.deepEqual(clean(resolver('view_item',{...layer,form_embedded:false})('cjs - Festapp - Meta properties')),{});
- assert.equal(resolver('form_start',layer)('cjs - Festapp - lead value'),undefined);
- assert.equal(resolver('generate_lead',layer)('cjs - Festapp - lead value'),0);
- assert.doesNotMatch(JSON.stringify(resolver('view_item',layer)('cjs - Festapp - Meta properties')),/email|never-export|phone/);
+ assert.deepEqual(clean(resolver('festapp_view_item',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:200,contents:[{id:'product_1',quantity:2,item_price:100}]});
+ assert.deepEqual(clean(resolver('festapp_generate_lead',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:0});
+ assert.deepEqual(clean(resolver('native_event',layer)('cjs - Festapp - Meta properties')),{});
+ assert.deepEqual(clean(resolver('view_item',layer)('cjs - Festapp - Meta properties')),{},'a native website view_item is not a Festapp event');
+ assert.equal(resolver('festapp_view_item',layer)('cjs - Festapp - lead value'),undefined);
+ assert.equal(resolver('generate_lead',layer)('cjs - Festapp - lead value'),undefined);
+ assert.equal(resolver('festapp_generate_lead',layer)('cjs - Festapp - lead value'),0);
+ assert.doesNotMatch(JSON.stringify(resolver('festapp_view_item',layer)('cjs - Festapp - Meta properties')),/email|never-export|phone/);
 });
 test('official Meta template keeps upstream executable/permissions and genuine gallery identity',()=>{
  const template=cv.customTemplate[0],source=readFileSync(new URL('integrations/measurement/vendor/meta-pixel/template.tpl',root),'utf8');
@@ -169,7 +180,7 @@ function metaHarness({hasPixel=true,builderGate=false}={}){
 }
 test('real Meta template uses lead matching and never opts into CAPI',()=>{
  const harness=metaHarness(),tag=cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - Lead');
- harness.run(templateData(tag,'generate_lead',conversionLayer()));
+ harness.run(templateData(tag,'festapp_generate_lead',conversionLayer()));
  const event=harness.calls.find(call=>call[0]==='trackSingle');
  assert.deepEqual(clean(event),['trackSingle','000000000000000','Lead',{currency:'CZK',value:0}]);
  assert.ok(harness.calls.some(call=>call[0]==='init'&&call[2].em==='buyer@example.test'&&call[2].ph==='420777123456'));
@@ -178,7 +189,7 @@ test('real Meta template uses lead matching and never opts into CAPI',()=>{
 });
 test('real Meta template retains zero-valued lead and public tags supply no matching data',()=>{
  const harness=metaHarness();
- for(const [name,event]of [['Lead','generate_lead'],['ViewContent','view_item']]){
+ for(const [name,event]of [['Lead','festapp_generate_lead'],['ViewContent','festapp_view_item']]){
   const data=templateData(cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - '+name),event,conversionLayer());
   harness.run(data);
  }
@@ -188,7 +199,7 @@ test('real Meta template retains zero-valued lead and public tags supply no matc
  assert.equal(harness.calls.some(call=>call[0]==='trackSingle'&&call[2]==='PageView'),false);
 });
 test('real template can queue a missing SDK and CAPI opt-out is not a no-dependencies claim',()=>{
- const tag=cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - ViewContent'),data=templateData(tag,'view_item',conversionLayer());
+ const tag=cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - ViewContent'),data=templateData(tag,'festapp_view_item',conversionLayer());
  const queued=metaHarness({hasPixel:false});queued.run(data);
  assert.equal(typeof queued.globals.fbq,'function');assert.ok(queued.globals.fbq.queue.some(args=>args[0]==='trackSingle'));
  assert.ok(queued.scripts.includes('https://connect.facebook.net/en_US/fbevents.js'));
@@ -200,19 +211,20 @@ test('real template can queue a missing SDK and CAPI opt-out is not a no-depende
 test('paid Pixel Purchase uses the server fact UUID as eventID',()=>{
  const harness=metaHarness(),tag=cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - Purchase');
  const layer=conversionLayer();layer.ecommerce.transaction_id='50c990cf-c85d-4539-b856-9f9c4ccce0a8';
- harness.run(templateData(tag,'purchase',layer));
+ harness.run(templateData(tag,'festapp_purchase',layer));
  const call=harness.calls.find(call=>call[0]==='trackSingle'&&call[2]==='Purchase');
  assert.deepEqual(clean(call[4]),{eventID:layer.ecommerce.transaction_id});
  assert.equal(call[3].value,200); assert.equal(call[3].currency,'CZK');
 });
 
-test('Meta companion never fires GA4 or Ads; original CAPI purchase waits only for Pixel',()=>{
+test('Pixel Purchase fires only when meta_purchase_allowed is true; GA4 and Ads always receive the purchase',()=>{
  const layer=conversionLayer();layer.meta_purchase_allowed=false;
  const fires=(tag,event)=>tag.firingTriggerId.some(id=>triggerMatches(cv.trigger.find(t=>t.triggerId===id),event,layer));
  const pixel=cv.tag.find(t=>t.name==='Meta Pixel - Festapp - Purchase');
- assert.equal(fires(pixel,'purchase'),false);
- assert.ok(cv.tag.filter(t=>['gaawe','awct'].includes(t.type)).some(t=>fires(t,'purchase')),'general analytics still receives purchase');
- assert.equal(fires(pixel,'meta_purchase'),true);
- assert.ok(cv.tag.filter(t=>['gaawe','awct'].includes(t.type)).every(t=>!fires(t,'meta_purchase')));
- layer.meta_purchase_allowed=true;assert.equal(fires(pixel,'purchase'),true);
+ assert.equal(fires(pixel,'festapp_purchase'),false);
+ const google=cv.tag.filter(t=>['gaawe','awct'].includes(t.type)&&fires(t,'festapp_purchase'));
+ assert.deepEqual(google.map(t=>t.name).sort(),['GA4 - Festapp - purchase','GAds - Festapp - Purchase']);
+ layer.meta_purchase_allowed=true;assert.equal(fires(pixel,'festapp_purchase'),true);
+ for(const event of ['purchase','meta_purchase','festapp_meta_purchase'])assert.ok(cv.tag.every(t=>!fires(t,event)),event);
+ assert.equal(cv.tag.filter(t=>!['gaawe','awct'].includes(t.type)).some(t=>simple(t).standardEventName==='Purchase'&&t.firingTriggerId.length!==1),false);
 });

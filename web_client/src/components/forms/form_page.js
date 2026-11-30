@@ -72,7 +72,7 @@ export class FormPage extends Component {
 
     disposeMeasurement() {
         this.measurementSession?.dispose(); this.measurementSession=null;
-        this.measurementRefreshPending = null;
+        this.measurementRefreshPending = null; this.measurementPendingModel = null;
         this.measurementRuntime?.destroy(); this.measurementRuntime = null;
         this.analytics?.dispose();
         this.analytics = null;
@@ -420,16 +420,19 @@ export class FormPage extends Component {
                 if (latest.registrationMode === 'waitlist' && !window.confirm(WaitlistStrings.explanation)) return;
                 // Keep the reservation capability while reading fresh seat prices.
                 latest.secret = model.secret;
-                let spots = [];
-                if (current.state.tickets.some(ticket => ticket.spot) && latest.blueprint && latest.registrationMode !== 'waitlist') {
+                let spots = [], plan = null, blueprintProducts = null;
+                // Seats and standing areas both take fresh prices from the plan.
+                if (current.state.tickets.some(ticket => ticket.spot || ticket._blueprintArea) && latest.blueprint && latest.registrationMode !== 'waitlist') {
                     const blueprint = await DbForms.getBlueprint(latest.secret, latest.key, latest.blueprint.id || latest.blueprint);
-                    spots = [...new BlueprintLayoutAdapter(blueprint).models.values()];
+                    plan = new BlueprintLayoutAdapter(blueprint);
+                    spots = [...plan.models.values()];
+                    blueprintProducts = plan.measurementProducts;
                 }
                 if (this.currentSession !== current || this.currentLink !== link) return;
                 if (FormAvailabilityService.renderStatus(this.host, latest, FormAvailabilityService.getStatus(latest))) return;
                 this._pendingPaymentType = this._pendingPaymentMethod = this._pendingPaymentQuote = null;
                 this._paymentReviewPending = false;
-                this.renderForm(latest, false, { previous: current, spots, review: reviewRequired });
+                this.renderForm(latest, false, { previous: current, spots, plan, blueprintProducts, review: reviewRequired });
             } catch {
                 text.textContent = paymentMethodText('refreshFailed');
             } finally { button.disabled = false; }
@@ -624,8 +627,26 @@ export class FormPage extends Component {
         const measurement = this.measurementSession;
         if (!measurement || measurement.disposed || measurement.state !== 'active' ||
             this.measurementLayerGeneration !== this.loadGeneration || this.analytics?.sink !== measurement) return;
-        if (this.measurementPageType === 'sale_opening') this.analytics.page(this.measurementPageType);
-        else this.analytics.activate(this.currentSession);
+        // A sale opening has no catalog; only its notification lead is measured.
+        if (this.measurementPageType !== 'sale_opening') this.analytics.activate(this.currentSession);
+    }
+
+    // The blueprint offers seats and standing areas. Reuse the read a hold
+    // restore or capacity refresh already made; otherwise read it once.
+    measurementBlueprintCatalog(formModel) {
+        const session = this.currentSession;
+        if (session?.formModel === formModel && Array.isArray(session.blueprintProducts)) return Promise.resolve(session.blueprintProducts);
+        const blueprint = typeof formModel.blueprint === 'object' ? formModel.blueprint?.id : formModel.blueprint;
+        if (!blueprint) return Promise.resolve([]);
+        return DbForms.getBlueprint(formModel.secret, formModel.key, blueprint).then(data => {
+            const products = new BlueprintLayoutAdapter(data).measurementProducts;
+            if (this.currentSession?.formModel === formModel) this.currentSession.blueprintProducts = products;
+            return products;
+        });
+    }
+
+    createMeasurementLayer(formModel, measurement) {
+        return new FormDataLayer({model:formModel, sink:measurement, blueprintCatalog:model => this.measurementBlueprintCatalog(model)});
     }
 
     startMeasurement(formModel, showPreview = false, pageType = 'product') {
@@ -637,11 +658,14 @@ export class FormPage extends Component {
             const measurement = this.measurementSession;
             const refresh = this.measurementRefreshPending ?? measurement.refresh();
             this.measurementRefreshPending = refresh;
+            // A render during the recheck supersedes the model it measures.
+            this.measurementPendingModel = formModel;
             // The form can render while the retained grant is rechecked.
             void refresh.then(() => {
                 if (this.measurementRefreshPending !== refresh || this.measurementSession !== measurement) return;
                 this.measurementRefreshPending = null;
-                this.analytics = new FormDataLayer({model:formModel, sink:measurement});
+                this.analytics = this.createMeasurementLayer(this.measurementPendingModel ?? formModel, measurement);
+                this.measurementPendingModel = null;
                 this.activateMeasurement();
             });
             return null;
@@ -676,8 +700,12 @@ export class FormPage extends Component {
                     })?.data?.subscription;
                     return ()=>subscription?.unsubscribe();
                 }},onActive:()=>{ if (this.measurementSession === measurement) this.activateMeasurement(); }});
-            this.analytics=new FormDataLayer({model:formModel,sink:measurement});
+            this.analytics=this.createMeasurementLayer(formModel, measurement);
             measurement.start();
+        } else if (this.analytics.model !== formModel) {
+            // A capacity, price or offer refresh renders a new model for the
+            // same session: rebuild the catalog instead of measuring the old one.
+            this.analytics.setModel(formModel, this.currentSession?.formModel === formModel ? this.currentSession : null);
         }
         return this.analytics;
     }
@@ -697,7 +725,8 @@ export class FormPage extends Component {
         prepareOfferSession(session, formModel);
         if (restoredDraft) {
             window.FestappRuntime?.protectDraft();
-            session.restoreDraft(restoredDraft.previous, restoredDraft.spots);
+            if (Array.isArray(restoredDraft.blueprintProducts)) session.blueprintProducts = restoredDraft.blueprintProducts;
+            session.restoreDraft(restoredDraft.previous, restoredDraft.spots, restoredDraft.plan);
         }
 
         // Subscribe to Validation Changes
@@ -714,7 +743,6 @@ export class FormPage extends Component {
             },
             onInteraction: () => {
                 window.FestappRuntime?.protectDraft();
-                this.analytics?.started();
             },
             onInput: (e, form, model) => {
                 if (e.type === 'input') FormValidator.handleInputValidation(e, form, session);
@@ -980,7 +1008,6 @@ export class FormPage extends Component {
                      this.submitOrder(form, formModel, overlay || document.body, null,
                          snapshot ? {...snapshot,userAgent:window.navigator.userAgent} : null);
                  }, () => {
-                     this.analytics?.page('product');
                      if (this.identityFooter) this.pageHost.append(this.identityFooter.host);
                  }, precalculatedPayload);
                  this.analytics?.review(precalculatedPayload, this.currentSession);

@@ -514,7 +514,8 @@ test('lease binds instance and generation; a revoked choice does not stop host e
  const source={read:context=>{assert.equal(context.processingRevision,'a');return choice;},subscribe:fn=>{notify=fn;return ()=>{};}};
  const disconnect=dom.window.FestappEmbed.connectMeasurementConsent(frame,source);const leaseId=last().measurement.leaseId;assert.ok(leaseId);
  const measurementEnvelope=()=>({protocol:measurementProtocol,manifest:measurement,generation:7,leaseId});
- const emit=(m=measurementEnvelope(),origin,source)=>send('analytics',{measurement:m,payload:{event:'page_view'}},origin,source);
+ const viewItem={event:'view_item',ecommerce:{currency:'CZK',items:[{item_id:'product_1',item_name:'Ticket',price:10,quantity:1}]}};
+ const emit=(m=measurementEnvelope(),origin,source)=>send('analytics',{measurement:m,payload:viewItem},origin,source);
  emit();assert.equal(dom.window.dataLayer,undefined,'activate handshake required');
  send('measurement-activate',{measurement:measurementEnvelope()});emit();assert.equal(dom.window.dataLayer.filter(p=>p.event).length,1);
  emit({...measurementEnvelope(),generation:6});emit({...measurementEnvelope(),leaseId:'stale'});emit(measurementEnvelope(),'https://evil.invalid');emit(measurementEnvelope(),undefined,{});
@@ -534,11 +535,15 @@ test('host dataLayer receives the contact only on conversions and clears it afte
  const f=measurementHost();
  const m={protocol:measurementProtocol,manifest:measurement,generation:1,leaseId:f.last().measurement.leaseId};f.send('measurement-activate',{measurement:m});
  f.send('analytics',{measurement:m,payload:{event:'generate_lead',event_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',currency:'CZK',value:0,lead_source:'waitlist',user_data:{email:'buyer@example.test',phone_number:'+420601234567',first_name:'PRIVATE'}}});
- f.send('analytics',{measurement:m,payload:{event:'page_view',user_data:{email:'buyer2@example.test'}}});
- const layer=f.dom.window.dataLayer;
- assert.deepEqual(plain(layer.find(p=>p.event==='generate_lead').user_data),{email:'buyer@example.test',phone_number:'+420601234567'});
- assert.equal(layer.find(p=>p.event==='form_page_view').user_data,undefined);
- assert.deepEqual(plain(layer[layer.findIndex(p=>p.event==='generate_lead')+1]),{user_data:null,form_embedded:false});assert.doesNotMatch(JSON.stringify(layer),/PRIVATE|buyer2/);f.dom.window.close();
+ f.send('analytics',{measurement:m,payload:{event:'view_item',user_data:{email:'buyer2@example.test'},ecommerce:{currency:'CZK',items:[{item_id:'product_1',item_name:'Ticket',price:10,quantity:1}]}}});
+ f.send('analytics',{measurement:m,payload:{event:'page_view',user_data:{email:'buyer3@example.test'}}});
+ const layer=plain(f.dom.window.dataLayer);
+ assert.deepEqual(layer,[
+  {event:'festapp_generate_lead',event_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',lead_source:'waitlist',value:0,currency:'CZK',user_data:{email:'buyer@example.test',phone_number:'+420601234567'},_clear:true},
+  {user_data:null,event_id:null,lead_source:null,value:null,currency:null},
+  {event:'festapp_view_item',ecommerce:{currency:'CZK',items:[{item_id:'product_1',item_name:'Ticket',price:10,quantity:1}],value:10},_clear:true},
+ ],'one reset follows only the conversion; page context is never pushed');
+ assert.doesNotMatch(JSON.stringify(layer),/PRIVATE|buyer2|buyer3|form_embedded|page_type/);f.dom.window.close();
 });
 
 function child(){
@@ -943,7 +948,7 @@ test('host transport requires an explicit opt-in and live changes preserve the b
   assert.ok(inits.length>before);assert.equal(inits.at(-1)[0].dataLayer,enabled);
  }
 });
-test('host context and every event carry strict form_embedded with no host URL data',()=>{
+test('host publishes only the seven festapp_ events, self-contained and without host URL data',()=>{
  const f=measurementHost();
  const m={protocol:measurementProtocol,manifest:measurement,generation:1,leaseId:f.last().measurement.leaseId};
  f.send('measurement-activate',{measurement:m});
@@ -951,16 +956,20 @@ test('host context and every event carry strict form_embedded with no host URL d
  const payloads=[{page_type:'sale_opening',user_type:'b2c',language:'cs'},
   ...['page_view','form_start','form_submit_error'].map(event=>({event})),
   {event:'generate_lead',event_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',currency:'CZK',value:0,lead_source:'waitlist'},
-  ...['view_item','add_to_cart','remove_from_cart','begin_checkout','add_payment_info','purchase'].map(event=>({event,ecommerce:{...ecommerce,payment_type:'bank_transfer',transaction_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44'}}))];
+  ...['view_item','add_to_cart','remove_from_cart','begin_checkout','add_payment_info','purchase'].map(event=>({event,ecommerce:{...ecommerce,payment_type:'bank_transfer',transaction_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44'}})),
+  {event:'meta_purchase',event_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,
+   ecommerce:{...ecommerce,payment_type:'card',transaction_id:'c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44'}}];
  for(const payload of payloads)f.send('analytics',{measurement:m,payload:{...payload,form_embedded:false,page_location:'https://host.invalid/private',page_referrer:'https://private.invalid'}});
- const pushes=plain(f.dom.window.dataLayer),events=pushes.filter(p=>p.event||p.page_type);
- assert.equal(events.length,payloads.length);
- assert.equal(events.some(p=>p.event==='page_view'),false);assert.equal(events.filter(p=>p.event==='form_page_view').length,1);
- assert.deepEqual(events[0],{page_type:'sale_opening',user_type:'b2c',language:'cs',form_embedded:true});
- for(const payload of events){assert.equal(payload.form_embedded,true);assert.equal(payload.page_location,undefined);assert.equal(payload.page_referrer,undefined);}
- for(const payload of pushes.filter(p=>!p.event&&!p.page_type&&'form_embedded' in p))assert.equal(payload.form_embedded,false,'host marker is scoped to one measurement push');
+ const pushes=plain(f.dom.window.dataLayer);
+ assert.deepEqual(pushes.map(p=>p.event??'reset'),['festapp_generate_lead','reset','festapp_view_item','festapp_add_to_cart','festapp_remove_from_cart',
+  'festapp_begin_checkout','festapp_add_payment_info','festapp_purchase','reset']);
+ for(const payload of pushes.filter(p=>p.event)){
+  assert.equal(payload._clear,true);
+  for(const key of ['form_embedded','page_type','user_type','language','page_location','page_referrer','meta_purchase_expires_at'])assert.equal(key in payload,false,key);
+ }
+ assert.equal(pushes.some(p=>p.ecommerce===null&&p.event),false,'no separate pre-clear push');
  f.frame.removeAttribute('data-festapp-datalayer');
- f.send('analytics',{measurement:m,payload:{event:'page_view'}});assert.equal(f.dom.window.dataLayer.length,pushes.length,'opt-out never writes host events');
+ f.send('analytics',{measurement:m,payload:{event:'view_item',ecommerce}});assert.equal(f.dom.window.dataLayer.length,pushes.length,'opt-out never writes host events');
  f.dom.window.close();
 });
 
@@ -987,43 +996,38 @@ function retainedMeasurementHost(t) {
  return {...f,layer,state,events,activate};
 }
 
-test('embedded marker does not leak into later native website events',t=>{
+const hostOrder='c5c624bd-01b6-4dcf-9bf9-00dcb73a7b44',hostItems=[{item_id:'product_11',item_name:'Koncert',price:100,quantity:1}];
+test('conversions reset only their own keys and never inherit website values',t=>{
  const f=retainedMeasurementHost(t),a=f.activate(0);
- a.emit({page_type:'product',language:'cs'});
- f.layer.push({event:'website_after_context'});
- a.emit({event:'page_view'});
- f.layer.push({event:'page_view'});
- a.emit({event:'form_start'});
- f.layer.push({event:'website_after_interaction'});
- assert.deepEqual(f.events.map(({event,form_embedded})=>[event,form_embedded]),[
-  ['website_after_context',false],['form_page_view',true],['page_view',false],
-  ['form_start',true],['website_after_interaction',false]
- ]);
+ f.layer.push({site_section:'tickets',payment_status:'website-status',value:999,currency:'EUR',lead_source:'website'});
+ a.emit({event:'purchase',event_id:hostOrder,meta_purchase_allowed:false,user_data:{email:'buyer@example.test'},
+  ecommerce:{currency:'CZK',transaction_id:hostOrder,payment_type:'bank_transfer',items:hostItems}});
+ f.layer.push({event:'website_after_purchase'});
+ a.emit({event:'generate_lead',event_id:hostOrder,currency:'CZK',value:0,lead_source:'sale_opening_notification'});
+ f.layer.push({event:'website_after_lead'});
+ const at=name=>f.events.find(event=>event.event===name);
+ assert.equal(at('festapp_purchase').user_data.email,'buyer@example.test');
+ assert.equal(at('festapp_purchase').payment_status,null,'a purchase without status never reads the website status');
+ for(const key of ['ecommerce','user_data','event_id','payment_status','meta_purchase_allowed'])assert.equal(at('website_after_purchase')[key],null,'after purchase '+key);
+ assert.deepEqual([at('website_after_purchase').value,at('website_after_purchase').currency,at('website_after_purchase').lead_source],[999,'EUR','website'],
+  'a purchase never resets keys it did not set');
+ assert.equal(at('festapp_generate_lead').user_data,null,'a lead without contact never inherits one');
+ for(const key of ['user_data','event_id','lead_source','value','currency'])assert.equal(at('website_after_lead')[key],null,'after lead '+key);
+ assert.equal(at('website_after_lead').site_section,'tickets');
+ assert.equal(f.events.some(event=>'form_embedded' in event||'page_type' in event),false);
 });
 
-test('interleaved embeds retain their own page context and clear it across grants',t=>{
+test('interleaved embeds publish self-contained events and a retired grant publishes nothing',t=>{
  const f=retainedMeasurementHost(t),a=f.activate(0),b=f.activate(1);
  a.emit({page_type:'product',language:'cs'});
- b.emit({page_type:'sale_opening',language:'en'});
- a.emit({event:'page_view'});
- b.emit({event:'form_start'});
- a.emit({event:'form_start',page_type:'sale_opening',language:'de'});
- assert.deepEqual(f.events.map(({event,page_type,language})=>[event,page_type,language]),[
-  ['form_page_view','product','cs'],['form_start','sale_opening','en'],['form_start','product','cs']
- ]);
+ a.emit({event:'view_item',ecommerce:{currency:'CZK',items:hostItems}});
+ b.emit({event:'add_to_cart',ecommerce:{currency:'EUR',items:[{...hostItems[0],price:4}]}});
+ a.emit({event:'begin_checkout',ecommerce:{currency:'CZK',items:hostItems}});
+ assert.deepEqual(f.events.map(({event,ecommerce})=>[event,ecommerce.currency,ecommerce.value]),[
+  ['festapp_view_item','CZK',100],['festapp_add_to_cart','EUR',4],['festapp_begin_checkout','CZK',100]]);
  const next=f.activate(0,2);
- a.emit({page_type:'confirmation',language:'de'}); // Retired generation cannot replace context.
- next.emit({event:'form_start'});
- assert.equal(f.events.at(-1).page_type,null);
- assert.equal(f.events.at(-1).language,null);
- next.emit({page_type:'checkout'});
- b.emit({page_type:'sale_opening',language:'en'});
- next.send('measurement-activate',{measurement:next.grant}); // Duplicate ACK preserves current context.
- next.emit({event:'form_start'});
- assert.equal(f.events.at(-1).page_type,'checkout');
- assert.equal(f.events.at(-1).language,null,'missing language never borrows the other frame language');
- const changed=f.activate(0,3,{...measurement,form_link:'a',processing_revision:'new-scope'});
- changed.emit({event:'page_view'});
- assert.equal(f.events.at(-1).page_type,null,'a new scope never reuses the prior page context');
- assert.equal(f.events.at(-1).language,null);
+ a.emit({event:'view_item',ecommerce:{currency:'CZK',items:hostItems}});
+ assert.equal(f.events.length,3,'a retired generation cannot publish');
+ next.emit({event:'view_item',ecommerce:{currency:'CZK',items:hostItems}});
+ assert.equal(f.events.length,4);
 });

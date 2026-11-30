@@ -50,7 +50,6 @@ export function createPaymentReturnMeasurement(win) {
                 const choice = savedLocalMeasurementConsent(session.policy, win);
                 if (published.has(purchase.event_id) || (!choice.analytics && !choice.marketing)) return;
                 runtime.updateConsent(choice);
-                session.record({page_type:'confirmation'});
                 if (session.record({...purchase,meta_purchase_allowed:purchase.meta_purchase_allowed === true && choice.marketing}))
                     published.add(purchase.event_id);
             },

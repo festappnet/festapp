@@ -264,7 +264,7 @@ Protokol 1 musí zachovat kompatibilitu se staršími instalacemi.
 Měření je ve výchozím stavu vypnuté. Vyžaduje všechna uložená povolení, platné
 zásady, aktuální policy a schválený hostitelský origin. Na souhlas nečeká: skripty se
 načtou hned a volba návštěvníka jde do Consent Mode, který vyhodnocuje kontejner
-pořadatele. Událost `generate_lead` nese `user_data` s e-mailem a
+pořadatele. Události `festapp_purchase` a `festapp_generate_lead` nesou `user_data` s e-mailem a
 telefonem. Za nastavení tagů a použití údajů odpovídá pořadatel. Porucha CMP ani
 starší helper nebrání nákupu ani layoutu.
 
@@ -278,12 +278,16 @@ WordPress a Joomla nabízejí volbu `measurement="host"` nebo `"unit"`; chyběj�
 kontakty při konverzi a identifikátory transakcí. Volba transportu sama neuděluje
 souhlas ani nezapíná měření.
 Obě cesty vyžadují schválený origin a nezobrazují vlastní lištu souhlasu. Přímé
-návštěvy dál používají runtime a Klaro. Hostitelský kontext i každá událost nesou
-`form_embedded: true`; místo `page_view` se v obou transportech posílá
-`form_page_view` se stejnou deduplikací podle `page_type`. Přímé návštěvy zachovávají
-`page_view`. Na komunikačním kanálu zůstává vždy `page_view`; společný kontrakt
-přejmenovává událost až při zápisu do cílového dataLayer. Starší příjemci tak
-událost nezahodí a do své aktualizace zachovají dosavadní výstup.
+návštěvy dál používají runtime a Klaro. Do dataLayer jdou v obou transportech jen
+události `festapp_view_item`, `festapp_add_to_cart`, `festapp_remove_from_cart`,
+`festapp_begin_checkout`, `festapp_add_payment_info`, `festapp_purchase` a
+`festapp_generate_lead`. Každá je samostatná a nese `_clear: true`, po nákupu a
+registraci následuje jediný záznam, který vynuluje právě klíče dané události, a žádná
+událost nenese `form_embedded`, `page_type`, `user_type` ani `language`.
+Na komunikačním kanálu zůstávají vydané názvy (`purchase`, `page_view` atd.);
+společný kontrakt je přejmenuje až při zápisu do cílového dataLayer. Starší
+příjemci tak událost nezahodí a do své aktualizace zachovají dosavadní výstup.
+Podrobnosti jsou v [kontraktu měření](form-datalayer.md#datalayer-events).
 Napojení hostitelské lišty na runtime je volitelné a předává jen stav souhlasu:
 
 ```js

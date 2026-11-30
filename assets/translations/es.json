@@ -460,7 +460,7 @@
     "purchaseTiming": "Evento de compra",
     "purchaseTimingHelp": "Con transferencia y efectivo se envía en la página de agradecimiento justo después de realizar el pedido, incluso antes del pago. Con tarjeta, solo después de confirmar el pago. El parámetro payment_status indica si está pagado (paid) o pendiente de pago (pending).",
     "measurementBrowserChannel": "Medición en el navegador",
-    "measurementMetaCapiHelp": "Festapp envía las compras pagadas a Meta desde el servidor después de emparejar el pago. Si el Pixel de Meta funciona en su GTM, no envíe Purchase desde eventos purchase con meta_purchase_allowed = false. De lo contrario, Meta cuenta las compras dos veces, incluidos los pedidos sin pagar.",
+    "measurementMetaCapiHelp": "Festapp envía las compras pagadas a Meta desde el servidor después de emparejar el pago. Si el Pixel de Meta funciona en su GTM, no envíe Purchase desde eventos festapp_purchase con meta_purchase_allowed = false. De lo contrario, Meta cuenta las compras dos veces, incluidos los pedidos sin pagar.",
     "measurementPolicySummary": "Política de privacidad",
     "measurementBannerFallback": "Se usa cuando el formulario se abre por separado.",
     "measurementBasics": "Ajustes básicos",

@@ -787,7 +787,7 @@
     "purchaseTiming": "Udalosť purchase",
     "purchaseTimingHelp": "Pri prevode a hotovosti sa posiela na ďakovnej stránke hneď po odoslaní objednávky, aj keď ešte nie je zaplatená. Pri platbe kartou až po potvrdení platby. Parameter payment_status ukazuje, či je zaplatené (paid), alebo sa na platbu čaká (pending).",
     "measurementBrowserChannel": "Meranie na webe",
-    "measurementMetaCapiHelp": "Zaplatené nákupy posiela Festapp do Mety zo servera až po spárovaní platby. Ak máte Meta Pixel v GTM, nastavte, aby z udalosti purchase s meta_purchase_allowed = false neposielal Purchase. Inak Meta započíta nákup dvakrát a aj s nezaplatenými objednávkami.",
+    "measurementMetaCapiHelp": "Zaplatené nákupy posiela Festapp do Mety zo servera až po spárovaní platby. Ak máte Meta Pixel v GTM, nastavte, aby z udalosti festapp_purchase s meta_purchase_allowed = false neposielal Purchase. Inak Meta započíta nákup dvakrát a aj s nezaplatenými objednávkami.",
     "measurementPolicySummary": "Zásady",
     "measurementBannerFallback": "Použije sa v samostatne otvorenom formulári.",
     "measurementBasics": "Základ",

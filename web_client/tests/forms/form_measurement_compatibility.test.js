@@ -35,7 +35,8 @@ for (const [name,Client,manifestForClient,source,manifestForWorker,expectsActive
  assert.equal(active,expectsActive);
  const sent=transport.track({...purchase,user_data:{email:'buyer@example.test'}});
  assert.equal(sent,expectsActive);
- const conversions=worker.window.dataLayer.filter(entry=>entry.event==='purchase');
+ // A current runtime publishes festapp_purchase; a released one keeps purchase.
+ const conversions=worker.window.dataLayer.filter(entry=>entry.event===(source===runtimeSource?'festapp_purchase':'purchase'));
  assert.equal(conversions.length,expectsActive?1:0);
  if(expectsActive)assert.equal(Boolean(conversions[0].user_data),contact);
  else {for(const {fn,delay} of [...timers.values()])if(delay===8000)fn();assert.equal(transport.frame,null);}

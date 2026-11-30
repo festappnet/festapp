@@ -1,13 +1,10 @@
 import { FormModel } from '../../../src/components/forms/form_models.js';
 import { FormSession } from '../../../src/components/forms/form_session.js';
 import { FormRenderer } from '../../../src/components/forms/form_renderer.js';
-import { FormDataLayer } from '../../../src/components/forms/form_datalayer.js';
-
-// The bridge is a local consent/transport stub; renderer, session and event projection are real.
+// Renderer and session are real. The dataLayer no longer has a form_start event;
+// trusted first interaction still protects the draft, so it is recorded here.
 const policy = {enabled:true, organization_allowed:true, runtime_supported:true, eligible:true, valid_for_seconds:60};
-let layer;
 window.resetFixture = ({consent = true, restored = false} = {}) => {
-    layer?.dispose();
     document.querySelectorAll('input.flatpickr-input').forEach(input => input._flatpickr?.destroy());
     const fields = [
         {id: 1, type: 'email'},
@@ -25,11 +22,10 @@ window.resetFixture = ({consent = true, restored = false} = {}) => {
     }
     window.sent = [];
     window.allowed = consent;
-    const sink = {record: payload => { if (!window.allowed) return false; window.sent.push(payload); return true; }};
-    layer = new FormDataLayer({model, sink});
+    let started = false;
     FormRenderer.render(document.querySelector('main'), session, model, false, {
         onInput: (event, form) => session.handleInput(event, form),
-        onInteraction: ((currentLayer) => () => currentLayer.started())(layer),
+        onInteraction: () => { if (!started && window.allowed) { started = true; window.sent.push({interaction: 'first'}); } },
     });
 };
 window.resetFixture();

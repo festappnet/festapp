@@ -71,13 +71,13 @@ function bootstrap(t,consent={analytics:true,marketing:true},manifestOverride=ma
 }
 for(const [consent,ads] of [[null,'denied'],[false,'denied'],[true,'denied'],[{analytics:true},'denied'],[{marketing:true},'granted'],[{analytics:false,marketing:false},'denied']])test('bootstrap always runs Unit code and events for '+JSON.stringify(consent),t=>{
  const f=bootstrap(t,consent);f.send('init');f.send('event',{payload:purchase});assert.equal(unitScripts(f),1);assert.ok(f.win.document.querySelector('script[src]').src.includes('GTM-AB12'));
- assert.equal(f.win.dataLayer[0][1],'default');assert.equal(f.win.dataLayer[0][2].ad_storage,ads);assert.equal(f.win.dataLayer.filter(p=>p.event==='purchase').length,1);
+ assert.equal(f.win.dataLayer[0][1],'default');assert.equal(f.win.dataLayer[0][2].ad_storage,ads);assert.equal(f.win.dataLayer.filter(p=>p.event==='festapp_purchase').length,1);
 });
 test('a later choice updates Consent Mode and the event context without running Unit code again',t=>{
  const f=bootstrap(t,false);f.send('init');f.send('consent',{consent:{analytics:true,marketing:true}});f.send('consent',{generation:6,consent:false});
  const entries=[...f.win.dataLayer];const update=entries.filter(p=>p[0]==='consent' && p[1]==='update').at(-1);assert.equal(update[2].ad_user_data,'granted');
  assert.equal(entries.filter(p=>p.event==='festapp_consent_update').length,1);assert.equal(unitScripts(f),1);
- f.send('event',{payload:purchase});assert.equal(JSON.stringify(f.win.dataLayer.find(p=>p.event==='purchase').festapp_consent),'{"analytics":true,"marketing":true}');
+ f.send('event',{payload:purchase});assert.equal(JSON.stringify(f.win.dataLayer.find(p=>p.event==='festapp_purchase').festapp_consent),'{"analytics":true,"marketing":true}');
 });
 test('runtime transport sends a later choice only after init',t=>{
  const f=fixture(t),r=f.transport;const sent=[];r.activate(f.grant);const post=r.frame.contentWindow.postMessage;
@@ -92,9 +92,9 @@ test('bootstrap rejects mismatched snapshot before code and establishes Consent 
  assert.equal(entries[0][0],'consent');assert.equal(entries[0][1],'default');assert.equal(entries[0][2].ad_storage,'granted');assert.equal(entries[1][1],'update');assert.equal(entries[0][2].personalization_storage,'granted');assert.equal(entries[0][2].functionality_storage,'granted');assert.equal(entries[0][2].security_storage,'granted');
  assert.equal(f.win.document.querySelectorAll('script[src]').length,1);assert.ok(f.win.document.querySelector('script[src]').src.includes('GTM-AB12'));
  f.send('event',{payload:{...purchase,user_data:{email:'buyer@example.test',phone_number:'+420601234567',first_name:'PRIVATE'}}});
- assert.equal(entries.filter(p=>p.event==='purchase').length,1);assert.equal(JSON.stringify(entries.find(p=>p.event==='purchase').user_data),'{"email":"buyer@example.test","phone_number":"+420601234567"}');
+ assert.equal(entries.filter(p=>p.event==='festapp_purchase').length,1);assert.equal(JSON.stringify(entries.find(p=>p.event==='festapp_purchase').user_data),'{"email":"buyer@example.test","phone_number":"+420601234567"}');
  assert.doesNotMatch(JSON.stringify(entries),/PRIVATE/);assert.equal(entries.at(-1).user_data,null,'the contact does not carry over to later events');
- f.send('event',{generation:6,payload:purchase});assert.equal(entries.filter(p=>p.event==='purchase').length,1);
+ f.send('event',{generation:6,payload:purchase});assert.equal(entries.filter(p=>p.event==='festapp_purchase').length,1);
 });
 test('isolated Google tags receive cross-site cookie flags before loading without changing consent',t=>{
  const f=bootstrap(t,false);f.send('init');const entries=[...f.win.dataLayer];
@@ -150,18 +150,20 @@ for(const embedded of [false,true])test('runtime init carries parent embed state
  r.frame.contentWindow.postMessage=data=>sent.push(data);f.message('ready');
  assert.equal(sent[0].context.form_embedded,embedded,'parent state overrides campaign input');
 });
-for(const value of [true,false,undefined,null,1,0,'true','false',{},[]])test('bootstrap sanitizes embed state in context pushes: '+JSON.stringify(value),t=>{
- const expected=value===true,f=bootstrap(t,false);
+for(const value of [true,false,undefined,null,1,0,'true','false',{},[]])test('bootstrap keeps embed state on the wire and out of the dataLayer: '+JSON.stringify(value),t=>{
+ const f=bootstrap(t,false);
  f.send('init',{context:{page_location:parent+'/form/summer',form_embedded:value}});
  const entries=f.win.dataLayer,initial=entries.find(p=>p.page_location);
- assert.deepEqual(JSON.parse(JSON.stringify(initial)),{page_location:parent+'/form/summer',form_embedded:expected,festapp_consent:{analytics:false,marketing:false}});
+ assert.deepEqual(JSON.parse(JSON.stringify(initial)),{page_location:parent+'/form/summer',festapp_consent:{analytics:false,marketing:false}});
  assert(entries.indexOf(initial)<entries.findIndex(p=>p.event==='gtm.js'));
- const pageEvent=expected?'form_page_view':'page_view';
- f.send('event',{payload:{event:'page_view',form_embedded:!expected}});
+ f.send('event',{payload:{event:'page_view',form_embedded:true}});
  f.send('event',{payload:purchase});f.send('consent',{consent:true});
- assert.equal(entries.some(p=>p.event===(expected?'page_view':'form_page_view')),false);
- for(const event of [pageEvent,'purchase'])assert.equal(entries.find(p=>p.event===event).form_embedded,expected,'events carry context');
- assert.equal(attributionContext({page_location:parent+'/form/summer',form_embedded:value}).form_embedded,expected);
+ assert.equal(entries.some(p=>['page_view','form_page_view'].includes(p.event)),false);
+ const conversion=entries.find(p=>p.event==='festapp_purchase');
+ assert.equal(conversion.page_location,parent+'/form/summer','events carry the validated attribution');
+ assert.equal('form_embedded' in conversion,false);
+ assert.equal(entries.some(p=>p && typeof p==='object' && !Object.hasOwn(p,'0') && 'form_embedded' in p),false);
+ assert.equal(attributionContext({page_location:parent+'/form/summer',form_embedded:value}).form_embedded,value===true,'the wire context is unchanged');
 });
 
 for(const embedded of [false,true])test('runtime preserves the wire page event across receiver upgrades: '+embedded,t=>{
@@ -171,15 +173,20 @@ for(const embedded of [false,true])test('runtime preserves the wire page event a
  assert.deepEqual(sent.filter(m=>m.type==='event').map(m=>m.payload.event),['page_view']);
 });
 
-test('isolated runtime attaches its validated page context to each event',t=>{
- const f=bootstrap(t);f.send('init');
+test('isolated runtime publishes only the seven festapp_ events, each with its attribution',t=>{
+ const f=bootstrap(t);f.send('init');const before=f.win.dataLayer.length;
  f.send('event',{payload:{page_type:'sale_opening',language:'cs'}});
- f.send('event',{payload:{event:'form_start',page_type:'product',language:'de'}});
- const event=f.win.dataLayer.find(p=>p.event==='form_start');
- assert.equal(event.page_type,'sale_opening');assert.equal(event.language,'cs');
- f.send('event',{payload:{page_type:'checkout'}});
- f.send('event',{payload:{event:'form_submit_error'}});
- assert.equal(f.win.dataLayer.find(p=>p.event==='form_submit_error').language,null);
+ for(const event of ['page_view','form_start','form_submit_error'])f.send('event',{payload:{event}});
+ assert.equal(f.win.dataLayer.length,before,'page context and technical events stay on the wire');
+ const ecommerce={currency:'CZK',items:[{item_id:'product_11',item_name:'Koncert',price:100,quantity:1}]};
+ f.send('event',{payload:{event:'view_item',ecommerce}});
+ f.send('event',{payload:{event:'add_payment_info',ecommerce:{...ecommerce,payment_type:'bank_transfer',payment_method:'cash'}}});
+ const [view,payment]=f.win.dataLayer.slice(before).map(p=>JSON.parse(JSON.stringify(p)));
+ assert.deepEqual(view,{page_location:parent+'/form/summer?gclid=click',gclid:'click',festapp_consent:{analytics:true,marketing:true},
+  event:'festapp_view_item',ecommerce:{...ecommerce,value:100},_clear:true});
+ assert.equal(payment.ecommerce.payment_type,'cash');assert.equal('payment_method' in payment.ecommerce,false);
+ assert.equal(f.win.dataLayer.length,before+2,'no reset follows funnel events');
+ for(const key of ['page_type','user_type','language','form_embedded'])assert.doesNotMatch(JSON.stringify(f.win.dataLayer.slice(before)),new RegExp(key));
 });
 
  test('Worker admits the bounded32+10 effective host projection and rejects overflow',async()=>{
@@ -190,18 +197,15 @@ test('isolated runtime attaches its validated page context to each event',t=>{
   assert.equal((await serveMeasurement(request,env,async()=>({...config,ancestor_origins:[...ancestors,'https://overflow.example']}))).status,404);
  });
 
-test('Meta companion clears contacts and routing before later isolated events',t=>{
- const f=bootstrap(t);f.send('init');
+test('the legacy Meta companion is not published and a purchase is followed by one full reset',t=>{
+ const f=bootstrap(t);f.send('init');const entries=f.win.dataLayer,before=entries.length;
  f.send('event',{payload:{...purchase,event:'meta_purchase',meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,user_data:{email:'buyer@example.test'}}});
- const entries=f.win.dataLayer;
- assert.equal(entries.filter(p=>p.event==='meta_purchase').length,1);
- assert.equal(entries.at(-1).user_data,null);
- assert.equal(entries.at(-1).ecommerce,null);
- assert.equal(entries.at(-1).event_id,null);
- assert.equal(entries.at(-1).meta_purchase_allowed,null);
- f.send('event',{payload:{event:'form_start'}});
+ assert.equal(entries.length,before);
+ f.send('event',{payload:{...purchase,payment_status:'pending',user_data:{email:'buyer@example.test'}}});
+ assert.equal(entries.length,before+2);
+ assert.deepEqual(JSON.parse(JSON.stringify(entries.at(-1))),{ecommerce:null,user_data:null,event_id:null,payment_status:null,meta_purchase_allowed:null});
+ f.send('event',{payload:{event:'generate_lead',event_id:purchase.event_id,currency:'CZK',value:0,lead_source:'waitlist'}});
  const retained=Object.assign({},...entries.filter(p=>p && !Object.hasOwn(p,'0')));
- assert.equal(retained.event,'form_start');
- assert.equal(retained.user_data,null);
- assert.equal(retained.meta_purchase_allowed,null);
+ assert.equal(retained.user_data,null);assert.equal(retained.lead_source,null);assert.equal(retained.meta_purchase_allowed,null);
+ assert.equal(entries.filter(p=>p.event==='festapp_generate_lead').length,1);
 });

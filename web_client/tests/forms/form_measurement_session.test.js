@@ -159,10 +159,12 @@ test('session alone owns approved-host eligibility and binds the host instance i
  f.session.reconcile();await f.session.refresh();assert.equal(f.session.state,'active');assert.equal(old({event:'page_view'}),false);
  answer={...answer,approved_hosts:[]};await f.session.refresh();assert.equal(f.transport.grant,null,'policy removal is owned by session');
 });
-test('a stale submission cannot change event-owner page state across reactivation',async t=>{
+test('a stale submission publishes no page context and at most one lead across reactivation',async t=>{
  const f=fixture(t);await f.start();const outcome=f.layer.captureSubmission();f.choose({analytics:true,marketing:true,leaseId:'one'});
- outcome(true,{ticketOrder:{analytics:registrationLead}});assert.equal(f.layer.pageType,'product');
- f.choose({analytics:true,marketing:true,leaseId:'two'});assert.equal(f.sent.some(p=>p.page_type==='confirmation'),false);
+ outcome(true,{ticketOrder:{analytics:registrationLead}});
+ f.choose({analytics:true,marketing:true,leaseId:'two'});outcome(true,{ticketOrder:{analytics:registrationLead}});
+ assert.equal(f.sent.some(p=>!p.event||p.page_type),false);
+ assert.ok(f.sent.filter(p=>p.event==='generate_lead').length<=1);
 });
 test('a delayed expiry timer cannot let policy renewal revive the expired grant',async t=>{
  let now=100000;const f=fixture(t,{clock:()=>now});await f.start();const expired=f.session.capture();

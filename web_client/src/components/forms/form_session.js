@@ -10,6 +10,11 @@ import { FormStrings } from './form_strings.js';
 import { BlueprintStrings } from '../blueprint/blueprint_strings.js';
 import { FieldInputHandlerFactory } from './handlers/field_input_handler_factory.js';
 
+const availableAreaProduct = (binding, product) => product &&
+    String(product.id) === String(binding?.productId) && Number.isFinite(product.price) &&
+    product.is_hidden !== true && product.isAvailable !== false &&
+    product.is_dynamically_available !== false && product.is_available_dynamic_capacity !== false;
+
 export class FormSession extends EventTarget {
 
     constructor(formModel, {reservationStorage, backend = SupabaseService.endpoint} = {}) {
@@ -95,7 +100,7 @@ export class FormSession extends EventTarget {
     }
 
     // Restore answers by stable field/product IDs, never restore quoted prices.
-    restoreDraft(previous, freshSpots = []) {
+    restoreDraft(previous, freshSpots = [], plan = null) {
         const optionsFor = def => def.options || def.data?.options || [];
         const restoreValue = (def, value) => {
             if (def.type !== 'product_type') return value;
@@ -107,7 +112,18 @@ export class FormSession extends EventTarget {
             if (def) this.state.fields.set(id, restoreValue(def, value));
         }
         this.spotModels = new Map(freshSpots.map(spot => [String(spot.id), spot]));
-        this.state.tickets = previous.state.tickets.map(ticket => {
+        const areaQuantities = new Map();
+        this.state.tickets = previous.state.tickets.flatMap(ticket => {
+            const area = ticket._blueprintArea;
+            const product = plan?.areaProducts.get(area);
+            if (area) {
+                const quantity = (areaQuantities.get(area) ?? 0) + 1;
+                const available = plan?.areaAvailability.get(area);
+                if (!availableAreaProduct(plan?.areaBindings.get(area), product) ||
+                    String(ticket._blueprintProduct?.id) !== String(product.id) ||
+                    !Number.isInteger(available) || quantity > available) return [];
+                areaQuantities.set(area, quantity);
+            }
             const restored = { ...ticket, fields: [] };
             delete restored.spotPrice;
             const spot = this.spotModels.get(String(ticket.spot));
@@ -120,6 +136,21 @@ export class FormSession extends EventTarget {
                 delete restored.spotName;
             }
             for (const answer of ticket.fields || []) {
+                if (area && String(answer.product_type) === String(product.id)) {
+                    const currency = product.currency_code || product.currencyCode || product.currency || this.state.currency;
+                    const field = {...answer, price: product.price, currency_code: currency};
+                    restored._blueprintProduct = {
+                        id: product.id, title: product.title, type_title: product.type_title,
+                        price: product.price, currency_code: currency,
+                    };
+                    const def = this._getTicketSubDef(answer._subFieldId);
+                    if (!def || def.type !== 'product_type' || !optionsFor(def).some(option =>
+                        String(option.id) === String(answer.product_type) && option.isAvailable !== false)) {
+                        delete field._subFieldId;
+                    }
+                    restored.fields.push(field);
+                    continue;
+                }
                 const def = this._getTicketSubDef(answer._subFieldId);
                 if (!def || def.type === 'spot') continue;
                 const value = restoreValue(def, answer[def.type] ?? answer[def.id]);
@@ -131,7 +162,7 @@ export class FormSession extends EventTarget {
                 }
                 restored.fields.push(field);
             }
-            return restored;
+            return [restored];
         });
         this._syncPayloadFromState();
         this._recalculate();
@@ -420,9 +451,7 @@ export class FormSession extends EventTarget {
             this._syncPayloadFromState(); this._recalculate(); this._emitStateChanged();
             return 0;
         }
-        if (!product || String(product.id) !== String(binding.productId) ||
-            product.is_hidden === true || product.isAvailable === false || product.is_dynamically_available === false ||
-            product.is_available_dynamic_capacity === false || !Number.isFinite(product.price)) throw new Error('area_product_unavailable');
+        if (!availableAreaProduct(binding, product)) throw new Error('area_product_unavailable');
         // An existing field can supply presentation metadata, but the blueprint
         // catalog supplies the offer and does not require this duplicate field.
         const field = (this.formModel.offeredTicketProductFields || []).find(field =>

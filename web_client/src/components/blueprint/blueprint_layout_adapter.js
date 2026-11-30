@@ -55,6 +55,7 @@ export class BlueprintLayoutAdapter {
                 },
             });
         }
+        if (this.session) this.session.blueprintProducts = this.measurementProducts;
         this.session?.reconcileReservations?.([...this.models.values()], data);
     }
     // The host supplies only the permission-checked reader; this adapter updates
@@ -79,11 +80,34 @@ export class BlueprintLayoutAdapter {
     }
     get selectedSeats() { return [...this.models.values()].filter(s => s.state === SeatStates.SELECTED_BY_ME); }
     seatModel(nodeId) { return this.models.get(nodeId); }
+    #seatSelectable(model) {
+        return model.state === SeatStates.SELECTED_BY_ME || (model.state === SeatStates.AVAILABLE &&
+            model.productModel != null && model.productModel.isAvailable !== false &&
+            model.productModel.is_dynamically_available !== false && model.productModel.is_available_dynamic_capacity !== false);
+    }
+    #areaOffer(id) {
+        const product = this.areaProducts.get(id);
+        const available = this.areaAvailability.get(id) ?? 0;
+        const missingProduct = !this.areaBindings.has(id) || !product;
+        const closed = product?.isAvailable === false || product?.is_dynamically_available === false || product?.is_available_dynamic_capacity === false;
+        return {product, available, missingProduct,
+            selectable: !missingProduct && !closed && !this.areaReasons.get(id) && available > 0};
+    }
+    get measurementProducts() {
+        const offered = new Map();
+        for (const model of this.models.values()) {
+            if (model.productModel && this.#seatSelectable(model)) offered.set(model.productModel.id, model.productModel);
+        }
+        for (const id of this.areaBindings.keys()) {
+            const {product, selectable} = this.#areaOffer(id);
+            if (selectable) offered.set(product.id, product);
+        }
+        return [...offered.values()];
+    }
     get seatPresentation() {
         return Object.fromEntries([...this.models].map(([id, model]) => {
             const own = model.state === SeatStates.SELECTED_BY_ME;
-            const available = model.state === SeatStates.AVAILABLE || own;
-            const selectable = own || (available && model.productModel != null && model.productModel.isAvailable !== false && model.productModel.is_dynamically_available !== false && model.productModel.is_available_dynamic_capacity !== false);
+            const selectable = this.#seatSelectable(model);
             // The renderer selects optimistically before the hold completes.
             // Supply the authored fill up front so that pending checks keep it too.
             const fill = selectable
@@ -102,12 +126,8 @@ export class BlueprintLayoutAdapter {
     get capacityPresentation() {
         const ids = new Set([...this.areaBindings.keys(), ...(this.document.nodes || []).filter(n => n.kind === 'capacityArea').map(n => n.id)]);
         return Object.fromEntries([...ids].map(id => {
-            const product = this.areaProducts.get(id);
+            const {product, available, missingProduct, selectable} = this.#areaOffer(id);
             const quantity = this.session?.state?.tickets.filter(ticket => ticket._blueprintArea === id).length || 0;
-            const available = this.areaAvailability.get(id) ?? 0;
-            const missingProduct = !this.areaBindings.has(id) || !product;
-            const closed = product?.isAvailable === false || product?.is_dynamically_available === false || product?.is_available_dynamic_capacity === false;
-            const selectable = !missingProduct && !closed && !this.areaReasons.get(id) && available > 0;
             const reason = missingProduct ? 'standingNotConfigured' : available === 0 ? 'standingUnavailable' : 'standingSaleClosed';
             return [id, {
                 available: selectable ? available : 0,

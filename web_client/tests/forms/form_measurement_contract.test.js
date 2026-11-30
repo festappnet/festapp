@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {policy} from '../support/measurement_fixture.js';
 import {measurementManifest as frozenManifest} from '../fixtures/measurement_protocol_3/contract.mjs';
-import {measurementConsent, analyticsPayload, measurementDataLayerPayload, measurementManifest, sameMeasurementManifest} from '../../src/components/forms/form_measurement_contract.js';
+import {measurementConsent, analyticsPayload, measurementDataLayerPayload, measurementDataLayerReset, measurementManifest, sameMeasurementManifest} from '../../src/components/forms/form_measurement_contract.js';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const read=path=>readFileSync(new URL('../../../'+path,import.meta.url),'utf8');
@@ -45,18 +45,58 @@ test('the default notice and advertising purpose name advertising in every langu
 });
 
 
-test('dataLayer projection owns embedded event semantics without changing the wire contract', () => {
-    const page = {event: 'page_view', form_embedded: 'untrusted', private: 'secret'};
-    assert.deepEqual(analyticsPayload(page), {event: 'page_view'});
-    assert.deepEqual(measurementDataLayerPayload(page, {embedded: true}), {page_type: null, user_type: 'b2c', language: null, event: 'form_page_view', form_embedded: true});
-    for (const embedded of [false, undefined, 'true', 1]) {
-        assert.deepEqual(measurementDataLayerPayload(page, {embedded}), {page_type: null, user_type: 'b2c', language: null, event: 'page_view', form_embedded: false});
+const transaction='5f0a6f4e-2f4b-4c39-9b5e-1d2c3b4a5f60';
+const ticket={item_id:'product_2151',item_name:'Ticket',price:10,quantity:1,item_category:'Vstupenky',item_brand:'Letní fest'};
+const funnel=event=>({event,ecommerce:{currency:'CZK',items:[ticket]}});
+
+test('dataLayer receives exactly seven self-contained festapp_ events', () => {
+    for (const event of ['view_item','add_to_cart','remove_from_cart','begin_checkout']) {
+        assert.deepEqual(measurementDataLayerPayload(funnel(event)),
+            {event:'festapp_'+event, ecommerce:{currency:'CZK', items:[ticket], value:10}, _clear:true});
     }
-    assert.equal(page.event, 'page_view', 'projection does not mutate the source');
-    assert.equal(analyticsPayload({event: 'form_page_view'}), null, 'destination event is not a wire event');
-    assert.equal(measurementDataLayerPayload({event: 'unknown'}, {embedded: true}), null);
-    assert.deepEqual(measurementDataLayerPayload({page_type: 'sale_opening', language: 'cs'}, {embedded: true}),
-        {page_type: 'sale_opening', user_type: 'b2c', language: 'cs', form_embedded: true});
+    assert.deepEqual(measurementDataLayerPayload({...funnel('add_payment_info'),ecommerce:{...funnel('x').ecommerce,payment_type:'bank_transfer'}}),
+        {event:'festapp_add_payment_info', ecommerce:{currency:'CZK', items:[ticket], value:10, payment_type:'bank_transfer'}, _clear:true});
+    const purchase={event:'purchase',event_id:transaction,payment_status:'pending',meta_purchase_allowed:false,user_data:{email:'buyer@example.test',phone_number:'+420777123456',city:'secret'},
+        ecommerce:{transaction_id:transaction,currency:'CZK',payment_type:'bank_transfer',items:[ticket]}};
+    const layer=measurementDataLayerPayload(purchase);
+    assert.deepEqual(layer,{event:'festapp_purchase',event_id:transaction,payment_status:'pending',meta_purchase_allowed:false,
+        ecommerce:{transaction_id:transaction,value:10,currency:'CZK',payment_type:'bank_transfer',items:[ticket]},
+        user_data:{email:'buyer@example.test',phone_number:'+420777123456'},_clear:true});
+    assert.deepEqual(Object.keys(layer),['event','event_id','payment_status','meta_purchase_allowed','ecommerce','user_data','_clear']);
+    assert.equal(measurementDataLayerPayload({...purchase,user_data:undefined}).user_data,null,'no website contact can leak into a conversion');
+    const lead={event:'generate_lead',event_id:transaction,lead_source:'waitlist',value:0,currency:'EUR',user_data:{email:'buyer@example.test'}};
+    assert.deepEqual(measurementDataLayerPayload(lead),{event:'festapp_generate_lead',event_id:transaction,lead_source:'waitlist',value:0,currency:'EUR',
+        user_data:{email:'buyer@example.test'},_clear:true});
+    const all=JSON.stringify([...['view_item','add_to_cart','remove_from_cart','begin_checkout'].map(e=>measurementDataLayerPayload(funnel(e))),layer,measurementDataLayerPayload(lead)]);
+    for (const key of ['page_type','user_type','language','form_embedded','meta_purchase_expires_at','payment_method']) assert.doesNotMatch(all,new RegExp(key));
+});
+
+test('page context, technical events and the legacy Meta companion stay on the wire only', () => {
+    for (const input of [{page_type:'checkout',language:'cs'},{event:'page_view'},{event:'form_start'},{event:'form_submit_error'},{event:'form_page_view'},{event:'unknown'},
+        {event:'meta_purchase',event_id:transaction,meta_purchase_allowed:true,meta_purchase_expires_at:Date.now()+60000,
+            ecommerce:{transaction_id:transaction,currency:'CZK',payment_type:'card',items:[ticket]}}]) {
+        assert.equal(measurementDataLayerPayload(input),null,JSON.stringify(input));
+    }
+    // Wire validation is unchanged for released peers.
+    assert.deepEqual(analyticsPayload({event:'page_view',form_embedded:true}),{event:'page_view'});
+    assert.deepEqual(analyticsPayload({page_type:'checkout',language:'cs'}),{page_type:'checkout',user_type:'b2c',language:'cs'});
+    const input=funnel('view_item');measurementDataLayerPayload(input);
+    assert.deepEqual(input,funnel('view_item'),'projection does not mutate the source');
+});
+
+test('one reset follows only a conversion and nulls exactly the keys it set', () => {
+    const purchase=measurementDataLayerPayload({event:'purchase',event_id:transaction,meta_purchase_allowed:false,
+        ecommerce:{transaction_id:transaction,currency:'CZK',payment_type:'card',items:[ticket]}});
+    assert.equal(purchase.payment_status,null,'a missing status is stated, so a website value cannot reach the GA4 purchase tag');
+    assert.equal(purchase.user_data,null);
+    assert.deepEqual(measurementDataLayerReset(purchase),{ecommerce:null,user_data:null,event_id:null,payment_status:null,meta_purchase_allowed:null});
+    const lead=measurementDataLayerPayload({event:'generate_lead',event_id:transaction,lead_source:'waitlist',value:0,currency:'CZK'});
+    assert.deepEqual(measurementDataLayerReset(lead),{user_data:null,event_id:null,lead_source:null,value:null,currency:null},
+        'a lead never resets a website ecommerce, payment_status or meta_purchase_allowed');
+    for (const event of ['festapp_view_item','festapp_add_to_cart','festapp_remove_from_cart','festapp_begin_checkout','festapp_add_payment_info','purchase',undefined])
+        assert.equal(measurementDataLayerReset({event,ecommerce:{}}),null,event);
+    assert.equal(measurementDataLayerReset({event:'festapp_purchase'}),null,'nothing set, nothing reset');
+    assert.equal(measurementDataLayerReset(null),null);
 });
 
 test('current wire events survive a pre-change protocol 3 receiver during a rolling upgrade', async () => {
@@ -64,22 +104,11 @@ test('current wire events survive a pre-change protocol 3 receiver during a roll
     for (const event of ['page_view', 'form_start', 'form_submit_error']) {
         const wire = analyticsPayload({event});
         assert.deepEqual(previous.analyticsPayload(wire), wire);
-        assert.equal(measurementDataLayerPayload(wire, {embedded: true}).event,
-            event === 'page_view' ? 'form_page_view' : event);
+        assert.equal(measurementDataLayerPayload(wire), null, 'a new receiver no longer publishes it');
     }
-});
-
-test('destination projection rebuilds scoped page context without trusting event or context extras',()=>{
- const input={event:'form_start',page_type:'confirmation',language:'de'};
- const pageContext={page_type:'product',language:'cs',user_type:'staff',email:'private@example.test',page_location:'https://private.invalid'};
- assert.deepEqual(measurementDataLayerPayload(input,{embedded:true,pageContext}),
-  {page_type:'product',user_type:'b2c',language:'cs',event:'form_start',form_embedded:true});
- for(const pageContext of [null,{page_type:'private',language:'de'}]){
-  assert.deepEqual(measurementDataLayerPayload(input,{embedded:true,pageContext}),
-   {page_type:null,user_type:'b2c',language:null,event:'form_start',form_embedded:true});
- }
- assert.deepEqual(measurementDataLayerPayload({page_type:'checkout'},{embedded:true,pageContext}),
-  {page_type:'checkout',user_type:'b2c',form_embedded:true},'a new page replaces prior context completely');
+    const cash = analyticsPayload({event:'add_payment_info',ecommerce:{currency:'CZK',payment_type:'bank_transfer',payment_method:'cash',items:[ticket]}});
+    assert.equal(cash.ecommerce.payment_method,'cash');
+    assert.equal(previous.analyticsPayload(cash).ecommerce.payment_type,'bank_transfer','a released receiver keeps cash as a transfer');
 });
 
 // New scope fields fail closed with frozen peers; no version is manufactured.
@@ -116,4 +145,10 @@ test('order-time purchase carries valid status and compatible cash details to th
     const layer=measurementDataLayerPayload(purchase('pending'));
     assert.equal(layer.payment_status,'pending');
     assert.equal(layer.meta_purchase_allowed,false);
+    cash.ecommerce.payment_type='bank_transfer';
+    const cashLayer=measurementDataLayerPayload(cash);
+    assert.equal(cashLayer.ecommerce.payment_type,'cash','the dataLayer names cash directly');
+    assert.equal('payment_method' in cashLayer.ecommerce,false);
+    for (const payment_type of ['card','free']) assert.equal(measurementDataLayerPayload({...purchase('paid'),ecommerce:{...purchase('paid').ecommerce,payment_type}}).ecommerce.payment_type,payment_type);
+    assert.equal(analyticsPayload({...purchase('paid'),ecommerce:{...purchase('paid').ecommerce,payment_type:'cash'}}),null,'cash is never a wire payment type');
 });
