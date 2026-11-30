@@ -40,6 +40,7 @@ void main() {
             home: Scaffold(body: RichHtmlEditor(controller: controller)),
           ),
         );
+        await tester.pumpAndSettle();
         controller.focusNode.requestFocus();
         await tester.pumpAndSettle();
         expect(controller.focusNode.hasPrimaryFocus, isTrue);
@@ -89,4 +90,75 @@ void main() {
       variant: const TargetPlatformVariant({TargetPlatform.macOS}),
     );
   }
+
+  testWidgets(
+    'email body moves down from the start of a tall inline variable',
+    (tester) async {
+      final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
+      addTearDown(logs.dispose);
+      final controller = RichHtmlEditorController(
+        initialHtml: '<p>{{occasionTitle}}</p><p>Děkujeme za objednávku.</p>',
+        owner: const HtmlMediaOwner.none(),
+        authoring: EmailAuthoringProvider(
+          EmailTemplateModel(code: 'TICKET_ORDER_CONFIRMATION'),
+          field: EmailTargetField.body,
+          scenario: const EmailPreviewScenario(
+            templateCode: 'TICKET_ORDER_CONFIRMATION',
+            scenario: 'standard',
+            locale: 'cs',
+            tone: 'formal',
+            values: {
+              'occasionTitle':
+                  'Výroční ples kulturního spolku U Lípy pro '
+                  'obyvatele obce, jejich přátele a všechny hosty ze širokého okolí',
+            },
+            richCodes: {},
+            requiredLinks: [],
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 420,
+                child: RichHtmlEditor(controller: controller),
+              ),
+            ),
+          ),
+        ),
+      );
+      controller.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      final nodes = controller.editor.document.whereType<TextNode>().toList();
+      final start = DocumentPosition(
+        nodeId: nodes.first.id,
+        nodePosition: const TextNodePosition(offset: 0),
+      );
+      for (final expand in [false, true]) {
+        controller.editor.execute([
+          ChangeSelectionRequest(
+            DocumentSelection.collapsed(position: start),
+            SelectionChangeType.placeCaret,
+            SelectionReason.userInteraction,
+          ),
+        ]);
+        await tester.pump();
+        expect(controller.editor.composer.selection!.extent, start);
+        if (expand) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        if (expand) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        final selection = controller.editor.composer.selection!;
+        expect(selection.extent.nodeId, nodes.last.id);
+        expect(selection.base, expand ? start : selection.extent);
+      }
+      expect(controller.hasUserChanges, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
 }
