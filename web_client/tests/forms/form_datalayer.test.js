@@ -725,3 +725,30 @@ test('equal net prices with different discounts stay separate without creating c
  f.layer.review(f.session.payload,f.session);
  assert.deepEqual(f.last('begin_checkout').ecommerce.items.map(i=>[i.price,i.discount,i.quantity]),[[90,10,2]]);
 });
+
+for(const kind of ['ticket','seat','area']) for(const free of [false,true])
+ test(`adversarial ${kind} checkout keeps quote rounding and coupon removal, free=${free}`,()=>{
+  const f=layerFixture({fields:kind==='ticket'?[productField(4,[product(11,100)])]:[]});
+  const current={id:11,title:'Vstupenka',price:100,currency_code:'CZK'};
+  f.session.state.tickets=[{id:'first',_blueprintProduct:current},{id:'second',_blueprintProduct:current}];
+  f.session.payload.ticket=kind==='seat' ? [{spot:1},{spot:2}] :
+   [{fields:[{product_type:11}]},{fields:[{product_type:11}]}];
+  if(kind==='seat') for(const id of ['1','2']) f.session.spotModels.set(id,{productModel:current});
+  const nets=free?[0,0]:[89.99,90];
+  f.session.discountCode={valid:true,quote:{analyticsCoupon:couponReference,lines:nets.map(net=>({
+   productId:11,currency:'CZK',net,discount:100-net}))}};
+  f.layer.review(f.session.payload,f.session);f.layer.payment(f.session.payload,'stripe',f.session);
+  for(const event of ['begin_checkout','add_payment_info']) {
+   const ecommerce=f.last(event).ecommerce;
+   assert.equal(ecommerce.value,free?0:179.99);assert.equal(ecommerce.coupon,couponReference);
+   assert.deepEqual(ecommerce.items.map(i=>[i.price,i.quantity,i.discount]),free?[[0,2,100]]:[[89.99,1,10.01],[90,1,10]]);
+  }
+  assert.equal(f.last('add_payment_info').ecommerce.payment_type,free?'free':'card');
+  f.session.discountCode.valid=false;
+  f.layer.review(f.session.payload,f.session);f.layer.payment(f.session.payload,'stripe',f.session);
+  for(const event of ['begin_checkout','add_payment_info']) {
+   const ecommerce=f.last(event).ecommerce;
+   assert.equal(ecommerce.value,200);assert.equal(ecommerce.coupon,undefined);
+   assert.deepEqual(ecommerce.items.map(i=>[i.price,i.quantity,i.discount]),[[100,2,undefined]]);
+  }
+ });

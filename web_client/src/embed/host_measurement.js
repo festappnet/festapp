@@ -173,6 +173,9 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
                         if(payload.event==='meta_purchase' && !hasCurrentPurchaseConsent(readChoice(frame,record)))return true;
                         if(!payload.event)record.pageContext=payload;
                         window.dataLayer=window.dataLayer||[];
+                        // The host owns this global. Do not replace an incompatible
+                        // value or throw; a later usable layer receives new events.
+                        if(typeof window.dataLayer.push !== 'function')return true;
                         if(payload.ecommerce || payload.event==='generate_lead')window.dataLayer.push({ecommerce:null,user_data:null,meta_purchase_allowed:null,payment_status:null,event_id:null});
                         window.dataLayer.push(payload);
                         // The website shares this retained model. Scope our marker to
@@ -186,6 +189,7 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
                     // model, so only a conversion is followed by one reset.
                     const payload=measurementDataLayerPayload(data.payload);if(!payload)return true;
                     window.dataLayer=window.dataLayer||[];
+                    if(typeof window.dataLayer.push !== 'function')return true;
                     window.dataLayer.push(payload);
                     const reset=measurementDataLayerReset(payload);
                     if(reset)window.dataLayer.push(reset);

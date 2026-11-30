@@ -1045,3 +1045,24 @@ test('existing host embeds still receive one legacy event family',t=>{
  assert.ok(events.every(event=>event.form_embedded===true && event.page_type==='checkout'));
  assert.equal(f.dom.window.dataLayer.at(-1).form_embedded,false);
 });
+
+test('host measurement skips a replaced non-pushable dataLayer and resumes on recovery',t=>{
+ for(const version of ['2','']) {
+  const f=measurementHost(version);t.after(()=>f.dom.window.close());
+  const m={protocol:measurementProtocol,manifest:measurement,generation:1,leaseId:f.last().measurement.leaseId};
+  f.send('measurement-activate',{measurement:m});
+  const payload={event:'view_item',ecommerce:{currency:'CZK',items:hostItems}};
+  const errors=[];f.dom.window.addEventListener('error',event=>{errors.push(event.error);event.preventDefault();});
+  for(const replacement of [{},'another library', {push:42}]) {
+   f.dom.window.dataLayer=replacement;
+   f.send('analytics',{measurement:m,payload});
+   assert.equal(f.dom.window.dataLayer,replacement,'the host owns its replacement');
+  }
+  assert.deepEqual(errors,[],'an incompatible host layer must not throw from the message handler');
+  const received=[];f.dom.window.dataLayer={push:entry=>received.push(entry)};
+  f.send('analytics',{measurement:m,payload});
+  assert.equal(received.filter(entry=>entry.event).length,1,'custom GTM-compatible push remains supported');
+  f.dom.window.dataLayer=[];f.send('analytics',{measurement:m,payload});
+  assert.equal(f.dom.window.dataLayer.filter(entry=>entry.event).length,1,'later events resume without replay');
+ }
+});
