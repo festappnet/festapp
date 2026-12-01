@@ -158,6 +158,18 @@ BEGIN
         AND v_transaction.ingest_source IS DISTINCT FROM 'manual' THEN
         PERFORM public.publish_form_measurement_event_internal('order_fully_paid',v_order_id);
       END IF;
+      IF v_transaction.amount>0 THEN
+        PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
+          CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
+            THEN 'cash' ELSE 'bank_transfer' END,
+          v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date,now()),
+          coalesce(v_transaction.date>CASE
+            -- v_target is the locked pre-movement snapshot; a paid deposit
+            -- moves subsequent receipts onto the balance deadline (NULL = on site).
+            WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
+              least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
+            THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+      END IF;
     END IF;
   END IF;
 
@@ -172,7 +184,7 @@ BEGIN
     IF p_payment_info_id IS NOT NULL AND v_transaction.amount>0 THEN
       FOR v_order_id IN SELECT id FROM eshop.orders WHERE payment_info=p_payment_info_id LOOP
        PERFORM public.notification_center_payment_fact_internal(v_order_id,'transaction',p_transaction_id::text,
-        v_transaction.amount,v_transaction.currency::text,coalesce(v_transaction.date,now()),
+        v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date,now()),
         EXISTS(SELECT 1 FROM eshop.transaction_pairing_events WHERE transaction_id=p_transaction_id AND new_payment_info_id IS NOT NULL));
       END LOOP;
     END IF;

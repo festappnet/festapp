@@ -5,8 +5,11 @@ import { z } from 'zod';
 // existing hosted runner and domain SQL, not to this module.
 export const WEBHOOK_TYPES = Object.freeze({
     orderCreated: 'net.festapp.order.created.v1',
+    orderPaymentReceived: 'net.festapp.order.payment_received.v1',
     test: 'net.festapp.webhook.test.v1',
 });
+export const WEBHOOK_SUBSCRIPTION_TYPES = Object.freeze([WEBHOOK_TYPES.orderCreated, WEBHOOK_TYPES.orderPaymentReceived]);
+export const isOrderWebhookType = type => WEBHOOK_SUBSCRIPTION_TYPES.includes(type);
 export const WEBHOOK_LIMITS = Object.freeze({
     bodyBytes: 262144, attempts: 16, lifetimeMs: 72 * 60 * 60 * 1000,
     initialBackoffMs: 5000, maxBackoffMs: 6 * 60 * 60 * 1000,
@@ -26,7 +29,7 @@ export const webhookEnvelopeSchema = z.strictObject({
     // A valid envelope alone is never admission to send private domain data.
     data: z.record(z.string(), z.json()),
 }).superRefine((event, context) => {
-    const order = event.type === WEBHOOK_TYPES.orderCreated;
+    const order = isOrderWebhookType(event.type);
     if (order !== event.subject.startsWith('orders/'))
         context.addIssue({ code: 'custom', path: ['subject'], message: 'Event type and subject disagree' });
 });
@@ -34,12 +37,12 @@ export const webhookEnvelopeSchema = z.strictObject({
 /** Supply the persisted event ID and occurrence time; retries must not mint them. */
 export function createWebhookEvent({ eventId, organizationId, orderId, type, occurredAt, data }) {
     entityId.parse(organizationId);
-    if (type === WEBHOOK_TYPES.orderCreated) entityId.parse(orderId);
+    if (isOrderWebhookType(type)) entityId.parse(orderId);
     else if (orderId !== undefined) throw new Error('INVALID_WEBHOOK_SUBJECT');
     return webhookEnvelopeSchema.parse({
         specversion: '1.0', id: eventId,
         source: `https://api.festapp.net/integrations/organizations/${organizationId}`,
-        type, subject: type === WEBHOOK_TYPES.orderCreated ? `orders/${orderId}` : 'webhooks/test',
+        type, subject: isOrderWebhookType(type) ? `orders/${orderId}` : 'webhooks/test',
         time: occurredAt, datacontenttype: 'application/json', data,
     });
 }

@@ -3512,11 +3512,6 @@
       "authenticated": true,
       "service_role": true
     },
-    "public.integration_webhook_api_v1(bigint,text,jsonb)": {
-      "anon": false,
-      "authenticated": true,
-      "service_role": true
-    },
     "public.get_unit_website_consent_bindings(bigint)": {
       "anon": false,
       "authenticated": true,
@@ -3908,6 +3903,21 @@
       "service_role": false
     },
     "public.bank_sync_api_review_view_internal(eshop.bank_sync_inbox)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamptz,boolean,boolean)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.initialize_payment_webhook_history_internal()": {
       "anon": false,
       "authenticated": false,
       "service_role": false

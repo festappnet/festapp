@@ -52,6 +52,17 @@ export function compatibilityBreaks(before, after) {
             for (const [mime,body] of Object.entries(response.content ?? {})) issues.push(...schemaBreaks(body.schema,newer.content?.[mime]?.schema,'response',path + '.' + status + '.' + mime));
         }
     }
+    // Outbound events are published request contracts for receivers. Keep every
+    // released type, operation identity, proof and body shape stable; new types
+    // are opt-in and may be added without widening an existing event.
+    for (const [type, item] of Object.entries(before.webhooks ?? {})) {
+        const old = item.post, next = after.webhooks?.[type]?.post;
+        if (!next) { issues.push('webhook removed: ' + type); continue; }
+        if (old.operationId !== next.operationId || !equal(old.security,next.security) ||
+            !equal(old.parameters,next.parameters)) issues.push('webhook identity/security changed: ' + type);
+        if (!equal(old.requestBody,next.requestBody)) issues.push('webhook body changed: ' + type);
+        if (!equal(old.responses,next.responses)) issues.push('webhook acknowledgement changed: ' + type);
+    }
     for (const [name, schema] of Object.entries(before.components?.schemas ?? {}))
         issues.push(...schemaBreaks(schema, after.components?.schemas?.[name], name.endsWith('.Input') || name === 'ArtifactInput' ? 'request' : 'response', '#/components/schemas/' + name));
     for (const key of ['x-oauth-resource','x-oauth-issuer','x-data-profile']) if (!equal(before[key],after[key])) issues.push(key + ': binding changed');

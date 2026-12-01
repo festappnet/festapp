@@ -387,9 +387,10 @@
       "owner": "Festapp backend maintainers",
       "reviewBy": "2026-11-16",
       "evidence": [
-        "supabase/functions/bank-sync-webhook/handler_test.ts"
+        "supabase/functions/bank-sync-webhook/handler_test.ts",
+        "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "Existing route delegates to canonical SQL admission or the existing fenced email/provider contract. Local tests do not certify live activation."
+      "reason": "Existing route delegates to canonical SQL admission or the existing fenced email/provider contract. Local tests do not certify live activation. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
     },
     {
       "name": "cancel-reception-registration",
@@ -1102,9 +1103,10 @@
         "supabase/functions/_shared/edgeEntrypoints_test.ts",
         "supabase/functions/_shared/payments/checkout_test.ts",
         "supabase/functions/_shared/stripe/payments_test.ts",
-        "supabase/functions/_shared/barion/adapter_test.ts"
+        "supabase/functions/_shared/barion/adapter_test.ts",
+        "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "Stripe verifies signed original request bytes; Barion notifications only coalesce bounded reconciliation scheduling and never establish financial facts. Authenticated provider reads own those facts."
+      "reason": "Stripe verifies signed original request bytes; Barion notifications only coalesce bounded reconciliation scheduling and never establish financial facts. Authenticated provider reads own those facts. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
     },
     {
       "name": "payment-reconcile",
@@ -1118,9 +1120,10 @@
         "supabase/functions/_shared/edgeEntrypoints_test.ts",
         "supabase/functions/_shared/payments/reconcileHandler_test.ts",
         "supabase/functions/_shared/payments/reconcile_test.ts",
-        "supabase/functions/_shared/barion/adapter_test.ts"
+        "supabase/functions/_shared/barion/adapter_test.ts",
+        "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "A machine request secret is authorized before constructing providers or performing external I/O. Independent bounded provider queues and leases constrain each reconciliation sweep."
+      "reason": "A machine request secret is authorized before constructing providers or performing external I/O. Independent bounded provider queues and leases constrain each reconciliation sweep. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
     },
     {
       "name": "probe-complianz",

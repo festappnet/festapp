@@ -496,6 +496,8 @@
     "eshop_discounts/management.sql",
     "eshop_discounts/quote.sql",
     "eshop_discounts/apply.sql",
-    "eshop/product_selection_contract.sql"
+    "eshop/product_selection_contract.sql",
+    "integration_webhooks/payment_received.sql",
+    "integration_webhooks/payment_received_activation.sql"
   ]
 }

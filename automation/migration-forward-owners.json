@@ -283,13 +283,15 @@
     },
     {
       "migration": "20261114120000_integration_webhooks.sql",
-      "active": true,
+      "active": false,
       "header": "-- Transactional integration webhooks; no application triggers or outbound SQL HTTP.",
       "sources": [
         "user_permissions/webhook_operations.sql",
         "integration_webhooks/webhooks.sql",
         "eshop/create_ticket_order.sql"
-      ]
+      ],
+      "sha256": "dcea8d7eb0d0ba58086d777b0b080695d5d8fabf5f91c6ed9e6252bd60bcb947",
+      "checkSources": true
     },
     {
       "migration": "20261114130000_ticket_layout_contract_refresh.sql",
@@ -1092,7 +1094,7 @@
     },
     {
       "migration": "20261126160000_auto_pair_bank_refunds.sql",
-      "active": true,
+      "active": false,
       "header": "-- Pair verified bank refunds through the shared bank reference and manual pairing paths.",
       "sources": [
         "eshop_transactions/match_bank_transaction.sql",
@@ -1104,9 +1106,15 @@
         "payment_providers/bank_settlement.sql"
       ],
       "selectors": {
-        "eshop_bank_sync/bank_sync_api_review.sql": ["bank_sync_pairing_candidates_internal"],
-        "eshop_transactions/get_transactions_for_order_all_available.sql": ["get_transactions_for_order_all_available"]
-      }
+        "eshop_bank_sync/bank_sync_api_review.sql": [
+          "bank_sync_pairing_candidates_internal"
+        ],
+        "eshop_transactions/get_transactions_for_order_all_available.sql": [
+          "get_transactions_for_order_all_available"
+        ]
+      },
+      "sha256": "e8f528a5912c3fe3f338f51a6e7195b463897fd4eaa1b882df5cd57d5ddb7b4d",
+      "checkSources": true
     },
     {
       "migration": "20261126220000_bank_email_candidate_variable_symbol.sql",
@@ -1218,6 +1226,18 @@
       "sources": [
         "eshop_discounts/quote.sql",
         "eshop_forms/form_measurement_publisher.sql"
+      ]
+    },
+    {
+      "migration": "20261201150000_payment_received_webhook.sql",
+      "active": true,
+      "header": "-- Transactional incoming payment webhooks, explicit type routing and durable movement dedupe.\n-- Fence money writers before taking outbox DDL locks during this atomic migration.\nDO $$ BEGIN LOCK TABLE eshop.stripe_payment_movements,eshop.barion_movements,eshop.gopay_movements,eshop.transactions,eshop.transaction_pairing_events IN SHARE MODE; END $$;",
+      "sources": [
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/payment_received.sql",
+        "integration_webhooks/payment_received_activation.sql",
+        "eshop_transactions/apply_transaction_pairing.sql",
+        "payment_providers/effects.sql"
       ]
     }
   ]

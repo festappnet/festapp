@@ -1,4 +1,4 @@
-# Order-created webhooks
+# Order and payment webhooks
 
 Webhooks extend the existing `/integrations/v1/operations/` API and its personal
 OAuth consent. Use an explicitly registered **operator** API client with these
@@ -30,15 +30,15 @@ or DPoP credential according to the registered client's proof policy:
   "formId": 12,
   "commandId": "11111111-1111-4111-8111-111111111111",
   "expectedContractVersion": 1,
-  "eventTypes": ["net.festapp.order.created.v1"],
+  "eventTypes": ["net.festapp.order.created.v1", "net.festapp.order.payment_received.v1"],
   "url": "https://your-service.example/webhooks/festapp"
 }
 ```
 
 `formId` is optional; without it the subscription covers the selected occasion's
-forms. Persist `data.subscription.id`, `version`, and the returned
-`data.signingSecret` in your protected credential store. Secrets are returned
-only by create/rotate, including an authorized replay of the identical command.
+orders, including orders without a form. Persist `data.subscription.id`,
+`version`, and the returned `data.signingSecret` in your protected credential
+store. Secrets are returned only by create/rotate, including an authorized replay of the identical command.
 Preserve the exact command UUID/body after an uncertain result. A confirmed
 conflict requires reading the current version and making a new explicit command.
 
@@ -53,12 +53,37 @@ conflict requires reading the current version and making a new explicit command.
 | `webhooks.redeliver` | Subscription ID, delivery ID, command UUID | New attempt series for a completed/exhausted retained event |
 
 All inputs include `occasionId`. An update changes state/URL; scope, form and
-event type are immutable. Create another subscription to change its scope.
+event types are immutable. Create another subscription to change its scope or
+filter.
 Rotating again during the one-hour overlap is rejected. A 410 receiver response
 disables the subscription; list its latest version before explicitly reactivating
 it. Paused subscriptions create no new events and pause existing pending work.
 Reactivating does not backfill orders placed while paused. Redelivery cannot
 reconstruct expired/deleted events or recall data already delivered externally.
+
+Choose one or both types in the non-empty `eventTypes` list:
+
+- `net.festapp.order.created.v1` reports order creation.
+- `net.festapp.order.payment_received.v1` reports each positive card, bank transfer
+  or cash movement paired to an order, including deposits, balance payments and
+  late payments. It excludes free orders, manual paid-state changes without a
+  money movement, refunds and outgoing movements.
+
+Existing subscriptions remain opted in only to order creation. `webhooks.test`
+queues its synthetic event even on a payment-only subscription. The released
+subscription response does not return the filter; retain it in your integration
+configuration.
+
+Payment events carry exact decimal-string amounts and totals, an order-bound
+`paymentId`, nullable `formId`, payment method and timestamp, customer contact
+fields, `late` and `awaitingDecision`. The receiver decides what action a fact
+warrants. Late card money on an expired order requires an organizer decision;
+bank/cash reconciliation may reactivate an expired order. `transactionId` is the
+browser purchase identity, or null when no matching purchase snapshot exists;
+it must not be used to deduplicate distinct payment movements. See the
+[payment event contract](../../docs/integrations/order-payment-webhooks.md) for
+field semantics, cohort identity and deduplication rules. The organizer is
+responsible for the recipient and the legal basis for sharing customer data.
 
 A submitted order can contain several people. Creation does not imply payment,
 attendance, account login, waitlist entry or offer acceptance. The payload is
@@ -69,8 +94,8 @@ IDs/answers. No QR/admission symbols, form secrets, internal notes or payment
 credentials are included. Subsequent edits do not change an event's saved body.
 
 The operator OpenAPI reference includes a `webhooks` section with complete
-order/test JSON schemas and required signature headers. The sender validates the
-allowlist before delivery, so an unexpected future SQL field cannot silently
+order-created, payment-received and synthetic-test JSON schemas and required
+signature headers. The sender validates the allowlist before delivery, so an unexpected future SQL field cannot silently
 become another disclosure. Summary-profile references omit these receiver schemas.
 
 ## Receiving
@@ -111,9 +136,10 @@ Treat saved inbox content as personal data and manage its access/retention.
   jitters 75-125%, and caps at 6 hours. Retry-After is honored within that deadline.
   Unsafe destinations block a delivery. All other non-2xx responses retry except
   410, which disables the endpoint.
-- The original order transaction stores the immutable event and recipient rows.
-  Failed checkout/rollback emits nothing; command replay cannot create another
-  occurrence. Leases recover on restart and stale completion tokens are rejected.
+- The originating order/payment transaction stores the immutable event and
+  recipient rows. Failed checkout/payment rollback emits nothing; replay of the
+  same command or payment movement cannot create another occurrence. Leases
+  recover on restart and stale completion tokens are rejected.
 - Snapshot reads stop after 7 days. Existing pg_cron purges payloads on a bounded
   ten-minute schedule even after consent expiry. Safe delivery metadata lasts
   30 days. Order/form/occasion deletion removes associated private snapshots

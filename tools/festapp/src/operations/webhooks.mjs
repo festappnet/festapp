@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { check, upstream, OperationError } from '../errors.mjs';
 import { digest } from '../context/profile.mjs';
 import { connectionDeadline } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
-import { WEBHOOK_TYPES, generateWebhookSecret } from '../remote/webhook-protocol.mjs';
+import { WEBHOOK_SUBSCRIPTION_TYPES, generateWebhookSecret } from '../remote/webhook-protocol.mjs';
 import { validateWebhookUrl } from '../remote/webhook-delivery.mjs';
 const numericId=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const base={occasionId:numericId}, target={...base,subscriptionId:z.uuid()};
@@ -23,10 +23,10 @@ export const webhookDataSchemas={
  'webhooks.test':z.strictObject({...receipt,deliveryId:z.uuid()}),
  'webhooks.redeliver':z.strictObject({...receipt,deliveryId:z.uuid()}),
 };
-const description='Manage this connection\'s order-created webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.';
+const description='Manage this connection\'s order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.';
 export const webhookDescriptors=[
  {id:'webhooks.list',input:z.strictObject(base),domainReadOnly:true},
- {id:'webhooks.create',input:z.strictObject({...base,commandId:z.uuid(),expectedContractVersion:z.literal(1),eventTypes:z.tuple([z.literal(WEBHOOK_TYPES.orderCreated)]),url:z.string().max(2048),formId:numericId.optional()}),domainReadOnly:false,idempotent:true},
+ {id:'webhooks.create',input:z.strictObject({...base,commandId:z.uuid(),expectedContractVersion:z.literal(1),eventTypes:z.array(z.enum(WEBHOOK_SUBSCRIPTION_TYPES)).min(1).max(WEBHOOK_SUBSCRIPTION_TYPES.length).refine(types=>new Set(types).size===types.length),url:z.string().max(2048),formId:numericId.optional()}),domainReadOnly:false,idempotent:true},
  {id:'webhooks.update',input:z.strictObject({...versioned,url:z.string().max(2048).optional(),state:z.enum(['active','paused']).optional()}).refine(v=>v.url!==undefined||v.state!==undefined),domainReadOnly:false,idempotent:true},
  {id:'webhooks.delete',input:z.strictObject(versioned),domainReadOnly:false,idempotent:true},
  {id:'webhooks.rotate_secret',input:z.strictObject(versioned),domainReadOnly:false,idempotent:true},
@@ -52,7 +52,7 @@ export async function invokeWebhookOperation(owner,client,operation,args){
  const grant=owner.current(),binding=webhookBinding(owner),store=owner.storage;
  const expiry=connectionDeadline(grant),action=operation.slice('webhooks.'.length);
  const key=id=>binding+':'+id;
- const decorate=s=>{const local=store.get('WebhookSubscription',key(s.id));return {...s,...(local?{destinationHost:new URL(local.url).hostname}:{})};};
+ const decorate=s=>{const local=store.get('WebhookSubscription',key(s.id));const {eventTypes,...released}=s;return {...released,...(local?{destinationHost:new URL(local.url).hostname}:{})};};
  if(action==='list'){
   const response=await webhookRpc(owner,client,args.occasionId,action);
   return {subscriptions:response.subscriptions.map(decorate)};
@@ -79,13 +79,13 @@ export async function invokeWebhookOperation(owner,client,operation,args){
     const current=local;
     if(args.expectedVersion)check(current.version===args.expectedVersion,'WEBHOOK_VERSION_CONFLICT');
     if(action==='rotate_secret')check(!current.secrets.some(k=>k.expiresAt&&k.expiresAt>Date.now()),'WEBHOOK_CHANGED_RETRY_SAME_COMMAND');
-    const config=action==='create'?{id:sid,occasionId:args.occasionId,formId:args.formId??null,url:new URL(args.url).href,state:'active',version:0,
+    const config=action==='create'?{id:sid,occasionId:args.occasionId,formId:args.formId??null,eventTypes:args.eventTypes,url:new URL(args.url).href,state:'active',version:0,
       secrets:[{key:generateWebhookSecret()}],grantId:grant.id,binding,expiresAt:expiry}:
       {...current,...(args.url?{url:new URL(args.url).href}:{}),...(args.state?{state:args.state}:{}),
         ...(action==='delete'?{state:'deleted'}:{}),
         ...(action==='rotate_secret'?{secrets:[{key:generateWebhookSecret()},{key:current.secrets[0].key,expiresAt:Date.now()+3600000}]}:{})};
     const sql={subscriptionId:sid,commandId:args.commandId,
-      ...(action==='create'?{formId:args.formId??null,expiresAt:new Date(expiry).toISOString()}:{}),
+      ...(action==='create'?{formId:args.formId??null,eventTypes:args.eventTypes,expiresAt:new Date(expiry).toISOString()}:{}),
       ...(args.expectedVersion?{expectedVersion:args.expectedVersion}:{}),
       ...(action==='update'?{state:config.state}:{}),...(args.deliveryId?{deliveryId:args.deliveryId}:{})};
     intent={requestHash,operation,args,subscriptionId:sid,config,previous:current,sql,grantId:grant.id,phase:'pending'};

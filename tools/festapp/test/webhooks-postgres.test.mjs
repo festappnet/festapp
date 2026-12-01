@@ -116,7 +116,7 @@ test('SQL-response loss reconciles the same encrypted key/intent; stale version 
 
 test('live rights, tenant/resource binding and private table ACLs fence dispatch and command replay',options,async t=>{
  const s=await setup(t),{db,f}=s,created=(await s.call('create',creation(s))).data;
- for(const table of ['integration_webhook_events','integration_webhook_subscriptions','integration_webhook_deliveries','integration_webhook_commands'])
+ for(const table of ['integration_webhook_events','integration_webhook_subscriptions','integration_webhook_deliveries','integration_webhook_commands','integration_payment_webhook_activation'])
   for(const role of ['anon','authenticated','service_role'])assert.equal((await db.query('select has_table_privilege($1,$2,\'SELECT\') allowed',[role,'public.'+table])).rows[0].allowed,false);
  await checkout(s);
  const grant=s.remote.storage.values('Delegation')[0],owner=webhookDispatchOwner(s.remote.config,s.remote.storage,grant,{fetchImpl:s.remote.owner.fetch}),binding=webhookBinding(owner);
@@ -237,4 +237,92 @@ test('idle dispatch avoids per-tick cleanup and paused/expired subscriptions mak
  const local=s.remote.storage.values('WebhookSubscription')[0];
  s.remote.storage.putUntil('WebhookSubscription',local.binding+':'+local.id,{...local,expiresAt:Date.now()-1000},Date.now()+60000);
  calls.length=0;await worker.drain();assert.equal(calls.length,0,'expired endpoint must not refresh backend credentials or poll SQL');
+});
+
+test('SQL webhook registration defaults to created, validates eventTypes and tests payment-only subscriptions',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='b'.repeat(64);
+ const sql='select integration_webhook_api_v1($1,$2,$3,$4,$5,$6) value';
+ const params=[f.occasion,f.org,f.unit,binding];
+ await db.query('SET LOCAL ROLE authenticated');
+ const rpc=async(action,args)=>(await db.query(sql,[...params,action,args])).rows[0].value;
+ const create=extra=>({subscriptionId:randomUUID(),commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),...extra});
+ const cases=[
+  {input:create({}),expected:[WEBHOOK_TYPES.orderCreated]},
+  {input:create({eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}),expected:[WEBHOOK_TYPES.orderPaymentReceived]},
+  {input:create({eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}),expected:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]},
+ ];
+ for(const c of cases){
+  const result=await rpc('create',c.input);assert.equal(result.subscription.id,c.input.subscriptionId);
+  assert.equal(Object.hasOwn(result.subscription,'eventTypes'),false,'released output stays unchanged');
+  await db.query('RESET ROLE');
+  const selected=(await db.query('select event_types from integration_webhook_subscriptions where id=$1',[c.input.subscriptionId])).rows[0].event_types;
+  assert.deepEqual([...selected].sort(),[...c.expected].sort());
+  await db.query('SET LOCAL ROLE authenticated');
+  assert.equal((await rpc('create',c.input)).replayed,true);
+ }
+ for(const eventTypes of [[],['unknown'],[WEBHOOK_TYPES.test],[WEBHOOK_TYPES.orderCreated,'unknown'],null,42,'payment',{}]){
+  await denied(db,sql,[...params,'create',create({eventTypes})],'22023');
+ }
+ const sid=cases[1].input.subscriptionId;
+ const result=await rpc('test',{subscriptionId:sid,commandId:randomUUID()});assert(result.deliveryId);
+ const job=await rpc('claim',{subscriptionId:sid});assert.equal(job.id,result.deliveryId);
+ const {validateWebhookEvent}=await import('../src/remote/webhook-events.mjs');
+ assert.equal(validateWebhookEvent(JSON.parse(job.body),f.occasion).type,WEBHOOK_TYPES.test);
+ const proof=await rpc('authorize',{subscriptionId:sid,deliveryId:job.id,lease:job.lease,expectedVersion:job.version});
+ assert.equal(proof.authorized,true,'synthetic test is authorized on a payment-only subscription');
+});
+
+test('payment producer SQL snapshots validate against the dispatch contract with and without a form',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='c'.repeat(64),sid=randomUUID();
+ await db.query('SET LOCAL ROLE authenticated');
+ await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create\',$5)',[f.occasion,f.org,f.unit,binding,{
+  subscriptionId:sid,commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }]);
+ const order=await checkout(s),orderId=Number(order.data.order.id);
+ const {validateWebhookEvent}=await import('../src/remote/webhook-events.mjs');
+ for(const formId of [s.made.formId,null]){
+  const movement='contract:'+randomUUID();
+  await db.query('RESET ROLE');
+  await db.query('update eshop.orders set form=$2 where id=$1',[orderId,formId]);
+  await db.query('select emit_payment_received_webhook_internal($1,$2,$3,$4,$5,$6,$7,$8)',[
+   orderId,movement,'bank_transfer','12.3400000000000000','CZK','2026-11-30T12:00:00.123456Z',true,false,
+  ]);
+  const event=(await db.query('select body from integration_webhook_events where order_id=$1 and event_type=$2 and payment_movement=$3',[
+   orderId,WEBHOOK_TYPES.orderPaymentReceived,movement,
+  ])).rows[0];assert(event?.body,'actual SQL producer persisted an event body');
+  const snapshot=JSON.parse(event.body),validated=validateWebhookEvent(snapshot,f.occasion);
+  assert.deepEqual(validated,snapshot);
+  assert.equal(validated.data.formId,formId);
+  assert.equal(validated.subject,`orders/${orderId}`);
+  assert.equal(validated.data.paidAt,'2026-11-30T12:00:00.123456Z');
+  assert.equal(Number(validated.data.amount),12.34);
+  assert.equal(validated.data.awaitingDecision,false);
+  const deliveries=(await db.query('select count(*) n from integration_webhook_deliveries where event=$1 and subscription=$2',[validated.id,sid])).rows[0].n;
+  assert.equal(deliveries,'1','occasion-wide subscription includes form-less order snapshots');
+ }
+});
+
+test('HTTP webhook create persists payment-only and combined filters and dispatches a payment-only test',options,async t=>{
+ const s=await setup(t),{db}=s;
+ const paymentOnly=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}))).data;
+ const combined=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}))).data;
+ await db.query('RESET ROLE');
+ const subscriptions=(await db.query('select id,event_types from integration_webhook_subscriptions where id=ANY($1::uuid[])',[[paymentOnly.subscription.id,combined.subscription.id]])).rows;
+ assert.deepEqual(subscriptions.find(x=>x.id===paymentOnly.subscription.id).event_types,[WEBHOOK_TYPES.orderPaymentReceived]);
+ assert.deepEqual(subscriptions.find(x=>x.id===combined.subscription.id).event_types.sort(),[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived].sort());
+ await db.query('SET LOCAL ROLE authenticated');
+ for(const eventTypes of [[],[WEBHOOK_TYPES.test],['unknown'],null,[WEBHOOK_TYPES.orderPaymentReceived,WEBHOOK_TYPES.orderPaymentReceived]])
+  await s.call('create',creation(s,{eventTypes}),422);
+ const missing=creation(s);delete missing.eventTypes;
+ await s.call('create',missing,422); // SQL defaults omitted types; the released API still requires the list.
+ const queued=(await s.call('test',{subscriptionId:paymentOnly.subscription.id,commandId:randomUUID()})).data;
+ const received=[];
+ const worker=createWebhookWorker({config:s.remote.config,storage:s.remote.storage,fetchImpl:s.remote.owner.fetch,send:async request=>{
+  await request.beforeSend();received.push(request);return {status:204};
+ }});
+ try{await worker.drain();}finally{await worker.close();}
+ assert.equal(received.length,1);assert.equal(received[0].deliveryId,queued.deliveryId);
+ assert.equal(JSON.parse(received[0].body).type,WEBHOOK_TYPES.test);
+ const delivery=(await s.call('deliveries',{subscriptionId:paymentOnly.subscription.id})).data.deliveries.find(x=>x.id===queued.deliveryId);
+ assert.equal(delivery.state,'succeeded');
 });
