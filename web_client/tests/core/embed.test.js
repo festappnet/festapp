@@ -1053,7 +1053,7 @@ test('host measurement skips a replaced non-pushable dataLayer and resumes on re
   f.send('measurement-activate',{measurement:m});
   const payload={event:'view_item',ecommerce:{currency:'CZK',items:hostItems}};
   const errors=[];f.dom.window.addEventListener('error',event=>{errors.push(event.error);event.preventDefault();});
-  for(const replacement of [{},'another library', {push:42}]) {
+  for(const replacement of [{},'another library', {push:42},false,0,'']) {
    f.dom.window.dataLayer=replacement;
    f.send('analytics',{measurement:m,payload});
    assert.equal(f.dom.window.dataLayer,replacement,'the host owns its replacement');
@@ -1064,5 +1064,30 @@ test('host measurement skips a replaced non-pushable dataLayer and resumes on re
   assert.equal(received.filter(entry=>entry.event).length,1,'custom GTM-compatible push remains supported');
   f.dom.window.dataLayer=[];f.send('analytics',{measurement:m,payload});
   assert.equal(f.dom.window.dataLayer.filter(entry=>entry.event).length,1,'later events resume without replay');
+ }
+});
+
+test('host measurement delivers each purchase and reset to one custom receiver',t=>{
+ for(const version of ['2','']) {
+  const f=measurementHost(version);t.after(()=>f.dom.window.close());
+  const win=f.dom.window;
+  const m={protocol:measurementProtocol,manifest:measurement,generation:1,leaseId:f.last().measurement.leaseId};
+  f.send('measurement-activate',{measurement:m});
+  const payload={event:'purchase',event_id:hostOrder,meta_purchase_allowed:false,
+   ecommerce:{currency:'CZK',transaction_id:hostOrder,payment_type:'bank_transfer',items:hostItems}};
+  const replacement={};
+  const receiver={entries:[],push(entry) {
+   this.entries.push(entry);
+   win.dataLayer=replacement;
+  }};
+  win.dataLayer=receiver;
+  f.send('analytics',{measurement:m,payload});
+  assert.equal(win.dataLayer,replacement);
+  assert.deepEqual(receiver.entries.map(entry=>entry.event ?? null),
+   version==='2' ? ['festapp_purchase',null] : [null,'purchase',null]);
+  assert.equal(receiver.entries.at(-1).event_id,null);
+  win.dataLayer=[];
+  f.send('analytics',{measurement:m,payload});
+  assert.equal(win.dataLayer.filter(entry=>entry.event).length,1);
  }
 });

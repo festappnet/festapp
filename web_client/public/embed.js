@@ -1243,6 +1243,11 @@
 
   // src/embed/host_measurement.js
   var usesHostDataLayer = (frame) => frame.hasAttribute("data-festapp-datalayer");
+  function hostDataLayerPush() {
+    const layer = window.dataLayer ??= [];
+    const push = layer.push;
+    return typeof push === "function" ? push.bind(layer) : null;
+  }
   function createHostMeasurement({ frames, currentRecord, disposeRecord, scan, consentSource }) {
     let suspended = false;
     const consentMode = createHostConsentMode(window);
@@ -1433,20 +1438,20 @@
             if (!payload2) return true;
             if (payload2.event === "meta_purchase" && !hasCurrentPurchaseConsent(readChoice(frame, record))) return true;
             if (!payload2.event) record.pageContext = payload2;
-            window.dataLayer = window.dataLayer || [];
-            if (typeof window.dataLayer.push !== "function") return true;
-            if (payload2.ecommerce || payload2.event === "generate_lead") window.dataLayer.push({ ecommerce: null, user_data: null, meta_purchase_allowed: null, payment_status: null, event_id: null });
-            window.dataLayer.push(payload2);
-            window.dataLayer.push({ ...["purchase", "meta_purchase"].includes(payload2.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, payment_status: null, page_type: null, user_type: null, language: null } : payload2.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
+            const push2 = hostDataLayerPush();
+            if (!push2) return true;
+            if (payload2.ecommerce || payload2.event === "generate_lead") push2({ ecommerce: null, user_data: null, meta_purchase_allowed: null, payment_status: null, event_id: null });
+            push2(payload2);
+            push2({ ...["purchase", "meta_purchase"].includes(payload2.event) ? { user_data: null, ecommerce: null, event_id: null, meta_purchase_allowed: null, payment_status: null, page_type: null, user_type: null, language: null } : payload2.event === "generate_lead" ? { user_data: null } : {}, form_embedded: false });
             return true;
           }
           const payload = measurementDataLayerPayload(data.payload);
           if (!payload) return true;
-          window.dataLayer = window.dataLayer || [];
-          if (typeof window.dataLayer.push !== "function") return true;
-          window.dataLayer.push(payload);
+          const push = hostDataLayerPush();
+          if (!push) return true;
+          push(payload);
           const reset = measurementDataLayerReset(payload);
-          if (reset) window.dataLayer.push(reset);
+          if (reset) push(reset);
         }
         return true;
       }
