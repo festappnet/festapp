@@ -169,7 +169,7 @@ BEGIN
         FROM public.payment_transaction_movements_internal(p_payment_info_id) m
         WHERE m.transaction_id=p_transaction_id;
         IF NOT v_payment_movement.is_refund AND NOT v_payment_movement.voided THEN
-          v_received_at:=coalesce(v_transaction.date AT TIME ZONE 'UTC',transaction_timestamp());
+          v_received_at:=coalesce(v_payment_movement.occurred_at,transaction_timestamp());
           PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
             CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
               THEN 'cash' ELSE 'bank_transfer' END,
@@ -196,7 +196,7 @@ BEGIN
     IF p_payment_info_id IS NOT NULL AND v_transaction.amount>0 THEN
       FOR v_order_id IN SELECT id FROM eshop.orders WHERE payment_info=p_payment_info_id LOOP
        PERFORM public.notification_center_payment_fact_internal(v_order_id,'transaction',p_transaction_id::text,
-        v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date,now()),
+        v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date AT TIME ZONE 'UTC',now()),
         EXISTS(SELECT 1 FROM eshop.transaction_pairing_events WHERE transaction_id=p_transaction_id AND new_payment_info_id IS NOT NULL));
       END LOOP;
     END IF;

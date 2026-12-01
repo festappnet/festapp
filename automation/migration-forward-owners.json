@@ -1242,6 +1242,7 @@
       "sources": [
         "integration_webhooks/webhooks.sql",
         "integration_webhooks/payment_received.sql",
+        "eshop_transactions/payment_totals.sql",
         "eshop_transactions/apply_transaction_pairing.sql",
         "eshop_transactions/insert_manual_transaction_internal_v1.sql",
         "eshop_stripe/ingest.sql",

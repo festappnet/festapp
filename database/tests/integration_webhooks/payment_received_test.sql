@@ -480,9 +480,16 @@ BEGIN
  INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,transaction_type,ingest_source)
  VALUES('2026-12-01 12:30',100,'CZK',(x->>'bank')::bigint,'bank','fio_api') RETURNING id INTO tid;
  PERFORM public.apply_transaction_pairing(tid,(x->>'payment')::bigint,'test','system');
+ PERFORM assert_eq((SELECT occurred_at FROM public.payment_transaction_movements_internal((x->>'payment')::bigint)
+   WHERE transaction_id=tid),'2026-12-01 12:30Z'::timestamptz,'canonical ledger time is independent of session timezone');
  PERFORM assert_eq(pg_temp.payment_payload(x)->>'paidAt','2026-12-01T12:30:00.000000Z','ledger time is UTC in a non-UTC session');
  PERFORM assert_eq(pg_temp.payment_payload(x)->'late','true'::jsonb,'late compares absolute times');
  PERFORM assert_eq(pg_temp.payment_payload(x)->'transactionId','null'::jsonb,'disabled measurement has no browser correlation');
+ tid:=public.write_cash_movement_internal(100,'CZK',(SELECT unit FROM public.occasions WHERE id=(x->>'occasion')::bigint),
+  NULL,'2026-12-02 00:30+01',NULL,(x->>'payment')::bigint,'correction',NULL);
+ PERFORM assert_eq((SELECT occurred_at FROM public.payment_transaction_movements_internal((x->>'payment')::bigint)
+   WHERE transaction_id=tid),'2026-12-02 00:30+01'::timestamptz,'cash round-trips the timestamp at local midnight');
+ PERFORM assert_eq(pg_temp.payment_payload(x)->>'paidAt','2026-12-01T23:30:00.000000Z','cash webhook uses the same canonical time');
  SET LOCAL TIME ZONE 'UTC';
 END $test$;
 
