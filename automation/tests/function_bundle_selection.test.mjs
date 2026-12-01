@@ -171,6 +171,34 @@ test('exact Meta Purchase sender replacement preserves the installed lock and re
  assert.notEqual(plan().status,0);
 });
 
+test('exact organizer contact replacement preserves the installed lock and imports', t => {
+ const f=fixture(t), intent='organizer-contact/contact_intent.ts';
+ for (const root of [f.base, f.source]) mkdirSync(join(root, 'organizer-contact'));
+ const dependency='import "../_shared/common.ts";';
+ writeFileSync(join(f.base, intent), dependency + ' export const recipient = "old";');
+ writeFileSync(join(f.source, intent), dependency + ' export const recipient = "new";');
+ writeFileSync(join(f.source, 'deno.lock'), 'new unrelated lock');
+ const current=f.run('inventory', []); assert.equal(current.status, 0, current.stderr);
+ const inventory=join(f.root, 'base.json'); writeFileSync(inventory, current.stdout);
+ const stage=(source, name)=> {
+  writeFileSync(join(f.source, intent), source);
+  const plan=spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
+   '--base', inventory, '--shared-modules', intent], {encoding:'utf8'});
+  assert.equal(plan.status, 0, plan.stderr);
+  const target=join(f.root, name); mkdirSync(join(target, 'organizer-contact'), {recursive:true});
+  cpSync(join(f.source, intent), join(target, intent));
+  writeFileSync(f.manifest, JSON.stringify({exact_shared_replacement:JSON.parse(plan.stdout)}));
+  return {target, result:f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest])};
+ };
+ const {target, result}=stage(dependency + ' export const recipient = "new";', 'exact-contact');
+ assert.equal(result.status, 0, result.stderr);
+ assert.equal(readFileSync(join(target, 'deno.lock'), 'utf8'), '{}');
+ assert.equal(readFileSync(join(target, intent), 'utf8'), dependency + ' export const recipient = "new";');
+ const changed=stage('export const recipient = "new";', 'changed-imports');
+ assert.match(changed.result.stderr, /Exact organizer contact replacement changes dependencies/);
+ assert.notEqual(changed.result.status, 0);
+});
+
 for (const exact of [false, true]) test(
     `canonical builder packages ${exact ? 'an exact shared replacement' : 'explicit shared code with a Function'} for the pinned base`, t=>{
  const f=fixture(t),repo=join(f.root,'repo'),output=join(f.root,'bundles');
