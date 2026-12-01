@@ -229,19 +229,11 @@ test('Pixel Purchase fires only when meta_purchase_allowed is true; GA4 and Ads 
  assert.equal(cv.tag.filter(t=>!['gaawe','awct'].includes(t.type)).some(t=>simple(t).standardEventName==='Purchase'&&t.firingTriggerId.length!==1),false);
 });
 
-test('GA4 maps Unit attribution without defaults that replace host URLs',()=>{
- for(const path of ['page_location','page_referrer']) {
-  const variable=cv.variable.find(v=>v.name==='dl.'+path);
-  assert.ok(variable,path);
-  assert.deepEqual(simple(variable),{dataLayerVersion:'2',setDefaultValue:false,name:path});
-  for(const tag of cv.tag.filter(t=>t.type==='gaawe')) {
-   const row=parameters(tag).eventSettingsTable.list.find(r=>r.map.some(f=>f.key==='parameter'&&f.value===path));
-   assert.ok(row,tag.name+' '+path);
-   const reference=row.map.find(f=>f.key==='parameterValue').value.slice(2,-2);
-   assert.equal(resolver('festapp_view_item',{})(reference),undefined,'host omits attribution rather than supplying an empty URL');
-   const url=path==='page_location'?'https://tickets.example/form/concert?utm_source=newsletter':'https://organizer.example/';
-   assert.equal(resolver('festapp_view_item',{[path]:url})(reference),url);
-  }
+test('host GA4 tags cannot override website attribution with retained dataLayer values',()=>{
+ const attribution=new Set(['page_location','page_referrer']);
+ for(const tag of cv.tag.filter(t=>t.type==='gaawe')) {
+  const rows=parameters(tag).eventSettingsTable?.list ?? [];
+  assert.ok(rows.every(row=>row.map.every(field=>field.key!=='parameter' || !attribution.has(field.value))),tag.name);
  }
 });
 test('Meta Lead content_category distinguishes each supported lead source',()=>{
