@@ -373,6 +373,11 @@ may reduce real attribution. Validated click IDs reach both dataLayer and the
 runtime URL; no capability/query secrets are forwarded. Deterministic tests do not
 prove Google/Meta delivery or arbitrary future container compatibility.
 
+If another host library replaces `window.dataLayer` with a truthy value without a
+callable `push`, the helper skips that event and preserves the host value. New
+events resume when a compatible array or custom `push` becomes available; skipped
+events are not queued or replayed.
+
 ## Contact in conversions
 
 **dataLayer contains the readable e-mail and phone.** Immediate `festapp_purchase` and `festapp_generate_lead` delivery carries available `user_data: {email, phone_number}`, whatever the visitor chose,

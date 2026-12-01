@@ -8,6 +8,13 @@ import {bindKlaroConsent} from '../components/forms/form_measurement_consent.js'
 // Presence is the long-lived public opt-in; absent preserves existing embeds.
 export const usesHostDataLayer = frame => frame.hasAttribute('data-festapp-datalayer');
 
+function hostDataLayerPush() {
+    const layer = window.dataLayer ??= [];
+    const push = layer.push;
+    // Keep an event and its resets on the same host receiver, even when a push replaces it.
+    return typeof push === 'function' ? push.bind(layer) : null;
+}
+
 export function createHostMeasurement({frames, currentRecord, disposeRecord, scan, consentSource}) {
     let suspended = false;
     const consentMode = createHostConsentMode(window);
@@ -172,12 +179,12 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
                         // A denial can reach the parent before the iframe sees its updated choice.
                         if(payload.event==='meta_purchase' && !hasCurrentPurchaseConsent(readChoice(frame,record)))return true;
                         if(!payload.event)record.pageContext=payload;
-                        window.dataLayer=window.dataLayer||[];
-                        if(payload.ecommerce || payload.event==='generate_lead')window.dataLayer.push({ecommerce:null,user_data:null,meta_purchase_allowed:null,payment_status:null,event_id:null});
-                        window.dataLayer.push(payload);
+                        const push=hostDataLayerPush();if(!push)return true;
+                        if(payload.ecommerce || payload.event==='generate_lead')push({ecommerce:null,user_data:null,meta_purchase_allowed:null,payment_status:null,event_id:null});
+                        push(payload);
                         // The website shares this retained model. Scope our marker to
                         // this push so later native website events cannot inherit it.
-                        window.dataLayer.push({...(['purchase','meta_purchase'].includes(payload.event)
+                        push({...(['purchase','meta_purchase'].includes(payload.event)
                             ? {user_data:null,ecommerce:null,event_id:null,meta_purchase_allowed:null,payment_status:null,page_type:null,user_type:null,language:null}
                             : payload.event==='generate_lead' ? {user_data:null} : {}),form_embedded:false});
                         return true;
@@ -185,10 +192,10 @@ export function createHostMeasurement({frames, currentRecord, disposeRecord, sca
                     // Self-contained events with _clear: the website shares this
                     // model, so only a conversion is followed by one reset.
                     const payload=measurementDataLayerPayload(data.payload);if(!payload)return true;
-                    window.dataLayer=window.dataLayer||[];
-                    window.dataLayer.push(payload);
+                    const push=hostDataLayerPush();if(!push)return true;
+                    push(payload);
                     const reset=measurementDataLayerReset(payload);
-                    if(reset)window.dataLayer.push(reset);
+                    if(reset)push(reset);
                 }
                 return true;
             }
