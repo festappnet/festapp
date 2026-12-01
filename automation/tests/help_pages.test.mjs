@@ -293,3 +293,17 @@ test('bilingual help shares every Czech route, gives each language its own canon
  assert.match(fs.readFileSync(path.join(bundle, 'napoveda/assets/sk', search), 'utf8'), /"url":"\/napoveda\/zaciname\/\?lang=sk"/);
  assert.doesNotMatch(article, /guide-screenshot|data-help-workflow="undefined"/);
 });
+
+test('measurement guides explain the version switch and exported discounts in each locale',async t=>{
+ for(const file of ['mereni-formularu.html','en/form-measurement.html','sk/mereni-formularu.html']) {
+  const html=fs.readFileSync(path.join(root,'automation/release/help',file),'utf8');
+  await t.test(file+' T1: opt-in',()=>assert.ok(html.includes('data-festapp-datalayer="2"')));
+  await t.test(file+' T9: coupon projection',()=>{
+   assert.match(html,/ecommerce\.coupon/);
+   assert.doesNotMatch(html,/coupon and discount are not exported|(?:se|sa) neexport(?:ují|ujú)/);
+  });
+  await t.test(file+' K5: Meta Lead filtering',()=>assert.match(html,/content_category/));
+ }
+ const en=fs.readFileSync(path.join(root,'automation/release/help/en/form-measurement.html'),'utf8');
+ assert.doesNotMatch(en,/WordPress|Joomla|Wix|MCP|agent access/i);
+});

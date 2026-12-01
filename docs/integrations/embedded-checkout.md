@@ -270,7 +270,9 @@ starší helper nebrání nákupu ani layoutu.
 
 Nově generovaný kód předvolí `window.dataLayer` hostitele a výslovně přidá
 `data-festapp-datalayer`. Pro nový preset po aktualizaci GTM použijte
-`data-festapp-datalayer="2"`. Tagy a souhlasy pak řídí GTM a CMP webu. Bez atributu
+`data-festapp-datalayer="2"` až po publikaci nové konfigurace GTM. Právě hodnota
+`"2"` vybírá rodinu `festapp_*`; jiná hodnota včetně prázdné zachovává dosavadní
+názvy bez předpony. Tagy a souhlasy pak řídí GTM a CMP webu. Bez atributu
 zůstává oddělený runtime jednotky, takže starší vložení po aktualizaci helperu
 nezmění příjemce údajů. Generátory při volbě jednotky atribut vynechají, což funguje
 i se staršími helpery. Změna atributu za běhu transport znovu inicializuje.
@@ -279,7 +281,9 @@ WordPress a Joomla nabízejí volbu `measurement="host"` nebo `"unit"`; chyběj�
 kontakty při konverzi a identifikátory transakcí. Volba transportu sama neuděluje
 souhlas ani nezapíná měření.
 Obě cesty vyžadují schválený origin a nezobrazují vlastní lištu souhlasu. Přímé
-návštěvy dál používají runtime a Klaro. Do dataLayer jdou v obou transportech jen
+návštěvy dál používají runtime a Klaro. V runtime jednotky vybírá novou rodinu
+provozovatel nastavením `FESTAPP_DATALAYER_VERSION=2`; jiná nebo nenastavená
+hodnota zachovává dosavadní rodinu. Jen s verzí 2 jdou do dataLayer v obou transportech
 události `festapp_view_item`, `festapp_add_to_cart`, `festapp_remove_from_cart`,
 `festapp_begin_checkout`, `festapp_add_payment_info`, `festapp_purchase` a
 `festapp_generate_lead`. Každá je samostatná a nese `_clear: true`, po nákupu a
@@ -319,8 +323,7 @@ může okno prodloužit. Již předaná data nelze odvolat. Režim web zdroj odp
 návrat do režimu jednotky jej znovu připojí. Změna jednotky či revize zůstane denied
 do nového navázání zdroje, například načtením nového vložení. Měření běží i při denied.
 
-Layout/scroll/theme zůstávají na protokolu 1. Měření používá protokol 2 a staré
-měřicí zprávy odmítá. Události se nefrontují. Již přijatá data nelze odvolat. Povolené kampaně se filtrují,
+Layout/scroll/theme zůstávají na protokolu 1. Události se nefrontují. Již přijatá data nelze odvolat. Povolené kampaně se filtrují,
 celá URL hostitele ani soukromé odpovědi se nepředávají. Podrobný kontrakt,
 SQL fakta a provozní meze popisuje [měření formulářů](form-datalayer.md).
 

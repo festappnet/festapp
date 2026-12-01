@@ -115,7 +115,7 @@ test('contact projections retain Google E.164 and transform only Meta, with even
 test('Meta projection is allowlisted and generic/lead events cannot inherit ecommerce/contact',()=>{
  const layer=conversionLayer();
  assert.deepEqual(clean(resolver('festapp_view_item',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:200,contents:[{id:'product_1',quantity:2,item_price:100}]});
- assert.deepEqual(clean(resolver('festapp_generate_lead',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:0});
+ assert.deepEqual(clean(resolver('festapp_generate_lead',layer)('cjs - Festapp - Meta properties')),{currency:'CZK',value:0,content_category:'free_registration'});
  assert.deepEqual(clean(resolver('native_event',layer)('cjs - Festapp - Meta properties')),{});
  assert.deepEqual(clean(resolver('view_item',layer)('cjs - Festapp - Meta properties')),{},'a native website view_item is not a Festapp event');
  assert.equal(resolver('festapp_view_item',layer)('cjs - Festapp - lead value'),undefined);
@@ -182,7 +182,7 @@ test('real Meta template uses lead matching and never opts into CAPI',()=>{
  const harness=metaHarness(),tag=cv.tag.find(tag=>tag.name==='Meta Pixel - Festapp - Lead');
  harness.run(templateData(tag,'festapp_generate_lead',conversionLayer()));
  const event=harness.calls.find(call=>call[0]==='trackSingle');
- assert.deepEqual(clean(event),['trackSingle','000000000000000','Lead',{currency:'CZK',value:0}]);
+ assert.deepEqual(clean(event),['trackSingle','000000000000000','Lead',{currency:'CZK',value:0,content_category:'free_registration'}]);
  assert.ok(harness.calls.some(call=>call[0]==='init'&&call[2].em==='buyer@example.test'&&call[2].ph==='420777123456'));
  assert.ok(harness.calls.every(call=>call[0]!=='optinMetaEnabledCapi'));assert.equal(harness.success,1);
  assert.doesNotMatch(JSON.stringify(harness.calls),/never-export|native/);
@@ -194,7 +194,7 @@ test('real Meta template retains zero-valued lead and public tags supply no matc
   harness.run(data);
  }
  const lead=harness.calls.find(call=>call[0]==='trackSingle'&&call[2]==='Lead');
- assert.deepEqual(clean(lead[3]),{currency:'CZK',value:0});
+ assert.deepEqual(clean(lead[3]),{currency:'CZK',value:0,content_category:'free_registration'});
  assert.equal(harness.calls.filter(call=>call[0]==='trackSingle').length,2);
  assert.equal(harness.calls.some(call=>call[0]==='trackSingle'&&call[2]==='PageView'),false);
 });
@@ -227,4 +227,41 @@ test('Pixel Purchase fires only when meta_purchase_allowed is true; GA4 and Ads 
  layer.meta_purchase_allowed=true;assert.equal(fires(pixel,'festapp_purchase'),true);
  for(const event of ['purchase','meta_purchase','festapp_meta_purchase'])assert.ok(cv.tag.every(t=>!fires(t,event)),event);
  assert.equal(cv.tag.filter(t=>!['gaawe','awct'].includes(t.type)).some(t=>simple(t).standardEventName==='Purchase'&&t.firingTriggerId.length!==1),false);
+});
+
+test('host GA4 tags cannot override website attribution with retained dataLayer values',()=>{
+ const attribution=new Set(['page_location','page_referrer']);
+ for(const tag of cv.tag.filter(t=>t.type==='gaawe')) {
+  const rows=parameters(tag).eventSettingsTable?.list ?? [];
+  assert.ok(rows.every(row=>row.map.every(field=>field.key!=='parameter' || !attribution.has(field.value))),tag.name);
+ }
+});
+test('Meta Lead content_category distinguishes each supported lead source',()=>{
+ for(const lead_source of ['free_registration','waitlist','sale_opening_notification']) {
+  const layer={...conversionLayer(),lead_source};
+  assert.equal(resolver('festapp_generate_lead',layer)('cjs - Festapp - Meta properties').content_category,lead_source);
+  const harness=metaHarness(),tag=cv.tag.find(t=>t.name==='Meta Pixel - Festapp - Lead');
+  harness.run(templateData(tag,'festapp_generate_lead',layer));
+  assert.equal(harness.calls.find(c=>c[0]==='trackSingle')[3].content_category,lead_source);
+  assert.equal(resolver('festapp_purchase',layer)('cjs - Festapp - Meta properties').content_category,undefined);
+ }
+});
+
+test('measurement documentation matches the runtime protocol, family selection and campaign allowlist',async t=>{
+ const {campaignKeys,measurementProtocol}=await import('../../src/components/forms/form_measurement_contract.js');
+ const doc=readFileSync(new URL('docs/integrations/form-datalayer.md',root),'utf8');
+ await t.test('T1: explicit selection of event family',()=>{
+  assert.doesNotMatch(doc,/not a string-valued switch/);
+  assert.match(doc,/FESTAPP_DATALAYER_VERSION=2/);
+ });
+ await t.test('T2: saved consent exception for card returns',()=>assert.match(doc,/saved local form choice granting analytics or marketing/));
+ const list=doc.slice(doc.indexOf('(`campaignKeys`'),doc.indexOf('Each value',doc.indexOf('(`campaignKeys`')));
+ await t.test('T11: complete campaign allowlist',()=>assert.deepEqual([...list.matchAll(/`([^`]+)`/g)].map(m=>m[1]).filter(k=>k!=='campaignKeys'),campaignKeys));
+ const embed=readFileSync(new URL('docs/integrations/embedded-checkout.md',root),'utf8');
+ await t.test('T12: current measurement protocol',()=>{
+  assert.doesNotMatch(embed,/Měření používá protokol 2/);
+  assert.ok(embed.includes('Měřicí komunikace používá protocol '+measurementProtocol));
+ });
+ const readme=readFileSync(new URL('integrations/measurement/README.md',root),'utf8');
+ await t.test('T10: legacy companion still supported',()=>assert.doesNotMatch(readme,/no longer published to any dataLayer/));
 });

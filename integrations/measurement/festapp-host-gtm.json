@@ -1715,7 +1715,7 @@
           {
             "type": "TEMPLATE",
             "key": "javascript",
-            "value": "function () { \n var event={{Event}}, result={};\n if (event === 'festapp_generate_lead') {\n  result.currency={{cjs - Festapp - lead currency}}; result.value={{cjs - Festapp - lead value}};\n } else if ([\"festapp_view_item\",\"festapp_add_to_cart\",\"festapp_remove_from_cart\",\"festapp_begin_checkout\",\"festapp_add_payment_info\",\"festapp_purchase\"].indexOf(event) >= 0) {\n  result.currency={{dl.ecommerce.currency}}; result.value={{dl.ecommerce.value}};\n  var items={{dl.ecommerce.items}};\n  if (items instanceof Array) result.contents=items.slice(0,200).map(function (item) {\n   return {id:item.item_id,quantity:item.quantity,item_price:item.price};\n  });\n }\n return result; }"
+            "value": "function () { \n var event={{Event}}, result={};\n if (event === 'festapp_generate_lead') {\n  result.currency={{cjs - Festapp - lead currency}}; result.value={{cjs - Festapp - lead value}};\n  result.content_category={{cjs - Festapp - lead lead_source}};\n } else if ([\"festapp_view_item\",\"festapp_add_to_cart\",\"festapp_remove_from_cart\",\"festapp_begin_checkout\",\"festapp_add_payment_info\",\"festapp_purchase\"].indexOf(event) >= 0) {\n  result.currency={{dl.ecommerce.currency}}; result.value={{dl.ecommerce.value}};\n  var items={{dl.ecommerce.items}};\n  if (items instanceof Array) result.contents=items.slice(0,200).map(function (item) {\n   return {id:item.item_id,quantity:item.quantity,item_price:item.price};\n  });\n }\n return result; }"
           }
         ],
         "parentFolderId": "1"

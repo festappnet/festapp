@@ -49,6 +49,7 @@ const metaProperties=js('Meta properties',`
  var event=${ref('Event')}, result={};
  if (event === '${layerEvent('generate_lead')}') {
   result.currency=${ref(leadVariables.currency)}; result.value=${ref(leadVariables.value)};
+  result.content_category=${ref(leadVariables.lead_source)};
  } else if (${JSON.stringify(ecommerceNames)}.indexOf(event) >= 0) {
   result.currency=${ref(dl('ecommerce.currency'))}; result.value=${ref(dl('ecommerce.value'))};
   var items=${ref(dl('ecommerce.items'))};
