@@ -484,6 +484,8 @@ error. The last error distinguishes pending retries from final failures with no
 further attempts. Credential errors pause sending and collection. Saving a replacement
 token clears the pause. Browser Purchase is unaffected while CAPI is paused. Orders already `failed` after six attempts are never
 retried; pending orders remain eligible only within seven days of full payment.
+HTTP request timeouts (408), throttling and server errors remain retryable within
+that attempt budget; retries preserve the purchase identity and settlement time.
 Changing dataset, website or test code advances the connector revision: pending
 orders captured for an earlier revision are invalidated and scrubbed by the
 worker, never sent to the new destination. Disconnecting removes the token and

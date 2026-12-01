@@ -87,7 +87,8 @@ export async function sendMetaPurchase(
       receipt?.error?.is_transient === true ||
       [1, 2, 4, 17, 32, 613].includes(code) ||
       (code >= 80000 && code <= 80014) ||
-      response.status === 429 || response.status >= 500
+      response.status === 408 || response.status === 429 ||
+      response.status >= 500
     ) return "retry";
     if (
       response.status === 401 || response.status === 403 ||
