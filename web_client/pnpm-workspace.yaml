@@ -7,3 +7,7 @@ allowBuilds:
 
 patchedDependencies:
   picomatch@4.0.7: pnpm-patches/picomatch@4.0.7.patch
+
+# Require the patched 7.x release for ESLint (GHSA-ghv9-86vm-4v8m).
+overrides:
+  "eslint@9.39.5>cross-spawn": ^7.1.0
