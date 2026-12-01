@@ -57,7 +57,7 @@ Deno.test("the client can distinguish throttling, conflicts and temporary outage
   assertEquals((await conflict(request(body))).status, 409);
 });
 
-Deno.test("forwarded email is sealed with the fixed target, safe text and visitor reply address", async () => {
+Deno.test("contact email is sealed with the fixed target, safe text and visitor reply address", async () => {
   const previous = Deno.env.get("EMAIL_PAYLOAD_KEY");
   Deno.env.set("EMAIL_PAYLOAD_KEY", btoa("x".repeat(32)));
   try {
@@ -65,9 +65,10 @@ Deno.test("forwarded email is sealed with the fixed target, safe text and visito
     const first = await contactIntent(contact, "noreply@example.invalid");
     const second = await contactIntent(contact, "noreply@example.invalid");
     assertEquals(first.p_content_hash, second.p_content_hash);
+    assertEquals(first.p_sealed.recipient, "info@festapp.net");
     assertEquals(await openEmail(first.p_sealed), {
       from: "noreply@example.invalid",
-      to: "info@vstupenky.online",
+      to: "info@festapp.net",
       subject: "Dotaz z formuláře vstupenky.online",
       html:
         "<p>E-mail pro odpověď: host@example.com</p><p>&lt;b&gt;Zpráva&lt;/b&gt; &amp; text<br>druhý řádek</p>",

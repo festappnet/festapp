@@ -1,9 +1,11 @@
 BEGIN;
 DO $$
 DECLARE
+ legacy_submission uuid := gen_random_uuid();
+ legacy_sealed jsonb;
  sender text := 'organizer-contact-' || gen_random_uuid() || '@example.invalid';
  submission uuid := gen_random_uuid();
- sealed jsonb := '{"v":"1","iv":"test","ciphertext":"test"}';
+ sealed jsonb := '{"v":"1","iv":"test","ciphertext":"test","recipient":"info@festapp.net"}';
  digest text := repeat('a',64);
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM public.organizations WHERE id=3) THEN
@@ -20,12 +22,25 @@ BEGIN
  END IF;
  IF (SELECT count(*) FROM public.email_messages
    WHERE organization=3 AND dedupe_key='organizer-contact:'||submission
-   AND recipient='info@vstupenky.online' AND prepared=sealed AND tracking_policy='disabled')<>1 THEN
+   AND recipient='info@festapp.net' AND prepared=sealed AND tracking_policy='disabled')<>1 THEN
   RAISE EXCEPTION 'contact must create one sealed, untracked email to the organizers mailbox';
  END IF;
- FOR i IN 1..2 LOOP
-  PERFORM public.enqueue_organizer_contact_v1(gen_random_uuid(),sender,sealed,digest);
- END LOOP;
+ legacy_sealed := sealed - 'recipient';
+ IF public.enqueue_organizer_contact_v1(legacy_submission,sender,legacy_sealed,digest)<>'accepted' THEN
+  RAISE EXCEPTION 'a pending Edge rollout must still accept legacy sealed mail';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.email_messages WHERE organization=3
+   AND dedupe_key='organizer-contact:'||legacy_submission
+   AND recipient='info@vstupenky.online' AND prepared=legacy_sealed) THEN
+  RAISE EXCEPTION 'a pending Edge rollout must preserve the recipient of legacy sealed mail';
+ END IF;
+ BEGIN
+  PERFORM public.enqueue_organizer_contact_v1(gen_random_uuid(),sender,
+   sealed || '{"recipient":"elsewhere@example.invalid"}',digest);
+  RAISE EXCEPTION 'contact accepted an arbitrary recipient';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ PERFORM public.enqueue_organizer_contact_v1(gen_random_uuid(),sender,sealed,digest);
  BEGIN
   PERFORM public.enqueue_organizer_contact_v1(gen_random_uuid(),sender,sealed,digest);
   RAISE EXCEPTION 'sender exceeded contact admission budget';

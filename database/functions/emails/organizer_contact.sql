@@ -11,6 +11,8 @@ CREATE OR REPLACE FUNCTION public.enqueue_organizer_contact_v1(
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE
  v_organization constant bigint := 3;
+ -- Older Edge workers omit this field. Keep their queued recipient and sealed payload in sync during rollout.
+ v_recipient text := coalesce(p_sealed->>'recipient', 'info@vstupenky.online');
  v_key text := 'organizer-contact:' || p_id::text;
  v_previous_hash text;
  v_policy jsonb;
@@ -20,6 +22,7 @@ BEGIN
  IF p_id IS NULL OR p_reply_to IS NULL OR length(p_reply_to) NOT BETWEEN 3 AND 254
   OR p_content_hash IS NULL OR p_content_hash !~ '^[0-9a-f]{64}$'
   OR p_sealed IS NULL OR p_sealed->>'v' IS DISTINCT FROM '1'
+  OR (p_sealed ? 'recipient' AND p_sealed->>'recipient' IS DISTINCT FROM 'info@festapp.net')
  THEN RAISE invalid_parameter_value USING MESSAGE='invalid_organizer_contact'; END IF;
 
  PERFORM pg_advisory_xact_lock(hashtextextended(v_key, 0));
@@ -42,7 +45,7 @@ BEGIN
  );
  v_result := public.enqueue_prepared_email(
   'custom', jsonb_build_object('organization', v_organization),
-  'info@vstupenky.online', p_sealed, v_key, p_content_hash, 'ORGANIZER_CONTACT'
+  v_recipient, p_sealed, v_key, p_content_hash, 'ORGANIZER_CONTACT'
  );
  UPDATE public.email_messages SET tracking_policy='disabled'
  WHERE message_id=(v_result->>'message_id')::uuid;
