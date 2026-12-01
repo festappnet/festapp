@@ -5,7 +5,6 @@ CREATE OR REPLACE FUNCTION public.write_cash_movement_internal(
 RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE
     v_account_id bigint;
-    v_date timestamp with time zone;
     v_new_transaction_id bigint;
     v_payment_info_id bigint;
     v_candidate_ids bigint[];
@@ -41,7 +40,6 @@ BEGIN
         PERFORM public.assert_payment_refund_reservations_internal(p_payment_info_id,-p_amount);
       END IF;
     END IF;
-    v_date := p_date;
     PERFORM pg_advisory_xact_lock(hashtextextended('cash-account:'||p_unit_id||':'||p_currency,79103));
 
     -- 1. Find or Create CASH account
@@ -80,7 +78,7 @@ BEGIN
         v_account_id,
         p_amount,
         p_currency,
-        v_date,
+        p_date AT TIME ZONE 'UTC',
         p_variable_symbol,
         p_note,
         CASE WHEN p_purpose='refund' THEN 'return' ELSE 'manual' END,

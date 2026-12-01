@@ -89,8 +89,8 @@ test('create supports explicit event selection and forwards it durably while pre
  const owner={storage,current:()=>grant,delegatedContext:async()=>({organizationId:3,unitId:4})};
  const types=[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived];
  const client={rpc:async(name,params)=>{
-  calls++;assert.deepEqual(params.p_input.eventTypes,types);
-  return {data:{commandId:eventId,replayed:calls>1,subscription:{id:params.p_input.subscriptionId,occasionId:8,formId:null,version:1,state:'active',expiresAt:new Date(grant.expiresAt).toISOString(),eventTypes:types}}};
+  calls++;assert.equal(params.p_action,'create_typed');assert.deepEqual(params.p_input.eventTypes,types);
+  return {data:{commandId:eventId,replayed:calls>1,eventTypes:types,subscription:{id:params.p_input.subscriptionId,occasionId:8,formId:null,version:1,state:'active',expiresAt:new Date(grant.expiresAt).toISOString()}}};
  }};
  const selected=descriptor.input.parse({...args,eventTypes:types});
  const first=await invokeWebhookOperation(owner,client,'webhooks.create',selected);
@@ -119,9 +119,9 @@ test('worker sends a validated payment body unchanged and blocks extra customer 
  const {createWebhookWorker}=await import('../src/remote/webhook-worker.mjs');
  const {webhookBinding}=await import('../src/operations/webhooks.mjs');
  const grant={id:eventId,clientId:'client',userId:'user',resource:'resource',profileBinding:'binding',lifecycle:'legacy',expiresAt:Date.now()+3600000};
- const record={id:eventId,grantId:eventId,occasionId:8,state:'active',version:1,url:'https://receiver.example/hook',expiresAt:grant.expiresAt,secrets:[{key:'unused-by-fake-sender'}]};
+ const record={id:eventId,grantId:eventId,occasionId:8,state:'active',version:1,url:'https://receiver.example/hook',eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],expiresAt:grant.expiresAt,secrets:[{key:'unused-by-fake-sender'}]};
  let body,sent=0,authorized=0,completed=0;
- const client={rpc:async(name,{p_action})=>({data:p_action==='claim'?{id:eventId,eventId,body,version:1,lease:eventId,attempt:1,firstAttemptAt:new Date().toISOString()}:p_action==='authorize'?(authorized++,{authorized:true}):(completed++,{completed:true})})};
+ const client={rpc:async(name,{p_action})=>({data:p_action==='claim_typed'?{id:eventId,eventId,body,version:1,lease:eventId,attempt:1,firstAttemptAt:new Date().toISOString()}:p_action==='authorize'?(authorized++,{authorized:true}):(completed++,{completed:true})})};
  const owner={current:()=>grant,profile:{organizationId:3},authorizeOperation:async()=>{},requireOperation:()=>{},delegatedContext:async()=>({organizationId:3,unitId:4}),authorized:async fn=>fn(client)};
  record.binding=webhookBinding(owner);
  const storage={values:()=>[record],get:type=>type==='Delegation'?grant:record,runSessionExclusive:async(key,fn)=>fn()};

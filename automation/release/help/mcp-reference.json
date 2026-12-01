@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "788d3455aacada9562643213138f25b386720cabc3b2d7d08d795464976aba59",
+  "sourceDigest": "02cc2d47a7c531dc6003c72c2ed8be634ec2693b746045812e757801294cc2c6",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -18238,7 +18238,8 @@
                 "net.festapp.order.created.v1",
                 "net.festapp.order.payment_received.v1"
               ]
-            }
+            },
+            "uniqueItems": true
           },
           "url": {
             "type": "string",

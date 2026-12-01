@@ -3917,7 +3917,7 @@
       "authenticated": true,
       "service_role": false
     },
-    "public.initialize_payment_webhook_history_internal()": {
+    "public.publish_new_provider_payment_webhooks_internal(text,uuid,text[])": {
       "anon": false,
       "authenticated": false,
       "service_role": false

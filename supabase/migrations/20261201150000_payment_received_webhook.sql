@@ -1,6 +1,6 @@
--- Transactional incoming payment webhooks, explicit type routing and durable movement dedupe.
--- Fence money writers before taking outbox DDL locks during this atomic migration.
-DO $$ BEGIN LOCK TABLE eshop.stripe_payment_movements,eshop.barion_movements,eshop.gopay_movements,eshop.transactions,eshop.transaction_pairing_events IN SHARE MODE; END $$;
+-- Store new incoming payment facts and defer typed delivery to the authorized worker.
+-- Retry activation if an existing checkout, worker or retention transaction owns these tables.
+LOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 -- SOURCE: integration_webhooks/webhooks.sql
 -- Durable routing and transactional fanout. Secrets remain in the integration
@@ -32,6 +32,10 @@ DO $$ BEGIN
  END IF;
 END $$;
 ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS payment_movement text NOT NULL DEFAULT '';
+ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS payment_recipients uuid[];
+CREATE INDEX IF NOT EXISTS integration_webhook_payment_recipients
+ ON public.integration_webhook_events USING gin(payment_recipients)
+ WHERE body IS NOT NULL AND payment_recipients IS NOT NULL;
 ALTER TABLE public.integration_webhook_events DROP CONSTRAINT IF EXISTS integration_webhook_events_event_type_order_id_key;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_events'::regclass AND conname='integration_webhook_event_movement_key') THEN
@@ -86,7 +90,8 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.integration_webhook_events WHERE event_type='net.festapp.order.created.v1' AND order_id=p_order) THEN RETURN; END IF;
  -- A bounded durable backlog never silently drops a committed occurrence.
  IF (SELECT count(*) FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
-     WHERE s.organization=org AND d.state IN ('pending','leased'))+(SELECT count(*) FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp())>100000 THEN
+     WHERE s.organization=org AND d.state IN ('pending','leased')
+       AND EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.payment_movement=''))+(SELECT count(*) FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp())>100000 THEN
    RAISE program_limit_exceeded USING MESSAGE='webhook backlog capacity exhausted'; END IF;
  payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,
    'type','net.festapp.order.created.v1','subject','orders/'||o.id,'time',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -113,6 +118,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=public,
 DECLARE s public.integration_webhook_subscriptions%ROWTYPE; d public.integration_webhook_deliveries%ROWTYPE;
  sid uuid; cmd uuid; h text; result jsonb; prior public.integration_webhook_commands%ROWTYPE;
  occ_unit bigint; ev uuid; payload text; n timestamptz:=clock_timestamp(); v_state text;
+ is_create boolean:=p_action IN ('create','create_typed');
 BEGIN
  -- Same live resource/actor permission fence as the existing order adapter.
  PERFORM public.check_operator_order_scope_internal_v1(p_occasion,p_organization,p_unit,false);
@@ -120,7 +126,7 @@ BEGIN
    RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
  IF auth.uid() IS NULL OR p_binding IS NULL OR p_binding !~ '^[a-f0-9]{64}$' OR jsonb_typeof(p_input)<>'object'
    OR octet_length(p_input::text)>10240 OR p_action IS NULL OR p_action NOT IN
-   ('list','create','update','delete','rotate_secret','test','deliveries','redeliver','claim','authorize','complete') THEN
+   ('list','create','create_typed','update','delete','rotate_secret','test','deliveries','redeliver','claim','claim_typed','authorize','complete') THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid webhook operation'; END IF;
  SELECT unit INTO occ_unit FROM public.occasions WHERE id=p_occasion;
  IF p_action='list' THEN
@@ -129,21 +135,21 @@ BEGIN
  END IF;
  sid:=(p_input->>'subscriptionId')::uuid;
  IF sid IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='subscription identity required'; END IF;
- IF p_action='create' AND p_input->>'formId' IS NOT NULL THEN
+ IF is_create AND p_input->>'formId' IS NOT NULL THEN
    -- Acquire the FK's domain lock before the fanout fence. Checkout holds this
    -- form before emitting; reversing these locks would deadlock registration.
    PERFORM 1 FROM public.forms WHERE id=(p_input->>'formId')::bigint AND occasion=p_occasion FOR KEY SHARE;
    IF NOT FOUND THEN RAISE invalid_parameter_value USING MESSAGE='form scope mismatch'; END IF;
  END IF;
- IF p_action IN ('create','update','delete','rotate_secret') THEN
+ IF is_create OR p_action IN ('update','delete','rotate_secret') THEN
    PERFORM pg_advisory_xact_lock(hashtextextended('integration-webhooks:'||p_organization,0));
  END IF;
- IF p_action<>'create' THEN
+ IF NOT is_create THEN
    SELECT * INTO s FROM public.integration_webhook_subscriptions WHERE id=sid AND actor=auth.uid() AND binding=p_binding
      AND occasion=p_occasion AND organization=p_organization AND unit IS NOT DISTINCT FROM occ_unit FOR NO KEY UPDATE;
    IF NOT FOUND OR s.expires_at<=n THEN RAISE insufficient_privilege USING MESSAGE='webhook subscription unavailable'; END IF;
  END IF;
- IF p_action IN ('create','update','delete','rotate_secret','test','redeliver') THEN
+ IF is_create OR p_action IN ('update','delete','rotate_secret','test','redeliver') THEN
    cmd:=(p_input->>'commandId')::uuid;
    IF cmd IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='command identity required'; END IF;
    h:=encode(extensions.digest(convert_to(jsonb_build_array(p_action,p_occasion,p_organization,p_input)::text,'UTF8'),'sha256'),'hex');
@@ -158,7 +164,7 @@ BEGIN
      RETURN prior.response||jsonb_build_object('replayed',true);
    END IF;
  END IF;
- IF p_action='create' THEN
+ IF is_create THEN
    IF (p_input->>'expiresAt')::timestamptz<=n OR (p_input->>'expiresAt')::timestamptz>n+interval '366 days'
      OR p_input->>'expiresAt' IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='invalid subscription expiry'; END IF;
    IF EXISTS(SELECT 1 FROM public.integration_webhook_subscriptions WHERE id=sid) THEN RAISE invalid_parameter_value USING MESSAGE='subscription identity reused'; END IF;
@@ -166,15 +172,24 @@ BEGIN
      RAISE program_limit_exceeded USING MESSAGE='subscription capacity exhausted'; END IF;
    IF p_input->>'formId' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.forms WHERE id=(p_input->>'formId')::bigint AND occasion=p_occasion) THEN
      RAISE invalid_parameter_value USING MESSAGE='form scope mismatch'; END IF;
-   IF p_input ? 'eventTypes' AND (jsonb_typeof(p_input->'eventTypes') IS DISTINCT FROM 'array'
-     OR jsonb_array_length(p_input->'eventTypes')=0
-     OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_input->'eventTypes') v WHERE jsonb_typeof(v)<>'string'
-       OR v#>>'{}' NOT IN ('net.festapp.order.created.v1','net.festapp.order.payment_received.v1'))) THEN
-     RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
+   IF p_action='create_typed' THEN
+     IF jsonb_typeof(p_input->'eventTypes') IS DISTINCT FROM 'array' THEN
+       RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
+     IF jsonb_array_length(p_input->'eventTypes') NOT BETWEEN 1 AND 2
+       OR (SELECT count(DISTINCT value) FROM jsonb_array_elements(p_input->'eventTypes'))<>jsonb_array_length(p_input->'eventTypes')
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_input->'eventTypes') v
+         WHERE jsonb_typeof(v)<>'string' OR v#>>'{}' NOT IN ('net.festapp.order.created.v1','net.festapp.order.payment_received.v1'))
+       OR NOT (p_input->'eventTypes' ? 'net.festapp.order.payment_received.v1') THEN
+       RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
+   ELSIF p_input ? 'eventTypes' THEN
+     RAISE invalid_parameter_value USING MESSAGE='use typed webhook create';
+   END IF;
    INSERT INTO public.integration_webhook_subscriptions(id,actor,organization,occasion,unit,form,binding,expires_at,event_types)
    VALUES(sid,auth.uid(),p_organization,p_occasion,occ_unit,(p_input->>'formId')::bigint,p_binding,(p_input->>'expiresAt')::timestamptz,
-    CASE WHEN p_input ? 'eventTypes' THEN ARRAY(SELECT DISTINCT jsonb_array_elements_text(p_input->'eventTypes')) ELSE ARRAY['net.festapp.order.created.v1'] END);
+    CASE WHEN p_action='create_typed' THEN ARRAY(SELECT jsonb_array_elements_text(p_input->'eventTypes')) ELSE ARRAY['net.festapp.order.created.v1'] END)
+   RETURNING * INTO s;
    result:=jsonb_build_object('subscription',public.webhook_subscription_dto_internal(sid));
+   IF p_action='create_typed' THEN result:=result||jsonb_build_object('eventTypes',s.event_types); END IF;
  ELSIF p_action IN ('update','delete','rotate_secret') THEN
    IF s.state='deleted' OR s.version IS DISTINCT FROM (p_input->>'expectedVersion')::integer THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='webhook version changed'; END IF;
    v_state:=CASE WHEN p_action='delete' THEN 'deleted' WHEN p_action='update' THEN p_input->>'state' ELSE s.state END;
@@ -204,11 +219,36 @@ BEGIN
     SELECT q.id,q.created_at,jsonb_build_object('id',q.id,'eventId',q.event,'state',q.state,'attempts',q.attempts,'series',q.series,'httpStatus',q.http_status,'errorCategory',q.error_category,'history',q.history) dto
     FROM public.integration_webhook_deliveries q WHERE q.subscription=sid AND ((p_input->>'before') IS NULL OR q.id<(p_input->>'before')::uuid)
     ORDER BY q.id DESC LIMIT 50) x));
- ELSIF p_action='claim' THEN
+ ELSIF p_action IN ('claim','claim_typed') THEN
    IF s.state<>'active' THEN RETURN '{}'::jsonb; END IF;
    IF EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=sid AND state='leased' AND lease_until>n) THEN RETURN '{}'::jsonb; END IF;
-   SELECT * INTO d FROM public.integration_webhook_deliveries WHERE subscription=sid AND
-    ((state='pending' AND next_due<=n) OR (state='leased' AND lease_until<=n)) ORDER BY next_due,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+   IF p_action='claim_typed' AND 'net.festapp.order.payment_received.v1'=ANY(s.event_types) AND NOT EXISTS(
+     SELECT 1 FROM public.integration_webhook_deliveries q JOIN public.integration_webhook_events e ON e.id=q.event
+     WHERE q.subscription=sid AND e.payment_movement<>''
+       AND ((q.state='pending' AND q.next_due<=n) OR (q.state='leased' AND q.lease_until<=n))
+   ) THEN
+     -- A retry in backoff does not stop a newer receipt from getting its first
+     -- attempt. The subscription lock serializes materialization and the unique
+     -- delivery key preserves its identity for any later retry. Consuming the
+     -- route removes it from the pending-recipient index in the same transaction.
+     WITH next_event AS (
+       SELECT e.id FROM public.integration_webhook_events e
+       WHERE e.payment_recipients IS NOT NULL AND e.payment_recipients @> ARRAY[sid] AND e.body IS NOT NULL
+         AND e.created_at>n-interval '7 days' AND e.organization=s.organization AND e.occasion=s.occasion
+         AND (s.form IS NULL OR e.form=s.form)
+       ORDER BY e.created_at,e.id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
+     ), routed AS (
+       UPDATE public.integration_webhook_events e
+       SET payment_recipients=nullif(array_remove(e.payment_recipients,sid),'{}'::uuid[])
+       FROM next_event WHERE e.id=next_event.id RETURNING e.id
+     )
+     INSERT INTO public.integration_webhook_deliveries(subscription,event,next_due)
+     SELECT sid,id,n FROM routed ON CONFLICT(subscription,event) DO NOTHING;
+   END IF;
+   SELECT q.* INTO d FROM public.integration_webhook_deliveries q
+   WHERE q.subscription=sid AND ((q.state='pending' AND q.next_due<=n) OR (q.state='leased' AND q.lease_until<=n))
+     AND (p_action='claim_typed' OR EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=q.event AND e.payment_movement=''))
+   ORDER BY q.next_due,q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED;
    IF NOT FOUND THEN RETURN '{}'::jsonb; END IF;
    IF d.attempts>=16 OR d.first_attempt_at<=n-interval '72 hours' OR NOT EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.body IS NOT NULL AND e.created_at>n-interval '7 days') THEN
      UPDATE public.integration_webhook_deliveries SET state='exhausted',lease=NULL,lease_until=NULL WHERE id=d.id;
@@ -250,7 +290,7 @@ BEGIN
 
  END IF;
  result:=result||jsonb_build_object('commandId',cmd,'replayed',false);
- INSERT INTO public.integration_webhook_commands(id,binding,actor,request_hash,response,expires_at) VALUES(cmd,p_binding,auth.uid(),h,result,CASE WHEN p_action='create' THEN (p_input->>'expiresAt')::timestamptz ELSE s.expires_at END);
+ INSERT INTO public.integration_webhook_commands(id,binding,actor,request_hash,response,expires_at) VALUES(cmd,p_binding,auth.uid(),h,result,CASE WHEN is_create THEN (p_input->>'expiresAt')::timestamptz ELSE s.expires_at END);
  RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb) FROM PUBLIC,anon,service_role;
@@ -262,7 +302,20 @@ GRANT EXECUTE ON FUNCTION public.integration_webhook_api_v1(bigint,bigint,bigint
 CREATE OR REPLACE FUNCTION public.purge_integration_webhooks_internal()
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,extensions AS $$
 BEGIN
- UPDATE public.integration_webhook_events SET body=NULL WHERE id IN(SELECT id FROM public.integration_webhook_events WHERE body IS NOT NULL AND created_at<clock_timestamp()-interval '7 days' LIMIT 10000);
+ -- Preserve delivery diagnostics for receipts that expired before the worker
+ -- could claim them. A body past retention can never be dispatched or recovered.
+ WITH expiring AS MATERIALIZED (
+   SELECT id,payment_recipients FROM public.integration_webhook_events
+   WHERE body IS NOT NULL AND created_at<clock_timestamp()-interval '7 days'
+   ORDER BY created_at,id LIMIT 10000 FOR UPDATE SKIP LOCKED
+ ), expired_deliveries AS (
+   INSERT INTO public.integration_webhook_deliveries(subscription,event,state,error_category)
+   SELECT s.id,e.id,'exhausted','expired'
+   FROM expiring e CROSS JOIN LATERAL unnest(e.payment_recipients) recipient(id)
+   JOIN public.integration_webhook_subscriptions s ON s.id=recipient.id AND s.state<>'deleted'
+   ON CONFLICT(subscription,event) DO NOTHING
+ )
+ UPDATE public.integration_webhook_events SET body=NULL,payment_recipients=NULL WHERE id IN(SELECT id FROM expiring);
  UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL WHERE id IN(
    SELECT d.id FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
    WHERE d.state IN ('pending','leased') AND (s.expires_at<=clock_timestamp() OR s.state='deleted') LIMIT 10000);
@@ -271,21 +324,20 @@ BEGIN
    WHERE d.state IN ('pending','leased') AND (d.state='pending' OR d.lease_until<=clock_timestamp())
      AND (e.body IS NULL OR d.first_attempt_at<=clock_timestamp()-interval '72 hours') LIMIT 10000);
  DELETE FROM public.integration_webhook_deliveries WHERE id IN(SELECT id FROM public.integration_webhook_deliveries WHERE created_at<clock_timestamp()-interval '30 days' LIMIT 10000);
- DELETE FROM public.integration_webhook_events WHERE id IN(SELECT e.id FROM public.integration_webhook_events e WHERE e.payment_movement='' AND e.created_at<clock_timestamp()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.event=e.id) LIMIT 10000);
+ DELETE FROM public.integration_webhook_events WHERE id IN(SELECT e.id FROM public.integration_webhook_events e WHERE e.body IS NULL AND e.payment_recipients IS NULL AND e.created_at<clock_timestamp()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.event=e.id) LIMIT 10000);
  DELETE FROM public.integration_webhook_commands WHERE expires_at<=clock_timestamp();
  DELETE FROM public.integration_webhook_subscriptions WHERE expires_at<clock_timestamp()-interval '30 days';
 END $$;
 REVOKE ALL ON FUNCTION public.purge_integration_webhooks_internal() FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: integration_webhooks/payment_received.sql
--- Private money-owner boundary. Callers hold the canonical order/payment locks;
--- no measurement eligibility, browser consent or order-state predicate gates money.
+-- Canonical payment writers hold the order/payment locks and supply a financial fact.
 CREATE OR REPLACE FUNCTION public.emit_payment_received_webhook_internal(
  p_order bigint,p_movement text,p_method text,p_amount numeric,p_currency text,p_paid_at timestamptz,
  p_late boolean,p_awaiting_decision boolean)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders; org bigint; ev uuid:=gen_random_uuid(); total numeric; balance numeric;
- transaction_id text; recipients uuid[]; payload text; typ constant text:='net.festapp.order.payment_received.v1';
+ purchase_id text; recipients uuid[]; customer jsonb; payload text; typ constant text:='net.festapp.order.payment_received.v1';
 BEGIN
  IF p_amount::text IN ('NaN','Infinity','-Infinity') THEN
   RAISE invalid_parameter_value USING MESSAGE='invalid payment webhook amount'; END IF;
@@ -293,99 +345,59 @@ BEGIN
   RAISE invalid_parameter_value USING MESSAGE='payment webhook amount requires whole cents'; END IF;
  IF p_amount IS NULL OR p_amount<=0 THEN RETURN; END IF;
  p_currency:=upper(trim(p_currency));
- IF nullif(p_movement,'') IS NULL
-  OR p_method IS NULL OR p_method NOT IN ('card','bank_transfer','cash') OR p_currency IS NULL
-  OR p_currency !~ '^[A-Z]{3}$' OR p_paid_at IS NULL OR p_late IS NULL OR p_awaiting_decision IS NULL THEN
-  RAISE invalid_parameter_value USING MESSAGE='invalid payment webhook fact'; END IF;
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  IF coalesce(o.price,0)<=0 THEN RETURN; END IF;
  SELECT organization INTO STRICT org FROM public.occasions WHERE id=o.occasion;
- PERFORM pg_advisory_xact_lock(hashtextextended('integration-webhooks:'||org,0));
- IF EXISTS(SELECT 1 FROM public.integration_webhook_events WHERE event_type=typ AND order_id=p_order AND payment_movement=p_movement) THEN RETURN; END IF;
  SELECT array_agg(s.id) INTO recipients FROM public.integration_webhook_subscriptions s
  WHERE s.organization=org AND s.occasion=o.occasion AND (s.form IS NULL OR s.form=o.form)
  AND typ=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp();
- IF cardinality(recipients)>0 AND (SELECT count(*) FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
-  WHERE s.organization=org AND d.state IN ('pending','leased'))+coalesce(cardinality(recipients),0)>100000 THEN
-  RAISE program_limit_exceeded USING MESSAGE='webhook backlog capacity exhausted'; END IF;
- IF cardinality(recipients)>0 THEN
-  SELECT net_received INTO STRICT total FROM public.payment_financial_totals_internal(o.payment_info);
-  balance:=greatest(o.price-total,0);
-  -- Same immutable cohort/event identity as form_purchase_datalayer_internal,
-  -- without coupling financial delivery to current analytics eligibility.
-  SELECT CASE
-   WHEN coalesce(snapshot.payload->>'purchase_timing','order')='order' THEN snapshot.event_id::text
-   WHEN snapshot.payload->>'purchase_timing' IN ('paid','card_paid') AND paid.event_id IS NOT NULL
-    AND snapshot.payload#>'{ecommerce,value}'=paid.payload->'value'
-    AND snapshot.payload#>'{ecommerce,currency}'=paid.payload->'currency'
-   THEN CASE WHEN snapshot.payload->>'purchase_timing'='card_paid' THEN snapshot.event_id::text ELSE paid.event_id::text END
-   END INTO transaction_id
-  FROM analytics.conversion_facts snapshot LEFT JOIN analytics.conversion_facts paid ON paid."order"=snapshot."order"
-   AND paid.kind=public.form_measurement_subscription_kind_internal('web_paid_purchase')
-  WHERE snapshot."order"=p_order AND snapshot.kind=public.form_measurement_subscription_kind_internal('web_purchase_snapshot')
-   AND jsonb_typeof(snapshot.payload->'ecommerce')='object';
-  payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,
-   'type',typ,'subject','orders/'||o.id,'time',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-   'datacontenttype','application/json','data',jsonb_build_object(
-    'orderId',o.id,'occasionId',o.occasion,'formId',o.form,'paymentId',p_movement||':order:'||o.id,
-    'method',p_method,'amount',round(p_amount,2)::text,'currency',p_currency,'paidTotal',round(total,2)::text,'orderPrice',round(o.price,2)::text,
-    'remaining',round(balance,2)::text,'fullyPaid',balance=0,'late',p_late,'awaitingDecision',p_awaiting_decision,
-    'paidAt',to_char(p_paid_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'transactionId',transaction_id,
-    'customer',jsonb_build_object('name',o.data->>'name','surname',o.data->>'surname','email',o.data->>'email','phone',o.data->>'phone')))::text;
- END IF;
- -- A body-free tombstone also records facts with no subscribers. A later
- -- provider replay or re-pair must never backfill a previously observed fact.
- INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body)
- VALUES(ev,org,o.occasion,o.id,o.form,typ,p_movement,payload);
- INSERT INTO public.integration_webhook_deliveries(subscription,event) SELECT unnest(recipients),ev;
+ IF recipients IS NULL THEN RETURN; END IF;
+
+ SELECT net_received INTO STRICT total FROM public.payment_financial_totals_internal(o.payment_info);
+ balance:=greatest(o.price-total,0);
+ purchase_id:=public.form_purchase_datalayer_internal(p_order)#>>'{ecommerce,transaction_id}';
+ -- Order edits may contain arbitrary text. Bound each optional contact before
+ -- encoding the receipt so legacy data cannot exceed the outbox body limit.
+ SELECT jsonb_object_agg(field,CASE WHEN octet_length(o.data->>field)<=4096 THEN o.data->>field END)
+ INTO customer FROM unnest(ARRAY['name','surname','email','phone']) fields(field);
+ payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,
+  'type',typ,'subject','orders/'||o.id,'time',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+  'datacontenttype','application/json','data',jsonb_build_object(
+   'orderId',o.id,'occasionId',o.occasion,'formId',o.form,'paymentId',encode(extensions.digest(convert_to(jsonb_build_array(org,o.id,p_movement)::text,'UTF8'),'sha256'),'hex'),
+   'method',p_method,'amount',round(p_amount,2)::text,'currency',p_currency,'paidTotal',round(total,2)::text,'orderPrice',round(o.price,2)::text,
+   'remaining',round(balance,2)::text,'fullyPaid',balance=0,'late',p_late,'awaitingDecision',p_awaiting_decision,
+   'paidAt',to_char(p_paid_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'transactionId',purchase_id,
+   'customer',customer))::text;
+ -- Routing is frozen with the fact. The authorized worker materializes deliveries
+ -- independently, so endpoint capacity never delays the financial transaction.
+ INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body,payment_recipients)
+ VALUES(ev,org,o.occasion,o.id,o.form,typ,p_movement,payload,recipients)
+ ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
 END $$;
 REVOKE ALL ON FUNCTION public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamptz,boolean,boolean)
  FROM PUBLIC,anon,authenticated,service_role;
 
--- SOURCE: integration_webhooks/payment_received_activation.sql
--- One-time upgrade fence. Use committed ledger identities, never occurred_at:
--- newly discovered late payments must still be emitted after activation.
-CREATE TABLE IF NOT EXISTS public.integration_payment_webhook_activation (
- singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), activated_at timestamptz NOT NULL DEFAULT clock_timestamp()
-);
-ALTER TABLE public.integration_payment_webhook_activation ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.integration_payment_webhook_activation FROM PUBLIC,anon,authenticated,service_role;
-CREATE OR REPLACE FUNCTION public.initialize_payment_webhook_history_internal()
+-- Only connector ingest calls this owner, with the identities just inserted in
+-- its ledger transaction. Reconciliation of historical movements never backfills.
+CREATE OR REPLACE FUNCTION public.publish_new_provider_payment_webhooks_internal(
+ p_provider text,p_attempt uuid,p_movement_ids text[])
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
+DECLARE args jsonb:=jsonb_build_object('attemptId',p_attempt); context jsonb; fact jsonb; received_at timestamptz;
 BEGIN
- IF EXISTS(SELECT 1 FROM public.integration_payment_webhook_activation) THEN RETURN; END IF;
- -- Fence concurrent ledger writers until both history and the activation marker
- -- commit. Replay of this canonical source must never adopt newer movements.
- LOCK TABLE eshop.stripe_payment_movements,eshop.barion_movements,eshop.gopay_movements,
-  eshop.transactions,eshop.transaction_pairing_events IN SHARE MODE;
- INSERT INTO public.integration_payment_webhook_activation(singleton) VALUES(true) ON CONFLICT DO NOTHING;
- IF NOT FOUND THEN RETURN; END IF;
- INSERT INTO public.integration_webhook_events(organization,occasion,order_id,form,event_type,payment_movement,body)
- SELECT oc.organization,o.occasion,o.id,o.form,'net.festapp.order.payment_received.v1',m.identity,NULL
- FROM (
-  SELECT a.order_id,'stripe:'||m.connection_id::text||':'||m.provider_id||':'||m.kind identity
-   FROM eshop.stripe_payment_movements m JOIN eshop.stripe_checkout_attempts a ON a.id=m.attempt_id WHERE m.kind='payment'
-  UNION ALL
-  SELECT a.order_id,'barion:'||m.connection_id::text||':'||m.provider_id||':'||m.kind
-   FROM eshop.barion_movements m JOIN eshop.barion_attempts a ON a.id=m.attempt_id WHERE m.kind='payment'
-  UNION ALL
-  SELECT a.order_id,'gopay:'||m.connection_id::text||':'||m.provider_id||':'||m.kind
-   FROM eshop.gopay_movements m JOIN eshop.gopay_attempts a ON a.id=m.attempt_id WHERE m.kind='payment'
-  UNION ALL
-  SELECT o.id,'transaction:'||t.id FROM eshop.transactions t JOIN eshop.orders o ON o.payment_info=t.payment_info
-   WHERE t.amount>0
-  UNION ALL
-  -- A temporarily detached/reassigned movement retains every still-resolvable
-  -- historical order binding. Snapshot identity survives nullable audit FKs.
-  SELECT o.id,'transaction:'||t.id FROM eshop.transactions t
-   JOIN eshop.transaction_pairing_events e ON e.transaction_snapshot_id=t.id
-   JOIN eshop.orders o ON o.payment_info IN (e.old_payment_info_id,e.new_payment_info_id)
-   WHERE t.amount>0
- ) m JOIN eshop.orders o ON o.id=m.order_id JOIN public.occasions oc ON oc.id=o.occasion
- ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
+ IF cardinality(p_movement_ids)=0 THEN RETURN; END IF;
+ context:=public.payment_provider_call_internal(p_provider,'effect_context',args);
+ IF context->'livemode' IS DISTINCT FROM 'true'::jsonb THEN RETURN; END IF;
+ FOR fact IN SELECT value FROM jsonb_array_elements(public.payment_provider_call_internal(p_provider,'notification_facts',args))
+  WHERE value->>'identity'=ANY(p_movement_ids)
+ LOOP
+  received_at:=(fact->>'occurredAt')::timestamptz;
+  PERFORM public.emit_payment_received_webhook_internal((context->>'orderId')::bigint,p_provider||':'||(fact->>'identity'),'card',
+   (fact->>'amount')::numeric,fact->>'currency',received_at,received_at>(context->>'reservationExpiresAt')::timestamptz,
+   context->'decisions' ? 'late_payment' AND context->>'state'='action_required');
+ END LOOP;
 END $$;
-REVOKE ALL ON FUNCTION public.initialize_payment_webhook_history_internal() FROM PUBLIC,anon,authenticated,service_role;
-SELECT public.initialize_payment_webhook_history_internal();
+REVOKE ALL ON FUNCTION public.publish_new_provider_payment_webhooks_internal(text,uuid,text[])
+ FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: eshop_transactions/apply_transaction_pairing.sql
 CREATE OR REPLACE FUNCTION public.apply_transaction_pairing(
@@ -412,6 +424,8 @@ DECLARE
   v_api_review eshop.bank_sync_inbox;
   v_bank_refund boolean;
   v_payment_reason text;
+  v_payment_movement record;
+  v_received_at timestamptz;
 BEGIN
   PERFORM public.check_bank_account_writable((SELECT bank_account_id FROM eshop.transactions WHERE id=p_transaction_id));
   PERFORM public.check_bank_account_writable((SELECT bank_account FROM eshop.payment_info WHERE id=p_payment_info_id));
@@ -548,17 +562,27 @@ BEGIN
         AND v_transaction.ingest_source IS DISTINCT FROM 'manual' THEN
         PERFORM public.publish_form_measurement_event_internal('order_fully_paid',v_order_id);
       END IF;
-      IF v_transaction.amount>0 THEN
-        PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
-          CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
-            THEN 'cash' ELSE 'bank_transfer' END,
-          v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date,now()),
-          coalesce(v_transaction.date>CASE
-            -- v_target is the locked pre-movement snapshot; a paid deposit
-            -- moves subsequent receipts onto the balance deadline (NULL = on site).
-            WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
-              least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
-            THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+      IF v_transaction.amount>0 AND NOT EXISTS(
+        SELECT 1 FROM eshop.transaction_pairing_events e
+        WHERE e.transaction_snapshot_id=p_transaction_id
+          AND p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id)
+      ) THEN
+        SELECT * INTO STRICT v_payment_movement
+        FROM public.payment_transaction_movements_internal(p_payment_info_id) m
+        WHERE m.transaction_id=p_transaction_id;
+        IF NOT v_payment_movement.is_refund AND NOT v_payment_movement.voided THEN
+          v_received_at:=coalesce(v_transaction.date AT TIME ZONE 'UTC',transaction_timestamp());
+          PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
+            CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
+              THEN 'cash' ELSE 'bank_transfer' END,
+            v_payment_movement.amount,upper(trim(v_payment_movement.currency)),v_received_at,
+            coalesce(v_received_at>CASE
+              -- v_target is the locked pre-movement snapshot; a paid deposit
+              -- moves subsequent receipts onto the balance deadline (NULL = on site).
+              WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
+                least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
+              THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+        END IF;
       END IF;
     END IF;
   END IF;
@@ -596,150 +620,559 @@ $$;
 REVOKE ALL ON FUNCTION public.apply_transaction_pairing(bigint,bigint,text,text,jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 
--- SOURCE: payment_providers/effects.sql
--- Shared admission effect. Callers own authorization and financial interpretation.
--- This owner never manufactures a provider observation or changes original prices.
--- Lock hierarchy: payment policy fence -> capacity/forms -> order -> payment ->
--- provider attempt -> tickets. Callers that hold later locks must own the parents.
-CREATE OR REPLACE FUNCTION public.cancel_online_order_admission_internal(p_order bigint,p_state text)
-RETURNS bigint[] LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE o eshop.orders; cancelled bigint[];
+-- SOURCE: eshop_transactions/insert_manual_transaction_internal_v1.sql
+-- One owner for exact cash movements, account serialization and existing pairing.
+CREATE OR REPLACE FUNCTION public.write_cash_movement_internal(
+ p_amount numeric,p_currency text,p_unit_id bigint,p_variable_symbol text,p_date timestamptz,
+ p_note text,p_payment_info_id bigint,p_purpose text,p_request uuid)
+RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
+DECLARE
+    v_account_id bigint;
+    v_new_transaction_id bigint;
+    v_payment_info_id bigint;
+    v_candidate_ids bigint[];
+    v_order eshop.orders;
+    v_unit bigint;
 BEGIN
- IF p_state IS NULL OR p_state NOT IN ('storno','expired') THEN
-  RAISE invalid_parameter_value USING MESSAGE='invalid admission cancellation state'; END IF;
- PERFORM public.lock_order_capacity_scope_internal(ARRAY[p_order]);
- SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order FOR UPDATE;
- IF NOT EXISTS(SELECT 1 FROM eshop.payment_info pi WHERE pi.id=o.payment_info
-  AND public.payment_method_is_online_internal(pi.payment_method)) THEN
-  RAISE EXCEPTION 'ONLINE_ADMISSION_SOURCE_REQUIRED'; END IF;
- IF o.state=p_state THEN RETURN '{}'::bigint[]; END IF;
- SELECT array_agg(t.id ORDER BY t.id) INTO cancelled FROM public.get_order_tickets_internal(o.id) t
- WHERE coalesce(t.state,'') NOT IN ('used','storno');
- PERFORM public.internal_storno_tickets_221(cancelled);
- UPDATE eshop.orders SET state=p_state,email_payment_version=email_payment_version+1,
-  updated_at=clock_timestamp() WHERE id=o.id;
- PERFORM public.cancel_order_email_intents(o.id);
- RETURN coalesce(cancelled,'{}');
-END $$;
-REVOKE ALL ON FUNCTION public.cancel_online_order_admission_internal(bigint,text)
+    PERFORM public.payment_policy_fence_internal(u.organization) FROM public.units u WHERE u.id=p_unit_id;
+    IF p_purpose<>'correct_record' AND NOT coalesce(public.payment_method_policy_enabled_internal(p_unit_id,'cash'),false) THEN RAISE EXCEPTION 'PAYMENT_METHOD_POLICY_DISABLED'; END IF;
+    IF p_payment_info_id IS NOT NULL AND EXISTS(SELECT 1 FROM eshop.payment_info pi WHERE pi.id=p_payment_info_id AND public.payment_method_is_online_internal(pi.payment_method)) THEN RAISE EXCEPTION 'PAYMENT_SOURCE_MISMATCH'; END IF;
+    -- Check permissions (must be Unit Manager)
+    PERFORM public.check_is_manager_on_unit(p_unit_id);
+    IF p_amount IS NULL OR p_amount=0 OR p_amount::text IN ('NaN','Infinity','-Infinity') OR p_amount*100<>trunc(p_amount*100)
+       OR p_currency IS NULL OR p_currency NOT IN ('CZK','EUR','PLN','USD','GBP') OR p_date IS NULL THEN
+      RAISE EXCEPTION 'CASH_AMOUNT_INVALID'; END IF;
+    IF p_payment_info_id IS NULL AND p_variable_symbol ~ '^[0-9]{1,10}$' THEN
+      SELECT array_agg(pi.id ORDER BY pi.id) INTO v_candidate_ids FROM eshop.payment_info pi
+      JOIN eshop.orders o ON o.payment_info=pi.id JOIN public.occasions oc ON oc.id=o.occasion
+      WHERE pi.variable_symbol=p_variable_symbol::bigint AND trim(pi.currency_code)=p_currency AND oc.unit=p_unit_id;
+      IF cardinality(v_candidate_ids)=1 THEN
+        RETURN public.write_cash_movement_internal(p_amount,p_currency,p_unit_id,p_variable_symbol,p_date,p_note,v_candidate_ids[1],p_purpose,p_request);
+      END IF;
+    END IF;
+    IF p_payment_info_id IS NOT NULL THEN
+      SELECT * INTO STRICT v_order FROM eshop.orders WHERE payment_info=p_payment_info_id;
+      PERFORM public.lock_order_capacity_scope_internal(ARRAY[v_order.id]);
+      SELECT unit INTO v_unit FROM public.occasions WHERE id=v_order.occasion;
+      IF v_unit IS DISTINCT FROM p_unit_id OR trim(v_order.currency_code) IS DISTINCT FROM p_currency THEN
+        RAISE EXCEPTION 'CASH_ORDER_SCOPE_MISMATCH'; END IF;
+      IF p_purpose<>'refund' THEN PERFORM public.check_order_is_mutable(v_order.id); END IF;
+      PERFORM 1 FROM eshop.payment_info WHERE id=p_payment_info_id FOR UPDATE;
+      IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=v_order.id) THEN RAISE EXCEPTION 'ORDER_DELETION_IN_PROGRESS'; END IF;
+      IF p_amount<0 AND p_purpose<>'refund' THEN
+        PERFORM public.assert_payment_refund_reservations_internal(p_payment_info_id,-p_amount);
+      END IF;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('cash-account:'||p_unit_id||':'||p_currency,79103));
+
+    -- 1. Find or Create CASH account
+    SELECT ba.id INTO v_account_id
+    FROM eshop.bank_accounts ba
+    JOIN eshop.unit_bank_accounts uba ON ba.id = uba.bank_account
+    WHERE uba.unit = p_unit_id
+      AND ba.type = 'CASH'
+      AND p_currency = ANY(ba.supported_currencies)
+    ORDER BY ba.id LIMIT 1;
+
+    IF v_account_id IS NULL THEN
+        INSERT INTO eshop.bank_accounts (
+            title, type, supported_currencies, account_number, account_number_human_readable
+        ) VALUES (
+            'Cash Account (' || p_currency || ')', 'CASH', ARRAY[p_currency], '', ''
+        )
+        RETURNING id INTO v_account_id;
+
+        INSERT INTO eshop.unit_bank_accounts (unit, bank_account, priority)
+        VALUES (p_unit_id, v_account_id, 0);
+    END IF;
+
+    -- 2. Insert Transaction
+    INSERT INTO eshop.transactions (
+        bank_account_id,
+        amount,
+        currency,
+        date,
+        vs,
+        message_for_recipient,
+        transaction_type,
+        created_by,
+        ingest_source
+    ) VALUES (
+        v_account_id,
+        p_amount,
+        p_currency,
+        p_date AT TIME ZONE 'UTC',
+        p_variable_symbol,
+        p_note,
+        CASE WHEN p_purpose='refund' THEN 'return' ELSE 'manual' END,
+        auth.uid(),
+        'manual'
+    )
+    RETURNING id INTO v_new_transaction_id;
+
+    -- 3. Link to Payment Info & Update Order State
+    IF p_payment_info_id IS NOT NULL THEN
+         v_payment_info_id := p_payment_info_id;
+
+    END IF;
+
+    IF v_payment_info_id IS NOT NULL THEN
+        IF p_purpose='refund' THEN
+          IF p_amount>=0 OR p_request IS NULL THEN RAISE EXCEPTION 'REFUND_CASH_INVALID'; END IF;
+          UPDATE eshop.transactions SET payment_info=v_payment_info_id WHERE id=v_new_transaction_id;
+          INSERT INTO eshop.refund_settlements(transaction_id,request_id,actor) VALUES(v_new_transaction_id,p_request,auth.uid());
+          PERFORM public.refresh_payment_info_totals_internal(v_payment_info_id);
+          PERFORM public.reconcile_order_payment_internal_v1(v_order.id,'refund_fact');
+        ELSE
+          PERFORM public.apply_transaction_pairing(v_new_transaction_id,v_payment_info_id,'manual_insert','user');
+        END IF;
+    END IF;
+    RETURN v_new_transaction_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.write_cash_movement_internal(numeric,text,bigint,text,timestamptz,text,bigint,text,uuid)
  FROM PUBLIC,anon,authenticated,service_role;
+-- Released cash APIs and prepaid cash sales retain one ledger writer.
+CREATE OR REPLACE FUNCTION public.insert_manual_transaction_internal_v1(
+ p_amount numeric,p_currency text,p_unit_id bigint,p_variable_symbol text,p_date timestamptz,
+ p_note text DEFAULT NULL,p_payment_info_id bigint DEFAULT NULL)
+RETURNS bigint LANGUAGE sql SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT public.write_cash_movement_internal(p_amount,p_currency,p_unit_id,p_variable_symbol,p_date,p_note,p_payment_info_id,'correction',NULL);
+$$;
+REVOKE ALL ON FUNCTION public.insert_manual_transaction_internal_v1(numeric,text,bigint,text,timestamptz,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
--- Lock order: capacity/form scope -> order -> payment -> provider attempt -> tickets.
--- All facts are read back from connector storage. No caller-supplied markPaid/amount.
-CREATE OR REPLACE FUNCTION public.apply_provider_payment_effects_internal(
- p_provider text,p_attempt uuid,p_revision text,p_before jsonb,p_expired boolean DEFAULT false,
- p_unresolved boolean DEFAULT false,p_action text DEFAULT 'observe',p_tickets bigint[] DEFAULT '{}'
-) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE context jsonb; prior jsonb; o eshop.orders; pi eshop.payment_info; totals record; projection jsonb; transition jsonb;
- received numeric; refunded numeric; payment_time timestamptz; deadline timestamptz; cancelled bigint[];
- conflict boolean; action_required boolean; changed boolean:=false; args jsonb:=jsonb_build_object('attemptId',p_attempt); decision jsonb; fact jsonb;
+-- SOURCE: eshop_stripe/ingest.sql
+-- Sole provider-to-domain write boundary. Raw signature verification and current
+-- account-scoped provider reads happen in Edge; every effect below commits once.
+CREATE OR REPLACE FUNCTION public.ingest_stripe_payment_internal(
+ p_attempt uuid,p_lease uuid,p_event jsonb,p_facts jsonb
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE a eshop.stripe_checkout_attempts; c eshop.stripe_connections; o eshop.orders; pi eshop.payment_info;
+ new_payment_ids text[]:='{}'; existing eshop.stripe_event_inbox; movement eshop.stripe_payment_movements; d eshop.stripe_disputes;
+ fact jsonb; totals record; before_projection jsonb; projection jsonb; v_receipt jsonb; transition jsonb;
+ command uuid; input_hash text; mutation_claim jsonb; before_users uuid[]; cancelled bigint[]; payment_time timestamptz;
+ card_received numeric; card_refunded numeric; financial_conflict boolean;
+ changed boolean:=false; observed timestamptz:=(p_facts->>'observedAt')::timestamptz;
+ no_session boolean:=coalesce(p_facts->'noSessionVerified'='true'::jsonb,false);
 BEGIN
- IF p_provider IS NULL OR p_provider='bank' OR p_attempt IS NULL OR nullif(p_revision,'') IS NULL
-  OR p_action IS NULL OR p_action NOT IN ('observe','keep','cancel_selected') THEN RAISE EXCEPTION 'PAYMENT_EFFECT_INPUT_INVALID'; END IF;
- context:=public.payment_provider_call_internal(p_provider,'effect_context',args);
- IF context IS NULL OR jsonb_typeof(context)<>'object' OR NOT context ?& ARRAY['attemptId','orderId','paymentId','connectionId','organizationId','unitId','accountId','livemode','amountMinor','currency','reservationExpiresAt','state','incomplete','receivedMinor','refundedMinor','paymentTime','decisions']
-  OR context->>'attemptId' IS DISTINCT FROM p_attempt::text OR nullif(context->>'accountId','') IS NULL
-  OR nullif(context->>'connectionId','') IS NULL OR (context->>'connectionId')::uuid IS NULL
-  OR context->>'state' IS NULL OR context->>'state' NOT IN ('preparing','open','uncertain','paid','expired','action_required')
-  OR jsonb_typeof(context->'livemode') IS DISTINCT FROM 'boolean' OR jsonb_typeof(context->'incomplete') IS DISTINCT FROM 'boolean'
-  OR jsonb_typeof(context->'decisions') IS DISTINCT FROM 'array'
-  OR jsonb_typeof(context->'amountMinor') IS DISTINCT FROM 'number' OR jsonb_typeof(context->'receivedMinor') IS DISTINCT FROM 'number'
-  OR jsonb_typeof(context->'refundedMinor') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'PAYMENT_EFFECT_CONTEXT_INVALID'; END IF;
- prior:=context;
- PERFORM public.lock_order_capacity_scope_internal(ARRAY[(context->>'orderId')::bigint]);
- SELECT * INTO STRICT o FROM eshop.orders WHERE id=(context->>'orderId')::bigint FOR UPDATE;
- SELECT * INTO STRICT pi FROM eshop.payment_info WHERE id=o.payment_info FOR UPDATE;
- PERFORM public.payment_provider_call_internal(p_provider,'effect_lock',args);
- context:=public.payment_provider_call_internal(p_provider,'effect_context',args);
- IF context IS DISTINCT FROM prior OR pi.id IS DISTINCT FROM (context->>'paymentId')::bigint
-  OR pi.payment_method IS DISTINCT FROM p_provider OR pi.amount*100 IS DISTINCT FROM (context->>'amountMinor')::numeric
-  OR pi.currency_code::text IS DISTINCT FROM context->>'currency'
-  OR NOT EXISTS(SELECT 1 FROM public.occasions WHERE id=o.occasion AND organization=(context->>'organizationId')::bigint AND unit=(context->>'unitId')::bigint)
-  OR (p_before IS NOT NULL AND p_before->>'method' IS DISTINCT FROM p_provider) THEN RAISE EXCEPTION 'PAYMENT_EFFECT_SCOPE_INVALID'; END IF;
- IF (context->>'amountMinor')::numeric<=0 OR (context->>'amountMinor')::numeric<>trunc((context->>'amountMinor')::numeric) THEN RAISE EXCEPTION 'PAYMENT_EFFECT_TOTALS_INVALID'; END IF;
- received:=(context->>'receivedMinor')::numeric/100;refunded:=(context->>'refundedMinor')::numeric/100;
- deadline:=(context->>'reservationExpiresAt')::timestamptz;payment_time:=(context->>'paymentTime')::timestamptz;
- IF received<0 OR refunded<0 OR received>pi.amount OR refunded>received OR deadline IS NULL
-  OR received*100<>trunc(received*100) OR refunded*100<>trunc(refunded*100)
-  OR (received>0 AND payment_time IS NULL) THEN RAISE EXCEPTION 'PAYMENT_EFFECT_TOTALS_INVALID'; END IF;
- PERFORM public.refresh_payment_info_totals_internal(pi.id);
- SELECT * INTO STRICT totals FROM public.payment_financial_totals_internal(pi.id);
- conflict:=totals.gross_received>pi.amount OR totals.external_received<>0;
- action_required:=context->>'state'='action_required';
- IF p_action<>'observe' THEN
-  IF auth.uid() IS NULL OR NOT public.can_write_orders(o.occasion) OR NOT EXISTS(SELECT 1 FROM public.user_info WHERE id=auth.uid() AND organization=(context->>'organizationId')::bigint)
-   THEN RAISE insufficient_privilege USING MESSAGE='order editor required'; END IF;
-  IF refunded<=0 OR refunded>=pi.amount OR context->>'state'<>'paid' OR o.state NOT IN ('paid','sent') OR totals.invalid_identity
-   OR context->'incomplete'='true'::jsonb THEN RAISE EXCEPTION 'PAYMENT_PARTIAL_REFUND_REQUIRED'; END IF;
-  IF (p_action='keep' AND cardinality(p_tickets)<>0) OR (p_action='cancel_selected' AND cardinality(p_tickets) NOT BETWEEN 1 AND 1000)
-   OR EXISTS(SELECT 1 FROM unnest(p_tickets) selected(id) WHERE selected.id IS NULL OR NOT EXISTS(SELECT 1 FROM public.get_order_tickets_internal(o.id) t WHERE t.id=selected.id AND t.state IN ('paid','sent','ordered'))) THEN RAISE EXCEPTION 'PAYMENT_REFUND_TICKET_UNAVAILABLE'; END IF;
-  PERFORM 1 FROM eshop.tickets WHERE id=ANY(p_tickets) ORDER BY id FOR UPDATE;
-  IF p_action='cancel_selected' THEN
-   PERFORM public.internal_storno_tickets_221(p_tickets);
-   UPDATE eshop.orders SET email_payment_version=email_payment_version+1,updated_at=clock_timestamp() WHERE id=o.id;
-   IF EXISTS(SELECT 1 FROM public.get_order_tickets_internal(o.id) WHERE state<>'storno') THEN PERFORM public.enqueue_paid_order_tickets(o.id); END IF;
-  END IF;
-  decision:=public.payment_provider_call_internal(p_provider,'effect_decision',args||jsonb_build_object('reason',CASE WHEN p_action='keep' THEN 'partial_refund_keep' ELSE 'partial_refund_cancel' END,'revision',p_revision,'tickets',to_jsonb(p_tickets)));
-  PERFORM public.enqueue_order_wallet_internal(o.id);
-  RETURN jsonb_build_object('changed',true,'decisionId',decision,'payment',public.provider_order_payment_projection_internal(o.id));
+ PERFORM public.require_service_role();
+ SELECT * INTO STRICT a FROM eshop.stripe_checkout_attempts WHERE id=p_attempt;
+ SELECT * INTO STRICT c FROM eshop.stripe_connections WHERE id=a.connection_id;
+ IF p_event->>'id' IS NULL OR p_event->>'id' !~ '^evt_[A-Za-z0-9]+$'
+  OR p_event->>'bodyHash' IS NULL OR p_event->>'bodyHash' !~ '^[a-f0-9]{64}$'
+  OR p_event->>'accountId' IS DISTINCT FROM c.account_id OR (p_event->>'livemode')::boolean IS DISTINCT FROM a.livemode
+  OR nullif(p_event->>'type','') IS NULL OR length(p_event->>'type')>100 THEN RAISE EXCEPTION 'STRIPE_EVENT_IDENTITY_INVALID'; END IF;
+ SELECT * INTO existing FROM eshop.stripe_event_inbox WHERE connection_id=c.id AND event_id=p_event->>'id';
+ IF FOUND THEN
+  IF existing.body_sha256<>p_event->>'bodyHash' OR existing.receipt IS NULL THEN RAISE EXCEPTION 'STRIPE_EVENT_RECEIPT_INVALID'; END IF;
+  RETURN existing.receipt;
  END IF;
- IF conflict AND NOT context->'decisions' ? 'financial_conflict' THEN
-  action_required:=true;
-  PERFORM public.payment_provider_call_internal(p_provider,'effect_state',args||'{"state":"action_required"}');
-  PERFORM public.payment_provider_call_internal(p_provider,'effect_decision',args||jsonb_build_object('reason','financial_conflict','revision',p_revision));
-  UPDATE eshop.orders SET email_payment_version=email_payment_version+1 WHERE id=o.id;
-  PERFORM public.cancel_order_email_intents(o.id);changed:=true;
- END IF;
- IF received>=pi.amount AND refunded<pi.amount AND NOT conflict AND context->'incomplete'='false'::jsonb THEN
-  IF o.state IN ('ordered','created') AND payment_time<=deadline THEN
-   transition:=public.update_order_and_tickets_to_paid(o.id);
-   IF transition->>'code' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'PAYMENT_PAID_TRANSITION_FAILED'; END IF;
-   changed:=true;
-  ELSIF o.state NOT IN ('paid','sent') THEN
-   action_required:=true;
-   PERFORM public.payment_provider_call_internal(p_provider,'effect_state',args||'{"state":"action_required"}');
-   IF NOT context->'decisions' ? 'late_payment' THEN PERFORM public.payment_provider_call_internal(p_provider,'effect_decision',args||jsonb_build_object('reason','late_payment','revision',p_revision)); END IF;
-  END IF;
-  PERFORM public.payment_provider_call_internal(p_provider,'effect_state',args||jsonb_build_object('state',CASE WHEN action_required THEN 'action_required' ELSE 'paid' END));
-  IF NOT action_required THEN
-   PERFORM public.publish_form_measurement_event_internal('order_fully_paid',o.id);
-  END IF;
- END IF;
- IF refunded>=pi.amount AND received>0 THEN
-  IF NOT context->'decisions' ? 'full_refund' THEN
-   cancelled:=public.cancel_online_order_admission_internal(o.id,'storno');
-   PERFORM public.payment_provider_call_internal(p_provider,'effect_decision',args||jsonb_build_object('reason','full_refund','revision',p_revision,'tickets',to_jsonb(coalesce(cancelled,'{}'))));
+ command:=(substr(encode(extensions.digest(c.id::text||':'||(p_event->>'id'),'sha256'),'hex'),1,32))::uuid;
+ -- Event body identity is immutable; a replay may have newer provider reads.
+ input_hash:=encode(extensions.digest(p_event::text,'sha256'),'hex');
+ mutation_claim:=public.begin_anonymous_client_mutation_v1(command,'inventory.order.stripe_sync',
+  (SELECT occasion FROM eshop.orders WHERE id=a.order_id),command,input_hash);
+ IF mutation_claim->>'disposition'='replay' THEN RETURN mutation_claim->'response'; END IF;
+ PERFORM public.lock_order_capacity_scope_internal(ARRAY[a.order_id]);
+ SELECT * INTO STRICT o FROM eshop.orders WHERE id=a.order_id FOR UPDATE;
+ SELECT * INTO STRICT pi FROM eshop.payment_info WHERE id=a.payment_info_id FOR UPDATE;
+ SELECT * INTO STRICT a FROM eshop.stripe_checkout_attempts WHERE id=p_attempt FOR UPDATE;
+ IF p_lease IS NULL OR a.lease_token IS NULL OR a.lease_expires_at IS NULL OR a.lease_token IS DISTINCT FROM p_lease OR a.lease_expires_at<=clock_timestamp()
+  OR observed IS NULL OR observed>clock_timestamp()+interval '1 minute'
+  OR observed<coalesce(a.last_synced_at,'-infinity') THEN RAISE EXCEPTION 'STRIPE_SYNC_LEASE_INVALID'; END IF;
+ IF pi.id<>o.payment_info OR pi.payment_method<>'stripe' OR pi.stripe_connection_id<>c.id
+  OR pi.amount*100<>a.amount_minor OR pi.currency_code<>a.currency
+  OR NOT EXISTS(SELECT 1 FROM public.occasions WHERE id=o.occasion AND organization=a.organization_id AND unit=a.unit_id)
+  OR (NOT no_session AND (p_facts->>'sessionId' IS NULL OR p_facts->>'sessionId' !~ '^cs_[A-Za-z0-9_]+$'))
+  OR (no_session AND (a.session_id IS NOT NULL OR a.session_lookup_found IS NOT NULL OR p_facts->>'sessionId' IS NOT NULL
+   OR p_facts->>'paymentIntentId' IS NOT NULL OR p_facts->>'sessionStatus' IS DISTINCT FROM 'expired'
+   OR a.reservation_expires_at>clock_timestamp()
+   OR p_event->>'type' IS DISTINCT FROM 'festapp.reconcile' OR p_facts->'movements'<>'[]'::jsonb OR p_facts->'disputes'<>'[]'::jsonb))
+  OR (a.session_id IS NOT NULL AND a.session_id<>p_facts->>'sessionId')
+  OR (a.payment_intent_id IS NOT NULL AND a.payment_intent_id IS DISTINCT FROM p_facts->>'paymentIntentId')
+  OR p_facts->>'sessionStatus' IS NULL OR p_facts->>'sessionStatus' NOT IN ('open','complete','expired')
+  OR jsonb_typeof(p_facts->'movements') IS DISTINCT FROM 'array' OR jsonb_array_length(p_facts->'movements')>501
+  OR jsonb_typeof(p_facts->'disputes') IS DISTINCT FROM 'array' OR jsonb_array_length(p_facts->'disputes')>100 THEN
+  RAISE EXCEPTION 'STRIPE_FACT_IDENTITY_INVALID'; END IF;
+ IF p_facts->>'refundCursor' IS NOT NULL AND (p_facts->>'refundCursor' !~ '^re_[A-Za-z0-9]+$'
+  OR p_facts->>'refundCursor'=a.refund_cursor) THEN RAISE EXCEPTION 'STRIPE_REFUND_CURSOR_INVALID'; END IF;
+ before_projection:=public.stripe_order_payment_projection_internal(o.id);
+ SELECT coalesce(array_agg(ou."user"),'{}'::uuid[]) INTO before_users FROM public.occasion_users ou WHERE ou.occasion=o.occasion;
+ INSERT INTO eshop.stripe_event_inbox(connection_id,event_id,body_sha256,event_type,provider_created_at)
+ VALUES(c.id,p_event->>'id',p_event->>'bodyHash',p_event->>'type',to_timestamp((p_event->>'created')::bigint));
+ FOR fact IN SELECT value FROM jsonb_array_elements(p_facts->'movements') LOOP
+  IF fact->>'kind' IS NULL OR fact->>'kind' NOT IN ('payment','refund') OR fact->>'currency' IS DISTINCT FROM a.currency
+   OR (fact->>'amountMinor')::numeric IS NULL OR (fact->>'amountMinor')::numeric<>trunc((fact->>'amountMinor')::numeric)
+   OR (fact->>'amountMinor')::bigint NOT BETWEEN 1 AND a.amount_minor
+   OR (fact->>'kind'='payment' AND (fact->>'providerId' IS DISTINCT FROM p_facts->>'paymentIntentId' OR fact->>'providerId' !~ '^pi_[A-Za-z0-9]+$' OR (fact->>'amountMinor')::bigint<>a.amount_minor))
+   OR (fact->>'kind'='refund' AND (fact->>'providerId' IS NULL OR fact->>'providerId' !~ '^re_[A-Za-z0-9]+$'))
+   OR (fact->>'occurredAt')::bigint IS NULL OR (fact->>'occurredAt')::bigint<0 THEN RAISE EXCEPTION 'STRIPE_MOVEMENT_INVALID'; END IF;
+  SELECT * INTO movement FROM eshop.stripe_payment_movements WHERE connection_id=c.id AND provider_id=fact->>'providerId' AND kind=fact->>'kind';
+  IF FOUND THEN
+   IF movement.attempt_id<>a.id OR movement.amount_minor<>(fact->>'amountMinor')::bigint OR movement.currency<>a.currency
+    OR movement.occurred_at<>to_timestamp((fact->>'occurredAt')::bigint) THEN RAISE EXCEPTION 'STRIPE_MOVEMENT_CHANGED'; END IF;
+  ELSE
+   INSERT INTO eshop.stripe_payment_movements(connection_id,provider_id,attempt_id,kind,amount_minor,currency,occurred_at)
+   VALUES(c.id,fact->>'providerId',a.id,fact->>'kind',(fact->>'amountMinor')::bigint,a.currency,to_timestamp((fact->>'occurredAt')::bigint));
+   IF fact->>'kind'='payment' THEN
+    new_payment_ids:=array_append(new_payment_ids,c.id::text||':'||(fact->>'providerId')||':payment');
+   END IF;
    changed:=true;
   END IF;
- ELSIF totals.gross_received=0 AND (p_expired OR (p_unresolved AND deadline<=clock_timestamp())) AND o.state='ordered' THEN
-  cancelled:=public.cancel_online_order_admission_internal(o.id,'expired');
-  -- Releasing inventory does not prove financial absence. Keep uncertain recovery alive.
-  IF NOT p_unresolved THEN PERFORM public.payment_provider_call_internal(p_provider,'effect_state',args||'{"state":"expired"}'); END IF;
-  changed:=true;
- END IF;
- projection:=public.provider_order_payment_projection_internal(o.id);
- IF projection->>'admissionState' IS DISTINCT FROM p_before->>'admissionState' AND
-  (projection->>'status'='disputed' OR p_before->>'status'='disputed' OR projection->'reconciliationPending'='true'::jsonb OR p_before->'reconciliationPending'='true'::jsonb) THEN
-  UPDATE eshop.orders SET email_payment_version=email_payment_version+1 WHERE id=o.id;
-  PERFORM public.payment_provider_call_internal(p_provider,'effect_decision',args||jsonb_build_object('revision',p_revision,'reason',
-   CASE WHEN projection->>'status'='disputed' THEN 'dispute_hold' WHEN p_before->>'status'='disputed' THEN 'dispute_release'
-   WHEN projection->'reconciliationPending'='true'::jsonb THEN 'reconciliation_hold' ELSE 'reconciliation_release' END));
-  IF projection->>'admissionState'='valid' THEN PERFORM public.enqueue_paid_order_tickets(o.id); END IF;
-  changed:=true;
- END IF;
-
- FOR fact IN SELECT value FROM jsonb_array_elements(public.payment_provider_call_internal(p_provider,'notification_facts',args)) LOOP
-  PERFORM public.notification_center_payment_fact_internal(o.id,p_provider,fact->>'identity',(fact->>'amount')::numeric,fact->>'currency',(fact->>'occurredAt')::timestamptz);
-  -- Read the real decision owner again: the late decision can be created above.
-  context:=public.payment_provider_call_internal(p_provider,'effect_context',args);
-  PERFORM public.emit_payment_received_webhook_internal(o.id,p_provider||':'||(fact->>'identity'),'card',
-   (fact->>'amount')::numeric,fact->>'currency',(fact->>'occurredAt')::timestamptz,
-   (fact->>'occurredAt')::timestamptz>deadline,
-   context->'decisions' ? 'late_payment' AND context->>'state'='action_required');
  END LOOP;
- PERFORM public.notification_center_payment_problem_internal(o.id,action_required OR conflict,
-  CASE WHEN conflict THEN 'financial_conflict' ELSE 'action_required' END);
- PERFORM public.enqueue_order_wallet_internal(o.id);
- RETURN jsonb_build_object('changed',changed,'payment',projection);
+ FOR fact IN SELECT value FROM jsonb_array_elements(p_facts->'disputes') LOOP
+  IF fact->>'providerId' IS NULL OR fact->>'providerId' !~ '^(dp|du)_[A-Za-z0-9]+$'
+   OR (fact->>'amountMinor') IS NULL OR (fact->>'amountMinor')::numeric<>trunc((fact->>'amountMinor')::numeric) OR (fact->>'amountMinor')::bigint NOT BETWEEN 1 AND a.amount_minor OR fact->>'currency' IS DISTINCT FROM a.currency
+   OR fact->>'status' IS NULL OR fact->>'status' NOT IN ('warning_needs_response','warning_under_review','warning_closed','needs_response','under_review','won','lost') THEN
+   RAISE EXCEPTION 'STRIPE_DISPUTE_INVALID'; END IF;
+  SELECT * INTO d FROM eshop.stripe_disputes WHERE connection_id=c.id AND provider_id=fact->>'providerId';
+  IF FOUND AND (d.attempt_id<>a.id OR d.amount_minor<>(fact->>'amountMinor')::bigint) THEN RAISE EXCEPTION 'STRIPE_DISPUTE_CHANGED'; END IF;
+  IF d.status IS DISTINCT FROM fact->>'status' THEN changed:=true; END IF;
+  INSERT INTO eshop.stripe_disputes(connection_id,provider_id,attempt_id,amount_minor,status,observed_at)
+  VALUES(c.id,fact->>'providerId',a.id,(fact->>'amountMinor')::bigint,fact->>'status',observed)
+  ON CONFLICT(connection_id,provider_id) DO UPDATE SET status=excluded.status,observed_at=excluded.observed_at;
+ END LOOP;
+ UPDATE eshop.stripe_checkout_attempts SET session_id=p_facts->>'sessionId',payment_intent_id=p_facts->>'paymentIntentId',refund_cursor=p_facts->>'refundCursor',
+  session_lookup_cursor=NULL,session_lookup_found=NULL WHERE id=a.id;
+ BEGIN
+  transition:=public.apply_provider_payment_effects_internal('stripe',a.id,p_event->>'id',before_projection,p_facts->>'sessionStatus'='expired');
+  PERFORM public.publish_new_provider_payment_webhooks_internal('stripe',a.id,new_payment_ids);
+ EXCEPTION WHEN raise_exception THEN
+  -- Retained service RPC diagnostic; domain behavior still has one owner.
+  IF SQLERRM='PAYMENT_PAID_TRANSITION_FAILED' THEN RAISE EXCEPTION 'STRIPE_PAID_TRANSITION_FAILED'; END IF;
+  RAISE;
+ END;
+ projection:=transition->'payment';changed:=changed OR (transition->>'changed')::boolean;
+ UPDATE eshop.stripe_checkout_attempts SET last_synced_at=observed,lease_token=NULL,lease_expires_at=NULL,reconcile_failures=0,
+  next_reconcile_at=clock_timestamp()+CASE WHEN refund_cursor IS NOT NULL THEN interval '10 seconds' WHEN state IN ('paid','action_required') THEN interval '1 day' ELSE interval '2 minutes' END WHERE id=a.id;
+ v_receipt:=public.complete_profile_inventory_membership_mutation_v1(command,o.occasion,'inventory.order.stripe_sync',
+  CASE WHEN changed THEN jsonb_build_array(jsonb_build_object('entityType','order','entityId',o.id,'operation','update',
+   'safeLabel','Card payment update','changedFields',jsonb_build_array('payment','state','tickets','admission','allocations'))) ELSE '[]'::jsonb END,
+  before_users,jsonb_build_object('committed',true,'payment',projection),'service');
+ UPDATE eshop.stripe_event_inbox SET committed_at=clock_timestamp(),receipt=v_receipt WHERE connection_id=c.id AND event_id=p_event->>'id';
+ PERFORM public.notification_center_order_state_internal(o.id);
+ PERFORM public.notification_center_order_capacity_internal(o.id);
+ RETURN v_receipt;
 END $$;
-REVOKE ALL ON FUNCTION public.apply_provider_payment_effects_internal(text,uuid,text,jsonb,boolean,boolean,text,bigint[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.ingest_stripe_payment_internal(uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.ingest_stripe_payment_internal(uuid,uuid,jsonb,jsonb) TO service_role;
+
+-- SOURCE: eshop_barion/runtime.sql
+-- Single service boundary. Every operation checks service role; browser tokens
+-- are independently scoped/hashed and never treated as account credentials.
+CREATE OR REPLACE FUNCTION public.barion_runtime_internal(p_operation text,p_args jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE a eshop.barion_attempts; c eshop.barion_connections; cap eshop.barion_capabilities;
+ new_payment_ids text[]:='{}'; lease uuid; facts jsonb; tx jsonb; existing eshop.barion_movements; before_projection jsonb; source jsonb;
+ result jsonb; digest text; seconds integer; total bigint; refunded bigint; held boolean:=false; stamp timestamptz:=clock_timestamp();
+BEGIN
+ PERFORM public.require_service_role();
+ IF p_operation='recoverable' THEN
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('attemptId',q.id,'accountId',q.account_id)),'[]') FROM (
+   SELECT a.id,c.account_id FROM eshop.barion_attempts a JOIN eshop.barion_connections c ON c.id=a.connection_id
+   WHERE a.next_reconcile_at<=stamp AND (a.lease_expires_at IS NULL OR a.lease_expires_at<=stamp)
+   ORDER BY a.next_reconcile_at,a.id LIMIT 10) q);
+ ELSIF p_operation='callback_schedule' THEN
+  IF p_args->>'paymentId' IS NULL OR p_args->>'paymentId' !~ '^[a-f0-9]{32}$' THEN RAISE EXCEPTION 'BARION_CALLBACK_INVALID'; END IF;
+  -- Coalesce bursts; callback cannot cause a remote create or overwrite facts.
+  UPDATE eshop.barion_attempts SET next_reconcile_at=least(next_reconcile_at,greatest(stamp,coalesce(last_synced_at,'-infinity')+interval '6 seconds')) WHERE remote_id=p_args->>'paymentId';
+  RETURN NULL;
+ ELSIF p_operation='purge' THEN
+  WITH selected AS (SELECT s.attempt_id FROM eshop.barion_sources s JOIN eshop.barion_capabilities c USING(token_hash) WHERE c.expires_at<=stamp ORDER BY c.expires_at LIMIT 100),
+   removed AS (DELETE FROM eshop.barion_sources WHERE attempt_id IN(SELECT attempt_id FROM selected) RETURNING 1) SELECT count(*) INTO total FROM removed;
+  RETURN to_jsonb(total);
+ END IF;
+ IF p_operation IN ('claim_checkout','read','handoff') THEN
+  IF p_args->>'token' IS NULL OR p_args->>'token' !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  SELECT * INTO cap FROM eshop.barion_capabilities WHERE token_hash=encode(extensions.digest(p_args->>'token','sha256'),'hex')
+   AND scope=CASE p_operation WHEN 'claim_checkout' THEN 'order_pay' WHEN 'handoff' THEN 'handoff' ELSE p_args->>'scope' END AND expires_at>stamp;
+  IF cap.token_hash IS NULL OR (p_operation='read' AND p_args->>'scope' NOT IN ('order_pay','return_read')) THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE id=cap.attempt_id;
+ ELSIF p_operation IN ('source','attach_handoff') THEN SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE order_id=(p_args->>'orderId')::bigint;
+ ELSE SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE id=(p_args->>'attemptId')::uuid; END IF;
+ SELECT * INTO STRICT c FROM eshop.barion_connections WHERE id=a.connection_id;
+ IF p_operation='read' THEN RETURN public.provider_order_payment_projection_internal(a.order_id)
+   ||CASE WHEN cap.scope='return_read' THEN public.form_payment_return_measurement_internal(a.order_id) ELSE '{}'::jsonb END;
+ ELSIF p_operation='source' THEN
+  SELECT jsonb_build_object('sealed',s.sealed,'contentHash',s.content_hash,'tokenHash',s.token_hash,
+   'payBaseUrl',regexp_replace(a.return_base_url,'/payments/barion/return$','/payments/barion/pay'),'payment',public.provider_order_payment_projection_internal(a.order_id)) INTO result
+  FROM eshop.barion_sources s JOIN eshop.barion_capabilities pc USING(token_hash)
+   WHERE s.attempt_id=a.id AND s.command_id=(p_args->>'commandId')::uuid AND pc.scope='order_pay' AND pc.expires_at>stamp;
+  IF result IS NULL THEN RETURN jsonb_build_object('payment',public.provider_order_payment_projection_internal(a.order_id)); END IF;
+  RETURN result;
+ ELSIF p_operation='attach_handoff' THEN
+  IF p_args->>'tokenHash' IS NULL OR p_args->>'tokenHash' !~ '^[a-f0-9]{64}$' OR NOT EXISTS(SELECT 1 FROM eshop.barion_sources WHERE attempt_id=a.id AND command_id=(p_args->>'commandId')::uuid) THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  INSERT INTO eshop.barion_capabilities(token_hash,attempt_id,scope,expires_at) VALUES(p_args->>'tokenHash',a.id,'handoff',least(a.reservation_expires_at,stamp+interval '30 minutes')) ON CONFLICT DO NOTHING;
+  RETURN NULL;
+ END IF;
+ IF p_operation='claim_checkout' THEN PERFORM public.payment_policy_fence_internal(a.organization_id); END IF;
+ PERFORM public.lock_order_capacity_scope_internal(ARRAY[a.order_id]);
+ PERFORM 1 FROM eshop.orders WHERE id=a.order_id FOR UPDATE;
+ PERFORM 1 FROM eshop.payment_info WHERE id=a.payment_info_id FOR UPDATE;
+ SELECT * INTO STRICT a FROM eshop.barion_attempts WHERE id=a.id FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info JOIN public.occasions oc ON oc.id=o.occasion
+  WHERE o.id=a.order_id AND pi.id=a.payment_info_id AND pi.payment_method='barion' AND pi.barion_connection_id=a.connection_id
+   AND pi.amount*100=a.amount_minor AND pi.currency_code=a.currency AND oc.organization=a.organization_id AND oc.unit=a.unit_id) THEN RAISE EXCEPTION 'BARION_SCOPE_INVALID'; END IF;
+ before_projection:=public.provider_order_payment_projection_internal(a.order_id);
+ IF p_operation='handoff' THEN
+  IF p_args->'consume'='true'::jsonb THEN
+   UPDATE eshop.barion_capabilities SET consumed_at=stamp WHERE token_hash=cap.token_hash AND consumed_at IS NULL AND expires_at>stamp;
+   IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+   SELECT jsonb_build_object('sealed',sealed,'contentHash',content_hash,'tokenHash',token_hash) INTO source FROM eshop.barion_sources WHERE attempt_id=a.id;
+   RETURN jsonb_build_object('source',source);
+  END IF;
+  RETURN jsonb_build_object('payment',before_projection);
+ ELSIF p_operation IN ('claim_checkout','claim_sync') THEN
+  IF p_operation='claim_checkout' AND public.payment_collection_action_internal(a.order_id)->'allowed' IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('providerId','barion','disposition','read','payment',before_projection); END IF;
+  IF p_operation='claim_sync' AND p_args->>'accountId' IS DISTINCT FROM c.account_id THEN RAISE EXCEPTION 'BARION_SCOPE_INVALID'; END IF;
+  IF a.lease_expires_at>stamp OR coalesce(a.last_synced_at,'-infinity')>stamp-interval '6 seconds' THEN
+   RETURN jsonb_build_object('providerId','barion','disposition','busy','payment',before_projection); END IF;
+  IF p_operation='claim_checkout' AND (a.reservation_expires_at<=stamp OR before_projection->>'status' NOT IN ('open','preparing')) THEN
+   RETURN jsonb_build_object('providerId','barion','disposition','read','payment',before_projection); END IF;
+  SELECT jsonb_build_object('sealed',sealed,'contentHash',content_hash,'tokenHash',token_hash) INTO source FROM eshop.barion_sources WHERE attempt_id=a.id;
+  IF p_operation='claim_checkout' AND a.remote_id IS NULL AND (a.dispatched_at IS NOT NULL OR source IS NULL OR NOT c.enabled) THEN
+   RETURN jsonb_build_object('providerId','barion','disposition','busy','payment',before_projection); END IF;
+  IF p_operation='claim_checkout' THEN
+   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('barion.checkout',a.unit_id,a.organization_id),
+    jsonb_build_object('actor',cap.token_hash,'unit',a.unit_id,'organization',a.organization_id));
+  END IF;
+  lease:=extensions.gen_random_uuid();
+  UPDATE eshop.barion_attempts SET lease_token=lease,lease_expires_at=stamp+interval '120 seconds',
+   dispatched_at=CASE WHEN p_operation='claim_checkout' AND remote_id IS NULL THEN coalesce(dispatched_at,stamp) ELSE dispatched_at END,
+   state=CASE WHEN p_operation='claim_checkout' AND remote_id IS NULL THEN 'uncertain' ELSE state END WHERE id=a.id;
+  RETURN jsonb_build_object('providerId','barion','disposition','dispatch','lease',lease,'checkoutId',a.remote_id,'connectorState','{}'::jsonb,'source',source,'returnBaseUrl',a.return_base_url,
+   'snapshot',jsonb_build_object('attemptId',a.id,'accountId',c.account_id,'livemode',false,'amountMinor',a.amount_minor,'currency',a.currency,
+    'orderReference','Order '||(SELECT order_symbol FROM eshop.orders WHERE id=a.order_id),'createdAt',extract(epoch FROM a.created_at)::bigint,
+    'expiresAt',extract(epoch FROM a.reservation_expires_at)::bigint,'idempotencyKey',a.id,'locale',a.locale));
+ END IF;
+ IF p_args->>'lease' IS NULL OR a.lease_token IS NULL OR a.lease_token IS DISTINCT FROM (p_args->>'lease')::uuid OR a.lease_expires_at<=stamp THEN RAISE EXCEPTION 'BARION_LEASE_LOST'; END IF;
+ IF p_operation='commit_checkout' THEN
+  facts:=p_args->'checkout';
+  IF facts->>'id' IS NULL OR facts->>'id' !~ '^[a-f0-9]{32}$' OR (a.remote_id IS NOT NULL AND a.remote_id<>facts->>'id')
+   OR facts->>'url' IS DISTINCT FROM ('https://secure.test.barion.com/Pay?Id='||(facts->>'id'))
+   OR (facts->>'expiresAt')::bigint IS DISTINCT FROM extract(epoch FROM a.reservation_expires_at)::bigint THEN RAISE EXCEPTION 'BARION_CHECKOUT_INVALID'; END IF;
+  UPDATE eshop.barion_attempts SET remote_id=facts->>'id',checkout_url=facts->>'url',reconcile_failures=0,state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END,
+   lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=stamp+interval '6 seconds' WHERE id=a.id;
+ ELSIF p_operation IN ('fail','defer') THEN
+  seconds:=CASE WHEN p_operation='fail' THEN 60 ELSE (p_args->>'seconds')::integer END;
+  IF seconds IS NULL OR seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION 'BARION_RECOVERY_INVALID'; END IF;
+  IF p_operation='defer' THEN
+   PERFORM public.apply_provider_payment_effects_internal('barion',a.id,'unresolved:'||a.id,before_projection,false,true);
+  END IF;
+  UPDATE eshop.barion_attempts SET lease_token=NULL,lease_expires_at=NULL,reconcile_failures=reconcile_failures+1,next_reconcile_at=stamp+make_interval(secs=>seconds) WHERE id=a.id;
+ ELSIF p_operation='ingest' THEN
+  facts:=p_args->'facts';
+  IF facts->>'checkoutId' IS NULL OR facts->>'checkoutId' !~ '^[a-f0-9]{32}$' OR facts->>'paymentId' IS DISTINCT FROM facts->>'checkoutId'
+   OR (a.remote_id IS NOT NULL AND a.remote_id<>facts->>'checkoutId')
+   OR facts->>'checkoutStatus' IS NULL OR facts->>'checkoutStatus' NOT IN ('open','complete','expired')
+   OR jsonb_typeof(facts->'movements') IS DISTINCT FROM 'array' OR jsonb_array_length(facts->'movements')>100
+   OR jsonb_typeof(facts->'disputes') IS DISTINCT FROM 'array' OR jsonb_array_length(facts->'disputes')>1
+   OR facts ? 'noCheckoutVerified' THEN RAISE EXCEPTION 'BARION_FACTS_INVALID'; END IF;
+  -- An incomplete or changed history never subtracts a previously proved fact.
+  held:=a.financial_hold OR jsonb_array_length(facts->'disputes')>0 OR EXISTS(
+   SELECT 1 FROM eshop.barion_movements m WHERE m.attempt_id=a.id AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(facts->'movements') x WHERE x->>'providerId'=m.provider_id));
+  FOR tx IN SELECT * FROM jsonb_array_elements(facts->'movements') LOOP
+   IF tx->>'providerId' IS NULL OR tx->>'providerId' !~ '^[a-f0-9]{32}$' OR tx->>'kind' IS NULL OR tx->>'kind' NOT IN ('payment','refund')
+    OR jsonb_typeof(tx->'amountMinor') IS DISTINCT FROM 'number' OR (tx->>'amountMinor')::numeric<>trunc((tx->>'amountMinor')::numeric)
+    OR (tx->>'amountMinor')::numeric NOT BETWEEN 1 AND a.amount_minor OR tx->>'currency' IS DISTINCT FROM a.currency
+    OR jsonb_typeof(tx->'occurredAt') IS DISTINCT FROM 'number' OR (tx->>'occurredAt')::numeric<>trunc((tx->>'occurredAt')::numeric)
+    OR (tx->>'occurredAt')::bigint<extract(epoch FROM a.created_at)::bigint OR (tx->>'occurredAt')::bigint>extract(epoch FROM stamp+interval '1 minute')::bigint
+    THEN RAISE EXCEPTION 'BARION_MOVEMENT_INVALID'; END IF;
+   SELECT * INTO existing FROM eshop.barion_movements WHERE connection_id=c.id AND provider_id=tx->>'providerId';
+   IF FOUND THEN
+    IF existing.attempt_id<>a.id OR existing.kind<>tx->>'kind' OR existing.amount_minor<>(tx->>'amountMinor')::bigint OR existing.currency<>tx->>'currency'
+      OR existing.occurred_at<>to_timestamp((tx->>'occurredAt')::bigint) THEN RAISE EXCEPTION 'BARION_MOVEMENT_CONFLICT'; END IF;
+   ELSE
+    INSERT INTO eshop.barion_movements VALUES(a.id,c.id,tx->>'providerId',tx->>'kind',(tx->>'amountMinor')::bigint,a.currency,to_timestamp((tx->>'occurredAt')::bigint));
+    IF tx->>'kind'='payment' THEN
+     new_payment_ids:=array_append(new_payment_ids,c.id::text||':'||(tx->>'providerId')||':payment');
+    END IF;
+   END IF;
+  END LOOP;
+  SELECT coalesce(sum(amount_minor) FILTER(WHERE kind='payment'),0),coalesce(sum(amount_minor) FILTER(WHERE kind='refund'),0) INTO total,refunded FROM eshop.barion_movements WHERE attempt_id=a.id;
+  IF total NOT IN (0,a.amount_minor) OR refunded>total THEN RAISE EXCEPTION 'BARION_TOTALS_INVALID'; END IF;
+  digest:=encode(extensions.digest(facts::text,'sha256'),'hex');
+  INSERT INTO eshop.barion_observations(attempt_id,digest,facts) VALUES(a.id,digest,facts) ON CONFLICT DO NOTHING;
+  UPDATE eshop.barion_attempts SET remote_id=facts->>'checkoutId',financial_hold=held,last_synced_at=stamp,reconcile_failures=0,
+   state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END WHERE id=a.id;
+  PERFORM public.apply_provider_payment_effects_internal('barion',a.id,digest,before_projection,facts->>'checkoutStatus'='expired',false);
+  PERFORM public.publish_new_provider_payment_webhooks_internal('barion',a.id,new_payment_ids);
+  UPDATE eshop.barion_attempts SET lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=stamp+CASE WHEN total>0 THEN interval '15 minutes' ELSE interval '1 minute' END WHERE id=a.id;
+ ELSE RAISE EXCEPTION 'BARION_RUNTIME_OPERATION_UNSUPPORTED';
+ END IF;
+ PERFORM public.notification_center_provider_connection_internal('barion',a.connection_id);
+ RETURN jsonb_build_object('committed',true,'payment',public.provider_order_payment_projection_internal(a.order_id));
+END $$;
+REVOKE ALL ON FUNCTION public.barion_runtime_internal(text,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.barion_runtime_internal(text,jsonb) TO service_role;
+
+-- SOURCE: eshop_gopay/runtime.sql
+-- Single service boundary. Every operation checks service role; browser tokens
+-- are independently scoped/hashed and never treated as account credentials.
+CREATE OR REPLACE FUNCTION public.gopay_runtime_internal(p_operation text,p_args jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE a eshop.gopay_attempts; c eshop.gopay_connections; cap eshop.gopay_capabilities;
+ new_payment_ids text[]:='{}'; lease uuid; facts jsonb; tx jsonb; existing eshop.gopay_movements; before_projection jsonb; source jsonb;
+ result jsonb; digest text; seconds integer; total bigint; refunded bigint; held boolean:=false; stamp timestamptz:=clock_timestamp();
+BEGIN
+ PERFORM public.require_service_role();
+ IF p_operation='recoverable' THEN
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('attemptId',q.id,'accountId',q.account_id)),'[]') FROM (
+   SELECT attempt_row.id,connection_row.account_id
+   FROM eshop.gopay_attempts attempt_row
+   JOIN eshop.gopay_connections connection_row ON connection_row.id=attempt_row.connection_id
+   WHERE attempt_row.next_reconcile_at<=stamp AND (attempt_row.lease_expires_at IS NULL OR attempt_row.lease_expires_at<=stamp)
+   ORDER BY attempt_row.next_reconcile_at,attempt_row.id LIMIT 10) q);
+ ELSIF p_operation='callback_schedule' THEN
+  IF p_args->>'paymentId' IS NULL OR p_args->>'paymentId' !~ '^[1-9][0-9]{0,15}$' THEN RAISE EXCEPTION 'GOPAY_CALLBACK_INVALID'; END IF;
+  -- Coalesce bursts; callback cannot cause a remote create or overwrite facts.
+  UPDATE eshop.gopay_attempts SET next_reconcile_at=least(next_reconcile_at,greatest(stamp,coalesce(last_synced_at,'-infinity')+interval '6 seconds')) WHERE remote_id=p_args->>'paymentId';
+  RETURN NULL;
+ ELSIF p_operation='purge' THEN
+  WITH selected AS (
+   SELECT source_row.attempt_id FROM eshop.gopay_sources source_row
+   JOIN eshop.gopay_capabilities capability_row USING(token_hash)
+   WHERE capability_row.expires_at<=stamp ORDER BY capability_row.expires_at LIMIT 100),
+   removed AS (DELETE FROM eshop.gopay_sources WHERE attempt_id IN(SELECT attempt_id FROM selected) RETURNING 1) SELECT count(*) INTO total FROM removed;
+  RETURN to_jsonb(total);
+ END IF;
+ IF p_operation IN ('claim_checkout','read','handoff') THEN
+  IF p_args->>'token' IS NULL OR p_args->>'token' !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  SELECT * INTO cap FROM eshop.gopay_capabilities WHERE token_hash=encode(extensions.digest(p_args->>'token','sha256'),'hex')
+   AND scope=CASE p_operation WHEN 'claim_checkout' THEN 'order_pay' WHEN 'handoff' THEN 'handoff' ELSE p_args->>'scope' END AND expires_at>stamp;
+  IF cap.token_hash IS NULL OR (p_operation='read' AND p_args->>'scope' NOT IN ('order_pay','return_read')) THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  SELECT * INTO STRICT a FROM eshop.gopay_attempts WHERE id=cap.attempt_id;
+ ELSIF p_operation IN ('source','attach_handoff') THEN SELECT * INTO STRICT a FROM eshop.gopay_attempts WHERE order_id=(p_args->>'orderId')::bigint;
+ ELSE SELECT * INTO STRICT a FROM eshop.gopay_attempts WHERE id=(p_args->>'attemptId')::uuid; END IF;
+ SELECT * INTO STRICT c FROM eshop.gopay_connections WHERE id=a.connection_id;
+ IF p_operation='read' THEN
+  IF cap.scope='return_read' AND a.remote_id IS NOT NULL THEN
+   UPDATE eshop.gopay_capabilities SET consumed_at=stamp WHERE token_hash=cap.token_hash AND consumed_at IS NULL;
+   IF FOUND THEN
+    UPDATE eshop.gopay_attempts SET next_reconcile_at=least(next_reconcile_at,greatest(stamp,coalesce(last_synced_at,'-infinity')+interval '6 seconds')) WHERE id=a.id;
+   END IF;
+  END IF;
+  RETURN public.provider_order_payment_projection_internal(a.order_id)
+   ||CASE WHEN cap.scope='return_read' THEN public.form_payment_return_measurement_internal(a.order_id) ELSE '{}'::jsonb END;
+ ELSIF p_operation='source' THEN
+  SELECT jsonb_build_object('sealed',s.sealed,'contentHash',s.content_hash,'tokenHash',s.token_hash,
+   'payBaseUrl',regexp_replace(a.return_base_url,'/payments/gopay/return$','/payments/gopay/pay'),'payment',public.provider_order_payment_projection_internal(a.order_id)) INTO result
+  FROM eshop.gopay_sources s JOIN eshop.gopay_capabilities pc USING(token_hash)
+   WHERE s.attempt_id=a.id AND s.command_id=(p_args->>'commandId')::uuid AND pc.scope='order_pay' AND pc.expires_at>stamp;
+  IF result IS NULL THEN RETURN jsonb_build_object('payment',public.provider_order_payment_projection_internal(a.order_id)); END IF;
+  RETURN result;
+ ELSIF p_operation='attach_handoff' THEN
+  IF p_args->>'tokenHash' IS NULL OR p_args->>'tokenHash' !~ '^[a-f0-9]{64}$' OR NOT EXISTS(SELECT 1 FROM eshop.gopay_sources WHERE attempt_id=a.id AND command_id=(p_args->>'commandId')::uuid) THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+  INSERT INTO eshop.gopay_capabilities(token_hash,attempt_id,scope,expires_at) VALUES(p_args->>'tokenHash',a.id,'handoff',least(a.reservation_expires_at,stamp+interval '30 minutes')) ON CONFLICT DO NOTHING;
+  RETURN NULL;
+ END IF;
+ IF p_operation='claim_checkout' THEN PERFORM public.payment_policy_fence_internal(a.organization_id); END IF;
+ PERFORM public.lock_order_capacity_scope_internal(ARRAY[a.order_id]);
+ PERFORM 1 FROM eshop.orders WHERE id=a.order_id FOR UPDATE;
+ PERFORM 1 FROM eshop.payment_info WHERE id=a.payment_info_id FOR UPDATE;
+ SELECT * INTO STRICT a FROM eshop.gopay_attempts WHERE id=a.id FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info JOIN public.occasions oc ON oc.id=o.occasion
+  WHERE o.id=a.order_id AND pi.id=a.payment_info_id AND pi.payment_method='gopay' AND pi.gopay_connection_id=a.connection_id
+   AND pi.amount*100=a.amount_minor AND pi.currency_code=a.currency AND oc.organization=a.organization_id AND oc.unit=a.unit_id) THEN RAISE EXCEPTION 'GOPAY_SCOPE_INVALID'; END IF;
+ before_projection:=public.provider_order_payment_projection_internal(a.order_id);
+ IF p_operation='handoff' THEN
+  IF p_args->'consume'='true'::jsonb THEN
+   UPDATE eshop.gopay_capabilities SET consumed_at=stamp WHERE token_hash=cap.token_hash AND consumed_at IS NULL AND expires_at>stamp;
+   IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
+   SELECT jsonb_build_object('sealed',sealed,'contentHash',content_hash,'tokenHash',token_hash) INTO source FROM eshop.gopay_sources WHERE attempt_id=a.id;
+   RETURN jsonb_build_object('source',source);
+  END IF;
+  RETURN jsonb_build_object('payment',before_projection);
+ ELSIF p_operation IN ('claim_checkout','claim_sync') THEN
+  IF p_operation='claim_checkout' AND public.payment_collection_action_internal(a.order_id)->'allowed' IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('providerId','gopay','disposition','read','payment',before_projection); END IF;
+  IF p_operation='claim_sync' AND p_args->>'accountId' IS DISTINCT FROM c.account_id THEN RAISE EXCEPTION 'GOPAY_SCOPE_INVALID'; END IF;
+  IF a.lease_expires_at>stamp OR coalesce(a.last_synced_at,'-infinity')>stamp-interval '6 seconds' THEN
+   RETURN jsonb_build_object('providerId','gopay','disposition','busy','payment',before_projection); END IF;
+  IF p_operation='claim_checkout' AND (a.reservation_expires_at<=stamp OR before_projection->>'status' NOT IN ('open','preparing')) THEN
+   RETURN jsonb_build_object('providerId','gopay','disposition','read','payment',before_projection); END IF;
+  SELECT jsonb_build_object('sealed',sealed,'contentHash',content_hash,'tokenHash',token_hash) INTO source FROM eshop.gopay_sources WHERE attempt_id=a.id;
+  IF p_operation='claim_checkout' AND a.remote_id IS NULL AND (a.dispatched_at IS NOT NULL OR source IS NULL OR NOT c.enabled) THEN
+   RETURN jsonb_build_object('providerId','gopay','disposition','busy','payment',before_projection); END IF;
+  IF p_operation='claim_checkout' THEN
+   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('gopay.checkout',a.unit_id,a.organization_id),
+    jsonb_build_object('actor',cap.token_hash,'unit',a.unit_id,'organization',a.organization_id));
+  END IF;
+  lease:=extensions.gen_random_uuid();
+  UPDATE eshop.gopay_attempts SET lease_token=lease,lease_expires_at=stamp+interval '120 seconds',
+   dispatched_at=CASE WHEN p_operation='claim_checkout' AND remote_id IS NULL THEN coalesce(dispatched_at,stamp) ELSE dispatched_at END,
+   next_reconcile_at=stamp+interval '120 seconds',
+   state=CASE WHEN p_operation='claim_checkout' AND remote_id IS NULL THEN 'uncertain' ELSE state END WHERE id=a.id;
+  RETURN jsonb_build_object('providerId','gopay','disposition','dispatch','lease',lease,'checkoutId',a.remote_id,'connectorState',jsonb_build_object('paidObservedAt',(
+    SELECT extract(epoch FROM occurred_at)::bigint::text FROM eshop.gopay_movements WHERE attempt_id=a.id AND kind='payment'
+   )),'source',source,'returnBaseUrl',a.return_base_url,
+   'snapshot',jsonb_build_object('attemptId',a.id,'accountId',c.account_id,'livemode',false,'amountMinor',a.amount_minor,'currency',a.currency,
+    'orderReference','Order '||(SELECT order_symbol FROM eshop.orders WHERE id=a.order_id),'createdAt',extract(epoch FROM a.created_at)::bigint,
+    'expiresAt',extract(epoch FROM a.reservation_expires_at)::bigint,'idempotencyKey',a.id,'locale',a.locale));
+ END IF;
+ IF p_args->>'lease' IS NULL OR a.lease_token IS NULL OR a.lease_token IS DISTINCT FROM (p_args->>'lease')::uuid OR a.lease_expires_at<=stamp THEN RAISE EXCEPTION 'GOPAY_LEASE_LOST'; END IF;
+ IF p_operation='commit_checkout' THEN
+  facts:=p_args->'checkout';
+  IF facts->>'id' IS NULL OR facts->>'id' !~ '^[1-9][0-9]{0,15}$' OR (a.remote_id IS NOT NULL AND a.remote_id<>facts->>'id')
+   OR (facts->>'url' IS NULL OR facts->>'url' !~ '^https://gw\.sandbox\.gopay\.com/(gw|gw-ui/rest)/v3/[A-Za-z0-9_-]+$')
+   OR (facts->>'expiresAt')::bigint IS DISTINCT FROM extract(epoch FROM a.reservation_expires_at)::bigint THEN RAISE EXCEPTION 'GOPAY_CHECKOUT_INVALID'; END IF;
+  UPDATE eshop.gopay_attempts SET remote_id=facts->>'id',checkout_url=facts->>'url',reconcile_failures=0,state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END,
+   lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=least(a.reservation_expires_at,
+    CASE WHEN next_reconcile_at<a.lease_expires_at THEN next_reconcile_at ELSE 'infinity' END) WHERE id=a.id;
+ ELSIF p_operation IN ('fail','defer') THEN
+  seconds:=CASE WHEN p_operation='fail' THEN 60 ELSE (p_args->>'seconds')::integer END;
+  IF seconds IS NULL OR seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION 'GOPAY_RECOVERY_INVALID'; END IF;
+  IF p_operation='defer' THEN
+   PERFORM public.apply_provider_payment_effects_internal('gopay',a.id,'unresolved:'||a.id,before_projection,false,true);
+  END IF;
+  UPDATE eshop.gopay_attempts SET lease_token=NULL,lease_expires_at=NULL,reconcile_failures=reconcile_failures+1,next_reconcile_at=stamp+make_interval(secs=>seconds) WHERE id=a.id;
+ ELSIF p_operation='ingest' THEN
+  facts:=p_args->'facts';
+  IF facts->>'checkoutId' IS NULL OR facts->>'checkoutId' !~ '^[1-9][0-9]{0,15}$' OR facts->>'paymentId' IS DISTINCT FROM facts->>'checkoutId'
+   OR a.remote_id IS DISTINCT FROM facts->>'checkoutId'
+   OR facts->>'checkoutStatus' IS NULL OR facts->>'checkoutStatus' NOT IN ('open','complete','expired')
+   OR jsonb_typeof(facts->'movements') IS DISTINCT FROM 'array' OR jsonb_array_length(facts->'movements')>100
+   OR jsonb_typeof(facts->'disputes') IS DISTINCT FROM 'array' OR jsonb_array_length(facts->'disputes')>1
+   OR coalesce(facts#>>'{connectorState,goPayState}','') NOT IN ('CREATED','PAYMENT_METHOD_CHOSEN','PAID','CANCELED','TIMEOUTED','PARTIALLY_REFUNDED','REFUNDED')
+   OR facts ? 'noCheckoutVerified' THEN RAISE EXCEPTION 'GOPAY_FACTS_INVALID'; END IF;
+  -- An incomplete or changed history never subtracts a previously proved fact.
+  held:=a.financial_hold OR jsonb_array_length(facts->'disputes')>0 OR EXISTS(
+   SELECT 1 FROM eshop.gopay_movements m WHERE m.attempt_id=a.id AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(facts->'movements') x WHERE x->>'providerId'=m.provider_id));
+  FOR tx IN SELECT * FROM jsonb_array_elements(facts->'movements') LOOP
+   IF tx->>'providerId' IS NULL OR tx->>'providerId' !~ '^[1-9][0-9]{0,15}$' OR tx->>'kind' IS NULL OR tx->>'kind' NOT IN ('payment','refund')
+    OR jsonb_typeof(tx->'amountMinor') IS DISTINCT FROM 'number' OR (tx->>'amountMinor')::numeric<>trunc((tx->>'amountMinor')::numeric)
+    OR (tx->>'amountMinor')::numeric NOT BETWEEN 1 AND a.amount_minor OR tx->>'currency' IS DISTINCT FROM a.currency
+    OR jsonb_typeof(tx->'occurredAt') IS DISTINCT FROM 'number' OR (tx->>'occurredAt')::numeric<>trunc((tx->>'occurredAt')::numeric)
+    OR (tx->>'occurredAt')::bigint<extract(epoch FROM a.created_at)::bigint OR (tx->>'occurredAt')::bigint>extract(epoch FROM stamp+interval '1 minute')::bigint
+    THEN RAISE EXCEPTION 'GOPAY_MOVEMENT_INVALID'; END IF;
+   SELECT * INTO existing FROM eshop.gopay_movements WHERE connection_id=c.id AND provider_id=tx->>'providerId';
+   IF FOUND THEN
+    IF existing.attempt_id<>a.id OR existing.kind<>tx->>'kind' OR existing.amount_minor<>(tx->>'amountMinor')::bigint OR existing.currency<>tx->>'currency'
+      OR existing.occurred_at<>to_timestamp((tx->>'occurredAt')::bigint) THEN RAISE EXCEPTION 'GOPAY_MOVEMENT_CONFLICT'; END IF;
+   ELSE
+    INSERT INTO eshop.gopay_movements VALUES(a.id,c.id,tx->>'providerId',tx->>'kind',(tx->>'amountMinor')::bigint,a.currency,to_timestamp((tx->>'occurredAt')::bigint));
+    IF tx->>'kind'='payment' THEN
+     new_payment_ids:=array_append(new_payment_ids,c.id::text||':'||(tx->>'providerId')||':payment');
+    END IF;
+   END IF;
+  END LOOP;
+  SELECT coalesce(sum(amount_minor) FILTER(WHERE kind='payment'),0),coalesce(sum(amount_minor) FILTER(WHERE kind='refund'),0) INTO total,refunded FROM eshop.gopay_movements WHERE attempt_id=a.id;
+  IF total NOT IN (0,a.amount_minor) OR refunded>total THEN RAISE EXCEPTION 'GOPAY_TOTALS_INVALID'; END IF;
+  digest:=encode(extensions.digest(facts::text,'sha256'),'hex');
+  INSERT INTO eshop.gopay_observations(attempt_id,digest,facts) VALUES(a.id,digest,facts) ON CONFLICT DO NOTHING;
+  UPDATE eshop.gopay_attempts SET remote_id=facts->>'checkoutId',financial_hold=held,last_synced_at=stamp,reconcile_failures=0,
+   awaiting_authorization=(facts#>>'{connectorState,goPayState}'='PAYMENT_METHOD_CHOSEN'),
+   state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END WHERE id=a.id;
+  PERFORM public.apply_provider_payment_effects_internal('gopay',a.id,digest,before_projection,facts->>'checkoutStatus'='expired',false);
+  PERFORM public.publish_new_provider_payment_webhooks_internal('gopay',a.id,new_payment_ids);
+  UPDATE eshop.gopay_attempts SET lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=least(
+    CASE WHEN next_reconcile_at<a.lease_expires_at THEN next_reconcile_at ELSE 'infinity' END,
+    CASE WHEN total=0 AND facts->>'checkoutStatus'<>'expired' AND a.reservation_expires_at>stamp THEN a.reservation_expires_at ELSE 'infinity' END
+   ) WHERE id=a.id;
+ ELSE RAISE EXCEPTION 'GOPAY_RUNTIME_OPERATION_UNSUPPORTED';
+ END IF;
+ PERFORM public.notification_center_provider_connection_internal('gopay',a.connection_id);
+ RETURN jsonb_build_object('committed',true,'payment',public.provider_order_payment_projection_internal(a.order_id));
+END $$;
+REVOKE ALL ON FUNCTION public.gopay_runtime_internal(text,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gopay_runtime_internal(text,jsonb) TO service_role;

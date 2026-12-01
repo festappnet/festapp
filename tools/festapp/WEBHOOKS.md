@@ -30,7 +30,7 @@ or DPoP credential according to the registered client's proof policy:
   "formId": 12,
   "commandId": "11111111-1111-4111-8111-111111111111",
   "expectedContractVersion": 1,
-  "eventTypes": ["net.festapp.order.created.v1", "net.festapp.order.payment_received.v1"],
+  "eventTypes": ["net.festapp.order.created.v1"],
   "url": "https://your-service.example/webhooks/festapp"
 }
 ```
@@ -67,7 +67,7 @@ Choose one or both types in the non-empty `eventTypes` list:
 - `net.festapp.order.payment_received.v1` reports each positive card, bank transfer
   or cash movement paired to an order, including deposits, balance payments and
   late payments. It excludes free orders, manual paid-state changes without a
-  money movement, refunds and outgoing movements.
+  money movement, refunds, outgoing movements and hosted checkout sandbox payments.
 
 Existing subscriptions remain opted in only to order creation. `webhooks.test`
 queues its synthetic event even on a payment-only subscription. The released
@@ -79,7 +79,7 @@ Payment events carry exact decimal-string amounts and totals, an order-bound
 fields, `late` and `awaitingDecision`. The receiver decides what action a fact
 warrants. Late card money on an expired order requires an organizer decision;
 bank/cash reconciliation may reactivate an expired order. `transactionId` is the
-browser purchase identity, or null when no matching purchase snapshot exists;
+eligible browser purchase identity at payment observation, or null when the browser projection is unavailable;
 it must not be used to deduplicate distinct payment movements. See the
 [payment event contract](../../docs/integrations/order-payment-webhooks.md) for
 field semantics, cohort identity and deduplication rules. The organizer is

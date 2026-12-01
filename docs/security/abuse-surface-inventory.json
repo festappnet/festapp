@@ -390,7 +390,7 @@
         "supabase/functions/bank-sync-webhook/handler_test.ts",
         "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "Existing route delegates to canonical SQL admission or the existing fenced email/provider contract. Local tests do not certify live activation. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
+      "reason": "Existing route delegates to canonical SQL admission or the existing fenced email/provider contract. Local tests do not certify live activation. Canonical payment writers persist immutable payment facts and routing intent. The authorized asynchronous worker owns payment delivery and retries. The private publishers have no client or service-role execution grant."
     },
     {
       "name": "cancel-reception-registration",
@@ -1106,7 +1106,7 @@
         "supabase/functions/_shared/barion/adapter_test.ts",
         "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "Stripe verifies signed original request bytes; Barion notifications only coalesce bounded reconciliation scheduling and never establish financial facts. Authenticated provider reads own those facts. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
+      "reason": "Stripe verifies signed original request bytes; Barion notifications only coalesce bounded reconciliation scheduling and never establish financial facts. Authenticated provider reads own those facts. Canonical payment writers persist immutable payment facts and routing intent. The authorized asynchronous worker owns payment delivery and retries. The private publishers have no client or service-role execution grant."
     },
     {
       "name": "payment-reconcile",
@@ -1123,7 +1123,7 @@
         "supabase/functions/_shared/barion/adapter_test.ts",
         "database/tests/integration_webhooks/payment_received_test.sql"
       ],
-      "reason": "A machine request secret is authorized before constructing providers or performing external I/O. Independent bounded provider queues and leases constrain each reconciliation sweep. Positive paired money facts fan out selected payment_received subscriptions inside the payment transaction; the private invoker has no client or service-role execution ACL. Backlog failure rolls back the financial write and receipt."
+      "reason": "A machine request secret is authorized before constructing providers or performing external I/O. Independent bounded provider queues and leases constrain each reconciliation sweep. Canonical payment writers persist immutable payment facts and routing intent. The authorized asynchronous worker owns payment delivery and retries. The private publishers have no client or service-role execution grant."
     },
     {
       "name": "probe-complianz",

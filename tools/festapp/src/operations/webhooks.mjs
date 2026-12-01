@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { check, upstream, OperationError } from '../errors.mjs';
 import { digest } from '../context/profile.mjs';
 import { connectionDeadline } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
-import { WEBHOOK_SUBSCRIPTION_TYPES, generateWebhookSecret } from '../remote/webhook-protocol.mjs';
+import { WEBHOOK_TYPES, WEBHOOK_SUBSCRIPTION_TYPES, generateWebhookSecret } from '../remote/webhook-protocol.mjs';
 import { validateWebhookUrl } from '../remote/webhook-delivery.mjs';
 const numericId=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const base={occasionId:numericId}, target={...base,subscriptionId:z.uuid()};
@@ -26,7 +26,7 @@ export const webhookDataSchemas={
 const description='Manage this connection\'s order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.';
 export const webhookDescriptors=[
  {id:'webhooks.list',input:z.strictObject(base),domainReadOnly:true},
- {id:'webhooks.create',input:z.strictObject({...base,commandId:z.uuid(),expectedContractVersion:z.literal(1),eventTypes:z.array(z.enum(WEBHOOK_SUBSCRIPTION_TYPES)).min(1).max(WEBHOOK_SUBSCRIPTION_TYPES.length).refine(types=>new Set(types).size===types.length),url:z.string().max(2048),formId:numericId.optional()}),domainReadOnly:false,idempotent:true},
+ {id:'webhooks.create',input:z.strictObject({...base,commandId:z.uuid(),expectedContractVersion:z.literal(1),eventTypes:z.array(z.enum(WEBHOOK_SUBSCRIPTION_TYPES)).min(1).max(WEBHOOK_SUBSCRIPTION_TYPES.length).refine(types=>new Set(types).size===types.length).meta({uniqueItems:true}),url:z.string().max(2048),formId:numericId.optional()}),domainReadOnly:false,idempotent:true},
  {id:'webhooks.update',input:z.strictObject({...versioned,url:z.string().max(2048).optional(),state:z.enum(['active','paused']).optional()}).refine(v=>v.url!==undefined||v.state!==undefined),domainReadOnly:false,idempotent:true},
  {id:'webhooks.delete',input:z.strictObject(versioned),domainReadOnly:false,idempotent:true},
  {id:'webhooks.rotate_secret',input:z.strictObject(versioned),domainReadOnly:false,idempotent:true},
@@ -51,8 +51,9 @@ export async function invokeWebhookOperation(owner,client,operation,args){
  check(owner.storage&&owner.current&&!owner.orderSummaryOnly,'FORBIDDEN');
  const grant=owner.current(),binding=webhookBinding(owner),store=owner.storage;
  const expiry=connectionDeadline(grant),action=operation.slice('webhooks.'.length);
+ const createTyped=action==='create'&&args.eventTypes.includes(WEBHOOK_TYPES.orderPaymentReceived);
  const key=id=>binding+':'+id;
- const decorate=s=>{const local=store.get('WebhookSubscription',key(s.id));const {eventTypes,...released}=s;return {...released,...(local?{destinationHost:new URL(local.url).hostname}:{})};};
+ const decorate=s=>{const local=store.get('WebhookSubscription',key(s.id));return {...s,...(local?{destinationHost:new URL(local.url).hostname}:{})};};
  if(action==='list'){
   const response=await webhookRpc(owner,client,args.occasionId,action);
   return {subscriptions:response.subscriptions.map(decorate)};
@@ -85,7 +86,7 @@ export async function invokeWebhookOperation(owner,client,operation,args){
         ...(action==='delete'?{state:'deleted'}:{}),
         ...(action==='rotate_secret'?{secrets:[{key:generateWebhookSecret()},{key:current.secrets[0].key,expiresAt:Date.now()+3600000}]}:{})};
     const sql={subscriptionId:sid,commandId:args.commandId,
-      ...(action==='create'?{formId:args.formId??null,eventTypes:args.eventTypes,expiresAt:new Date(expiry).toISOString()}:{}),
+      ...(action==='create'?{formId:args.formId??null,...(createTyped?{eventTypes:args.eventTypes}:{}),expiresAt:new Date(expiry).toISOString()}:{}),
       ...(args.expectedVersion?{expectedVersion:args.expectedVersion}:{}),
       ...(action==='update'?{state:config.state}:{}),...(args.deliveryId?{deliveryId:args.deliveryId}:{})};
     intent={requestHash,operation,args,subscriptionId:sid,config,previous:current,sql,grantId:grant.id,phase:'pending'};
@@ -96,7 +97,13 @@ export async function invokeWebhookOperation(owner,client,operation,args){
     store.stageWebhookCommand(key(args.commandId),intent,key(sid),{...intent.config,pendingCommand:args.commandId},expiry);
    }
    let response;
-   try{response=await webhookRpc(owner,client,args.occasionId,action,intent.sql);}
+   try {
+    response=await webhookRpc(owner,client,args.occasionId,createTyped?'create_typed':action,intent.sql);
+    if(createTyped){
+     check(Array.isArray(response.eventTypes)&&response.eventTypes.length===args.eventTypes.length&&
+       args.eventTypes.every(type=>response.eventTypes.includes(type)),'INVALID_INPUT');
+    }
+   }
    catch(error){
     if(['INVALID_INPUT','WEBHOOK_VERSION_CONFLICT','WEBHOOK_CHANGED_RETRY_SAME_COMMAND'].includes(error.code)&&intent.phase!=='completed')
      store.rejectWebhookCommand(key(args.commandId),{...intent,phase:'rejected'},key(sid),intent.previous,expiry);
@@ -105,7 +112,8 @@ export async function invokeWebhookOperation(owner,client,operation,args){
    owner.current();
    const config={...intent.config,...(response.subscription?{version:response.subscription.version,state:response.subscription.state}:{})};
    delete config.pendingCommand;
-   const output={...response,...(response.subscription?{subscription:decorate(response.subscription)}:{}),
+   const {eventTypes,...receiptResponse}=response;
+   const output={...receiptResponse,...(response.subscription?{subscription:decorate(response.subscription)}:{}),
      ...(['create','rotate_secret'].includes(action)?{signingSecret:config.secrets[0].key}:{})};
    store.finishWebhookCommand(key(args.commandId),{...intent,phase:'completed'},key(sid),config,expiry);
    return output;

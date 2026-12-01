@@ -25,6 +25,11 @@ test('webhook migration installs when application database pg_cron is disabled',
  // Only the canonical control-plane installer may register the retention job.
  await db.query(readFileSync(new URL('../../../supabase/migrations/20261114120000_integration_webhooks.sql',import.meta.url),'utf8'));
  assert.equal((await db.query("SELECT to_regprocedure('public.purge_integration_webhooks_internal()') IS NOT NULL ready")).rows[0].ready,true);
+ await db.query(readFileSync(new URL('../../../supabase/migrations/20261201150000_payment_received_webhook.sql',import.meta.url),'utf8'));
+ const locks=await db.query(`SELECT mode FROM pg_locks WHERE pid=pg_backend_pid()
+  AND relation IN ('eshop.orders'::regclass,'eshop.transactions'::regclass,'eshop.stripe_payment_movements'::regclass,'eshop.barion_movements'::regclass,'eshop.gopay_movements'::regclass)
+  AND mode<>'AccessShareLock'`);
+ assert.deepEqual(locks.rows,[],'no financial backfill or write fence during webhook upgrade');
 });
 
 
@@ -116,7 +121,7 @@ test('SQL-response loss reconciles the same encrypted key/intent; stale version 
 
 test('live rights, tenant/resource binding and private table ACLs fence dispatch and command replay',options,async t=>{
  const s=await setup(t),{db,f}=s,created=(await s.call('create',creation(s))).data;
- for(const table of ['integration_webhook_events','integration_webhook_subscriptions','integration_webhook_deliveries','integration_webhook_commands','integration_payment_webhook_activation'])
+ for(const table of ['integration_webhook_events','integration_webhook_subscriptions','integration_webhook_deliveries','integration_webhook_commands'])
   for(const role of ['anon','authenticated','service_role'])assert.equal((await db.query('select has_table_privilege($1,$2,\'SELECT\') allowed',[role,'public.'+table])).rows[0].allowed,false);
  await checkout(s);
  const grant=s.remote.storage.values('Delegation')[0],owner=webhookDispatchOwner(s.remote.config,s.remote.storage,grant,{fetchImpl:s.remote.owner.fetch}),binding=webhookBinding(owner);
@@ -206,18 +211,34 @@ test('pending intent reconciles automatically and expired consent never dispatch
  await s.call('list',{},401);
 });
 
-test('100000-row durable backlog enforces atomic backpressure at the configured organization cap',options,async t=>{
+test('a saturated checkout backlog rejects new orders but allows existing payments to commit',options,async t=>{
  const s=await formFixture(t),{db,f,made}=s,sid=randomUUID();
  await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create\',$5)',[f.occasion,f.org,f.unit,'b'.repeat(64),{subscriptionId:sid,commandId:randomUUID(),formId:made.formId,expiresAt:new Date(Date.now()+86400000).toISOString()}]);
- await db.query('update forms set is_open=true where id=$1',[made.formId]);
+ const paymentSubscription=randomUUID();
+ const before=await checkout(s);
+ const orderId=Number(before.data.order.id);
+ await db.query("select integration_webhook_api_v1($1,$2,$3,$4,'create_typed',$5)",[f.occasion,f.org,f.unit,'b'.repeat(64),{
+  subscriptionId:paymentSubscription,commandId:randomUUID(),formId:made.formId,expiresAt:new Date(Date.now()+86400000).toISOString(),
+  eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }]);
+ await db.query('RESET ROLE');
  const start=performance.now();
  await db.query("insert into integration_webhook_events(organization,occasion,event_type,body) select $1,$2,'net.festapp.webhook.test.v1','{}' from generate_series(1,100000)",[f.org,f.occasion]);
- await db.query('insert into integration_webhook_deliveries(subscription,event) select $1,id from integration_webhook_events where organization=$2',[sid,f.org]);
+ await db.query('insert into integration_webhook_deliveries(subscription,event) select $1,id from integration_webhook_events where organization=$2 and order_id is null',[sid,f.org]);
  const key=(await db.query('select key from forms where id=$1',[made.formId])).rows[0].key;
  const result=(await db.query('select create_ticket_order_client_sync_v1($1,$2,$3) value',[{...input(s),form:key,payment_method:'bank'},randomUUID(),randomUUID()])).rows[0].value;
  assert.notEqual(result.code,200);assert.match(result.message??result.data?.message??'',/backlog capacity exhausted/,JSON.stringify({code:result.code,errorCode:result.errorCode,error:result.error}));
- assert.equal((await db.query('select count(*) n from eshop.orders where form=$1',[made.formId])).rows[0].n,'0');
- assert.equal((await db.query('select count(*) n from integration_webhook_deliveries where subscription=$1',[sid])).rows[0].n,'100000');
+ assert.equal((await db.query('select count(*) n from eshop.orders where form=$1',[made.formId])).rows[0].n,'1');
+ const payment=(await db.query(`select p.id,p.bank_account,p.currency_code from eshop.orders o
+  join eshop.payment_info p on p.id=o.payment_info where o.id=$1`,[orderId])).rows[0];
+ const movement=(await db.query(`insert into eshop.transactions(bank_account_id,amount,currency,date,transaction_type,ingest_source)
+  values($1,1,$2,now(),'bank','fio_api') returning id`,[payment.bank_account,payment.currency_code])).rows[0].id;
+ const pairing=(await db.query("select apply_transaction_pairing($1,$2,'test','system') value",[movement,payment.id])).rows[0].value;
+ assert.equal(pairing.status,'paired');
+ assert.equal((await db.query('select count(*) n from integration_webhook_events where order_id=$1 and payment_recipients @> array[$2::uuid]',[orderId,paymentSubscription])).rows[0].n,'1');
+ assert.equal((await db.query(`select count(*) n from integration_webhook_deliveries d
+  join integration_webhook_events e on e.id=d.event where d.subscription=$1 and e.order_id is null`,[sid])).rows[0].n,'100000');
+ assert.equal((await db.query('select count(*) n from integration_webhook_deliveries where subscription=$1',[paymentSubscription])).rows[0].n,'0');
  t.diagnostic('100000-row backlog fixture and atomic rejection: '+Math.round(performance.now()-start)+' ms');
 });
 
@@ -252,17 +273,20 @@ test('SQL webhook registration defaults to created, validates eventTypes and tes
   {input:create({eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}),expected:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]},
  ];
  for(const c of cases){
-  const result=await rpc('create',c.input);assert.equal(result.subscription.id,c.input.subscriptionId);
+  const action=c.input.eventTypes?'create_typed':'create';
+  const result=await rpc(action,c.input);assert.equal(result.subscription.id,c.input.subscriptionId);
+  assert.deepEqual(result.eventTypes,c.input.eventTypes);
   assert.equal(Object.hasOwn(result.subscription,'eventTypes'),false,'released output stays unchanged');
   await db.query('RESET ROLE');
   const selected=(await db.query('select event_types from integration_webhook_subscriptions where id=$1',[c.input.subscriptionId])).rows[0].event_types;
   assert.deepEqual([...selected].sort(),[...c.expected].sort());
   await db.query('SET LOCAL ROLE authenticated');
-  assert.equal((await rpc('create',c.input)).replayed,true);
+  assert.equal((await rpc(action,c.input)).replayed,true);
  }
- for(const eventTypes of [[],['unknown'],[WEBHOOK_TYPES.test],[WEBHOOK_TYPES.orderCreated,'unknown'],null,42,'payment',{}]){
-  await denied(db,sql,[...params,'create',create({eventTypes})],'22023');
+ for(const eventTypes of [[],['unknown'],[WEBHOOK_TYPES.test],[WEBHOOK_TYPES.orderCreated,'unknown'],[WEBHOOK_TYPES.orderPaymentReceived,WEBHOOK_TYPES.orderPaymentReceived],null,42,'payment',{}]){
+  await denied(db,sql,[...params,'create_typed',create({eventTypes})],'22023');
  }
+ await denied(db,sql,[...params,'create',create({eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]})],'22023');
  const sid=cases[1].input.subscriptionId;
  const result=await rpc('test',{subscriptionId:sid,commandId:randomUUID()});assert(result.deliveryId);
  const job=await rpc('claim',{subscriptionId:sid});assert.equal(job.id,result.deliveryId);
@@ -275,7 +299,7 @@ test('SQL webhook registration defaults to created, validates eventTypes and tes
 test('payment producer SQL snapshots validate against the dispatch contract with and without a form',options,async t=>{
  const s=await formFixture(t),{db,f}=s,binding='c'.repeat(64),sid=randomUUID();
  await db.query('SET LOCAL ROLE authenticated');
- await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create\',$5)',[f.occasion,f.org,f.unit,binding,{
+ await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create_typed\',$5)',[f.occasion,f.org,f.unit,binding,{
   subscriptionId:sid,commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
  }]);
  const order=await checkout(s),orderId=Number(order.data.order.id);
@@ -298,7 +322,15 @@ test('payment producer SQL snapshots validate against the dispatch contract with
   assert.equal(Number(validated.data.amount),12.34);
   assert.equal(validated.data.awaitingDecision,false);
   const deliveries=(await db.query('select count(*) n from integration_webhook_deliveries where event=$1 and subscription=$2',[validated.id,sid])).rows[0].n;
-  assert.equal(deliveries,'1','occasion-wide subscription includes form-less order snapshots');
+  assert.equal(deliveries,'0','the payment transaction never writes deliveries');
+  const args=[f.occasion,f.org,f.unit,binding,{subscriptionId:sid}];
+  const claim=async action=>(await db.query('select integration_webhook_api_v1($1,$2,$3,$4,$6,$5) job',[...args,action])).rows[0].job;
+  assert.deepEqual(await claim('claim'),{},'legacy claim cannot materialize the payment');
+  const job=await claim('claim_typed');assert.equal(job.eventId,validated.id);
+  await db.query("update integration_webhook_deliveries set lease_until=clock_timestamp()-interval '1 second' where id=$1",[job.id]);
+  assert.deepEqual(await claim('claim'),{},'legacy claim cannot consume a materialized payment even after lease expiry');
+  assert.equal((await claim('claim_typed')).id,job.id,'retry uses the existing delivery identity');
+  await db.query("update integration_webhook_deliveries set state='succeeded',lease=null,lease_until=null where id=$1",[job.id]);
  }
 });
 
@@ -325,4 +357,56 @@ test('HTTP webhook create persists payment-only and combined filters and dispatc
  assert.equal(JSON.parse(received[0].body).type,WEBHOOK_TYPES.test);
  const delivery=(await s.call('deliveries',{subscriptionId:paymentOnly.subscription.id})).data.deliveries.find(x=>x.id===queued.deliveryId);
  assert.equal(delivery.state,'succeeded');
+});
+
+test('new runtime refuses payment registration against a legacy database without falling back',options,async t=>{
+ const s=await setup(t);
+ const released=readFileSync(new URL('../../../supabase/migrations/20261114120000_integration_webhooks.sql',import.meta.url),'utf8');
+ const legacyRpc=released.match(/CREATE OR REPLACE FUNCTION public\.integration_webhook_api_v1\([\s\S]*?\nEND \$\$;/)?.[0];
+ assert(legacyRpc,'released migration owns the legacy RPC');
+ await s.db.query('RESET ROLE');
+ await s.db.query(legacyRpc);
+ await s.db.query('SET LOCAL ROLE authenticated');
+ await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}),422);
+ await s.db.query('RESET ROLE');
+ assert.equal((await s.db.query('select count(*) n from integration_webhook_subscriptions where occasion=$1',[s.f.occasion])).rows[0].n,'0');
+ await s.db.query('SET LOCAL ROLE authenticated');
+ await s.call('create',creation(s));
+});
+
+test('a backed-off payment leaves newer receipts eligible and retention records unclaimed expiry',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='d'.repeat(64),sid=randomUUID();
+ const rpc=async(action,more={})=>(await db.query('select integration_webhook_api_v1($1,$2,$3,$4,$5,$6) value',[
+  f.occasion,f.org,f.unit,binding,action,{subscriptionId:sid,...more},
+ ])).rows[0].value;
+ await rpc('create_typed',{commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),
+  eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]});
+ const order=await checkout(s),orderId=Number(order.data.order.id);
+ await db.query('RESET ROLE');
+ async function record(identity){
+  await db.query("select emit_payment_received_webhook_internal($1,$2,'bank_transfer',10,'CZK',now(),false,false)",[orderId,identity]);
+  return (await db.query('select id from integration_webhook_events where order_id=$1 and payment_movement=$2',[orderId,identity])).rows[0].id;
+ }
+ const first=await record('contract:first');
+ const one=await rpc('claim_typed');
+ assert.equal(one.eventId,first);
+ assert.equal((await db.query('select payment_recipients from integration_webhook_events where id=$1',[first])).rows[0].payment_recipients,null);
+ const retry=(await rpc('complete',{deliveryId:one.id,lease:one.lease,state:'pending',httpStatus:500,
+  errorCategory:null,nextDue:new Date(Date.now()+60_000).toISOString()}));
+ assert.equal(retry.completed,true);
+ const second=await record('contract:second');
+ assert.equal((await rpc('claim_typed')).eventId,second,'first receipt backoff cannot prevent the next first attempt');
+ const expired=await record('contract:expired');
+ await db.query("update integration_webhook_events set created_at=clock_timestamp()-interval '8 days' where id=$1",[expired]);
+ await db.query(`insert into integration_webhook_events(organization,occasion,event_type,body,created_at)
+  select $1,$2,'net.festapp.webhook.test.v1','{}',clock_timestamp()-interval '9 days'
+  from generate_series(1,10000)`,[f.org,f.occasion]);
+ await db.query('select purge_integration_webhooks_internal()');
+ const pending=(await db.query('select body,payment_recipients from integration_webhook_events where id=$1',[expired])).rows[0];
+ assert.ok(pending.body,'an event beyond the retention batch remains for the next sweep');
+ assert.deepEqual(pending.payment_recipients,[sid]);
+ await db.query('select purge_integration_webhooks_internal()');
+ const retained=(await db.query(`select e.body,q.state,q.error_category,q.attempts from integration_webhook_events e
+  join integration_webhook_deliveries q on q.event=e.id where e.id=$1 and q.subscription=$2`,[expired,sid])).rows[0];
+ assert.deepEqual(retained,{body:null,state:'exhausted',error_category:'expired',attempts:0});
 });

@@ -131,12 +131,6 @@ BEGIN
 
  FOR fact IN SELECT value FROM jsonb_array_elements(public.payment_provider_call_internal(p_provider,'notification_facts',args)) LOOP
   PERFORM public.notification_center_payment_fact_internal(o.id,p_provider,fact->>'identity',(fact->>'amount')::numeric,fact->>'currency',(fact->>'occurredAt')::timestamptz);
-  -- Read the real decision owner again: the late decision can be created above.
-  context:=public.payment_provider_call_internal(p_provider,'effect_context',args);
-  PERFORM public.emit_payment_received_webhook_internal(o.id,p_provider||':'||(fact->>'identity'),'card',
-   (fact->>'amount')::numeric,fact->>'currency',(fact->>'occurredAt')::timestamptz,
-   (fact->>'occurredAt')::timestamptz>deadline,
-   context->'decisions' ? 'late_payment' AND context->>'state'='action_required');
  END LOOP;
  PERFORM public.notification_center_payment_problem_internal(o.id,action_required OR conflict,
   CASE WHEN conflict THEN 'financial_conflict' ELSE 'action_required' END);

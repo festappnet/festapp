@@ -22,6 +22,8 @@ DECLARE
   v_api_review eshop.bank_sync_inbox;
   v_bank_refund boolean;
   v_payment_reason text;
+  v_payment_movement record;
+  v_received_at timestamptz;
 BEGIN
   PERFORM public.check_bank_account_writable((SELECT bank_account_id FROM eshop.transactions WHERE id=p_transaction_id));
   PERFORM public.check_bank_account_writable((SELECT bank_account FROM eshop.payment_info WHERE id=p_payment_info_id));
@@ -158,17 +160,27 @@ BEGIN
         AND v_transaction.ingest_source IS DISTINCT FROM 'manual' THEN
         PERFORM public.publish_form_measurement_event_internal('order_fully_paid',v_order_id);
       END IF;
-      IF v_transaction.amount>0 THEN
-        PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
-          CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
-            THEN 'cash' ELSE 'bank_transfer' END,
-          v_transaction.amount,upper(trim(v_transaction.currency::text)),coalesce(v_transaction.date,now()),
-          coalesce(v_transaction.date>CASE
-            -- v_target is the locked pre-movement snapshot; a paid deposit
-            -- moves subsequent receipts onto the balance deadline (NULL = on site).
-            WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
-              least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
-            THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+      IF v_transaction.amount>0 AND NOT EXISTS(
+        SELECT 1 FROM eshop.transaction_pairing_events e
+        WHERE e.transaction_snapshot_id=p_transaction_id
+          AND p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id)
+      ) THEN
+        SELECT * INTO STRICT v_payment_movement
+        FROM public.payment_transaction_movements_internal(p_payment_info_id) m
+        WHERE m.transaction_id=p_transaction_id;
+        IF NOT v_payment_movement.is_refund AND NOT v_payment_movement.voided THEN
+          v_received_at:=coalesce(v_transaction.date AT TIME ZONE 'UTC',transaction_timestamp());
+          PERFORM public.emit_payment_received_webhook_internal(v_order_id,'transaction:'||p_transaction_id,
+            CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
+              THEN 'cash' ELSE 'bank_transfer' END,
+            v_payment_movement.amount,upper(trim(v_payment_movement.currency)),v_received_at,
+            coalesce(v_received_at>CASE
+              -- v_target is the locked pre-movement snapshot; a paid deposit
+              -- moves subsequent receipts onto the balance deadline (NULL = on site).
+              WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
+                least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
+              THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+        END IF;
       END IF;
     END IF;
   END IF;
