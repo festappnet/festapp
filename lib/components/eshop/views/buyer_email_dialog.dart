@@ -170,7 +170,12 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   Map<String, String> get _draft => {
     'subject': _subject.plainText,
     'body': _body.plainText,
+    'bodyFormat': 'template',
   };
+
+  static const _headingToken = '{{buyerNoticeHeading}}';
+  bool get _hasMessage =>
+      _body.plainText.replaceAll(_headingToken, '').trim().isNotEmpty;
 
   List<_Recipient> _recipientsFor(Map<String, dynamic> preview) => [
     for (final row in preview['recipientList'] as List)
@@ -208,9 +213,16 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   void initState() {
     super.initState();
     final template = EmailTemplateModel(code: 'BUYER_NOTICE');
-    final sampleValues = {'occasionTitle': widget.occasionTitle ?? ''};
+    final occasionTitle = widget.occasionTitle ?? '';
+    final sampleValues = {
+      'occasionTitle': occasionTitle,
+      'buyerNoticeHeading': BuyerEmailStrings.heading(occasionTitle),
+    };
     RichHtmlEditorController editor(EmailTargetField field) =>
         RichHtmlEditorController(
+          initialHtml: field == EmailTargetField.body
+              ? '<p>$_headingToken</p><p></p>'
+              : null,
           owner: const HtmlMediaOwner.none(),
           profile: HtmlContentProfile.emailContent,
           plainTextOnly: true,
@@ -442,7 +454,12 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(BuyerEmailStrings.confirm(count)),
+                title: Text(
+                  BuyerEmailStrings.confirm(
+                    count,
+                    locale: Localizations.localeOf(context).toLanguageTag(),
+                  ),
+                ),
                 value: _countConfirmed,
                 onChanged: canEdit
                     ? (value) => setState(() => _countConfirmed = value == true)
@@ -547,7 +564,15 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                                 preview['suppressed'] as int,
                               ),
                             ),
-                          const SizedBox(height: 12),
+                          const Divider(),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              BuyerEmailStrings.previewTitle,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           SelectableText(
                             message['subject'] as String,
                             style: Theme.of(context).textTheme.titleMedium,
@@ -648,7 +673,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                 onPressed:
                     canEdit &&
                         _subject.plainText.trim().isNotEmpty &&
-                        _body.plainText.trim().isNotEmpty
+                        _hasMessage
                     ? _previewDraft
                     : null,
                 child: Text(BuyerEmailStrings.preview),

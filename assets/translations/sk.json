@@ -6,6 +6,9 @@
     "verificationRequired": "Pred odoslaním hromadných e-mailov musí byť organizátor overený. O overenie môžete požiadať v právnych údajoch organizátora.",
     "subject": "Predmet",
     "body": "Správa",
+    "headingElement": "Nadpis správy",
+    "defaultHeading": "Správa organizátora podujatia {occasion}",
+    "previewTitle": "Náhľad e-mailu",
     "preview": "Zobraziť náhľad",
     "send": "Potvrdiť odoslanie",
     "test": "Poslať test sebe",
@@ -35,7 +38,12 @@
     "recipients": "Príjemcovia ({})",
     "missing": "Objednávky bez použiteľnej adresy ({})",
     "suppressed": "Blokované adresy ({})",
-    "confirm": "Potvrdzujem odoslanie všetkým {} príjemcom.",
+    "confirm": {
+      "one": "Potvrdzujem odoslanie {count} príjemcovi.",
+      "few": "Potvrdzujem odoslanie {count} príjemcom.",
+      "many": "Potvrdzujem odoslanie {count} príjemcom.",
+      "other": "Potvrdzujem odoslanie {count} príjemcom."
+    },
     "replyTo": "Odpovede pôjdu na {}",
     "results": {
       "waiting": "Čaká ({})",

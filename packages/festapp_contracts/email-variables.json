@@ -26,6 +26,11 @@
       "repeatable": false,
       "html": true
     },
+    "buyerNoticeHeading": {
+      "kind": "text",
+      "repeatable": false,
+      "html": false
+    },
     "changeOverview": {
       "kind": "richBlock",
       "repeatable": false,
@@ -294,6 +299,7 @@
   },
   "templates": {
     "BUYER_NOTICE": [
+      "buyerNoticeHeading",
       "greeting",
       "occasionTitle"
     ],

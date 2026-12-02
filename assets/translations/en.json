@@ -6,6 +6,9 @@
     "verificationRequired": "The organizer must be verified before sending bulk email. You can request verification in the organizer’s legal profile.",
     "subject": "Subject",
     "body": "Message",
+    "headingElement": "Message heading",
+    "defaultHeading": "Message from the event organizer {occasion}",
+    "previewTitle": "Email preview",
     "preview": "Preview",
     "send": "Confirm send",
     "test": "Send myself a test",
@@ -35,7 +38,12 @@
     "recipients": "Recipients ({})",
     "missing": "Orders without a usable address ({})",
     "suppressed": "Suppressed addresses ({})",
-    "confirm": "I confirm sending to all {} recipients.",
+    "confirm": {
+      "one": "I confirm sending to {count} recipient.",
+      "few": "I confirm sending to {count} recipients.",
+      "many": "I confirm sending to {count} recipients.",
+      "other": "I confirm sending to {count} recipients."
+    },
     "replyTo": "Replies go to {}",
     "results": {
       "waiting": "Waiting ({})",

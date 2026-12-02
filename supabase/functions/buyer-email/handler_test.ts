@@ -95,6 +95,29 @@ Deno.test("buyer preview and test share the inherited banner wrapper", () => {
   assertEquals(preview.html.split(banner).length, 2);
   assertEquals(preview.html.includes("<p>Dobrý den, ahoj.</p></main>"), true);
   assertEquals(renderBuyerEmail(draft, context, true).html, preview.html);
+  const token = "{{buyerNoticeHeading}}";
+  const withHeading = normalizeBuyerDraft({
+    ...draft,
+    body: token + "\n" + draft.body,
+    bodyFormat: "template",
+  })!;
+  assertEquals(renderBuyerEmail(withHeading, context).html, preview.html);
+  assertEquals(normalizeBuyerDraft({ ...withHeading, body: token }), null);
+  const withoutHeading = normalizeBuyerDraft({
+    ...draft,
+    bodyFormat: "template",
+  })!;
+  assertEquals(withoutHeading, { ...draft, bodyFormat: "template" });
+  const cleanPreview = renderBuyerEmail(withoutHeading, context);
+  assertEquals(cleanPreview.heading, null);
+  assertEquals(
+    cleanPreview.html,
+    `<main><img src="${banner}"><p>Dobrý den, ahoj.</p></main>`,
+  );
+  assertEquals(
+    renderBuyerEmail(withoutHeading, context, true).html,
+    cleanPreview.html,
+  );
   assertEquals(
     renderBuyerEmail(draft, { ...context, bannerUrl: null, wrapperHtml: null })
       .html.includes("<img"),
@@ -133,6 +156,12 @@ Deno.test("buyer Edge takes identity from validated JWT and never accepts a reci
       .status,
     400,
   );
+  assertEquals(
+    (await handler(
+      request({ ...base, draft: { ...draft, bodyFormat: "unknown" } }),
+    )).status,
+    400,
+  );
   assertEquals(calls, 0);
   const response = await handler(request(base));
   assertEquals(response.status, 200);
@@ -146,6 +175,11 @@ Deno.test("buyer Edge takes identity from validated JWT and never accepts a reci
     (await response.json()).preview.html,
     "Zpráva pořadatele akce",
   );
+  const withoutHeading = await handler(
+    request({ ...base, draft: { ...draft, bodyFormat: "template" } }),
+  );
+  assertEquals(withoutHeading.status, 200);
+  assertEquals((await withoutHeading.json()).preview.heading, null);
 });
 
 Deno.test("buyer Edge forwards only sealed draft and returns machine codes for stale audience and limits", async () => {

@@ -11,6 +11,9 @@ class BuyerEmailStrings {
   static String get verificationRequired => _text('verificationRequired');
   static String get subject => _text('subject');
   static String get body => _text('body');
+  static String heading(String occasionTitle) =>
+      'BuyerEmail.defaultHeading'.tr(namedArgs: {'occasion': occasionTitle});
+  static String get previewTitle => _text('previewTitle');
   static String get preview => _text('preview');
   static String get send => _text('send');
   static String get test => _text('test');
@@ -44,8 +47,18 @@ class BuyerEmailStrings {
       'BuyerEmail.missing'.tr(args: [count.toString()]);
   static String suppressed(int count) =>
       'BuyerEmail.suppressed'.tr(args: [count.toString()]);
-  static String confirm(int count) =>
-      'BuyerEmail.confirm'.tr(args: [count.toString()]);
+  static String confirm(int count, {String? locale}) {
+    final category = Intl.plural(
+      count,
+      locale: locale,
+      one: 'one',
+      few: 'few',
+      many: 'many',
+      other: 'other',
+    );
+    return 'BuyerEmail.confirm.$category'.tr(namedArgs: {'count': '$count'});
+  }
+
   static String replyTo(String address) =>
       'BuyerEmail.replyTo'.tr(args: [address]);
   static String result(String kind, Object count) =>

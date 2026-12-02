@@ -13,7 +13,13 @@ import {
   emailVariablePattern,
 } from "./emailVariables.ts";
 
-export type BuyerDraft = { subject: string; body: string };
+// Older clients and queued drafts omit the format and keep their original heading.
+export type BuyerDraft = {
+  subject: string;
+  body: string;
+  bodyFormat?: "template";
+};
+const headingToken = "{{buyerNoticeHeading}}";
 export type BuyerEmailContext = {
   title: string;
   locale: string;
@@ -27,12 +33,12 @@ const prohibitedContent =
   /(?:[a-z][a-z0-9+.-]*:\/\/|\b(?:https?|ftp|mailto|tel|data):|\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|\bwww\.|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[\p{L}]{2,}(?=\b|[\s\p{P}]|$)|\{\{|\}\}|\$\{)/iu;
 const controls = /[\p{Cc}\p{Cf}]/u;
 
-function supportedBuyerContent(text: string): boolean {
+function supportedBuyerContent(text: string, template: boolean): boolean {
   const withoutVariables = text.replace(
     emailVariablePattern,
     (token, code) =>
       (emailVariableContract.templates.BUYER_NOTICE as readonly string[])
-          .includes(code)
+          .includes(code) && (template || code !== "buyerNoticeHeading")
         ? " "
         : token,
   );
@@ -41,20 +47,25 @@ function supportedBuyerContent(text: string): boolean {
 
 export function normalizeBuyerDraft(value: unknown): BuyerDraft | null {
   if (!value || typeof value !== "object") return null;
-  const { subject, body } = value as Partial<BuyerDraft>;
+  const { subject, body, bodyFormat } = value as Record<string, unknown>;
   if (
     typeof subject !== "string" || typeof body !== "string" ||
+    (bodyFormat !== undefined && bodyFormat !== "template") ||
     controls.test(subject)
   ) return null;
-  const draft = {
+  const draft: BuyerDraft = {
     subject: subject.normalize("NFC").trim(),
     body: body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
+    ...(bodyFormat === "template" ? { bodyFormat } : {}),
   };
   if (
     !draft.subject || [...draft.subject].length > 160 || !draft.body ||
     new TextEncoder().encode(draft.body).length > 8000 ||
     controls.test(draft.body.replace(/\n/g, "")) ||
-    !supportedBuyerContent(draft.subject) || !supportedBuyerContent(draft.body)
+    (bodyFormat === "template" &&
+      !draft.body.replaceAll(headingToken, "").trim()) ||
+    !supportedBuyerContent(draft.subject, bodyFormat === "template") ||
+    !supportedBuyerContent(draft.body, bodyFormat === "template")
   ) return null;
   return draft;
 }
@@ -83,33 +94,40 @@ export function renderBuyerEmail(
   }
   assertCanonicalEmailTemplate(context.wrapperHtml);
   const heading = `${labels.event} ${context.title}`;
+  const template = draft.bodyFormat === "template";
   const values = {
     greeting: emailGreeting(
       resolveCommunicationTone(context.tone),
       context.locale,
     ),
     occasionTitle: context.title,
+    buyerNoticeHeading: heading,
   };
   const expandedSubject = substituteEmailSubject(draft.subject, values)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
   const subject = [...expandedSubject].slice(0, 160).join("");
-  const paragraphs = draft.body.split(/\n{2,}/);
-  const html = paragraphs.map((paragraph) =>
-    `<p>${
+  const headingHtml = `<h2>${escapeEmailHtml(heading)}</h2>`;
+  const paragraphs = template
+    ? draft.body.split(/\n{2,}|(^[ \t]*\{\{buyerNoticeHeading\}\}[ \t]*$)/m)
+      .map((part) => part?.trim()).filter((part): part is string => !!part)
+    : draft.body.split(/\n{2,}/);
+  const html = paragraphs.map((paragraph) => {
+    if (paragraph === headingToken) return headingHtml;
+    return `<p>${
       substituteEmailHtml(escapeEmailHtml(paragraph), values).replace(
         /\n/g,
         "<br>",
       )
-    }</p>`
-  ).join("");
+    }</p>`;
+  }).join("");
   return {
     subject: test ? `[${labels.test}] ${subject}` : subject,
-    heading,
+    heading: !template || draft.body.includes(headingToken) ? heading : null,
     replyTo: context.replyTo,
     body: substituteEmailSubject(paragraphs.join("\n\n"), values),
     bannerUrl: context.bannerUrl ?? null,
     html: styleEmailPlainValues(completeEmailContent(
-      `<h2>${escapeEmailHtml(heading)}</h2>` + html,
+      (template ? "" : headingHtml) + html,
       [],
       context.wrapperHtml,
     )),

@@ -41,7 +41,7 @@ async function prepare(row) {
   const result = sink({ action: 'prepare', row, context });
   await rpc('prepare_email', '$1,$2,$3,$4', [row.message_id, row.lease_token, result.prepared, result.postAction]);
 }
-const draft = { subject: 'Změna sálu', body: '{{greeting}},\n\n{{occasionTitle}} má vchod z nádvoří.\n\nDěkujeme <3' };
+const draft = { subject: 'Změna sálu', body: '{{greeting}},\n\n{{occasionTitle}} má vchod z nádvoří.\n\nDěkujeme <3', bodyFormat: 'template' };
 const contentHash = createHash('sha256').update(JSON.stringify(draft)).digest('hex');
 
 await db.connect();
@@ -106,6 +106,7 @@ try {
     assert.equal(captured.Content.Simple.Body.Html.Data.split(banner).length, 2);
     assert.match(captured.Content.Simple.Body.Html.Data, /<p>Dobrý den,<\/p><p>Jarní koncert má vchod z nádvoří/);
     assert.match(captured.Content.Simple.Body.Html.Data, /Děkujeme &lt;3/);
+    assert.doesNotMatch(captured.Content.Simple.Body.Html.Data, /Zpráva pořadatele akce|<h2/);
     assert.deepEqual(captured.ReplyToAddresses, ['organizer@example.com']);
     assert.equal(captured.Content.Simple.Subject.Data, recipient === ownAddress ? '[TEST] ' + draft.subject : draft.subject);
     if (recipient === buyerAddress) {
