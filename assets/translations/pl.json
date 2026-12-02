@@ -6,6 +6,9 @@
     "verificationRequired": "Przed wysłaniem wiadomości zbiorczej organizator musi zostać zweryfikowany. Wniosek o weryfikację można złożyć w profilu prawnym organizatora.",
     "subject": "Temat",
     "body": "Wiadomość",
+    "headingElement": "Nagłówek wiadomości",
+    "defaultHeading": "Wiadomość od organizatora wydarzenia {occasion}",
+    "previewTitle": "Podgląd e-maila",
     "preview": "Pokaż podgląd",
     "send": "Potwierdź wysyłkę",
     "test": "Wyślij mi test",
@@ -35,7 +38,12 @@
     "recipients": "Odbiorcy ({})",
     "missing": "Zamówienia bez poprawnego adresu ({})",
     "suppressed": "Zablokowane adresy ({})",
-    "confirm": "Potwierdzam wysyłkę do wszystkich {} odbiorców.",
+    "confirm": {
+      "one": "Potwierdzam wysyłkę do {count} odbiorcy.",
+      "few": "Potwierdzam wysyłkę do {count} odbiorców.",
+      "many": "Potwierdzam wysyłkę do {count} odbiorców.",
+      "other": "Potwierdzam wysyłkę do {count} odbiorców."
+    },
     "replyTo": "Odpowiedzi trafią na adres {}",
     "results": {
       "waiting": "Oczekujące ({})",

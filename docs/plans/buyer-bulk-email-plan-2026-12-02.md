@@ -6,7 +6,7 @@ Výchozí revize upstream main fa2a59354906cde2262b3a77cdeb8a91c00e5c63
 
 ## Výsledek první verze
 
-Správce ověřeného pořadatele otevře v objednávkách konkrétní akce **Napsat kupujícím**. Napíše provozní zprávu, uvidí seznam unikátních adres a náhled, může jednotlivé adresy vyřadit, případně si pošle test na prokazatelně ověřenou vlastní adresu, a výslovně potvrdí odeslání. Server vybírá kupující ze skutečných objednávek. Po potvrzení aplikace zobrazí stav rozesílky a souhrn výsledků. Typické zprávy jsou změna času nebo místa, pokyny k příchodu a zrušení akce. Rozesílka sama nemění akci, vstupenky, objednávky ani platby.
+Správce ověřeného pořadatele otevře v objednávkách konkrétní akce **Napsat zákazníkům**, u přihláškové akce **Napsat přihlášeným**. Napíše provozní zprávu, uvidí seznam unikátních adres a náhled, může jednotlivé adresy vyřadit, případně si pošle test na prokazatelně ověřenou vlastní adresu, a výslovně potvrdí odeslání. Server vybírá kupující ze skutečných objednávek. Po potvrzení aplikace zobrazí stav rozesílky a souhrn výsledků. Typické zprávy jsou změna času nebo místa, pokyny k příchodu a zrušení akce. Rozesílka sama nemění akci, vstupenky, objednávky ani platby.
 
 První verze nabídne všechny způsobilé kupující jedné akce. Rozesílka jde na adresy, které správce ponechá ve výběru. Výběr typů vstupenek, plánování, import a export adres, marketingové kampaně, přílohy, formátovaný HTML editor a veřejné integrační API/MCP patří mimo tuto dodávku. Obě značky používají společnou administraci Festappu. Produkční pilot se vybírá zvlášť.
 

@@ -109,7 +109,7 @@ export function buyerEmailHandler(deps: Dependencies) {
         if (
           !draft ||
           Object.keys(args.draft).some((key) =>
-            key !== "subject" && key !== "body"
+            key !== "subject" && key !== "body" && key !== "bodyFormat"
           )
         ) return invalid();
         delete parameters.draft;

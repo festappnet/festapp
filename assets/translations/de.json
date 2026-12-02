@@ -6,6 +6,9 @@
     "verificationRequired": "Vor dem Versand von Serien-E-Mails muss der Veranstalter verifiziert sein. Die Verifizierung können Sie im rechtlichen Profil des Veranstalters beantragen.",
     "subject": "Betreff",
     "body": "Nachricht",
+    "headingElement": "Überschrift der Nachricht",
+    "defaultHeading": "Nachricht des Veranstalters {occasion}",
+    "previewTitle": "E-Mail-Vorschau",
     "preview": "Vorschau anzeigen",
     "send": "Versand bestätigen",
     "test": "Test an mich senden",
@@ -35,7 +38,12 @@
     "recipients": "Empfänger ({})",
     "missing": "Bestellungen ohne verwendbare Adresse ({})",
     "suppressed": "Gesperrte Adressen ({})",
-    "confirm": "Ich bestätige den Versand an alle {} Empfänger.",
+    "confirm": {
+      "one": "Ich bestätige den Versand an {count} Empfänger.",
+      "few": "Ich bestätige den Versand an {count} Empfänger.",
+      "many": "Ich bestätige den Versand an {count} Empfänger.",
+      "other": "Ich bestätige den Versand an {count} Empfänger."
+    },
     "replyTo": "Antworten gehen an {}",
     "results": {
       "waiting": "Ausstehend ({})",

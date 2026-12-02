@@ -1,11 +1,14 @@
 {
   "BuyerEmail": {
-    "open": "Napsat kupujícím",
+    "open": "Napsat zákazníkům",
     "openRegistrants": "Napsat přihlášeným",
     "unavailable": "Hromadné e-maily jsou teď nedostupné",
     "verificationRequired": "Před odesláním hromadných e-mailů musí být pořadatel ověřený. O ověření můžete požádat v právních údajích pořadatele.",
     "subject": "Předmět",
     "body": "Zpráva",
+    "headingElement": "Nadpis zprávy",
+    "defaultHeading": "Zpráva pořadatele akce {occasion}",
+    "previewTitle": "Náhled e-mailu",
     "preview": "Zobrazit náhled",
     "send": "Potvrdit odeslání",
     "test": "Poslat test sobě",
@@ -35,7 +38,12 @@
     "recipients": "Příjemci ({})",
     "missing": "Objednávky bez použitelné adresy ({})",
     "suppressed": "Blokované adresy ({})",
-    "confirm": "Potvrzuji odeslání všem {} příjemcům.",
+    "confirm": {
+      "one": "Potvrzuji odeslání {count} příjemci.",
+      "few": "Potvrzuji odeslání {count} příjemcům.",
+      "many": "Potvrzuji odeslání {count} příjemcům.",
+      "other": "Potvrzuji odeslání {count} příjemcům."
+    },
     "replyTo": "Odpovědi půjdou na {}",
     "results": {
       "waiting": "Čeká ({})",

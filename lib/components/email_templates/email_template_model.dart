@@ -244,6 +244,11 @@ class EmailTemplateModel {
       signInCodeSub,
       occasionTitleSub,
       EmailTemplateSub(
+        code: 'buyerNoticeHeading',
+        description: 'BuyerEmail.headingElement'.tr(),
+        defaultValue: '',
+      ),
+      EmailTemplateSub(
         code: 'greeting',
         description: 'EmailTemplates.subs.greeting'.tr(),
         defaultValue: '',

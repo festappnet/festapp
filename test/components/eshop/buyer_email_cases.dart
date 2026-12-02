@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
@@ -17,10 +19,20 @@ import 'package:http/testing.dart';
 import 'package:fstapp/components/eshop/views/buyer_email_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_editor/super_editor.dart'
-    show DocumentKeys, StandardEditables;
+    show
+        ChangeSelectionRequest,
+        DocumentKeys,
+        DocumentPosition,
+        DocumentSelection,
+        SelectionChangeType,
+        SelectionReason,
+        StandardEditables,
+        TextNode,
+        TextNodePosition;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../support/fixtures/localization_log_fixture.dart';
+import '../../support/fixtures/widget_environment_fixture.dart';
 
 const _batch = {
   'id': 'batch',
@@ -49,6 +61,7 @@ Map<String, dynamic> _preview(int count) => {
 };
 
 void main() {
+  WidgetEnvironmentFixture.register();
   setUp(() {
     final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
     addTearDown(logs.dispose);
@@ -66,6 +79,7 @@ void main() {
     BuyerEmailCommand command, {
     ValueNotifier<bool>? allowed,
     Future<void> Function()? refreshRights,
+    bool keepDefaultHeading = false,
   }) async {
     tester.view.physicalSize = const Size(1100, 1000);
     tester.view.devicePixelRatio = 1;
@@ -90,10 +104,11 @@ void main() {
       tester,
       subject: true,
     ).controller.pasteHtml('<p>New venue</p>');
-    await editor(
-      tester,
-      subject: false,
-    ).controller.pasteHtml('<p>The venue has moved.</p>');
+    if (!keepDefaultHeading) {
+      final body = editor(tester, subject: false).controller;
+      body.reset('');
+      await body.pasteHtml('<p>The venue has moved.</p>');
+    }
     await tester.pump();
   }
 
@@ -229,6 +244,7 @@ void main() {
     expect(request!['draft'], {
       'subject': '{{occasionTitle}}',
       'body': '{{greeting}}\nThe venue has moved.',
+      'bodyFormat': 'template',
     });
   });
 
@@ -251,7 +267,66 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(BuyerEmailStrings.send).hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.text(BuyerEmailStrings.send).hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.text(BuyerEmailStrings.confirm(4)));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(BuyerEmailStrings.confirm(4)).hitTestable(),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Backspace removes the default heading from the outgoing draft', (
+    tester,
+  ) async {
+    Map<String, dynamic>? request;
+    await open(tester, (value) async {
+      request = value;
+      return _preview(1);
+    }, keepDefaultHeading: true);
+    final body = editor(tester, subject: false).controller;
+    const token = '{{buyerNoticeHeading}}';
+    expect(body.templateUsage['buyerNoticeHeading'], 1);
+    expect(body.plainText.trim(), token);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, BuyerEmailStrings.preview),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    body.focusNode.requestFocus();
+    await tester.pumpAndSettle();
+    final heading = body.editor.document.whereType<TextNode>().first;
+    body.editor.execute([
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(
+            nodeId: heading.id,
+            nodePosition: const TextNodePosition(offset: 1),
+          ),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pumpAndSettle();
+
+    expect(body.templateUsage['buyerNoticeHeading'], isNull);
+    expect(body.plainText.trim(), isEmpty);
+    await body.pasteHtml('<p>The venue has moved.</p>');
+    await tester.pumpAndSettle();
+    await tap(tester, BuyerEmailStrings.preview);
+    final outgoing = request!['draft'] as Map;
+    expect(outgoing['subject'], 'New venue');
+    expect((outgoing['body'] as String).trim(), 'The venue has moved.');
+    expect(outgoing['bodyFormat'], 'template');
   });
 
   testWidgets('recipient selection changes the confirmed count and payload', (
@@ -505,5 +580,30 @@ void main() {
         .single;
     expect(order.relatedTickets, isEmpty);
     expect(order.relatedProducts!.single.id, 7);
+  });
+  testWidgets('Czech send confirmation inflects the exact recipient count', (
+    tester,
+  ) async {
+    final catalog = jsonDecode(
+      File('assets/translations/cs.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final environment = WidgetEnvironmentFixture(
+      locale: const Locale('cs'),
+      translations: catalog,
+    );
+    await environment.pumpWidget(tester, const SizedBox.shrink());
+
+    expect(
+      BuyerEmailStrings.confirm(1, locale: 'cs'),
+      'Potvrzuji odeslání 1 příjemci.',
+    );
+    expect(
+      BuyerEmailStrings.confirm(3, locale: 'cs'),
+      'Potvrzuji odeslání 3 příjemcům.',
+    );
+    expect(
+      BuyerEmailStrings.confirm(25, locale: 'cs'),
+      'Potvrzuji odeslání 25 příjemcům.',
+    );
   });
 }

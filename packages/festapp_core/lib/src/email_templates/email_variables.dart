@@ -10,6 +10,7 @@ void assertCanonicalEmailTemplate(String? value) {
 }
 const emailTemplateVariables = <String, List<String>>{
   "BUYER_NOTICE": [
+    "buyerNoticeHeading",
     "greeting",
     "occasionTitle"
   ],
@@ -173,6 +174,7 @@ const emailVariableKinds = <String, EmailValueKind>{
   'appLinks': EmailValueKind.richInline,
   'appName': EmailValueKind.text,
   'balanceReasoning': EmailValueKind.richBlock,
+  'buyerNoticeHeading': EmailValueKind.text,
   'changeOverview': EmailValueKind.richBlock,
   'code': EmailValueKind.text,
   'confirmationUrl': EmailValueKind.url,
@@ -226,6 +228,6 @@ const emailVariableKinds = <String, EmailValueKind>{
   'paymentAction': EmailValueKind.richBlock,
   'paymentMethodName': EmailValueKind.text,
 };
-const nonRepeatableEmailVariables = <String>{'balanceReasoning', 'changeOverview', 'fullOrder', 'orderCommunication', 'paymentDetails', 'tickets', 'paymentAction'};
+const nonRepeatableEmailVariables = <String>{'balanceReasoning', 'buyerNoticeHeading', 'changeOverview', 'fullOrder', 'orderCommunication', 'paymentDetails', 'tickets', 'paymentAction'};
 const htmlEmailVariables = <String>{'appLinks', 'balanceReasoning', 'changeOverview', 'fullOrder', 'manage_waitlist_button', 'offer_button', 'orderCommunication', 'order_overview_button', 'paymentDetails', 'platformLinks', 'sale_opening_action', 'sale_opening_unsubscribe', 'tickets', 'paymentAction'};
 const bodyBlockEmailVariables = <String>{'waitlist_confirmation_explanation', 'waitlist_confirmation_heading', 'waitlist_offer_heading', 'waitlist_offer_instructions', 'waitlist_offer_instructions_single'};

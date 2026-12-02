@@ -27,6 +27,11 @@ export const emailVariableContract = {
       "repeatable": false,
       "html": true
     },
+    "buyerNoticeHeading": {
+      "kind": "text",
+      "repeatable": false,
+      "html": false
+    },
     "changeOverview": {
       "kind": "richBlock",
       "repeatable": false,
@@ -295,6 +300,7 @@ export const emailVariableContract = {
   },
   "templates": {
     "BUYER_NOTICE": [
+      "buyerNoticeHeading",
       "greeting",
       "occasionTitle"
     ],
