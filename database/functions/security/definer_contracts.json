@@ -3328,7 +3328,7 @@
       "source": "database/functions/user_permissions/webhook_operations.sql"
     },
     "5e08b16671474d6dcb18fcf9591f7a21ef774163cdf2ff7bc7540f74581465a6": {
-      "signature": "public.integration_webhook_api_v1(bigint,text,jsonb)",
+      "signature": "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
       "source": "database/functions/integration_webhooks/webhooks.sql"
     },
     "109bc844c5aa71016f502fbea7dacf89a9de437e3ee93c06aa871a1855279890": {

@@ -4,7 +4,7 @@ RETURNS TABLE(transaction_id bigint,payment_info bigint,amount numeric,currency 
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 BEGIN
  RETURN QUERY
- SELECT t.id::bigint,t.payment_info::bigint,t.amount,t.currency::text,t.date::timestamptz,
+ SELECT t.id::bigint,t.payment_info::bigint,t.amount,t.currency::text,t.date AT TIME ZONE 'UTC',
   coalesce(t.transaction_type='return',false) OR s.transaction_id IS NOT NULL
    -- Linked bank debits are returned money even when historical pairing
    -- predates refund requests. Keep signed manual corrections as receipts.

@@ -3,7 +3,7 @@
 CREATE OR REPLACE FUNCTION public.gopay_runtime_internal(p_operation text,p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE a eshop.gopay_attempts; c eshop.gopay_connections; cap eshop.gopay_capabilities;
- lease uuid; facts jsonb; tx jsonb; existing eshop.gopay_movements; before_projection jsonb; source jsonb;
+ new_payment_ids text[]:='{}'; lease uuid; facts jsonb; tx jsonb; existing eshop.gopay_movements; before_projection jsonb; source jsonb;
  result jsonb; digest text; seconds integer; total bigint; refunded bigint; held boolean:=false; stamp timestamptz:=clock_timestamp();
 BEGIN
  PERFORM public.require_service_role();
@@ -139,7 +139,12 @@ BEGIN
    IF FOUND THEN
     IF existing.attempt_id<>a.id OR existing.kind<>tx->>'kind' OR existing.amount_minor<>(tx->>'amountMinor')::bigint OR existing.currency<>tx->>'currency'
       OR existing.occurred_at<>to_timestamp((tx->>'occurredAt')::bigint) THEN RAISE EXCEPTION 'GOPAY_MOVEMENT_CONFLICT'; END IF;
-   ELSE INSERT INTO eshop.gopay_movements VALUES(a.id,c.id,tx->>'providerId',tx->>'kind',(tx->>'amountMinor')::bigint,a.currency,to_timestamp((tx->>'occurredAt')::bigint)); END IF;
+   ELSE
+    INSERT INTO eshop.gopay_movements VALUES(a.id,c.id,tx->>'providerId',tx->>'kind',(tx->>'amountMinor')::bigint,a.currency,to_timestamp((tx->>'occurredAt')::bigint));
+    IF tx->>'kind'='payment' THEN
+     new_payment_ids:=array_append(new_payment_ids,c.id::text||':'||(tx->>'providerId')||':payment');
+    END IF;
+   END IF;
   END LOOP;
   SELECT coalesce(sum(amount_minor) FILTER(WHERE kind='payment'),0),coalesce(sum(amount_minor) FILTER(WHERE kind='refund'),0) INTO total,refunded FROM eshop.gopay_movements WHERE attempt_id=a.id;
   IF total NOT IN (0,a.amount_minor) OR refunded>total THEN RAISE EXCEPTION 'GOPAY_TOTALS_INVALID'; END IF;
@@ -149,6 +154,7 @@ BEGIN
    awaiting_authorization=(facts#>>'{connectorState,goPayState}'='PAYMENT_METHOD_CHOSEN'),
    state=CASE WHEN state IN ('preparing','uncertain') THEN 'open' ELSE state END WHERE id=a.id;
   PERFORM public.apply_provider_payment_effects_internal('gopay',a.id,digest,before_projection,facts->>'checkoutStatus'='expired',false);
+  PERFORM public.publish_new_provider_payment_webhooks_internal('gopay',a.id,new_payment_ids);
   UPDATE eshop.gopay_attempts SET lease_token=NULL,lease_expires_at=NULL,next_reconcile_at=least(
     CASE WHEN next_reconcile_at<a.lease_expires_at THEN next_reconcile_at ELSE 'infinity' END,
     CASE WHEN total=0 AND facts->>'checkoutStatus'<>'expired' AND a.reservation_expires_at>stamp THEN a.reservation_expires_at ELSE 'infinity' END

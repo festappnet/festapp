@@ -6,7 +6,7 @@ import { READ_SCOPE } from './config.mjs';
 import { Operations } from '../operations/catalog.mjs';
 import { webhookBinding, webhookRpc } from '../operations/webhooks.mjs';
 import { createWebhookSender } from './webhook-delivery.mjs';
-import { nextWebhookAttempt, WEBHOOK_LIMITS } from './webhook-protocol.mjs';
+import { nextWebhookAttempt, WEBHOOK_LIMITS, WEBHOOK_TYPES } from './webhook-protocol.mjs';
 import { check } from '../errors.mjs';
 
 /** A server-side continuation of the original stored consent, not a new OAuth
@@ -46,7 +46,8 @@ export function createWebhookWorker({config,storage,fetchImpl,audit=()=>{},send=
                 const latest=storage.get('WebhookSubscription',record.binding+':'+record.id);
                 if(!latest||latest.pendingCommand||latest.version!==record.version||latest.url!==record.url)return;
                 if(record.state!=='active')return;
-                const job=await webhookRpc(owner,client,record.occasionId,'claim',{subscriptionId:record.id});
+                const claim=latest.eventTypes?.includes(WEBHOOK_TYPES.orderPaymentReceived)?'claim_typed':'claim';
+                const job=await webhookRpc(owner,client,record.occasionId,claim,{subscriptionId:record.id});
                 if(!job.id)return;
                 const local=()=>storage.get('WebhookSubscription',record.binding+':'+record.id);
                 const valid=()=>{

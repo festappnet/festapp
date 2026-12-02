@@ -25,6 +25,11 @@ test('webhook migration installs when application database pg_cron is disabled',
  // Only the canonical control-plane installer may register the retention job.
  await db.query(readFileSync(new URL('../../../supabase/migrations/20261114120000_integration_webhooks.sql',import.meta.url),'utf8'));
  assert.equal((await db.query("SELECT to_regprocedure('public.purge_integration_webhooks_internal()') IS NOT NULL ready")).rows[0].ready,true);
+ await db.query(readFileSync(new URL('../../../supabase/migrations/20261201150000_payment_received_webhook.sql',import.meta.url),'utf8'));
+ const locks=await db.query(`SELECT mode FROM pg_locks WHERE pid=pg_backend_pid()
+  AND relation IN ('eshop.orders'::regclass,'eshop.transactions'::regclass,'eshop.stripe_payment_movements'::regclass,'eshop.barion_movements'::regclass,'eshop.gopay_movements'::regclass)
+  AND mode<>'AccessShareLock'`);
+ assert.deepEqual(locks.rows,[],'no financial backfill or write fence during webhook upgrade');
 });
 
 
@@ -206,18 +211,34 @@ test('pending intent reconciles automatically and expired consent never dispatch
  await s.call('list',{},401);
 });
 
-test('100000-row durable backlog enforces atomic backpressure at the configured organization cap',options,async t=>{
+test('a saturated checkout backlog rejects new orders but allows existing payments to commit',options,async t=>{
  const s=await formFixture(t),{db,f,made}=s,sid=randomUUID();
  await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create\',$5)',[f.occasion,f.org,f.unit,'b'.repeat(64),{subscriptionId:sid,commandId:randomUUID(),formId:made.formId,expiresAt:new Date(Date.now()+86400000).toISOString()}]);
- await db.query('update forms set is_open=true where id=$1',[made.formId]);
+ const paymentSubscription=randomUUID();
+ const before=await checkout(s);
+ const orderId=Number(before.data.order.id);
+ await db.query("select integration_webhook_api_v1($1,$2,$3,$4,'create_typed',$5)",[f.occasion,f.org,f.unit,'b'.repeat(64),{
+  subscriptionId:paymentSubscription,commandId:randomUUID(),formId:made.formId,expiresAt:new Date(Date.now()+86400000).toISOString(),
+  eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }]);
+ await db.query('RESET ROLE');
  const start=performance.now();
  await db.query("insert into integration_webhook_events(organization,occasion,event_type,body) select $1,$2,'net.festapp.webhook.test.v1','{}' from generate_series(1,100000)",[f.org,f.occasion]);
- await db.query('insert into integration_webhook_deliveries(subscription,event) select $1,id from integration_webhook_events where organization=$2',[sid,f.org]);
+ await db.query('insert into integration_webhook_deliveries(subscription,event) select $1,id from integration_webhook_events where organization=$2 and order_id is null',[sid,f.org]);
  const key=(await db.query('select key from forms where id=$1',[made.formId])).rows[0].key;
  const result=(await db.query('select create_ticket_order_client_sync_v1($1,$2,$3) value',[{...input(s),form:key,payment_method:'bank'},randomUUID(),randomUUID()])).rows[0].value;
  assert.notEqual(result.code,200);assert.match(result.message??result.data?.message??'',/backlog capacity exhausted/,JSON.stringify({code:result.code,errorCode:result.errorCode,error:result.error}));
- assert.equal((await db.query('select count(*) n from eshop.orders where form=$1',[made.formId])).rows[0].n,'0');
- assert.equal((await db.query('select count(*) n from integration_webhook_deliveries where subscription=$1',[sid])).rows[0].n,'100000');
+ assert.equal((await db.query('select count(*) n from eshop.orders where form=$1',[made.formId])).rows[0].n,'1');
+ const payment=(await db.query(`select p.id,p.bank_account,p.currency_code from eshop.orders o
+  join eshop.payment_info p on p.id=o.payment_info where o.id=$1`,[orderId])).rows[0];
+ const movement=(await db.query(`insert into eshop.transactions(bank_account_id,amount,currency,date,transaction_type,ingest_source)
+  values($1,1,$2,now(),'bank','fio_api') returning id`,[payment.bank_account,payment.currency_code])).rows[0].id;
+ const pairing=(await db.query("select apply_transaction_pairing($1,$2,'test','system') value",[movement,payment.id])).rows[0].value;
+ assert.equal(pairing.status,'paired');
+ assert.equal((await db.query('select count(*) n from integration_webhook_events where order_id=$1 and payment_recipients @> array[$2::uuid]',[orderId,paymentSubscription])).rows[0].n,'1');
+ assert.equal((await db.query(`select count(*) n from integration_webhook_deliveries d
+  join integration_webhook_events e on e.id=d.event where d.subscription=$1 and e.order_id is null`,[sid])).rows[0].n,'100000');
+ assert.equal((await db.query('select count(*) n from integration_webhook_deliveries where subscription=$1',[paymentSubscription])).rows[0].n,'0');
  t.diagnostic('100000-row backlog fixture and atomic rejection: '+Math.round(performance.now()-start)+' ms');
 });
 
@@ -237,4 +258,177 @@ test('idle dispatch avoids per-tick cleanup and paused/expired subscriptions mak
  const local=s.remote.storage.values('WebhookSubscription')[0];
  s.remote.storage.putUntil('WebhookSubscription',local.binding+':'+local.id,{...local,expiresAt:Date.now()-1000},Date.now()+60000);
  calls.length=0;await worker.drain();assert.equal(calls.length,0,'expired endpoint must not refresh backend credentials or poll SQL');
+});
+
+test('SQL webhook registration defaults to created, validates eventTypes and tests payment-only subscriptions',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='b'.repeat(64);
+ const sql='select integration_webhook_api_v1($1,$2,$3,$4,$5,$6) value';
+ const params=[f.occasion,f.org,f.unit,binding];
+ await db.query('SET LOCAL ROLE authenticated');
+ const rpc=async(action,args)=>(await db.query(sql,[...params,action,args])).rows[0].value;
+ const create=extra=>({subscriptionId:randomUUID(),commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),...extra});
+ const cases=[
+  {input:create({}),expected:[WEBHOOK_TYPES.orderCreated]},
+  {input:create({eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}),expected:[WEBHOOK_TYPES.orderPaymentReceived]},
+  {input:create({eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}),expected:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]},
+ ];
+ for(const c of cases){
+  const action=c.input.eventTypes?'create_typed':'create';
+  const result=await rpc(action,c.input);assert.equal(result.subscription.id,c.input.subscriptionId);
+  assert.deepEqual(result.eventTypes,c.input.eventTypes);
+  assert.equal(Object.hasOwn(result.subscription,'eventTypes'),false,'released output stays unchanged');
+  await db.query('RESET ROLE');
+  const selected=(await db.query('select event_types from integration_webhook_subscriptions where id=$1',[c.input.subscriptionId])).rows[0].event_types;
+  assert.deepEqual([...selected].sort(),[...c.expected].sort());
+  await db.query('SET LOCAL ROLE authenticated');
+  assert.equal((await rpc(action,c.input)).replayed,true);
+ }
+ for(const eventTypes of [[],['unknown'],[WEBHOOK_TYPES.test],[WEBHOOK_TYPES.orderCreated,'unknown'],[WEBHOOK_TYPES.orderPaymentReceived,WEBHOOK_TYPES.orderPaymentReceived],null,42,'payment',{}]){
+  await denied(db,sql,[...params,'create_typed',create({eventTypes})],'22023');
+ }
+ await denied(db,sql,[...params,'create',create({eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]})],'22023');
+ const sid=cases[1].input.subscriptionId;
+ const result=await rpc('test',{subscriptionId:sid,commandId:randomUUID()});assert(result.deliveryId);
+ const job=await rpc('claim',{subscriptionId:sid});assert.equal(job.id,result.deliveryId);
+ const {validateWebhookEvent}=await import('../src/remote/webhook-events.mjs');
+ assert.equal(validateWebhookEvent(JSON.parse(job.body),f.occasion).type,WEBHOOK_TYPES.test);
+ const proof=await rpc('authorize',{subscriptionId:sid,deliveryId:job.id,lease:job.lease,expectedVersion:job.version});
+ assert.equal(proof.authorized,true,'synthetic test is authorized on a payment-only subscription');
+});
+
+test('payment producer SQL snapshots validate against the dispatch contract with and without a form',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='c'.repeat(64),sid=randomUUID();
+ await db.query('SET LOCAL ROLE authenticated');
+ await db.query('select integration_webhook_api_v1($1,$2,$3,$4,\'create_typed\',$5)',[f.occasion,f.org,f.unit,binding,{
+  subscriptionId:sid,commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }]);
+ const order=await checkout(s),orderId=Number(order.data.order.id);
+ const {validateWebhookEvent}=await import('../src/remote/webhook-events.mjs');
+ for(const formId of [s.made.formId,null]){
+  const movement='contract:'+randomUUID();
+  await db.query('RESET ROLE');
+  await db.query('update eshop.orders set form=$2 where id=$1',[orderId,formId]);
+  await db.query('select emit_payment_received_webhook_internal($1,$2,$3,$4,$5,$6,$7,$8)',[
+   orderId,movement,'bank_transfer','12.3400000000000000','CZK','2026-11-30T12:00:00.123456Z',true,false,
+  ]);
+  const event=(await db.query('select body from integration_webhook_events where order_id=$1 and event_type=$2 and payment_movement=$3',[
+   orderId,WEBHOOK_TYPES.orderPaymentReceived,movement,
+  ])).rows[0];assert(event?.body,'actual SQL producer persisted an event body');
+  const snapshot=JSON.parse(event.body),validated=validateWebhookEvent(snapshot,f.occasion);
+  assert.deepEqual(validated,snapshot);
+  assert.equal(validated.data.formId,formId);
+  assert.equal(validated.subject,`orders/${orderId}`);
+  assert.equal(validated.data.paidAt,'2026-11-30T12:00:00.123456Z');
+  assert.equal(Number(validated.data.amount),12.34);
+  assert.equal(validated.data.awaitingDecision,false);
+  const deliveries=(await db.query('select count(*) n from integration_webhook_deliveries where event=$1 and subscription=$2',[validated.id,sid])).rows[0].n;
+  assert.equal(deliveries,'0','the payment transaction never writes deliveries');
+  const args=[f.occasion,f.org,f.unit,binding,{subscriptionId:sid}];
+  const claim=async action=>(await db.query('select integration_webhook_api_v1($1,$2,$3,$4,$6,$5) job',[...args,action])).rows[0].job;
+  assert.deepEqual(await claim('claim'),{},'legacy claim cannot materialize the payment');
+  const job=await claim('claim_typed');assert.equal(job.eventId,validated.id);
+  await db.query("update integration_webhook_deliveries set lease_until=clock_timestamp()-interval '1 second' where id=$1",[job.id]);
+  assert.deepEqual(await claim('claim'),{},'legacy claim cannot consume a materialized payment even after lease expiry');
+  assert.equal((await claim('claim_typed')).id,job.id,'retry uses the existing delivery identity');
+  await db.query("update integration_webhook_deliveries set state='succeeded',lease=null,lease_until=null where id=$1",[job.id]);
+ }
+});
+
+test('HTTP webhook create persists payment-only and combined filters and dispatches a payment-only test',options,async t=>{
+ const s=await setup(t),{db}=s;
+ const paymentOnly=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}))).data;
+ const combined=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}))).data;
+ const paymentId=paymentOnly.subscription.id;
+ await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:1,url:'https://new-recipient.example/festapp'},422);
+ const replacement=(await s.call('create',creation(s,{
+  url:'https://new-recipient.example/festapp',eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }))).data;
+ assert.notEqual(replacement.subscription.id,paymentId);
+ assert.notEqual(replacement.signingSecret,paymentOnly.signingSecret);
+ const paused=(await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:1,state:'paused'})).data;
+ const resumed=(await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:paused.subscription.version,state:'active'})).data;
+ assert.equal(resumed.subscription.state,'active');
+ const binding=webhookBinding(webhookDispatchOwner(s.remote.config,s.remote.storage,s.remote.storage.values('Delegation')[0],{fetchImpl:s.remote.owner.fetch}));
+ await denied(db,"select integration_webhook_api_v1($1,$2,$3,$4,'update',$5)",[s.f.occasion,s.f.org,s.f.unit,binding,{
+  subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:resumed.subscription.version,state:'active',
+ }],'22023');
+ await db.query('RESET ROLE');
+ const subscriptions=(await db.query('select id,event_types from integration_webhook_subscriptions where id=ANY($1::uuid[])',[[paymentOnly.subscription.id,combined.subscription.id]])).rows;
+ assert.deepEqual(subscriptions.find(x=>x.id===paymentOnly.subscription.id).event_types,[WEBHOOK_TYPES.orderPaymentReceived]);
+ assert.deepEqual(subscriptions.find(x=>x.id===combined.subscription.id).event_types.sort(),[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived].sort());
+ await db.query('SET LOCAL ROLE authenticated');
+ for(const eventTypes of [[],[WEBHOOK_TYPES.test],['unknown'],null,[WEBHOOK_TYPES.orderPaymentReceived,WEBHOOK_TYPES.orderPaymentReceived]])
+  await s.call('create',creation(s,{eventTypes}),422);
+ const missing=creation(s);delete missing.eventTypes;
+ await s.call('create',missing,422); // SQL defaults omitted types; the released API still requires the list.
+ const queued=(await s.call('test',{subscriptionId:paymentOnly.subscription.id,commandId:randomUUID()})).data;
+ const received=[];
+ const worker=createWebhookWorker({config:s.remote.config,storage:s.remote.storage,fetchImpl:s.remote.owner.fetch,send:async request=>{
+  await request.beforeSend();received.push(request);return {status:204};
+ }});
+ try{await worker.drain();}finally{await worker.close();}
+ assert.equal(received.length,1);assert.equal(received[0].deliveryId,queued.deliveryId);
+ assert.equal(JSON.parse(received[0].body).type,WEBHOOK_TYPES.test);
+ const delivery=(await s.call('deliveries',{subscriptionId:paymentOnly.subscription.id})).data.deliveries.find(x=>x.id===queued.deliveryId);
+ assert.equal(delivery.state,'succeeded');
+});
+
+test('new runtime refuses payment registration against a legacy database without falling back',options,async t=>{
+ const s=await setup(t);
+ const released=readFileSync(new URL('../../../supabase/migrations/20261114120000_integration_webhooks.sql',import.meta.url),'utf8');
+ const legacyRpc=released.match(/CREATE OR REPLACE FUNCTION public\.integration_webhook_api_v1\([\s\S]*?\nEND \$\$;/)?.[0];
+ assert(legacyRpc,'released migration owns the legacy RPC');
+ await s.db.query('RESET ROLE');
+ await s.db.query(legacyRpc);
+ await s.db.query('SET LOCAL ROLE authenticated');
+ await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}),422);
+ await s.db.query('RESET ROLE');
+ assert.equal((await s.db.query('select count(*) n from integration_webhook_subscriptions where occasion=$1',[s.f.occasion])).rows[0].n,'0');
+ await s.db.query('SET LOCAL ROLE authenticated');
+ await s.call('create',creation(s));
+});
+
+test('a backed-off payment leaves newer receipts eligible and retention records unclaimed expiry',options,async t=>{
+ const s=await formFixture(t),{db,f}=s,binding='d'.repeat(64),sid=randomUUID();
+ const rpc=async(action,more={})=>(await db.query('select integration_webhook_api_v1($1,$2,$3,$4,$5,$6) value',[
+  f.occasion,f.org,f.unit,binding,action,{subscriptionId:sid,...more},
+ ])).rows[0].value;
+ await rpc('create_typed',{commandId:randomUUID(),expiresAt:new Date(Date.now()+86400000).toISOString(),
+  eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]});
+ const order=await checkout(s),orderId=Number(order.data.order.id);
+ await db.query('RESET ROLE');
+ async function record(identity){
+  await db.query("select emit_payment_received_webhook_internal($1,$2,'bank_transfer',10,'CZK',now(),false,false)",[orderId,identity]);
+  return (await db.query('select id from integration_webhook_events where order_id=$1 and payment_movement=$2',[orderId,identity])).rows[0].id;
+ }
+ const first=await record('contract:first');
+ const health=async()=>(await db.query(readFileSync(new URL('../../../automation/webhooks/payment-delivery-health.sql',import.meta.url),'utf8'))).rows[0];
+ const before=await health();
+ assert.equal(before.eligible_routes,'1');
+ assert.ok(Number(before.oldest_eligible_receipt_seconds)>=0);
+ await db.query("update integration_webhook_subscriptions set state='paused' where id=$1",[sid]);
+ assert.equal((await health()).inactive_routes,'1');
+ await db.query("update integration_webhook_subscriptions set state='active' where id=$1",[sid]);
+ const one=await rpc('claim_typed');
+ assert.equal(one.eventId,first);
+ assert.equal((await db.query('select payment_recipients from integration_webhook_events where id=$1',[first])).rows[0].payment_recipients,null);
+ const retry=(await rpc('complete',{deliveryId:one.id,lease:one.lease,state:'pending',httpStatus:500,
+  errorCategory:null,nextDue:new Date(Date.now()+60_000).toISOString()}));
+ assert.equal(retry.completed,true);
+ const second=await record('contract:second');
+ assert.equal((await rpc('claim_typed')).eventId,second,'first receipt backoff cannot prevent the next first attempt');
+ const expired=await record('contract:expired');
+ await db.query("update integration_webhook_events set created_at=clock_timestamp()-interval '8 days' where id=$1",[expired]);
+ await db.query(`insert into integration_webhook_events(organization,occasion,event_type,body,created_at)
+  select $1,$2,'net.festapp.webhook.test.v1','{}',clock_timestamp()-interval '9 days'
+  from generate_series(1,10000)`,[f.org,f.occasion]);
+ await db.query('select purge_integration_webhooks_internal()');
+ const pending=(await db.query('select body,payment_recipients from integration_webhook_events where id=$1',[expired])).rows[0];
+ assert.ok(pending.body,'an event beyond the retention batch remains for the next sweep');
+ assert.deepEqual(pending.payment_recipients,[sid]);
+ await db.query('select purge_integration_webhooks_internal()');
+ const retained=(await db.query(`select e.body,q.state,q.error_category,q.attempts from integration_webhook_events e
+  join integration_webhook_deliveries q on q.event=e.id where e.id=$1 and q.subscription=$2`,[expired,sid])).rows[0];
+ assert.deepEqual(retained,{body:null,state:'exhausted',error_category:'expired',attempts:0});
+ assert.equal((await health()).expired_without_attempt_last_24h,'1');
 });

@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION public.ingest_stripe_payment_internal(
  p_attempt uuid,p_lease uuid,p_event jsonb,p_facts jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE a eshop.stripe_checkout_attempts; c eshop.stripe_connections; o eshop.orders; pi eshop.payment_info;
- existing eshop.stripe_event_inbox; movement eshop.stripe_payment_movements; d eshop.stripe_disputes;
+ new_payment_ids text[]:='{}'; existing eshop.stripe_event_inbox; movement eshop.stripe_payment_movements; d eshop.stripe_disputes;
  fact jsonb; totals record; before_projection jsonb; projection jsonb; v_receipt jsonb; transition jsonb;
  command uuid; input_hash text; mutation_claim jsonb; before_users uuid[]; cancelled bigint[]; payment_time timestamptz;
  card_received numeric; card_refunded numeric; financial_conflict boolean;
@@ -70,6 +70,9 @@ BEGIN
   ELSE
    INSERT INTO eshop.stripe_payment_movements(connection_id,provider_id,attempt_id,kind,amount_minor,currency,occurred_at)
    VALUES(c.id,fact->>'providerId',a.id,fact->>'kind',(fact->>'amountMinor')::bigint,a.currency,to_timestamp((fact->>'occurredAt')::bigint));
+   IF fact->>'kind'='payment' THEN
+    new_payment_ids:=array_append(new_payment_ids,c.id::text||':'||(fact->>'providerId')||':payment');
+   END IF;
    changed:=true;
   END IF;
  END LOOP;
@@ -89,6 +92,7 @@ BEGIN
   session_lookup_cursor=NULL,session_lookup_found=NULL WHERE id=a.id;
  BEGIN
   transition:=public.apply_provider_payment_effects_internal('stripe',a.id,p_event->>'id',before_projection,p_facts->>'sessionStatus'='expired');
+  PERFORM public.publish_new_provider_payment_webhooks_internal('stripe',a.id,new_payment_ids);
  EXCEPTION WHEN raise_exception THEN
   -- Retained service RPC diagnostic; domain behavior still has one owner.
   IF SQLERRM='PAYMENT_PAID_TRANSITION_FAILED' THEN RAISE EXCEPTION 'STRIPE_PAID_TRANSITION_FAILED'; END IF;

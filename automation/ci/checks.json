@@ -187,7 +187,18 @@
             "supabase/migrations/20261116160000_information_authoring.sql",
             "supabase/migrations/20261120080000_song_authoring.sql",
             "supabase/migrations/20261114120000_integration_webhooks.sql",
-            "supabase/migrations/20261114130000_ticket_layout_contract_refresh.sql"
+            "supabase/migrations/20261114130000_ticket_layout_contract_refresh.sql",
+            "automation/assemble-payment-received-webhook-migration.py",
+            "database/functions/integration_webhooks/payment_received.sql",
+            "database/functions/eshop_transactions/apply_transaction_pairing.sql",
+            "database/functions/eshop_transactions/payment_totals.sql",
+            "database/functions/eshop_transactions/insert_manual_transaction_internal_v1.sql",
+            "database/functions/eshop_stripe/ingest.sql",
+            "database/functions/eshop_barion/runtime.sql",
+            "database/functions/eshop_gopay/runtime.sql",
+            "database/functions/eshop_transactions/payment_pairing_lookup.sql",
+            "supabase/migrations/20261201145000_payment_webhook_pairing_lookup.sql",
+            "supabase/migrations/20261201150000_payment_received_webhook.sql"
           ]
         }
       ],
@@ -1465,7 +1476,7 @@
       }
     },
     "mcp-api-contract": {
-      "script": "pnpm --dir tools/festapp run docs:check\npython3 automation/assemble-mcp-completion-migration.py --check\npython3 automation/assemble-information-authoring-migration.py --check\npnpm --dir tools/festapp exec node scripts/check-api-contract.mjs\npnpm --dir tools/festapp run api:compatibility\npnpm --dir tools/festapp exec node ../../integrations/make/scripts/build.mjs --check\npython3 automation/assemble-integration-webhooks-migration.py --check\npython3 automation/assemble-ticket-layout-contract-refresh-migration.py --check\npython3 automation/check_api_artifacts.py\npython3 -m unittest automation.tests.test_api_artifacts\npnpm --dir tools/festapp exec node --test test/api-artifacts.test.mjs test/make-connector.test.mjs\n",
+      "script": "pnpm --dir tools/festapp run docs:check\npython3 automation/assemble-mcp-completion-migration.py --check\npython3 automation/assemble-information-authoring-migration.py --check\npnpm --dir tools/festapp exec node scripts/check-api-contract.mjs\npnpm --dir tools/festapp run api:compatibility\npnpm --dir tools/festapp exec node ../../integrations/make/scripts/build.mjs --check\npython3 automation/assemble-integration-webhooks-migration.py --check\npython3 automation/assemble-ticket-layout-contract-refresh-migration.py --check\npython3 automation/check_api_artifacts.py\npython3 -m unittest automation.tests.test_api_artifacts\npnpm --dir tools/festapp exec node --test test/api-artifacts.test.mjs test/make-connector.test.mjs\npython3 automation/assemble-payment-received-webhook-migration.py --check\n",
       "after": [
         "mcp-api-prepare"
       ],
@@ -2068,7 +2079,8 @@
         "database/tests/eshop_orders/payment_lifecycle_",
         "database/tests/eshop_orders/payment_product_transition_regression_test.sql",
         "database/tests/eshop_orders/refund_",
-        "database/tests/eshop_orders/fakturoid_provider_reference_test.sql"
+        "database/tests/eshop_orders/fakturoid_provider_reference_test.sql",
+        "database/tests/integration_webhooks/payment_received_test.sql"
       ]
     },
     "seat-order-seating": {
@@ -2656,7 +2668,8 @@
       "database/tests/users/profile_ownership_retirement_test.sql",
       "database/tests/users/profile_version_fanout_test.sql",
       "database/tests/users/reception_qr_login_test.sql",
-      "database/tests/users/reset_user_password_permissions_test.sql"
+      "database/tests/users/reset_user_password_permissions_test.sql",
+      "database/tests/integration_webhooks/payment_received_test.sql"
     ],
     "unselectedOwner": "automation/test_all.sh db"
   },
@@ -3778,7 +3791,8 @@
     "web_client/tests/services/seo_service.test.js",
     "web_client/tests/services/stripe_callback_bootstrap.test.js",
     "web_client/tests/utils/html_sanitize.test.js",
-    "web_client/tests/utils/image_url_helper.test.js"
+    "web_client/tests/utils/image_url_helper.test.js",
+    "database/tests/integration_webhooks/payment_received_test.sql"
   ],
   "sqlSharedSetups": [
     "database/tests/blueprint/fixtures.sql"
@@ -3789,7 +3803,8 @@
     "database/tests/eshop_orders/payment_product_transition_regression_test.sql": "payment-lifecycle",
     "database/tests/eshop/product_price_": "product-price-scheduler",
     "database/tests/eshop/product_authoring_versions_test.sql": "product-price-scheduler",
-    "database/tests/eshop/integration/product_price_scheduling_flow_test.sql": "product-price-scheduler"
+    "database/tests/eshop/integration/product_price_scheduling_flow_test.sql": "product-price-scheduler",
+    "database/tests/integration_webhooks/payment_received_test.sql": "payment-lifecycle"
   },
   "sqlSetupResources": {
     "database/tests/helpers/high_volume_email_fixture.sql": "email-fixture-policy",
@@ -3797,7 +3812,8 @@
   },
   "sqlExclusiveTests": [
     "database/tests/payment_providers/projections_configuration_test.sql",
-    "database/tests/organization/get_my_admin_organization_id_test.sql"
+    "database/tests/organization/get_my_admin_organization_id_test.sql",
+    "database/tests/integration_webhooks/payment_received_test.sql"
   ],
   "reusePolicy": {
     "maxAgeDays": 90

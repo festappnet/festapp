@@ -75,7 +75,7 @@ export function specification(endpoint, dataProfile, proofProfile = 'bearer') {
         requestBody: { required: true, content: { 'application/json': { schema: register(artifactInput, 'ArtifactInput') } } },
         responses: { 200: { description: 'Authorized binary content.', headers: { 'X-Request-Id': { $ref: '#/components/headers/RequestId' }, 'Cache-Control': { schema: { type: 'string', const: 'no-store' }, description: 'Private response policy.' } }, content: Object.fromEntries(Object.values(ARTIFACT_MEDIA_TYPES).map(mime => [mime, { schema: { contentMediaType: mime } }])) }, ...errors } } };
     const webhooks = dataProfile === 'operator' ? Object.fromEntries(Object.entries(webhookEventSchemas).map(([type,schema])=>[type,{post:{
-        operationId:type==='net.festapp.order.created.v1'?'receiveOrderCreated':'receiveWebhookTest',
+        operationId:({'net.festapp.order.created.v1':'receiveOrderCreated','net.festapp.order.payment_received.v1':'receiveOrderPaymentReceived','net.festapp.webhook.test.v1':'receiveWebhookTest'})[type],
         summary:type,description:'Outbound HTTPS POST to the subscribed receiver. Verify the exact raw body using Standard Webhooks v1 HMAC-SHA256 over webhook-id.timestamp.body and check the send timestamp. The occurrence time/body are immutable. Delivery IDs remain stable through retry/redelivery; deduplicate before acknowledging. No ordering or exactly-once guarantee.',
         security:[{webhookSignature:[]}],
         parameters:[
