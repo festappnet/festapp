@@ -88,6 +88,7 @@ test('hosted Fastlane verification uses the production bundle steps without Play
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/android-production.yml'), 'utf8');
   const verification = workflow.slice(workflow.indexOf('\n  verify-bundle:'));
   assert.match(workflow.slice(0, workflow.indexOf('\n  publish:')), /inputs\.verify_source_sha == ''/);
+  assert.match(workflow, /group: .*inputs\.verify_source_sha != '' && 'android-production-bundle-verification' \|\| 'android-production-batch'/);
   assert.match(verification, /inputs\.verify_source_sha != ''/);
   assert.match(verification, /test -z "\$RELEASES_JSON"/);
   assert.match(verification, /\*checkout_bundle[\s\S]*\*preserve_bundle[\s\S]*Check out verification source[\s\S]*\*setup_ruby[\s\S]*\*install_bundle/);

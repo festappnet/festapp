@@ -17,7 +17,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-production-batch
+  group: ${{ inputs.verify_source_sha != '' && 'android-production-bundle-verification' || 'android-production-batch' }}
   cancel-in-progress: false
 
 jobs:
