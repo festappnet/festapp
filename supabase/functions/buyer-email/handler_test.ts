@@ -1,0 +1,241 @@
+import {
+  assertEquals,
+  assertMatch,
+  assertStringIncludes,
+} from "jsr:@std/assert@1";
+import { buyerEmailHandler } from "./handler.ts";
+import {
+  normalizeBuyerDraft,
+  renderBuyerEmail,
+} from "../_shared/buyerEmail.ts";
+
+const draft = {
+  subject: "Změna místa",
+  body: "První odstavec <b>\r\n\r\nDruhý odstavec",
+};
+const requestId = "1abc4321-1255-4db4-b0eb-ade6d6c6d19f";
+const context = {
+  title: "<Koncert>",
+  locale: "cs-CZ",
+  tone: "formal",
+  replyTo: "organizer@example.com",
+};
+
+Deno.test("buyer message normalizes line endings, escapes HTML, labels the test and rejects links", () => {
+  const clean = normalizeBuyerDraft(draft)!;
+  assertEquals(clean.body, "První odstavec <b>\n\nDruhý odstavec");
+  const actual = renderBuyerEmail(clean, context, true);
+  assertEquals(actual.subject, "[TEST] Změna místa");
+  assertMatch(actual.html, /&lt;Koncert&gt;.*&lt;b&gt;<\/p><p>Druhý/);
+  for (
+    const body of [
+      "https://example.com",
+      "example.com",
+      "{{order}}",
+      "www.example.com",
+      "a".repeat(8001),
+    ]
+  ) {
+    assertEquals(normalizeBuyerDraft({ ...draft, body }), null);
+  }
+  assertEquals(
+    normalizeBuyerDraft({ ...draft, subject: "x\r\nBcc: other@example.com" }),
+    null,
+  );
+});
+
+Deno.test("buyer notices use the template composer and shared greeting", () => {
+  const composed = normalizeBuyerDraft({
+    subject: "Změna pro {{occasionTitle}}",
+    body: "{{greeting}},\n\nZměna pro {{occasionTitle}}.",
+  });
+  assertEquals(composed?.body, "{{greeting}},\n\nZměna pro {{occasionTitle}}.");
+  if (!composed) throw new Error("Missing composed draft");
+  const actual = renderBuyerEmail(composed, { ...context, tone: "informal" });
+  assertEquals(actual.subject, "Změna pro <Koncert>");
+  assertEquals(actual.body, "Ahoj,\n\nZměna pro <Koncert>.");
+  assertStringIncludes(
+    actual.html,
+    "<p>Ahoj,</p><p>Změna pro &lt;Koncert&gt;.</p>",
+  );
+  assertEquals(
+    normalizeBuyerDraft({ ...draft, body: "{{orderOverviewUrl}}" }),
+    null,
+  );
+  assertEquals(
+    normalizeBuyerDraft({ ...draft, body: "https://{{occasionTitle}}" }),
+    null,
+  );
+});
+
+function request(
+  body: unknown,
+  authorization: string | null = "Bearer fixture",
+) {
+  return new Request("https://edge.example.invalid", {
+    method: "POST",
+    headers: authorization ? { authorization } : {},
+    body: JSON.stringify(body),
+  });
+}
+
+Deno.test("buyer preview and test share the inherited banner wrapper", () => {
+  const banner = "https://img.festapp.net/images/test/banner.jpg";
+  const context = {
+    title: "Jarní koncert",
+    locale: "cs",
+    tone: "formal",
+    replyTo: "organizer@example.invalid",
+    bannerUrl: banner,
+    wrapperHtml: `<main><img src="${banner}">{{content}}</main>`,
+  };
+  const draft = { subject: "Změna sálu", body: "{{greeting}}, ahoj." };
+  const preview = renderBuyerEmail(draft, context);
+  assertEquals(preview.bannerUrl, banner);
+  assertEquals(preview.html.split(banner).length, 2);
+  assertEquals(preview.html.includes("<p>Dobrý den, ahoj.</p></main>"), true);
+  assertEquals(renderBuyerEmail(draft, context, true).html, preview.html);
+  assertEquals(
+    renderBuyerEmail(draft, { ...context, bannerUrl: null, wrapperHtml: null })
+      .html.includes("<img"),
+    false,
+  );
+});
+
+Deno.test("buyer Edge takes identity from validated JWT and never accepts a recipient", async () => {
+  let calls = 0;
+  let received: Record<string, unknown> | undefined;
+  const handler = buyerEmailHandler({
+    actor: async () => "verified-actor",
+    command: async (args) => {
+      calls++;
+      received = args;
+      return {
+        data: { ...context, recipients: 2, testAvailable: false },
+        error: null,
+      };
+    },
+    hash: async () => "fixture-hash",
+    seal: async () => ({ ciphertext: "fixture" }),
+  });
+  const base = { action: "preview", occasionId: 7, draft };
+  assertEquals((await handler(request(base, null))).status, 401);
+  assertEquals(
+    (await handler(request({ ...base, to: "other@example.com" }))).status,
+    400,
+  );
+  assertEquals(
+    (await handler(request({ ...base, actor: "admin" }))).status,
+    400,
+  );
+  assertEquals(
+    (await handler(request({ ...base, draft: { ...draft, html: "<b>" } })))
+      .status,
+    400,
+  );
+  assertEquals(calls, 0);
+  const response = await handler(request(base));
+  assertEquals(response.status, 200);
+  assertEquals(received, {
+    p_actor: "verified-actor",
+    p_occasion: 7,
+    p_action: "preview",
+    p_input: { contentHash: "fixture-hash" },
+  });
+  assertStringIncludes(
+    (await response.json()).preview.html,
+    "Zpráva pořadatele akce",
+  );
+});
+
+Deno.test("buyer Edge forwards only sealed draft and returns machine codes for stale audience and limits", async () => {
+  let code = "PT409";
+  const handler = buyerEmailHandler({
+    actor: async () => "verified-actor",
+    command: async ({ p_input }) => {
+      assertEquals((p_input as Record<string, unknown>).draft, undefined);
+      assertEquals((p_input as Record<string, unknown>).content, {
+        ciphertext: "fixture",
+      });
+      return {
+        data: null,
+        error: {
+          code,
+          message: code === "PT409"
+            ? "buyer_email_audience_changed"
+            : "private-db-error",
+          details: '{"retryAfterSeconds":45,"recipient":"private@example.com"}',
+        },
+      };
+    },
+    hash: async () => "fixture-hash",
+    seal: async () => ({ ciphertext: "fixture" }),
+  });
+  const base = {
+    action: "send",
+    occasionId: 7,
+    draft,
+    requestId,
+    previewId: requestId,
+    confirmedCount: 2,
+    operational: true,
+  };
+  const changed = await handler(request(base));
+  assertEquals(changed.status, 409);
+  assertEquals(await changed.json(), { code: "buyer_email_audience_changed" });
+  code = "PT429";
+  const limited = await handler(request(base));
+  assertEquals(limited.status, 429);
+  assertEquals(await limited.json(), {
+    code: "buyer_email_budget",
+    retryAfterSeconds: 45,
+  });
+});
+
+Deno.test("send accepts preview handles and rejects addresses or malformed selections", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const handler = buyerEmailHandler({
+    actor: async () => "actor",
+    command: async (args) => {
+      calls.push(args.p_input as Record<string, unknown>);
+      return { data: { id: requestId }, error: null };
+    },
+    hash: async () => "fixture-hash",
+    seal: async () => ({ ciphertext: "fixture" }),
+  });
+  const base = {
+    action: "send",
+    occasionId: 7,
+    draft,
+    requestId,
+    previewId: requestId,
+    confirmedCount: 1,
+    operational: true,
+  };
+  const id = "a".repeat(64);
+  for (
+    const excludedRecipientIds of [
+      null,
+      [id, id],
+      [42],
+      ["buyer@example.com"],
+      Array(501).fill(id),
+    ]
+  ) {
+    assertEquals(
+      (await handler(request({ ...base, excludedRecipientIds }))).status,
+      400,
+    );
+  }
+  assertEquals(
+    (await handler(request({ ...base, recipients: ["buyer@example.com"] })))
+      .status,
+    400,
+  );
+  assertEquals(calls, []);
+  assertEquals(
+    (await handler(request({ ...base, excludedRecipientIds: [id] }))).status,
+    200,
+  );
+  assertEquals(calls[0].excludedRecipientIds, [id]);
+});

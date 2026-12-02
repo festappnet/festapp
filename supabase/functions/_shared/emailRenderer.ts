@@ -1,3 +1,5 @@
+import { type BuyerDraft, type BuyerEmailContext, renderBuyerEmail } from "./buyerEmail.ts";
+import { openEmail } from "./emailPayload.ts";
 import { showPaymentQrInEmail } from "./qrCodePayment.ts";
 import {
   measurementApprovalEmail,
@@ -112,7 +114,24 @@ function enrollmentNoticeDetails(lang: string, data: EmailRow["data"]) {
 
 export async function renderQueuedEmail(
   input: EmailRow,
+  buyerContextRpc = emailRpc,
 ): Promise<{ prepared: PreparedEmail; postAction: Record<string, unknown> }> {
+  if (input.message_kind === "buyer_notice") {
+    const context: (BuyerEmailContext & { content: Record<string, string>; test: boolean }) | null =
+      await buyerContextRpc("get_buyer_email_render_context", {
+        p_message: input.message_id, p_token: input.lease_token,
+      });
+    if (!context) throw new Error("buyer_email_intent_invalid");
+    const rendered = renderBuyerEmail(await openEmail<BuyerDraft>(context.content), context, context.test);
+    return {
+      prepared: {
+        from: `Festapp <${Deno.env.get("DEFAULT_EMAIL") ?? ""}>`,
+        to: input.recipient, replyTo: rendered.replyTo, subject: rendered.subject,
+        html: rendered.html, attachments: [],
+      },
+      postAction: { tracking_policy: "disabled" },
+    };
+  }
   if (input.message_kind === "admin_notification_digest") {
     if (!input.recipient_user || input.organization !== null) {
       throw new Error("notification_scope_invalid");

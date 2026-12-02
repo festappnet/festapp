@@ -1,3 +1,4 @@
+import 'buyer_email_dialog.dart';
 import 'customer_order_requests.dart';
 
 import 'package:festapp_core/payments.dart';
@@ -994,6 +995,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
   Widget _emails() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
+      BuyerEmailAction(occasionId: c.occasionId),
       _contact(recovery: true),
       EmailDeliveryHistory(
         key: ValueKey('email-$_revision'),

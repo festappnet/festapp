@@ -27,7 +27,7 @@ BEGIN
  p_recipient:=public.normalize_order_email_contact(p_recipient);
  PERFORM public.check_occasion_writable(v_occ);
  IF current_user NOT IN ('postgres','service_role') THEN PERFORM public.require_service_role(); END IF;
- IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
+ IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('buyer_notice','admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
  OR p_dedupe IS NULL OR length(p_dedupe)>512 OR (p_recipient IS NOT NULL AND (length(p_recipient)>320 OR position('@' in p_recipient)=0)) THEN RAISE EXCEPTION 'invalid_email_intent'; END IF;
  IF (v_org IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=v_org)) OR
  (v_occ IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.occasions WHERE id=v_occ AND organization=v_org AND (NOT p_context ? 'unit' OR unit IS NOT DISTINCT FROM v_unit))) THEN RAISE EXCEPTION 'email_scope_mismatch'; END IF;
@@ -38,6 +38,15 @@ BEGIN
     WHERE d.id=(p_data->>'dispatchId')::uuid AND d.recipient=(p_context->>'recipient_user')::uuid AND d.state IN ('collecting','queued')) THEN
    RAISE EXCEPTION 'email_recipient_scope_mismatch';
   END IF;
+ END IF;
+ IF p_kind='buyer_notice' THEN
+  IF p_order IS NOT NULL OR p_context ? 'recipient_user' OR p_data IS DISTINCT FROM '{}'::jsonb
+   OR NOT EXISTS(SELECT 1 FROM public.buyer_email_batches b
+    WHERE b.id=(p_context->>'buyer_email_batch_id')::uuid AND b.occasion=v_occ
+     AND b.organization=v_org AND b.unit_id=v_unit AND b.expires_at=p_expires
+     AND b.actor=(p_context->>'actor_id')::uuid AND p_recipient IS NOT NULL
+     AND p_dedupe=b.id||':'||public.abuse_recipient_key_v1(p_recipient))
+  THEN RAISE EXCEPTION 'email_recipient_scope_mismatch'; END IF;
  END IF;
  IF p_order IS NOT NULL AND NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND occasion=v_occ) THEN RAISE EXCEPTION 'email_order_scope_mismatch'; END IF;
  IF v_occ IS NOT NULL THEN SELECT unit INTO v_unit FROM public.occasions WHERE id=v_occ; END IF;
@@ -69,10 +78,10 @@ BEGIN
  CASE WHEN p_not_before='infinity' THEN 'blocked' ELSE 'pending' END,p_post_action,v_tracking_policy,CASE WHEN p_kind='admin_notification_digest' THEN (p_data->>'dispatchId')::uuid END)
  ON CONFLICT(recipient_user,message_kind,dedupe_key) WHERE message_kind='admin_notification_digest' DO NOTHING RETURNING * INTO v_row;
  ELSE
- INSERT INTO public.email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash,recipient,recipient_user,order_id,source_version,expires_at,producer_actor,priority,workflow_state,post_action,tracking_policy,notification_dispatch_id)
+ INSERT INTO public.email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash,recipient,recipient_user,order_id,source_version,expires_at,producer_actor,priority,workflow_state,post_action,tracking_policy,notification_dispatch_id,buyer_email_batch_id)
  VALUES(p_not_before,p_code,p_data,v_org,v_occ,v_unit,p_kind,p_dedupe,v_hash,p_recipient,(p_context->>'recipient_user')::uuid,p_order,p_version,p_expires,coalesce((p_context->>'actor_id')::uuid,auth.uid()),
- CASE WHEN p_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue') THEN 0 WHEN p_kind='order_confirmation' THEN 10 ELSE 50 END,
- CASE WHEN p_not_before='infinity' THEN 'blocked' ELSE 'pending' END,p_post_action,v_tracking_policy,CASE WHEN p_kind='admin_notification_digest' THEN (p_data->>'dispatchId')::uuid END)
+ CASE WHEN p_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue') THEN 0 WHEN p_kind='order_confirmation' THEN 10 WHEN p_kind='buyer_notice' THEN 90 ELSE 50 END,
+ CASE WHEN p_not_before='infinity' THEN 'blocked' ELSE 'pending' END,p_post_action,v_tracking_policy,CASE WHEN p_kind='admin_notification_digest' THEN (p_data->>'dispatchId')::uuid END,CASE WHEN p_kind='buyer_notice' THEN (p_context->>'buyer_email_batch_id')::uuid END)
  ON CONFLICT(organization,message_kind,dedupe_key) DO NOTHING RETURNING * INTO v_row;
  END IF;
  IF v_row.id IS NULL THEN
@@ -91,6 +100,10 @@ CREATE OR REPLACE FUNCTION public.email_intent_valid(p_message public.email_mess
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_order eshop.orders; v_pi eshop.payment_info; v_occ public.occasions; v_form public.forms; v_feature jsonb; v_deposit jsonb; v_template_epoch bigint; template_audit jsonb; bank_enabled boolean;
 BEGIN
+ IF p_message.message_kind='buyer_notice' THEN
+  PERFORM public.require_service_role();
+  RETURN public.buyer_email_intent_valid_internal(p_message,clock_timestamp());
+ END IF;
  IF p_message.message_kind='custom' AND p_message.code='MEASUREMENT_APPROVAL_REQUEST' THEN
   RETURN EXISTS(SELECT 1 FROM analytics.unit_measurement_request q JOIN public.units u ON u.id=q.unit
    JOIN public.organization_users ou ON ou.organization=u.organization AND ou."user"=p_message.recipient_user AND ou.is_admin
@@ -258,9 +271,12 @@ BEGIN
  AND (m.prepared IS NOT NULL OR m.message_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue','order_confirmation')
   OR (SELECT count(*) FROM public.email_messages heavy WHERE heavy.workflow_state='preparing' AND heavy.lease_until>now() AND heavy.prepared IS NULL
    AND heavy.message_kind NOT IN ('registration','sign_in','reset_password','google_mailbox','gotrue','order_confirmation'))<greatest(1,v_cap.max_preparing-1))
+ AND (m.message_kind<>'buyer_notice' OR NOT EXISTS(
+  SELECT 1 FROM public.email_messages bulk WHERE bulk.message_kind='buyer_notice'
+   AND bulk.workflow_state='preparing' AND bulk.lease_until>now()))
  AND NOT EXISTS(SELECT 1 FROM public.email_messages prior WHERE prior.order_id=m.order_id AND prior.message_kind='order_confirmation'
   AND m.message_kind<>'order_confirmation' AND prior.workflow_state NOT IN ('accepted','cancelled','expired'))
- ORDER BY CASE WHEN m.message_kind='admin_notification_digest' THEN 80 WHEN m.created_at<=now()-make_interval(secs=>v_wait) THEN 0 ELSE priority END,
+ ORDER BY CASE WHEN m.message_kind='buyer_notice' THEN 90 WHEN m.message_kind='admin_notification_digest' THEN 80 WHEN m.created_at<=now()-make_interval(secs=>v_wait) THEN 0 ELSE priority END,
  (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.last_claimed_at IS NOT NULL) NULLS FIRST,
  CASE WHEN m.unit IS NULL THEN (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.unit IS NULL AND served.last_claimed_at IS NOT NULL)
  ELSE (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.unit=m.unit AND served.last_claimed_at IS NOT NULL) END NULLS FIRST,target_time,id FOR UPDATE SKIP LOCKED LIMIT 1;
@@ -312,7 +328,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.begin_email_send(p_attempt uuid,p_token uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_attempt public.email_attempts; v_row public.email_messages; v_cap public.email_capacity; v_rate numeric; v_daily numeric; v_used numeric; v_detail text; v_retry integer;
+DECLARE v_attempt public.email_attempts; v_row public.email_messages; v_cap public.email_capacity; v_rate numeric; v_daily numeric; v_used numeric; v_detail text; v_retry integer; v_buyer_fenced boolean:=true;
 BEGIN
  PERFORM public.require_service_role();
  PERFORM 1 FROM public.notification_center_email_profiles p JOIN public.email_messages m ON m.recipient_user=p.recipient
@@ -324,6 +340,9 @@ BEGIN
   JOIN public.email_messages m ON m.data->>'campaign_id'=c.id::text
   JOIN public.email_attempts a ON a.message_id=m.message_id
   WHERE a.attempt_id=p_attempt AND m.message_kind IN ('sale_opening_opened') FOR UPDATE OF f;
+ SELECT m.* INTO v_row FROM public.email_messages m JOIN public.email_attempts a ON a.message_id=m.message_id
+  WHERE a.attempt_id=p_attempt AND a.lease_token=p_token AND a.state='preparing' AND m.message_kind='buyer_notice';
+ IF FOUND THEN v_buyer_fenced:=public.try_lock_buyer_email_intent_internal(v_row); END IF;
  SELECT * INTO v_cap FROM public.email_capacity FOR UPDATE;
  SELECT * INTO v_attempt FROM public.email_attempts WHERE attempt_id=p_attempt;
  SELECT * INTO v_row FROM public.email_messages WHERE message_id=v_attempt.message_id;
@@ -333,6 +352,12 @@ BEGIN
  IF v_attempt.lease_token IS DISTINCT FROM p_token OR v_row.lease_token IS DISTINCT FROM p_token THEN RAISE EXCEPTION 'stale_email_attempt'; END IF;
  IF v_attempt.state<>'preparing' THEN RETURN jsonb_build_object('disposition','replay','state',v_attempt.state); END IF;
  IF v_row.workflow_state<>'preparing' OR v_row.lease_until<=now() OR v_row.prepared IS NULL THEN RAISE EXCEPTION 'stale_email_attempt'; END IF;
+ IF NOT v_buyer_fenced THEN
+  UPDATE public.email_messages SET workflow_state='pending',target_time=now()+interval '1 second',
+   lease_token=NULL,lease_until=NULL,last_error='source_lock_deferred' WHERE id=v_row.id;
+  UPDATE public.email_attempts SET state='cancelled',finished_at=now(),error_code='source_lock_deferred' WHERE attempt_id=p_attempt;
+  RETURN jsonb_build_object('disposition','deferred');
+ END IF;
  IF NOT public.email_intent_valid(v_row) OR EXISTS(SELECT 1 FROM public.email_suppressions WHERE recipient=lower(v_row.recipient)) THEN
   UPDATE public.email_messages SET last_error=CASE WHEN v_row.message_kind='admin_notification_digest' AND v_row.recipient IS DISTINCT FROM public.get_user_delivery_email(v_row.recipient_user) THEN 'destination_changed' ELSE 'intent_invalid' END,workflow_state=CASE WHEN EXISTS(SELECT 1 FROM public.email_suppressions WHERE recipient=lower(v_row.recipient)) THEN 'suppressed' ELSE 'cancelled' END WHERE id=v_row.id;
   UPDATE public.email_attempts SET state='cancelled',finished_at=now() WHERE attempt_id=p_attempt;
@@ -368,6 +393,14 @@ BEGIN
  SELECT count(*) INTO v_used FROM public.email_attempts WHERE began_at>now()-interval '24 hours' AND (began_at>v_cap.quota_at OR state IN ('sending','unknown')) AND state IN ('sending','accepted','unknown');
  IF v_cap.paused OR v_cap.quota_at IS NULL OR v_cap.quota_at<now()-interval '15 minutes' OR v_rate IS NULL OR v_rate<=0 OR v_daily IS NULL
  OR (v_cap.shared_account AND (v_cap.allocated_rate IS NULL OR v_cap.allocated_daily IS NULL)) OR v_cap.provider_sent_24h+v_used>=v_daily
+ OR (v_row.message_kind='buyer_notice' AND (
+     v_cap.provider_sent_24h+v_used>=public.buyer_email_daily_ceiling_internal(v_cap)
+     OR EXISTS(SELECT 1 FROM public.email_messages m WHERE m.message_kind='buyer_notice'
+       AND m.workflow_state='sending' AND m.lease_until>now())
+     OR EXISTS(SELECT 1 FROM public.email_messages m WHERE m.admission_class IN ('auth','commitment','transactional')
+       AND ((m.workflow_state IN ('pending','retry_wait') AND m.target_time<=now())
+         OR (m.workflow_state='preparing' AND m.lease_until>now()))
+       AND (m.expires_at IS NULL OR m.expires_at>now()))))
  OR v_cap.next_send_at>now() OR v_cap.circuit_until>now()
  OR (v_cap.provider_outage_streak>0 AND v_cap.probe_until>now())
  OR (SELECT count(*) FROM public.email_messages WHERE workflow_state='sending' AND lease_until>now())>=v_cap.max_sending THEN
@@ -446,6 +479,12 @@ BEGIN
  IF p_outcome='accepted' AND (p_provider_id IS NULL OR v_a.state NOT IN ('sending','unknown')) THEN RAISE EXCEPTION 'invalid_email_acceptance'; END IF;
  IF p_outcome IN ('retry','dead','unknown') AND v_a.state<>'sending' THEN RAISE EXCEPTION 'invalid_email_failure'; END IF;
  IF p_outcome='preparation_failed' AND v_a.state<>'preparing' THEN RAISE EXCEPTION 'invalid_email_preparation_failure'; END IF;
+ IF v_m.message_kind='buyer_notice' AND p_outcome='preparation_failed' AND NOT public.email_intent_valid(v_m) THEN
+  UPDATE public.email_attempts SET state='cancelled',finished_at=now(),error_code='intent_invalid' WHERE attempt_id=p_attempt;
+  UPDATE public.email_messages SET workflow_state='cancelled',last_error='intent_invalid',
+   lease_token=NULL,lease_until=NULL WHERE id=v_m.id;
+  RETURN;
+ END IF;
  IF p_outcome='accepted' THEN
   UPDATE public.email_capacity SET provider_outage_streak=0,probe_until=NULL,probe_attempt=NULL,circuit_until=NULL WHERE probe_attempt=p_attempt;
   UPDATE public.email_attempts SET state='accepted',provider_message_id=p_provider_id,finished_at=now() WHERE attempt_id=p_attempt;
@@ -471,7 +510,9 @@ BEGIN
  PERFORM public.require_service_role();
  PERFORM 1 FROM public.email_capacity FOR UPDATE;
  WITH matched AS (UPDATE public.email_delivery_events e SET message_id=m.message_id FROM public.email_messages m
- WHERE e.message_id IS NULL AND lower(e.recipient)=lower(m.recipient)
+ WHERE e.message_id IS NULL AND (
+  lower(e.recipient)=lower(m.recipient) OR (m.message_kind='buyer_notice' AND m.recipient IS NULL
+   AND right(m.dedupe_key,64)=public.abuse_recipient_key_v1(e.recipient)))
  AND (m.provider_message_id=e.provider_message_id OR EXISTS(SELECT 1 FROM public.email_attempts a WHERE a.message_id=m.message_id AND a.attempt_id=e.attempt_id AND a.state IN ('sending','unknown','accepted'))) RETURNING e.message_id)
  UPDATE public.email_messages m SET feedback_pending=true WHERE m.message_id IN (SELECT message_id FROM matched);
  FOR v_event IN SELECT message_id,min(provider_time) FILTER(WHERE event_type='delivery') delivery,
@@ -491,9 +532,18 @@ BEGIN
   WHERE message_id=v_event.message_id AND state IN ('sending','unknown') AND v_event.accepted IS NOT NULL;
  INSERT INTO public.email_suppressions(recipient,reason)
  SELECT lower(recipient),CASE WHEN bool_or(event_type='complaint') THEN 'complaint' ELSE 'hard_bounce' END
- FROM public.email_delivery_events WHERE message_id=v_event.message_id AND (event_type='complaint' OR (event_type='bounce' AND hard_bounce))
+ FROM public.email_delivery_events WHERE message_id=v_event.message_id AND recipient<>'' AND (event_type='complaint' OR (event_type='bounce' AND hard_bounce))
  GROUP BY lower(recipient)
  ON CONFLICT(recipient) DO UPDATE SET reason=CASE WHEN email_suppressions.reason='complaint' THEN 'complaint' ELSE excluded.reason END;
+ -- Late verified feedback can still match a redacted buyer message using its
+ -- existing dedupe HMAC. Apply suppression before clearing the event address.
+ UPDATE public.email_delivery_events e SET recipient=''
+ WHERE e.message_id=v_event.message_id AND e.recipient<>'' AND EXISTS(
+  SELECT 1 FROM public.email_messages m WHERE m.message_id=e.message_id AND m.message_kind='buyer_notice' AND m.recipient IS NULL);
+ UPDATE public.buyer_email_batches b SET archived_counts=public.buyer_email_counts_internal(b.id)
+ FROM public.email_messages m WHERE m.message_id=v_event.message_id AND m.buyer_email_batch_id=b.id
+  AND b.archived_counts IS NOT NULL;
+
  END LOOP;
 END $$;
 
@@ -590,6 +640,7 @@ BEGIN
  UPDATE public.email_messages SET recipient=NULL,prepared=NULL,data='{}'
  WHERE message_kind IN ('sale_opening_opened') AND expires_at<now()-interval '30 days'
  AND workflow_state NOT IN ('sending','unknown');
+ PERFORM public.maintain_buyer_email_internal();
  DELETE FROM public.email_confirmation_receipts WHERE expires_at<now();
  DELETE FROM public.email_delivery_events WHERE received_at<now()-interval '90 days';
  PERFORM public.apply_email_post_actions();

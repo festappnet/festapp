@@ -1,3 +1,4 @@
+import 'buyer_email_dialog.dart';
 import '../../bank_accounts/views/bank_email_order_hint.dart';
 import '../order_blueprint_cache.dart';
 
@@ -693,6 +694,7 @@ class _OrdersContentState extends State<OrdersContent> {
       headerFilterBuilder: (context, grid) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          BuyerEmailAction(occasionId: occasion.id!),
           OrderGridFilters.filterButton(
             context,
             grid,

@@ -47,6 +47,9 @@ abstract final class NavigationPaths {
   static const types = 'types';
   static const users = 'users';
   static const volunteers = 'volunteers';
+  static String unitLegalProfile(int unitId) =>
+      '/unit/$unitId/edit/$settings/$legalProfile';
+
   static String unitBankAccounts(int unitId) =>
       '/unit/$unitId/edit/$bankAccounts';
 

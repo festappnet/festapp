@@ -697,6 +697,18 @@
         "supabase/functions/apple-wallet/handler_test.ts",
         "supabase/functions/_shared/appleWallet_test.ts"
       ]
+    },
+    "buyer-email": {
+      "smokeTests": [
+        "supabase/functions/_shared/edgeEntrypoints_test.ts"
+      ],
+      "behaviorTests": [
+        "supabase/functions/buyer-email/handler_test.ts"
+      ],
+      "abusePolicy": [
+        "bounded-body",
+        "verified-organizer-buyer-email"
+      ]
     }
   },
   "excluded": {

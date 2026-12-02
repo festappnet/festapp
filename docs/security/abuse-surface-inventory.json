@@ -1237,6 +1237,23 @@
         "supabase/functions/_shared/appleWallet_test.ts"
       ],
       "reason": "Apple pass credentials and stored pass or device scope govern registration and downloads. The log endpoint bounds the body and discards client logs."
+    },
+    {
+      "name": "buyer-email",
+      "path": "supabase/functions/buyer-email/index.ts",
+      "policies": [
+        "bounded-body",
+        "verified-organizer-buyer-email"
+      ],
+      "status": "local-enforcement",
+      "owner": "Festapp backend maintainers",
+      "reviewBy": "2027-01-02",
+      "evidence": [
+        "supabase/functions/buyer-email/handler_test.ts",
+        "database/tests/buyer_email/authority_test.sql",
+        "database/tests/buyer_email/delivery_test.sql"
+      ],
+      "reason": "A bounded authenticated command uses transactional audience and queue budgets and rechecks authorization before sending."
     }
   ],
   "workers": [

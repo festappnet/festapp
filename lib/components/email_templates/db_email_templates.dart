@@ -211,11 +211,11 @@ class EmailAuthoringContext {
   Set<String> get bannerImageSources => {
     for (final image
         in html_parser.parse(wrapperHtml ?? '').querySelectorAll('img'))
-      if (_isCanonicalBanner(image.attributes['src'] ?? ''))
+      if (isCanonicalBanner(image.attributes['src'] ?? ''))
         image.attributes['src']!,
   };
 
-  static bool _isCanonicalBanner(String source) {
+  static bool isCanonicalBanner(String source) {
     final uri = Uri.tryParse(source);
     return uri != null &&
         uri.scheme == 'https' &&

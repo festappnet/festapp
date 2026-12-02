@@ -5,6 +5,7 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/email_templates/email_template_model.dart';
 import 'package:fstapp/components/email_templates/db_email_templates.dart';
 import 'package:fstapp/components/email_templates/views/email_template_card.dart';
+import 'package:fstapp/components/eshop/views/buyer_email_dialog.dart';
 
 import '../../../theme_config.dart';
 import '../email_templates_strings.dart';
@@ -134,6 +135,11 @@ class _EmailTemplatesTabState extends State<EmailTemplatesTab> {
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.bold),
                   ),
+                  if (widget.unitId == null &&
+                      emailTemplatesResponse?.occasion?.id != null)
+                    BuyerEmailAction(
+                      occasionId: emailTemplatesResponse!.occasion!.id!,
+                    ),
                   if (isMobile && emailTemplatesResponse != null) ...[
                     const SizedBox(height: 16),
                     EmailBannerSettingsCard(response: emailTemplatesResponse!),

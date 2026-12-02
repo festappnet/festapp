@@ -5,6 +5,21 @@ export function resolveEmailLanguage(value: unknown): "cs" | "en" {
   return value === "en" ? "en" : "cs";
 }
 
+const greetings: Record<string, readonly [string, string]> = {
+  cs: ["Dobrý den", "Ahoj"],
+  en: ["Hello", "Hello"],
+  sk: ["Dobrý deň", "Ahoj"],
+  de: ["Guten Tag", "Hallo"],
+  pl: ["Dzień dobry", "Cześć"],
+  uk: ["Добрий день", "Привіт"],
+};
+
+export function emailGreeting(tone: Tone, locale: string): string {
+  const language = locale.toLowerCase().split(/[-_]/)[0];
+  const options = Object.hasOwn(greetings, language) ? greetings[language] : greetings.en;
+  return options[tone === "informal" ? 1 : 0];
+}
+
 export function orderIdentityValues(
   occasionTitle: string,
   orderSymbol: string,
@@ -50,7 +65,7 @@ export function orderCommunication(
   const name = escapeEmailHtml(title);
   const informal = tone === "informal";
   const english = resolveEmailLanguage(language) === "en";
-  const greeting = english ? "Hello" : informal ? "Ahoj" : "Dobrý den";
+  const greeting = emailGreeting(tone, resolveEmailLanguage(language));
   switch (templateCode) {
     case "TICKET_ORDER_CONFIRMATION":
       return `<p>${greeting}, ${

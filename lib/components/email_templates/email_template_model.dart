@@ -243,6 +243,11 @@ class EmailTemplateModel {
       resetLinkSub,
       signInCodeSub,
       occasionTitleSub,
+      EmailTemplateSub(
+        code: 'greeting',
+        description: 'EmailTemplates.subs.greeting'.tr(),
+        defaultValue: '',
+      ),
       amountSub,
       accountNumberSub,
       ibanSub,

@@ -1,4 +1,5 @@
 export const emailRegistry = {
+  buyer_notice: { code: "BUYER_NOTICE", sensitive: true },
   admin_notification_digest: {
     code: "ADMIN_NOTIFICATION_DIGEST",
     sensitive: true,

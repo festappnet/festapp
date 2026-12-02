@@ -48,7 +48,7 @@ test('canonical truth table preserves server operation rights across 2048 role c
           can_write_service_items($1) services,can_manage_occasion_participants($1) participants,get_can_manage_occasion_users($1) users_manage,
           can_read_participant_contacts($1) contacts,can_import_group_assignments($1) group_import,
           can_write_blueprints($1) blueprints,can_copy_inventory_target($1) inventory,
-          can_write_activity_plan($1) activities,can_read_activity_editor($1) activities_read,can_send_custom_email($1) custom_mail`);
+          can_write_activity_plan($1) activities,can_read_activity_editor($1) activities_read`);
     for(const {bits,rights:r,context:c,original} of rows) {
         const b=Array.from({length:11},(_,i)=>Boolean(bits&(1<<i)));
         assert.deepEqual(r,{read:b[3],write:b[2],edit:b[5],layout:b[5],
@@ -60,7 +60,7 @@ test('canonical truth table preserves server operation rights across 2048 role c
           news:b[0],information_write:b[0],directory_read:b[1]||b[3],unit_occasion_catalog:b.slice(0,7).some(Boolean)||b[8],legacy_unit_occasion_catalog:b[5]||b[6]||b[8],unit_information_read:b[8],unit_information_write:b[5],
           reception:b[9]||b[4]||b[7],schedule:b[0],schedule_read:b[1],schedule_participants:b[0]||b[1]||b[7],feedback:b[1]||b[7],
           speakers:b[0],speakers_read:b[1],services:b[4],participants:b[4]||b[7],users_manage:b[4]||b[7]||b[5],contacts:b[0]||b[4]||b[10],
-          group_import:b[0]||b[4]||b[5]||b[7],blueprints:b[0]||b[4],inventory:b[2]||b[6],activities:b[0],activities_read:b[0]||b[1],custom_mail:b[0]||b[2]},`roles ${bits}`);
+          group_import:b[0]||b[4]||b[5]||b[7],blueprints:b[0]||b[4],inventory:b[2]||b[6],activities:b[0],activities_read:b[0]||b[1]},`roles ${bits}`);
         assert.equal(c.code,200);
         assert.equal(c.capabilities['occasions.editor.read'],r.occasion_editor_read);
         assert.equal(c.capabilities['organization.settings.write'],b[7]);
@@ -95,7 +95,7 @@ test('canonical truth table preserves server operation rights across 2048 role c
           'schedule.participants.read':r.schedule_participants,'schedule.feedback.read':r.feedback,
           'speakers.write':r.speakers,'speakers.editor.read':r.speakers_read,'services.write':r.services,
           'participants.write':r.participants,'participants.contacts.read':r.contacts,'groups.assignments.write':r.group_import,
-          'blueprints.write':r.blueprints,'inventory.copy.target':r.inventory,'activities.write':r.activities,'activities.editor.read':r.activities_read,'emails.custom.send':r.custom_mail,
+          'blueprints.write':r.blueprints,'inventory.copy.target':r.inventory,'activities.write':r.activities,'activities.editor.read':r.activities_read,
         })) assert.equal(c.capabilities[key],expected,`projection ${key}, roles ${bits}`);
     }
 }));
@@ -234,23 +234,7 @@ test('group resource projection and mutation share scoped rights and revoke befo
     await forbidden(db,'select add_user_group_members_client_sync_v1($1,$2,$3,$4)',memberArgs);
 }));
 
-test('trusted custom-mail enqueue checks live actor rights and scope before dedupe replay',options,async t=>within(t,async(db,f)=>{
-    await db.query('update occasion_users set is_editor=true,is_editor_order=false where occasion=$1 and "user"=$2',[f.occasion,f.actor]);
-    const context=JSON.stringify({organization:f.org,occasion:f.occasion,unit:f.unit,actor_id:'00000000-0000-4000-8000-000000000099'});
-    const args=[f.actor,'custom',context,'recipient@example.invalid',JSON.stringify({sealed:'task-owned-fixture'}),'authorization-'+randomUUID(),'c'.repeat(64),'AUTHORIZATION_FIXTURE',null];
-    const sql='select enqueue_custom_email_for_actor_v1($1,$2,$3::jsonb,$4,$5::jsonb,$6,$7,$8,$9) result';
-    await identity(db,f);
-    await forbidden(db,sql,args);
-    await forbidden(db,'select can_send_custom_email_as_actor_internal_v1($1,$2)',[f.actor,f.occasion]);
-    await identity(db,f,'service_role');
-    const queued=(await db.query(sql,args)).rows[0].result;
-    assert(queued.message_id);
-    assert.equal((await db.query(sql,args)).rows[0].result.message_id,queued.message_id);
-    await db.query('RESET ROLE');
-    assert.equal((await db.query('select producer_actor from email_messages where message_id=$1',[queued.message_id])).rows[0].producer_actor,f.actor,'trusted actor replaces caller context metadata');
-    await db.query('update occasion_users set is_editor=false,is_editor_order=false where occasion=$1 and "user"=$2',[f.occasion,f.actor]);
-    await identity(db,f,'service_role');
-    await forbidden(db,sql,args);
+test('team access notice capability follows live actor rights',options,async t=>within(t,async(db,f)=>{
     for(let bits=0;bits<8;bits++) {
         await db.query('RESET ROLE');
         const b=Array.from({length:3},(_,i)=>Boolean(bits&(1<<i)));
@@ -259,11 +243,6 @@ test('trusted custom-mail enqueue checks live actor rights and scope before dedu
         const recipient=(await db.query('select get_sign_in_recipient_context_v1($1,$2) result',[f.actor,f.occasion])).rows[0].result;
         assert.equal(recipient.capabilities['emails.team_access_notice'],b.some(Boolean));
     }
-    await db.query('RESET ROLE');
-    await db.query('update occasion_users set is_editor=true where occasion=$1 and "user"=$2',[f.occasion,f.actor]);
-    await identity(db,f,'service_role');
-    const foreignArgs=[...args];foreignArgs[2]=JSON.stringify({organization:f.org+1,unit:f.unit,occasion:f.occasion});
-    await forbidden(db,sql,foreignArgs);
 }));
 
 test('service order operations share live actor policy without exposing arbitrary-actor helpers',options,async t=>within(t,async(db,f)=>{
@@ -694,6 +673,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "user_permissions/account_mfa_recovery.sql":["public.account_mfa_recovery_approvals","public.account_mfa_recovery_completions"],
       "user_permissions/account_private_image_grants.sql":["public.account_private_image_grants"],
       "units/unit_picker_favorites.sql":["public.unit_picker_favorites"],
+      'buyer_email/schema.sql':['activation','batches','previews','requests','sources'].map(name=>'public.buyer_email_'+name),
       "integration_webhooks/webhooks.sql":["public.integration_webhook_subscriptions", "public.integration_webhook_events", "public.integration_webhook_deliveries", "public.integration_webhook_commands"],
       "people/access_schema.sql":["public.access_email_preparations", "public.access_preparation_key"],
       "notification_center/email_delivery_schema.sql":["public.notification_center_email_profiles", "public.notification_center_email_subscriptions", "public.notification_center_email_dispatches", "public.notification_center_email_items", "public.notification_center_email_item_sources"],
@@ -760,7 +740,8 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       if(table_name==='form_seating_transitions') expectedColumns.push(...columns.map(({column_name})=>({...ownerColumns.find(g=>g.privilege_type==='SELECT'),table_schema,table_name,column_name,grantee:'service_role',is_grantable:'NO'})));
     }
     before.columnGrants=before.columnGrants.filter(g=>!(g.table_schema==='eshop'&&g.table_name==='bank_sync_health'&&g.column_name==='notified_at'));
-    expectedColumns.push(...before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id').map(g=>({...g,column_name:'notification_dispatch_id'})));
+    const emailColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id');
+    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id']) expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
     const bankColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='bank_sync_connections'&&g.column_name==='bank_account_id');
     for(const column_name of ['failure_observed_at','failure_since','observation_id','refund_rf_verified']) expectedColumns.push(...bankColumnTemplate.map(g=>({...g,column_name})));
     const bankInboxColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='bank_sync_inbox'&&g.column_name==='resolution');

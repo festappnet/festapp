@@ -24,7 +24,10 @@
     "complete_notification_center_bank_health",
     "enqueue_bank_sync_health_alerts",
     "record_form_conversion_internal",
-    "record_form_paid_conversion_internal"
+    "record_form_paid_conversion_internal",
+    "can_send_custom_email_as_actor_internal_v1",
+    "can_send_custom_email",
+    "enqueue_custom_email_for_actor_v1"
   ],
   "sync_tables": [
     "external_sync_sources",
@@ -1420,21 +1423,6 @@
     "public.can_manage_occasion_participants(bigint)": {
       "anon": false,
       "authenticated": true,
-      "service_role": true
-    },
-    "public.can_send_custom_email_as_actor_internal_v1(uuid,bigint)": {
-      "anon": false,
-      "authenticated": false,
-      "service_role": false
-    },
-    "public.can_send_custom_email(bigint)": {
-      "anon": false,
-      "authenticated": true,
-      "service_role": true
-    },
-    "public.enqueue_custom_email_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)": {
-      "anon": false,
-      "authenticated": false,
       "service_role": true
     },
     "public.enqueue_participant_notice_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)": {
@@ -3936,6 +3924,21 @@
       "anon": false,
       "authenticated": false,
       "service_role": false
+    },
+    "public.can_send_buyer_email(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.buyer_email_command(uuid,bigint,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_buyer_email_render_context(uuid,uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
     }
   },
   "extension_client_execute": {
@@ -4007,7 +4010,10 @@
     "database/functions/user_permissions/account_mfa_recovery.sql",
     "database/functions/user_permissions/account_private_image_grants.sql",
     "database/functions/user_permissions/public_auth_operation_policy.sql",
-    "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql"
+    "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql",
+    "database/functions/user_permissions/buyer_email.sql",
+    "database/functions/buyer_email/commands.sql",
+    "database/functions/buyer_email/delivery.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

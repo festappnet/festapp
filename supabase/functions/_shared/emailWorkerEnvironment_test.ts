@@ -28,7 +28,7 @@ Deno.test("only the queue worker receives SES credentials; producers and feedbac
     assertEquals(
       Object.fromEntries(emailWorkerEnvironment(service, environment)),
       {
-        EMAIL_PAYLOAD_KEY: "fixture-payload",
+        ...(service === "auth-email-hook" ? { EMAIL_PAYLOAD_KEY: "fixture-payload" } : {}),
         EMAIL_SNS_TOPIC_ARN: "fixture-topic",
         AUTH_EMAIL_HOOK_SECRET: "fixture-hook",
       },
@@ -87,4 +87,22 @@ Deno.test('Apple signing inputs only reach Wallet adapters, never email or other
  assertEquals(Object.fromEntries(emailWorkerEnvironment('ticket-wallet',environment)),environment);
  for(const service of ['sync-ticket-wallet','apple-wallet'])assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{APPLE_WALLET_CREDENTIALS:'protected',APPLE_WALLET_WEB_SERVICE_URL:environment.APPLE_WALLET_WEB_SERVICE_URL,DEFAULT_EMAIL:'sender'});
  for(const service of ['process-email-queue','send-custom-email','fetch-http-data','payment-operation','unknown'])assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{DEFAULT_EMAIL:'sender'});
+});
+
+Deno.test("buyer email producer receives only its email payload key", () => {
+  const environment = { EMAIL_PAYLOAD_KEY: "fixture-payload", EMAIL_SES_SECRET_ACCESS_KEY: "fixture-provider",
+    AUTH_EMAIL_HOOK_SECRET: "fixture-hook", EMAIL_SNS_TOPIC_ARN: "fixture-feedback" };
+  assertEquals(Object.fromEntries(emailWorkerEnvironment("buyer-email", environment)), { EMAIL_PAYLOAD_KEY: "fixture-payload" });
+});
+
+Deno.test("existing sealed order, payment and Wallet consumers retain the payload key", () => {
+  const environment = { EMAIL_PAYLOAD_KEY: "fixture-payload" };
+  for (const service of ["send-email", "send-ticket-order", "customer-order-access",
+    "customer-order-changes", "waitlist-commands", "payment-checkout", "payment-webhook",
+    "stripe-checkout", "stripe-return", "stripe-webhook", "sync-ticket-wallet", "apple-wallet"]) {
+    assertEquals(Object.fromEntries(emailWorkerEnvironment(service, environment)), environment, service);
+  }
+  for (const service of ["unregistered", "send-tickets", "send-custom-email", "email-provider-events"]) {
+    assertEquals(emailWorkerEnvironment(service, environment), [], service);
+  }
 });

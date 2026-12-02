@@ -43,6 +43,9 @@ def prepare():
             'realtime': {'enabled': 'false'},
             'studio': {'enabled': 'false', 'port': '56823'},
             'inbucket': {'enabled': 'false', 'port': '56824'},
+            'local_smtp': {'enabled': 'false', 'port': '56824'},
+            'storage.s3_protocol': {'enabled': 'false'},
+            'storage.vector': {'enabled': 'false'},
             'analytics': {'enabled': 'false'},
             'edge_runtime': {'enabled': 'false'},
         }
