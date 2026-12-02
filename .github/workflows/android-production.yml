@@ -139,14 +139,14 @@ jobs:
             --arg hash '${{ matrix.artifactSha256 }}' \
             '.packageName == $package and .versionCode == $version and .sourceSha == $source and .toolingSha == $tooling and .artifactSha256 == $hash' \
             "$RUNNER_TEMP/stored-receipt.json" >/dev/null
-          echo '${{ matrix.artifactSha256 }}  '${RUNNER_TEMP}'/release.aab' | sha256sum --check
+          printf '%s  %s\n' '${{ matrix.artifactSha256 }}' "$RUNNER_TEMP/release.aab" | sha256sum --check
       - name: Install pinned Bundletool verifier
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar \
             -o "$RUNNER_TEMP/bundletool.jar"
-          echo '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  '${RUNNER_TEMP}'/bundletool.jar' | sha256sum --check
+          printf '%s  %s\n' '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c' "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
       - name: Reverify the exact production input
         env:
           BUNDLETOOL_JAR: ${{ runner.temp }}/bundletool.jar
