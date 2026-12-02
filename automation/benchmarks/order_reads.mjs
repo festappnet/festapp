@@ -2,7 +2,7 @@
 // DATABASE_URL=... pnpm exec node ../automation/benchmarks/order_reads.mjs
 // Optional --baseline-sql restores a saved pre-change function definition file.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs from '../lib/migration_inputs.mjs';
 import { createRequire } from 'node:module';
 import { assertLocalDatabaseUrl, assertDisposableDatabase } from '../../web_client/tests/database/disposable_database.js';
 

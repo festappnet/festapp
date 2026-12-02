@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync} from '../../../automation/lib/migration_inputs.mjs';
 import {openDisposableDatabase} from './postgres.mjs';
 import { randomUUID } from 'node:crypto';
 import { fixture as formFixture, input } from './form-completion-fixtures.mjs';

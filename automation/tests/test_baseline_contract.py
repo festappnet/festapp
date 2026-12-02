@@ -53,7 +53,7 @@ class BaselineContractTest(unittest.TestCase):
             (root / 'supabase/migrations/20261101190000_fixture.sql').write_text('SELECT 1;')
             kit = root / 'kit'
             (kit / 'supabase/migrations').mkdir(parents=True)
-            config = {'historicalSources': {'path': 'history.json'}}
+            config = {'coveredThrough': '20261107170000', 'historicalSources': {'path': 'history.json'}}
             with patch.object(baseline, 'load_manifest', return_value=config), \
                  patch.object(baseline, 'covered_migrations', return_value=[{'version': '20260805230000'}]), \
                  patch.object(baseline, 'materialize_history', return_value=kit), \

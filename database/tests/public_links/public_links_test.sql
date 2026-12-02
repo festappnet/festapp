@@ -55,6 +55,41 @@ BEGIN
  PERFORM assert_eq(public.get_form_fields('form-old')->>'code','200','legacy fields reader resolves alias using canonical product schema');
  PERFORM assert_eq(public.get_form_from_link('form-old')::jsonb#>>'{data,id}',f::text,'legacy public form delegates to canonical bundle');
  PERFORM assert_eq(public.get_form_for_edit('form-old')#>>'{data,form,link}','form-current','form edit alias canonical');
+ DECLARE
+  catalog_type bigint; catalog_product bigint; short_catalog jsonb; full_catalog jsonb; full_product jsonb; full_type jsonb;
+ BEGIN
+  INSERT INTO eshop.product_types(occasion,title,type) VALUES(a,'Catalog type','spot') RETURNING id INTO catalog_type;
+  INSERT INTO eshop.products(occasion,product_type,title,description,price,currency_code)
+   VALUES(a,catalog_type,'Catalog product','Saved description',100,'CZK') RETURNING id INTO catalog_product;
+  WITH sales AS (
+   INSERT INTO eshop.orders(occasion,form,order_sequence,order_symbol,state)
+   SELECT a,f,public.next_order_sequence(a),public.generate_order_symbol(),state
+   FROM unnest(ARRAY['paid','sent','storno']) states(state) RETURNING id
+  )
+  INSERT INTO eshop.order_product_ticket("order",product) SELECT id,catalog_product FROM sales;
+  short_catalog:=public.get_products_and_types_from_occasion('form-old')::jsonb;
+  full_catalog:=public.get_products_and_types_for_occasion('form-current')::jsonb;
+  SELECT value INTO full_product FROM jsonb_array_elements(full_catalog->'products') WHERE (value->>'id')::bigint=catalog_product;
+  SELECT value INTO full_type FROM jsonb_array_elements(full_catalog->'product_types') WHERE (value->>'id')::bigint=catalog_type;
+  PERFORM assert_true(full_product @> '{"ordered_count":3,"paid_count":1,"sent_count":1,"description":"Saved description"}','catalog counts product rows across all states and keeps extended description');
+  PERFORM assert_eq(full_type->>'title','Catalog type','extended catalog keeps type title');
+  PERFORM assert_true(short_catalog->'products' @> jsonb_build_array(full_product-'description'),'short catalog shares product counts and fields');
+  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(short_catalog->'products') WHERE value ? 'description'),'short catalog omits description');
+  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(short_catalog->'product_types') WHERE value ? 'title'),'short catalog omits type title');
+  PERFORM assert_false(has_function_privilege('authenticated','public.get_form_link_product_catalog_internal(text,boolean)','EXECUTE'),'shared catalog owner stays private');
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  BEGIN
+   PERFORM public.get_products_and_types_from_occasion('form-old'); RAISE EXCEPTION 'short catalog was readable without permission';
+  EXCEPTION WHEN raise_exception THEN
+   PERFORM assert_eq(SQLERRM,'User is not authorized to edit this occasion.','short catalog uses order view permission');
+  END;
+  BEGIN
+   PERFORM public.get_products_and_types_for_occasion('form-current'); RAISE EXCEPTION 'extended catalog was readable without permission';
+  EXCEPTION WHEN raise_exception THEN
+   PERFORM assert_eq(SQLERRM,'User is not authorized to edit this occasion.','extended catalog uses order view permission');
+  END;
+  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ END;
  UPDATE public.forms SET link=public.reserve_public_link_internal('form',f,'form_with_underscores') WHERE id=f;
  PERFORM assert_eq(public.resolve_form_link_internal('form_with_underscores'),f,'underscore form slug roundtrip');
  PERFORM assert_eq(public.get_form_for_edit('form_with_underscores')#>>'{data,form,link}','form_with_underscores','underscore form canonical read');

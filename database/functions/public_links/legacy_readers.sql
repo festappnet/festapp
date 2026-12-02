@@ -98,81 +98,47 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.get_products_and_types_from_occasion(form_link text)
- RETURNS json
- LANGUAGE plpgsql
- SECURITY DEFINER
-SET search_path = public, extensions
-AS $function$
+-- Both released form-link catalogs use the same permission gate and sales counts.
+CREATE OR REPLACE FUNCTION public.get_form_link_product_catalog_internal(p_form_link text,p_include_details boolean)
+RETURNS json LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE
-  product_types json;
-  products json;
-  occ_id bigint;
+ occ_id bigint;
+ product_types json;
+ products json;
 BEGIN
-  PERFORM check_is_editor_order_view_via_form_link(form_link);
+ PERFORM public.check_is_editor_order_view_via_form_link(p_form_link);
+ SELECT f.occasion INTO occ_id FROM public.forms f WHERE f.id=public.resolve_form_link_internal(p_form_link);
 
-  SELECT f.occasion
-    INTO occ_id
-  FROM public.forms f
-  WHERE f.id = public.resolve_form_link_internal(form_link);
+ SELECT json_agg(jsonb_build_object('id',pt.id,'type',pt.type) ||
+   CASE WHEN p_include_details THEN jsonb_build_object('title',pt.title) ELSE '{}'::jsonb END)
+ INTO product_types
+ FROM eshop.product_types pt WHERE pt.occasion=occ_id;
 
-  SELECT json_agg(
-           json_build_object(
-             'id', pt.id,
-             'type', pt.type
-           )
-         )
-    INTO product_types
-  FROM eshop.product_types pt
-  WHERE pt.occasion = occ_id;
+ SELECT json_agg(jsonb_build_object(
+   'id',p.id,'title',p.title,'title_short',p.title_short,'product_type',p.product_type,
+   'data',p.data,'price',p.price,'currency_code',p.currency_code,'is_hidden',p.is_hidden,
+   'order',p."order",'maximum',p.maximum,'ordered_count',sales.ordered_count,
+   'paid_count',sales.paid_count,'sent_count',sales.sent_count
+ ) || CASE WHEN p_include_details THEN jsonb_build_object('description',p.description) ELSE '{}'::jsonb END)
+ INTO products
+ FROM eshop.products p
+ JOIN eshop.product_types pt ON pt.id=p.product_type AND pt.occasion=occ_id
+ CROSS JOIN LATERAL (
+   SELECT count(*) ordered_count,
+     count(*) FILTER(WHERE o.state='paid') paid_count,
+     count(*) FILTER(WHERE o.state='sent') sent_count
+   FROM eshop.order_product_ticket opt LEFT JOIN eshop.orders o ON o.id=opt."order"
+   WHERE opt.product=p.id
+ ) sales;
 
-  SELECT json_agg(
-           json_build_object(
-             'id', p.id,
-             'title', p.title,
-             'title_short', p.title_short,
-             'product_type', p.product_type,
-             'data', p.data,
-             'price', p.price,
-             'currency_code', p.currency_code,
-             'is_hidden', p.is_hidden,
-             'order', p."order",
-             'maximum', p.maximum,
-             'ordered_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               WHERE opt.product = p.id
-             ),
-             'paid_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               JOIN eshop.orders o ON o.id = opt.order
-               WHERE opt.product = p.id
-                 AND o.state = 'paid'
-             ),
-             'sent_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               JOIN eshop.orders o ON o.id = opt.order
-               WHERE opt.product = p.id
-                 AND o.state = 'sent'
-             )
-           )
-         )
-    INTO products
-  FROM eshop.products p
-  WHERE p.product_type IN (
-    SELECT pt.id
-    FROM eshop.product_types pt
-    WHERE pt.occasion = occ_id
-  );
+ RETURN json_build_object('product_types',coalesce(product_types,'[]'::json),'products',coalesce(products,'[]'::json));
+END $$;
+REVOKE ALL ON FUNCTION public.get_form_link_product_catalog_internal(text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 
-  RETURN json_build_object(
-    'product_types', COALESCE(product_types, '[]'::json),
-    'products', COALESCE(products, '[]'::json)
-  );
-END;
-$function$;
+CREATE OR REPLACE FUNCTION public.get_products_and_types_from_occasion(form_link text)
+RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT public.get_form_link_product_catalog_internal(form_link,false);
+$$;
 
 CREATE OR REPLACE FUNCTION public.get_reservations(p_occasion_link text, p_form_link text DEFAULT NULL::text)
  RETURNS jsonb
@@ -558,82 +524,9 @@ END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.get_products_and_types_for_occasion(form_link text)
- RETURNS json
- LANGUAGE plpgsql
- SECURITY DEFINER
-SET search_path = public, extensions
-AS $function$
-DECLARE
-  product_types json;
-  products json;
-  occ_id bigint;
-BEGIN
-  PERFORM check_is_editor_order_view_via_form_link(form_link);
-
-  SELECT f.occasion
-    INTO occ_id
-  FROM public.forms f
-  WHERE f.id = public.resolve_form_link_internal(form_link);
-
-  SELECT json_agg(
-           json_build_object(
-             'id', pt.id,
-             'type', pt.type,
-             'title', pt.title
-           )
-         )
-    INTO product_types
-  FROM eshop.product_types pt
-  WHERE pt.occasion = occ_id;
-
-  SELECT json_agg(
-           json_build_object(
-             'id', p.id,
-             'title', p.title,
-             'description', p.description,
-             'title_short', p.title_short,
-             'product_type', p.product_type,
-             'data', p.data,
-             'price', p.price,
-             'currency_code', p.currency_code,
-             'is_hidden', p.is_hidden,
-             'order', p."order",
-             'maximum', p.maximum,
-             'ordered_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               WHERE opt.product = p.id
-             ),
-             'paid_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               JOIN eshop.orders o ON o.id = opt.order
-               WHERE opt.product = p.id
-                 AND o.state = 'paid'
-             ),
-             'sent_count', (
-               SELECT count(*)
-               FROM eshop.order_product_ticket opt
-               JOIN eshop.orders o ON o.id = opt.order
-               WHERE opt.product = p.id
-                 AND o.state = 'sent'
-             )
-           )
-         )
-    INTO products
-  FROM eshop.products p
-  WHERE p.product_type IN (
-    SELECT pt.id
-    FROM eshop.product_types pt
-    WHERE pt.occasion = occ_id
-  );
-
-  RETURN json_build_object(
-    'product_types', COALESCE(product_types, '[]'::json),
-    'products', COALESCE(products, '[]'::json)
-  );
-END;
-$function$;
+RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT public.get_form_link_product_catalog_internal(form_link,true);
+$$;
 
 CREATE OR REPLACE FUNCTION public.get_app_config(data_in jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=public,extensions AS $$

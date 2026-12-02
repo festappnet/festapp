@@ -6,7 +6,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,e
 $$;
 
 CREATE OR REPLACE FUNCTION public.notification_center_batch_internal(
- e public.notification_center_events,d public.notification_center_deliveries)
+ e public.notification_center_events,d public.notification_center_deliveries,p_anchor timestamptz,p_mark_own_action boolean)
 RETURNS TABLE(batch_id text,is_read boolean,after_sequence bigint,through_sequence bigint,group_key text)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  WITH state AS (
@@ -17,13 +17,13 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  receipt AS (
   SELECT b.* FROM public.notification_center_read_batches b,state s
   WHERE b.organization=d.organization AND b.recipient=d.recipient AND b.group_key=s.key
-   AND d.sequence>b.after_sequence AND d.sequence<=b.through_sequence
+   AND b.read_at<=p_anchor AND d.sequence>b.after_sequence AND d.sequence<=b.through_sequence
   ORDER BY b.through_sequence,b.read_at,b.id LIMIT 1),
  bounds AS (
   SELECT s.*,greatest(s.baseline,coalesce((SELECT max(b.through_sequence)
    FROM public.notification_center_read_batches b WHERE b.organization=d.organization
-    AND b.recipient=d.recipient AND b.group_key=s.key),0)) last_read,
-   e.actor=d.recipient AND e.kind IN ('order_created','order_cancelled') own_action FROM state s)
+    AND b.recipient=d.recipient AND b.group_key=s.key AND b.read_at<=p_anchor),0)) last_read,
+   p_mark_own_action AND e.actor=d.recipient AND e.kind IN ('order_created','order_cancelled') own_action FROM state s)
  SELECT CASE WHEN coalesce(s.own_action,false) THEN s.key||':self'
    WHEN d.sequence<=s.baseline THEN s.key||':legacy'
    WHEN r.id IS NOT NULL THEN s.key||':batch:'||r.after_sequence
@@ -35,7 +35,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
    WHEN r.id IS NOT NULL THEN r.through_sequence ELSE d.sequence END,s.key
  FROM bounds s LEFT JOIN receipt r ON true;
 $$;
-REVOKE ALL ON FUNCTION public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
 
 
 -- Immutable source contributions are shared by serving and delivery adapters.

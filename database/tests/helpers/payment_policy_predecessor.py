@@ -6,13 +6,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'automation'))
 from generate_canonical_source_contract import definitions, statements
+from historical_inputs import read_source
+from migration_inputs import migration_paths, read_text
 manifest = json.loads((ROOT / 'automation/payment-method-policy-migration.json').read_text())
-baseline = json.loads((ROOT / 'supabase/baseline/manifest.json').read_text())
+baseline = read_source(
+    'fa2a59354906cde2262b3a77cdeb8a91c00e5c63',
+    'supabase/baseline/20261107170000_schema.sql',
+).decode()
 prior = {}
-inputs = [ROOT / baseline['schema']['path']]
-inputs += sorted(p for p in (ROOT / 'supabase/migrations').glob('*.sql') if baseline['coveredThrough'] < p.name[:14] < '20261112160000')
-for path in inputs:
-    for statement in statements(path.read_text()):
+for sql in (baseline, *(read_text(path) for path in migration_paths()
+                        if '20261107170000' < path.name[:14] < '20261112160000')):
+    for statement in statements(sql):
         for signature, body in definitions(statement):
             if body is None:
                 prior.pop(signature, None)

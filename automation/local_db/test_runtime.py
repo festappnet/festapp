@@ -228,14 +228,6 @@ class RuntimeLifecycleTest(unittest.TestCase):
 
     def test_append_only_checkpoint_applies_real_tail_and_old_migration_edit_invalidates(self):
         original=self.db.identity()
-        older=runtime.ROOT/'supabase/migrations'/original[2][0]['name']
-        content=older.read_bytes()
-        try:
-            older.write_bytes(content+b'\n-- fingerprint invalidation probe\n')
-            changed=self.db.identity()
-            self.assertNotEqual(original[0],changed[0])
-            self.assertNotEqual(original[2][0],changed[2][0])
-        finally: older.write_bytes(content)
         tail=runtime.ROOT/'supabase/migrations/29991231235959_runtime_checkpoint_probe.sql'
         self.assertFalse(tail.exists())
         try:
@@ -248,6 +240,11 @@ class RuntimeLifecycleTest(unittest.TestCase):
             self.assertEqual(self.db.sql("SELECT to_regclass('public.runtime_checkpoint_probe') IS NOT NULL",capture=True).strip(),b't')
             ledger=self.db.sql("SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='29991231235959'",capture=True)
             self.assertEqual(ledger.strip(),b'1')
+            applied=self.db.identity()
+            tail.write_bytes(tail.read_bytes()+b'\n-- fingerprint invalidation probe\n')
+            changed=self.db.identity()
+            self.assertNotEqual(applied[0],changed[0])
+            self.assertNotEqual(applied[2][-1],changed[2][-1])
         finally: tail.unlink(missing_ok=True)
         with self.db.locked(): self.assertEqual(self.db.prepare()['fingerprint'],original[0])
 

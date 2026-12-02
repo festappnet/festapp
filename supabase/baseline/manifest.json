@@ -1,34 +1,42 @@
 {
   "formatVersion": 1,
-  "coveredThrough": "20261107170000",
+  "coveredThrough": "20261201150000",
   "schema": {
-    "path": "supabase/baseline/20261107170000_schema.sql",
-    "sha256": "0fa58dbb836cc31394371c5796aa1938afa2531d52ec3705fae2a2c02dc7d9b9"
+    "path": "supabase/baseline/20261201150000_schema.sql",
+    "sha256": "9578eae60dcdaf0f46b13ff291dc5e7376f65ffa54020ef35d25c00a7ab0c175"
   },
   "bootstrap": {
     "path": "supabase/baseline/bootstrap.sql",
     "sha256": "f42df6bb885b6bfff3cc1c1b7776987600dd2ff976dc894ac5bb7755e4bcd985"
   },
   "referenceSeed": {
-    "path": "supabase/baseline/20261107170000_reference_seed.sql",
-    "sha256": "272b46818dcc397bcf0ad1c2c702a8caf012f2d4f76ee49088193f4855646e79"
+    "path": "supabase/baseline/20261201150000_reference_seed.sql",
+    "sha256": "33815760a5928cd69c2e9fbb2627c32fd44efa05363091a26c4f3b93701a656f"
   },
   "historicalSources": {
     "path": "automation/historical-sql-manifest.json",
-    "sha256": "56d45cfe2a96f79d0c3237b801976f4888a0dc9170b63dc27ab430428d19f778"
+    "sha256": "6416093c0232712a6387d0eb66efdb02cfe202084400011d34b71b250b9db64f"
   },
   "referenceTables": [
+    "cron.job",
+    "eshop.customer_order_change_limits",
+    "eshop.organization_payment_method_policies",
+    "eshop.payment_method_policy_scopes",
     "eshop.payment_providers",
+    "eshop.ticket_wallet_worker",
     "public.abuse_policy_revision",
     "public.abuse_policy_rules",
     "public.canonical_asset_cutover",
     "public.client_sync_component_sources",
     "public.email_capacity",
     "public.email_templates",
+    "public.notification_center_maintenance",
+    "public.notification_center_organizations",
     "public.notification_runtime",
-    "public.wix_billing_activation",
+    "public.organizations",
     "public.ticket_font_assets",
-    "public.ticket_font_families"
+    "public.ticket_font_families",
+    "public.wix_billing_activation"
   ],
   "supportedUpgradeFrom": "20260805230000",
   "providerContract": "Supabase PG15/PG17 provider roles and managed schemas; provider default ACL remains provider-owned.",
@@ -56,7 +64,16 @@
   "referenceIgnoredColumns": {
     "public.email_capacity": [
       "next_send_at"
+    ],
+    "public.notification_center_organizations": [
+      "initialized_at",
+      "collection_started_at"
+    ],
+    "public.organizations": [
+      "created_at",
+      "updated_at"
     ]
   },
-  "forwardMigrationRole": "supabase_admin"
+  "forwardMigrationRole": "supabase_admin",
+  "forwardMigrationRoleAfter": "20261107170000"
 }

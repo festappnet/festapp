@@ -40,10 +40,13 @@ class MigrationCompactionTest(unittest.TestCase):
             root=Path(temporary)
             (root/'history.json').write_text(json.dumps({'originalBaselineVersion':'20260805230000'}))
             active=root/'supabase/migrations';active.mkdir(parents=True)
-            first=active/'20261109121500_first.sql';first.write_text('SELECT 1;')
+            first=active/'20261109121500_first.sql'
             second=active/'20261110040000_second.sql';second.write_text('SELECT 2;')
             kit=root/'kit';(kit/'supabase/migrations').mkdir(parents=True)
-            config={'coveredThrough':'20261107170000','forwardMigrationRole':'supabase_admin',
+            archive=kit/'supabase/migrations'/first.name
+            archive.write_text('SELECT 1;')
+            config={'coveredThrough':'20261109121500','forwardMigrationRole':'supabase_admin',
+                    'forwardMigrationRoleAfter':'20261107170000',
                     'historicalSources':{'path':'history.json'}}
             executions=[]
             def execute(*args,**kwargs):
@@ -56,7 +59,7 @@ class MigrationCompactionTest(unittest.TestCase):
                  patch.object(baseline.subprocess,'run',side_effect=execute):
                 baseline.upgrade_local('postgresql://supabase_admin:postgres@127.0.0.1:55432/postgres',root)
             self.assertEqual(executions,[['SET ROLE supabase_admin;\nSELECT 1;','SELECT 2;']])
-            self.assertEqual(first.read_text(),'SELECT 1;')
+            self.assertEqual((kit/'supabase/.covered-migrations'/first.name).read_text(),'SELECT 1;')
 
     def test_populated_upgrade_stages_covered_contract_after_backfill(self):
         with tempfile.TemporaryDirectory() as temporary:

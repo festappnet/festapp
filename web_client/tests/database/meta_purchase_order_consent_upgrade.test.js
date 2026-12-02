@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync} from '../../../automation/lib/migration_inputs.mjs';
 import pg from 'pg';
 import {assertLocalDatabaseUrl,assertDisposableDatabase} from './disposable_database.js';
 const read=path=>readFileSync(new URL('../../../'+path,import.meta.url),'utf8');

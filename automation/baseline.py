@@ -37,6 +37,9 @@ def load_manifest(root=ROOT):
         checked_file(root, data[key])
     if data.get('forwardMigrationRole') not in (None, 'supabase_admin'):
         raise ValueError('Unsupported compacted migration execution role')
+    role_after = data.get('forwardMigrationRoleAfter', data['coveredThrough'])
+    if not re.fullmatch(r'\d{14}', role_after) or role_after > data['coveredThrough']:
+        raise ValueError('Invalid compacted migration execution role boundary')
     for entry in data.get('referenceInputs', []):
         checked_file(root, entry)
     for stage in data.get('upgradeStages', []):
@@ -150,9 +153,9 @@ def upgrade_local(database_url, root=ROOT):
             sources[path.name] = path
         forward = [sources[name] for name in sorted(sources)]
         (kit / 'supabase/config.toml').write_text('project_id = "festapp-local-upgrade"\n')
-        first_active = min((path.name for path in forward
-                            if path.name[:14] > config.get('coveredThrough', '00000000000000')
-                            and path.name[:14] not in recorded), default=None)
+        role_after = config.get('forwardMigrationRoleAfter', config['coveredThrough'])
+        first_role_migration = next((path.name for path in forward
+                                     if path.name[:14] > role_after and path.name[:14] not in recorded), None)
         added = set()
 
         def migrate(before=None):
@@ -163,7 +166,7 @@ def upgrade_local(database_url, root=ROOT):
                 if destination.exists():
                     raise ValueError('Forward SQL overlaps recovered history')
                 shutil.copy2(path, destination)
-                if path.name == first_active and config.get('forwardMigrationRole') == 'supabase_admin':
+                if path.name == first_role_migration and config.get('forwardMigrationRole') == 'supabase_admin':
                     # The folded security history left this session role active.
                     # Restore it on the first pending migration, including a
                     # checkpoint tail: the CLI skips already recorded files.

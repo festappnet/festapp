@@ -64,13 +64,16 @@ log=fixture/'owner.log'
 log.touch(mode=0o600)
 env={**os.environ,'FESTAPP_CMS_TEST_PROJECT':project,'FESTAPP_CMS_TEST_BASE_PORT':str(base+20),'FESTAPP_CMS_TEST_SERVICE':f'https://127.0.0.1:{base+32}',
  'FESTAPP_JOOMLA_TEST_PREFIX':project+'-joomla','FESTAPP_JOOMLA_TEST_PORT5':str(base+15),'FESTAPP_JOOMLA_TEST_PORT6':str(base+16)}
+sys.path.insert(0,str(ROOT/'automation'))
+from migration_inputs import read_bytes as read_sql_input
+
 def input_digests():
  paths=set()
  for directory in ['integrations/wordpress/shared','integrations/joomla/shared','integrations/wix/src','web_client/src']:
   paths.update(p for p in (ROOT/directory).rglob('*') if p.is_file())
  for name in ['automation/testing/cms_consent_fixture.py','automation/testing/cms_browser_dependencies.py','automation/testing/cms_fixture_rest.py','automation/testing/cms_fixture_postgres.py','automation/local_db/runtime.py','automation/local_db/images.py','automation/local_db/test-base.json','automation/testing/wordpress_runtime.py','integrations/wordpress/docker-images.json','integrations/wordpress/core-archives.json','web_client/scripts/cms_consent_fixture_server.mjs','web_client/scripts/cms_consent_fixture_prepare.mjs','web_client/scripts/test_cms_managed_consent_browser.mjs','web_client/scripts/native_browser.mjs','supabase/migrations/20261114170000_website_consent_bindings.sql','automation/release/help/help.js','automation/release/help/en/embed-generator.html']:
   paths.add(ROOT/name)
- return {p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
+ return {p.relative_to(ROOT).as_posix():hashlib.sha256(read_sql_input(p)).hexdigest() for p in sorted(paths)}
 source_inputs=input_digests()
 processes=[]
 started={'backend':False,'wordpress':False,'joomla':False}

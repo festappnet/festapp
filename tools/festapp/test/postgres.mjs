@@ -1,9 +1,9 @@
-import {readdir} from '../../../automation/lib/migration_inputs_async.mjs';
+import {readdirSync} from '../../../automation/lib/migration_inputs.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const {Client}=createRequire(new URL('../../../web_client/package.json',import.meta.url))('pg');
 
-const migrationVersion=(await readdir(new URL('../../../supabase/migrations/',import.meta.url)))
+const migrationVersion=readdirSync(new URL('../../../supabase/migrations/',import.meta.url))
     .filter(name=>/^\d{14}_.+\.sql$/.test(name)).sort().at(-1).slice(0,14);
 
 /** Test data runs against the real migrated schema; fixtures never install application SQL. */

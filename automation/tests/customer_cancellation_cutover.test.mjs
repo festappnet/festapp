@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync} from '../lib/migration_inputs.mjs';
 import {createRequire} from 'node:module';
 import {createTestWorkspace} from '../../web_client/tests/database/runtime_workspace.js';
 import {assertDisposableDatabase} from '../../web_client/tests/database/disposable_database.js';

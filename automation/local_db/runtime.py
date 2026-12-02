@@ -284,8 +284,10 @@ class Runtime:
             manifest = baseline.load_manifest(ROOT)
             for name,field in [('baseline-prerequisites','bootstrap'),('baseline-restore','schema'),('baseline-reference-seed','referenceSeed')]:
                 with phase('database.'+name): self.sql(file=ROOT/manifest[field]['path'],user='supabase_admin')
-            with phase('database.reference-tenants'): self.sql(file=ROOT/'automation/local_db/reference_tenants.sql',user='postgres')
+            with phase('database.reference-tenants'): self.sql(file=ROOT/'automation/local_db/reference_tenants.sql')
             self.sql(baseline.ledger_sql(ROOT),user='postgres')
+            if not any((ROOT/'supabase/migrations').glob('*.sql')):
+                return
         with phase('database.checkpoint-tail' if checkpoint else 'database.full-history-replay'):
             # The original migration/backfill engine is the sole history owner.
             with open(self.cache/'upgrade.log','w') as log:

@@ -64,7 +64,7 @@ BEGIN
  ASSERT (SELECT version=ver+1 FROM public.client_aggregate_versions WHERE aggregate_type='product' AND scope_type='occasion' AND scope_id=oc AND aggregate_id=prod::text);
  PERFORM set_config('request.jwt.claim.role','authenticated',true);
  ASSERT NOT has_table_privilege('authenticated','eshop.products','UPDATE');
- ASSERT NOT has_function_privilege('service_role','public.apply_planned_changes_obsolete_v1()','EXECUTE');
+ ASSERT to_regprocedure('public.apply_planned_changes_obsolete_v1()') IS NULL;
  ASSERT NOT has_function_privilege('authenticated','public.advance_ticketing_authoring_version_internal_v1(text,bigint,bigint)','EXECUTE');
 END $$;
 ROLLBACK;

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import migration_inputs
 from generate_canonical_source_contract import render, TARGET as PARITY
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,13 +26,13 @@ def forward():
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--check', action='store_true')
 args = parser.parse_args()
-if hashlib.sha256(HISTORICAL.read_bytes()).hexdigest() != '2e1b565e386b3b2fd85cff7bfa82ea9dba22eb867a7121dc382738f163a7fecd':
+if hashlib.sha256(migration_inputs.read_bytes(HISTORICAL)).hexdigest() != '2e1b565e386b3b2fd85cff7bfa82ea9dba22eb867a7121dc382738f163a7fecd':
     raise SystemExit('Immutable website consent migration changed')
 if args.check:
-    if TARGET.read_text() != forward():
+    if migration_inputs.read_text(TARGET) != forward():
         raise SystemExit('Website consent forward migration is stale')
     if PARITY.read_text() != render():
         raise SystemExit('Current canonical source parity is stale')
     print('Website consent history, forward and source parity verified')
 else:
-    TARGET.write_text(forward())
+    migration_inputs.write_text(TARGET, forward())

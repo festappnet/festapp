@@ -234,7 +234,8 @@
     {
       "migration": "20261113123000_notification_payment_channels.sql",
       "manifest": "notification-payment-channels-migration.json",
-      "active": true
+      "sha256": "e1d0fa6bce5b844d2d755c37eb14630338cb392c5478c72a094f93626dec4264",
+      "checkSources": true
     },
     {
       "migration": "20261113143000_product_catalog_detail_save.sql",
@@ -1254,6 +1255,55 @@
       ],
       "selectors": {
         "eshop_waitlist/order_overview.sql": ["customer_order_payment_internal"]
+      }
+    },
+    {
+      "migration": "20261202120000_retire_unused_private_functions.sql",
+      "sha256": "451869bcc6b8b37a48804adaab4378e768468938b820c765043cefb1f5a33806",
+      "sources": [
+        "notification_center/prepared_projection.sql"
+      ],
+      "retiredSources": [
+        "eshop_stripe/admission.sql"
+      ]
+    },
+    {
+      "migration": "20261202130000_unify_notification_batches_and_form_catalog_reads.sql",
+      "active": true,
+      "header": "-- Share notification batching and released form-link product catalog reads.\nSET LOCAL ROLE postgres;\nDROP FUNCTION\n  public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries),\n  public.notification_center_prepared_batch_at(public.notification_center_events,public.notification_center_deliveries,timestamptz)\nRESTRICT;",
+      "sources": [
+        "notification_center/shared.sql",
+        "notification_center/prepared_projection.sql",
+        "notification_center/prepared_views.sql",
+        "notification_center/prepared_worker.sql",
+        "public_links/legacy_readers.sql"
+      ],
+      "selectors": {
+        "notification_center/shared.sql": [
+          "notification_center_batch_internal"
+        ],
+        "notification_center/prepared_projection.sql": [
+          "notification_center_prepared_apply"
+        ],
+        "notification_center/prepared_views.sql": [
+          "notification_center_prepared_scope_member"
+        ],
+        "notification_center/prepared_worker.sql": [
+          "prepare_notification_center_views"
+        ],
+        "public_links/legacy_readers.sql": [
+          "get_form_link_product_catalog_internal",
+          "get_products_and_types_from_occasion",
+          "get_products_and_types_for_occasion"
+        ]
+      },
+      "privilegeSelectors": {
+        "notification_center/shared.sql": [
+          "public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries,timestamptz,boolean)"
+        ],
+        "public_links/legacy_readers.sql": [
+          "public.get_form_link_product_catalog_internal(text,boolean)"
+        ]
       }
     }
   ]
