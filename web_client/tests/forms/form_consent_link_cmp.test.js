@@ -687,9 +687,14 @@ for(const timing of ['active','ready-during-fetch'])test(`embedded return restor
   await back();
   if(release){
    assert.equal(page.analytics,null);assert.equal(form.session.state,'active');
-   release(win.returnModel(form.policy));await settle(80);
+   release(win.returnModel(form.policy));
   }
-  const returned=JSON.parse(JSON.stringify(site.win.dataLayer));
+  const readHostViewItem=async()=>{
+   const deadline=Date.now()+2000;
+   while(!site.win.dataLayer.some(entry=>entry.event==='festapp_view_item') && Date.now()<deadline) await settle(10);
+   return JSON.parse(JSON.stringify(site.win.dataLayer));
+  };
+  const returned=await readHostViewItem();
   assert.deepEqual(returned.map(p=>p.event),['festapp_view_item'],'one self-contained event, no page context or pre-clear');
   assert.equal(returned[0]._clear,true);
   assert.equal(page.analytics.previous.length,1);
@@ -698,8 +703,8 @@ for(const timing of ['active','ready-during-fetch'])test(`embedded return restor
   // Compare with main's full-teardown behavior over the same real bridge and host adapter.
   t.mock.method(win.testModules.DbForms,'getFormByLink',async()=>win.returnModel(form.policy));
   site.win.dataLayer=[];
-  await page.init('test',{forceReload:true});await settle(120);
-  assert.deepEqual(JSON.parse(JSON.stringify(site.win.dataLayer)),returned);
+  await page.init('test',{forceReload:true});
+  assert.deepEqual(await readHostViewItem(),returned);
   host.stopHeartbeat(record);
  }finally{form.close();site.close();}
 });

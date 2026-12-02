@@ -211,3 +211,7 @@ RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS 
  SELECT public.get_form_link_product_catalog_internal(form_link,true);
 $$;
 REVOKE ALL ON FUNCTION public.get_form_link_product_catalog_internal(text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.get_products_and_types_from_occasion(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_products_and_types_from_occasion(text) TO PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.get_products_and_types_for_occasion(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_products_and_types_for_occasion(text) TO PUBLIC,anon,authenticated,service_role;

@@ -1302,7 +1302,9 @@
           "public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries,timestamptz,boolean)"
         ],
         "public_links/legacy_readers.sql": [
-          "public.get_form_link_product_catalog_internal(text,boolean)"
+          "public.get_form_link_product_catalog_internal(text,boolean)",
+          "public.get_products_and_types_from_occasion(text)",
+          "public.get_products_and_types_for_occasion(text)"
         ]
       }
     }

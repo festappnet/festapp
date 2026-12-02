@@ -58,7 +58,7 @@ compatible with released callers. The shortened response omits description
 and product-type title. The extended response includes them.
 
 This pass removes 136 lines from the maintained SQL. The
-[213-line forward](../../supabase/migrations/20261202130000_unify_notification_batches_and_form_catalog_reads.sql)
+[217-line forward](../../supabase/migrations/20261202130000_unify_notification_batches_and_form_catalog_reads.sql)
 carries the unified definitions to existing databases. Catalog permissions,
 response fields, sales counts, notification history and scope authority were
 checked by six targeted tests on PostgreSQL 15 and three on PostgreSQL 17.

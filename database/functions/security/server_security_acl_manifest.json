@@ -42,6 +42,16 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.get_products_and_types_for_occasion(text)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.get_products_and_types_from_occasion(text)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
+    },
     "public.enqueue_organizer_contact_v1(uuid,text,jsonb,text)": {
       "anon": false,
       "authenticated": false,

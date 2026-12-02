@@ -139,6 +139,8 @@ CREATE OR REPLACE FUNCTION public.get_products_and_types_from_occasion(form_link
 RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS $$
  SELECT public.get_form_link_product_catalog_internal(form_link,false);
 $$;
+REVOKE ALL ON FUNCTION public.get_products_and_types_from_occasion(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_products_and_types_from_occasion(text) TO PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.get_reservations(p_occasion_link text, p_form_link text DEFAULT NULL::text)
  RETURNS jsonb
@@ -527,6 +529,8 @@ CREATE OR REPLACE FUNCTION public.get_products_and_types_for_occasion(form_link 
 RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS $$
  SELECT public.get_form_link_product_catalog_internal(form_link,true);
 $$;
+REVOKE ALL ON FUNCTION public.get_products_and_types_for_occasion(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_products_and_types_for_occasion(text) TO PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.get_app_config(data_in jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=public,extensions AS $$
