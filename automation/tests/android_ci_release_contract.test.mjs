@@ -70,9 +70,9 @@ test('GitHub release workflows preserve immutable artifacts and separate revalid
 
 test('production Play jobs use the workflow revision’s frozen Fastlane bundle', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/android-production.yml'), 'utf8');
-  const steps = workflow.split(/(?=      - name: )/);
-  const checkout = steps.find(step => step.startsWith('      - name: Check out the workflow revision'));
-  const preserve = steps.find(step => step.startsWith('      - name: Preserve the canonical Fastlane bundle'));
+  const steps = workflow.split(/(?=      - )/);
+  const checkout = steps.find(step => step.includes('name: Check out the workflow revision'));
+  const preserve = steps.find(step => step.includes('name: Preserve the canonical Fastlane bundle'));
   const source = steps.find(step => step.startsWith('      - name: Check out authorized source'));
   assert.match(checkout, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(preserve, /bundle_dir="\$RUNNER_TEMP\/fastlane-publishing"/);
@@ -82,6 +82,16 @@ test('production Play jobs use the workflow revision’s frozen Fastlane bundle'
   assert.ok(steps.indexOf(checkout) < steps.indexOf(preserve));
   assert.ok(steps.indexOf(preserve) < steps.indexOf(source));
   assert.match(steps.find(step => step.includes('Install pinned Play publishing tooling')), /run: bundle install /);
+});
+
+test('hosted Fastlane verification uses the production bundle steps without Play access', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/android-production.yml'), 'utf8');
+  const verification = workflow.slice(workflow.indexOf('\n  verify-bundle:'));
+  assert.match(workflow.slice(0, workflow.indexOf('\n  publish:')), /inputs\.verify_source_sha == ''/);
+  assert.match(verification, /inputs\.verify_source_sha != ''/);
+  assert.match(verification, /test -z "\$RELEASES_JSON"/);
+  assert.match(verification, /\*checkout_bundle[\s\S]*\*preserve_bundle[\s\S]*Check out verification source[\s\S]*\*setup_ruby[\s\S]*\*install_bundle/);
+  assert.doesNotMatch(verification, /\bsecrets\.|environment:|play_production/);
 });
 
 function cacheFixture() {
