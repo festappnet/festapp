@@ -54,7 +54,7 @@ def compare(left, right, ignore_realtime_partitions=False):
     unresolved = {}
     config = load_manifest()
     for table in config['referenceTables']:
-        if not re.fullmatch(r'(public|eshop|storage)\.[a-z_][a-z_0-9]*', table):
+        if not re.fullmatch(r'(public|eshop|storage|cron)\.[a-z_][a-z_0-9]*', table):
             raise ValueError('Invalid reference table')
         # regclass values in JSON are OIDs, which differ across equivalent
         # restores. Resolve typed relation identities; never ignore the column.

@@ -22,14 +22,5 @@ BEGIN
  PERFORM public.abuse_charge_v1(policy,scopes,jsonb_build_object('image.records.link.bytes',octet_length(p_link),
   'image.records.stored.unit',unit_count+1,'image.records.stored.organization',org_count+1));
 END $$;
-CREATE OR REPLACE FUNCTION public.admit_image_record_v1(p_link text,p_occasion bigint,p_unit bigint) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-BEGIN
- IF auth.uid() IS NULL OR (p_occasion IS NULL)=(p_unit IS NULL) OR public.check_upload_permission(p_occasion,p_unit) IS NOT TRUE THEN
-  RAISE insufficient_privilege USING MESSAGE='exactly one authorized image owner required'; END IF;
- PERFORM public.admit_image_record_budget_internal(p_link,p_occasion,p_unit);
-END $$;
 REVOKE ALL ON FUNCTION public.admit_image_record_budget_internal(text,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
-
-REVOKE ALL ON FUNCTION public.admit_image_record_v1(text,bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE INSERT,UPDATE ON public.images FROM PUBLIC,anon,authenticated;

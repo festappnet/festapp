@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import migration_inputs
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.check:
         # Installed history is immutable; later forwards own current function bodies.
-        if not TARGET.exists() or hashlib.sha256(TARGET.read_bytes()).hexdigest() != '214a240555f30042f70a3ce63511499edc61ab62e30560e985a2b0ebe04e2e8a':
+        if not migration_inputs.exists(TARGET) or hashlib.sha256(migration_inputs.read_bytes(TARGET)).hexdigest() != '214a240555f30042f70a3ce63511499edc61ab62e30560e985a2b0ebe04e2e8a':
             raise SystemExit('Installed order read performance migration bytes changed')
         from generate_canonical_source_contract import render as source_contract
         source_contract(ROOT, additional_sources=list(SOURCES))

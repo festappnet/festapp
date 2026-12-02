@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs from '../../../automation/lib/migration_inputs.mjs';
 import pg from 'pg';
 import {assertLocalDatabaseUrl, assertDisposableDatabase} from './disposable_database.js';
 const source = fs.readFileSync(new URL('../../../database/functions/eshop_waitlist/retired_registry.sql', import.meta.url), 'utf8');

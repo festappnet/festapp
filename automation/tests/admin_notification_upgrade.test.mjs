@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync} from '../lib/migration_inputs.mjs';
 import {createRequire} from 'node:module';
 import {assertLocalDatabaseUrl,assertDisposableDatabase} from '../../web_client/tests/database/disposable_database.js';
 const require=createRequire(new URL('../../web_client/package.json',import.meta.url));
@@ -12,10 +12,10 @@ test('payment channel migration retracts retained app views and badges while pre
   await assertDisposableDatabase(db);await db.query('BEGIN');
   await db.query('SELECT pg_advisory_xact_lock(5831290471284)');
   await db.query(readFileSync('database/tests/helpers/prepared_notification_view.sql','utf8'));
-  const legacy=readFileSync('supabase/migrations/20261112234500_admin_notification_delivery.sql','utf8')
-   .match(/CREATE OR REPLACE FUNCTION public\.notification_center_prepared_policy\([\s\S]*?\$\$;/)?.[0];
-  assert.ok(legacy,'published policy supplies the actual previous app behavior');
-  await db.query(legacy);
+  const predecessor=readFileSync('supabase/migrations/20261112234500_admin_notification_delivery.sql','utf8');
+  const legacyPolicy=predecessor.match(/CREATE OR REPLACE FUNCTION public\.notification_center_prepared_policy\([\s\S]*?\$\$;/)?.[0];
+  assert.ok(legacyPolicy,'published policy supplies the actual previous app behavior');
+  await db.query(legacyPolicy);
   const {rows:[org]}=await db.query("INSERT INTO public.organizations(title) VALUES('Přehled pořadatele') RETURNING id");
   const {rows:[user]}=await db.query('INSERT INTO auth.users(id) VALUES(gen_random_uuid()) RETURNING id');
   await db.query('INSERT INTO public.user_info(id,organization) VALUES($1,$2)',[user.id,org.id]);
@@ -31,6 +31,10 @@ test('payment channel migration retracts retained app views and badges while pre
   await db.query('SELECT public.mark_notification_center_view_item_read($1,$2)',[org.id,{viewToken:before.value.viewToken,id:order.id}]);
   const {rows:[receipt]}=await db.query('SELECT count(*)::int count FROM public.notification_center_read_batches WHERE organization=$1 AND recipient=$2',[org.id,user.id]);
   assert.ok(receipt.count>0);
+  // The archived forward restores a projection that calls its original batch helper.
+  const legacyBatch=predecessor.match(/CREATE OR REPLACE FUNCTION public\.notification_center_prepared_batch_at\([\s\S]*?\$\$;/)?.[0];
+  assert.ok(legacyBatch,'published predecessor supplies the historical batch helper');
+  await db.query(legacyBatch);
   await db.query(readFileSync('supabase/migrations/20261113123000_notification_payment_channels.sql','utf8'));
   const {rows:[pending]}=await db.query('SELECT public.get_notification_center_prepared_badge($1) value',[org.id]);
   assert.equal(pending.value.state,'preparing','upgrade makes stale cached badges wait for normal repair');

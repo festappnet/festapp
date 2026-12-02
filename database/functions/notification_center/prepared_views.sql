@@ -1,39 +1,10 @@
-CREATE OR REPLACE FUNCTION public.notification_center_prepared_batch_at(
- e public.notification_center_events,d public.notification_center_deliveries,p_anchor timestamptz)
-RETURNS TABLE(batch_id text,is_read boolean,after_sequence bigint,through_sequence bigint,group_key text)
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
- WITH state AS (
-  SELECT coalesce((SELECT read_through_sequence FROM public.notification_center_user_state
-   WHERE organization=d.organization AND recipient=d.recipient),0) baseline,
-   CASE WHEN e.occasion IS NOT NULL AND e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem')
-    THEN 'occasion-kind:'||e.occasion||':'||e.kind ELSE 'event:'||e.id END key),
- receipt AS (
-  SELECT b.* FROM public.notification_center_read_batches b,state s
-  WHERE b.organization=d.organization AND b.recipient=d.recipient AND b.group_key=s.key
-   AND b.read_at<=p_anchor AND d.sequence>b.after_sequence AND d.sequence<=b.through_sequence
-  ORDER BY b.through_sequence,b.read_at,b.id LIMIT 1),
- bounds AS (
-  SELECT s.*,greatest(s.baseline,coalesce((SELECT max(b.through_sequence)
-   FROM public.notification_center_read_batches b WHERE b.organization=d.organization
-    AND b.recipient=d.recipient AND b.group_key=s.key AND b.read_at<=p_anchor),0)) last_read FROM state s)
- SELECT CASE WHEN d.sequence<=s.baseline THEN s.key||':legacy'
-   WHEN r.id IS NOT NULL THEN s.key||':batch:'||r.after_sequence
-   ELSE s.key||':batch:'||s.last_read END,
-  d.sequence<=s.baseline OR r.id IS NOT NULL,
-  CASE WHEN d.sequence<=s.baseline THEN 0
-   WHEN r.id IS NOT NULL THEN r.after_sequence ELSE s.last_read END,
-  CASE WHEN d.sequence<=s.baseline THEN s.baseline
-   WHEN r.id IS NOT NULL THEN r.through_sequence ELSE d.sequence END,s.key
- FROM bounds s LEFT JOIN receipt r ON true;
-$$;
-
 DROP FUNCTION IF EXISTS public.notification_center_prepared_scope_member(public.notification_center_events,public.notification_center_deliveries,text,text,bigint,bigint);
 -- Shared membership predicate. External legacy and token contracts validate
 -- their scopes separately before invoking this private owner.
 CREATE OR REPLACE FUNCTION public.notification_center_prepared_scope_member(e public.notification_center_events,d public.notification_center_deliveries,p_group text,p_id text,p_after bigint,p_through bigint,p_capture_at timestamptz DEFAULT NULL,p_capture_read boolean DEFAULT NULL)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT d.sequence>p_after AND d.sequence<=p_through AND CASE WHEN p_capture_at IS NULL THEN true WHEN p_group LIKE 'event:%' THEN true ELSE
-  EXISTS(SELECT 1 FROM public.notification_center_prepared_batch_at(e,d,p_capture_at) b WHERE (b.batch_id=regexp_replace(p_id,':(read|unread)$','') OR (p_id=p_group||':history:read' AND p_capture_read)) AND b.is_read=p_capture_read) END
+  EXISTS(SELECT 1 FROM public.notification_center_batch_internal(e,d,p_capture_at,false) b WHERE (b.batch_id=regexp_replace(p_id,':(read|unread)$','') OR (p_id=p_group||':history:read' AND p_capture_read)) AND b.is_read=p_capture_read) END
  AND CASE WHEN p_group LIKE 'event:%' THEN 'event:'||e.id=p_group
  ELSE 'occasion-kind:'||e.occasion||':'||e.kind=p_group END
  AND CASE WHEN p_id ~ ':self$' THEN coalesce(e.actor=d.recipient,false)

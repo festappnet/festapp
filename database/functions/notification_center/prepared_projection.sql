@@ -111,7 +111,7 @@ DECLARE old public.notification_center_view_members; b record; id text; visible 
 BEGIN
  SELECT * INTO old FROM public.notification_center_view_members WHERE organization=d.organization AND recipient=d.recipient AND event_id=d.event_id;
  IF FOUND AND old.sequence>d.sequence THEN RETURN; END IF;
- SELECT * INTO b FROM public.notification_center_prepared_batch_at(e,d,p_anchor);
+ SELECT * INTO b FROM public.notification_center_batch_internal(e,d,p_anchor,false);
  id:=CASE WHEN e.kind IN ('email_problem','bank_problem','payment_problem','provider_problem') OR e.occasion IS NULL THEN e.id::text WHEN b.is_read THEN b.group_key||':history:read' ELSE b.batch_id||':unread' END;
  visible:=public.notification_center_prepared_policy(e,p_anchor,coalesce(p_privacy,(SELECT privacy FROM public.notification_center_projection_scopes WHERE organization=d.organization AND recipient=d.recipient)));
  facts:=public.notification_center_event_facts_internal(e);
@@ -243,10 +243,6 @@ BEGIN
  PERFORM public.notification_center_prepared_wake();
  RETURN true;
 END $$;
-CREATE OR REPLACE FUNCTION public.notification_center_prepared_seal(p_org bigint,p_group text,p_after bigint,p_through bigint)
-RETURNS boolean LANGUAGE sql SET search_path=public,extensions AS $$
- SELECT public.notification_center_prepared_record_read(p_org,p_group,p_after,p_through,false);
-$$;
 
 CREATE OR REPLACE FUNCTION public.notification_center_prepared_order_events(p_order bigint)
 RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=public,extensions AS $$

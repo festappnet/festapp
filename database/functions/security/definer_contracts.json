@@ -509,6 +509,14 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "04259ed1c5442dadf50cca811ea72c40ea60608fe016cc492615d33adca4c4bf": {
+      "signature": "public.get_products_and_types_from_occasion(text)",
+      "source": "database/functions/public_links/legacy_readers.sql"
+    },
+    "ecbe845a2740aefaf5a436652dbda456a27b64fea178d3db7f820a1da5e5b067": {
+      "signature": "public.get_products_and_types_for_occasion(text)",
+      "source": "database/functions/public_links/legacy_readers.sql"
+    },
     "38e8157c8a9bdcee697a5b89894f20e2420e2f31248d3dc178446487c3de27cf": {
       "signature": "public.enqueue_organizer_contact_v1(uuid,text,jsonb,text)",
       "source": "database/functions/emails/organizer_contact.sql"

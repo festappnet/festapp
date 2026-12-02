@@ -214,7 +214,7 @@ BEGIN
     SELECT * INTO d FROM public.notification_center_deliveries WHERE event_id=m.event_id AND recipient=v.recipient AND sequence<=v.snapshot ORDER BY sequence DESC LIMIT 1;
     IF e.id IS NULL OR d.event_id IS NULL OR NOT public.notification_center_prepared_scope_member(e,d,r.group_key,r.id,r.after_sequence,r.through_sequence,v.anchor,r.capture_is_read)
      OR NOT public.notification_center_prepared_policy(e,v.anchor,privacy) THEN CONTINUE; END IF;
-    SELECT * INTO b FROM public.notification_center_batch_internal(e,d);
+    SELECT * INTO b FROM public.notification_center_batch_internal(e,d,'infinity'::timestamptz,true);
     r.repair_count:=r.repair_count+1;r.repair_known:=r.repair_known+(m.places IS NOT NULL)::int;
     r.repair_places:=r.repair_places+coalesce(m.places,0);r.repair_multiple:=r.repair_multiple+m.multiple::int;r.repair_unread:=r.repair_unread+(NOT b.is_read)::int;
     ids:=array_append(ids,e.id);

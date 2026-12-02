@@ -4,13 +4,15 @@ CREATE FUNCTION pg_temp.reference_fixture() RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE org bigint; un bigint; oc bigint; f bigint; alias_form bigint; account bigint; alias_account bigint; other bigint; ns text; prod bigint; pt bigint; fk uuid;
 BEGIN
  INSERT INTO organizations(title) VALUES('Local reference fixture') RETURNING id INTO org;
+ INSERT INTO eshop.payment_method_policy_scopes(organization_id,preferred_method) VALUES(org,'bank');
+ INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
  INSERT INTO units(title,organization) VALUES('Local reference fixture',org) RETURNING id INTO un;
  INSERT INTO occasions(title,organization,unit,link,start_time,end_time) VALUES('References',org,un,gen_random_uuid()::text,now(),now()+interval '2 days') RETURNING id INTO oc;
  INSERT INTO eshop.bank_accounts(title,type,account_number,supported_currencies) VALUES('Local','FIO','19-2000145399/0800',ARRAY['CZK','EUR']) RETURNING id INTO account;
  INSERT INTO eshop.bank_accounts(title,type,account_number,supported_currencies) VALUES('Alias','FIO','CZ6508000000192000145399',ARRAY['CZK','EUR']) RETURNING id INTO alias_account;
  INSERT INTO eshop.bank_accounts(title,type,account_number,supported_currencies) VALUES('Other','FIO','1234/2010',ARRAY['CZK']) RETURNING id INTO other;
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account,priority) VALUES(un,account,0),(un,alias_account,1),(un,other,2);
- INSERT INTO forms(occasion,bank_account,is_open,data) VALUES(oc,account,true,'{"variable_symbol":{"type":"sequence","starting_number":1205}}') RETURNING id,key INTO f,fk;
+ INSERT INTO forms(occasion,bank_account,is_open,data) VALUES(oc,account,true,'{"payments":{"bankEnabled":true},"variable_symbol":{"type":"sequence","starting_number":1205}}') RETURNING id,key INTO f,fk;
  INSERT INTO forms(occasion,bank_account,is_open) VALUES(oc,alias_account,true) RETURNING id INTO alias_form;
  ns:=public.enroll_payment_reference_account(account);
  PERFORM public.enroll_payment_reference_account(alias_account);PERFORM public.enroll_payment_reference_account(other);
