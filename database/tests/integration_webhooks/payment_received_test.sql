@@ -474,7 +474,7 @@ BEGIN
  PERFORM public.publish_form_measurement_event_internal('checkout_finalized',oid);
  PERFORM assert_true(public.form_purchase_datalayer_internal(oid) IS NOT NULL,'browser purchase originally exists');
  UPDATE analytics.organization_policy SET enabled=false WHERE organization=(x->>'organization')::bigint;
- UPDATE eshop.payment_info SET deadline='2026-12-01 12:00Z' WHERE id=(x->>'payment')::bigint;
+ UPDATE eshop.payment_info SET deposit_deadline='2026-12-01 12:00Z' WHERE id=(x->>'payment')::bigint;
  SET LOCAL TIME ZONE 'Europe/Prague';
  INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,transaction_type,ingest_source)
  VALUES('2026-12-01 12:30',1,'CZK',(x->>'bank')::bigint,'return','fio_api') RETURNING id INTO tid;
