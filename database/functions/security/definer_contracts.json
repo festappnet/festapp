@@ -1612,18 +1612,6 @@
       "signature": "public.can_manage_occasion_participants(bigint)",
       "source": "database/functions/user_permissions/domain_operations.sql"
     },
-    "67801c35dfe7e9480c56e41889c3e9acddfe5fff385e13b6d7ebbd5370c8f4c0": {
-      "signature": "public.can_send_custom_email_as_actor_internal_v1(uuid,bigint)",
-      "source": "database/functions/user_permissions/email_operations.sql"
-    },
-    "365670c26543fb67b6e393b955ba671e249f473153ec5ae6a190ac6b66c45bab": {
-      "signature": "public.can_send_custom_email(bigint)",
-      "source": "database/functions/user_permissions/email_operations.sql"
-    },
-    "3340ce8abc5d3f120294deec4380d34b7019685fc3e2e3cd1253dae395a2b80d": {
-      "signature": "public.enqueue_custom_email_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)",
-      "source": "database/functions/user_permissions/email_operations.sql"
-    },
     "62d79b34db00a670803925a9c2054fab03a791c452ace455a9869fae547b2ecb": {
       "signature": "public.enqueue_participant_notice_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)",
       "source": "database/functions/user_permissions/email_operations.sql"
@@ -3566,6 +3554,18 @@
     "3bb860e63ab6dd05ea999ef5908b238e1a47045aefea6cbcd3578fc188c0b3bb": {
       "signature": "public.resolve_bank_sync_api_duplicate_v1(bigint,bigint,text,bigint)",
       "source": "database/functions/eshop_bank_sync/bank_sync_api_review.sql"
+    },
+    "53396b9cbf89123168377d0beae1807f65166bf267b325d825bd8e16c1885fe7": {
+      "signature": "public.can_send_buyer_email(bigint)",
+      "source": "database/functions/user_permissions/buyer_email.sql"
+    },
+    "a99eb5ab6a2e61796952c20694f3d884cdfccf3e9dd0de983f86a6afbf68d9ba": {
+      "signature": "public.buyer_email_command(uuid,bigint,text,jsonb)",
+      "source": "database/functions/buyer_email/commands.sql"
+    },
+    "c5cea9308f30b54011c8f612abc11e5aece2b70b1f31ab3b114bbda54950deeb": {
+      "signature": "public.get_buyer_email_render_context(uuid,uuid)",
+      "source": "database/functions/buyer_email/delivery.sql"
     }
   }
 }

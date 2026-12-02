@@ -318,7 +318,10 @@ class DbOrders {
     final Map<int, List<OrderProductTicketModel>> ticketToOpt = {};
     for (var opt in orderProductTickets!) {
       orderToOpt.putIfAbsent(opt.orderId!, () => []).add(opt);
-      ticketToOpt.putIfAbsent(opt.ticketId!, () => []).add(opt);
+      final ticketId = opt.ticketId;
+      if (ticketId != null) {
+        ticketToOpt.putIfAbsent(ticketId, () => []).add(opt);
+      }
     }
 
     // Main loop to assemble the final OrderModel objects
@@ -366,12 +369,10 @@ class DbOrders {
           .where((s) => ticketIdsForOrder.contains(s.orderProductTicket))
           .toList();
 
-      final orderProductIds = <int>{};
-      for (var ticket in relatedTickets) {
-        if (ticket.relatedProducts != null) {
-          orderProductIds.addAll(ticket.relatedProducts!.map((p) => p.id!));
-        }
-      }
+      final orderProductIds = orderOpts
+          .map((opt) => opt.productId)
+          .whereType<int>()
+          .toSet();
       order.relatedProducts = products
           .where((p) => orderProductIds.contains(p.id))
           .toList();

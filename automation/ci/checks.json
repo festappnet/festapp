@@ -1288,7 +1288,7 @@
       ]
     },
     "ticket-edge": {
-      "script": "python3 automation/tickets/build-edge-fontkit.py --check\npython3 automation/tickets/test-ticket-email-user-worker.py\ndeno run --frozen --lock=supabase/functions/deno.lock --allow-read automation/tickets/generate-preview-assets.ts --check\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/preview-ticket-layout/preview_test.ts supabase/functions/preview-ticket-layout/resourceAdmission_test.ts supabase/functions/preview-ticket-layout/entrypoint_test.ts supabase/functions/_shared/edgeEntrypoints_test.ts supabase/functions/_shared/metaPurchase_test.ts supabase/functions/occasion-setup-email-preview/preview_test.ts supabase/functions/_shared/ticketFonts_test.ts supabase/functions/_shared/ticketRenderData_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/_shared/communicationTone_test.ts supabase/functions/_shared/emailVariables_test.ts supabase/functions/_shared/emailCommunication_test.ts supabase/functions/_shared/confirmationContent_test.ts supabase/functions/_shared/orderEmailPresentation_test.ts supabase/functions/_shared/paymentPresentation_test.ts supabase/functions/send-custom-email/setupPreview_test.ts supabase/functions/send-custom-email/authoringContext_test.ts supabase/functions/send-email/deposit_templates_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/send-reset-password-link/index.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-read supabase/functions/_shared/googleWallet_test.ts supabase/functions/_shared/ticketWallet_test.ts supabase/functions/_shared/ticketWalletEmail_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/manage-member-access/handler_test.ts supabase/functions/send-occasion-team-invitations/handler_test.ts supabase/functions/exchange-sign-in-code/exchange_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/probe-complianz supabase/functions/fetch-http-data\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-write --allow-env --allow-net --allow-run=openssl supabase/functions/_shared/appleWallet_test.ts supabase/functions/apple-wallet/handler_test.ts supabase/functions/_shared/wallet/registry_test.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-read supabase/functions/_shared/customerOrderChanges_test.ts supabase/functions/_shared/orderEmailOverview_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/customer-order-changes/index.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/send-ticket-order/index.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read supabase/functions/send-ticket-order/fakturoid_test.ts supabase/functions/send-ticket-order/fakturoidPreparation_test.ts supabase/functions/send-ticket-order/fakturoidReference_test.ts\n",
+      "script": "python3 automation/tickets/build-edge-fontkit.py --check\npython3 automation/tickets/test-ticket-email-user-worker.py\ndeno run --frozen --lock=supabase/functions/deno.lock --allow-read automation/tickets/generate-preview-assets.ts --check\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/preview-ticket-layout/preview_test.ts supabase/functions/preview-ticket-layout/resourceAdmission_test.ts supabase/functions/preview-ticket-layout/entrypoint_test.ts supabase/functions/_shared/edgeEntrypoints_test.ts supabase/functions/_shared/metaPurchase_test.ts supabase/functions/occasion-setup-email-preview/preview_test.ts supabase/functions/_shared/ticketFonts_test.ts supabase/functions/_shared/ticketRenderData_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/_shared/communicationTone_test.ts supabase/functions/_shared/emailVariables_test.ts supabase/functions/_shared/emailCommunication_test.ts supabase/functions/_shared/confirmationContent_test.ts supabase/functions/_shared/orderEmailPresentation_test.ts supabase/functions/_shared/paymentPresentation_test.ts supabase/functions/send-custom-email/setupPreview_test.ts supabase/functions/send-custom-email/authoringContext_test.ts supabase/functions/send-email/deposit_templates_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/send-reset-password-link/index.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-read supabase/functions/_shared/googleWallet_test.ts supabase/functions/_shared/ticketWallet_test.ts supabase/functions/_shared/ticketWalletEmail_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/manage-member-access/handler_test.ts supabase/functions/send-occasion-team-invitations/handler_test.ts supabase/functions/exchange-sign-in-code/exchange_test.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-env --allow-net supabase/functions/probe-complianz supabase/functions/fetch-http-data\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read --allow-write --allow-env --allow-net --allow-run=openssl supabase/functions/_shared/appleWallet_test.ts supabase/functions/apple-wallet/handler_test.ts supabase/functions/_shared/wallet/registry_test.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-read supabase/functions/_shared/customerOrderChanges_test.ts supabase/functions/_shared/orderEmailOverview_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/customer-order-changes/index.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/send-ticket-order/index.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-read supabase/functions/send-ticket-order/fakturoid_test.ts supabase/functions/send-ticket-order/fakturoidPreparation_test.ts supabase/functions/send-ticket-order/fakturoidReference_test.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/buyer-email/handler_test.ts\n\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/_shared/emailWorkerEnvironment_test.ts\n",
       "after": [],
       "resources": {
         "ramMiB": 1100
@@ -1348,7 +1348,7 @@
       "requires": []
     },
     "ticket-client": {
-      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/buyer_email_cases.dart\n",
       "after": [
         "ticket-core"
       ],
@@ -1770,7 +1770,7 @@
       ]
     },
     "seat-delivery": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n\npython3 automation/assemble-buyer-email-migration.py --check\nnode automation/email-delivery/rehearse-buyer-email.mjs\nnode automation/email-delivery/buyer-email-concurrency.mjs\n",
       "after": [
         "seat-database"
       ],
@@ -1807,7 +1807,8 @@
         "web_client/tests/database/disposable_database.js",
         "web_client/tests/database/runtime_workspace.js",
         "web_client/tests/database/*_fixture.js",
-        "test/fixtures/**"
+        "test/fixtures/**",
+        "database/tests/buyer_email/**"
       ],
       "inputProjections": {
         "web_client/package.json": "package-version"
@@ -2056,7 +2057,8 @@
     },
     "seat-authorization-1": {
       "filters": [
-        "database/tests/users/occasion_user_creation_authorization_test.sql"
+        "database/tests/users/occasion_user_creation_authorization_test.sql",
+        "database/tests/buyer_email/authority_test.sql"
       ]
     },
     "seat-measurement-access": {
@@ -2104,7 +2106,10 @@
         "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
         "database/tests/emails/order_email_bulk_reporting_test.sql",
         "database/tests/emails/organizer_contact_test.sql",
-        "database/tests/order_item_terminology_test.sql"
+        "database/tests/order_item_terminology_test.sql",
+        "database/tests/buyer_email/delivery_test.sql",
+        "database/tests/buyer_email/capacity_test.sql",
+        "database/tests/buyer_email/payment_test.sql"
       ]
     },
     "seat-order-admin": {
@@ -2246,6 +2251,10 @@
       "database/tests/blueprint/seating_context_test.sql",
       "database/tests/blueprint/staged_tenant_readers_test.sql",
       "database/tests/blueprint/table_edge_counts_test.sql",
+      "database/tests/buyer_email/authority_test.sql",
+      "database/tests/buyer_email/capacity_test.sql",
+      "database/tests/buyer_email/delivery_test.sql",
+      "database/tests/buyer_email/payment_test.sql",
       "database/tests/canonical_mutation_contracted_test.sql",
       "database/tests/canonical_mutation_neighbors_test.sql",
       "database/tests/canonical_mutation_observation_test.sql",
@@ -2291,12 +2300,12 @@
       "database/tests/emails/order_change_summary_test.sql",
       "database/tests/emails/order_delete_email_cleanup_test.sql",
       "database/tests/emails/order_email_bulk_reporting_test.sql",
-      "database/tests/emails/organizer_contact_test.sql",
       "database/tests/emails/order_email_form_access_test.sql",
       "database/tests/emails/order_email_recovery_test.sql",
       "database/tests/emails/order_email_service_role_permissions_test.sql",
       "database/tests/emails/order_symbol_defaults_test.sql",
       "database/tests/emails/order_ticket_intents_test.sql",
+      "database/tests/emails/organizer_contact_test.sql",
       "database/tests/emails/paid_then_manual_ticket_delivery_test.sql",
       "database/tests/emails/preparation_and_outage_test.sql",
       "database/tests/emails/ticket_cancellation_outcomes_test.sql",
@@ -2327,8 +2336,8 @@
       "database/tests/eshop/inventory_resource_safety_test.sql",
       "database/tests/eshop/occasion_report_test.sql",
       "database/tests/eshop/order_admin_detail_test.sql",
-      "database/tests/eshop/order_admission_editing_test.sql",
       "database/tests/eshop/order_admin_payment_details_test.sql",
+      "database/tests/eshop/order_admission_editing_test.sql",
       "database/tests/eshop/order_detail_responses_test.sql",
       "database/tests/eshop/order_seating_test.sql",
       "database/tests/eshop/order_sequence_test.sql",
@@ -2411,15 +2420,15 @@
       "database/tests/eshop_forms/form_measurement_conversion_matrix_test.sql",
       "database/tests/eshop_forms/form_measurement_meta_capi_request_test.sql",
       "database/tests/eshop_forms/form_measurement_purchase_test.sql",
-      "database/tests/eshop_forms/meta_purchase_consent_test.sql",
       "database/tests/eshop_forms/form_measurement_runtime_test.sql",
       "database/tests/eshop_forms/form_measurement_test.sql",
       "database/tests/eshop_forms/form_measurement_waitlist_test.sql",
       "database/tests/eshop_forms/form_measurement_website_bindings_test.sql",
       "database/tests/eshop_forms/form_save_recovery_test.sql",
       "database/tests/eshop_forms/get_form_for_edit_short_title_test.sql",
-      "database/tests/eshop_forms/primary_product_guard_test.sql",
+      "database/tests/eshop_forms/meta_purchase_consent_test.sql",
       "database/tests/eshop_forms/payment_qr_email_setting_test.sql",
+      "database/tests/eshop_forms/primary_product_guard_test.sql",
       "database/tests/eshop_forms/waitlist_count_setting_test.sql",
       "database/tests/eshop_orders/application_only_checkout_test.sql",
       "database/tests/eshop_orders/checkout_origin_test.sql",
@@ -2472,6 +2481,7 @@
       "database/tests/groups/add_members_test.sql",
       "database/tests/groups/canonical_group_commands_test.sql",
       "database/tests/hidden_admin_visibility_test.sql",
+      "database/tests/integration_webhooks/payment_received_test.sql",
       "database/tests/notification_center/admin_email_bank_identity_test.sql",
       "database/tests/notification_center/admin_email_budget_test.sql",
       "database/tests/notification_center/admin_email_delivery_test.sql",
@@ -2668,8 +2678,7 @@
       "database/tests/users/profile_ownership_retirement_test.sql",
       "database/tests/users/profile_version_fanout_test.sql",
       "database/tests/users/reception_qr_login_test.sql",
-      "database/tests/users/reset_user_password_permissions_test.sql",
-      "database/tests/integration_webhooks/payment_received_test.sql"
+      "database/tests/users/reset_user_password_permissions_test.sql"
     ],
     "unselectedOwner": "automation/test_all.sh db"
   },
@@ -2827,6 +2836,10 @@
     "database/tests/blueprint/seating_context_test.sql",
     "database/tests/blueprint/staged_tenant_readers_test.sql",
     "database/tests/blueprint/table_edge_counts_test.sql",
+    "database/tests/buyer_email/authority_test.sql",
+    "database/tests/buyer_email/capacity_test.sql",
+    "database/tests/buyer_email/delivery_test.sql",
+    "database/tests/buyer_email/payment_test.sql",
     "database/tests/canonical_mutation_contracted_test.sql",
     "database/tests/canonical_mutation_neighbors_test.sql",
     "database/tests/canonical_mutation_observation_test.sql",
@@ -2872,13 +2885,13 @@
     "database/tests/emails/order_change_summary_test.sql",
     "database/tests/emails/order_delete_email_cleanup_test.sql",
     "database/tests/emails/order_email_bulk_reporting_test.sql",
-    "database/tests/emails/organizer_contact_test.sql",
     "database/tests/emails/order_email_form_access_test.sql",
     "database/tests/emails/order_email_recovery_concurrency.test.mjs",
     "database/tests/emails/order_email_recovery_test.sql",
     "database/tests/emails/order_email_service_role_permissions_test.sql",
     "database/tests/emails/order_symbol_defaults_test.sql",
     "database/tests/emails/order_ticket_intents_test.sql",
+    "database/tests/emails/organizer_contact_test.sql",
     "database/tests/emails/paid_then_manual_ticket_delivery_test.sql",
     "database/tests/emails/preparation_and_outage_test.sql",
     "database/tests/emails/ticket_cancellation_outcomes_test.sql",
@@ -2912,8 +2925,8 @@
     "database/tests/eshop/inventory_resource_safety_test.sql",
     "database/tests/eshop/occasion_report_test.sql",
     "database/tests/eshop/order_admin_detail_test.sql",
-    "database/tests/eshop/order_admission_editing_test.sql",
     "database/tests/eshop/order_admin_payment_details_test.sql",
+    "database/tests/eshop/order_admission_editing_test.sql",
     "database/tests/eshop/order_detail_responses_test.sql",
     "database/tests/eshop/order_seating_test.sql",
     "database/tests/eshop/order_sequence_test.sql",
@@ -3000,15 +3013,15 @@
     "database/tests/eshop_forms/form_measurement_conversion_matrix_test.sql",
     "database/tests/eshop_forms/form_measurement_meta_capi_request_test.sql",
     "database/tests/eshop_forms/form_measurement_purchase_test.sql",
-    "database/tests/eshop_forms/meta_purchase_consent_test.sql",
     "database/tests/eshop_forms/form_measurement_runtime_test.sql",
     "database/tests/eshop_forms/form_measurement_test.sql",
     "database/tests/eshop_forms/form_measurement_waitlist_test.sql",
     "database/tests/eshop_forms/form_measurement_website_bindings_test.sql",
     "database/tests/eshop_forms/form_save_recovery_test.sql",
     "database/tests/eshop_forms/get_form_for_edit_short_title_test.sql",
-    "database/tests/eshop_forms/primary_product_guard_test.sql",
+    "database/tests/eshop_forms/meta_purchase_consent_test.sql",
     "database/tests/eshop_forms/payment_qr_email_setting_test.sql",
+    "database/tests/eshop_forms/primary_product_guard_test.sql",
     "database/tests/eshop_forms/waitlist_count_setting_test.sql",
     "database/tests/eshop_forms/website_consent_concurrency.test.mjs",
     "database/tests/eshop_orders/application_only_checkout_test.sql",
@@ -3062,6 +3075,7 @@
     "database/tests/groups/add_members_test.sql",
     "database/tests/groups/canonical_group_commands_test.sql",
     "database/tests/hidden_admin_visibility_test.sql",
+    "database/tests/integration_webhooks/payment_received_test.sql",
     "database/tests/notification_center/admin_email_bank_identity_test.sql",
     "database/tests/notification_center/admin_email_budget_test.sql",
     "database/tests/notification_center/admin_email_concurrency.test.mjs",
@@ -3301,7 +3315,6 @@
     "supabase/functions/_shared/barion/adapter_test.ts",
     "supabase/functions/_shared/barion/provider_test.ts",
     "supabase/functions/_shared/barion/sql_test.ts",
-    "supabase/functions/_shared/gopay/adapter_test.ts",
     "supabase/functions/_shared/canonicalEmail_test.ts",
     "supabase/functions/_shared/communicationTone_test.ts",
     "supabase/functions/_shared/confirmationContent_test.ts",
@@ -3309,7 +3322,6 @@
     "supabase/functions/_shared/customerOrderChanges_test.ts",
     "supabase/functions/_shared/documentLimits_test.ts",
     "supabase/functions/_shared/edgeEntrypoints_test.ts",
-    "supabase/functions/_shared/metaPurchase_test.ts",
     "supabase/functions/_shared/emailCommunication_test.ts",
     "supabase/functions/_shared/emailContentCompletion_test.ts",
     "supabase/functions/_shared/emailPlainValueStyles_test.ts",
@@ -3319,6 +3331,7 @@
     "supabase/functions/_shared/googleAuthFlow_test.ts",
     "supabase/functions/_shared/googleAuthProtocol_test.ts",
     "supabase/functions/_shared/googleWallet_test.ts",
+    "supabase/functions/_shared/gopay/adapter_test.ts",
     "supabase/functions/_shared/invitationDelivery_test.ts",
     "supabase/functions/_shared/issueExistingUserSession_test.ts",
     "supabase/functions/_shared/layoutFontFamily_test.ts",
@@ -3326,6 +3339,7 @@
     "supabase/functions/_shared/layoutTextPreparation_test.ts",
     "supabase/functions/_shared/layoutTextShaper_test.ts",
     "supabase/functions/_shared/measurementApprovalEmail_test.ts",
+    "supabase/functions/_shared/metaPurchase_test.ts",
     "supabase/functions/_shared/metaSurcharge_test.ts",
     "supabase/functions/_shared/monitoring_test.ts",
     "supabase/functions/_shared/notificationDispatcher_test.ts",
@@ -3379,6 +3393,7 @@
     "supabase/functions/auth-email-hook/content_test.ts",
     "supabase/functions/auth-email-hook/handler_test.ts",
     "supabase/functions/bank-sync-webhook/handler_test.ts",
+    "supabase/functions/buyer-email/handler_test.ts",
     "supabase/functions/cancel-reception-registration/cancel_test.ts",
     "supabase/functions/confirm-account-deletion/completionNotification_test.ts",
     "supabase/functions/delete-order/delete_test.ts",
@@ -3400,6 +3415,7 @@
     "supabase/functions/notify/notificationPayload_test.ts",
     "supabase/functions/notify/webhookAuth_test.ts",
     "supabase/functions/occasion-setup-email-preview/preview_test.ts",
+    "supabase/functions/organizer-contact/handler_test.ts",
     "supabase/functions/preview-ticket-layout/draftProducts_test.ts",
     "supabase/functions/preview-ticket-layout/entrypoint_test.ts",
     "supabase/functions/preview-ticket-layout/preview_test.ts",
@@ -3409,7 +3425,6 @@
     "supabase/functions/probe-complianz/policy_test.ts",
     "supabase/functions/register/registrationFlow_test.ts",
     "supabase/functions/report-exchange-rates/handler_test.ts",
-    "supabase/functions/organizer-contact/handler_test.ts",
     "supabase/functions/sale-opening-notifications/handler_test.ts",
     "supabase/functions/sale-opening-notifications/protection_test.ts",
     "supabase/functions/send-custom-email/authoringContext_test.ts",
@@ -3455,8 +3470,8 @@
     "test/components/occasion/occasion_creation_recovery_test.dart",
     "test/components/occasion/occasion_list_refresh_test.dart",
     "test/components/occasion/occasion_setup_blueprint_open_test.dart",
-    "test/components/occasion/occasion_setup_payment_choice_test.dart",
     "test/components/occasion/occasion_setup_email_templates_test.dart",
+    "test/components/occasion/occasion_setup_payment_choice_test.dart",
     "test/components/occasion/setup_font_catalog_test.dart",
     "test/components/organization/authorization_projection_test.dart",
     "test/components/qa/program_qa_regression_test.dart",
@@ -3554,8 +3569,8 @@
     "tools/festapp/test/make-connector.test.mjs",
     "tools/festapp/test/make-orders-postgres.test.mjs",
     "tools/festapp/test/make-transport.test.mjs",
-    "tools/festapp/test/measurement-setup.test.mjs",
     "tools/festapp/test/mcp-tree-postgres.test.mjs",
+    "tools/festapp/test/measurement-setup.test.mjs",
     "tools/festapp/test/member-visibility-postgres.test.mjs",
     "tools/festapp/test/operations.test.mjs",
     "tools/festapp/test/orders-postgres.test.mjs",
@@ -3711,7 +3726,6 @@
     "web_client/tests/forms/form_consent_link_cookieconsent.test.js",
     "web_client/tests/forms/form_data_reader.test.js",
     "web_client/tests/forms/form_datalayer.test.js",
-    "web_client/tests/forms/meta_purchase_consent.test.js",
     "web_client/tests/forms/form_loading.test.js",
     "web_client/tests/forms/form_measurement_adversarial.test.js",
     "web_client/tests/forms/form_measurement_cmp.test.js",
@@ -3725,6 +3739,7 @@
     "web_client/tests/forms/form_session_id_document.test.js",
     "web_client/tests/forms/form_state_inversion.test.js",
     "web_client/tests/forms/id_document_lifecycle.test.js",
+    "web_client/tests/forms/meta_purchase_consent.test.js",
     "web_client/tests/forms/order_delivery_status.test.js",
     "web_client/tests/forms/order_editor_button_lifecycle.test.js",
     "web_client/tests/forms/order_item_terminology.test.js",
@@ -3791,8 +3806,7 @@
     "web_client/tests/services/seo_service.test.js",
     "web_client/tests/services/stripe_callback_bootstrap.test.js",
     "web_client/tests/utils/html_sanitize.test.js",
-    "web_client/tests/utils/image_url_helper.test.js",
-    "database/tests/integration_webhooks/payment_received_test.sql"
+    "web_client/tests/utils/image_url_helper.test.js"
   ],
   "sqlSharedSetups": [
     "database/tests/blueprint/fixtures.sql"
@@ -3811,6 +3825,7 @@
     "database/functions/": "schema-mutation"
   },
   "sqlExclusiveTests": [
+    "database/tests/buyer_email/capacity_test.sql",
     "database/tests/payment_providers/projections_configuration_test.sql",
     "database/tests/organization/get_my_admin_organization_id_test.sql",
     "database/tests/integration_webhooks/payment_received_test.sql"

@@ -9,6 +9,10 @@ void assertCanonicalEmailTemplate(String? value) {
   }
 }
 const emailTemplateVariables = <String, List<String>>{
+  "BUYER_NOTICE": [
+    "greeting",
+    "occasionTitle"
+  ],
   "sale_opening_opened": [
     "occasionTitle",
     "sale_opening_subject",
@@ -176,6 +180,7 @@ const emailVariableKinds = <String, EmailValueKind>{
   'email': EmailValueKind.text,
   'expiresAt': EmailValueKind.text,
   'fullOrder': EmailValueKind.richBlock,
+  'greeting': EmailValueKind.text,
   'iban': EmailValueKind.text,
   'manage_waitlist_button': EmailValueKind.richBlock,
   'manage_waitlist_url': EmailValueKind.url,

@@ -72,6 +72,7 @@ const optionEntrypoints = [
   "request-account-deletion",
   "send-app-links",
   "send-custom-email",
+  "buyer-email",
   "send-occasion-team-invitations",
   "send-email",
   "send-reset-password-link",
@@ -164,12 +165,21 @@ Deno.test("request-account-deletion requires a bearer identity", async () => {
   assertEquals(response.status, 401);
 });
 
-Deno.test("send-custom-email validates its public request before authorization", async () => {
+Deno.test("buyer-email registered route denies a missing JWT", async () => {
+  const handler = await loadHandler("buyer-email");
+  const response = await handler(
+    new Request("https://edge-test.invalid", { method: "POST", body: "{}" }),
+  );
+  assertEquals(response.status, 401);
+});
+
+Deno.test("send-custom-email rejects arbitrary destination and HTML even with a bearer", async () => {
   const handler = await loadHandler("send-custom-email");
   const response = await handler(
     new Request("https://edge-test.invalid", {
       method: "POST",
-      body: "{}",
+      headers: { authorization: "Bearer fixture" },
+      body: JSON.stringify({ email: "fixture@example.com", template: { occasion: 1, html: "<p>Message</p>" }, subs: {} }),
     }),
   );
   assertEquals(response.status, 400);

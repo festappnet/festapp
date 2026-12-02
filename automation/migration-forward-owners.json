@@ -1307,6 +1307,55 @@
           "public.get_products_and_types_for_occasion(text)"
         ]
       }
+    },
+    {
+      "migration": "20261202140000_buyer_email.sql",
+      "active": true,
+      "header": "-- Store verified organizer buyer notices in the canonical email queue.",
+      "sources": [
+        "buyer_email/schema.sql",
+        "user_permissions/buyer_email.sql",
+        "user_permissions/context_capabilities.sql",
+        "buyer_email/retire_custom_email.sql",
+        "buyer_email/audience.sql",
+        "buyer_email/policy.sql",
+        "abuse/policy.sql",
+        "buyer_email/commands.sql",
+        "buyer_email/delivery.sql",
+        "buyer_email/maintenance.sql",
+        "emails/email_queue.sql",
+        "emails/email_reporting.sql",
+        "notification_center/email.sql",
+        "others/delete_occasion.sql"
+      ],
+      "selectors": {
+        "user_permissions/context_capabilities.sql": [
+          "get_context_capabilities_v1"
+        ],
+        "abuse/policy.sql": [
+          "abuse_effective_rules_v1"
+        ],
+        "emails/email_queue.sql": [
+          "enqueue_email",
+          "email_intent_valid",
+          "claim_email",
+          "begin_email_send",
+          "finish_email_attempt",
+          "reconcile_email_events",
+          "recover_email_delivery"
+        ],
+        "emails/email_reporting.sql": [
+          "get_email_delivery_page",
+          "get_email_delivery_detail",
+          "get_email_delivery_overview"
+        ],
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ],
+        "others/delete_occasion.sql": [
+          "delete_occasion_internal_v1"
+        ]
+      }
     }
   ]
 }

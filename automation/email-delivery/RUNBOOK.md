@@ -133,3 +133,34 @@ real payment or mailbox are used. It writes a self-contained email preview to
 `TICKET_EMAIL_PREVIEW_DIR`). These generated codes cease to exist after rollback.
 This does not replace approved real-mail-client checks before production inline
 activation.
+
+## Buyer notices
+
+Run the following checks on a disposable runtime. The rehearsal invokes the
+service-role renderer RPC under a valid lease and passes the serialized message
+to an in-memory SES sink. Deno has no network permission. The concurrency
+rehearsal creates committed fixture rows, so give it a dedicated DB lease.
+
+```sh
+python3 automation/local_db/runtime.py exec -- node automation/email-delivery/rehearse-buyer-email.mjs
+python3 automation/local_db/runtime.py exec -- node automation/email-delivery/buyer-email-concurrency.mjs
+```
+
+The feature starts disabled. A separately authorized activation adds one row
+to `public.buyer_email_activation` for the verified tenant ID. Identify the
+batch by the receipt UUID. Inspect state counts with
+`public.buyer_email_counts_internal(batch_uuid)` and queue metadata filtered
+by `buyer_email_batch_id`. Avoid selecting recipients, content or prepared
+payloads in operator output. Apply the existing reconciliation runbook to
+unknown provider attempts. For rollback, remove only the selected tenant's
+activation row. Reapproval uses a new legal profile revision and does not
+resume the old batch. Worker rollback needs a verified drain of buyer notices
+that could still be claimed.
+
+Measure the pilot's eligible audience (500 recipient and 5,000 candidate order
+caps), send availability and actual queue latency, including Auth and tickets.
+The admission gate reserves a fifth of the otherwise usable rolling daily
+allocation and the send gate gives due Auth and transactional/commitment
+intents precedence. Start the pilot only after the release gates for the
+worker, forward database migration and client pass. Confirm the deployment
+sequence and tenant separately before applying production changes.

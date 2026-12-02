@@ -31,6 +31,7 @@ class RichHtmlEditorController extends ChangeNotifier {
       this.authoring,
     this.historyBinding,
     this.allowEmbeddedInsertion = true,
+    this.plainTextOnly = false,
   })
       : originalHtml = initialHtml ?? '',
         media = media ?? HtmlMediaDraft(),
@@ -39,6 +40,7 @@ class RichHtmlEditorController extends ChangeNotifier {
   }
   final HtmlHistoryBinding? historyBinding;
   final bool allowEmbeddedInsertion;
+  final bool plainTextOnly;
   final HtmlMediaOwner owner;
   final List<HtmlEmbeddedBlock> embeddedBlocks;
   final HtmlContentProfile profile;
@@ -686,14 +688,14 @@ class RichHtmlEditorController extends ChangeNotifier {
         selection: selection, generation: generation, version: version);
   }
 
+  bool get _plainPaste => plainTextOnly || authoring?.singleLine == true;
+
   /// The same import boundary for system HTML and other explicit HTML inputs.
   Future<void> pasteHtml(String html) async {
     final selection = editor.composer.selection;
     final generation = _generation;
     final version = revision;
-    final imported = authoring?.singleLine == true
-        ? html
-        : await media.importHtml(html, owner);
+    final imported = _plainPaste ? html : await media.importHtml(html, owner);
     _checkPending(generation, version);
     _restoreSelection(selection);
     _pasteHtml(imported);
@@ -720,7 +722,7 @@ class RichHtmlEditorController extends ChangeNotifier {
       if (item.canProvide(Formats.htmlText)) {
         final value = await item.readValue(Formats.htmlText);
         if (value != null && value.isNotEmpty) {
-          final imported = authoring?.singleLine == true
+          final imported = _plainPaste
               ? value
               : await media.importHtml(value, owner);
           imageSources.addAll(HtmlDocumentCodec.decode(imported)
@@ -732,7 +734,7 @@ class RichHtmlEditorController extends ChangeNotifier {
         }
       }
       var imageRead = false;
-      for (final format in authoring?.singleLine == true
+      for (final format in _plainPaste
           ? <SimpleFileFormat>[]
           : [
               Formats.png,
@@ -812,6 +814,17 @@ class RichHtmlEditorController extends ChangeNotifier {
                 .where((c) => authoring!.entry(c)?.block == true)
                 .toSet() ??
             const {});
+    if (plainTextOnly) {
+      return incoming.document.whereType<TextNode>().map(
+        (node) => ParagraphNode(
+          id: Editor.createNodeId(),
+          text: tokenizeTemplateText(
+            AttributedText(templatePlainText(node.text)),
+            authoring?.codes ?? const {},
+          ),
+        ),
+      );
+    }
     _codec.adoptFragment(incoming);
     return incoming.document;
   }

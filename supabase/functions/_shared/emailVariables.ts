@@ -62,6 +62,11 @@ export const emailVariableContract = {
       "repeatable": false,
       "html": true
     },
+    "greeting": {
+      "kind": "text",
+      "repeatable": true,
+      "html": false
+    },
     "iban": {
       "kind": "text",
       "repeatable": true,
@@ -289,6 +294,10 @@ export const emailVariableContract = {
     }
   },
   "templates": {
+    "BUYER_NOTICE": [
+      "greeting",
+      "occasionTitle"
+    ],
     "sale_opening_opened": [
       "occasionTitle",
       "sale_opening_subject",

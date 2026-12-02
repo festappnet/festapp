@@ -17,7 +17,7 @@
       "Migration/baseline lookup is a fallback for missing authored definitions, not runtime precedence proof. Tests and operator automation are excluded. SQL declarations include internal helpers and overloads, not just callable APIs."
     ]
   },
-  "scannedFiles": 1655,
+  "scannedFiles": 1660,
   "rpc": [
     {
       "name": "accept_access_invitation",
@@ -293,7 +293,7 @@
         },
         {
           "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 36,
+          "line": 33,
           "via": "rpc"
         }
       ],
@@ -494,8 +494,26 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 313,
+          "line": 329,
           "arguments": "p_attempt uuid,p_token uuid"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_command",
+      "references": [
+        {
+          "file": "supabase/functions/buyer-email/index.ts",
+          "line": 8,
+          "via": "rpc"
+        }
+      ],
+      "definitions": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/commands.sql",
+          "line": 25,
+          "arguments": "p_actor uuid,p_occasion bigint,p_action text,p_input jsonb"
         }
       ]
     },
@@ -513,24 +531,6 @@
           "schema": "public",
           "file": "database/functions/user_permissions/domain_operations.sql",
           "line": 2,
-          "arguments": "p_occasion bigint"
-        }
-      ]
-    },
-    {
-      "name": "can_send_custom_email",
-      "references": [
-        {
-          "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 141,
-          "via": "rpc"
-        }
-      ],
-      "definitions": [
-        {
-          "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 18,
           "arguments": "p_occasion bigint"
         }
       ]
@@ -797,7 +797,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 245,
+          "line": 258,
           "arguments": ""
         }
       ]
@@ -1659,7 +1659,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 463,
+          "line": 464,
           "via": "invoke"
         }
       ],
@@ -1976,24 +1976,6 @@
       ]
     },
     {
-      "name": "enqueue_custom_email_for_actor_v1",
-      "references": [
-        {
-          "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 176,
-          "via": "emailRpc"
-        }
-      ],
-      "definitions": [
-        {
-          "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 25,
-          "arguments": "p_actor uuid,p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text, p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
-        }
-      ]
-    },
-    {
       "name": "enqueue_order_email",
       "references": [
         {
@@ -2047,7 +2029,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 59,
+          "line": 12,
           "arguments": "p_actor uuid,p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text, p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
         }
       ]
@@ -2070,7 +2052,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 518,
+          "line": 568,
           "arguments": "p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text,p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
         }
       ]
@@ -2181,7 +2163,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 435,
+          "line": 468,
           "arguments": "p_attempt uuid,p_token uuid,p_outcome text,p_provider_id text DEFAULT NULL,p_error text DEFAULT NULL"
         }
       ]
@@ -2251,7 +2233,7 @@
       "references": [
         {
           "file": "supabase/functions/_shared/emailRenderer.ts",
-          "line": 274,
+          "line": 293,
           "via": "emailRpc"
         },
         {
@@ -3188,24 +3170,6 @@
       ]
     },
     {
-      "name": "get_email_occasion_context",
-      "references": [
-        {
-          "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 156,
-          "via": "emailRpc"
-        }
-      ],
-      "definitions": [
-        {
-          "schema": "public",
-          "file": "database/functions/emails/email_reporting.sql",
-          "line": 1,
-          "arguments": "p_occasion bigint"
-        }
-      ]
-    },
-    {
       "name": "get_email_template_and_wrapper",
       "references": [
         {
@@ -3228,7 +3192,7 @@
       "references": [
         {
           "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 59,
+          "line": 56,
           "via": "rpc"
         }
       ],
@@ -3251,17 +3215,17 @@
         },
         {
           "file": "supabase/functions/send-custom-email/index.ts",
+          "line": 39,
+          "via": "rpc"
+        },
+        {
+          "file": "supabase/functions/send-custom-email/index.ts",
           "line": 42,
           "via": "rpc"
         },
         {
           "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 45,
-          "via": "rpc"
-        },
-        {
-          "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 81,
+          "line": 78,
           "via": "rpc"
         }
       ],
@@ -3692,7 +3656,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 531,
+          "line": 581,
           "arguments": "p_message uuid"
         }
       ]
@@ -3910,7 +3874,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 561,
+          "line": 611,
           "arguments": ""
         }
       ]
@@ -4092,7 +4056,7 @@
         },
         {
           "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 38,
+          "line": 35,
           "via": "rpc"
         }
       ],
@@ -4143,7 +4107,7 @@
         },
         {
           "file": "supabase/functions/send-custom-email/index.ts",
-          "line": 48,
+          "line": 45,
           "via": "rpc"
         }
       ],
@@ -4286,7 +4250,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 404,
+          "line": 405,
           "via": "rpc"
         },
         {
@@ -4309,12 +4273,12 @@
       "references": [
         {
           "file": "supabase/functions/_shared/emailRenderer.ts",
-          "line": 199,
+          "line": 218,
           "via": "emailRpc"
         },
         {
           "file": "supabase/functions/_shared/emailRenderer.ts",
-          "line": 287,
+          "line": 306,
           "via": "emailRpc"
         },
         {
@@ -4370,7 +4334,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 498,
+          "line": 499,
           "via": "rpc"
         },
         {
@@ -5154,7 +5118,7 @@
       "references": [
         {
           "file": "supabase/functions/_shared/emailRenderer.ts",
-          "line": 207,
+          "line": 226,
           "via": "emailRpc"
         }
       ],
@@ -5823,7 +5787,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 547,
+          "line": 597,
           "arguments": "p_reason text"
         }
       ]
@@ -6350,7 +6314,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 293,
+          "line": 309,
           "arguments": "p_message uuid,p_token uuid,p_prepared jsonb,p_post_action jsonb DEFAULT '{}'"
         }
       ]
@@ -6558,7 +6522,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 468,
+          "line": 507,
           "arguments": ""
         }
       ]
@@ -6634,7 +6598,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 500,
+          "line": 550,
           "arguments": "p_events jsonb"
         }
       ]
@@ -6685,7 +6649,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 537,
+          "line": 587,
           "arguments": "p_account text,p_region text,p_rate numeric,p_daily numeric,p_used numeric"
         }
       ]
@@ -6859,7 +6823,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 282,
+          "line": 298,
           "arguments": "p_message uuid,p_token uuid"
         }
       ]
@@ -6967,7 +6931,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 566,
+          "line": 616,
           "arguments": ""
         }
       ]
@@ -8176,7 +8140,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 485,
+          "line": 486,
           "via": "rpc"
         }
       ],
@@ -8194,7 +8158,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 475,
+          "line": 476,
           "via": "rpc"
         }
       ],
@@ -8212,7 +8176,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 453,
+          "line": 454,
           "via": "rpc"
         }
       ],
@@ -8487,6 +8451,26 @@
       "policyStatus": "in-runtime-policy"
     },
     {
+      "name": "buyer-email",
+      "references": [
+        {
+          "file": "lib/components/eshop/views/buyer_email_dialog.dart",
+          "line": 121,
+          "via": "invoke"
+        }
+      ],
+      "runtimePolicy": {
+        "trigger": "client-http",
+        "effects": [
+          "database-rpc",
+          "canonical-email-enqueue"
+        ],
+        "mutates_authority": true
+      },
+      "source": "supabase/functions/buyer-email/index.ts",
+      "policyStatus": "in-runtime-policy"
+    },
+    {
       "name": "cancel-reception-registration",
       "references": [
         {
@@ -8583,7 +8567,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 425,
+          "line": 426,
           "via": "invoke"
         }
       ],
@@ -8744,7 +8728,7 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 542,
+          "line": 543,
           "via": "invoke"
         }
       ],
@@ -8954,22 +8938,22 @@
       "references": [
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 562,
+          "line": 563,
           "via": "invoke"
         },
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 578,
+          "line": 579,
           "via": "invoke"
         },
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 595,
+          "line": 596,
           "via": "invoke"
         },
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 662,
+          "line": 663,
           "via": "invoke"
         }
       ],
@@ -9286,10 +9270,9 @@
       "runtimePolicy": {
         "trigger": "client-http",
         "effects": [
-          "database-rpc",
-          "canonical-email-enqueue"
+          "database-rpc"
         ],
-        "mutates_authority": true
+        "mutates_authority": false
       },
       "source": "supabase/functions/send-custom-email/index.ts",
       "policyStatus": "in-runtime-policy"
@@ -9304,7 +9287,7 @@
         },
         {
           "file": "lib/components/eshop/db_orders.dart",
-          "line": 532,
+          "line": 533,
           "via": "invoke"
         }
       ],
@@ -10029,7 +10012,7 @@
     },
     {
       "file": "lib/components/eshop/views/order_detail_view.dart",
-      "line": 400,
+      "line": 401,
       "kind": "rpc",
       "expression": "name",
       "via": "rpc"
@@ -10567,7 +10550,7 @@
         {
           "schema": "public",
           "file": "database/functions/abuse/policy.sql",
-          "line": 33,
+          "line": 34,
           "arguments": "p_budgets text[],p_unit bigint,p_org bigint"
         }
       ]
@@ -12171,7 +12154,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 313,
+          "line": 329,
           "arguments": "p_attempt uuid,p_token uuid"
         }
       ]
@@ -12701,6 +12684,105 @@
           "file": "database/functions/occasion_setup/drafts.sql",
           "line": 56,
           "arguments": "p_unit bigint, p_id uuid"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_audience_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/audience.sql",
+          "line": 28,
+          "arguments": "p_occasion bigint"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_authority_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/user_permissions/buyer_email.sql",
+          "line": 1,
+          "arguments": "p_actor uuid,p_occasion bigint"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_command",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/commands.sql",
+          "line": 25,
+          "arguments": "p_actor uuid,p_occasion bigint,p_action text,p_input jsonb"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_counts_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/commands.sql",
+          "line": 1,
+          "arguments": "p_batch uuid"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_daily_ceiling_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/policy.sql",
+          "line": 13,
+          "arguments": "c public.email_capacity"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_intent_valid_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/delivery.sql",
+          "line": 1,
+          "arguments": "m public.email_messages,p_at timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_order_eligible_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/audience.sql",
+          "line": 1,
+          "arguments": "o eshop.orders,p_at timestamptz"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_summary_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/commands.sql",
+          "line": 18,
+          "arguments": "b public.buyer_email_batches"
+        }
+      ]
+    },
+    {
+      "name": "buyer_email_test_address_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/audience.sql",
+          "line": 61,
+          "arguments": "p_actor uuid,p_org bigint"
         }
       ]
     },
@@ -13728,24 +13810,13 @@
       ]
     },
     {
-      "name": "can_send_custom_email",
+      "name": "can_send_buyer_email",
       "locations": [
         {
           "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 18,
+          "file": "database/functions/user_permissions/buyer_email.sql",
+          "line": 16,
           "arguments": "p_occasion bigint"
-        }
-      ]
-    },
-    {
-      "name": "can_send_custom_email_as_actor_internal_v1",
-      "locations": [
-        {
-          "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 8,
-          "arguments": "p_actor uuid,p_occasion bigint"
         }
       ]
     },
@@ -14767,7 +14838,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 245,
+          "line": 258,
           "arguments": ""
         }
       ]
@@ -15945,17 +16016,6 @@
       ]
     },
     {
-      "name": "custom_email_send_rule",
-      "locations": [
-        {
-          "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 3,
-          "arguments": "p_editor boolean,p_order_writer boolean"
-        }
-      ]
-    },
-    {
       "name": "customer_change_read_scope_internal",
       "locations": [
         {
@@ -16095,6 +16155,17 @@
           "file": "database/functions/activities/legacy_activity_facades.sql",
           "line": 28,
           "arguments": "p_occasion_id bigint"
+        }
+      ]
+    },
+    {
+      "name": "delete_buyer_email_occasion_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/maintenance.sql",
+          "line": 38,
+          "arguments": "p_occasion bigint"
         }
       ]
     },
@@ -16396,7 +16467,7 @@
         {
           "schema": "public",
           "file": "database/functions/others/delete_occasion.sql",
-          "line": 198,
+          "line": 200,
           "arguments": "oc bigint"
         }
       ]
@@ -17109,7 +17180,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 90,
+          "line": 99,
           "arguments": "p_message public.email_messages"
         }
       ]
@@ -17258,17 +17329,6 @@
       ]
     },
     {
-      "name": "enqueue_custom_email_for_actor_v1",
-      "locations": [
-        {
-          "schema": "public",
-          "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 25,
-          "arguments": "p_actor uuid,p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text, p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
-        }
-      ]
-    },
-    {
       "name": "enqueue_eligible_order_tickets_internal",
       "locations": [
         {
@@ -17373,7 +17433,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 59,
+          "line": 12,
           "arguments": "p_actor uuid,p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text, p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
         }
       ]
@@ -17384,7 +17444,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 518,
+          "line": 568,
           "arguments": "p_kind text,p_context jsonb,p_recipient text,p_sealed jsonb,p_dedupe text,p_content_hash text,p_code text,p_expires timestamptz DEFAULT NULL"
         }
       ]
@@ -17769,7 +17829,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 435,
+          "line": 468,
           "arguments": "p_attempt uuid,p_token uuid,p_outcome text,p_provider_id text DEFAULT NULL,p_error text DEFAULT NULL"
         }
       ]
@@ -18965,6 +19025,17 @@
       ]
     },
     {
+      "name": "get_buyer_email_render_context",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/delivery.sql",
+          "line": 59,
+          "arguments": "p_message uuid,p_token uuid"
+        }
+      ]
+    },
+    {
       "name": "get_can_assign_companions_on_occasion",
       "locations": [
         {
@@ -19978,7 +20049,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 531,
+          "line": 581,
           "arguments": "p_message uuid"
         }
       ]
@@ -20583,7 +20654,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 561,
+          "line": 611,
           "arguments": ""
         }
       ]
@@ -22142,7 +22213,7 @@
         {
           "schema": "public",
           "file": "database/functions/abuse/policy.sql",
-          "line": 87,
+          "line": 88,
           "arguments": "p_unit bigint"
         }
       ]
@@ -23028,7 +23099,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 547,
+          "line": 597,
           "arguments": "p_reason text"
         }
       ]
@@ -23342,6 +23413,17 @@
       ]
     },
     {
+      "name": "lock_buyer_email_authority_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/user_permissions/buyer_email.sql",
+          "line": 25,
+          "arguments": "p_actor uuid,p_occasion bigint"
+        }
+      ]
+    },
+    {
       "name": "lock_customer_order_change_internal",
       "locations": [
         {
@@ -23576,6 +23658,17 @@
           "file": "database/functions/scanning/admission.sql",
           "line": 53,
           "arguments": "p_session uuid,p_token text,p_ticket bigint"
+        }
+      ]
+    },
+    {
+      "name": "maintain_buyer_email_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/maintenance.sql",
+          "line": 1,
+          "arguments": ""
         }
       ]
     },
@@ -26066,7 +26159,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 293,
+          "line": 309,
           "arguments": "p_message uuid,p_token uuid,p_prepared jsonb,p_post_action jsonb DEFAULT '{}'"
         }
       ]
@@ -26891,7 +26984,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 468,
+          "line": 507,
           "arguments": ""
         }
       ]
@@ -26913,7 +27006,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 602,
+          "line": 653,
           "arguments": "p_message uuid,p_decision text,p_evidence text,p_provider_id text DEFAULT NULL"
         }
       ]
@@ -26968,7 +27061,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 512,
+          "line": 562,
           "arguments": "p_event jsonb"
         }
       ]
@@ -26979,7 +27072,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 500,
+          "line": 550,
           "arguments": "p_events jsonb"
         }
       ]
@@ -27034,7 +27127,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 574,
+          "line": 624,
           "arguments": ""
         }
       ]
@@ -27045,7 +27138,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 229,
+          "line": 242,
           "arguments": ""
         }
       ]
@@ -27100,7 +27193,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 537,
+          "line": 587,
           "arguments": "p_account text,p_region text,p_rate numeric,p_daily numeric,p_used numeric"
         }
       ]
@@ -27342,7 +27435,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 282,
+          "line": 298,
           "arguments": "p_message uuid,p_token uuid"
         }
       ]
@@ -27540,7 +27633,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 566,
+          "line": 616,
           "arguments": ""
         }
       ]
@@ -28878,7 +28971,7 @@
         {
           "schema": "public",
           "file": "database/functions/abuse/policy.sql",
-          "line": 41,
+          "line": 42,
           "arguments": "p_expected_revision bigint,p_reason text,p_changes jsonb"
         }
       ]
@@ -29571,7 +29664,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/email_operations.sql",
-          "line": 50,
+          "line": 3,
           "arguments": "p_editor boolean,p_viewer boolean,p_manager boolean"
         }
       ]
@@ -29727,6 +29820,17 @@
           "file": "database/functions/ticket_wallet/projection.sql",
           "line": 2,
           "arguments": "p_ticket bigint"
+        }
+      ]
+    },
+    {
+      "name": "try_lock_buyer_email_intent_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/delivery.sql",
+          "line": 27,
+          "arguments": "m public.email_messages"
         }
       ]
     },

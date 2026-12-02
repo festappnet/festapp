@@ -12,7 +12,7 @@ BEGIN
   SELECT unit
   INTO unit_id
   FROM public.occasions
-  WHERE id = oc;
+  WHERE id = oc FOR UPDATE;
 
   IF NOT public.can_delete_occasion_in_unit(unit_id) THEN RAISE EXCEPTION 'User is not manager.'; END IF;
 
@@ -100,7 +100,9 @@ BEGIN
     WHERE occasion = oc;
 
   UPDATE public.email_messages SET workflow_state='cancelled',last_error='occasion_deleted',data='{}',prepared=NULL,recipient=NULL,occasion=NULL,unit=NULL
-    WHERE occasion = oc;
+    WHERE occasion = oc AND message_kind<>'buyer_notice';
+
+  PERFORM public.delete_buyer_email_occasion_internal(oc);
 
   DELETE FROM public.log_emails
     WHERE occasion = oc;

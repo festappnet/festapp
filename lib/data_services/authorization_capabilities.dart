@@ -3,6 +3,7 @@ abstract final class AuthorizationCapabilities {
   static const ticketLayoutsRead = 'ticket_layouts.read';
   static const ticketLayoutsWrite = 'ticket_layouts.write';
   static const ordersRead = 'orders.read';
+  static const ordersBuyerEmailSend = 'orders.buyer_email.send';
   static const ordersWrite = 'orders.write';
   static const occasionsDelete = 'occasions.delete';
   static const bankAccountsUnitManage = 'bank_accounts.unit.manage';
@@ -12,7 +13,6 @@ abstract final class AuthorizationCapabilities {
   static const occasionsCreate = 'occasions.create';
   static const occasionsWrite = 'occasions.write';
   static const usersWrite = 'users.write';
-  static const emailsCustomSend = 'emails.custom.send';
   static const emailTemplatesOccasionRead = 'email_templates.occasion.read';
   static const emailTemplatesOccasionWrite = 'email_templates.occasion.write';
   static const emailTemplatesUnitRead = 'email_templates.unit.read';

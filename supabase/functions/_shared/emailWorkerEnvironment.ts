@@ -1,3 +1,16 @@
+// Existing payment, order access and Wallet envelopes share this key with email.
+const payloadWorkers = new Set([
+  'apple-wallet', 'auth-email-hook', 'buyer-email', 'confirm-account-deletion',
+  'customer-order-access', 'customer-order-changes', 'google-auth-callback',
+  'google-auth-complete', 'google-auth-start', 'manage-member-access',
+  'organizer-contact', 'payment-checkout', 'payment-connect', 'payment-reconcile',
+  'payment-return', 'payment-webhook', 'process-email-queue', 'register',
+  'request-account-deletion', 'sale-opening-notifications', 'send-app-links',
+  'send-email', 'send-reset-password-link', 'send-ticket-order', 'stripe-checkout',
+  'stripe-connect', 'stripe-connect-callback', 'stripe-reconcile', 'stripe-return',
+  'stripe-webhook', 'sync-ticket-wallet', 'ticket-wallet', 'waitlist-commands',
+]);
+
 /** Provider and bank-control credentials belong only to their authenticated workers. */
 export function emailWorkerEnvironment(
   service: string,
@@ -14,6 +27,8 @@ export function emailWorkerEnvironment(
     if (name === 'ASSET_CLEANUP_SERVICE_SECRET') return service === 'confirm-account-deletion';
     if (name === 'TICKET_FONT_SERVICE_SECRET') return ['download-ticket', 'preview-ticket-layout', 'process-email-queue'].includes(service);
     if (name.startsWith('FESTAPP_MONITORING_')) return false;
+    if (name === 'EMAIL_PAYLOAD_KEY') return payloadWorkers.has(service);
+    if (service === 'buyer-email' && (name === 'AUTH_EMAIL_HOOK_SECRET' || name === 'EMAIL_SNS_TOPIC_ARN')) return false;
     if (name.startsWith('EMAIL_SES_')) return service === 'process-email-queue';
     if (name.startsWith('BANKSYNC_CONTROL_KEY')) return control;
     if (name === 'BANKSYNC_TENANT_ADMIN_KEY') return control || service === 'fetch-transactions' || service === 'notification-center-maintain';

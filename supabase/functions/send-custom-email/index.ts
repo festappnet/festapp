@@ -1,8 +1,5 @@
 import { authoringPreviewResponse } from "./authoringPreview.ts";
-import { emailRpc } from "../_shared/emailQueueClient.ts";
-import { enqueueAndAwaitEmail } from "../_shared/emailQueueClient.ts";
 import {
-  getSupabaseUser,
   createUserClient,
   supabaseAdmin,
   getEmailTemplateAndWrapper,
@@ -91,97 +88,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Expecting a request body with:
-    // - template: a full email template model object (with html, subject, occasion, etc.)
-    // - subs: a record of substitutions
-    // - email: the recipient's email address
-    const { template, subs, email } = reqData;
-
-    if (!template || !subs || !email) {
-      return new Response(
-        JSON.stringify({
-          error: "Missing required fields: template, subs, or email",
-        }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 400,
-        },
-      );
-    }
-
-    // Ensure that the template contains an 'occasion' (or organization) field to check editor permission.
-    if (!template.occasion) {
-      return new Response(
-        JSON.stringify({
-          error: "Template does not contain occasion information",
-        }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 400,
-        },
-      );
-    }
-
-    // Get the authenticated user from the Authorization header.
-    const authHeader = req.headers.get("Authorization") || "";
-    const user = await getSupabaseUser(authHeader);
-    if (!user?.user?.id) {
-      return new Response(
-        JSON.stringify({ error: "Authentication required" }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 401,
-        },
-      );
-    }
-
-    // Verify that the user is an editor for the occasion specified in the template.
-    const userId = user.user.id;
-    const { data: isEditor, error: permissionError } = await createUserClient(authHeader)
-      .rpc("can_send_custom_email", { p_occasion: template.occasion });
-
-    if (permissionError || isEditor !== true) {
-      console.error(
-        `User ${userId} is not an editor for occasion ${template.occasion}`,
-      );
-      return new Response(
-        JSON.stringify({ error: "Forbidden: User is not an editor" }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 403,
-        },
-      );
-    }
-
-    const occasion = await emailRpc("get_email_occasion_context", {
-      p_occasion: template.occasion,
-    });
-    await enqueueAndAwaitEmail({
-      to: email,
-      kind: "custom",
-      ...(reqData.requestId
-        ? { dedupeKey: `custom:${userId}:${reqData.requestId}` }
-        : {}),
-      templateCode: template.code,
-      context: {
-        organization: occasion.organization,
-        actor_id: userId,
-        unit: occasion.unit,
-        occasion: template.occasion,
-      },
-      substitutions: subs,
-      template,
-      from: `Festapp <${_DEFAULT_EMAIL}>`,
-    }, {
-      enqueuePrepared: (parameters) => emailRpc("enqueue_custom_email_for_actor_v1", {
-        ...parameters, p_actor: userId,
-      }),
-    });
-
-    return new Response(JSON.stringify({ email }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 200,
-    });
+    return Response.json({ error: "Unsupported preview action" }, { status: 400, headers: corsHeaders });
   } catch (error) {
     console.error("Unexpected error:", error);
     return new Response(

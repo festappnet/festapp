@@ -12,8 +12,14 @@ import '../ticket_layout/views/ticket_email_preview.dart';
 import '../ticket_layout/ticket_delivery_strings.dart';
 
 class EmailAuthoringProvider extends TemplateAuthoringProvider {
-  EmailAuthoringProvider(this.template, {required this.field, this.scenario});
+  EmailAuthoringProvider(
+    this.template, {
+    required this.field,
+    this.scenario,
+    this.sampleValues = const {},
+  });
   final EmailTemplateModel template;
+  final Map<String, String> sampleValues;
   bool inlineTicketsEnabled = false;
   Set<TicketWalletProvider> walletProviders = const {};
   bool get walletTicketsEnabled => walletProviders.isNotEmpty;
@@ -111,7 +117,7 @@ class EmailAuthoringProvider extends TemplateAuthoringProvider {
       repeatable: sub.definition.repeatable,
       example: rich
           ? sub.description
-          : scenario?.values[code] ?? sub.defaultValue,
+          : scenario?.values[code] ?? sampleValues[code] ?? sub.defaultValue,
       block: !singleLine && sub.definition.bodyBlock,
       url: sub.kind == EmailValueKind.url,
     );

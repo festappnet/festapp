@@ -1,0 +1,509 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/email_templates/email_preview_html.dart';
+import 'package:fstapp/components/eshop/buyer_email_strings.dart';
+import 'package:fstapp/components/eshop/db_orders.dart';
+import 'package:fstapp/components/html/rich_html_editor.dart';
+import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/components/unit/verification/verification_strings.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:fstapp/components/eshop/views/buyer_email_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:super_editor/super_editor.dart'
+    show DocumentKeys, StandardEditables;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../support/fixtures/localization_log_fixture.dart';
+
+const _batch = {
+  'id': 'batch',
+  'kind': 'notice',
+  'total': 4,
+  'createdAt': '2026-12-02T08:00:00Z',
+  'counts': {'waiting': 4},
+};
+
+Map<String, dynamic> _preview(int count) => {
+  'previewId': 'preview',
+  'recipients': count,
+  'recipientList': [
+    for (var index = 1; index <= count; index++)
+      {'id': 'recipient-$index', 'address': 'buyer$index@example.invalid'},
+  ],
+  'missing': 0,
+  'suppressed': 0,
+  'testAvailable': false,
+  'preview': {
+    'subject': 'New venue',
+    'heading': 'Organizer message',
+    'replyTo': 'fixture@example.com',
+    'html': '<h2>Organizer message</h2><p>The venue has moved.</p>',
+  },
+};
+
+void main() {
+  setUp(() {
+    final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
+    addTearDown(logs.dispose);
+  });
+
+  RichHtmlEditor editor(WidgetTester tester, {required bool subject}) =>
+      tester.widget<RichHtmlEditor>(
+        subject
+            ? find.byType(RichHtmlEditor).first
+            : find.byType(RichHtmlEditor).last,
+      );
+
+  Future<void> open(
+    WidgetTester tester,
+    BuyerEmailCommand command, {
+    ValueNotifier<bool>? allowed,
+    Future<void> Function()? refreshRights,
+  }) async {
+    tester.view.physicalSize = const Size(1100, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: allowed ?? ValueNotifier(true),
+            builder: (_, _) => BuyerEmailDialog(
+              allowed: () => allowed?.value ?? true,
+              occasionTitle: 'Spring concert',
+              command: command,
+              refreshRights: refreshRights ?? () async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await editor(
+      tester,
+      subject: true,
+    ).controller.pasteHtml('<p>New venue</p>');
+    await editor(
+      tester,
+      subject: false,
+    ).controller.pasteHtml('<p>The venue has moved.</p>');
+    await tester.pump();
+  }
+
+  Future<void> tap(WidgetTester tester, String label) async {
+    final target = find.text(label).first;
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> authorizeSend(WidgetTester tester) async {
+    await tap(tester, BuyerEmailStrings.preview);
+    await tap(tester, BuyerEmailStrings.purpose);
+    await tap(tester, BuyerEmailStrings.confirm(4));
+    await tap(tester, BuyerEmailStrings.send);
+  }
+
+  testWidgets('locked action opens verification for the current organizer', (
+    tester,
+  ) async {
+    final rights = RightsService.occasionLinkModelNotifier;
+    addTearDown(() => rights.value = null);
+    final organizer = OccasionLinkModel.fromJson({
+      'code': 200,
+      'occasion': {'id': 42},
+      'unit': {'id': 7},
+      'user_info': {'id': 'organizer'},
+      'capabilities': {
+        AuthorizationCapabilities.unitLegalProfileWrite: true,
+        AuthorizationCapabilities.ordersRead: true,
+        AuthorizationCapabilities.ordersBuyerEmailSend: true,
+      },
+    });
+    rights.value = organizer;
+    final router = RootStackRouter.build(
+      routes: [
+        AutoRoute(
+          page: PageInfo(
+            'Orders',
+            builder: (_) =>
+                const Scaffold(body: BuyerEmailAction(occasionId: 42)),
+          ),
+          path: '/',
+        ),
+        AutoRoute(
+          page: PageInfo(
+            'Verification',
+            builder: (data) => Scaffold(
+              body: Text('Verification for unit ${data.params.getInt('id')}'),
+            ),
+          ),
+          path: '/unit/:id/edit/settings/legal-profile',
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router.config()));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.mail_outline), findsOneWidget);
+
+    rights.value = organizer.copyWith(
+      capabilities: {
+        ...organizer.capabilities,
+        AuthorizationCapabilities.ordersBuyerEmailSend: false,
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tap(tester, BuyerEmailStrings.open);
+    expect(find.text(BuyerEmailStrings.verificationRequired), findsOneWidget);
+    expect(find.byType(BuyerEmailDialog), findsNothing);
+    expect(find.byType(RichHtmlEditor), findsNothing);
+    await tap(tester, VerificationStrings.text('title'));
+    expect(find.text('Verification for unit 7'), findsOneWidget);
+
+    await router.maybePop();
+    rights.value = organizer.copyWith(
+      capabilities: {AuthorizationCapabilities.ordersRead: true},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(BuyerEmailStrings.open), findsNothing);
+  });
+
+  testWidgets(
+    'the shared chooser renders an inline variable and invalidates the preview',
+    (tester) async {
+      final requests = <Map<String, dynamic>>[];
+      await open(tester, (request) async {
+        requests.add(request);
+        return _preview(4);
+      });
+      await tap(tester, BuyerEmailStrings.preview);
+      expect(find.text(BuyerEmailStrings.send), findsOneWidget);
+
+      final body = editor(tester, subject: false).controller;
+      final greeting = body.authoring!.entry('greeting')!;
+      await tester.tap(find.byIcon(Icons.alternate_email).last);
+      await tester.pumpAndSettle();
+      await tap(tester, greeting.label);
+
+      expect(find.text(greeting.label), findsOneWidget);
+      expect(find.text('{{greeting}}', findRichText: true), findsNothing);
+      expect(find.text(BuyerEmailStrings.send), findsNothing);
+      await tap(tester, BuyerEmailStrings.preview);
+      expect(requests.last['draft']['body'], contains('{{greeting}}'));
+    },
+  );
+
+  testWidgets('rich clipboard content stays plain in the outgoing draft', (
+    tester,
+  ) async {
+    Map<String, dynamic>? request;
+    await open(tester, (value) async {
+      request = value;
+      return _preview(4);
+    });
+
+    final subject = editor(tester, subject: true).controller;
+    final body = editor(tester, subject: false).controller;
+    subject.reset('<p>{{occasionTitle}}</p>');
+    body.reset('<p></p>');
+    await tester.pump();
+    await body.pasteHtml(
+      '<p><b>{{greeting}}</b></p><p><a href="https://example.invalid">'
+      'The venue has moved.</a><img src="https://example.invalid/image"></p>',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spring concert'), findsOneWidget);
+    expect(find.byIcon(Icons.format_bold), findsNothing);
+    expect(find.byIcon(Icons.link), findsNothing);
+    await tap(tester, BuyerEmailStrings.preview);
+    expect(request!['draft'], {
+      'subject': '{{occasionTitle}}',
+      'body': '{{greeting}}\nThe venue has moved.',
+    });
+  });
+
+  testWidgets('send requirements stay visible above the desktop actions', (
+    tester,
+  ) async {
+    await open(tester, (_) async {
+      final preview = _preview(4);
+      (preview['preview'] as Map)['html'] = List.filled(
+        25,
+        '<p>This long preview must scroll.</p>',
+      ).join();
+      return preview;
+    });
+    await tap(tester, BuyerEmailStrings.preview);
+
+    expect(find.text(BuyerEmailStrings.purpose).hitTestable(), findsOneWidget);
+    expect(
+      find.text(BuyerEmailStrings.confirm(4)).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text(BuyerEmailStrings.send).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recipient selection changes the confirmed count and payload', (
+    tester,
+  ) async {
+    Map<String, dynamic>? send;
+    await open(tester, (request) async {
+      if (request['action'] == 'preview') return _preview(4);
+      send = request;
+      return _batch;
+    });
+    await tap(tester, BuyerEmailStrings.preview);
+    await tap(tester, BuyerEmailStrings.purpose);
+    await tap(tester, BuyerEmailStrings.confirm(4));
+    await tap(tester, BuyerEmailStrings.editRecipients);
+    await tap(tester, BuyerEmailStrings.excludeAllRecipients);
+    expect(find.text(BuyerEmailStrings.recipients(0)), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, BuyerEmailStrings.send),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, BuyerEmailStrings.selectAllRecipients);
+    await tap(tester, 'buyer2@example.invalid');
+    await tap(tester, BuyerEmailStrings.hideRecipients);
+
+    expect(find.text(BuyerEmailStrings.recipients(3)), findsOneWidget);
+    expect(find.text(BuyerEmailStrings.excluded(1)), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, BuyerEmailStrings.send),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, BuyerEmailStrings.confirm(3));
+    await tap(tester, BuyerEmailStrings.send);
+    expect(send!['confirmedCount'], 3);
+    expect(send!['excludedRecipientIds'], ['recipient-2']);
+  });
+
+  testWidgets(
+    'message preview renders email HTML and rejects untrusted images',
+    (tester) async {
+      const untrusted = 'https://other.example.invalid/banner.jpg';
+      final response = _preview(4);
+      final message = response['preview'] as Map;
+      message['bannerUrl'] = untrusted;
+      message['html'] = '<p>Rendered notice</p><img src="$untrusted">';
+      await open(tester, (_) async => response);
+      await tap(tester, BuyerEmailStrings.preview);
+      final preview = tester.widget<EmailPreviewHtml>(
+        find.byType(EmailPreviewHtml),
+      );
+      expect(preview.html, contains('Rendered notice'));
+      expect(preview.allowedRemoteImageSources, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'the caret follows focus between the subject and body',
+    (tester) async {
+      await open(tester, (_) async => _preview(4));
+      final subject = editor(tester, subject: true).controller;
+      final body = editor(tester, subject: false).controller;
+      final subjectField = find.byType(RichHtmlEditor).first;
+      final bodyField = find.byType(RichHtmlEditor).last;
+
+      for (final (active, activeField, inactiveField) in [
+        (subject, subjectField, bodyField),
+        (body, bodyField, subjectField),
+        (subject, subjectField, bodyField),
+      ]) {
+        active.focusNode.requestFocus();
+        await tester.pumpAndSettle();
+        expect(active.focusNode.hasPrimaryFocus, isTrue);
+        expect(subject.editor.composer.selection, isNotNull);
+        expect(body.editor.composer.selection, isNotNull);
+        final caret = find.byKey(DocumentKeys.caret);
+        expect(
+          find.descendant(of: activeField, matching: caret),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: inactiveField, matching: caret),
+          findsNothing,
+        );
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets('empty audience and lost context disable send', (tester) async {
+    final allowed = ValueNotifier(true);
+    int commands = 0;
+    await open(tester, (_) async {
+      commands++;
+      return _preview(0);
+    }, allowed: allowed);
+    await tap(tester, BuyerEmailStrings.preview);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, BuyerEmailStrings.send),
+          )
+          .onPressed,
+      isNull,
+    );
+    allowed.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text(BuyerEmailStrings.send), findsNothing);
+    expect(find.text(BuyerEmailStrings.denied), findsOneWidget);
+    expect(commands, 1);
+  });
+
+  testWidgets(
+    'audience conflict requires a new preview and preserves the draft',
+    (tester) async {
+      await open(tester, (request) async {
+        if (request['action'] == 'preview') return _preview(4);
+        throw const FunctionException(
+          status: 409,
+          details: {'code': 'buyer_email_audience_changed'},
+        );
+      });
+      await authorizeSend(tester);
+      expect(find.text(BuyerEmailStrings.changed), findsOneWidget);
+      expect(find.text(BuyerEmailStrings.send), findsNothing);
+      expect(
+        editor(tester, subject: false).controller.plainText,
+        'The venue has moved.',
+      );
+    },
+  );
+
+  testWidgets('budget rejection keeps confirmed preview available', (
+    tester,
+  ) async {
+    await open(tester, (request) async {
+      if (request['action'] == 'preview') return _preview(4);
+      throw const FunctionException(status: 429);
+    });
+    await authorizeSend(tester);
+    expect(find.text(BuyerEmailStrings.limit), findsOneWidget);
+    expect(find.text(BuyerEmailStrings.send), findsOneWidget);
+  });
+
+  testWidgets(
+    'timeout recovers the committed batch using the original request',
+    (tester) async {
+      String? original;
+      await open(tester, (request) async {
+        switch (request['action']) {
+          case 'preview':
+            return _preview(4);
+          case 'send':
+            original = request['requestId'] as String;
+            throw TimeoutException('fixture');
+          default:
+            expect(request['requestId'], original);
+            return _batch;
+        }
+      });
+      await authorizeSend(tester);
+      expect(find.text(BuyerEmailStrings.unknown), findsOneWidget);
+      await tap(tester, BuyerEmailStrings.recover);
+      expect(find.text(BuyerEmailStrings.queued), findsOneWidget);
+      expect(find.text(BuyerEmailStrings.result('waiting', 4)), findsOneWidget);
+    },
+  );
+
+  testWidgets('revoked organizer context refreshes and preserves the draft', (
+    tester,
+  ) async {
+    var refreshes = 0;
+    await open(
+      tester,
+      (request) async {
+        if (request['action'] == 'preview') return _preview(4);
+        throw const FunctionException(status: 403);
+      },
+      refreshRights: () async {
+        refreshes++;
+      },
+    );
+    await authorizeSend(tester);
+    expect(find.text(BuyerEmailStrings.denied), findsOneWidget);
+    expect(
+      editor(tester, subject: false).controller.plainText,
+      'The venue has moved.',
+    );
+    expect(find.text(BuyerEmailStrings.send), findsNothing);
+    expect(refreshes, 1);
+  });
+  test('Orders read retains a standalone product without a ticket', () async {
+    await Supabase.initialize(
+      url: 'https://fixture.invalid',
+      publishableKey: 'fixture',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+      httpClient: MockClient((request) async {
+        expect(request.url.path, endsWith('/get_orders_tab_data'));
+        return http.Response(
+          jsonEncode({
+            for (final section in [
+              'spots',
+              'product_types',
+              'tickets',
+              'payment_info',
+              'forms',
+              'orders_history',
+              'users',
+            ])
+              section: [],
+            'orders': [
+              {
+                'id': 42,
+                'order_sequence': 1,
+                'order_symbol': 'FIXTURE',
+                'created_at': '2026-12-02T08:00:00Z',
+                'state': 'paid',
+                'data': {'email': 'buyer@example.invalid'},
+              },
+            ],
+            'products': [
+              {'id': 7, 'title': 'Program booklet'},
+            ],
+            'order_product_ticket': [
+              {'id': 1, 'order': 42, 'product': 7, 'ticket': null},
+            ],
+          }),
+          200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(() => Supabase.instance.dispose());
+    final order = (await DbOrders.getOrdersTabData(occasionLink: 'fixture'))
+        .orders
+        .single;
+    expect(order.relatedTickets, isEmpty);
+    expect(order.relatedProducts!.single.id, 7);
+  });
+}

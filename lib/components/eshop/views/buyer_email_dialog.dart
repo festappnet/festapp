@@ -1,0 +1,771 @@
+import 'package:auto_route/auto_route.dart';
+import 'package:festapp_core/email_templates.dart';
+import 'package:fstapp/components/email_templates/db_email_templates.dart';
+import 'package:fstapp/components/email_templates/email_authoring_provider.dart';
+import 'package:fstapp/components/email_templates/email_template_model.dart';
+import 'package:fstapp/components/email_templates/email_preview_html.dart';
+import 'package:fstapp/components/html/rich_html_editor.dart';
+import 'package:fstapp/components/html/rich_html_editor_controller.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
+import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/components/unit/verification/verification_strings.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+import 'package:intl/intl.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../buyer_email_strings.dart';
+
+typedef _Recipient = ({String id, String address});
+
+typedef BuyerEmailCommand = Future<Map<String, dynamic>> Function(
+  Map<String, dynamic> request,
+);
+
+bool _canComposeBuyerEmail(int occasionId) =>
+    RightsService.currentOccasionId() == occasionId &&
+    RightsService.hasCapability(AuthorizationCapabilities.ordersBuyerEmailSend);
+
+class BuyerEmailAction extends StatelessWidget {
+  const BuyerEmailAction({super.key, required this.occasionId});
+
+  final int occasionId;
+
+  int? get _verificationUnitId =>
+      RightsService.currentOccasionId() == occasionId &&
+          RightsService.occasionLinkModel?.demoReadOnly == false &&
+          RightsService.hasCapability(AuthorizationCapabilities.ordersRead) &&
+          RightsService.hasCapability(
+            AuthorizationCapabilities.unitLegalProfileWrite,
+          )
+      ? RightsService.currentUnit()?.id
+      : null;
+
+  Future<void> _open(BuildContext context) async {
+    if (_canComposeBuyerEmail(occasionId)) {
+      await _showBuyerEmailDialog(context, occasionId);
+      return;
+    }
+    final unitId = _verificationUnitId;
+    if (unitId == null) return;
+    final actor = RightsService.currentUser()?.id;
+
+    final openVerification = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text(BuyerEmailStrings.unavailable),
+        content: Text(BuyerEmailStrings.verificationRequired),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(VerificationStrings.text('title')),
+          ),
+        ],
+      ),
+    );
+    if (openVerification == true &&
+        context.mounted &&
+        _verificationUnitId == unitId &&
+        RightsService.currentUser()?.id == actor) {
+      await pushRootPath(
+        context.router.root,
+        NavigationPaths.unitLegalProfile(unitId),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: RightsService.occasionLinkModelNotifier,
+    builder: (context, _) {
+      final canCompose = _canComposeBuyerEmail(occasionId);
+      if (!canCompose && _verificationUnitId == null) {
+        return const SizedBox.shrink();
+      }
+      return TextButton.icon(
+        style: canCompose
+            ? null
+            : TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        onPressed: () => _open(context),
+        icon: Icon(canCompose ? Icons.mail_outline : Icons.lock_outline),
+        label: Text(BuyerEmailStrings.open),
+      );
+    },
+  );
+}
+
+Future<void> _showBuyerEmailDialog(BuildContext context, int occasionId) async {
+  final actor = RightsService.currentUser()?.id;
+  bool allowed() =>
+      actor != null &&
+      RightsService.currentUser()?.id == actor &&
+      _canComposeBuyerEmail(occasionId);
+  if (!allowed()) return;
+  final occasionTitle = RightsService.currentOccasion()?.title;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => ListenableBuilder(
+      listenable: RightsService.occasionLinkModelNotifier,
+      builder: (_, _) => BuyerEmailDialog(
+        occasionTitle: occasionTitle,
+        allowed: allowed,
+        refreshRights: RightsService.refreshAfterAuthorizationChange,
+        command: (request) async {
+          final response = await Supabase.instance.client.functions
+              .invoke(
+                'buyer-email',
+                body: {...request, 'occasionId': occasionId},
+              )
+              .timeout(const Duration(seconds: 20));
+          return Map<String, dynamic>.from(response.data as Map);
+        },
+      ),
+    ),
+  );
+}
+
+class BuyerEmailDialog extends StatefulWidget {
+  const BuyerEmailDialog({
+    super.key,
+    required this.allowed,
+    required this.command,
+    required this.refreshRights,
+    this.occasionTitle,
+  });
+
+  final String? occasionTitle;
+  final bool Function() allowed;
+  final BuyerEmailCommand command;
+  final Future<void> Function() refreshRights;
+
+  @override
+  State<BuyerEmailDialog> createState() => _BuyerEmailDialogState();
+}
+
+class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
+  late final RichHtmlEditorController _subject;
+  late final RichHtmlEditorController _body;
+  final _contentScroll = ScrollController();
+  final _history = <Map<String, dynamic>>[];
+  final _excludedAddresses = <String>{};
+  bool _showRecipients = false;
+  Map<String, dynamic>? _preview;
+  Map<String, dynamic>? _result;
+  Map<String, dynamic>? _unresolved;
+  bool _purpose = false;
+  bool _countConfirmed = false;
+  bool _busy = false;
+  bool _blocked = false;
+  bool _showHistory = false;
+  bool _moreHistory = false;
+  String? _feedback;
+
+  bool get _enabled => widget.allowed() && !_blocked;
+  Map<String, String> get _draft => {
+    'subject': _subject.plainText,
+    'body': _body.plainText,
+  };
+
+  List<_Recipient> _recipientsFor(Map<String, dynamic> preview) => [
+    for (final row in preview['recipientList'] as List)
+      (id: row['id'] as String, address: row['address'] as String),
+  ];
+
+  bool _selected(_Recipient recipient) =>
+      !_excludedAddresses.contains(recipient.address.toLowerCase());
+
+  void _selectRecipient(_Recipient recipient, bool selected) {
+    final address = recipient.address.toLowerCase();
+    if (selected) {
+      _excludedAddresses.remove(address);
+    } else {
+      _excludedAddresses.add(address);
+    }
+  }
+
+  void _clearRecipientSelection() {
+    _excludedAddresses.clear();
+    _showRecipients = false;
+  }
+
+  @override
+  void didUpdateWidget(covariant BuyerEmailDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.allowed()) {
+      _preview = null;
+      _countConfirmed = false;
+      _clearRecipientSelection();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final template = EmailTemplateModel(code: 'BUYER_NOTICE');
+    final sampleValues = {'occasionTitle': widget.occasionTitle ?? ''};
+    RichHtmlEditorController editor(EmailTargetField field) =>
+        RichHtmlEditorController(
+          owner: const HtmlMediaOwner.none(),
+          profile: HtmlContentProfile.emailContent,
+          plainTextOnly: true,
+          authoring: EmailAuthoringProvider(
+            template,
+            field: field,
+            sampleValues: sampleValues,
+          ),
+        )..addListener(_edit);
+    _subject = editor(EmailTargetField.subject);
+    _body = editor(EmailTargetField.body);
+  }
+
+  @override
+  void dispose() {
+    _contentScroll.dispose();
+    _subject.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _edit() => setState(() {
+    _preview = null;
+    _purpose = false;
+    _countConfirmed = false;
+    _feedback = null;
+  });
+
+  Future<void> _execute(
+    Map<String, dynamic> request,
+    void Function(Map<String, dynamic>) accept,
+  ) async {
+    if (_busy || !_enabled) return;
+    final action = request['action'];
+    final writes = action == 'send' || action == 'test';
+    setState(() {
+      _busy = true;
+      if (writes) _unresolved = request;
+      _feedback = null;
+    });
+    try {
+      final result = await widget.command(request);
+      if (mounted && _enabled) setState(() => accept(result));
+    } on FunctionException catch (error) {
+      if (!mounted) return;
+      final status = error.status;
+      final details = error.details;
+      final code = details is Map ? details['code'] : null;
+      final denied =
+          (status == 401 || status == 403) &&
+          code != 'buyer_email_test_unavailable';
+      setState(() {
+        if (writes && status >= 500) _unresolved = request;
+        if (writes && status < 500) _unresolved = null;
+        _blocked = denied;
+        if (denied) {
+          _preview = null;
+          _clearRecipientSelection();
+        }
+        if (status == 409) {
+          _preview = null;
+          _countConfirmed = false;
+        }
+        _feedback = switch (status) {
+          400 => BuyerEmailStrings.invalid,
+          401 => BuyerEmailStrings.denied,
+          403 =>
+            denied
+                ? BuyerEmailStrings.denied
+                : BuyerEmailStrings.testUnavailable,
+          404 when _unresolved != null => BuyerEmailStrings.notFound,
+          404 || 409 => BuyerEmailStrings.changed,
+          429 => BuyerEmailStrings.limit,
+          _ => writes ? BuyerEmailStrings.unknown : BuyerEmailStrings.error,
+        };
+      });
+      if (denied) await widget.refreshRights();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (writes) _unresolved = request;
+        _feedback = _unresolved != null
+            ? BuyerEmailStrings.unknown
+            : BuyerEmailStrings.error;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _previewDraft() {
+    final draft = _draft;
+    _execute({'action': 'preview', 'draft': draft}, (result) {
+      if (_subject.plainText != draft['subject'] ||
+          _body.plainText != draft['body']) {
+        return;
+      }
+      _preview = result;
+      _countConfirmed = false;
+    });
+  }
+
+  void _acceptSend(Map<String, dynamic> result) {
+    _unresolved = null;
+    _result = result;
+    _feedback = BuyerEmailStrings.queued;
+    if (result['kind'] == 'notice') {
+      _preview = null;
+      _clearRecipientSelection();
+      _purpose = false;
+      _countConfirmed = false;
+    }
+  }
+
+  void _send({required bool test}) {
+    final preview = _preview!;
+    final recipients = _recipientsFor(preview);
+    final excluded = [
+      for (final recipient in recipients)
+        if (!_selected(recipient)) recipient.id,
+    ];
+    _execute({
+      'action': test ? 'test' : 'send',
+      'draft': _draft,
+      'requestId': const Uuid().v4(),
+      if (!test) ...{
+        'previewId': preview['previewId'],
+        'confirmedCount': recipients.length - excluded.length,
+        'excludedRecipientIds': excluded,
+        'operational': _purpose,
+      },
+    }, _acceptSend);
+  }
+
+  void _historyPage({bool older = false}) => _execute(
+    {'action': 'history', if (older) 'before': _history.last['id']},
+    (result) {
+      if (!older) _history.clear();
+      final rows = (result['batches'] as List).cast<Map<String, dynamic>>();
+      _history.addAll(rows);
+      _showHistory = true;
+      _moreHistory = rows.length == 20;
+    },
+  );
+
+  Widget _summary(Map<String, dynamic> batch) {
+    final date = DateTime.parse(batch['createdAt'] as String).toLocal();
+    final counts = batch['counts'] as Map;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${batch['kind'] == 'test' ? BuyerEmailStrings.test : BuyerEmailStrings.recipients(batch['total'] as int)} · ${DateFormat.yMd().add_jm().format(date)}',
+          ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (final kind in [
+                'waiting',
+                'accepted',
+                'delivered',
+                'undeliverable',
+                'skipped',
+                'failed',
+                'unknown',
+              ])
+                Text(BuyerEmailStrings.result(kind, counts[kind] ?? 0)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editorField({
+    required String label,
+    required RichHtmlEditorController controller,
+    required bool enabled,
+  }) => InputDecorator(
+    decoration: InputDecoration(
+      labelText: label,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      border: const OutlineInputBorder(),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+    ),
+    child: Semantics(
+      label: label,
+      textField: true,
+      enabled: enabled,
+      onTap: enabled ? controller.focusNode.requestFocus : null,
+      child: RichHtmlEditor(controller: controller, enabled: enabled),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = _enabled ? _preview : null;
+    final recipients = preview == null
+        ? const <_Recipient>[]
+        : _recipientsFor(preview);
+    final count = recipients.where(_selected).length;
+    final message = preview?['preview'] as Map?;
+    final bannerUrl = message?['bannerUrl'] as String?;
+    final result = _enabled ? _result : null;
+    final unresolved = _unresolved;
+    final canEdit = _enabled && !_busy && unresolved == null;
+    final canAct = _enabled && !_busy;
+    final canClose = !_busy;
+    final media = MediaQuery.of(context);
+    final pinConfirmation =
+        media.size.width >= 580 &&
+        media.size.height - media.viewInsets.bottom >= 650 &&
+        media.textScaler.scale(16) <= 20;
+    final confirmation = preview != null && count > 0
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Divider(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(BuyerEmailStrings.purpose),
+                value: _purpose,
+                onChanged: canEdit
+                    ? (value) => setState(() => _purpose = value == true)
+                    : null,
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(BuyerEmailStrings.confirm(count)),
+                value: _countConfirmed,
+                onChanged: canEdit
+                    ? (value) => setState(() => _countConfirmed = value == true)
+                    : null,
+              ),
+            ],
+          )
+        : null;
+    void close() => Navigator.of(context).pop();
+    return PopScope(
+      canPop: canClose,
+      child: AppAlertDialog(
+        title: Text(BuyerEmailStrings.open),
+        onClose: close,
+        dismissible: canClose,
+        constraints: const BoxConstraints(maxWidth: 680),
+        content: SizedBox(
+          width: 640,
+          height: preview != null || _showHistory
+              ? 570
+              : result != null
+              ? 440
+              : 330,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Scrollbar(
+                  controller: _contentScroll,
+                  thumbVisibility: preview != null || _showHistory,
+                  child: SingleChildScrollView(
+                    controller: _contentScroll,
+                    padding: const EdgeInsetsDirectional.only(top: 8, end: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _editorField(
+                          label: BuyerEmailStrings.subject,
+                          controller: _subject,
+                          enabled: canEdit,
+                        ),
+                        const SizedBox(height: 12),
+                        _editorField(
+                          label: BuyerEmailStrings.body,
+                          controller: _body,
+                          enabled: canEdit,
+                        ),
+                        if (preview != null && message != null) ...[
+                          const Divider(),
+                          Text(
+                            BuyerEmailStrings.recipients(count),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          if (count < recipients.length)
+                            Text(
+                              BuyerEmailStrings.excluded(
+                                recipients.length - count,
+                              ),
+                            ),
+                          if (recipients.isNotEmpty)
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton.icon(
+                                onPressed: canEdit
+                                    ? () => setState(() {
+                                        _showRecipients = !_showRecipients;
+                                      })
+                                    : null,
+                                icon: Icon(
+                                  _showRecipients
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                ),
+                                label: Text(
+                                  _showRecipients
+                                      ? BuyerEmailStrings.hideRecipients
+                                      : BuyerEmailStrings.editRecipients,
+                                ),
+                              ),
+                            ),
+                          if (_showRecipients && recipients.isNotEmpty)
+                            _RecipientList(
+                              recipients: recipients,
+                              selected: _selected,
+                              enabled: canEdit,
+                              onChanged: (changed, selected) => setState(() {
+                                for (final recipient in changed) {
+                                  _selectRecipient(recipient, selected);
+                                }
+                                _countConfirmed = false;
+                              }),
+                            ),
+                          if (preview['missing'] != 0)
+                            Text(
+                              BuyerEmailStrings.missing(
+                                preview['missing'] as int,
+                              ),
+                            ),
+                          if (preview['suppressed'] != 0)
+                            Text(
+                              BuyerEmailStrings.suppressed(
+                                preview['suppressed'] as int,
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          SelectableText(
+                            message['subject'] as String,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            BuyerEmailStrings.replyTo(
+                              message['replyTo'] as String,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          EmailPreviewHtml(
+                            html: message['html'] as String,
+                            allowedRemoteImageSources: {
+                              if (bannerUrl != null &&
+                                  EmailAuthoringContext.isCanonicalBanner(
+                                    bannerUrl,
+                                  ))
+                                bannerUrl,
+                            },
+                          ),
+                          if (preview['testAvailable'] != true)
+                            Text(BuyerEmailStrings.testUnavailable),
+                          if (!pinConfirmation && confirmation != null)
+                            confirmation,
+                        ],
+                        if (result != null) ...[
+                          _summary(result),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: canAct
+                                  ? () => _execute({
+                                      'action': 'status',
+                                      'batchId': result['id'],
+                                    }, (value) => _result = value)
+                                  : null,
+                              child: Text(BuyerEmailStrings.refresh),
+                            ),
+                          ),
+                        ],
+                        if (_enabled && _showHistory) ...[
+                          const Divider(),
+                          if (_history.isEmpty)
+                            Text(BuyerEmailStrings.emptyHistory),
+                          for (final batch in _history) _summary(batch),
+                          if (_moreHistory)
+                            TextButton(
+                              onPressed: canAct
+                                  ? () => _historyPage(older: true)
+                                  : null,
+                              child: Text(BuyerEmailStrings.older),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (pinConfirmation && confirmation != null) confirmation,
+              if (_busy) const LinearProgressIndicator(),
+              if (!_enabled || _feedback != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _enabled ? _feedback! : BuyerEmailStrings.denied,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: canAct ? () => _historyPage() : null,
+            child: Text(BuyerEmailStrings.history),
+          ),
+          if (unresolved != null) ...[
+            TextButton(
+              onPressed: canAct
+                  ? () => _execute({
+                      'action': 'status',
+                      'requestId': unresolved['requestId'],
+                    }, _acceptSend)
+                  : null,
+              child: Text(BuyerEmailStrings.recover),
+            ),
+            FilledButton(
+              onPressed: canAct
+                  ? () => _execute(unresolved, _acceptSend)
+                  : null,
+              child: Text(BuyerEmailStrings.retry),
+            ),
+          ] else ...[
+            if (preview == null)
+              FilledButton(
+                onPressed:
+                    canEdit &&
+                        _subject.plainText.trim().isNotEmpty &&
+                        _body.plainText.trim().isNotEmpty
+                    ? _previewDraft
+                    : null,
+                child: Text(BuyerEmailStrings.preview),
+              ),
+            if (preview?['testAvailable'] == true)
+              OutlinedButton(
+                onPressed: canEdit ? () => _send(test: true) : null,
+                child: Text(BuyerEmailStrings.test),
+              ),
+            if (preview != null)
+              FilledButton(
+                onPressed: canEdit && count > 0 && _purpose && _countConfirmed
+                    ? () => _send(test: false)
+                    : null,
+                child: Text(BuyerEmailStrings.send),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RecipientList extends StatefulWidget {
+  const _RecipientList({
+    required this.recipients,
+    required this.selected,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final List<_Recipient> recipients;
+  final bool Function(_Recipient) selected;
+  final bool enabled;
+  final void Function(Iterable<_Recipient>, bool) onChanged;
+
+  @override
+  State<_RecipientList> createState() => _RecipientListState();
+}
+
+class _RecipientListState extends State<_RecipientList> {
+  final _scroll = ScrollController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final recipients = widget.recipients
+        .where((recipient) => recipient.address.toLowerCase().contains(_query))
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          enabled: widget.enabled,
+          onChanged: (value) => setState(() {
+            _query = value.trim().toLowerCase();
+            if (_scroll.hasClients) _scroll.jumpTo(0);
+          }),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            labelText: BuyerEmailStrings.findRecipient,
+          ),
+        ),
+        Wrap(
+          children: [
+            TextButton(
+              onPressed:
+                  widget.enabled &&
+                      widget.recipients.any((r) => !widget.selected(r))
+                  ? () => widget.onChanged(widget.recipients, true)
+                  : null,
+              child: Text(BuyerEmailStrings.selectAllRecipients),
+            ),
+            TextButton(
+              onPressed:
+                  widget.enabled && widget.recipients.any(widget.selected)
+                  ? () => widget.onChanged(widget.recipients, false)
+                  : null,
+              child: Text(BuyerEmailStrings.excludeAllRecipients),
+            ),
+          ],
+        ),
+        if (recipients.isEmpty)
+          Text(BuyerEmailStrings.noMatchingRecipients)
+        else
+          SizedBox(
+            height: (recipients.length * 52.0).clamp(52.0, 208.0),
+            child: Scrollbar(
+              controller: _scroll,
+              child: ListView.builder(
+                controller: _scroll,
+                padding: EdgeInsets.zero,
+                itemExtent: 52,
+                itemCount: recipients.length,
+                itemBuilder: (context, index) {
+                  final recipient = recipients[index];
+                  return CheckboxListTile(
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(recipient.address),
+                    value: widget.selected(recipient),
+                    onChanged: widget.enabled
+                        ? (value) =>
+                              widget.onChanged([recipient], value == true)
+                        : null,
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

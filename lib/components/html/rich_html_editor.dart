@@ -47,6 +47,10 @@ class RichHtmlEditor extends StatefulWidget {
 }
 
 class _RichHtmlEditorState extends State<RichHtmlEditor> {
+  static final _emptyOverlay = FunctionalSuperEditorLayerBuilder(
+    (_, _) => const EmptyContentLayer(),
+  );
+
   // Use the document layout for horizontal caret movement. Waiting for the
   // browser's selection updates can leave the caret behind hardware key events.
   static final _imeKeyboardActions = [
@@ -138,7 +142,8 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   int? _insertionRevision;
   List<TemplateAuthoringEntry> _results = [];
   final _menuScroll = ScrollController();
-  bool get _menuOpen => _explicitChooser || controller.composingTag != null;
+  bool get _menuOpen =>
+      widget.enabled && (_explicitChooser || controller.composingTag != null);
   void _mentionsChanged() {
     if (!mounted) return;
     final query = _explicitChooser
@@ -435,6 +440,12 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     if (keyEvent is KeyDownEvent &&
         (HardwareKeyboard.instance.isMetaPressed ||
             HardwareKeyboard.instance.isControlPressed)) {
+      if (controller.plainTextOnly &&
+          (key == LogicalKeyboardKey.keyB ||
+              key == LogicalKeyboardKey.keyI ||
+              key == LogicalKeyboardKey.keyU)) {
+        return ExecutionInstruction.haltExecution;
+      }
       if (key == LogicalKeyboardKey.keyZ) {
         if (HardwareKeyboard.instance.isShiftPressed) {
           controller.redo();
@@ -457,6 +468,8 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   Editor? _configuredEditor;
   late final SuperEditorAndroidControlsController _android;
   RichHtmlEditorController get controller => widget.controller;
+  bool get _hasEditingFocus =>
+      widget.enabled && controller.focusNode.hasPrimaryFocus;
   @override
   void initState() {
     super.initState();
@@ -517,12 +530,24 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
           }, defaultErrorMessage: HtmlStrings.importFailed);
           return true; // Never fall through to the package's lossy Markdown path.
         });
+    _updateSelectionHandles();
+  }
+
+  void _updateSelectionHandles() {
+    if (_hasEditingFocus) {
+      _android.allowSelectionHandles();
+      _ios?.allowSelectionHandles();
+    } else {
+      _android.preventSelectionHandles();
+      _ios?.preventSelectionHandles();
+    }
   }
 
   void _focusChanged() {
-    // Retain the selection for toolbar actions, but only the focused editor
-    // owns a visible caret. SuperEditor's default overlay ignores focus.
-    if (mounted) setState(() {});
+    // Keep the selection for toolbar actions and rebuild the editing overlays.
+    if (!mounted) return;
+    _updateSelectionHandles();
+    setState(() {});
     _selectionChanged();
   }
 
@@ -535,6 +560,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
           !{TargetPlatform.android, TargetPlatform.iOS}
               .contains(defaultTargetPlatform);
       final show = widget.enabled &&
+          !controller.plainTextOnly &&
           desktop &&
           controller.focusNode.hasFocus &&
           selection != null &&
@@ -610,6 +636,11 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     }
     if (oldWidget.controller != controller ||
         _configuredEditor != controller.editor) _configureIos();
+    if (oldWidget.enabled != widget.enabled) _updateSelectionHandles();
+    if (oldWidget.enabled && !widget.enabled) {
+      _explicitChooser = false;
+      if (_mentionOverlay.isShowing) _mentionOverlay.hide();
+    }
     _selectionChanged();
   }
 
@@ -841,7 +872,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled)
+    if (!widget.enabled && !controller.plainTextOnly)
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (widget.toolbarActions != null) widget.toolbarActions!,
         HtmlView(
@@ -850,7 +881,11 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
             embeddedBlocks: controller.embeddedBlocks,
             imageBytesResolver: controller.media.previewBytes),
       ]);
-    return LayoutBuilder(builder: (context, constraints) {
+    final showCaret = _hasEditingFocus;
+    final caretColor = Theme.of(context).brightness == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final editor = LayoutBuilder(builder: (context, constraints) {
       _documentWidth = constraints.maxWidth;
       return OverlayPortal(
           controller: _mentionOverlay,
@@ -883,6 +918,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                 tooltip: controller.authoring!.insertLabel,
                                                 onPressed: _openMentions,
                                                 icon: const Icon(Icons.alternate_email))),
+                                          if (!controller.plainTextOnly) ...[
                                           _tool(
                                               Icons.format_bold,
                                               HtmlStrings.bold,
@@ -917,6 +953,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                               () => _async(_image),
                                               available:
                                                   controller.owner.canImport),
+                                          ],
                                           _tool(
                                               Icons.content_paste,
                                               HtmlStrings.paste,
@@ -928,7 +965,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                               controller.undo),
                                           _tool(Icons.redo, HtmlStrings.redo,
                                               controller.redo),
-                                          PopupMenuButton<String>(
+                                          if (!controller.plainTextOnly) PopupMenuButton<String>(
                                               icon:
                                                   const Icon(Icons.more_horiz),
                                               onSelected: (value) {
@@ -1068,16 +1105,12 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                 for (final overlay
                                                     in defaultSuperEditorDocumentOverlayBuilders)
                                                   if (overlay is DefaultCaretOverlayBuilder)
-                                                    DefaultCaretOverlayBuilder(
-                                                      caretStyle: overlay
-                                                          .caretStyle
-                                                          .copyWith(
-                                                        color: !controller.focusNode.hasFocus
-                                                            ? Colors.transparent
-                                                            : Theme.of(context).brightness == Brightness.dark
-                                                                ? Colors.white : Colors.black,
-                                                      ),
-                                                    )
+                                                    if (showCaret)
+                                                      DefaultCaretOverlayBuilder(
+                                                        caretStyle: overlay.caretStyle.copyWith(color: caretColor),
+                                                      )
+                                                    else
+                                                      _emptyOverlay
                                                   else
                                                     overlay,
                                               ],
@@ -1251,6 +1284,11 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                         ],
                       ))));
     });
+    if (!controller.plainTextOnly) return editor;
+    return ExcludeFocus(
+      excluding: !widget.enabled,
+      child: IgnorePointer(ignoring: !widget.enabled, child: editor),
+    );
   }
 
   Widget _toolbarLayout(Widget tools) {

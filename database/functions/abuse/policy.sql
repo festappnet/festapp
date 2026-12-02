@@ -25,6 +25,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
   WHEN 'email.transactional' THEN 4 WHEN 'email.send.transactional' THEN 2
   WHEN 'email.ticket_resend' THEN 4 WHEN 'email.send.ticket_resend' THEN 4
   WHEN 'email.send.ordinary' THEN 2 WHEN 'email.send.auth' THEN 2 WHEN 'email.send.commitment' THEN 2
+  WHEN 'buyer_email.preview' THEN 2 WHEN 'buyer_email.test' THEN 3 WHEN 'buyer_email.notice' THEN 4
   ELSE -1 END;
 $$;
 

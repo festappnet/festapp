@@ -127,10 +127,9 @@
     "send-custom-email": {
       "trigger": "client-http",
       "effects": [
-        "database-rpc",
-        "canonical-email-enqueue"
+        "database-rpc"
       ],
-      "mutates_authority": true
+      "mutates_authority": false
     },
     "send-email": {
       "trigger": "database-cron-or-client-http",
@@ -491,6 +490,14 @@
     },
     "customer-order-changes": {
       "trigger": "capability-http",
+      "effects": [
+        "database-rpc",
+        "canonical-email-enqueue"
+      ],
+      "mutates_authority": true
+    },
+    "buyer-email": {
+      "trigger": "client-http",
       "effects": [
         "database-rpc",
         "canonical-email-enqueue"
