@@ -160,11 +160,14 @@ BEGIN
         AND v_transaction.ingest_source IS DISTINCT FROM 'manual' THEN
         PERFORM public.publish_form_measurement_event_internal('order_fully_paid',v_order_id);
       END IF;
-      IF v_transaction.amount>0 AND NOT EXISTS(
+      IF v_transaction.amount>0 AND p_method<>'manual_cash_correction' AND NOT EXISTS(
         SELECT 1 FROM eshop.transaction_pairing_events e
         WHERE e.transaction_snapshot_id=p_transaction_id
-          AND p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id)
-      ) THEN
+          AND (p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id) OR e.method='manual_cash_correction')
+      ) AND NOT (v_transaction.transaction_type IS NOT DISTINCT FROM 'manual' AND EXISTS(
+        SELECT 1 FROM eshop.transaction_pairing_events e
+        WHERE e.method='exact_cash_correction' AND e.details->>'correctionTransactionId'=p_transaction_id::text
+      )) THEN
         SELECT * INTO STRICT v_payment_movement
         FROM public.payment_transaction_movements_internal(p_payment_info_id) m
         WHERE m.transaction_id=p_transaction_id;
@@ -174,12 +177,9 @@ BEGIN
             CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
               THEN 'cash' ELSE 'bank_transfer' END,
             v_payment_movement.amount,upper(trim(v_payment_movement.currency)),v_received_at,
-            coalesce(v_received_at>CASE
-              -- v_target is the locked pre-movement snapshot; a paid deposit
-              -- moves subsequent receipts onto the balance deadline (NULL = on site).
-              WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
-                least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
-              THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+            coalesce(v_received_at>public.payment_due_at_internal(
+              coalesce(v_target.paid,0)-coalesce(v_target.returned,0),
+              v_target.deposit_amount,v_target.deposit_deadline,v_target.deadline),false),false);
         END IF;
       END IF;
     END IF;

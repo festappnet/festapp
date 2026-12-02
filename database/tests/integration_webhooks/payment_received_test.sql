@@ -55,7 +55,7 @@ END $$;
 CREATE FUNCTION pg_temp.payment_routes(sid uuid) RETURNS bigint LANGUAGE sql AS $$
  SELECT count(*) FROM public.integration_webhook_events WHERE payment_recipients @> ARRAY[sid];
 $$;
-CREATE FUNCTION pg_temp.webhook_observe_stripe(attempt uuid,received_at timestamptz,refunded boolean DEFAULT false) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.webhook_observe_stripe(attempt uuid,received_at timestamptz,refunded boolean DEFAULT false,refund_cursor text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE a eshop.stripe_checkout_attempts; c eshop.stripe_connections; event_id text; event jsonb; facts jsonb; movements jsonb;
  lease uuid:=gen_random_uuid(); previous_role text:=current_setting('request.jwt.claim.role',true);
  previous_actor text:=current_setting('request.jwt.claim.sub',true); receipt jsonb;
@@ -74,6 +74,7 @@ BEGIN
  END IF;
  facts:=jsonb_build_object('observedAt',clock_timestamp(),'sessionId','cs_webhook','paymentIntentId','pi_webhook',
    'sessionStatus','complete','movements',movements,'disputes','[]'::jsonb);
+ IF refund_cursor IS NOT NULL THEN facts:=facts||jsonb_build_object('refundCursor',refund_cursor); END IF;
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('request.jwt.claim.sub','',true);
  receipt:=public.ingest_stripe_payment_internal(attempt,lease,event,facts);
@@ -251,14 +252,16 @@ DO $test$
 DECLARE x jsonb:=pg_temp.payment_fixture(300); sid uuid; tid bigint;
 BEGIN
  sid:=pg_temp.webhook_sub(x,ARRAY['net.festapp.order.payment_received.v1']);
- UPDATE eshop.payment_info SET deadline=now()+interval '1 hour',deposit_deadline=now()+interval '20 days' WHERE id=(x->>'payment')::bigint;
- tid:=pg_temp.webhook_bank(x,300);
- UPDATE eshop.payment_info SET deadline=now()-interval '1 day' WHERE id=(x->>'payment')::bigint;
- tid:=pg_temp.webhook_bank(x,400);
- PERFORM assert_eq(pg_temp.payment_payload(x)->'late','false'::jsonb,'balance uses future deposit_deadline, not elapsed deposit deadline');
- UPDATE eshop.payment_info SET deposit_deadline=NULL WHERE id=(x->>'payment')::bigint;
- tid:=pg_temp.webhook_bank(x,300);
- PERFORM assert_eq(pg_temp.payment_payload(x)->'late','false'::jsonb,'balance payable on site has no late deadline');
+ UPDATE eshop.payment_info SET deadline=now()+interval '1 day',deposit_deadline=now()-interval '1 day'
+ WHERE id=(x->>'payment')::bigint;
+ PERFORM assert_eq(public.customer_order_payment_internal((x->>'order')::bigint)->'overdue','true'::jsonb,'buyer sees overdue deposit');
+ PERFORM pg_temp.webhook_bank(x,300);
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'late','true'::jsonb,'payment uses overdue deposit deadline');
+ PERFORM pg_temp.webhook_bank(x,400);
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'late','false'::jsonb,'balance uses the future final deadline');
+ UPDATE eshop.payment_info SET deadline=now()-interval '1 hour',deposit_deadline=NULL WHERE id=(x->>'payment')::bigint;
+ PERFORM pg_temp.webhook_bank(x,300);
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'late','true'::jsonb,'covered deposit no longer controls the deadline');
  -- Occasion subscriptions also support historical orders without a form.
  UPDATE public.integration_webhook_subscriptions SET form=NULL WHERE id=sid;
  UPDATE eshop.orders SET form=NULL WHERE id=(x->>'order')::bigint;
@@ -503,4 +506,54 @@ BEGIN
    'large persisted contact does not roll back payment');
  PERFORM assert_eq(pg_temp.payment_payload(x)#>'{customer,name}','null'::jsonb,'oversized contact is omitted');
  PERFORM assert_true(pg_temp.payment_payload(x)#>>'{customer,email}' IS NOT NULL,'other valid contacts are preserved');
+END $test$;
+
+DO $test$
+DECLARE x jsonb:=pg_temp.payment_fixture(300);
+BEGIN
+ PERFORM pg_temp.webhook_sub(x,ARRAY['net.festapp.order.payment_received.v1']);
+ UPDATE eshop.payment_info SET deposit_deadline=NULL,deadline=now()-interval '1 hour' WHERE id=(x->>'payment')::bigint;
+ PERFORM pg_temp.webhook_bank(x,300);
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'late','false'::jsonb,'open on-site deposit has no deadline');
+END $test$;
+
+DO $test$
+DECLARE x jsonb:=pg_temp.payment_fixture(); pay bigint:=(x->>'payment')::bigint;
+ sid uuid; wrong_tx bigint; correction bigint; stamp timestamptz:='2026-12-01T22:30:00Z';
+BEGIN
+ PERFORM pg_temp.webhook_bank(x,100);
+ sid:=pg_temp.webhook_sub(x,ARRAY['net.festapp.order.payment_received.v1']);
+ SET LOCAL TIME ZONE 'Europe/Prague';
+ wrong_tx:=public.write_cash_movement_internal(-50,'CZK',(SELECT unit FROM public.occasions WHERE id=(x->>'occasion')::bigint),
+  NULL,stamp,NULL,pay,'correction',NULL);
+ SET LOCAL ROLE authenticated;
+ PERFORM public.delete_manual_transaction_ws(wrong_tx,pay);
+ RESET ROLE;
+ SELECT (e.details->>'correctionTransactionId')::bigint INTO STRICT correction FROM eshop.transaction_pairing_events e
+ WHERE e.method='exact_cash_correction' AND e.transaction_snapshot_id=wrong_tx;
+ PERFORM assert_eq((SELECT amount FROM eshop.transactions WHERE id=correction),50::numeric,'exact correction reverses the signed ledger entry');
+ PERFORM assert_eq((SELECT occurred_at FROM public.payment_transaction_movements_internal(pay) WHERE transaction_id=correction),
+   stamp,'legacy correction retains the original ledger time in UTC');
+ PERFORM assert_eq(pg_temp.payment_routes(sid),0::bigint,'cash correction is not an incoming receipt');
+ PERFORM public.apply_transaction_pairing(correction,NULL,'test','system');
+ -- Model the pre-feature audit. The original source row still identifies its reversal.
+ DELETE FROM eshop.transaction_pairing_events WHERE transaction_snapshot_id=correction;
+ PERFORM public.apply_transaction_pairing(correction,pay,'test','system');
+ PERFORM assert_eq(pg_temp.payment_routes(sid),0::bigint,'legacy correction does not emit after manual re-pairing');
+ SET LOCAL TIME ZONE 'UTC';
+END $test$;
+
+DO $test$
+DECLARE x jsonb:=pg_temp.payment_fixture(); attempt uuid:=pg_temp.webhook_card(x); sid uuid;
+BEGIN
+ sid:=pg_temp.webhook_sub(x,ARRAY['net.festapp.order.payment_received.v1']);
+ UPDATE eshop.orders SET state='expired' WHERE id=(x->>'order')::bigint;
+ UPDATE eshop.stripe_checkout_attempts SET reservation_expires_at=now()-interval '1 day' WHERE id=attempt;
+ PERFORM pg_temp.webhook_observe_stripe(attempt,now(),false,'re_pendingPagination');
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'late','true'::jsonb,'late arrival is already known');
+ PERFORM assert_eq(pg_temp.payment_payload(x)->'awaitingDecision','null'::jsonb,'pending reconciliation does not imply no decision');
+ PERFORM pg_temp.webhook_observe_stripe(attempt,now());
+ PERFORM assert_true(public.payment_provider_call_internal('stripe','effect_context',jsonb_build_object('attemptId',attempt))
+   ->'decisions' ? 'late_payment','complete observation requires late-payment decision');
+ PERFORM assert_eq(pg_temp.payment_routes(sid),1::bigint,'later decision does not emit another receipt for the same payment');
 END $test$;

@@ -56,6 +56,7 @@ test('payment movement contract allows deposits, late payments and nullable purc
  }
  const value=payment();
  assert.equal(validateWebhookEvent({...value,data:{...value.data,formId:null}},8).data.formId,null);
+ assert.equal(validateWebhookEvent({...value,data:{...value.data,awaitingDecision:null}},8).data.awaitingDecision,null);
  for(const patch of [
   {amount:'0.00'},{amount:'-1'},{amount:20},{amount:'1e2'},{currency:'czk'},
   {method:'manual'},{remaining:'-1'},{paymentId:''},{formId:'9'},{paidAt:'yesterday'},

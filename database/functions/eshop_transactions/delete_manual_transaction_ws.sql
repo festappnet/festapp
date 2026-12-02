@@ -17,7 +17,7 @@ BEGIN
   -- original cash fact and reverse it once, instead of deleting financial history.
   PERFORM public.command_payment_operation(jsonb_build_object('operation','correct_record','method','cash','orderId',oid,
     'transactionId',source.id,'amount',(-source.amount)::text,'currency',trim(source.currency),
-    'receivedAt',source.date,'reason','Oprava původního hotovostního záznamu'),
+    'receivedAt',source.date AT TIME ZONE 'UTC','reason','Oprava původního hotovostního záznamu'),
     md5('legacy-manual-correction:'||source.id)::uuid);
 END;
 $$;

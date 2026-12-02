@@ -338,6 +338,20 @@ test('HTTP webhook create persists payment-only and combined filters and dispatc
  const s=await setup(t),{db}=s;
  const paymentOnly=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderPaymentReceived]}))).data;
  const combined=(await s.call('create',creation(s,{eventTypes:[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.orderPaymentReceived]}))).data;
+ const paymentId=paymentOnly.subscription.id;
+ await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:1,url:'https://new-recipient.example/festapp'},422);
+ const replacement=(await s.call('create',creation(s,{
+  url:'https://new-recipient.example/festapp',eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],
+ }))).data;
+ assert.notEqual(replacement.subscription.id,paymentId);
+ assert.notEqual(replacement.signingSecret,paymentOnly.signingSecret);
+ const paused=(await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:1,state:'paused'})).data;
+ const resumed=(await s.call('update',{subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:paused.subscription.version,state:'active'})).data;
+ assert.equal(resumed.subscription.state,'active');
+ const binding=webhookBinding(webhookDispatchOwner(s.remote.config,s.remote.storage,s.remote.storage.values('Delegation')[0],{fetchImpl:s.remote.owner.fetch}));
+ await denied(db,"select integration_webhook_api_v1($1,$2,$3,$4,'update',$5)",[s.f.occasion,s.f.org,s.f.unit,binding,{
+  subscriptionId:paymentId,commandId:randomUUID(),expectedVersion:resumed.subscription.version,state:'active',
+ }],'22023');
  await db.query('RESET ROLE');
  const subscriptions=(await db.query('select id,event_types from integration_webhook_subscriptions where id=ANY($1::uuid[])',[[paymentOnly.subscription.id,combined.subscription.id]])).rows;
  assert.deepEqual(subscriptions.find(x=>x.id===paymentOnly.subscription.id).event_types,[WEBHOOK_TYPES.orderPaymentReceived]);
@@ -388,6 +402,13 @@ test('a backed-off payment leaves newer receipts eligible and retention records 
   return (await db.query('select id from integration_webhook_events where order_id=$1 and payment_movement=$2',[orderId,identity])).rows[0].id;
  }
  const first=await record('contract:first');
+ const health=async()=>(await db.query(readFileSync(new URL('../../../automation/webhooks/payment-delivery-health.sql',import.meta.url),'utf8'))).rows[0];
+ const before=await health();
+ assert.equal(before.eligible_routes,'1');
+ assert.ok(Number(before.oldest_eligible_receipt_seconds)>=0);
+ await db.query("update integration_webhook_subscriptions set state='paused' where id=$1",[sid]);
+ assert.equal((await health()).inactive_routes,'1');
+ await db.query("update integration_webhook_subscriptions set state='active' where id=$1",[sid]);
  const one=await rpc('claim_typed');
  assert.equal(one.eventId,first);
  assert.equal((await db.query('select payment_recipients from integration_webhook_events where id=$1',[first])).rows[0].payment_recipients,null);
@@ -409,4 +430,5 @@ test('a backed-off payment leaves newer receipts eligible and retention records 
  const retained=(await db.query(`select e.body,q.state,q.error_category,q.attempts from integration_webhook_events e
   join integration_webhook_deliveries q on q.event=e.id where e.id=$1 and q.subscription=$2`,[expired,sid])).rows[0];
  assert.deepEqual(retained,{body:null,state:'exhausted',error_category:'expired',attempts:0});
+ assert.equal((await health()).expired_without_attempt_last_24h,'1');
 });

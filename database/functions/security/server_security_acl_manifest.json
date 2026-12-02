@@ -3917,6 +3917,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.payment_due_at_internal(numeric,numeric,timestamp with time zone,timestamp with time zone)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
     "public.publish_new_provider_payment_webhooks_internal(text,uuid,text[])": {
       "anon": false,
       "authenticated": false,

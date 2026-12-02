@@ -101,7 +101,8 @@ BEGIN
           PERFORM public.refresh_payment_info_totals_internal(v_payment_info_id);
           PERFORM public.reconcile_order_payment_internal_v1(v_order.id,'refund_fact');
         ELSE
-          PERFORM public.apply_transaction_pairing(v_new_transaction_id,v_payment_info_id,'manual_insert','user');
+          PERFORM public.apply_transaction_pairing(v_new_transaction_id,v_payment_info_id,
+            CASE WHEN p_purpose='correct_record' THEN 'manual_cash_correction' ELSE 'manual_insert' END,'user');
         END IF;
     END IF;
     RETURN v_new_transaction_id;

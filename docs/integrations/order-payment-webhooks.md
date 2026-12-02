@@ -4,10 +4,10 @@
 movement paired to an order, independently of measurement eligibility and the
 order's admission state. Card, bank transfer and cash payments include deposits,
 balance payments and late payments. Free orders, manual paid-state changes
-without a movement, refunds, outgoing movements and hosted checkout sandbox
-transactions are excluded.
+without a movement, exact cash-record corrections, refunds, outgoing
+movements and hosted checkout sandbox transactions are excluded.
 A receiver decides what action a fact warrants. A late card payment on an
-expired order requires an organizer decision (`awaitingDecision: true`). Bank
+expired order can require an organizer decision after reconciliation. Bank
 and cash reconciliation may reactivate an expired order and reports
 `awaitingDecision: false`.
 
@@ -27,7 +27,10 @@ history.
 Create subscriptions with a non-empty, duplicate-free `eventTypes` list containing
 `net.festapp.order.created.v1`, `net.festapp.order.payment_received.v1`, or both.
 Existing subscriptions retain only the created type. Event selection is immutable:
-create a replacement subscription to change it. Keep the chosen filter in the
+create a replacement subscription to change it. A payment-enabled
+subscription also binds one destination. Use a fresh subscription and signing
+key to change destinations. Existing webhook write consent permits explicitly
+selecting the payment event for a new subscription. Keep the filter in your
 integration configuration; the released subscription response remains unchanged.
 The synthetic `webhooks.test` operation works independently of this selection.
 
@@ -36,8 +39,13 @@ Payment fields are `orderId`, `occasionId`, `formId`, `paymentId`, `method`,
 `awaitingDecision`, `paidAt`, `transactionId` and `customer`. Money stays in decimal
 strings. `formId` is null for an order without a form. `amount` is the positive amount of this movement; `paidTotal` is net
 received after processing the observation, and `remaining` is `max(orderPrice - paidTotal, 0)`.
-`fullyPaid` means zero remaining. `late` means arrival after the payment deadline;
-`awaitingDecision` means a pending organizer decision about a late payment.
+`fullyPaid` means zero remaining. `late` compares the movement time to
+the deadline for the stage still due immediately before the movement. An
+on-site stage has no late deadline. `awaitingDecision` is true when a late
+payment decision is pending at observation time, false when no such decision
+is pending, and null when provider reconciliation is incomplete. A later
+decision does not generate another receipt. Use the current order payment
+state before acting on an incomplete snapshot.
 Customer name, surname, email and phone have the same nullable source as
 created. A contact field exceeding 4 KiB is emitted as null to keep the
 receipt within the delivery size limit.

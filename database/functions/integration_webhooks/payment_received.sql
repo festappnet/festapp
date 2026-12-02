@@ -60,7 +60,8 @@ BEGIN
   received_at:=(fact->>'occurredAt')::timestamptz;
   PERFORM public.emit_payment_received_webhook_internal((context->>'orderId')::bigint,p_provider||':'||(fact->>'identity'),'card',
    (fact->>'amount')::numeric,fact->>'currency',received_at,received_at>(context->>'reservationExpiresAt')::timestamptz,
-   context->'decisions' ? 'late_payment' AND context->>'state'='action_required');
+   CASE WHEN context->'incomplete' IS DISTINCT FROM 'false'::jsonb THEN NULL
+    ELSE context->'decisions' ? 'late_payment' AND context->>'state'='action_required' END);
  END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION public.publish_new_provider_payment_webhooks_internal(text,uuid,text[])

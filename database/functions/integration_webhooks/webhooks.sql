@@ -121,7 +121,7 @@ BEGIN
    RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
  IF auth.uid() IS NULL OR p_binding IS NULL OR p_binding !~ '^[a-f0-9]{64}$' OR jsonb_typeof(p_input)<>'object'
    OR octet_length(p_input::text)>10240 OR p_action IS NULL OR p_action NOT IN
-   ('list','create','create_typed','update','delete','rotate_secret','test','deliveries','redeliver','claim','claim_typed','authorize','complete') THEN
+   ('list','create','create_typed','update','update_typed','delete','rotate_secret','test','deliveries','redeliver','claim','claim_typed','authorize','complete') THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid webhook operation'; END IF;
  SELECT unit INTO occ_unit FROM public.occasions WHERE id=p_occasion;
  IF p_action='list' THEN
@@ -136,7 +136,7 @@ BEGIN
    PERFORM 1 FROM public.forms WHERE id=(p_input->>'formId')::bigint AND occasion=p_occasion FOR KEY SHARE;
    IF NOT FOUND THEN RAISE invalid_parameter_value USING MESSAGE='form scope mismatch'; END IF;
  END IF;
- IF is_create OR p_action IN ('update','delete','rotate_secret') THEN
+ IF is_create OR p_action IN ('update','update_typed','delete','rotate_secret') THEN
    PERFORM pg_advisory_xact_lock(hashtextextended('integration-webhooks:'||p_organization,0));
  END IF;
  IF NOT is_create THEN
@@ -144,7 +144,7 @@ BEGIN
      AND occasion=p_occasion AND organization=p_organization AND unit IS NOT DISTINCT FROM occ_unit FOR NO KEY UPDATE;
    IF NOT FOUND OR s.expires_at<=n THEN RAISE insufficient_privilege USING MESSAGE='webhook subscription unavailable'; END IF;
  END IF;
- IF is_create OR p_action IN ('update','delete','rotate_secret','test','redeliver') THEN
+ IF is_create OR p_action IN ('update','update_typed','delete','rotate_secret','test','redeliver') THEN
    cmd:=(p_input->>'commandId')::uuid;
    IF cmd IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='command identity required'; END IF;
    h:=encode(extensions.digest(convert_to(jsonb_build_array(p_action,p_occasion,p_organization,p_input)::text,'UTF8'),'sha256'),'hex');
@@ -185,9 +185,13 @@ BEGIN
    RETURNING * INTO s;
    result:=jsonb_build_object('subscription',public.webhook_subscription_dto_internal(sid));
    IF p_action='create_typed' THEN result:=result||jsonb_build_object('eventTypes',s.event_types); END IF;
- ELSIF p_action IN ('update','delete','rotate_secret') THEN
+ ELSIF p_action IN ('update','update_typed','delete','rotate_secret') THEN
    IF s.state='deleted' OR s.version IS DISTINCT FROM (p_input->>'expectedVersion')::integer THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='webhook version changed'; END IF;
-   v_state:=CASE WHEN p_action='delete' THEN 'deleted' WHEN p_action='update' THEN p_input->>'state' ELSE s.state END;
+   IF (p_action='update' AND 'net.festapp.order.payment_received.v1'=ANY(s.event_types))
+    OR (p_action='update_typed' AND ('net.festapp.order.payment_received.v1'<>ALL(s.event_types) OR p_input ? 'url')) THEN
+     RAISE invalid_parameter_value USING MESSAGE='payment subscriptions require typed state updates';
+   END IF;
+   v_state:=CASE WHEN p_action='delete' THEN 'deleted' WHEN p_action IN ('update','update_typed') THEN p_input->>'state' ELSE s.state END;
    IF v_state IS NULL OR v_state NOT IN ('active','paused','deleted') THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook state'; END IF;
    UPDATE public.integration_webhook_subscriptions SET state=v_state,version=version+1 WHERE id=sid;
    IF v_state='deleted' THEN UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL WHERE subscription=sid AND state IN ('pending','leased'); END IF;

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "02cc2d47a7c531dc6003c72c2ed8be634ec2693b746045812e757801294cc2c6",
+  "sourceDigest": "42c5d607b1214827c22422e1bcc93d23f009f8c9278f6aadb8287edc07fa576a",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -18199,7 +18199,7 @@
     {
       "id": "webhooks.create",
       "name": "festapp_webhooks_create",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18264,7 +18264,7 @@
     {
       "id": "webhooks.delete",
       "name": "festapp_webhooks_delete",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18312,7 +18312,7 @@
     {
       "id": "webhooks.deliveries",
       "name": "festapp_webhooks_deliveries",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18352,7 +18352,7 @@
     {
       "id": "webhooks.list",
       "name": "festapp_webhooks_list",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18381,7 +18381,7 @@
     {
       "id": "webhooks.redeliver",
       "name": "festapp_webhooks_redeliver",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18429,7 +18429,7 @@
     {
       "id": "webhooks.rotate_secret",
       "name": "festapp_webhooks_rotate_secret",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18477,7 +18477,7 @@
     {
       "id": "webhooks.test",
       "name": "festapp_webhooks_test",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18519,7 +18519,7 @@
     {
       "id": "webhooks.update",
       "name": "festapp_webhooks_update",
-      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+      "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -18723,7 +18723,7 @@
       {
         "id": "webhooks.list",
         "name": "festapp_webhooks_list",
-        "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+        "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:orders:read",
@@ -18752,7 +18752,7 @@
       {
         "id": "webhooks.deliveries",
         "name": "festapp_webhooks_deliveries",
-        "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
+        "description": "Manage this connection's order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:orders:read",

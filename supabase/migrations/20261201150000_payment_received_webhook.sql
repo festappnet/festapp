@@ -126,7 +126,7 @@ BEGIN
    RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
  IF auth.uid() IS NULL OR p_binding IS NULL OR p_binding !~ '^[a-f0-9]{64}$' OR jsonb_typeof(p_input)<>'object'
    OR octet_length(p_input::text)>10240 OR p_action IS NULL OR p_action NOT IN
-   ('list','create','create_typed','update','delete','rotate_secret','test','deliveries','redeliver','claim','claim_typed','authorize','complete') THEN
+   ('list','create','create_typed','update','update_typed','delete','rotate_secret','test','deliveries','redeliver','claim','claim_typed','authorize','complete') THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid webhook operation'; END IF;
  SELECT unit INTO occ_unit FROM public.occasions WHERE id=p_occasion;
  IF p_action='list' THEN
@@ -141,7 +141,7 @@ BEGIN
    PERFORM 1 FROM public.forms WHERE id=(p_input->>'formId')::bigint AND occasion=p_occasion FOR KEY SHARE;
    IF NOT FOUND THEN RAISE invalid_parameter_value USING MESSAGE='form scope mismatch'; END IF;
  END IF;
- IF is_create OR p_action IN ('update','delete','rotate_secret') THEN
+ IF is_create OR p_action IN ('update','update_typed','delete','rotate_secret') THEN
    PERFORM pg_advisory_xact_lock(hashtextextended('integration-webhooks:'||p_organization,0));
  END IF;
  IF NOT is_create THEN
@@ -149,7 +149,7 @@ BEGIN
      AND occasion=p_occasion AND organization=p_organization AND unit IS NOT DISTINCT FROM occ_unit FOR NO KEY UPDATE;
    IF NOT FOUND OR s.expires_at<=n THEN RAISE insufficient_privilege USING MESSAGE='webhook subscription unavailable'; END IF;
  END IF;
- IF is_create OR p_action IN ('update','delete','rotate_secret','test','redeliver') THEN
+ IF is_create OR p_action IN ('update','update_typed','delete','rotate_secret','test','redeliver') THEN
    cmd:=(p_input->>'commandId')::uuid;
    IF cmd IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='command identity required'; END IF;
    h:=encode(extensions.digest(convert_to(jsonb_build_array(p_action,p_occasion,p_organization,p_input)::text,'UTF8'),'sha256'),'hex');
@@ -190,9 +190,13 @@ BEGIN
    RETURNING * INTO s;
    result:=jsonb_build_object('subscription',public.webhook_subscription_dto_internal(sid));
    IF p_action='create_typed' THEN result:=result||jsonb_build_object('eventTypes',s.event_types); END IF;
- ELSIF p_action IN ('update','delete','rotate_secret') THEN
+ ELSIF p_action IN ('update','update_typed','delete','rotate_secret') THEN
    IF s.state='deleted' OR s.version IS DISTINCT FROM (p_input->>'expectedVersion')::integer THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='webhook version changed'; END IF;
-   v_state:=CASE WHEN p_action='delete' THEN 'deleted' WHEN p_action='update' THEN p_input->>'state' ELSE s.state END;
+   IF (p_action='update' AND 'net.festapp.order.payment_received.v1'=ANY(s.event_types))
+    OR (p_action='update_typed' AND ('net.festapp.order.payment_received.v1'<>ALL(s.event_types) OR p_input ? 'url')) THEN
+     RAISE invalid_parameter_value USING MESSAGE='payment subscriptions require typed state updates';
+   END IF;
+   v_state:=CASE WHEN p_action='delete' THEN 'deleted' WHEN p_action IN ('update','update_typed') THEN p_input->>'state' ELSE s.state END;
    IF v_state IS NULL OR v_state NOT IN ('active','paused','deleted') THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook state'; END IF;
    UPDATE public.integration_webhook_subscriptions SET state=v_state,version=version+1 WHERE id=sid;
    IF v_state='deleted' THEN UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL WHERE subscription=sid AND state IN ('pending','leased'); END IF;
@@ -393,11 +397,71 @@ BEGIN
   received_at:=(fact->>'occurredAt')::timestamptz;
   PERFORM public.emit_payment_received_webhook_internal((context->>'orderId')::bigint,p_provider||':'||(fact->>'identity'),'card',
    (fact->>'amount')::numeric,fact->>'currency',received_at,received_at>(context->>'reservationExpiresAt')::timestamptz,
-   context->'decisions' ? 'late_payment' AND context->>'state'='action_required');
+   CASE WHEN context->'incomplete' IS DISTINCT FROM 'false'::jsonb THEN NULL
+    ELSE context->'decisions' ? 'late_payment' AND context->>'state'='action_required' END);
  END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION public.publish_new_provider_payment_webhooks_internal(text,uuid,text[])
  FROM PUBLIC,anon,authenticated,service_role;
+
+-- SOURCE: payment_providers/payment_due_at.sql
+-- The open deposit and the remaining balance have independent deadlines.
+CREATE OR REPLACE FUNCTION public.payment_due_at_internal(
+ p_net numeric,p_deposit_amount numeric,p_deposit_deadline timestamptz,p_final_deadline timestamptz)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT CASE WHEN p_deposit_amount>p_net THEN p_deposit_deadline ELSE p_final_deadline END;
+$$;
+REVOKE ALL ON FUNCTION public.payment_due_at_internal(numeric,numeric,timestamptz,timestamptz)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- SOURCE: eshop_waitlist/order_overview.sql
+CREATE OR REPLACE FUNCTION public.customer_order_payment_internal(p_order bigint)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ WITH facts AS (
+ SELECT o.*,public.payment_collection_action_internal(o.id) collection_action,p.payment_method,p.amount,coalesce(p.paid,0) received,coalesce(p.returned,0) returned,
+ coalesce(p.paid,0)-coalesce(p.returned,0) net,
+ (SELECT coalesce(sum(r.amount),0) FROM eshop.refund_requests r WHERE r.payment_info=p.id AND r.status IN ('pending','processing','unknown')) pending,
+ p.data->'payment_policy' payment_policy,p.deposit_amount,p.deposit_deadline,p.deadline,p.variable_symbol,p.creditor_reference,
+ b.account_number,b.account_number_human_readable,
+ coalesce(nullif(trim(b.creditor_name),''),(SELECT left(trim(regexp_replace(org.title,'[[:space:][:cntrl:]]+',' ','g')),70) FROM public.occasions occ JOIN public.organizations org ON org.id=occ.organization WHERE occ.id=o.occasion)) creditor_name,
+ CASE WHEN o.state='preparing_payment' THEN 'preparing'
+ WHEN o.state='storno' THEN 'cancelled'
+ WHEN o.state='expired' THEN 'expired'
+ WHEN o.state='waitlisted' AND p.id IS NULL THEN 'not_required_yet'
+ WHEN o.price=0 THEN 'free'
+ WHEN p.id IS NULL OR p.currency_code IS DISTINCT FROM o.currency_code OR p.amount IS NULL OR p.amount<0 OR coalesce(p.paid,0)<0 OR coalesce(p.paid_externally,0)<>0
+  OR (o.state IN ('paid','sent') AND o.price>0 AND coalesce(p.paid,0)=0) THEN 'unknown'
+ WHEN coalesce(p.paid,0)-coalesce(p.returned,0)>=p.amount THEN 'fully_paid'
+ WHEN coalesce(p.paid,0)-coalesce(p.returned,0)<=0 THEN 'unpaid'
+ WHEN p.deposit_amount>0 AND coalesce(p.paid,0)-coalesce(p.returned,0)>=p.deposit_amount THEN 'deposit_paid'
+ ELSE 'partially_paid' END status
+ FROM eshop.orders o LEFT JOIN eshop.payment_info p ON p.id=o.payment_info
+ LEFT JOIN eshop.bank_accounts b ON b.id=p.bank_account WHERE o.id=p_order),
+ due AS (SELECT *,greatest(amount-net,0) outstanding,
+ CASE WHEN deposit_amount>net THEN greatest(deposit_amount-net,0) ELSE greatest(amount-net,0) END due_now,
+ public.payment_due_at_internal(net,deposit_amount,deposit_deadline,deadline) due_at FROM facts)
+ SELECT CASE WHEN public.payment_method_is_online_internal(payment_method) THEN public.provider_order_payment_projection_internal(p_order)||jsonb_build_object('allowedActions',CASE WHEN collection_action->'allowed'='true'::jsonb THEN public.provider_order_payment_projection_internal(p_order)->'allowedActions' ELSE '["refresh"]'::jsonb END,'net',net,'pending',pending,'totalOutstanding',outstanding,'overpaid',greatest(net-amount,0)) ELSE jsonb_build_object('method',payment_method,'deadlinePolicy',payment_policy->>'mode','instructions',jsonb_build_object('cashInstructions',payment_policy->>'cashInstructions'),'currency',trim(currency_code),'paid',received,'remaining',outstanding,'status',status,'amount',amount,'received',received,'returned',returned,'net',net,'pending',pending,
+ 'totalOutstanding',outstanding,'overpaid',greatest(net-amount,0),'depositAmount',deposit_amount,
+ 'depositDeadline',deposit_deadline,'finalDeadline',deadline,
+ 'dueNow',CASE WHEN status IN ('unpaid','partially_paid','deposit_paid') THEN due_now ELSE 0 END,
+ 'dueAt',due_at,'overdue',coalesce(due_at<statement_timestamp() AND due_now>0,false),
+ 'instructionsAvailable',collection_action->'allowed'='true'::jsonb AND status IN ('unpaid','partially_paid','deposit_paid') AND (payment_method='cash' OR account_number IS NOT NULL)
+  AND (payment_method='cash' OR CASE WHEN currency_code='EUR' THEN creditor_reference IS NOT NULL ELSE variable_symbol IS NOT NULL END),
+ 'reference',CASE WHEN collection_action->'allowed'='true'::jsonb AND status IN ('unpaid','partially_paid','deposit_paid') THEN
+  CASE WHEN currency_code='EUR' THEN creditor_reference ELSE variable_symbol::text END END,
+ 'qrPayment',CASE WHEN collection_action->'allowed'='true'::jsonb AND payment_method='bank' AND status IN ('unpaid','partially_paid','deposit_paid') AND due_now>0 AND account_number IS NOT NULL
+  AND CASE WHEN currency_code='EUR' THEN creditor_reference IS NOT NULL ELSE variable_symbol IS NOT NULL END
+ THEN jsonb_build_object('amount',due_now,'currency_code',trim(currency_code),'account_number',account_number,
+  'account_number_human_readable',account_number_human_readable,'creditor_name',creditor_name,
+  'variable_symbol',variable_symbol,'creditor_reference',creditor_reference) END,
+ 'referenceKind',CASE WHEN currency_code='EUR' THEN 'RF' ELSE 'VS' END,
+ 'transactions',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'date',t.date::date,'recordedAt',t.created_at,'amount',t.amount,'currency',trim(t.currency),
+  'kind',CASE WHEN m.voided THEN 'payment_adjustment_voided' WHEN m.is_refund THEN 'refund' WHEN t.amount>0 THEN 'payment_received' ELSE 'payment_adjustment' END)
+  ORDER BY t.created_at NULLS LAST,t.id),'[]') FROM eshop.transactions t JOIN LATERAL public.payment_transaction_movements_internal(due.payment_info) m ON m.transaction_id=t.id WHERE t.payment_info=due.payment_info),
+ 'publicAccount',CASE WHEN collection_action->'allowed'='true'::jsonb AND payment_method='bank' AND status IN ('unpaid','partially_paid','deposit_paid') THEN coalesce(account_number_human_readable,account_number) END)
+ END FROM due;
+$$;
 
 -- SOURCE: eshop_transactions/payment_totals.sql
 CREATE OR REPLACE FUNCTION public.payment_transaction_movements_bulk_internal(p_payments bigint[])
@@ -687,11 +751,14 @@ BEGIN
         AND v_transaction.ingest_source IS DISTINCT FROM 'manual' THEN
         PERFORM public.publish_form_measurement_event_internal('order_fully_paid',v_order_id);
       END IF;
-      IF v_transaction.amount>0 AND NOT EXISTS(
+      IF v_transaction.amount>0 AND p_method<>'manual_cash_correction' AND NOT EXISTS(
         SELECT 1 FROM eshop.transaction_pairing_events e
         WHERE e.transaction_snapshot_id=p_transaction_id
-          AND p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id)
-      ) THEN
+          AND (p_payment_info_id IN (e.old_payment_info_id,e.new_payment_info_id) OR e.method='manual_cash_correction')
+      ) AND NOT (v_transaction.transaction_type IS NOT DISTINCT FROM 'manual' AND EXISTS(
+        SELECT 1 FROM eshop.transaction_pairing_events e
+        WHERE e.method='exact_cash_correction' AND e.details->>'correctionTransactionId'=p_transaction_id::text
+      )) THEN
         SELECT * INTO STRICT v_payment_movement
         FROM public.payment_transaction_movements_internal(p_payment_info_id) m
         WHERE m.transaction_id=p_transaction_id;
@@ -701,12 +768,9 @@ BEGIN
             CASE WHEN EXISTS(SELECT 1 FROM eshop.bank_accounts WHERE id=v_transaction.bank_account_id AND upper(type)='CASH')
               THEN 'cash' ELSE 'bank_transfer' END,
             v_payment_movement.amount,upper(trim(v_payment_movement.currency)),v_received_at,
-            coalesce(v_received_at>CASE
-              -- v_target is the locked pre-movement snapshot; a paid deposit
-              -- moves subsequent receipts onto the balance deadline (NULL = on site).
-              WHEN v_target.deposit_amount>0 AND coalesce(v_target.paid,0)-coalesce(v_target.returned,0)>=
-                least(v_target.deposit_amount,(SELECT price FROM eshop.orders WHERE id=v_order_id))
-              THEN v_target.deposit_deadline ELSE v_target.deadline END,false),false);
+            coalesce(v_received_at>public.payment_due_at_internal(
+              coalesce(v_target.paid,0)-coalesce(v_target.returned,0),
+              v_target.deposit_amount,v_target.deposit_deadline,v_target.deadline),false),false);
         END IF;
       END IF;
     END IF;
@@ -849,7 +913,8 @@ BEGIN
           PERFORM public.refresh_payment_info_totals_internal(v_payment_info_id);
           PERFORM public.reconcile_order_payment_internal_v1(v_order.id,'refund_fact');
         ELSE
-          PERFORM public.apply_transaction_pairing(v_new_transaction_id,v_payment_info_id,'manual_insert','user');
+          PERFORM public.apply_transaction_pairing(v_new_transaction_id,v_payment_info_id,
+            CASE WHEN p_purpose='correct_record' THEN 'manual_cash_correction' ELSE 'manual_insert' END,'user');
         END IF;
     END IF;
     RETURN v_new_transaction_id;
@@ -866,6 +931,36 @@ RETURNS bigint LANGUAGE sql SECURITY INVOKER SET search_path=public,extensions A
  SELECT public.write_cash_movement_internal(p_amount,p_currency,p_unit_id,p_variable_symbol,p_date,p_note,p_payment_info_id,'correction',NULL);
 $$;
 REVOKE ALL ON FUNCTION public.insert_manual_transaction_internal_v1(numeric,text,bigint,text,timestamptz,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+-- SOURCE: eshop_transactions/delete_manual_transaction_ws.sql
+CREATE OR REPLACE FUNCTION public.delete_manual_transaction_ws(
+  p_transaction_id bigint,
+  p_payment_info_id bigint
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE source eshop.transactions; oid bigint;
+BEGIN
+  SELECT * INTO source FROM eshop.transactions WHERE id=p_transaction_id AND payment_info=p_payment_info_id;
+  SELECT id INTO oid FROM eshop.orders WHERE payment_info=p_payment_info_id;
+  IF source.id IS NULL OR oid IS NULL THEN RAISE EXCEPTION 'MANUAL_TRANSACTION_PAIRING_MISMATCH'; END IF;
+  PERFORM public.check_order_is_mutable(oid);
+  -- Released void RPC delegates to the same exact-source command. Preserve the
+  -- original cash fact and reverse it once, instead of deleting financial history.
+  PERFORM public.command_payment_operation(jsonb_build_object('operation','correct_record','method','cash','orderId',oid,
+    'transactionId',source.id,'amount',(-source.amount)::text,'currency',trim(source.currency),
+    'receivedAt',source.date AT TIME ZONE 'UTC','reason','Oprava původního hotovostního záznamu'),
+    md5('legacy-manual-correction:'||source.id)::uuid);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_manual_transaction_ws(bigint,bigint)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.delete_manual_transaction_ws(bigint,bigint)
+  TO authenticated;
 
 -- SOURCE: eshop_stripe/ingest.sql
 -- Sole provider-to-domain write boundary. Raw signature verification and current

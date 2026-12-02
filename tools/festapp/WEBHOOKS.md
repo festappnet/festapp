@@ -52,9 +52,11 @@ conflict requires reading the current version and making a new explicit command.
 | `webhooks.deliveries` | Subscription ID, optional `before` UUID | Up to 50 safe delivery records, ordered by ID; use the last ID as the next page key |
 | `webhooks.redeliver` | Subscription ID, delivery ID, command UUID | New attempt series for a completed/exhausted retained event |
 
-All inputs include `occasionId`. An update changes state/URL; scope, form and
-event types are immutable. Create another subscription to change its scope or
-filter.
+All inputs include `occasionId`. Scope, form and event types are immutable.
+Order-created-only subscriptions allow URL changes. A payment-enabled
+subscription allows state updates and key rotation. Create a new subscription
+with a new signing key for a new destination. Pending payment events never
+move to the new subscription.
 Rotating again during the one-hour overlap is rejected. A 410 receiver response
 disables the subscription; list its latest version before explicitly reactivating
 it. Paused subscriptions create no new events and pause existing pending work.
@@ -67,7 +69,7 @@ Choose one or both types in the non-empty `eventTypes` list:
 - `net.festapp.order.payment_received.v1` reports each positive card, bank transfer
   or cash movement paired to an order, including deposits, balance payments and
   late payments. It excludes free orders, manual paid-state changes without a
-  money movement, refunds, outgoing movements and hosted checkout sandbox payments.
+  money movement, exact cash corrections, refunds, outgoing movements and hosted checkout sandbox payments.
 
 Existing subscriptions remain opted in only to order creation. `webhooks.test`
 queues its synthetic event even on a payment-only subscription. The released
@@ -77,8 +79,8 @@ configuration.
 Payment events carry exact decimal-string amounts and totals, an order-bound
 `paymentId`, nullable `formId`, payment method and timestamp, customer contact
 fields, `late` and `awaitingDecision`. The receiver decides what action a fact
-warrants. Late card money on an expired order requires an organizer decision;
-bank/cash reconciliation may reactivate an expired order. `transactionId` is the
+warrants. A null `awaitingDecision` indicates incomplete provider reconciliation.
+Bank and cash reconciliation may reactivate an expired order. `transactionId` is the
 eligible browser purchase identity at payment observation, or null when the browser projection is unavailable;
 it must not be used to deduplicate distinct payment movements. See the
 [payment event contract](../../docs/integrations/order-payment-webhooks.md) for
@@ -136,24 +138,31 @@ Treat saved inbox content as personal data and manage its access/retention.
   jitters 75-125%, and caps at 6 hours. Retry-After is honored within that deadline.
   Unsafe destinations block a delivery. All other non-2xx responses retry except
   410, which disables the endpoint.
-- The originating order/payment transaction stores the immutable event and
-  recipient rows. Failed checkout/payment rollback emits nothing; replay of the
-  same command or payment movement cannot create another occurrence. Leases
-  recover on restart and stale completion tokens are rejected.
+- Checkout stores its event and delivery rows atomically. Payment processing
+  stores the event and pending recipient IDs. The worker creates payment
+  delivery rows independently. Leases recover on restart and retries keep their
+  original event and delivery IDs.
 - Snapshot reads stop after 7 days. Existing pg_cron purges payloads on a bounded
   ten-minute schedule even after consent expiry. Safe delivery metadata lasts
   30 days. Order/form/occasion deletion removes associated private snapshots
-  through foreign keys. The queue has a 100000-pending-delivery organization cap;
-  capacity exhaustion fails atomically rather than silently losing events.
+  through foreign keys. Order creation counts pending order-created and
+  synthetic deliveries against the 100,000-delivery organization cap. Payment
+  delivery is outside that cap.
+  Monitor its aggregate unclaimed route count, oldest eligible receipt and
+  expiry outcomes with `automation/webhooks/payment-delivery-health.sql`
+  through the approved database operator connection. At one claim per
+  subscription per worker tick, a sustained backlog can hit retention before
+  the first delivery attempt.
 - The runtime's existing encrypted SQLite owner retains signing keys and
   command intents. Keys are persisted before SQL registration, so lost responses
   reconcile the same subscription/key. No new service/process is installed.
 
-Apply the additive forward migration before deploying the updated integration
-runtime, then explicitly enable the registered client policy and obtain new
-consent for the new scopes. This local implementation does not deploy or change
-existing clients automatically. Stop admission/dispatch for rollback; retain
-outbox/key/receipt state until reconciliation instead of dropping queued events.
+Apply the forward migrations before deploying the updated integration
+runtime. Existing webhook write grants can opt in by selecting the payment
+type when creating a subscription. Existing selections remain unchanged.
+For runtime rollback retain the expanded database schema and pending payment
+receipts. Recover schema incidents with a forward repair or the approved
+database restore and reconciliation procedure.
 
 Production schema rollout also requires
 `automation/hetzner-supabase/runtime/install-integration-webhook-retention.sh`.

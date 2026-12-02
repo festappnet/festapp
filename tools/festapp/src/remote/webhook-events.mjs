@@ -17,7 +17,7 @@ const paymentData=z.strictObject({
  orderId:entityId,occasionId:entityId,formId:entityId.nullable(),
  paymentId:z.string().min(1),method:z.enum(['card','bank_transfer','cash']),
  amount:positive,currency:z.string().regex(/^[A-Z]{3}$/),paidTotal:decimal,
- orderPrice:decimal,remaining:nonnegative,fullyPaid:z.boolean(),late:z.boolean(),awaitingDecision:z.boolean(),
+ orderPrice:decimal,remaining:nonnegative,fullyPaid:z.boolean(),late:z.boolean(),awaitingDecision:z.boolean().nullable(),
  paidAt:z.iso.datetime({offset:true}),transactionId:z.string().nullable(),
  customer:z.strictObject({name:text,surname:text,email:text,phone:text}),
 });

@@ -1232,7 +1232,7 @@
     {
       "migration": "20261201145000_payment_webhook_pairing_lookup.sql",
       "active": true,
-      "header": "-- Prepare the movement audit lookup in its own transaction before changing webhook tables.",
+      "header": "-- Prepare the movement audit lookup in its own transaction before changing webhook tables.\nSET LOCAL lock_timeout = '2s';\nSET LOCAL statement_timeout = '30s';",
       "sources": ["eshop_transactions/payment_pairing_lookup.sql"]
     },
     {
@@ -1242,13 +1242,19 @@
       "sources": [
         "integration_webhooks/webhooks.sql",
         "integration_webhooks/payment_received.sql",
+        "payment_providers/payment_due_at.sql",
+        "eshop_waitlist/order_overview.sql",
         "eshop_transactions/payment_totals.sql",
         "eshop_transactions/apply_transaction_pairing.sql",
         "eshop_transactions/insert_manual_transaction_internal_v1.sql",
+        "eshop_transactions/delete_manual_transaction_ws.sql",
         "eshop_stripe/ingest.sql",
         "eshop_barion/runtime.sql",
         "eshop_gopay/runtime.sql"
-      ]
+      ],
+      "selectors": {
+        "eshop_waitlist/order_overview.sql": ["customer_order_payment_internal"]
+      }
     }
   ]
 }

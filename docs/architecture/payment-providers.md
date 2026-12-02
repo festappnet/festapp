@@ -419,6 +419,13 @@ server policy metadata. Business data, hash, recipient, dedupe, state and sealed
 snapshots are preserved. Prepared, unknown, attempted and foreign envelopes are
 untouched; repeated execution is idempotent and performs no send or resend.
 
+Hosted connector ingestion calls
+`publish_new_provider_payment_webhooks_internal(provider, attempt, movementIds)`
+after canonical payment effects. Supply only positive payment identities
+inserted by that transaction. Each identity must match the connector's
+`notification_facts` projection. Verify the match in the connector contract
+when admitting a new provider. The publisher suppresses sandbox payments.
+
 Administrative notification facts use the existing connector registry operation
 `notification_facts(attemptId)`. Each connector returns immutable positive
 payment movement identities, amount, currency and occurrence time from its own

@@ -23,7 +23,7 @@ export const webhookDataSchemas={
  'webhooks.test':z.strictObject({...receipt,deliveryId:z.uuid()}),
  'webhooks.redeliver':z.strictObject({...receipt,deliveryId:z.uuid()}),
 };
-const description='Manage this connection\'s order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.';
+const description='Manage this connection\'s order-created and payment-received webhook subscriptions for one consented occasion. Requires live order access; order-summary clients are excluded. Commands must preserve commandId and identical arguments on timeout. Signing secrets are returned only for create/rotate, including authorized command replay. Delivery is asynchronous, at least once, with no ordering guarantee. Payment-enabled subscriptions need a new subscription for a destination change. For agent-driven management, obtain explicit user approval of the destination URL, occasion/form and disclosed data before creating or changing an endpoint or redelivering a real event.';
 export const webhookDescriptors=[
  {id:'webhooks.list',input:z.strictObject(base),domainReadOnly:true},
  {id:'webhooks.create',input:z.strictObject({...base,commandId:z.uuid(),expectedContractVersion:z.literal(1),eventTypes:z.array(z.enum(WEBHOOK_SUBSCRIPTION_TYPES)).min(1).max(WEBHOOK_SUBSCRIPTION_TYPES.length).refine(types=>new Set(types).size===types.length).meta({uniqueItems:true}),url:z.string().max(2048),formId:numericId.optional()}),domainReadOnly:false,idempotent:true},
@@ -76,6 +76,8 @@ export async function invokeWebhookOperation(owner,client,operation,args){
    check(action==='create'||local&&local.occasionId===args.occasionId,'FORBIDDEN');
    check(!local||local.state!=='deleted'||action==='delete','FORBIDDEN');
    check(!local?.pendingCommand||local.pendingCommand===args.commandId,'WEBHOOK_CHANGED_RETRY_SAME_COMMAND');
+   const typedUpdate=action==='update'&&local.eventTypes?.includes(WEBHOOK_TYPES.orderPaymentReceived);
+   if(typedUpdate)check(args.url===undefined,'INVALID_INPUT');
    if(!intent){
     const current=local;
     if(args.expectedVersion)check(current.version===args.expectedVersion,'WEBHOOK_VERSION_CONFLICT');
@@ -98,7 +100,7 @@ export async function invokeWebhookOperation(owner,client,operation,args){
    }
    let response;
    try {
-    response=await webhookRpc(owner,client,args.occasionId,createTyped?'create_typed':action,intent.sql);
+    response=await webhookRpc(owner,client,args.occasionId,createTyped?'create_typed':typedUpdate?'update_typed':action,intent.sql);
     if(createTyped){
      check(Array.isArray(response.eventTypes)&&response.eventTypes.length===args.eventTypes.length&&
        args.eventTypes.every(type=>response.eventTypes.includes(type)),'INVALID_INPUT');
