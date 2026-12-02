@@ -47,6 +47,22 @@ jobs:
       max-parallel: 3
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      - name: Check out the workflow revision for publishing dependencies
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Preserve the canonical Fastlane bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/fastlane-publishing"
+          mkdir -p "$bundle_dir"
+          cp automation/release/fastlane/Gemfile automation/release/fastlane/Gemfile.lock "$bundle_dir/"
+          {
+            printf 'BUNDLE_GEMFILE=%s/Gemfile\n' "$bundle_dir"
+            printf 'BUNDLE_PATH=%s/bundle\n' "$RUNNER_TEMP"
+            printf 'BUNDLE_FROZEN=true\n'
+          } >> "$GITHUB_ENV"
       - name: Check out trusted release tooling
         uses: actions/checkout@v7
         with:
@@ -123,14 +139,14 @@ jobs:
             --arg hash '${{ matrix.artifactSha256 }}' \
             '.packageName == $package and .versionCode == $version and .sourceSha == $source and .toolingSha == $tooling and .artifactSha256 == $hash' \
             "$RUNNER_TEMP/stored-receipt.json" >/dev/null
-          echo '${{ matrix.artifactSha256 }}  '${RUNNER_TEMP}'/release.aab' | sha256sum --check
+          printf '%s  %s\n' '${{ matrix.artifactSha256 }}' "$RUNNER_TEMP/release.aab" | sha256sum --check
       - name: Install pinned Bundletool verifier
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSL https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar \
             -o "$RUNNER_TEMP/bundletool.jar"
-          echo '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  '${RUNNER_TEMP}'/bundletool.jar' | sha256sum --check
+          printf '%s  %s\n' '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c' "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
       - name: Reverify the exact production input
         env:
           BUNDLETOOL_JAR: ${{ runner.temp }}/bundletool.jar
@@ -145,10 +161,7 @@ jobs:
       - name: Install pinned Play publishing tooling
         working-directory: automation/release/fastlane
         shell: bash
-        run: |
-          set -euo pipefail
-          bundle config set --local path "$RUNNER_TEMP/bundle"
-          bundle install --jobs 4 --retry 3
+        run: bundle install --jobs 4 --retry 3
       - name: Publish the authorized AAB to full production
         env:
           FESTAPP_RELEASE_MANIFEST: ${{ runner.temp }}/release-manifest.json

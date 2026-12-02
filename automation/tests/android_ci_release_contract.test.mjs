@@ -68,6 +68,22 @@ test('GitHub release workflows preserve immutable artifacts and separate revalid
   assert.match(production, /play_track_readback\.rb/);
 });
 
+test('production Play jobs use the workflow revision’s frozen Fastlane bundle', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/android-production.yml'), 'utf8');
+  const steps = workflow.split(/(?=      - name: )/);
+  const checkout = steps.find(step => step.startsWith('      - name: Check out the workflow revision'));
+  const preserve = steps.find(step => step.startsWith('      - name: Preserve the canonical Fastlane bundle'));
+  const source = steps.find(step => step.startsWith('      - name: Check out authorized source'));
+  assert.match(checkout, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(preserve, /bundle_dir="\$RUNNER_TEMP\/fastlane-publishing"/);
+  assert.match(preserve, /cp automation\/release\/fastlane\/Gemfile automation\/release\/fastlane\/Gemfile\.lock "\$bundle_dir\/"/);
+  assert.match(preserve, /BUNDLE_GEMFILE=.*\n[\s\S]*BUNDLE_FROZEN=true[\s\S]*>> "\$GITHUB_ENV"/);
+  assert.match(source, /ref: \$\{\{ matrix\.sourceSha \}\}/);
+  assert.ok(steps.indexOf(checkout) < steps.indexOf(preserve));
+  assert.ok(steps.indexOf(preserve) < steps.indexOf(source));
+  assert.match(steps.find(step => step.includes('Install pinned Play publishing tooling')), /run: bundle install /);
+});
+
 function cacheFixture() {
   return {
     '.fvmrc': '{"flutter":"3.50.0"}',
