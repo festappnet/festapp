@@ -2,6 +2,7 @@ enableGlobalVirtualStore: false
 
 overrides:
   'miniflare>undici': 7.30.1
+  'miniflare>ws': 8.23.0
 
 allowBuilds:
   esbuild: true
