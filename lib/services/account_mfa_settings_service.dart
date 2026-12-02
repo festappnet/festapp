@@ -448,9 +448,16 @@ class AccountMfaSettingsService {
       session: session,
       data: scope,
     );
-    final credential = await createWebAuthnCredential(
-      Map<String, Object?>.from(options['options'] as Map),
-    );
+    final creation = Map<String, Object?>.from(options['options'] as Map);
+    final user = Map<String, Object?>.from(creation['user'] as Map);
+    final credential = await createWebAuthnCredential({
+      ...creation,
+      'user': {
+        ...user,
+        'name': AppConfig.removeUserPrefix(user['name'] as String),
+        'displayName': AppConfig.removeUserPrefix(user['displayName'] as String),
+      },
+    });
     await _request(
       'festapp/passkey/registration/verify',
       provider: true,

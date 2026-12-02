@@ -4,6 +4,7 @@ import { AppConfig } from '../app_config.js';
 import { RightsService } from './rights_service.js';
 import { PasskeyService } from './passkey_service.js';
 import { RouterService } from './router_service.js';
+import { displayAuthEmail } from '../logic/email_address.js';
 
 export class AuthService {
     static REFRESH_TOKEN_KEY = 'refresh'; // Typically handled by Supabase JS automatically, but we might mirror logic if needed.
@@ -104,6 +105,13 @@ export class AuthService {
             throw new Error('invalid_session');
         }
         await this._onLoginSuccess();
+        this._syncPasskeyLabel(verification.passkeyUser, installed.session.user.email, verification.organization);
+    }
+
+    static _syncPasskeyLabel(passkeyUser, email, organization) {
+        if (!passkeyUser || typeof email !== 'string' || !email || organization !== AppConfig.organization) return;
+        const name = displayAuthEmail(email, organization);
+        void PasskeyService.signalUserDetails({ ...passkeyUser, name, displayName: name });
     }
 
     static async cancelVerification(verification) {
@@ -249,12 +257,15 @@ export class AuthService {
             if (error || data.user?.id !== result.userId) throw new Error('account_identity_inconsistent');
             const verification = await this._verificationFor(client, session);
             if (verification) {
-                if (allowVerification) return { verification };
+                if (allowVerification) return {
+                    verification: { ...verification, passkeyUser: result.passkeyUser, organization: result.organization },
+                };
                 throw new Error('mfa_required');
             }
             const profile = await client.from('user_info').select('id').eq('id', result.userId).eq('organization', AppConfig.organization).maybeSingle();
             if (profile.error || !profile.data) throw new Error('account_identity_inconsistent');
             await this._onLoginSuccess();
+            if (allowVerification) this._syncPasskeyLabel(result.passkeyUser, data.user.email, result.organization);
         } catch (error) {
             if (await this._matchesSession(client, session)) await client.auth.signOut({ scope: 'local' });
             throw error;
