@@ -121,7 +121,7 @@ export class AccountSecurityPanel {
             const options = await PasskeyService.request(request('options'), { receipt }, settings);
             const { user } = options.options;
             const name = displayAuthEmail(user.name, this.organization);
-            const displayName = user.displayName === user.name ? name : user.displayName;
+            const displayName = displayAuthEmail(user.displayName, this.organization);
             try {
                 const credential = await PasskeyService.creation({
                     ...options.options,
@@ -134,10 +134,10 @@ export class AccountSecurityPanel {
                 signal?.throwIfAborted();
                 if (error.name === 'InvalidStateError' || error.message === 'webauthn_credential_exists') {
                     await this.session(session);
-                    if (name !== user.name) {
-                        void globalThis.PublicKeyCredential?.signalCurrentUserDetails?.({
+                    if (name !== user.name || displayName !== user.displayName) {
+                        void PasskeyService.signalUserDetails({
                             rpId: options.options.rp.id, userId: user.id, name, displayName,
-                        }).catch(() => {});
+                        });
                     }
                     this.notice = text('passkeyAlreadyRegistered');
                     await this.load(session).catch(() => {});
