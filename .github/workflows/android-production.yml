@@ -5,7 +5,11 @@ on:
     inputs:
       releases_json:
         description: 'Approved JSON array containing tenant, packageName, versionCode, sourceSha, toolingSha, artifactSha256, candidateRunId and action=production-completed'
-        required: true
+        required: false
+        type: string
+      verify_source_sha:
+        description: 'Exact source commit for a Fastlane bundle check without Google Play access. Leave release input empty.'
+        required: false
         type: string
 
 permissions:
@@ -13,12 +17,12 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-production-batch
+  group: ${{ inputs.verify_source_sha != '' && 'android-production-bundle-verification' || 'android-production-batch' }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.verify_source_sha == ''
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -47,11 +51,14 @@ jobs:
       max-parallel: 3
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - name: Check out the workflow revision for publishing dependencies
+      - &checkout_bundle
+        name: Check out the workflow revision for publishing dependencies
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-      - name: Preserve the canonical Fastlane bundle
+          persist-credentials: false
+      - &preserve_bundle
+        name: Preserve the canonical Fastlane bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -92,7 +99,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: ruby/setup-ruby@v1
+      - &setup_ruby
+        uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
       - name: Materialize private publishing inputs
@@ -158,7 +166,8 @@ jobs:
           node "$RUNNER_TEMP/verify_android_aab.mjs" "$RUNNER_TEMP/release.aab" \
             "$RUNNER_TEMP/release-manifest.json" '${{ matrix.sourceSha }}' "$RUNNER_TEMP/reverified-receipt.json" >/dev/null
           cmp "$RUNNER_TEMP/stored-receipt.json" "$RUNNER_TEMP/reverified-receipt.json"
-      - name: Install pinned Play publishing tooling
+      - &install_bundle
+        name: Install pinned Play publishing tooling
         working-directory: automation/release/fastlane
         shell: bash
         run: bundle install --jobs 4 --retry 3
@@ -191,3 +200,47 @@ jobs:
             -name 'reverified-receipt.json' -o \
             -name 'release.aab' \
           \) -delete
+
+  verify-bundle:
+    if: github.ref == 'refs/heads/main' && inputs.verify_source_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Validate verification inputs
+        env:
+          SOURCE_SHA: ${{ inputs.verify_source_sha }}
+          RELEASES_JSON: ${{ inputs.releases_json }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -z "$RELEASES_JSON"
+      - *checkout_bundle
+      - *preserve_bundle
+      - name: Check out verification source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.verify_source_sha }}
+          fetch-depth: 1
+          clean: true
+          persist-credentials: false
+      - *setup_ruby
+      - *install_bundle
+      - name: Verify the selected Fastlane bundle
+        working-directory: automation/release/fastlane
+        env:
+          SOURCE_SHA: ${{ inputs.verify_source_sha }}
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+          FASTLANE_OPT_OUT_USAGE: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          bundle exec ruby -rbundler -raddressable/uri -e '
+            abort "Unexpected lockfile" unless Bundler.default_lockfile.to_s == ENV.fetch("BUNDLE_GEMFILE") + ".lock"
+            puts "Addressable #{Gem.loaded_specs.fetch("addressable").version}"
+          '
+          bundle exec fastlane --version
+          git diff --exit-code -- Gemfile Gemfile.lock
