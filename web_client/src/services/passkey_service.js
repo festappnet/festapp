@@ -174,6 +174,18 @@ export class PasskeyService {
         return this.request(request('verify'), { ...scope, challengeId: options.id, credential }, settings);
     }
 
+    static async signalUserDetails({ rpId, userId, name, displayName }) {
+        const credential = globalThis.PublicKeyCredential;
+        if (typeof credential?.signalCurrentUserDetails !== 'function' ||
+            !rpId || typeof userId !== 'string' || userId.length % 4 === 1 ||
+            !/^[A-Za-z0-9_-]+$/.test(userId)) return;
+        try {
+            await credential.signalCurrentUserDetails({ rpId, userId, name, displayName });
+        } catch {
+            console.warn('Could not update the saved passkey label.');
+        }
+    }
+
     static async signIn(signal) {
         const channel = this.channel();
         const settings = { signal };
@@ -186,8 +198,12 @@ export class PasskeyService {
             challengeId: challenge_id, credential,
         }, settings);
         const code = this.callbackCode(callback, channel, 'passkey_code');
-        return this.request('festapp/passkey/sign-in/exchange', {
+        const result = await this.request('festapp/passkey/sign-in/exchange', {
             clientId: channel.clientId, organization: channel.organization, code, codeVerifier,
         }, settings);
+        return {
+            ...result,
+            passkeyUser: { rpId: options.rpId, userId: credential.response?.userHandle },
+        };
     }
 }

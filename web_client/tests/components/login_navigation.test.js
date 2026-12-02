@@ -234,29 +234,62 @@ test('web passkey sign-in waits for an independent verified WebAuthn factor', as
     ]);
 });
 
-test('web passkey client exchanges a registered callback in place with its PKCE verifier', async t => {
+test('web passkey sign-in exchanges its PKCE verifier and refreshes the saved label', async t => {
+    const originalWindow = globalThis.window;
+    globalThis.window = { location: { pathname: '/' } };
+    t.after(() => { globalThis.window = originalWindow; });
     const { PasskeyService } = await import('../../src/services/passkey_service.js');
+    const { AuthService } = await import('../../src/services/auth_service.js');
+    const { SupabaseService } = await import('../../src/services/supabase_service.js');
     const code = 'c'.repeat(43);
     const channel = { clientId: 'fixture', organization: 1, redirectUri: 'https://app.test/google-auth' };
     const { AppConfig } = await import('../../src/app_config.js');
     channel.organization = AppConfig.organization;
+    const user = { id: 'actor', email: `${channel.organization}+name+tag@example.com` };
+    const tokens = { access_token: 'fixture-access', refresh_token: 'fixture-refresh' };
+    let session = null;
     const calls = [];
+    const client = {
+        rpc: async () => ({ data: 'allowed' }),
+        from: () => ({ select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: { id: user.id } }) }),
+        auth: {
+            getSession: async () => ({ data: { session } }),
+            setSession: async () => {
+                session = { ...tokens, user };
+                return { data: { session, user } };
+            },
+        },
+    };
+    t.mock.method(SupabaseService, 'getClient', () => client);
+    t.mock.method(AuthService, '_onLoginSuccess', async () => calls.push({ stage: 'ready' }));
+    const signalDetails = t.mock.fn(async () => {
+        calls.push({ stage: 'label' });
+        throw new Error('Unavailable password manager');
+    });
+    t.mock.method(console, 'warn', () => {});
+    const originalCredential = globalThis.PublicKeyCredential;
+    globalThis.PublicKeyCredential = { signalCurrentUserDetails: signalDetails };
+    t.after(() => { globalThis.PublicKeyCredential = originalCredential; });
     let callbackOrigin = 'https://other.test';
     t.mock.method(PasskeyService, 'channel', () => channel);
-    t.mock.method(PasskeyService, 'assertion', async () => ({ id: 'credential' }));
+    t.mock.method(PasskeyService, 'assertion', async () => ({ id: 'credential', response: { userHandle: 'YWN0b3I' } }));
     t.mock.method(PasskeyService, 'request', async (path, body) => {
         const stage = path.split('/').at(-1);
         calls.push({ stage, body });
-        if (stage === 'options') return { challenge_id: 'challenge', options: {} };
+        if (stage === 'options') return { challenge_id: 'challenge', options: { rpId: 'app.test' } };
         if (stage === 'verify') return { callback: `${callbackOrigin}/google-auth?passkey_code=${code}` };
-        return { userId: 'actor' };
+        return { userId: user.id, organization: channel.organization, session: tokens };
     });
     await assert.rejects(PasskeyService.signIn(), /invalid_passkey_handoff/);
     assert.deepEqual(calls.map(call => call.stage), ['options', 'verify']);
+    assert.equal(signalDetails.mock.callCount(), 0);
     calls.length = 0;
     callbackOrigin = 'https://app.test';
-    assert.deepEqual(await PasskeyService.signIn(), { userId: 'actor' });
-    assert.deepEqual(calls.map(call => call.stage), ['options', 'verify', 'exchange']);
+    await AuthService.loginWithPasskey();
+    assert.deepEqual(calls.map(call => call.stage), ['options', 'verify', 'exchange', 'ready', 'label']);
+    assert.deepEqual(signalDetails.mock.calls.map(call => call.arguments), [[{
+        rpId: 'app.test', userId: 'YWN0b3I', name: 'name+tag@example.com', displayName: 'name+tag@example.com',
+    }]]);
     const { body } = calls[2];
     assert.equal(body.code, code);
     assert.equal(body.clientId, channel.clientId);
