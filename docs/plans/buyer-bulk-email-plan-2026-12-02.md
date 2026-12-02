@@ -128,6 +128,8 @@ Registruj nové SQL scénáře v příslušných skupinách automation/ci/checks
 
 - Kanonický main v revizi 1e0500a00 zavedl kompaktní SQL baseline a dvě novější dopředné migrace. Migrace rozesílky proto navazuje jako `20261202140000_buyer_email.sql`. Generované kontrakty a test parity zahrnují novou baseline i celý aktivní dopředný sled.
 
+- Produkční CI porovnává přesný inventář spuštěných Flutter scénářů ve dvou dotčených skupinách. Inventář nyní zahrnuje nové scénáře rozesílky a šablon. Dopředná migrace explicitně přebírá také vlastnictví `user_permissions/email_operations.sql`, protože odstraňuje původní oprávnění k zápisu. Dvě zbývající funkce pro účastníky a členy týmu mají shodná těla a oprávnění.
+
 ## Lokální ověření implementace
 
 - SQL skupiny `seat-authorization-1` a `seat-delivery-email` ověřily přístup, oddělení tenantů a akcí, změnu Unit při stejné revizi ověření, způsobilost rezervací, hotovosti a karetních plateb, opakování a konflikt potvrzení, zachování důkazu vlastní adresy, limity, nulové a změněné publikum i mazání akce a Unit.

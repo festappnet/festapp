@@ -1317,6 +1317,7 @@
         "user_permissions/buyer_email.sql",
         "user_permissions/context_capabilities.sql",
         "buyer_email/retire_custom_email.sql",
+        "user_permissions/email_operations.sql",
         "buyer_email/audience.sql",
         "buyer_email/policy.sql",
         "abuse/policy.sql",
