@@ -1,6 +1,8 @@
 {
   "Inventory": {
     "roomSetup": "Zimmerbelegung vorbereiten",
+    "roomFormSexPerGuest": "Geschlecht pro Gast",
+    "roomSetupFormFieldRequired": "Jedes Formular für Unterkünfte mit Zimmerregeln muss in den Gastdaten genau ein sichtbares Feld „Geschlecht“ enthalten.",
     "roomSetupForms": "Formulare ohne Geschlechtsangabe pro Gast",
     "roomSetupComplete": "Alles vollständig",
     "roomSetupPeople": "Gäste mit fehlenden Angaben",
@@ -19,6 +21,7 @@
     "roomModeWomenOnly": "Nur für Frauen",
     "roomTooManyBeds": "Wählen Sie je Gast und Termin höchstens ein Bett.",
     "roomSexRequired": "Geben Sie das Geschlecht des Gastes an, der eine Unterkunft benötigt.",
+    "roomAssignmentConflict": "Diese Zuweisung verstößt gegen die Zimmerregeln oder lässt zu wenige Betten für bereits gebuchte Gäste frei.",
     "roomCapacityExceeded": "Für die ausgewählten Gäste ist keine Unterkunft mehr verfügbar.",
     "roomCheckPending": "Verfügbarkeit der Unterkunft wird geprüft…",
     "roomCheckFailed": "Die Verfügbarkeit der Unterkunft konnte nicht geprüft werden. Versuchen Sie es erneut."

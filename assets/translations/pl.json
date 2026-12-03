@@ -1,6 +1,8 @@
 {
   "Inventory": {
     "roomSetup": "Przygotowanie zasad zakwaterowania",
+    "roomFormSexPerGuest": "Płeć każdego uczestnika",
+    "roomSetupFormFieldRequired": "Każdy formularz z zakwaterowaniem objętym zasadami przydziału pokoi musi mieć dokładnie jedno widoczne pole „Płeć” w danych uczestnika.",
     "roomSetupForms": "Formularze bez pola płci uczestnika",
     "roomSetupComplete": "Wszystkie dane uzupełnione",
     "roomSetupPeople": "Uczestnicy z brakującymi danymi",
@@ -19,6 +21,7 @@
     "roomModeWomenOnly": "Tylko dla kobiet",
     "roomTooManyBeds": "Wybierz najwyżej jedno łóżko na uczestnika w każdym terminie.",
     "roomSexRequired": "Podaj płeć uczestnika, dla którego wybierasz zakwaterowanie.",
+    "roomAssignmentConflict": "Ten przydział narusza zasady pokoju lub pozostawia za mało miejsc dla osób, które już zarezerwowały nocleg.",
     "roomCapacityExceeded": "Brak wolnych miejsc dla wybranych uczestników.",
     "roomCheckPending": "Sprawdzamy dostępność zakwaterowania…",
     "roomCheckFailed": "Nie udało się sprawdzić dostępności zakwaterowania. Spróbuj ponownie."

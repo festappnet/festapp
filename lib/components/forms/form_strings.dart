@@ -3,6 +3,7 @@ import 'package:festapp_core/forms.dart';
 import 'package:festapp_core/formatting.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 class FormStrings {
   static String get purchaseTiming => 'FeatureFormSettings.purchaseTiming'.tr();
@@ -406,6 +407,9 @@ class FormStrings {
 
   static String saveError(Object error) {
     final message = error.toString();
+    if (message.contains('ROOM_FORM_SEX_FIELD_REQUIRED')) {
+      return InventoryStrings.roomSetupFormFieldRequired;
+    }
     if (message.contains('FORM_SAVE_CONFLICT')) {
       return 'FormsFeature.saveConflict'.tr();
     }

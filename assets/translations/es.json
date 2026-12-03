@@ -1385,6 +1385,8 @@
   },
   "Inventory": {
     "roomSetup": "Preparación de las reglas de las habitaciones",
+    "roomFormSexPerGuest": "Sexo de cada participante",
+    "roomSetupFormFieldRequired": "Cada formulario de alojamiento con reglas de ocupación debe tener exactamente un campo visible de sexo en los datos de cada persona.",
     "roomSetupForms": "Formularios donde falta el campo de sexo por persona",
     "roomSetupComplete": "Completo",
     "roomSetupPeople": "Personas con datos pendientes",
@@ -1403,6 +1405,7 @@
     "roomModeWomenOnly": "Solo mujeres",
     "roomTooManyBeds": "Elija como máximo una cama por persona y fecha.",
     "roomSexRequired": "Indique el sexo de la persona que necesita alojamiento.",
+    "roomAssignmentConflict": "Esta asignación infringe las reglas de la habitación o deja muy pocas camas para las personas que ya reservaron.",
     "roomCapacityExceeded": "Ya no hay alojamiento disponible para las personas seleccionadas.",
     "roomCheckPending": "Comprobando la disponibilidad de alojamiento…",
     "roomCheckFailed": "No se pudo comprobar la disponibilidad de alojamiento. Inténtelo de nuevo.",

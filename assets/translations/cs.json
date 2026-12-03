@@ -1450,6 +1450,8 @@
   },
   "Inventory": {
     "roomSetup": "Příprava pravidel pokojů",
+    "roomFormSexPerGuest": "Pohlaví každého účastníka",
+    "roomSetupFormFieldRequired": "Každý formulář s ubytováním podle pravidel pokojů musí mít v údajích účastníka právě jedno viditelné pole Pohlaví.",
     "roomSetupForms": "Formuláře, kde chybí pole Pohlaví u účastníka",
     "roomSetupComplete": "Vše je doplněno",
     "roomSetupPeople": "Účastníci s chybějícím údajem",
@@ -1468,6 +1470,7 @@
     "roomModeWomenOnly": "Jen pro ženy",
     "roomTooManyBeds": "Pro každého účastníka vyberte nejvýše jedno lůžko na termín.",
     "roomSexRequired": "Uveďte pohlaví účastníka, pro kterého vybíráte ubytování.",
+    "roomAssignmentConflict": "Toto přiřazení porušuje pravidla pokoje nebo by nezbylo místo pro další rezervované účastníky.",
     "roomCapacityExceeded": "Pro zvolené účastníky už není volné ubytování.",
     "roomCheckPending": "Ověřujeme dostupnost ubytování…",
     "roomCheckFailed": "Dostupnost ubytování se nepodařilo ověřit. Zkuste to znovu.",

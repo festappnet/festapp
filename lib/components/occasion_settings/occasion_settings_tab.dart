@@ -4,6 +4,7 @@ import 'occasion_settings_layout.dart';
 import 'occasion_settings_io.dart';
 import 'occasion_timezone_field.dart';
 import '../blueprint/seating_strings.dart';
+import '../inventory/views/inventory_strings.dart';
 
 import 'package:fstapp/components/images/image_upload_input.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
@@ -448,6 +449,9 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
             message = SeatingStrings.reason(code);
             break;
           }
+        }
+        if (message.contains('ROOM_FORM_SEX_FIELD_REQUIRED')) {
+          message = InventoryStrings.roomSetupFormFieldRequired;
         }
         ToastHelper.Show(context, message, severity: ToastSeverity.NotOk);
       }
