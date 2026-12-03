@@ -276,7 +276,7 @@ struct LiveCard: View {
     private var statusLabel: String {
         switch model.status {
         case .demo: "Ukázková akce"
-        case .live: "Živě · každých 15 s"
+        case .live: "Živě"
         case .authorizing: "Čekám na připojení…"
         case .connecting: "Načítám účastníky…"
         case .stale: model.visibleLastUpdate.map { "Poslední stav · \($0.formatted(date: .omitted, time: .shortened))" } ?? "Připojení se obnovuje…"

@@ -7,6 +7,6 @@ let package = Package(
     targets: [
         .target(name: "FestappLiveCore"),
         .executableTarget(name: "FestappLive", dependencies: ["FestappLiveCore"]),
-        .testTarget(name: "FestappLiveTests", dependencies: ["FestappLiveCore"]),
+        .testTarget(name: "FestappLiveTests", dependencies: ["FestappLiveCore", "FestappLive"]),
     ]
 )

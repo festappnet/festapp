@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import FestappLiveCore
+import Network
 import SwiftUI
 
 @main
@@ -24,6 +25,8 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
     private var celebrationWindow: NSPanel?
     private var celebrationTimer: Task<Void, Never>?
     private var celebrationID: UUID?
+    private let network = NWPathMonitor()
+    private var networkAvailable: Bool?
     private var observers: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,8 +39,22 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         model.$fullScreenCelebrations.sink { [weak self] enabled in
             if !enabled { self?.hideCelebration() }
         }.store(in: &observers)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.model.refresh() }.store(in: &observers)
         if let smokePath { Task { await runSmokeTest(output: smokePath) } }
-        else { model.restoreAccount() }
+        else {
+            network.pathUpdateHandler = { [weak self] path in
+                let available = path.status == .satisfied
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let previous = self.networkAvailable, previous != available { self.model.refresh() }
+                    self.networkAvailable = available
+                }
+            }
+            network.start(queue: .main)
+            model.restoreAccount()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

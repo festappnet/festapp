@@ -155,7 +155,7 @@ export class DelegatedOwner {
     async authorized(action) {
         const grant = this.current();
         const isLayout = this.operationId?.startsWith('ticket_layouts.');
-        const execute = () => this.session.authorized(async (client, context) => {
+        const runAction = async (client, context) => {
             check(context.userId === grant.userId, 'FORBIDDEN');
             const liveGrant = this.current();
             if (this.operationId) this.requireOperation(this.operationId, liveGrant);
@@ -168,7 +168,16 @@ export class DelegatedOwner {
             const finalGrant = this.current();
             if (this.operationId) this.requireOperation(this.operationId, finalGrant);
             return result;
-        });
+        };
+        // Polls use the freshly authenticated client. Release the rotation lock before
+        // sleeping so this grant can still page the roster or reconnect immediately.
+        const execute = async () => {
+            if (this.registrationWatchSignal && this.operationId === 'orders.registrationProducts') {
+                const { client, context } = await this.session.authorized((client, context) => ({ client, context }));
+                return runAction(client, context);
+            }
+            return this.session.authorized(runAction);
+        };
         try {
             // Reconnects share artwork recovery state, while credentials retain
             // their independent per-connection locks and refresh tokens.
