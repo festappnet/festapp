@@ -45,6 +45,61 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.confirm_ticket_to_used_v1(bigint,text,text)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.ticket_transfer_buyer_gateway(text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_customer_ticket_document_data_v1(text,bigint,bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_order_delivery_tickets_v1(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_ticket_resale_payouts(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_ticket_resale_finance_reviews(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.ticket_resale_stripe_context(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.bind_ticket_resale_stripe_session(uuid,text,boolean,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.record_ticket_resale_stripe_payment(uuid,text,boolean,text,text,bigint,text,timestamptz,bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.find_ticket_resale_stripe_transfer(text,boolean,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.record_ticket_resale_stripe_review(uuid,text,boolean,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.get_products_and_types_for_occasion(text)": {
       "anon": true,
       "authenticated": true,

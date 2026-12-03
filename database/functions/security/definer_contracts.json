@@ -509,6 +509,50 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "ee2a7b1b722040a6f03fbd1da8541ec52210056af803d28e0a403402e8004b26": {
+      "signature": "public.confirm_ticket_to_used_v1(bigint,text,text)",
+      "source": "database/functions/eshop_orders/update_ticket_to_used.sql"
+    },
+    "12f64c5a0f42c1bc8d011667412459723fca4f67b56afe6a6bc0b24d3b888363": {
+      "signature": "public.ticket_transfer_buyer_gateway(text,text)",
+      "source": "database/functions/ticket_resales/buyer.sql"
+    },
+    "439b42de48e7920f1830b29cb81b538c1b896578e00f959fa0a705a6d7456f9e": {
+      "signature": "public.get_customer_ticket_document_data_v1(text,bigint,bigint)",
+      "source": "database/functions/ticket_resales/documents.sql"
+    },
+    "aad84742bd58e2ef9a639db08753b53312c3ef328c821a74f3738c2caaccb303": {
+      "signature": "public.get_order_delivery_tickets_v1(bigint)",
+      "source": "database/functions/ticket_resales/documents.sql"
+    },
+    "ef11ec68f93333b982bf5653ddba08b9cec995b377e6833427a1a2aa749fe9c1": {
+      "signature": "public.get_ticket_resale_payouts(bigint)",
+      "source": "database/functions/ticket_resales/finance_bank.sql"
+    },
+    "78305058acfadcf59b3497172e8db8f3accf91d4aa8987aaf38d9db399b9ac6b": {
+      "signature": "public.get_ticket_resale_finance_reviews(bigint)",
+      "source": "database/functions/ticket_resales/finance_recovery.sql"
+    },
+    "e4213d18fb52d2ed6e2fcb55e9d07100cb866832e8bab5f56844c78f2bf44e02": {
+      "signature": "public.ticket_resale_stripe_context(uuid)",
+      "source": "database/functions/ticket_resales/finance_stripe.sql"
+    },
+    "74e2bfc96b5dbb08431893c1a04e15701921e4cc138e75e24a206614d32194df": {
+      "signature": "public.bind_ticket_resale_stripe_session(uuid,text,boolean,text)",
+      "source": "database/functions/ticket_resales/finance_stripe.sql"
+    },
+    "32703394f7b26f192f0bb23c6712f0ff1c4b71e41f94b5459820a2773c105d20": {
+      "signature": "public.record_ticket_resale_stripe_payment(uuid,text,boolean,text,text,bigint,text,timestamptz,bigint)",
+      "source": "database/functions/ticket_resales/finance_stripe.sql"
+    },
+    "c7be4b69c4209391ee599f03c6c15b3a3c76e7a0daf84a560bcfa8a5ac29727e": {
+      "signature": "public.find_ticket_resale_stripe_transfer(text,boolean,text)",
+      "source": "database/functions/ticket_resales/finance_stripe.sql"
+    },
+    "c7b6fdea1fb79e03ac81d88d45fcf0c9638c0e6f9ce90ba9d25ca3efb782f43c": {
+      "signature": "public.record_ticket_resale_stripe_review(uuid,text,boolean,text,text,text)",
+      "source": "database/functions/ticket_resales/finance_stripe.sql"
+    },
     "04259ed1c5442dadf50cca811ea72c40ea60608fe016cc492615d33adca4c4bf": {
       "signature": "public.get_products_and_types_from_occasion(text)",
       "source": "database/functions/public_links/legacy_readers.sql"

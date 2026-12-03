@@ -579,7 +579,7 @@ EXCEPTION
 END;
 $$;
 CREATE OR REPLACE FUNCTION public.update_ticket_to_used(ticket_id bigint,scan_code text)
-RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path=public,extensions AS $$
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT public.confirm_ticket_to_used_v1(ticket_id,scan_code,NULL);
 $$;
 REVOKE ALL ON FUNCTION public.confirm_ticket_to_used_v1(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
