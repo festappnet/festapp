@@ -1450,6 +1450,8 @@
   },
   "Inventory": {
     "roomSetup": "Room rules setup",
+    "roomFormSexPerGuest": "Sex for each guest",
+    "roomSetupFormFieldRequired": "Each form offering accommodation with room rules needs exactly one visible Sex field in the guest details.",
     "roomSetupForms": "Forms missing a sex field for each guest",
     "roomSetupComplete": "Complete",
     "roomSetupPeople": "Guests with missing information",
@@ -1468,6 +1470,7 @@
     "roomModeWomenOnly": "Women only",
     "roomTooManyBeds": "Choose at most one bed per guest for each date.",
     "roomSexRequired": "Choose the sex of the guest who needs accommodation.",
+    "roomAssignmentConflict": "This assignment conflicts with the room rules or leaves too few beds for guests who already booked.",
     "roomCapacityExceeded": "There is no accommodation available for the selected guests.",
     "roomCheckPending": "Checking accommodation availability…",
     "roomCheckFailed": "We could not check accommodation availability. Try again.",

@@ -11,6 +11,7 @@ import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/forms/widgets_view/form_helper.dart';
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/styles/styles_config.dart';
 import '../form_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -116,6 +117,8 @@ class TicketEditorWidgets {
       });
     }
 
+    children.add(_buildGuestSexFieldSwitch(form, refresh));
+
     final productTypeFields = form.relatedFields
         .where((f) =>
             f.definition.isTicketField == true &&
@@ -187,6 +190,42 @@ class TicketEditorWidgets {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: children,
+    );
+  }
+
+  static Widget _buildGuestSexFieldSwitch(
+      FormEditorDraft form, VoidCallback refresh) {
+    final sexFields = form.relatedFields
+        .where((field) =>
+            field.definition.isTicketField == true &&
+            field.definition.type == FormMetadata.fieldTypeSex)
+        .toList();
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(InventoryStrings.roomFormSexPerGuest),
+      value: sexFields.any((field) => field.definition.isHidden == false),
+      onChanged: (enabled) {
+        final savedField = sexFields.firstOrNull;
+        if (enabled && savedField == null) {
+          form.relatedFields.add(FormFieldDraft(
+            type: FormMetadata.fieldTypeSex,
+            isTicketField: true,
+            isRequired: true,
+            isHidden: false,
+            order: form.relatedFields
+                    .map((field) => field.definition.order ?? 0)
+                    .fold(0, max) +
+                1,
+          ));
+        } else {
+          for (final field in sexFields) {
+            field.definition = field.definition.copyWith(
+              isHidden: !enabled || !identical(field, savedField),
+            );
+          }
+        }
+        refresh();
+      },
     );
   }
 

@@ -3,6 +3,8 @@ import 'package:fstapp/components/inventory/models/spot_management_constants.dar
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/components/single_data_grid/pluto_abstract.dart';
 import 'package:fstapp/components/inventory/db_spots.dart';
+import 'package:fstapp/services/exception_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:trina_grid/trina_grid.dart';
 
 import 'spot_management_models_and_constants.dart';
@@ -97,7 +99,20 @@ class SpotMatrixRow extends ITrinaRowModel {
 
     if (changes.isNotEmpty) {
       // Make a single efficient batch call to the database service.
-      await DbSpots.updateSpotAssignments(changes);
+      try {
+        await DbSpots.updateSpotAssignments(changes);
+      } on PostgrestException catch (error) {
+        if (error.code != '55000') rethrow;
+        final message = switch (error.message) {
+          String raw when raw.contains('"ROOM_CAPACITY_EXCEEDED"') =>
+            InventoryStrings.roomAssignmentConflict,
+          String raw when raw.contains('"ROOM_SEX_REQUIRED"') =>
+            InventoryStrings.roomSetupPeopleHelp,
+          _ => null,
+        };
+        if (message == null) rethrow;
+        throw AppError(code: error.code, message: message, rawJson: error.message);
+      }
     }
   }
 

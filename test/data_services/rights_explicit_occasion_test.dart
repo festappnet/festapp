@@ -145,6 +145,15 @@ void main() {
               'occasion': {'id': 1072557, 'link': context['link'], 'data': {}},
             if (context['unit_id'] != null) 'unit': {'id': context['unit_id']},
             'occasion_user': {'is_editor_view': true},
+            if ([1005, 1006, 1008].contains(context['unit_id']))
+              'unit_dashboard': {
+                'unit_id': context['unit_id'] == 1006 ? 1005 : context['unit_id'],
+                'occasions': [],
+                'drafts': [],
+                'demo_catalog': {'hasOwnWork': false, 'items': []},
+              },
+            if ([1005, 1006, 1007, 1008].contains(context['unit_id']))
+              'user_info': {'id': actor},
             'demo_read_only': context['link'] == 'demo-workspace',
             'capabilities': {
               'forms.write': formWriteAllowed,
@@ -152,6 +161,8 @@ void main() {
               if (['access-recovery','demo-workspace','real-workspace'].contains(context['link']))
                 'forms.catalog.read': true,
               if (context['unit_id'] == 12) 'media.unit.write': true,
+              if ([1005, 1006, 1007].contains(context['unit_id']))
+                'navigation.unit_workspace': true,
             },
             if (context['unit_id'] == 12) 'user_info': {'id': 'self-user'},
             if (['demo-workspace','real-workspace'].contains(context['link'])) 'user_info': {'id': actor},
@@ -357,6 +368,27 @@ void main() {
       expect(RightsService.currentOccasionId(), isNull);
     },
   );
+
+  test('event staff can open only their authorized unit dashboard', () async {
+    await signInFixture();
+    const access = RightsUnitAdministrationAccess();
+    await access.load(1005, force: true);
+    expect(access.canAccess, isTrue);
+    expect(await access.occasions(1005), isEmpty);
+    expect(RightsService.canSeeUnitUsers(), isFalse);
+    expect(
+      await RouterService.canRestoreAdministrationContext('/unit/1005/edit', actor),
+      isTrue,
+    );
+
+    for (final unit in [1006, 1007, 1008]) {
+      expect(
+        await RouterService.canRestoreAdministrationContext('/unit/$unit/edit', actor),
+        isFalse,
+      );
+      expect(access.canAccess, isFalse);
+    }
+  });
 
   test('unit entry replaces a different pending unit context', () async {
     contextGate = Completer<void>();

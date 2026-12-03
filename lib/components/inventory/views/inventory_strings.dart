@@ -3,6 +3,9 @@ import 'package:easy_localization/easy_localization.dart';
 class InventoryStrings {
   static String get roomSetup => 'Inventory.roomSetup'.tr();
   static String get roomSetupForms => 'Inventory.roomSetupForms'.tr();
+  static String get roomFormSexPerGuest => 'Inventory.roomFormSexPerGuest'.tr();
+  static String get roomSetupFormFieldRequired =>
+      'Inventory.roomSetupFormFieldRequired'.tr();
   static String get roomSetupComplete => 'Inventory.roomSetupComplete'.tr();
   static String get roomSetupPeople => 'Inventory.roomSetupPeople'.tr();
   static String get roomSetupPeopleHelp => 'Inventory.roomSetupPeopleHelp'.tr();
@@ -21,6 +24,8 @@ class InventoryStrings {
   static String get roomModeWomenOnly => 'Inventory.roomModeWomenOnly'.tr();
   static String get roomTooManyBeds => 'Inventory.roomTooManyBeds'.tr();
   static String get roomSexRequired => 'Inventory.roomSexRequired'.tr();
+  static String get roomAssignmentConflict =>
+      'Inventory.roomAssignmentConflict'.tr();
   static String get roomCapacityExceeded => 'Inventory.roomCapacityExceeded'.tr();
   static String get roomCheckPending => 'Inventory.roomCheckPending'.tr();
   static String get roomCheckFailed => 'Inventory.roomCheckFailed'.tr();

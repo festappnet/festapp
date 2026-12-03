@@ -13,6 +13,7 @@ import 'package:fstapp/components/forms/form_strings.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/widgets_editor/ticket_editor_widgets.dart';
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -27,6 +28,52 @@ void main() {
         translations:
             jsonDecode(File('assets/translations/cs.json').readAsStringSync())
                 as Map<String, dynamic>);
+  });
+
+  testWidgetsWithEnvironment(() => _environment,
+      'guest sex switch keeps the order field and reuses the guest field',
+      (tester) async {
+    final ticket = FormFieldDraft(type: FormMetadata.fieldTypeTicket);
+    final orderSex = FormFieldDraft(
+      id: 17,
+      type: FormMetadata.fieldTypeSex,
+      isTicketField: false,
+      isHidden: false,
+    );
+    final form = FormEditorDraft(occasionId: 59, relatedFields: [ticket, orderSex]);
+    await _environment.pumpWidget(
+      tester,
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TicketEditorWidgets.buildTicketEditor(
+              context, form, ticket, [], () => setState(() {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    final toggle = find.widgetWithText(
+      SwitchListTile, InventoryStrings.roomFormSexPerGuest,
+    );
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final guestSex = form.relatedFields.singleWhere(
+      (field) => field.definition.type == FormMetadata.fieldTypeSex &&
+          field.definition.isTicketField == true,
+    );
+    expect(guestSex.definition.isRequired, isTrue);
+    expect(guestSex.definition.isHidden, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(guestSex.definition.isHidden, isTrue);
+    expect(orderSex.definition.isHidden, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(guestSex.definition.isHidden, isFalse);
+    expect(form.relatedFields, [ticket, orderSex, guestSex]);
   });
 
   for (final blueprintEnabled in [false, true]) {

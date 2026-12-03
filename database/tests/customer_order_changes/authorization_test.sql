@@ -31,7 +31,8 @@ BEGIN
  BEGIN PERFORM public.customer_order_change_gateway('preview',token,NULL,'cancel',payload,command);RAISE EXCEPTION 'foreign tenant credential accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  RESET ROLE;
  token:=pg_temp.customer_cap(x,'cancel',payload);
- UPDATE eshop.customer_order_change_capabilities SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=encode(extensions.digest(token,'sha256'),'hex');
+ -- The gateway evaluates expiry against the start of this DO statement.
+ UPDATE eshop.customer_order_change_capabilities SET expires_at=statement_timestamp()-interval '1 second' WHERE token_hash=encode(extensions.digest(token,'sha256'),'hex');
  SET LOCAL ROLE service_role;
  BEGIN PERFORM public.customer_order_change_gateway('preview',token,NULL,'cancel',payload,command);RAISE EXCEPTION 'expired accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  RESET ROLE;
