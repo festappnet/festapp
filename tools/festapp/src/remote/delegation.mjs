@@ -1,6 +1,6 @@
 import { grantEndpoint, clientForResource, resourceEndpoint } from './endpoints.mjs';
 import { contextConfig } from './config.mjs';
-import { clientPolicy } from './client-policy.mjs';
+import { clientPolicy, clientAllowsSelection, LIVE_WIDGET_CLIENT_ID } from './client-policy.mjs';
 import { MAKE_CLIENT_ID, MAKE_READ_OPERATIONS } from './make-contract.mjs';
 import { authorizeApiAuthentication } from '../auth/operation-policy.mjs';
 import { connectionActive } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
@@ -69,6 +69,8 @@ export class DelegatedOwner {
     registeredOperationScopes(id) {
         const client = clientPolicy(this.config, this.token.clientId);
         if (!client) return null;
+        if (id === 'orders.registrationProducts' && (client.id !== LIVE_WIDGET_CLIENT_ID ||
+            this.transport !== 'mcp' || client.dataProfile !== 'operator' || !client.allowedOperations?.includes(id))) return null;
         if (this.transport === 'legacy-make' &&
             (client.id !== MAKE_CLIENT_ID || !this.orderSummaryOnly || !MAKE_READ_OPERATIONS.includes(id))) return null;
         if (client.allowedOperations && !client.allowedOperations.includes(id)) return null;
@@ -191,6 +193,7 @@ export const connectionBinding = (profile, interaction) =>
  * Historical regional grants keep their supported stored binding. Global grants
  * always carry an interaction and may never adopt those historical sessions. */
 export function connectionContext(config, grant) {
+    check(clientAllowsSelection(grant?.clientId, grant?.access), 'AUTHENTICATION_REQUIRED');
     const selected = contextConfig(config, grant?.profileBinding);
     check(grant.interactionId ? grant.binding === connectionBinding(selected.profile, grant.interactionId)
         : !config.contexts, 'AUTHENTICATION_REQUIRED');

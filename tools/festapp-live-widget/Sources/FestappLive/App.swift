@@ -1,0 +1,305 @@
+import AppKit
+import Combine
+import FestappLiveCore
+import SwiftUI
+
+@main
+struct FestappLiveApp {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let delegate = LiveAppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
+    private var model: LiveModel!
+    private var panel: NSPanel!
+    private var settingsWindow: NSWindow?
+    private var statusItem: NSStatusItem!
+    private var celebrationWindow: NSPanel?
+    private var celebrationTimer: Task<Void, Never>?
+    private var celebrationID: UUID?
+    private var observers: Set<AnyCancellable> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let smokePath = smokeTestDirectory
+        let preferences = smokePath.map { _ in UserDefaults(suiteName: "net.festapp.live-widget.smoke")! } ?? .standard
+        model = LiveModel(settings: preferences)
+        makeStatusMenu()
+        showWidget()
+        model.$celebration.sink { [weak self] value in self?.showCelebration(value) }.store(in: &observers)
+        model.$fullScreenCelebrations.sink { [weak self] enabled in
+            if !enabled { self?.hideCelebration() }
+        }.store(in: &observers)
+        if let smokePath { Task { await runSmokeTest(output: smokePath) } }
+        else { model.restoreAccount() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWidget()
+        return true
+    }
+
+    private func makeStatusMenu() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let icon = Bundle.main.url(forResource: "PortalIcon", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        icon?.size = NSSize(width: 17, height: 17)
+        icon?.accessibilityDescription = "Festapp Live"
+        statusItem.button?.image = icon
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Zobrazit widget", action: #selector(showWidget), keyEquivalent: "")
+        menu.addItem(withTitle: "Nastavení…", action: #selector(showSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Spravovat přístup…", action: #selector(manageAccess), keyEquivalent: "")
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "Ukončit Festapp Live", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
+        statusItem.menu = menu
+        model.$count.combineLatest(model.$checkoutCount, model.$status).sink { [weak self] roster, checkout, state in
+            self?.statusItem.button?.title = (state == .live || state == .stale) ? (checkout ?? roster).map { " \($0)" } ?? "" : ""
+        }.store(in: &observers)
+    }
+
+    @objc private func showWidget() {
+        if panel == nil {
+            let size = NSSize(width: LiveCard.width, height: LiveCard.height(showCapacity: model.showCapacity))
+            let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 650)
+            let frame = NSRect(x: visible.maxX - size.width - 22, y: visible.maxY - size.height - 18,
+                               width: size.width, height: size.height)
+            panel = WidgetPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.title = "Festapp Live"
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.hidesOnDeactivate = false
+            panel.isMovableByWindowBackground = true
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            let hosting = NSHostingView(rootView: liveCard(showCapacity: model.showCapacity))
+            // The panel owns its compact and expanded sizes.
+            hosting.sizingOptions = []
+            hosting.autoresizingMask = [.width, .height]
+            hosting.frame = NSRect(origin: .zero, size: size)
+            panel.contentView = hosting
+            panel.setFrameAutosaveName("FestappLiveWidget")
+            if !panel.frame.intersects(visible), !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) }) {
+                panel.setFrame(frame, display: false)
+            }
+            model.$alwaysOnTop.sink { [weak self] in self?.panel.level = $0 ? .floating : .normal }.store(in: &observers)
+            model.$showCapacity.dropFirst().receive(on: RunLoop.main).sink { [weak self, weak hosting] shown in
+                guard let self, let hosting else { return }
+                let height = LiveCard.height(showCapacity: shown)
+                var frame = panel.frame
+                frame.origin.y = frame.maxY - height
+                frame.size.height = height
+                hosting.rootView = liveCard(showCapacity: shown)
+                panel.setFrame(frame, display: true)
+                hosting.layoutSubtreeIfNeeded()
+            }.store(in: &observers)
+        }
+        panel.orderFrontRegardless()
+    }
+
+    private func liveCard(showCapacity: Bool) -> LiveCard {
+        LiveCard(model: model, showsCapacity: showCapacity, openSettings: showSettings, hideWindow: hideWidget)
+    }
+
+    private func showCelebration(_ celebration: LiveModel.Celebration?) {
+        guard let celebration else { hideCelebration(); return }
+        guard model.fullScreenCelebrations, celebration.id != celebrationID,
+              let screen = panel.screen ?? NSScreen.main else { return }
+        hideCelebration()
+        celebrationID = celebration.id
+        let overlay = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+        overlay.contentView = NSHostingView(rootView: FullScreenCelebration(model: model))
+        overlay.isOpaque = false
+        overlay.backgroundColor = .clear
+        overlay.ignoresMouseEvents = true
+        overlay.hidesOnDeactivate = false
+        overlay.level = .screenSaver
+        overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        celebrationWindow = overlay
+        overlay.orderFrontRegardless()
+        let hasExtra = celebration.details.contains { $0.product != nil }
+        celebrationTimer = Task {
+            do { try await Task.sleep(for: .seconds(hasExtra ? 4 : 3)) }
+            catch { return }
+            hideCelebration()
+        }
+    }
+
+    private func hideCelebration() {
+        celebrationTimer?.cancel()
+        celebrationTimer = nil
+        celebrationWindow?.orderOut(nil)
+        celebrationWindow = nil
+    }
+
+    @objc private func manageAccess() { NSWorkspace.shared.open(WidgetAuthorization.managementURL) }
+
+    private func hideWidget() { panel.orderOut(nil) }
+
+    @objc private func showSettings() {
+        prepareSettingsWindow()
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func prepareSettingsWindow() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: LiveSettings(model: model)))
+            window.title = "Nastavení Festapp Live"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+    }
+
+    private var smokeTestDirectory: URL? {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "--smoke-test"), args.indices.contains(index + 1) else { return nil }
+        return URL(fileURLWithPath: args[index + 1], isDirectory: true)
+    }
+
+    private func runSmokeTest(output: URL) async {
+        do {
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            try await Task.sleep(for: .milliseconds(200))
+            try verify(model.status == .disconnected && model.selectedOccasion == nil)
+            try capture(panel, to: output.appendingPathComponent("propojit-s-akci.png"))
+            model.startDemo()
+            try await Task.sleep(for: .milliseconds(150))
+            model.fullScreenCelebrations = false
+            model.nameStyle = .hidden
+            model.showCapacity = true
+            model.showFreePlaces = false
+            try verify(panel.isVisible && model.count == 24 && model.celebration == nil && model.nameStyle == .hidden)
+            try verify(model.selectedForm?.capacity?.limit == 40 && model.selectedForm?.capacity?.remainingPublic == 15)
+            model.setTarget(34)
+            try verify(model.effectiveTarget == 34)
+            try verify(PortalBrand.logo != nil && statusItem.button?.image != nil)
+            try capture(panel, to: output.appendingPathComponent("widget.png"))
+            model.showCapacity = false
+            try await Task.sleep(for: .milliseconds(120))
+            try verify(panel.frame.height == LiveCard.height(showCapacity: false))
+            try capture(panel, to: output.appendingPathComponent("bez-kapacity.png"))
+            model.showCapacity = true
+            model.showFreePlaces = true
+            try await Task.sleep(for: .milliseconds(120))
+            try verify(panel.frame.height == LiveCard.height(showCapacity: true))
+            try capture(panel, to: output.appendingPathComponent("volna-mista.png"))
+            model.showFreePlaces = false
+            prepareSettingsWindow()
+            settingsWindow?.orderFrontRegardless()
+            try await Task.sleep(for: .milliseconds(200))
+            if let settingsWindow {
+                try capture(settingsWindow, to: output.appendingPathComponent("pripojeni.png"))
+                settingsWindow.orderOut(nil)
+            }
+            model.addDemoParticipant()
+            try verify(model.count == 25 && model.celebration?.count == 1 && model.celebration?.details == [])
+            try verify(model.celebration?.headline == "Byl přihlášen nový účastník")
+            try verify(LiveModel.Celebration(count: 2).headline == "Přibyli 2 noví účastníci")
+            try verify(LiveModel.Celebration(count: 5).headline == "Přibylo 5 nových účastníků")
+            try await Task.sleep(for: .milliseconds(350))
+            try capture(panel, to: output.appendingPathComponent("celebration.png"))
+            model.nameStyle = .fullName
+            model.addDemoParticipant()
+            try verify(model.count == 26 && model.celebration?.details.first?.name == "Matěj Veselý")
+            model.nameStyle = .hidden
+            try verify(model.celebration?.details.first?.name == nil)
+            hideWidget()
+            try verify(!panel.isVisible)
+            showWidget()
+            try verify(panel.isVisible)
+            model.alwaysOnTop = false
+            try verify(panel.level == .normal)
+            model.alwaysOnTop = true
+            try verify(panel.level == .floating)
+            model.demoHasTickets = true
+            model.addDemoParticipant()
+            try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
+            try verify(model.visibleCountTitle == "Objednané vstupenky")
+            model.chooseExtraProduct(1)
+            model.nameStyle = .givenName
+            model.fullScreenCelebrations = true
+            model.addDemoParticipant()
+            try verify(model.celebration?.details.first?.product == "Bezplatný workshop")
+            try verify(model.celebration?.details.first?.name == "Adam")
+            try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
+            try await Task.sleep(for: .milliseconds(940))
+            guard let overlay = celebrationWindow else { throw NSError(domain: "FestappLiveSmoke", code: 3) }
+            try verify(overlay.ignoresMouseEvents && overlay.isVisible && overlay.frame == (panel.screen ?? NSScreen.main)?.frame)
+            try capture(overlay, to: output.appendingPathComponent("oslava-cela-obrazovka.png"))
+            try await Task.sleep(for: .milliseconds(900))
+            try verify(overlay.isVisible)
+            try capture(overlay, to: output.appendingPathComponent("oslava-extra-produkt.png"))
+            model.fullScreenCelebrations = false
+            try verify(celebrationWindow == nil)
+            try await verifyBrowserCallback()
+            let store = ConnectionStore(service: "net.festapp.live-widget.smoke.\(UUID())")
+            let credential = SavedConnection(eventID: 42, refreshToken: "synthetic-test-credential")
+            try store.write(credential)
+            let cached = try store.read()
+            try store.clear()
+            let cleared = try store.read()
+            try verify(cached == credential && cleared == nil)
+            FileHandle.standardOutput.write(Data("Native window, capacity, free product demo, full-screen overlay, loopback and Keychain passed.\n".utf8))
+            NSApp.terminate(nil)
+        } catch {
+            FileHandle.standardError.write(Data("Widget smoke test failed: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    private func verifyBrowserCallback() async throws {
+        let attempt = WidgetAuthorization()
+        let callback = try await authorizeInBrowser(attempt, timeoutSeconds: 5) { url in
+            guard let request = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let redirect = request.queryItems?.first(where: { $0.name == "redirect_uri" })?.value,
+                  var callback = URLComponents(string: redirect) else { return false }
+            Task {
+                callback.queryItems = [
+                    .init(name: "state", value: "wrong-state"),
+                    .init(name: "iss", value: WidgetAuthorization.issuer.absoluteString),
+                    .init(name: "code", value: "fixture-code"),
+                ]
+                guard let (_, rejected) = try? await URLSession.shared.data(from: callback.url!),
+                      (rejected as? HTTPURLResponse)?.statusCode == 400 else { return }
+                callback.queryItems?[0].value = attempt.state
+                _ = try? await URLSession.shared.data(from: callback.url!)
+            }
+            return true
+        }
+        try verify(callback.code == "fixture-code" && callback.redirect.host == "127.0.0.1")
+    }
+
+    private func verify(_ condition: @autoclosure () -> Bool, line: UInt = #line) throws {
+        if !condition() {
+            throw NSError(domain: "FestappLiveSmoke", code: Int(line))
+        }
+    }
+
+    private func capture(_ window: NSWindow, to path: URL) throws {
+        guard let view = window.contentView,
+              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw NSError(domain: "FestappLiveSmoke", code: 1)
+        }
+        view.layoutSubtreeIfNeeded()
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "FestappLiveSmoke", code: 2)
+        }
+        try png.write(to: path)
+    }
+}
+
+private final class WidgetPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}

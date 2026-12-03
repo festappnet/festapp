@@ -1,5 +1,5 @@
 import { contextConfig, remoteContexts } from './config.mjs';
-import { clientPolicy } from './client-policy.mjs';
+import { clientPolicy, clientAllowsSelection, LIVE_WIDGET_CLIENT_ID } from './client-policy.mjs';
 import { connectionActive, connectionIssuable } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
 import { activeConnections, verifyConnectionChoice } from './connection-choice.mjs';
 import { verifyConsent } from './consent.mjs';
@@ -59,12 +59,10 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
             return res.json({ resumeUrl: `${config.issuer}/connect/${uid}/finish?resume=${resume}` });
         }
         const userOwner = owner(uid, config);
-        if (operation === 'check') {
+        if (operation === 'check' || operation === 'complete') {
+            check(clientPolicy(config, flow.clientId) && clientAllowsSelection(flow.clientId, flow.selected), 'FORBIDDEN');
             check(flow.state === 'preparing' && equal(req.body.lease, flow.lease), 'FORBIDDEN');
-            return res.json({ valid: true, userId: flow.userId });
-        }
-        if (operation === 'complete') {
-            check(flow.state === 'preparing' && equal(req.body.lease, flow.lease), 'FORBIDDEN');
+            if (operation === 'check') return res.json({ valid: true, userId: flow.userId });
             save(uid, { ...flow, state: 'completing' });
             await userOwner.adoptSession(req.body.session, flow.userId);
             const resume = nonce();
@@ -78,6 +76,7 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
         const client = clientPolicy(config, flow.clientId);
         check(client, 'FORBIDDEN');
         if (operation === 'details') return res.json({ client: client.name, scope: READ_SCOPE,
+            ...(client.id === LIVE_WIDGET_CLIENT_ID ? { selectionPolicy: 'single-occasion' } : {}),
             ...(flow.api ? {api:flow.api} : {}), maxConsentDays:client.maxConsentDays ?? 365,
             ...(config.regionalPortal ? { regionalPortal: config.regionalPortal } : {}),
             connections: activeConnections(storage, proof.userId, flow.clientId, config.profile.binding, {resource:flow.api?.resource ?? serviceConfig.resource,legacyResource:serviceConfig.resource}), tenantOrigin: config.tenantOrigin, applicationType: client.applicationType, ...proof.available, canRequestCreate: flow.canRequestCreate === true, requestedPermissions: flow.requestedPermissions ?? [],
@@ -90,6 +89,7 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
             const {apiReview,...consent}=access;access=consent;
         }
         const { selected, permissions, connection } = verifyConsent(access, proof.available, flow.canRequestCreate === true, flow.requestedPermissions ?? []);
+        check(clientAllowsSelection(client.id, selected), 'FORBIDDEN');
         verifyConnectionChoice(connection, storage, proof.userId, flow.clientId, config.profile.binding, {resource:flow.api?.resource ?? serviceConfig.resource,legacyResource:serviceConfig.resource});
         // Re-read after remote authorization so concurrent approval cannot fork a mint.
         check(read(request).flow.state === 'pending', 'FORBIDDEN');

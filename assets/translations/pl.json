@@ -2597,6 +2597,8 @@
     "ordersWrite": "Zmieniać dane i produkty oraz anulować zamówienia",
     "paymentsWrite": "Rejestrować płatności ręczne i oznaczać zamówienia jako opłacone",
     "ticketsSend": "Wysyłać bilety klientom e-mailem",
+    "chooseSingleOccasion": "Wybierz wydarzenie",
+    "singleOccasionReadOnly": "Widget może tylko odczytywać dane uczestników, pojemność i wybrane produkty dla wskazanego wydarzenia.",
     "chooseScope": "Wybór organizatora obejmuje jego obecne i przyszłe wydarzenia. Rozwiń organizatora, aby wybrać pojedyncze wydarzenia.",
     "showOccasions": "Pokaż wydarzenia ({count})",
     "hideOccasions": "Ukryj wydarzenia ({count})",

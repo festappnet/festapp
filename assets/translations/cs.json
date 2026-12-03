@@ -4425,6 +4425,8 @@
     "ordersWrite": "Měnit údaje a položky objednávek a rušit objednávky",
     "paymentsWrite": "Zapisovat ruční platby a označovat objednávky jako zaplacené",
     "ticketsSend": "Odesílat zákazníkům vstupenky e-mailem",
+    "chooseSingleOccasion": "Vyberte akci",
+    "singleOccasionReadOnly": "Widget může pouze číst účastníky, kapacitu a výběry produktů ve vybrané akci.",
     "chooseScope": "Výběr pořadatele zahrnuje jeho současné i budoucí akce. Jednotlivé akce můžete vybrat po rozbalení.",
     "showOccasions": "Zobrazit akce ({count})",
     "hideOccasions": "Skrýt akce ({count})",
