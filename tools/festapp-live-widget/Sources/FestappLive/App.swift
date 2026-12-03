@@ -23,7 +23,6 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private var celebrationWindow: NSPanel?
-    private var celebrationTimer: Task<Void, Never>?
     private var celebrationID: UUID?
     private let network = NWPathMonitor()
     private var networkAvailable: Bool?
@@ -144,17 +143,9 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         celebrationWindow = overlay
         overlay.orderFrontRegardless()
-        let hasExtra = celebration.details.contains { $0.product != nil }
-        celebrationTimer = Task {
-            do { try await Task.sleep(for: .seconds(hasExtra ? 4 : 3)) }
-            catch { return }
-            hideCelebration()
-        }
     }
 
     private func hideCelebration() {
-        celebrationTimer?.cancel()
-        celebrationTimer = nil
         celebrationWindow?.orderOut(nil)
         celebrationWindow = nil
     }
@@ -166,6 +157,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         prepareSettingsWindow()
         NSApp.activate()
+        if settingsWindow?.isMiniaturized == true { settingsWindow?.deminiaturize(nil) }
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -173,8 +165,11 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: LiveSettings(model: model)))
             window.title = "Nastavení Festapp Live"
-            window.styleMask = [.titled, .closable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 416, height: 320)
+            let availableHeight = NSScreen.main?.visibleFrame.height ?? 640
+            window.setContentSize(NSSize(width: 448, height: min(510, availableHeight - 60)))
             window.center()
             settingsWindow = window
         }
@@ -219,21 +214,21 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow?.orderFrontRegardless()
             try await Task.sleep(for: .milliseconds(200))
             if let settingsWindow {
+                try verify(settingsWindow.styleMask.contains(.miniaturizable))
+                settingsWindow.miniaturize(nil)
+                try await Task.sleep(for: .milliseconds(500))
+                try verify(settingsWindow.isMiniaturized)
+                showSettings()
+                try await Task.sleep(for: .milliseconds(350))
+                try verify(!settingsWindow.isMiniaturized && settingsWindow.isVisible)
                 try capture(settingsWindow, to: output.appendingPathComponent("pripojeni.png"))
                 settingsWindow.orderOut(nil)
             }
             model.addDemoParticipant()
-            try verify(model.count == 25 && model.celebration?.count == 1 && model.celebration?.details == [])
+            try verify(model.count == 25 && model.celebration?.name == nil && model.celebration?.product == nil)
             try verify(model.celebration?.headline == "Byl přihlášen nový účastník")
-            try verify(LiveModel.Celebration(count: 2).headline == "Přibyli 2 noví účastníci")
-            try verify(LiveModel.Celebration(count: 5).headline == "Přibylo 5 nových účastníků")
             try await Task.sleep(for: .milliseconds(350))
             try capture(panel, to: output.appendingPathComponent("celebration.png"))
-            model.nameStyle = .fullName
-            model.addDemoParticipant()
-            try verify(model.count == 26 && model.celebration?.details.first?.name == "Matěj Veselý")
-            model.nameStyle = .hidden
-            try verify(model.celebration?.details.first?.name == nil)
             hideWidget()
             try verify(!panel.isVisible)
             showWidget()
@@ -242,24 +237,40 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try verify(panel.level == .normal)
             model.alwaysOnTop = true
             try verify(panel.level == .floating)
+            model.startDemo()
             model.demoHasTickets = true
-            model.addDemoParticipant()
-            try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
-            try verify(model.visibleCountTitle == "Objednané vstupenky")
             model.chooseExtraProduct(1)
             model.nameStyle = .givenName
             model.fullScreenCelebrations = true
+            model.showCelebrationNote = true
+            model.celebrationNote = "Těšíme se na vás!"
             model.addDemoParticipant()
-            try verify(model.celebration?.details.first?.product == "Bezplatný workshop")
-            try verify(model.celebration?.details.first?.name == "Adam")
+            let first = model.celebration?.id
+            model.addDemoParticipant()
+            try verify(model.count == 26 && first != nil && model.celebration?.id == first)
+            try verify(model.visibleCountTitle == "Objednané vstupenky")
+            try verify(model.celebration?.product == "Bezplatný workshop")
+            try verify(model.celebration?.name == "Eliška")
             try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
-            try await Task.sleep(for: .milliseconds(940))
+            try await Task.sleep(for: .milliseconds(700))
             guard let overlay = celebrationWindow else { throw NSError(domain: "FestappLiveSmoke", code: 3) }
             try verify(overlay.ignoresMouseEvents && overlay.isVisible && overlay.frame == (panel.screen ?? NSScreen.main)?.frame)
             try capture(overlay, to: output.appendingPathComponent("oslava-cela-obrazovka.png"))
-            try await Task.sleep(for: .milliseconds(900))
-            try verify(overlay.isVisible)
+            try await Task.sleep(for: .seconds(4))
+            try verify(overlay.isVisible && model.celebration?.id == first)
             try capture(overlay, to: output.appendingPathComponent("oslava-extra-produkt.png"))
+            let deadline = SuspendingClock.now.advanced(by: .seconds(3))
+            while model.celebration?.id == first && SuspendingClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            try verify(!overlay.isVisible && celebrationWindow?.isVisible == true)
+            try verify(model.celebration?.name == "Matěj")
+            try await Task.sleep(for: .milliseconds(700))
+            if let second = celebrationWindow {
+                try capture(second, to: output.appendingPathComponent("druha-oslava.png"))
+            }
+            model.showCelebrationNote = false
+            try verify(model.visibleCelebrationNote == nil)
             model.fullScreenCelebrations = false
             try verify(celebrationWindow == nil)
             try await verifyBrowserCallback()

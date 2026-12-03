@@ -51,7 +51,7 @@ struct LiveCard: View {
         .preferredColorScheme(.light)
         .task(id: model.celebration?.id) {
             guard let celebration = model.celebration,
-                  celebration.details.first?.product != nil else { return }
+                  celebration.product != nil else { return }
             do {
                 try await Task.sleep(for: .milliseconds(800))
                 withAnimation(reduceMotion ? nil : .easeIn(duration: 0.25)) { revealedExtraID = celebration.id }
@@ -214,15 +214,13 @@ struct LiveCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(celebration.headline).fontWeight(.semibold)
                         .accessibilityIdentifier("arrivalMessage")
-                    if let first = celebration.details.first {
-                        if let name = first.name {
-                            Text(name).foregroundStyle(PortalBrand.navy.opacity(0.78))
-                        }
-                        if revealedExtraID == celebration.id, let product = first.product {
-                            Label("Extra produkt · \(product)", systemImage: "sparkles")
-                                .foregroundStyle(PortalBrand.link)
-                                .transition(.opacity)
-                        }
+                    if let name = celebration.name {
+                        Text(name).foregroundStyle(PortalBrand.navy.opacity(0.78))
+                    }
+                    if revealedExtraID == celebration.id, let product = celebration.product {
+                        Label(product, systemImage: "sparkles")
+                            .foregroundStyle(PortalBrand.link)
+                            .transition(.opacity)
                     }
                 }
                 .help(celebrationHelp(celebration))
@@ -253,15 +251,15 @@ struct LiveCard: View {
     }
 
     private func celebrationHelp(_ celebration: LiveModel.Celebration) -> String {
-        let details = revealedExtraID == celebration.id ? celebration.details.compactMap(\.text) : celebration.details.compactMap(\.name)
-        return ([celebration.headline] + details).joined(separator: "\n")
+        let product = revealedExtraID == celebration.id ? celebration.product : nil
+        return [celebration.headline, celebration.name, product].compactMap { $0 }.joined(separator: "\n")
     }
 
     private var footerHeight: CGFloat {
-        guard let celebration = model.celebration, let detail = celebration.details.first else { return 27 }
-        let hasExtra = revealedExtraID == celebration.id && detail.product != nil
-        if detail.name != nil && hasExtra { return 52 }
-        return detail.name != nil || hasExtra ? 40 : 27
+        guard let celebration = model.celebration else { return 27 }
+        let hasProduct = revealedExtraID == celebration.id && celebration.product != nil
+        if celebration.name != nil && hasProduct { return 52 }
+        return celebration.name != nil || hasProduct ? 40 : 27
     }
 
     private var statusColor: Color {

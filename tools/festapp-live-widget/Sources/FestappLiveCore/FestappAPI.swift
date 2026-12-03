@@ -327,7 +327,7 @@ public actor FestappAPI {
             "params": ["name": name, "arguments": arguments, "_meta": [
                 "io.modelcontextprotocol/protocolVersion": Self.protocolVersion,
                 "io.modelcontextprotocol/clientCapabilities": [String: String](),
-                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.5"],
+                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.6"],
             ]],
         ])
         return try await send(request)

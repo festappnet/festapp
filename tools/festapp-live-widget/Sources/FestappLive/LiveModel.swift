@@ -12,37 +12,16 @@ final class LiveModel: ObservableObject {
     enum CapacityState: Equatable { case idle, current, stale, unavailable }
 
     struct Celebration: Identifiable, Equatable {
-        struct Detail: Equatable {
-            let name: String?
-            let product: String?
+        enum Source { case roster, checkout }
 
-            var text: String? {
-                let components = [name, product.map { "Extra produkt · \($0)" }].compactMap { $0 }
-                return components.isEmpty ? nil : components.joined(separator: " · ")
-            }
-        }
-
-        let id: UUID
-        let count: Int
-        let details: [Detail]
+        let id = UUID()
+        var name: String?
+        let product: String?
+        let source: Source
         let hasTickets: Bool
 
         var headline: String {
-            if hasTickets {
-                if count == 1 { return "Byla objednána nová vstupenka" }
-                if (2...4).contains(count) { return "Byly objednány \(count) nové vstupenky" }
-                return "Bylo objednáno \(count) nových vstupenek"
-            }
-            if count == 1 { return "Byl přihlášen nový účastník" }
-            if (2...4).contains(count) { return "Přibyli \(count) noví účastníci" }
-            return "Přibylo \(count) nových účastníků"
-        }
-
-        init(id: UUID = UUID(), count: Int, details: [Detail] = [], hasTickets: Bool = false) {
-            self.id = id
-            self.count = count
-            self.details = details
-            self.hasTickets = hasTickets
+            hasTickets ? "Byla objednána nová vstupenka" : "Byl přihlášen nový účastník"
         }
     }
 
@@ -97,12 +76,26 @@ final class LiveModel: ObservableObject {
         didSet {
             guard nameStyle != oldValue else { return }
             settings.set(nameStyle.rawValue, forKey: "participantNameStyle")
-            if let celebration {
-                self.celebration = Celebration(id: celebration.id, count: celebration.count,
-                                               details: celebration.details.map { .init(name: nil, product: $0.product) },
-                                               hasTickets: celebration.hasTickets)
+            celebration?.name = nil
+            for index in pendingCelebrations.indices {
+                pendingCelebrations[index].name = nil
             }
         }
+    }
+    @Published var showCelebrationNote: Bool {
+        didSet { settings.set(showCelebrationNote, forKey: "showCelebrationNote") }
+    }
+    @Published var celebrationNote: String {
+        didSet {
+            let bounded = String(celebrationNote.prefix(120))
+            if bounded != celebrationNote { celebrationNote = bounded }
+            settings.set(bounded, forKey: "celebrationNote")
+        }
+    }
+    var visibleCelebrationNote: String? {
+        guard showCelebrationNote else { return nil }
+        let text = celebrationNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
     @Published var alwaysOnTop: Bool {
         didSet { settings.set(alwaysOnTop, forKey: "alwaysOnTop") }
@@ -119,17 +112,23 @@ final class LiveModel: ObservableObject {
     private var refreshSleep: Task<Void, Never>?
     private var watch: Task<String, Error>?
     private var refreshRequested = false
+    private let celebrationDuration: Duration
+    private var pendingCelebrations: ArraySlice<Celebration> = []
     private var celebrationTimeout: Task<Void, Never>?
     private var demoParticipants: [Participant] = []
 
-    init(settings: UserDefaults = .standard, store: ConnectionStore = ConnectionStore()) {
+    init(settings: UserDefaults = .standard, store: ConnectionStore = ConnectionStore(),
+         celebrationDuration: Duration = .seconds(6)) {
         self.settings = settings
         self.store = store
+        self.celebrationDuration = celebrationDuration
         nameStyle = settings.string(forKey: "participantNameStyle").flatMap(ParticipantNameStyle.init(rawValue:)) ?? .hidden
         showCapacity = settings.object(forKey: "showCapacity") as? Bool ?? true
         showFreePlaces = settings.bool(forKey: "showFreePlaces")
         fullScreenCelebrations = settings.bool(forKey: "fullScreenCelebrations")
         alwaysOnTop = settings.object(forKey: "alwaysOnTop") as? Bool ?? true
+        showCelebrationNote = settings.bool(forKey: "showCelebrationNote")
+        celebrationNote = String((settings.string(forKey: "celebrationNote") ?? "").prefix(120))
     }
 
     func startDemo() {
@@ -151,11 +150,12 @@ final class LiveModel: ObservableObject {
         let person = demoNames[(demoParticipants.count - 24) % demoNames.count]
         let name = nameStyle.format(givenName: person.0, surname: person.1)
         demoParticipants.append(Participant(id: "demo-\(demoParticipants.count + 1)", createdAt: "", name: name))
-        let change = apply(demoParticipants)
+        _ = apply(demoParticipants)
         checkoutCount = demoParticipants.count
         updateDemoCapacity()
         let product = rosterAlerts ? nil : products.first(where: { $0.id == productID })?.title
-        celebrate(count: change.arrivals.count, details: [.init(name: name, product: product)], hasTickets: demoHasTickets && !rosterAlerts)
+        enqueueCelebrations([Celebration(name: name, product: product, source: rosterAlerts ? .roster : .checkout,
+                                         hasTickets: demoHasTickets && !rosterAlerts)])
     }
 
     private func updateDemoCapacity() {
@@ -367,7 +367,7 @@ final class LiveModel: ObservableObject {
                 tracker = SnapshotTracker()
                 count = nil
                 lastUpdate = nil
-                celebration = nil
+                discardCelebrations(from: .roster)
                 status = .live
                 message = nil
             case .rateLimited(let seconds):
@@ -432,6 +432,7 @@ final class LiveModel: ObservableObject {
                     checkoutLastUpdate = nil
                     hasTickets = nil
                     checkoutTracker = SnapshotTracker()
+                    discardCelebrations(from: .checkout)
                 }
                 products = []
                 productStatus = "Objednávky a výběry produktů nejsou zpřístupněné."
@@ -510,11 +511,11 @@ final class LiveModel: ObservableObject {
         let arrivals = Set(change.arrivals.map(\.id))
         let matching = snapshot.selections.filter { arrivals.contains(String($0.id)) }
         let activeProduct = requestedProduct?.id == productID ? requestedProduct : nil
-        let details = matching.map { selection in
-            Celebration.Detail(name: style == nameStyle ? selection.displayName : nil,
-                               product: selection.selectedProduct ? activeProduct?.title : nil)
-        }
-        celebrate(count: matching.count, details: details, hasTickets: snapshot.hasTickets)
+        enqueueCelebrations(matching.map { selection in
+            Celebration(name: style == nameStyle ? selection.displayName : nil,
+                        product: selection.selectedProduct ? activeProduct?.title : nil,
+                        source: .checkout, hasTickets: snapshot.hasTickets)
+        })
         return catalogueCurrent
     }
 
@@ -605,20 +606,37 @@ final class LiveModel: ObservableObject {
     }
 
     private func announceRoster(_ change: SnapshotChange) {
-        guard !change.arrivals.isEmpty else { return }
-        celebrate(count: change.arrivals.count, details: change.arrivals.map { .init(name: $0.name, product: nil) })
+        enqueueCelebrations(change.arrivals.map {
+            Celebration(name: $0.name, product: nil, source: .roster, hasTickets: false)
+        })
     }
 
-    private func celebrate(count: Int, details: [Celebration.Detail], hasTickets: Bool = false) {
-        celebrationTimeout?.cancel()
-        let extras = details.filter { $0.product != nil }
-        let named = details.filter { $0.product == nil && $0.name != nil }
-        celebration = Celebration(count: count, details: Array((extras + named).prefix(3)), hasTickets: hasTickets)
-        celebrationTimeout = Task {
-            do { try await Task.sleep(for: .seconds(7)) }
-            catch { return }
+    private func enqueueCelebrations(_ arrivals: [Celebration]) {
+        guard !arrivals.isEmpty else { return }
+        pendingCelebrations.append(contentsOf: arrivals)
+        if celebrationTimeout == nil { presentNextCelebration() }
+    }
+
+    private func presentNextCelebration() {
+        guard let next = pendingCelebrations.popFirst() else {
+            pendingCelebrations = []
+            celebrationTimeout = nil
             celebration = nil
+            return
         }
+        celebration = next
+        celebrationTimeout = Task { [weak self, celebrationDuration] in
+            do { try await SuspendingClock().sleep(for: celebrationDuration) }
+            catch { return }
+            self?.presentNextCelebration()
+        }
+    }
+
+    private func discardCelebrations(from source: Celebration.Source) {
+        pendingCelebrations.removeAll { $0.source == source }
+        guard celebration?.source == source else { return }
+        celebrationTimeout?.cancel()
+        presentNextCelebration()
     }
 
     private func resetTracking() {
@@ -630,6 +648,8 @@ final class LiveModel: ObservableObject {
         refreshSleep?.cancel()
         refreshSleep = nil
         celebrationTimeout?.cancel()
+        celebrationTimeout = nil
+        pendingCelebrations = []
         tracker = SnapshotTracker()
         count = nil
         rosterRestricted = false

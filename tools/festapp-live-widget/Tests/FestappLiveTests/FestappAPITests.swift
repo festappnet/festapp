@@ -142,10 +142,12 @@ final class FestappAPITests: XCTestCase {
         XCTAssertEqual(changed, baseline)
     }
 
-    func testMonitorReconcilesLocalRefreshAndCelebratesEachChangedRegistrationOnce() async throws {
+    func testMonitorQueuesRegistrationsFromOneSnapshotWithoutDuplicates() async throws {
         let suite = "net.festapp.live-widget.test." + UUID().uuidString
         let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let model = LiveModel(settings: preferences, store: ConnectionStore(service: suite))
+        preferences.set(ParticipantNameStyle.givenName.rawValue, forKey: "participantNameStyle")
+        let model = LiveModel(settings: preferences, store: ConnectionStore(service: suite),
+                              celebrationDuration: .milliseconds(500))
         let api = makeAPI(MonitorMCPStub.self)
         try await api.restore(refreshToken: "fixture-refresh")
         let occasion = try await api.connectedOccasion()
@@ -158,15 +160,57 @@ final class FestappAPITests: XCTestCase {
         XCTAssertNil(model.celebration)
         XCTAssertEqual(model.checkoutCount, 3)
 
-        // Wake and settings changes both interrupt the heartbeat and request a full read.
+        // Wake or a settings change interrupts the heartbeat and loads both new tickets.
         model.refresh()
-        try await waitUntil { model.checkoutCount == 4 }
-        let celebration = try XCTUnwrap(model.celebration)
-        XCTAssertEqual(celebration.count, 1)
+        try await waitUntil { model.checkoutCount == 5 }
+        let first = try XCTUnwrap(model.celebration)
+        XCTAssertEqual(first.name, "Anna")
+        XCTAssertEqual(first.headline, "Byla objednána nová vstupenka")
         let updated = model.checkoutLastUpdate
         model.refresh()
         try await waitUntil { model.checkoutLastUpdate != updated }
-        XCTAssertEqual(model.celebration?.id, celebration.id)
+        XCTAssertEqual(model.celebration?.id, first.id)
+
+        try await waitUntil { model.celebration?.name == "Petr" }
+        XCTAssertNotEqual(model.celebration?.id, first.id)
+        try await waitUntil { model.celebration == nil }
+        let finalUpdate = model.checkoutLastUpdate
+        model.refresh()
+        try await waitUntil { model.checkoutLastUpdate != finalUpdate }
+        XCTAssertNil(model.celebration)
+    }
+
+    func testChangingNameVisibilityClearsQueuedDemoNames() async throws {
+        let suite = "net.festapp.live-widget.test." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let model = LiveModel(settings: preferences, celebrationDuration: .milliseconds(250))
+        model.startDemo()
+        model.nameStyle = .givenName
+        model.addDemoParticipant()
+        model.addDemoParticipant()
+        let first = try XCTUnwrap(model.celebration)
+        XCTAssertEqual(first.name, "Eliška")
+        model.nameStyle = .hidden
+        XCTAssertNil(model.celebration?.name)
+        try await waitUntil { model.celebration.map { $0.id != first.id } ?? false }
+        XCTAssertNil(model.celebration?.name)
+    }
+
+    func testOwnCelebrationNoteIsOptInAndLocal() throws {
+        let suite = "net.festapp.live-widget.test." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let model = LiveModel(settings: preferences)
+        model.celebrationNote = "  Těšíme se na vás!  "
+        XCTAssertNil(model.visibleCelebrationNote)
+        model.showCelebrationNote = true
+        XCTAssertEqual(model.visibleCelebrationNote, "Těšíme se na vás!")
+        XCTAssertEqual(LiveModel(settings: preferences).visibleCelebrationNote, "Těšíme se na vás!")
+        model.celebrationNote = String(repeating: "a", count: 160)
+        XCTAssertEqual(model.visibleCelebrationNote?.count, 120)
+        model.showCelebrationNote = false
+        XCTAssertNil(model.visibleCelebrationNote)
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
@@ -412,6 +456,9 @@ private final class MonitorMCPStub: MCPStub, @unchecked Sendable {
             trace.append("snapshot")
             return trace.filter { $0 == "revision" }.count >= 3
         }
-        return changed ? [["id": 110, "selectedProduct": false]] : []
+        return changed ? [
+            ["id": 110, "selectedProduct": false, "displayName": "Anna"],
+            ["id": 111, "selectedProduct": false, "displayName": "Petr"],
+        ] : []
     }
 }
