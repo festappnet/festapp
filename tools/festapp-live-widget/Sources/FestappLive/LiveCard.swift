@@ -91,8 +91,8 @@ struct LiveCard: View {
     }
 
     private var connectionMessage: String {
-        if model.status == .authorizing { return "Výběr dokončete v prohlížeči." }
-        return model.message ?? model.storageNotice ?? "Na webu Festappu vyberete akci a povolíte přístup ke čtení."
+        if model.status == .authorizing { return "Výběr dokončete na vstupenky.online." }
+        return model.message ?? model.storageNotice ?? "Po výběru akce na vstupenky.online tady uvidíte počet přihlášek nebo vstupenek."
     }
 
     private var countCard: some View {
