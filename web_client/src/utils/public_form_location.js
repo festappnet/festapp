@@ -42,10 +42,11 @@ export function publicFormAttributionSearch(location) {
 // Retain the original document safety context without changing router or Auth.
 const originalDocumentWindow = globalThis.window;
 const originalDocumentURL = originalDocumentWindow?.location?.href;
-const originalSaleOpening = Boolean(originalDocumentWindow?.__festappSaleOpeningLink);
+const originalPrivateLink = Boolean(originalDocumentWindow?.__festappSaleOpeningLink ||
+    originalDocumentWindow?.__festappPrivateTicketTransfer);
 export function documentEntryAllowed(win) {
     if (win !== originalDocumentWindow || !originalDocumentURL) return true;
-    if (originalSaleOpening) return false;
+    if (originalPrivateLink) return false;
     const original = new URL(originalDocumentURL);
     if (publicFormLocation(original, {entry: true})) return true;
     // A clean catalogue may enter a form through the router. Private documents

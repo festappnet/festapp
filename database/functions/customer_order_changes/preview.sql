@@ -40,7 +40,7 @@ BEGIN
    ELSE NULL END;
   actions:=actions||jsonb_build_array(jsonb_build_object('operation',op,'enabled',reason IS NULL,'reason',reason,
    'allowedUntil',coalesce(nullif(rule->>'allowed_until','')::timestamptz,(SELECT start_time FROM public.occasions WHERE id=o.occasion)),'mode',rule->'mode','reasonRequired',rule->'reason_required',
-   'refundMode',rule->'refund_mode','tickets',CASE WHEN op='cancel' AND reason IS NULL THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,o.form)) ORDER BY t.id),'[]') FROM public.get_order_tickets_internal(o.id) t WHERE t.state NOT IN ('used','storno','expired','stock','waitlisted','preparing_payment')) ELSE '[]'::jsonb END));
+   'refundMode',rule->'refund_mode','tickets',CASE WHEN op='cancel' AND reason IS NULL THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,o.form)) ORDER BY t.id),'[]') FROM public.get_order_tickets_internal(o.id) t WHERE t.state NOT IN ('used','storno','expired','stock','waitlisted','preparing_payment') AND NOT public.ticket_transfer_admission_online_only_internal(t.id)) ELSE '[]'::jsonb END));
  END LOOP;
  RETURN actions;
 END $$;
@@ -54,6 +54,9 @@ DECLARE o eshop.orders; oc public.occasions; rule jsonb; rev bigint; effect text
  snapshot jsonb; fields jsonb; current_value jsonb; all_payload jsonb;
 BEGIN
  IF p_operation='edit' THEN RAISE insufficient_privilege USING MESSAGE='CUSTOMER_ANSWERS_READ_ONLY'; END IF;
+ IF p_operation='transfer' AND NOT p_staff THEN
+  RETURN public.preview_ticket_transfer_internal(p_order,p_payload);
+ END IF;
  IF p_operation IS NULL OR p_operation NOT IN ('cancel','withdraw') OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
   OR octet_length(p_payload::text)>32768 THEN RAISE invalid_parameter_value USING MESSAGE='CUSTOMER_CHANGE_INPUT_INVALID'; END IF;
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
@@ -81,6 +84,10 @@ BEGIN
    IF EXISTS(SELECT 1 FROM eshop.order_product_ticket x WHERE x.ticket=ANY(selected) AND x."order"<>o.id) THEN RAISE insufficient_privilege USING MESSAGE='CUSTOMER_TICKET_SCOPE_INVALID'; END IF;
    partial:=cardinality(selected)<(SELECT count(*) FROM public.get_order_tickets_internal(o.id) WHERE state NOT IN ('storno','expired'));
   ELSE SELECT array_agg(id ORDER BY id) INTO selected FROM public.get_order_tickets_internal(o.id); END IF;
+  IF p_operation='cancel' AND EXISTS(SELECT 1 FROM unnest(coalesce(selected,'{}')) id
+     WHERE public.ticket_transfer_admission_online_only_internal(id)) THEN
+   RAISE insufficient_privilege USING MESSAGE='TICKET_TRANSFER_CANCELLATION_REQUIRES_SUPPORT';
+  END IF;
   -- Mutability/print guards below are translated into a request only for a
   -- supported request operation. No exception can commit a partial mutation.
   IF EXISTS(SELECT 1 FROM public.get_order_tickets_internal(o.id) WHERE state='used' AND id=ANY(selected)) THEN blocked:='used_ticket'; END IF;

@@ -62,11 +62,19 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION public.bank_payment_provider_internal(p_operation text,p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE ready jsonb; r eshop.refund_requests; iban text; name text; pi_id bigint; cfg jsonb; bank boolean; p_form bigint;
+DECLARE ready jsonb; r eshop.refund_requests; iban text; name text; pi_id bigint; cfg jsonb; bank boolean; p_form bigint; resale jsonb;
 BEGIN
- IF p_operation='observe_payment' THEN
-  RETURN public.match_bank_transaction((p_args->>'transactionId')::bigint);
- ELSIF p_operation='observe_refund' THEN
+ IF p_operation IN ('observe_payment','observe_refund') THEN
+  resale:=public.observe_ticket_resale_bank_internal((p_args->>'transactionId')::bigint);
+  IF resale->'matched'='true'::jsonb THEN
+   IF p_operation='observe_payment' THEN
+    RETURN jsonb_build_object('verdict',CASE WHEN resale->>'status'='verified' THEN 'paired' ELSE 'unmatched' END,'ticketResale',resale);
+   END IF;
+   RETURN resale;
+  END IF;
+  IF p_operation='observe_payment' THEN
+   RETURN public.match_bank_transaction((p_args->>'transactionId')::bigint);
+  END IF;
   RETURN public.observe_bank_refund_internal((p_args->>'transactionId')::bigint);
  ELSIF p_operation='initialize_payment' THEN
   INSERT INTO eshop.payment_info(amount,deposit_amount,currency_code,created_at,payment_method)
@@ -103,10 +111,8 @@ BEGIN
   SELECT * INTO STRICT r FROM eshop.refund_requests WHERE id=(p_args->>'requestId')::uuid;
   ready:=public.bank_refund_readiness_internal(r.order_id);
   IF ready IS NULL THEN RAISE EXCEPTION 'BANK_REFUND_NOT_READY'; END IF;
-  iban:=public.canonical_payment_reference_account_internal(p_args->>'recipientIban');
-  name:=trim(p_args->>'recipientName');
-  IF name IS NULL OR length(name) NOT BETWEEN 1 AND 70 OR name ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'REFUND_RECIPIENT_INVALID'; END IF;
-  IF r.currency='CZK' AND iban NOT LIKE 'CZ%' THEN RAISE EXCEPTION 'SPD_DOMESTIC_ACCOUNT_REQUIRED'; END IF;
+  SELECT recipient.iban,recipient.recipient_name INTO STRICT iban,name
+  FROM public.bank_transfer_recipient_internal(p_args->>'recipientIban',p_args->>'recipientName',r.currency) recipient;
   UPDATE eshop.refund_requests SET payload=payload||jsonb_build_object('instructions',ready||jsonb_build_object(
     'recipientIban',iban,'recipientName',name,'amount',r.amount::text,'currency',r.currency)),
    source_account=(SELECT bank_account FROM eshop.payment_info WHERE id=r.payment_info),reference_namespace=ready->>'namespace',

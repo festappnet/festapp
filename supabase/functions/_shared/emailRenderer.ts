@@ -223,7 +223,7 @@ export async function renderQueuedEmail(
     const delivery = await prepareTicketDelivery(
       occasion,
       order.data,
-      await emailRpc("get_tickets_with_details", { order_id: row.order_id }),
+      await emailRpc("get_order_delivery_tickets_v1", { p_order_id: row.order_id }),
       async (...args) => {
         const { prepareTicketRenderer } = await import("./ticketGeneration.ts");
         return await prepareTicketRenderer(...args);

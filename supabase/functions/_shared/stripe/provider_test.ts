@@ -417,3 +417,31 @@ Deno.test('tenant Checkout locale is explicit while legacy attempts preserve the
   assert.equal(bodies[1].has('locale'), false);
   assert.equal(bodies[0].get('line_items[0][price_data][unit_amount]'), String(attempt.amountMinor));
 });
+
+Deno.test("Ticket resale stays on the organizer's account and keeps the invitation bearer out of Stripe", async () => {
+  const snapshot = {
+    ...attempt,
+    purpose: "ticket_transfer" as const,
+    returnUrl: "https://tickets.example/form/ples?ticket-transfer-return=1",
+  };
+  let requests = 0;
+  const p = provider(async (_url, init) => {
+    requests++;
+    const headers = new Headers(init?.headers);
+    const body = init?.body as URLSearchParams;
+    assert.equal(headers.get("Stripe-Account"), snapshot.accountId);
+    assert.equal(body.get("metadata[festapp_ticket_transfer]"), snapshot.attemptId);
+    assert.equal(body.get("payment_intent_data[metadata][festapp_ticket_transfer]"), snapshot.attemptId);
+    assert.equal(body.get("success_url"), snapshot.returnUrl);
+    assert.equal(body.has("payment_intent_data[application_fee_amount]"), false);
+    return Response.json(session());
+  });
+  assert.equal((await p.createCheckout(snapshot)).sessionId, "cs_test_example");
+  for (const suffix of ["&token=secret", "#ticket-transfer=secret", "&ticket-transfer-return=1"]) {
+    await rejects(
+      () => p.createCheckout({ ...snapshot, returnUrl: snapshot.returnUrl + suffix }),
+      "stripe_return_origin_invalid",
+    );
+  }
+  assert.equal(requests, 1);
+});

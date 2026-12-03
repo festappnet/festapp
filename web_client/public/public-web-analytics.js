@@ -10,7 +10,7 @@
     // excluded, including legacy hash routes that the server cannot inspect.
     const publicQuery = key => /^(utm_(source|medium|campaign|term|content|id)|gclid|gbraid|wbraid|gad_source|gad_campaignid|srsltid|fbclid|sznclid|ttclid|msclkid|q|lang)$/.test(key);
     if (!/^[a-f0-9]{32}$/.test(token || '') || current.hostname !== host ||
-        current.protocol !== 'https:' || window.self !== window.top || window.__festappSaleOpeningLink ||
+        current.protocol !== 'https:' || window.self !== window.top || window.__festappSaleOpeningLink || window.__festappPrivateTicketTransfer ||
         !publicPath(current.pathname) || current.hash ||
         [...current.searchParams.keys()].some(key => !publicQuery(key))) return;
 

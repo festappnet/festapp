@@ -5,11 +5,9 @@ import 'dart:async';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 
 import '../../_shared/common_strings.dart';
-import '../../_shared/copy_button.dart';
 import '../../forms/payment_method_strings.dart';
 import '../../../services/utilities_all.dart';
 import '../db_orders.dart';
@@ -17,6 +15,7 @@ import '../models/payment_operation_context.dart';
 import '../models/payment_refund_recipient.dart';
 import '../orders_strings.dart';
 import '../payment_operation_strings.dart';
+import 'bank_transfer_instructions_view.dart';
 
 typedef PaymentOperationSubmit = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> input,
@@ -333,7 +332,8 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     });
     try {
       final instructions =
-          await (widget.onBankInstructions ?? DbOrders.bankRefundInstructions)({
+          await (widget.onBankInstructions ??
+              DbOrders.bankTransferInstructions)({
             'orderId': widget.orderId,
             'amount': _amount.text.replaceAll(',', '.'),
             'currency': widget.currency,
@@ -357,34 +357,11 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     }
   }
 
-  Widget _bankInstructions() {
-    final instructions = _instructions!;
-    final payload = instructions['payload'];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(PaymentOperationStrings.text('bankQrReady')),
-        if (payload is String && payload.isNotEmpty)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: ColoredBox(
-                color: Colors.white,
-                child: QrImageView(data: payload, size: 220),
-              ),
-            ),
-          ),
-        for (final key in ['recipientName', 'recipientIban', 'reference'])
-          if (instructions[key] != null)
-            _fact(PaymentOperationStrings.text(key), instructions[key]),
-        _fact(
-          CommonStrings.amount,
-          '${instructions['amount']} ${widget.currency}',
-        ),
-      ],
-    );
-  }
+  Widget _bankInstructions() => BankTransferInstructionsView(
+    instructions: _instructions!,
+    heading: PaymentOperationStrings.text('bankQrReady'),
+    amount: '${_instructions!['amount']} ${widget.currency}',
+  );
 
   Future<void> _correct(Map<String, dynamic> request) async {
     final reason = TextEditingController();
@@ -431,19 +408,6 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     await _submit();
   }
 
-  Widget _fact(String label, Object? value) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(child: Text(label)),
-        const SizedBox(width: 12),
-        Flexible(child: SelectableText('$value')),
-        CopyButton(value: '$value'),
-      ],
-    ),
-  );
-
   Widget _pending() {
     final bank =
         _request!['method'] == 'bank' &&
@@ -454,8 +418,8 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       request: true,
     );
     final instructions = allowed && _request!['instructions'] is Map
-        ? _request!['instructions'] as Map
-        : const {};
+        ? Map<String, dynamic>.from(_request!['instructions'] as Map)
+        : const <String, dynamic>{};
     final payload = allowed ? instructions['payload'] : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -463,41 +427,22 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       children: [
         Text(PaymentOperationStrings.text(bank ? 'bankPending' : 'processing')),
         const SizedBox(height: 8),
-        if (!bank || allowed)
-          Text(
-            PaymentOperationStrings.text(
-              bank
-                  ? (payload is String && payload.isNotEmpty
-                        ? 'bankPrepared'
-                        : 'bankManualPrepared')
-                  : 'providerPending',
-            ),
-          ),
-        if (payload is String && payload.isNotEmpty)
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: ColoredBox(
-                color: Colors.white,
-                child: QrImageView(data: payload, size: 220),
-              ),
-            ),
-          ),
+        if (!bank) Text(PaymentOperationStrings.text('providerPending')),
         if (bank) ...[
-          for (final key in [
-            'sourceAccount',
-            'recipientName',
-            'recipientIban',
-            'reference',
-          ])
-            if (instructions[key] != null)
-              _fact(PaymentOperationStrings.text(key), instructions[key]),
-          _fact(
-            CommonStrings.amount,
-            '${instructions['amount'] ?? _request!['amount']} ${widget.currency}',
+          BankTransferInstructionsView(
+            instructions: instructions,
+            heading: allowed
+                ? PaymentOperationStrings.text(
+                    payload is String && payload.isNotEmpty
+                        ? 'bankPrepared'
+                        : 'bankManualPrepared',
+                  )
+                : null,
+            amount:
+                '${instructions['amount'] ?? _request!['amount']} ${widget.currency}',
           ),
           if (instructions['lastSyncedAt'] != null)
-            _fact(
+            BankTransferFact(
               PaymentOperationStrings.text('lastSyncedAt'),
               DateFormat.yMd(Localizations.localeOf(context).toString())
                   .add_jm()
@@ -735,15 +680,15 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                             ),
                           ),
                         if (_preview != null) ...[
-                          _fact(
+                          BankTransferFact(
                             PaymentOperationStrings.text('netAfter'),
                             _money(_preview!['netAfter']),
                           ),
-                          _fact(
+                          BankTransferFact(
                             PaymentOperationStrings.text('availableAfter'),
                             _money(_preview!['availableAfter']),
                           ),
-                          _fact(
+                          BankTransferFact(
                             PaymentOperationStrings.text('paidThreshold'),
                             _money(_preview!['paidThreshold']),
                           ),

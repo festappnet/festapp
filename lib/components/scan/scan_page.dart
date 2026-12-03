@@ -429,12 +429,15 @@ class _ScanPageState extends State<ScanPage> {
   }
 
   Future<void> _confirmTicket() async {
-    if (_scannedObject == null) return;
+    final scannedId = rightNowScanned;
+    if (_scannedObject == null || scannedId == null) return;
 
     bool success = await DbTickets.updateTicketToUsed(
       _scannedObject!.id!,
       _scanCode!,
+      scannedId,
     );
+    if (!mounted) return;
 
     if (success) {
       setState(() {

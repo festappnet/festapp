@@ -24,6 +24,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  CASE WHEN e.kind IN ('occasion_joined','event_capacity_full') THEN ('app:'||e.occasion)=ANY(p_scopes)
  WHEN e.kind='provider_problem' THEN ('provider-unit:'||(e.data->>'unitId'))=ANY(p_scopes)
  WHEN e.kind='email_problem' THEN 'email-admin:shared'=ANY(p_scopes) OR ('email-admin:'||e.occasion)=ANY(p_scopes)
+ WHEN e.kind='ticket_resale_payout' THEN ('ticket-resale-payout:'||(e.data->>'bankAccountId'))=ANY(p_scopes)
  WHEN e.kind='bank_problem' THEN ('bank:'||(e.data->>'bankConnectionId'))=ANY(p_scopes)
   OR EXISTS(SELECT 1 FROM unnest(e.affected_occasions) oc WHERE ('bank-occasion:'||oc)=ANY(p_scopes))
  ELSE ('orders:'||e.occasion)=ANY(p_scopes)

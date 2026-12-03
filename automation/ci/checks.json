@@ -424,6 +424,7 @@
         "web_client/scripts/**",
         "web_client/tests/database/**",
         "web_client/tests/forms/customer_order_changes.test.js",
+        "web_client/tests/forms/ticket_transfer.test.js",
         "web_client/tests/fixtures/**",
         "tools/festapp/test/postgres-guard.test.mjs",
         "tools/festapp/test/postgres.mjs",
@@ -750,7 +751,7 @@
       ]
     },
     "navigation-contract": {
-      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/navigation_ci.dart automation/testing/navigation_default.dart test/components/navigation/admin_breadcrumb_navigation_test.dart test/components/schedule/light_timeline_initial_day_cases.dart test/components/occasion/occasion_list_refresh_test.dart test/components/unit/unit_measurement_settings_cases.dart test/components/unit/unit_settings_save_test.dart test/components/eshop/order_email_repair_design_cases.dart test/components/eshop/order_detail_scroll_storage_cases.dart test/components/eshop/order_detail_viewer_cases.dart test/components/eshop/order_admission_editing_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/bank_accounts/bank_sync_email_queue_test.dart test/components/bank_accounts/unit_bank_accounts_load_test.dart\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/navigation_ci.dart automation/testing/navigation_default.dart test/components/navigation/admin_breadcrumb_navigation_test.dart test/components/schedule/light_timeline_initial_day_cases.dart test/components/occasion/occasion_list_refresh_test.dart test/components/unit/unit_measurement_settings_cases.dart test/components/unit/unit_settings_save_test.dart test/components/eshop/order_email_repair_design_cases.dart test/components/eshop/order_detail_scroll_storage_cases.dart test/components/eshop/order_detail_viewer_cases.dart test/components/eshop/order_admission_editing_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/bank_accounts/bank_sync_email_queue_test.dart test/components/bank_accounts/ticket_resale_payouts_dialog_test.dart test/components/bank_accounts/unit_bank_accounts_load_test.dart\n",
       "after": [
         "navigation-install"
       ],
@@ -1101,7 +1102,7 @@
       ]
     },
     "seat-services": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/customer_order_changes_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/customer_order_changes_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js tests/forms/ticket_transfer.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
       "after": [
         "database-services-install",
         "seat-database"
@@ -1131,6 +1132,7 @@
         "database/tests/eshop_discounts/discount_codes_concurrency.test.mjs",
         "web_client/tests/database/customer_order_changes_concurrency.test.js",
         "web_client/tests/forms/customer_order_changes.test.js",
+        "web_client/tests/forms/ticket_transfer.test.js",
         "*database/tests/occasion_setup*",
         "*database/tests/payment_providers*",
         "*database/tests/eshop_orders/customer_order_overview_test.sql*",
@@ -1139,6 +1141,8 @@
         "*database/tests/scanning/ball_order_test.sql*",
         "*database/tests/scanning/authorization_test.sql*",
         "*database/tests/customer_order_changes/*",
+        "*database/tests/ticket_resales/*",
+        "*database/tests/scanning/ticket_transfer_access_test.sql*",
         "*database/tests/eshop_discounts/*",
         "*database/tests/eshop_forms/payment_qr_email_setting_test.sql*",
         "*database/tests/eshop_forms/waitlist_count_setting_test.sql*",
@@ -2133,6 +2137,8 @@
         "database/tests/scanning/ball_order_test.sql",
         "database/tests/scanning/authorization_test.sql",
         "database/tests/customer_order_changes/",
+        "database/tests/ticket_resales/",
+        "database/tests/scanning/ticket_transfer_access_test.sql",
         "database/tests/eshop_discounts/",
         "database/tests/eshop_forms/payment_qr_email_setting_test.sql",
         "database/tests/eshop_forms/waitlist_count_setting_test.sql",
@@ -2633,6 +2639,7 @@
       "database/tests/scanning/settings_roles_test.sql",
       "database/tests/scanning/settings_test.sql",
       "database/tests/scanning/snapshot_test.sql",
+      "database/tests/scanning/ticket_transfer_access_test.sql",
       "database/tests/security/data_security_auth_test.sql",
       "database/tests/security/data_security_defaults_test.sql",
       "database/tests/security/data_security_reads_test.sql",
@@ -2649,6 +2656,8 @@
       "database/tests/ticket_layout_legacy_fence_test.sql",
       "database/tests/ticket_layout_mcp_read_test.sql",
       "database/tests/ticket_layout_settings_test.sql",
+      "database/tests/ticket_resales/finance_bank_test.sql",
+      "database/tests/ticket_resales/finance_stripe_test.sql",
       "database/tests/ticket_optional_event_elements_test.sql",
       "database/tests/ticket_product_type_cutover_test.sql",
       "database/tests/ticket_qr_custom_colors_test.sql",
@@ -3239,6 +3248,7 @@
     "database/tests/scanning/settings_roles_test.sql",
     "database/tests/scanning/settings_test.sql",
     "database/tests/scanning/snapshot_test.sql",
+    "database/tests/scanning/ticket_transfer_access_test.sql",
     "database/tests/security/data_security_auth_test.sql",
     "database/tests/security/data_security_catalog.test.mjs",
     "database/tests/security/data_security_defaults_test.sql",
@@ -3260,6 +3270,8 @@
     "database/tests/ticket_layout_legacy_fence_test.sql",
     "database/tests/ticket_layout_mcp_read_test.sql",
     "database/tests/ticket_layout_settings_test.sql",
+    "database/tests/ticket_resales/finance_bank_test.sql",
+    "database/tests/ticket_resales/finance_stripe_test.sql",
     "database/tests/ticket_optional_event_elements_test.sql",
     "database/tests/ticket_product_type_cutover_test.sql",
     "database/tests/ticket_qr_custom_colors_test.sql",
@@ -3445,6 +3457,7 @@
     "test/components/bank_accounts/bank_account_card_test.dart",
     "test/components/bank_accounts/bank_sync_email_queue_test.dart",
     "test/components/bank_accounts/order_bank_sync_warning_test.dart",
+    "test/components/bank_accounts/ticket_resale_payouts_dialog_test.dart",
     "test/components/bank_accounts/unit_bank_accounts_load_test.dart",
     "test/components/blueprint/blueprint_host_margin_pan_test.dart",
     "test/components/blueprint/blueprint_template_groups_test.dart",
@@ -3747,6 +3760,7 @@
     "web_client/tests/forms/order_overview_details.test.js",
     "web_client/tests/forms/order_overview_page.test.js",
     "web_client/tests/forms/order_overview_translations.test.js",
+    "web_client/tests/forms/ticket_transfer.test.js",
     "web_client/tests/forms/order_payment_method_submission.test.js",
     "web_client/tests/forms/order_result_immediate_render.test.js",
     "web_client/tests/forms/order_result_payment_reference.test.js",

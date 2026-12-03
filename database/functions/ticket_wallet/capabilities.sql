@@ -16,7 +16,7 @@ BEGIN
  OR o.end_time IS NULL OR o.start_time IS NULL OR o.end_time+interval '7 days'<=now() THEN RETURN NULL; END IF;
  -- Serialize issuance/reissue on the existing ticket; revoked rows never disappear.
  PERFORM 1 FROM eshop.tickets WHERE id=p_ticket AND occasion=m.occasion AND state IN ('paid','sent','used') AND ticket_symbol IS NOT NULL AND public.provider_ticket_admission_allowed_internal(id) FOR UPDATE;
- IF NOT FOUND THEN RETURN NULL; END IF;
+ IF NOT FOUND OR public.ticket_transfer_completed_internal(p_ticket) THEN RETURN NULL; END IF;
  PERFORM public.refresh_ticket_wallet_term_internal(p_ticket);
  SELECT * INTO c FROM eshop.ticket_wallet_capabilities WHERE ticket_id=p_ticket;
  IF c.reissue_after IS NOT NULL AND m.created_at>c.reissue_after AND p_hash IS NOT NULL AND p_sealed IS NOT NULL THEN
@@ -76,3 +76,14 @@ REVOKE ALL ON FUNCTION public.prepare_ticket_wallet(uuid,bigint,text,jsonb),publ
 GRANT EXECUTE ON FUNCTION public.prepare_ticket_wallet(uuid,bigint,text,jsonb),public.resolve_ticket_wallet(text,text) TO service_role;
 REVOKE ALL ON FUNCTION public.manage_ticket_wallet(bigint,text) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.manage_ticket_wallet(bigint,text) TO authenticated;
+
+-- Invalidate existing provider objects without ever updating them to the new QR.
+CREATE OR REPLACE FUNCTION public.ticket_transfer_revoke_wallet_internal(p_ticket bigint)
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+BEGIN
+ UPDATE eshop.ticket_wallet_capabilities SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE ticket_id=p_ticket;
+ UPDATE eshop.apple_ticket_wallet_passes SET next_check=now() WHERE ticket_id=p_ticket AND next_check>now();
+ PERFORM public.enqueue_ticket_wallet_internal(ARRAY[p_ticket]);
+END $$;
+REVOKE ALL ON FUNCTION public.ticket_transfer_revoke_wallet_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.ticket_transfer_revoke_wallet_internal(bigint) TO postgres;

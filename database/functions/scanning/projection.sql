@@ -3,7 +3,7 @@ CREATE OR REPLACE FUNCTION public.scanner_ticket_projection_internal(p_occasion 
 RETURNS TABLE(ticket_id bigint,dto jsonb) LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  WITH base AS MATERIALIZED (
  SELECT t.*,o.id oid,o.form,o.state order_state,o.updated_at order_updated,o.data order_data,o.note_hidden order_note_hidden,
- pi.amount,pi.paid,public.provider_ticket_requires_online_internal(t.id) online_required,
+ pi.amount,pi.paid,(public.provider_ticket_requires_online_internal(t.id) OR public.ticket_transfer_admission_online_only_internal(t.id)) online_required,
  coalesce(td.value,'{}'::jsonb) ticket_data,
  EXISTS(SELECT 1 FROM eshop.order_product_ticket z JOIN eshop.orders oz ON oz.id=z."order"
  WHERE z.ticket=t.id AND (oz.occasion IS DISTINCT FROM t.occasion OR oz.state IN ('stock','storno','waitlisted','preparing_payment'))) bad_order

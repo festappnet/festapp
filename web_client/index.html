@@ -13,6 +13,41 @@
       const meta = document.createElement('meta'); meta.name = 'referrer'; meta.content = 'no-referrer'; document.head.appendChild(meta);
       window.history.replaceState(window.history.state, '', url.pathname + url.search);
     })();
+    // A personal transfer invitation must leave the URL before resources and analytics.
+    (function () {
+      const url = new URL(window.location.href);
+      if (!/^\/form\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)) return;
+      const fragment = new URLSearchParams(url.hash.slice(1));
+      const invitation = fragment.has('ticket-transfer');
+      const returned = url.searchParams.has('ticket-transfer-return');
+      if (!invitation && !returned) return;
+
+      const key = 'festapp:ticket-transfer:' + url.pathname.replace(/\/$/, '');
+      const only = (params, name) => params.getAll(name).length === 1 ? params.get(name) : null;
+      let saved;
+      try {
+        saved = window.sessionStorage.getItem(key);
+        window.sessionStorage.removeItem(key);
+      } catch { /* A blocked browser store falls back to the original invitation. */ }
+      const token = invitation ? only(fragment, 'ticket-transfer')
+        : only(url.searchParams, 'ticket-transfer-return') === '1' ? saved : null;
+      window.__festappPrivateTicketTransfer = true;
+      window.__festappTicketTransferToken = /^[a-f0-9]{64}$/.test(token || '') ? token : '';
+      const locale = only(url.searchParams, 'lang');
+      url.search = '';
+      if (locale && /^[a-z]{2}$/.test(locale)) url.searchParams.set('lang', locale);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search);
+    })();
+    // Reusing an open tab for an email link can deliver only a fragment change.
+    // Reload that private document so the same early capture owns the credential.
+    window.addEventListener('hashchange', () => {
+      const {pathname, hash} = window.location;
+      const link = new URLSearchParams(hash.slice(1));
+      if ((pathname === '/order' && link.has('change')) ||
+          (/^\/form\/[a-zA-Z0-9_-]+\/?$/.test(pathname) && link.has('ticket-transfer'))) {
+        window.location.reload();
+      }
+    });
     // Remove a Wallet capability before any external resource or analytics executes.
     if (/^\/wallet\/?$/.test(window.location.pathname)) {
       const walletOptions = new URLSearchParams(window.location.search);
@@ -95,10 +130,10 @@ function installRuntimeState(win) {
         get retrying() { return retrying; },
         protectDraft() { draftProtected = true; },
         allowed(reason) {
-            // Wallet credentials exist only in memory after early URL cleanup.
+            // Personal Wallet and transfer credentials exist only in memory after URL cleanup.
             // An update/recovery reload would turn a valid email link into the
             // missing-link screen. Leave this short-lived handoff on its build.
-            if (/^\/wallet\/?$/.test(win.location.pathname)) return false;
+            if (win.__festappPrivateTicketTransfer || /^\/wallet\/?$/.test(win.location.pathname)) return false;
             return !navigating && allowUpdate(reason, {context:pageContext(win.location), phase:runtime.phase,
             publicWeb:win.__FESTAPP_CLIENT_RUNTIME__ === 'web', draftProtected}); },
         navigate(reason, effect) {

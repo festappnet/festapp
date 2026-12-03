@@ -25,6 +25,7 @@ export type CheckoutSnapshot = Readonly<{
   createdAt: number;
   idempotencyKey: string;
   returnUrl?: string;
+  purpose?: "ticket_transfer";
   locale?: "auto" | "cs" | "en" | "de" | "pl" | "sk";
 }>;
 

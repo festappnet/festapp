@@ -39,6 +39,9 @@ BEGIN
   WHERE id = p_transaction_id
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'PAIRING_TRANSACTION_NOT_FOUND'; END IF;
+  IF EXISTS(SELECT 1 FROM eshop.ticket_resale_bank_facts f WHERE f.transaction_id=p_transaction_id) THEN
+    RAISE EXCEPTION 'TICKET_RESALE_MOVEMENT_ALREADY_CLASSIFIED';
+  END IF;
   v_old_payment_info_id := v_transaction.payment_info;
   v_bank_refund := v_transaction.amount<0 AND v_transaction.ingest_source IN ('banksync_api','fio_api')
     AND v_transaction.transaction_type IS DISTINCT FROM 'manual';

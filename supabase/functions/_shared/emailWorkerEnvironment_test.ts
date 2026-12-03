@@ -42,7 +42,7 @@ Deno.test("router Monitoring credentials never reach application workers", () =>
 
 Deno.test('only the font rendering owners receive the dedicated font capability', () => {
   const environment = { TICKET_FONT_SERVICE_SECRET: 'font-fixture', DEFAULT_EMAIL: 'sender' };
-  for (const service of ['download-ticket','preview-ticket-layout','process-email-queue']) {
+  for (const service of ['download-ticket','preview-ticket-layout','process-email-queue','ticket-transfer']) {
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)), environment);
   }
   for (const service of ['confirm-account-deletion','send-tickets','fetch-http-data','unknown']) {

@@ -75,16 +75,19 @@ export function buildSpdPayload(payment: any, message = ""): string {
   const amount = Number(payment.amount);
   const currency = String(payment.currency_code ?? "").trim().toUpperCase();
   const variableSymbol = String(payment.variable_symbol ?? "").trim();
+  const reference = String(payment.creditor_reference ?? "").trim();
+  const useReference = !variableSymbol && currency === "CZK" && isValidCreditorReference(reference);
   if (
     !Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency) ||
-    !/^[0-9]{1,10}$/.test(variableSymbol)
+    (!useReference && !/^[0-9]{1,10}$/.test(variableSymbol))
   ) {
     throw new Error("INVALID_SPD_PAYMENT_DATA");
   }
   let payload = `SPD*1.0*ACC:${normalizeIban(payment.account_number)}` +
-    `*AM:${amount.toFixed(2)}*CC:${currency}*X-VS:${variableSymbol}`;
+    `*AM:${amount.toFixed(2)}*CC:${currency}`;
+  if (!useReference) payload += `*X-VS:${variableSymbol}`;
   // SPAYD limits the bank memo to 60 characters. The visible event title is independent.
-  const memo = Array.from(message.normalize("NFC").trim()).slice(0, 60).join(
+  const memo = useReference ? reference : Array.from(message.normalize("NFC").trim()).slice(0, 60).join(
     "",
   );
   if (memo) payload += `*MSG:${encodeURIComponent(memo)}`;

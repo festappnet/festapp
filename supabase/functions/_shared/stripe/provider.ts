@@ -210,11 +210,16 @@ export class StripeProvider {
     if (!requireReturn) return;
     if (typeof s.returnUrl !== "string") fail("stripe_return_origin_invalid");
     const u = new URL(s.returnUrl!);
+    const isTransfer = s.purpose === "ticket_transfer";
+    const returnKey = isTransfer ? "ticket-transfer-return" : "return_handle";
+    const validReturn = isTransfer
+      ? u.searchParams.get(returnKey) === "1" && /\/form\/[^/]+\/?$/.test(u.pathname)
+      : /^[a-f0-9]{64}$/.test(u.searchParams.get(returnKey) ?? "");
     if (
       !this.options.allowedReturnOrigins.includes(u.origin) || u.username ||
       u.password || u.hash ||
-      [...u.searchParams.keys()].some((key) => key !== "return_handle") ||
-      !/^[a-f0-9]{64}$/.test(u.searchParams.get("return_handle") ?? "")
+      [...u.searchParams.keys()].some((key) => key !== returnKey) ||
+      u.searchParams.getAll(returnKey).length !== 1 || !validReturn
     ) fail("stripe_return_origin_invalid");
   }
   async createOrRecoverSession(
@@ -247,6 +252,10 @@ export class StripeProvider {
       client_reference_id: s.attemptId,
       "payment_intent_data[metadata][festapp_attempt]": s.attemptId,
       "metadata[festapp_attempt]": s.attemptId,
+      ...(s.purpose === "ticket_transfer" ? {
+        "metadata[festapp_ticket_transfer]": s.attemptId,
+        "payment_intent_data[metadata][festapp_ticket_transfer]": s.attemptId,
+      } : {}),
       "adaptive_pricing[enabled]": "false",
       "automatic_tax[enabled]": "false",
       allow_promotion_codes: "false",
@@ -288,8 +297,11 @@ export class StripeProvider {
     if (!/^cs_(?:test_|live_)?[A-Za-z0-9]+$/.test(sessionId)) {
       fail("stripe_request_invalid");
     }
+    const chargeExpansion = s.purpose === "ticket_transfer"
+      ? "payment_intent.latest_charge.balance_transaction"
+      : "payment_intent.latest_charge";
     const session = await this.request(
-      `/checkout/sessions/${sessionId}?expand[]=payment_intent.latest_charge`,
+      `/checkout/sessions/${sessionId}?expand[]=${chargeExpansion}`,
       s.accountId,
     );
     this.validateSession(session, s);

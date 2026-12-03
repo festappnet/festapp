@@ -282,10 +282,11 @@ class DbTickets {
   }
 
   static Future<bool> updateTicketToUsed(
-      int ticketId, String scannedCode) async {
-    final response = await _supabase.rpc('update_ticket_to_used', params: {
+      int ticketId, String scannedCode, String scannedId) async {
+    final response = await _supabase.rpc('confirm_ticket_to_used_v1', params: {
       'ticket_id': ticketId,
       'scan_code': scannedCode,
+      'scanned_id': scannedId,
     });
 
     return response["code"] == 200;

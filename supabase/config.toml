@@ -412,3 +412,6 @@ verify_jwt = false
 
 [functions.probe-complianz]
 verify_jwt = false
+
+[functions.ticket-transfer]
+verify_jwt = false

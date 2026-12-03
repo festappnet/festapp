@@ -7,7 +7,7 @@ import { GoogleAuthService } from './services/google_auth_service.js';
 import { LoginModal } from './components/users/login_modal.js';
 import { AuthService } from './services/auth_service.js';
 applyEmbedContext();
-const googleCallback = isEmbed() ? null : GoogleAuthService.takeCallback();
+const googleCallback = isEmbed() || window.__festappPrivateTicketTransfer ? null : GoogleAuthService.takeCallback();
 import './theme_config.css';
 import { AppConfig } from './app_config.js';
 import { SupabaseService } from './services/supabase_service.js';
@@ -29,6 +29,24 @@ class Main {
     static async init() {
         try {
             ThemeService.init();
+            if (window.__festappPrivateTicketTransfer) {
+                window.FestappRuntime?.protectDraft();
+                const token = window.__festappTicketTransferToken;
+                delete window.__festappTicketTransferToken;
+                const [{mountTicketTransferRecipient}] = await Promise.all([
+                    import('./components/forms/ticket_transfer_recipient.js'),
+                    import('./components/forms/form_component.css'),
+                    LocalizationService.init({persist: false}),
+                    SupabaseService.initialize(),
+                ]);
+                const host = document.getElementById('form-page-container');
+                host.style.display = 'block';
+                document.getElementById('public-seo-summary')?.remove();
+                document.getElementById('app').style.display = 'none';
+                void mountTicketTransferRecipient(host, SupabaseService.getGuestClient(), token);
+                window.markFestappAppReady?.();
+                return;
+            }
             // Vite also preloads the chunk's CSS. Failure leaves routing's normal retry.
             if (/^\/form\/[^/]+\/?$/.test(window.location.pathname)) RouterService.preloadForm().catch(() => {});
             if (window.location.pathname === '/wallet') {

@@ -123,7 +123,12 @@ BEGIN
  IF p_order IS NOT NULL AND p_order<>cap.order_id THEN RAISE insufficient_privilege USING MESSAGE='INVALID_CAPABILITY'; END IF;
  IF p_action='resolve' THEN
   RETURN jsonb_build_object('code',200,'orderId',cap.order_id,'operation',cap.operation,
-    'source',(SELECT sealed FROM eshop.customer_order_change_sources WHERE capability_id=cap.id));
+    'source',(SELECT sealed FROM eshop.customer_order_change_sources WHERE capability_id=cap.id),
+    'transferDelivery',CASE WHEN cap.operation='transfer' THEN
+      (SELECT jsonb_build_object('webLink',org.data->>'DEFAULT_URL','formLink',f.link,
+       'locale',coalesce(org.data->>'DEFAULT_LANGUAGE','cs'),'eventTitle',occasion.title)
+       FROM public.forms f JOIN public.occasions occasion ON occasion.id=f.occasion
+       JOIN public.organizations org ON org.id=occasion.organization WHERE f.id=cap.form_id) END);
  END IF;
  PERFORM public.lock_customer_order_change_internal(cap.order_id);
  cap:=public.authorize_customer_change_internal(p_token,p_command);
@@ -142,7 +147,11 @@ BEGIN
  IF p_fingerprint IS NULL OR cap.preview_expires_at IS NULL OR cap.preview_expires_at<=clock_timestamp() OR cap.preview_hash IS DISTINCT FROM p_fingerprint OR preview->>'fingerprint' IS DISTINCT FROM p_fingerprint THEN RAISE EXCEPTION 'CUSTOMER_CHANGE_CONFLICT' USING ERRCODE='40001'; END IF;
  PERFORM public.admit_order_mutation_scope_internal((SELECT occasion FROM eshop.orders WHERE id=cap.order_id),(SELECT count(*) FROM public.get_order_tickets_internal(cap.order_id)),'customer-order:'||cap.order_id);
  SELECT coalesce(array_agg("user"),'{}') INTO users FROM public.occasion_users WHERE occasion=(SELECT occasion FROM eshop.orders WHERE id=cap.order_id);
- result:=public.apply_customer_order_change_internal(cap.order_id,cap.operation,p_payload,preview,p_command);
+ IF cap.operation='transfer' THEN
+  result:=public.create_ticket_transfer_internal(cap.order_id,p_payload,preview,p_command,p_delivery);
+ ELSE
+  result:=public.apply_customer_order_change_internal(cap.order_id,cap.operation,p_payload,preview,p_command);
+ END IF;
  UPDATE eshop.customer_order_change_capabilities SET consumed_by=p_command,consumed_form_id=(SELECT form FROM eshop.orders WHERE id=cap.order_id) WHERE id=cap.id;
  RETURN public.complete_profile_inventory_membership_mutation_v1(p_command,(SELECT occasion FROM eshop.orders WHERE id=cap.order_id),
   'orders.customer.'||cap.operation,jsonb_build_array(jsonb_build_object('entityType','order','entityId',cap.order_id,'operation','update',

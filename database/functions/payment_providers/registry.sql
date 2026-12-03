@@ -69,7 +69,10 @@ CREATE OR REPLACE FUNCTION public.provider_ticket_admission_allowed_internal(p_t
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT NOT EXISTS(SELECT 1 FROM eshop.order_product_ticket x JOIN eshop.orders o ON o.id=x."order"
  JOIN eshop.payment_info p ON p.id=o.payment_info WHERE x.ticket=p_ticket AND public.payment_method_is_online_internal(p.payment_method)
- AND public.provider_order_payment_projection_internal(o.id)->>'admissionState' IS DISTINCT FROM 'valid');
+ AND public.provider_order_payment_projection_internal(o.id)->>'admissionState' IS DISTINCT FROM 'valid')
+ AND NOT EXISTS(SELECT 1 FROM eshop.ticket_transfers t
+  JOIN eshop.ticket_resale_finances f ON f.transfer_id=t.id WHERE t.ticket_id=p_ticket AND t.state='completed'
+  AND (f.stripe_refund_observed_at IS NOT NULL OR f.stripe_dispute_observed_at IS NOT NULL));
 $$;
 CREATE OR REPLACE FUNCTION public.provider_paid_guard_internal(p_order bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$

@@ -12,7 +12,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  WITH state AS (
   SELECT coalesce((SELECT read_through_sequence FROM public.notification_center_user_state
    WHERE organization=d.organization AND recipient=d.recipient),0) baseline,
-   CASE WHEN e.occasion IS NOT NULL AND e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem')
+   CASE WHEN e.occasion IS NOT NULL AND e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem','ticket_resale_payout')
     THEN 'occasion-kind:'||e.occasion||':'||e.kind ELSE 'event:'||e.id END key),
  receipt AS (
   SELECT b.* FROM public.notification_center_read_batches b,state s
@@ -77,6 +77,16 @@ CREATE OR REPLACE FUNCTION public.notification_center_bank_display_internal(e pu
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,extensions AS $$
 DECLARE payload jsonb:='{}'; account bigint; un bigint; impacts jsonb;
 BEGIN
+ IF e.kind='ticket_resale_payout' THEN
+  SELECT link.bank_account,un.id INTO account,un
+  FROM eshop.unit_bank_accounts link JOIN public.units un ON un.id=link.unit
+  JOIN public.unit_users roles ON roles.unit=un.id AND roles."user"=p_recipient AND roles.is_manager
+  WHERE link.bank_account=(e.data->>'bankAccountId')::bigint AND un.organization=e.organization
+   AND public.notification_center_bank_admin(link.bank_account,p_recipient)
+  ORDER BY un.id LIMIT 1;
+  IF account IS NOT NULL THEN RETURN jsonb_build_object('bankAccountId',account,'unitId',un); END IF;
+  RETURN payload;
+ END IF;
  IF e.kind<>'bank_problem' THEN RETURN payload; END IF;
   SELECT bu.bank_account,u.id INTO account,un FROM eshop.bank_sync_connections c JOIN eshop.bank_account_users bu
    ON bu.bank_account=c.bank_account_id OR bu.bank_account IN(SELECT bank_account_id FROM eshop.bank_sync_account_aliases WHERE connection_id=c.id)

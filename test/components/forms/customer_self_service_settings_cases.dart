@@ -55,6 +55,108 @@ void main() {
       expect(find.byType(SwitchListTile), findsNothing);
     },
   );
+  testWidgetsWithEnvironment(
+    () => helpEnvironment,
+    'resale setting requires an explicit payout account and card fee',
+    (tester) async {
+      final rights = RightsContextFixture(
+        context: OccasionLinkModel(
+          occasion: OccasionModel(
+            isOpen: true,
+            isHidden: false,
+            isPromoted: false,
+            features: [
+              SimpleFeature(
+                code: FeatureConstants.customerSelfService,
+                isEnabled: true,
+              ),
+            ],
+          ),
+        ),
+      );
+      addTearDown(rights.dispose);
+      final form = FormEditorDraft(id: 1, occasionId: 7);
+      form.definition = form.definition.copyWith(
+        customerSelfService: {
+          'policy': <String, dynamic>{},
+          'payoutBankAccounts': [
+            {
+              'id': 42,
+              'title': 'Friends of Dance Association',
+              'supported_currencies': ['CZK'],
+            },
+          ],
+        },
+      );
+      final formKey = GlobalKey<FormState>();
+      await helpEnvironment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: CustomerSelfServiceSettings(
+                  form: form,
+                  canEdit: true,
+                  onChanged: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(form.customerPolicyDirty, isFalse);
+      await tester.tap(find.text('Ticket transfers and resale'));
+      await tester.pumpAndSettle();
+      final free = find.widgetWithText(SwitchListTile, 'Allow free transfers');
+      expect(tester.widget<SwitchListTile>(free).value, isFalse);
+      expect(find.text('Allow resale by bank transfer'), findsNothing);
+      expect(find.text('Allow resale through Stripe'), findsNothing);
+      expect(
+        find.text(
+          'Before enabling paid resale, contact the platform administrator '
+          'to verify payments and payouts.',
+        ),
+        findsOneWidget,
+      );
+      expect(form.customerPolicyDirty, isFalse);
+      await tester.tap(find.text('Allow free transfers'));
+      await tester.pumpAndSettle();
+      final bank = find.text('Allow resale by bank transfer');
+      await tester.ensureVisible(bank);
+      await tester.tap(bank);
+      await tester.pumpAndSettle();
+      final stripe = find.text('Allow resale through Stripe');
+      await tester.ensureVisible(stripe);
+      await tester.tap(stripe);
+      await tester.pumpAndSettle();
+      expect(formKey.currentState!.validate(), isFalse);
+      final dropdown = find.byType(DropdownButtonFormField<int>);
+      await tester.ensureVisible(dropdown);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Friends of Dance Association').last);
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.ensureVisible(fields.first);
+      await tester.enterText(fields.first, '1,25');
+      await tester.ensureVisible(fields.last);
+      await tester.enterText(fields.last, '3,50');
+      await tester.pumpAndSettle();
+      expect(formKey.currentState!.validate(), isTrue);
+      final policy = form.toEditedJson()['customer_self_service'] as Map;
+      expect(policy['transfer'], {
+        'enabled': true,
+        'bank': true,
+        'payout_bank_account': 42,
+        'stripe_fee': {'bps': 125, 'fixed': '3.50'},
+      });
+    },
+  );
+
   for (final enabled in [false, true]) {
     final environment = WidgetEnvironmentFixture(
       locale: const Locale('en'),
@@ -154,10 +256,7 @@ void main() {
           );
           expect(deadline.dateLabel, customerChangeText('deadlineDate'));
           expect(deadline.timeLabel, customerChangeText('deadlineTime'));
-          expect(
-            find.text(FormStrings.cancellationIncomplete),
-            findsOneWidget,
-          );
+          expect(find.text(FormStrings.cancellationIncomplete), findsOneWidget);
         } else {
           expect(control.onChanged, isNull);
         }
