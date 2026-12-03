@@ -1,0 +1,28 @@
+{
+  "id": "festapp-live-widget",
+  "name": "Festapp Live",
+  "applicationType": "native",
+  "redirectUris": [
+    "http://127.0.0.1/callback"
+  ],
+  "transports": [
+    "mcp"
+  ],
+  "resources": [
+    "https://mcp.vstupenky.online/mcp"
+  ],
+  "allowedScopes": [
+    "festapp:ticket-layouts:read",
+    "festapp:people:read",
+    "festapp:forms:read",
+    "festapp:orders:read"
+  ],
+  "allowedOperations": [
+    "access.inspect",
+    "profiles.list",
+    "forms.list",
+    "orders.registrationProducts"
+  ],
+  "dataProfile": "operator",
+  "tokenEndpointAuthMethod": "none"
+}

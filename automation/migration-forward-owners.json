@@ -1549,7 +1549,15 @@
       }
     },
     {
-      "migration": "20261203123000_capacity_group_room_rules.sql",
+      "migration": "20261203123000_registration_products.sql",
+      "active": true,
+      "header": "-- Read the scoped product catalogue and anonymous admitted tickets.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_orders/registration_products.sql"
+      ]
+    },
+    {
+      "migration": "20261203143000_capacity_group_room_rules.sql",
       "active": true,
       "header": "-- Add optional room occupancy rules to capacity groups.",
       "sources": [

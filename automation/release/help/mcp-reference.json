@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "9ea3317e582e2837d1da91a5ba0a6d5a3c8df4c99f35e8c5ef23e45bc6845dcb",
+  "sourceDigest": "71eca0f27d6a5436f7028e2a3eda9edd1369b4816cb9854cace0758e2e5b11a3",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -1076,7 +1076,8 @@
       "operations": [
         "orders.report",
         "orders.list",
-        "orders.inspect"
+        "orders.inspect",
+        "orders.registrationProducts"
       ],
       "requires": []
     },
@@ -10959,6 +10960,62 @@
           "orderId",
           "commandId",
           "expectedRevision"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "orders.registrationProducts",
+      "name": "festapp_orders_registration_products",
+      "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs and mark the tickets that selected productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue.",
+      "scopes": [
+        "festapp:ticket-layouts:read",
+        "festapp:orders:read"
+      ],
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "requiresLayoutWriteContract": false,
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "occasionId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "productId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "registrations": {
+            "type": "boolean"
+          },
+          "nameStyle": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "givenName",
+              "initials",
+              "fullName"
+            ]
+          },
+          "after": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "occasionId"
         ],
         "additionalProperties": false
       }

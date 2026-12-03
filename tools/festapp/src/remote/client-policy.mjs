@@ -1,6 +1,18 @@
 import { isIP } from 'node:net';
 import { DOMAIN_SCOPES, READ_SCOPE, MCP_SCOPES, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 
+export const LIVE_WIDGET_CLIENT_ID = 'festapp-live-widget';
+const liveWidgetScopes = new Set([READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read']);
+const liveWidgetOperations = new Set(['access.inspect', 'profiles.list', 'forms.list', 'orders.registrationProducts']);
+
+// The widget's connection identifies exactly one event, including on refresh.
+export function clientAllowsSelection(clientId, access) {
+    if (clientId !== LIVE_WIDGET_CLIENT_ID) return true;
+    return (access?.type === 'occasions' || (access?.type === 'selection' && access.units?.length === 0)) &&
+        Array.isArray(access.occasionIds) && access.occasionIds.length === 1 &&
+        Number.isSafeInteger(access.occasionIds[0]) && access.occasionIds[0] > 0;
+}
+
 export const API_SUMMARY_OPERATIONS = Object.freeze(['context.inspect','access.inspect','orders.report','orders.list','orders.inspect']);
 
 export { DOMAIN_SCOPES } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
@@ -34,6 +46,12 @@ export function validMetadataOrigin(origin) {
  * Resolve it again on every grant use, including after configuration changes. */
 export function clientPolicy(config, clientId) {
     const registered = config.clients.find(c => c.id === clientId);
+    if (registered?.id === LIVE_WIDGET_CLIENT_ID) {
+        return { ...registered,
+            allowedScopes: (registered.allowedScopes ?? []).filter(scope => liveWidgetScopes.has(scope)),
+            allowedOperations: (registered.allowedOperations ?? []).filter(operation => liveWidgetOperations.has(operation)),
+        };
+    }
     if (registered) return registered;
     const policy = config.clientMetadataDocuments;
     if (!policy || typeof clientId !== 'string' || clientId.length > 200 || /[\s\\]/u.test(clientId)) return undefined;

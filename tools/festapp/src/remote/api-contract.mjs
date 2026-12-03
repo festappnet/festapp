@@ -7,7 +7,8 @@ import { catalogProjection, schemaProjection } from '../operations/contract-proj
 import { DELEGATED_OPERATIONS, scopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 export const API_COST_BUDGET = Object.freeze({documentPerOrgPerMinute:24,documentPerClientOrgPerMinute:16,concurrentDocuments:2,concurrentPerOrg:1});
 export const API_JSON_LIMITS = Object.freeze({ bytes: 49152, depth: 32, nodes: 8192 });
-export const operationIds = DELEGATED_OPERATIONS;
+// The Festapp Live client reads its product projection exclusively over MCP.
+export const operationIds = Object.freeze(DELEGATED_OPERATIONS.filter(id => id !== 'orders.registrationProducts'));
 const catalogs = new Map();
 export function publicCatalog(dataProfile = 'operator') {
     if (catalogs.has(dataProfile)) return catalogs.get(dataProfile);

@@ -2885,6 +2885,8 @@
     "ordersWrite": "Meniť údaje a položky objednávok a stornovať ich",
     "paymentsWrite": "Zapisovať ručné platby a označovať objednávky ako zaplatené",
     "ticketsSend": "Odosielať zákazníkom vstupenky e-mailom",
+    "chooseSingleOccasion": "Vyberte podujatie",
+    "singleOccasionReadOnly": "Widget môže iba čítať účastníkov, kapacitu a výbery produktov vo vybranom podujatí.",
     "chooseScope": "Výber organizátora zahŕňa jeho súčasné aj budúce akcie. Jednotlivé akcie môžete vybrať po rozbalení.",
     "showOccasions": "Zobraziť akcie ({count})",
     "hideOccasions": "Skryť akcie ({count})",

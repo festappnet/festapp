@@ -2619,6 +2619,8 @@
     "ordersWrite": "Bestelldaten und Produkte ändern und Bestellungen stornieren",
     "paymentsWrite": "Manuelle Zahlungen erfassen und Bestellungen als bezahlt markieren",
     "ticketsSend": "Tickets per E-Mail an Kunden senden",
+    "chooseSingleOccasion": "Veranstaltung auswählen",
+    "singleOccasionReadOnly": "Das Widget darf nur Teilnehmende, Kapazität und Produktauswahlen der gewählten Veranstaltung lesen.",
     "chooseScope": "Die Auswahl eines Veranstalters umfasst seine aktuellen und zukünftigen Veranstaltungen. Klappen Sie ihn auf, um einzelne Veranstaltungen auszuwählen.",
     "showOccasions": "Veranstaltungen anzeigen ({count})",
     "hideOccasions": "Veranstaltungen ausblenden ({count})",

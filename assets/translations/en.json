@@ -4445,6 +4445,8 @@
     "ordersWrite": "Edit order details and products, and cancel orders",
     "paymentsWrite": "Record manual payments and mark orders paid",
     "ticketsSend": "Email tickets to customers",
+    "chooseSingleOccasion": "Choose an event",
+    "singleOccasionReadOnly": "The widget can only read participants, capacity, and product selections for the selected event.",
     "chooseScope": "Choosing an organizer includes its current and future events. Expand an organizer to choose individual events.",
     "showOccasions": "Show events ({count})",
     "hideOccasions": "Hide events ({count})",
