@@ -44,7 +44,7 @@ DECLARE
     room_a bigint; room_b bigint; hold_id bigint;
     order_id bigint; ticket_id bigint; item_id bigint;
     i integer; result jsonb; payload jsonb;
-    bank bigint; sex_field bigint; product_field bigint; regular_order bigint;
+    bank bigint; sex_field bigint; product_field bigint; regular_order bigint; late_context bigint;
     actor uuid; previous_features jsonb; legacy_ticket bigint; legacy_spot bigint; legacy_item bigint;
 BEGIN
     INSERT INTO public.organizations(title) VALUES('Room capacity test') RETURNING id INTO org;
@@ -143,6 +143,25 @@ BEGIN
     UPDATE eshop.orders SET state='storno' WHERE id=order_id;
     PERFORM public.apply_allocations(order_id);
     ASSERT public.is_product_dynamically_available(lodging), 'storno restores availability';
+
+    INSERT INTO public.inventory_contexts(title,inventory_pool)
+    VALUES('Later night',rooms_pool) RETURNING id INTO late_context;
+    INSERT INTO eshop.product_inventory_contexts(product,inventory_context,quantity)
+    VALUES(lodging,late_context,1);
+    PERFORM public.adjust_spot_capacity_for_pool(rooms_pool);
+    SELECT min(id) INTO hold_id FROM eshop.spots WHERE inventory_context=late_context;
+    UPDATE eshop.spots SET secret=gen_random_uuid(),secret_expiration_time=now()+interval '5 minutes'
+    WHERE id=hold_id;
+    payload := jsonb_build_array(jsonb_build_object('sex','female','products',jsonb_build_array(lodging)));
+    ASSERT public.check_form_room_capacity(form_key,payload)->>'errorCode'='ROOM_CAPACITY_EXCEEDED',
+        'an active hold with no compatible assignment on the later night must stop the whole cart';
+    ASSERT NOT public.room_product_can_fit_internal(lodging), 'no compatible availability in the product catalog';
+    UPDATE eshop.spots SET secret_expiration_time=now()-interval '1 minute' WHERE id=hold_id;
+    ASSERT public.check_form_room_capacity(form_key,payload)->>'available'='true',
+        'a later night becomes available after its hold expires';
+    ASSERT public.room_product_can_fit_internal(lodging), 'a woman can use both nights after the hold expires';
+    DELETE FROM eshop.product_inventory_contexts WHERE product=lodging AND inventory_context=late_context;
+
 
     result := public.get_form_bundle_internal(form_id,false)::jsonb;
     ASSERT result#>>'{data,fields,0,product_type_data,products,0,requires_room_sex}' = 'true'

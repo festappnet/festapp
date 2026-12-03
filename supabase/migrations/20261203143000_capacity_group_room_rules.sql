@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS eshop.ticket_room_preferences (
 ALTER TABLE eshop.ticket_room_preferences ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON eshop.ticket_room_preferences FROM PUBLIC, anon, authenticated, service_role;
 
+-- Keep capacity reads scoped to the requested dates on a shared database.
+CREATE INDEX IF NOT EXISTS spots_inventory_context_idx
+    ON eshop.spots(inventory_context) WHERE inventory_context IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION public.room_rules_feature_enabled_internal(p_features jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public, extensions AS $$
     SELECT coalesce(jsonb_path_exists(p_features,
@@ -109,74 +113,100 @@ RETURNS text LANGUAGE sql STABLE SET search_path = public, extensions AS $$
     WHERE f.form = p_form AND f.is_ticket_field AND f.type = 'sex'
 $$;
 
--- Read-only evaluation against the current context. Fixed spots consume a
--- bed immediately. Every other occupied spot contributes to pending demand.
+-- Aggregate occupied and free spots together. A historical answer is only
+-- needed when the ticket has no normalized room preference.
+CREATE OR REPLACE FUNCTION public.room_context_capacities_internal(p_contexts bigint[])
+RETURNS TABLE(
+    context_id bigint, physical bigint, booked bigint, sellable bigint,
+    men_waiting bigint, women_waiting bigint, men_beds bigint, women_beds bigint,
+    mixed_beds bigint, exclusive_rooms integer[], missing boolean, conflicting boolean)
+LANGUAGE sql STABLE SET search_path = public, extensions AS $$
+    WITH contexts AS MATERIALIZED (
+        SELECT c.id, c.inventory_pool, p.sellable_capacity
+        FROM public.inventory_contexts c
+        JOIN public.inventory_pools p ON p.id = c.inventory_pool
+        WHERE c.id = ANY(p_contexts)
+    ), spots AS (
+        SELECT s.inventory_context AS context_id,
+               s.order_product_ticket IS NOT NULL OR
+                   coalesce(s.secret IS NOT NULL AND s.secret_expiration_time > statement_timestamp(), false) AS consumed,
+               coalesce(rs.resource, s.resource) AS room,
+               CASE WHEN pref.sex IS NOT NULL THEN pref.sex
+                    WHEN opt.ticket IS NOT NULL THEN (
+                        SELECT public.room_ticket_answer_internal(o.form, t.data)
+                        FROM eshop.tickets t, eshop.orders o
+                        WHERE t.id = opt.ticket AND o.id = opt."order"
+                    )
+               END AS sex
+        FROM eshop.spots s
+        LEFT JOIN public.resource_slots rs ON rs.id = s.resource_slot
+        LEFT JOIN eshop.order_product_ticket opt ON opt.id = s.order_product_ticket
+        LEFT JOIN eshop.ticket_room_preferences pref ON pref.ticket = opt.ticket
+        WHERE s.inventory_context = ANY(p_contexts)
+    ), occupancy AS MATERIALIZED (
+        SELECT s.context_id, CASE WHEN s.consumed THEN s.room END AS room,
+               count(*) AS physical, count(*) FILTER (WHERE s.consumed) AS booked,
+               count(*) FILTER (WHERE s.consumed AND s.sex = 'male') AS men,
+               count(*) FILTER (WHERE s.consumed AND s.sex = 'female') AS women,
+               count(*) FILTER (WHERE s.consumed AND s.sex IS NULL) AS unknown
+        FROM spots s GROUP BY s.context_id, CASE WHEN s.consumed THEN s.room END
+    ), stock AS (
+        SELECT o.context_id, sum(o.physical)::bigint AS physical, sum(o.booked)::bigint AS booked,
+               sum(o.men) FILTER (WHERE o.room IS NULL)::bigint AS men_waiting,
+               sum(o.women) FILTER (WHERE o.room IS NULL)::bigint AS women_waiting,
+               bool_or(o.unknown > 0) FILTER (WHERE o.room IS NULL) AS missing,
+               bool_or(o.room IS NOT NULL AND r.id IS NULL) AS orphaned
+        FROM occupancy o JOIN contexts c ON c.id = o.context_id
+        LEFT JOIN public.resources r ON r.id = o.room AND r.inventory_pool = c.inventory_pool
+        GROUP BY o.context_id
+    ), rooms AS (
+        SELECT c.id AS context_id, coalesce(r.booking_rules->>'room_occupancy_mode', 'exclusive') AS mode,
+               r.capacity - coalesce(o.booked, 0) AS remaining,
+               coalesce(o.men, 0) AS men, coalesce(o.women, 0) AS women,
+               coalesce(o.unknown, 0) AS unknown
+        FROM contexts c JOIN public.resources r ON r.inventory_pool = c.inventory_pool
+        LEFT JOIN occupancy o ON o.context_id = c.id AND o.room = r.id
+    ), room_supply AS (
+        SELECT r.context_id,
+            sum(r.remaining) FILTER (WHERE r.mode = 'men_only' OR (r.mode = 'exclusive' AND r.men > 0))::bigint AS men_beds,
+            sum(r.remaining) FILTER (WHERE r.mode = 'women_only' OR (r.mode = 'exclusive' AND r.women > 0))::bigint AS women_beds,
+            sum(r.remaining) FILTER (WHERE r.mode = 'mixed')::bigint AS mixed_beds,
+            array_agg(r.remaining::integer ORDER BY r.remaining DESC)
+                FILTER (WHERE r.mode = 'exclusive' AND r.men = 0 AND r.women = 0 AND r.remaining > 0) AS exclusive_rooms,
+            bool_or(r.unknown > 0 AND r.mode <> 'mixed') AS missing,
+            bool_or(r.remaining < 0 OR (r.mode = 'men_only' AND r.women > 0) OR (r.mode = 'women_only' AND r.men > 0)
+                   OR (r.mode = 'exclusive' AND r.men > 0 AND r.women > 0)) AS conflicting
+        FROM rooms r GROUP BY r.context_id
+    )
+    SELECT c.id, coalesce(s.physical, 0), coalesce(s.booked, 0), c.sellable_capacity,
+           coalesce(s.men_waiting, 0), coalesce(s.women_waiting, 0),
+           coalesce(r.men_beds, 0), coalesce(r.women_beds, 0), coalesce(r.mixed_beds, 0),
+           coalesce(r.exclusive_rooms, '{}'),
+           coalesce(s.missing, false) OR coalesce(r.missing, false),
+           coalesce(s.orphaned, false) OR coalesce(r.conflicting, false)
+    FROM contexts c
+    LEFT JOIN stock s ON s.context_id = c.id
+    LEFT JOIN room_supply r ON r.context_id = c.id
+$$;
+
 CREATE OR REPLACE FUNCTION public.room_context_error_internal(
     p_context bigint, p_extra_men bigint DEFAULT 0, p_extra_women bigint DEFAULT 0)
 RETURNS text LANGUAGE plpgsql STABLE SET search_path = public, extensions AS $$
 DECLARE
     v_pool bigint;
-    v_men bigint;
-    v_women bigint;
-    v_men_beds bigint;
-    v_women_beds bigint;
-    v_mixed_beds bigint;
-    v_exclusive integer[];
-    v_missing boolean;
-    v_conflict boolean;
+    v_capacity record;
 BEGIN
     SELECT inventory_pool INTO v_pool FROM public.inventory_contexts WHERE id = p_context;
     IF NOT public.room_rules_apply_to_pool_internal(v_pool) THEN
         RETURN NULL;
     END IF;
-
-    WITH occupied AS MATERIALIZED (
-        SELECT coalesce(rs.resource, s.resource) AS room,
-               coalesce(pref.sex, public.room_ticket_answer_internal(o.form, t.data)) AS sex
-        FROM eshop.spots s
-        LEFT JOIN public.resource_slots rs ON rs.id = s.resource_slot
-        LEFT JOIN eshop.order_product_ticket opt ON opt.id = s.order_product_ticket
-        LEFT JOIN eshop.orders o ON o.id = opt."order"
-        LEFT JOIN eshop.tickets t ON t.id = opt.ticket
-        LEFT JOIN eshop.ticket_room_preferences pref ON pref.ticket = opt.ticket
-        WHERE s.inventory_context = p_context
-          AND (s.order_product_ticket IS NOT NULL OR
-               (s.secret IS NOT NULL AND s.secret_expiration_time > statement_timestamp()))
-    ), occupancy AS (
-        SELECT room, count(*) AS used,
-               count(*) FILTER (WHERE sex = 'male') AS men,
-               count(*) FILTER (WHERE sex = 'female') AS women,
-               count(*) FILTER (WHERE sex IS NULL) AS unknown
-        FROM occupied GROUP BY room
-    ), rooms AS (
-        SELECT r.id, coalesce(r.booking_rules->>'room_occupancy_mode', 'exclusive') AS mode,
-               r.capacity - coalesce(o.used, 0) AS remaining,
-               coalesce(o.men, 0) AS men, coalesce(o.women, 0) AS women,
-               coalesce(o.unknown, 0) AS unknown
-        FROM public.resources r LEFT JOIN occupancy o ON o.room = r.id
-        WHERE r.inventory_pool = v_pool
-    )
-    SELECT
-        (SELECT coalesce(sum(o.men), 0) FROM occupancy o WHERE o.room IS NULL) + p_extra_men,
-        (SELECT coalesce(sum(o.women), 0) FROM occupancy o WHERE o.room IS NULL) + p_extra_women,
-        coalesce(sum(remaining) FILTER (WHERE mode = 'men_only' OR (mode = 'exclusive' AND men > 0)), 0),
-        coalesce(sum(remaining) FILTER (WHERE mode = 'women_only' OR (mode = 'exclusive' AND women > 0)), 0),
-        coalesce(sum(remaining) FILTER (WHERE mode = 'mixed'), 0),
-        coalesce(array_agg(remaining::integer ORDER BY remaining DESC)
-            FILTER (WHERE mode = 'exclusive' AND men = 0 AND women = 0 AND remaining > 0), '{}'),
-        coalesce(bool_or(unknown > 0 AND mode <> 'mixed'), false)
-            OR EXISTS (SELECT 1 FROM occupancy WHERE room IS NULL AND unknown > 0),
-        coalesce(bool_or(remaining < 0 OR (mode = 'men_only' AND women > 0) OR (mode = 'women_only' AND men > 0)
-                    OR (mode = 'exclusive' AND men > 0 AND women > 0)), false)
-            OR EXISTS (SELECT 1 FROM occupancy o WHERE o.room IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rooms r WHERE r.id = o.room))
-    INTO v_men, v_women, v_men_beds, v_women_beds, v_mixed_beds, v_exclusive, v_missing, v_conflict
-    FROM rooms;
-
-    IF v_missing THEN
+    SELECT * INTO v_capacity FROM public.room_context_capacities_internal(ARRAY[p_context]);
+    IF v_capacity.missing THEN
         RETURN 'ROOM_SEX_REQUIRED';
     END IF;
-    IF v_conflict OR NOT public.room_capacity_fits_internal(
-        v_men, v_women, v_men_beds, v_women_beds, v_mixed_beds, v_exclusive)
+    IF v_capacity.conflicting OR NOT public.room_capacity_fits_internal(
+        v_capacity.men_waiting + p_extra_men, v_capacity.women_waiting + p_extra_women,
+        v_capacity.men_beds, v_capacity.women_beds, v_capacity.mixed_beds, v_capacity.exclusive_rooms)
     THEN
         RETURN 'ROOM_CAPACITY_EXCEEDED';
     END IF;
@@ -198,6 +228,7 @@ REVOKE ALL ON FUNCTION public.room_rules_feature_enabled_internal(jsonb),
     public.room_rules_apply_to_pool_internal(bigint),
     public.room_capacity_fits_internal(bigint,bigint,bigint,bigint,bigint,integer[]),
     public.room_ticket_answer_internal(bigint,jsonb),
+    public.room_context_capacities_internal(bigint[]),
     public.room_context_error_internal(bigint,bigint,bigint),
     public.assert_room_context_internal(bigint) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -281,8 +312,14 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = public, extensions AS $$
         JOIN public.inventory_contexts c ON c.id = pic.inventory_context
         WHERE pic.product = p_product AND pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
     )
-    SELECT NOT EXISTS (SELECT 1 FROM room_contexts WHERE public.room_context_error_internal(id, quantity, 0) IS NOT NULL)
-        OR NOT EXISTS (SELECT 1 FROM room_contexts WHERE public.room_context_error_internal(id, 0, quantity) IS NOT NULL)
+    SELECT coalesce(bool_and(NOT c.missing AND NOT c.conflicting AND public.room_capacity_fits_internal(
+               c.men_waiting + r.quantity, c.women_waiting,
+               c.men_beds, c.women_beds, c.mixed_beds, c.exclusive_rooms)), true)
+           OR coalesce(bool_and(NOT c.missing AND NOT c.conflicting AND public.room_capacity_fits_internal(
+               c.men_waiting, c.women_waiting + r.quantity,
+               c.men_beds, c.women_beds, c.mixed_beds, c.exclusive_rooms)), true)
+    FROM public.room_context_capacities_internal(ARRAY(SELECT id FROM room_contexts)) c
+    JOIN room_contexts r ON r.id = c.context_id
 $$;
 
 REVOKE ALL ON FUNCTION public.room_product_can_fit_internal(bigint)
@@ -383,7 +420,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public,
 DECLARE
     v_form public.forms;
     v_context record;
-    v_error text;
+    v_demands jsonb;
 BEGIN
     SELECT f.* INTO v_form FROM public.forms f WHERE f.key = p_form_key;
     IF NOT FOUND OR (NOT v_form.is_open AND p_offer_id IS NULL) OR
@@ -436,48 +473,52 @@ BEGIN
         RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
     END IF;
 
-    FOR v_context IN
-        WITH person_contexts AS (
-            SELECT c.id, c.inventory_pool, person.idx, person.data->>'sex' AS sex,
-                sum(pic.quantity) AS quantity
-            FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
-            CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
-            JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
-            JOIN public.inventory_contexts c ON c.id = pic.inventory_context
-            WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
-            GROUP BY c.id, c.inventory_pool, person.idx, person.data->>'sex'
-        )
-        SELECT id, inventory_pool, sum(quantity) AS quantity,
-            sum(quantity) FILTER (WHERE sex = 'male') AS men,
-            sum(quantity) FILTER (WHERE sex = 'female') AS women,
+    WITH person_contexts AS (
+        SELECT c.id, person.idx, person.data->>'sex' AS sex, sum(pic.quantity) AS quantity
+        FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
+        CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
+        JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
+        JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+        WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
+        GROUP BY c.id, person.idx, person.data->>'sex'
+    ), demands AS (
+        SELECT id, sum(quantity)::bigint AS quantity,
+            coalesce(sum(quantity) FILTER (WHERE sex = 'male'), 0)::bigint AS men,
+            coalesce(sum(quantity) FILTER (WHERE sex = 'female'), 0)::bigint AS women,
             min(idx) FILTER (WHERE coalesce(sex, '') NOT IN ('male', 'female')) AS missing,
             bool_or(quantity > 1) AS multiple_beds
-        FROM person_contexts
-        GROUP BY id, inventory_pool
-        ORDER BY multiple_beds DESC, id
-    LOOP
+        FROM person_contexts GROUP BY id
+    )
+    SELECT jsonb_agg(to_jsonb(demands)) INTO v_demands FROM demands;
+
+    IF v_demands IS NULL THEN
+        RETURN jsonb_build_object('available', true);
+    END IF;
+    SELECT d.multiple_beds, d.missing INTO v_context
+    FROM jsonb_to_recordset(v_demands) AS d(id bigint, multiple_beds boolean, missing bigint)
+    WHERE d.multiple_beds OR d.missing IS NOT NULL
+    ORDER BY d.multiple_beds DESC, d.id LIMIT 1;
+    IF FOUND THEN
         IF v_context.multiple_beds THEN
             RETURN jsonb_build_object('errorCode', 'ROOM_TOO_MANY_BEDS');
         END IF;
-        IF v_context.missing IS NOT NULL THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_SEX_REQUIRED', 'personIndex', v_context.missing - 1);
-        END IF;
-        IF EXISTS (
-            SELECT 1 FROM eshop.spots s
-            JOIN public.inventory_pools pool ON pool.id = v_context.inventory_pool
-            WHERE s.inventory_context = v_context.id
-            GROUP BY pool.sellable_capacity
-            HAVING count(*) FILTER (WHERE s.order_product_ticket IS NOT NULL
-                      OR (s.secret IS NOT NULL AND s.secret_expiration_time > statement_timestamp()))
-                   + v_context.quantity > least(count(*), pool.sellable_capacity)
-        ) THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
-        END IF;
-        v_error := public.room_context_error_internal(v_context.id, coalesce(v_context.men, 0)::bigint, coalesce(v_context.women, 0)::bigint);
-        IF v_error IS NOT NULL THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
-        END IF;
-    END LOOP;
+        RETURN jsonb_build_object('errorCode', 'ROOM_SEX_REQUIRED', 'personIndex', v_context.missing - 1);
+    END IF;
+
+    IF EXISTS (
+        WITH demands AS MATERIALIZED (
+            SELECT * FROM jsonb_to_recordset(v_demands) AS d(id bigint, quantity bigint, men bigint, women bigint)
+        )
+        SELECT 1
+        FROM public.room_context_capacities_internal(ARRAY(SELECT id FROM demands)) c
+        JOIN demands d ON d.id = c.context_id
+        WHERE c.booked + d.quantity > least(c.physical, c.sellable) OR c.missing OR c.conflicting
+           OR NOT public.room_capacity_fits_internal(
+               c.men_waiting+d.men, c.women_waiting+d.women,
+               c.men_beds,c.women_beds,c.mixed_beds,c.exclusive_rooms)
+    ) THEN
+        RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
+    END IF;
     RETURN jsonb_build_object('available', true);
 END $$;
 

@@ -3,7 +3,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public,
 DECLARE
     v_form public.forms;
     v_context record;
-    v_error text;
+    v_demands jsonb;
 BEGIN
     SELECT f.* INTO v_form FROM public.forms f WHERE f.key = p_form_key;
     IF NOT FOUND OR (NOT v_form.is_open AND p_offer_id IS NULL) OR
@@ -56,48 +56,52 @@ BEGIN
         RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
     END IF;
 
-    FOR v_context IN
-        WITH person_contexts AS (
-            SELECT c.id, c.inventory_pool, person.idx, person.data->>'sex' AS sex,
-                sum(pic.quantity) AS quantity
-            FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
-            CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
-            JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
-            JOIN public.inventory_contexts c ON c.id = pic.inventory_context
-            WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
-            GROUP BY c.id, c.inventory_pool, person.idx, person.data->>'sex'
-        )
-        SELECT id, inventory_pool, sum(quantity) AS quantity,
-            sum(quantity) FILTER (WHERE sex = 'male') AS men,
-            sum(quantity) FILTER (WHERE sex = 'female') AS women,
+    WITH person_contexts AS (
+        SELECT c.id, person.idx, person.data->>'sex' AS sex, sum(pic.quantity) AS quantity
+        FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
+        CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
+        JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
+        JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+        WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
+        GROUP BY c.id, person.idx, person.data->>'sex'
+    ), demands AS (
+        SELECT id, sum(quantity)::bigint AS quantity,
+            coalesce(sum(quantity) FILTER (WHERE sex = 'male'), 0)::bigint AS men,
+            coalesce(sum(quantity) FILTER (WHERE sex = 'female'), 0)::bigint AS women,
             min(idx) FILTER (WHERE coalesce(sex, '') NOT IN ('male', 'female')) AS missing,
             bool_or(quantity > 1) AS multiple_beds
-        FROM person_contexts
-        GROUP BY id, inventory_pool
-        ORDER BY multiple_beds DESC, id
-    LOOP
+        FROM person_contexts GROUP BY id
+    )
+    SELECT jsonb_agg(to_jsonb(demands)) INTO v_demands FROM demands;
+
+    IF v_demands IS NULL THEN
+        RETURN jsonb_build_object('available', true);
+    END IF;
+    SELECT d.multiple_beds, d.missing INTO v_context
+    FROM jsonb_to_recordset(v_demands) AS d(id bigint, multiple_beds boolean, missing bigint)
+    WHERE d.multiple_beds OR d.missing IS NOT NULL
+    ORDER BY d.multiple_beds DESC, d.id LIMIT 1;
+    IF FOUND THEN
         IF v_context.multiple_beds THEN
             RETURN jsonb_build_object('errorCode', 'ROOM_TOO_MANY_BEDS');
         END IF;
-        IF v_context.missing IS NOT NULL THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_SEX_REQUIRED', 'personIndex', v_context.missing - 1);
-        END IF;
-        IF EXISTS (
-            SELECT 1 FROM eshop.spots s
-            JOIN public.inventory_pools pool ON pool.id = v_context.inventory_pool
-            WHERE s.inventory_context = v_context.id
-            GROUP BY pool.sellable_capacity
-            HAVING count(*) FILTER (WHERE s.order_product_ticket IS NOT NULL
-                      OR (s.secret IS NOT NULL AND s.secret_expiration_time > statement_timestamp()))
-                   + v_context.quantity > least(count(*), pool.sellable_capacity)
-        ) THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
-        END IF;
-        v_error := public.room_context_error_internal(v_context.id, coalesce(v_context.men, 0)::bigint, coalesce(v_context.women, 0)::bigint);
-        IF v_error IS NOT NULL THEN
-            RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
-        END IF;
-    END LOOP;
+        RETURN jsonb_build_object('errorCode', 'ROOM_SEX_REQUIRED', 'personIndex', v_context.missing - 1);
+    END IF;
+
+    IF EXISTS (
+        WITH demands AS MATERIALIZED (
+            SELECT * FROM jsonb_to_recordset(v_demands) AS d(id bigint, quantity bigint, men bigint, women bigint)
+        )
+        SELECT 1
+        FROM public.room_context_capacities_internal(ARRAY(SELECT id FROM demands)) c
+        JOIN demands d ON d.id = c.context_id
+        WHERE c.booked + d.quantity > least(c.physical, c.sellable) OR c.missing OR c.conflicting
+           OR NOT public.room_capacity_fits_internal(
+               c.men_waiting+d.men, c.women_waiting+d.women,
+               c.men_beds,c.women_beds,c.mixed_beds,c.exclusive_rooms)
+    ) THEN
+        RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
+    END IF;
     RETURN jsonb_build_object('available', true);
 END $$;
 
