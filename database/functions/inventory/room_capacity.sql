@@ -33,13 +33,21 @@ CREATE OR REPLACE FUNCTION public.room_capacity_fits_internal(
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path = public, extensions AS $$
 DECLARE
     v_total bigint;
+    v_smallest integer;
+    v_largest integer;
+    v_bits bit varying;
+    v_width integer;
+    v_first_bit integer;
     v_low bigint;
     v_high bigint;
     v_room integer;
     v_remaining bigint;
     v_reachable bigint[] := ARRAY[0::bigint];
 BEGIN
-    SELECT coalesce(sum(capacity), 0) INTO v_total FROM unnest(p_exclusive_rooms) AS rooms(capacity);
+    SELECT coalesce(sum(capacity), 0), min(capacity), max(capacity)
+    INTO v_total, v_smallest, v_largest
+    FROM unnest(p_exclusive_rooms) AS rooms(capacity)
+    WHERE capacity > 0;
     v_low := greatest(0, p_men - p_men_beds - p_mixed_beds);
     v_high := least(v_total, v_total + p_women_beds + p_mixed_beds - p_women);
     IF v_high < v_low OR greatest(0, p_men - p_men_beds) + greatest(0, p_women - p_women_beds) > v_total + p_mixed_beds THEN
@@ -47,6 +55,29 @@ BEGIN
     END IF;
     IF v_low = 0 OR v_high = v_total THEN
         RETURN true;
+    END IF;
+
+    -- Equal rooms can only produce multiples of their size.
+    IF v_smallest = v_largest THEN
+        RETURN ((v_low + v_smallest - 1) / v_smallest) * v_smallest <= v_high;
+    END IF;
+
+    -- Each bit represents a reachable number of beds. Shifting once for a
+    -- room adds that room to every previously reachable sum at the same time.
+    -- Cap the dense representation at 16 KiB for very large, sparse inputs.
+    IF v_high < 131072 THEN
+        v_width := v_high::integer + 1;
+        v_first_bit := v_low::integer + 1;
+        v_bits := set_bit(repeat('0', v_width)::bit varying, 0, 1);
+        FOREACH v_room IN ARRAY p_exclusive_rooms LOOP
+            IF v_room BETWEEN 1 AND v_high THEN
+                v_bits := v_bits | (v_bits >> v_room);
+                IF position(B'1' IN substring(v_bits FROM v_first_bit)) > 0 THEN
+                    RETURN true;
+                END IF;
+            END IF;
+        END LOOP;
+        RETURN false;
     END IF;
 
     v_remaining := v_total;

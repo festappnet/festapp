@@ -8,6 +8,10 @@ DECLARE
     room_mixed integer;
     expected boolean;
 BEGIN
+    ASSERT public.room_capacity_fits_internal(250,250,0,0,0,array_fill(5,ARRAY[100]));
+    ASSERT NOT public.room_capacity_fits_internal(251,249,0,0,0,array_fill(5,ARRAY[100]));
+    ASSERT public.room_capacity_fits_internal(200000,130000,0,0,0,ARRAY[140000,130000,60000]);
+    ASSERT NOT public.room_capacity_fits_internal(199999,130001,0,0,0,ARRAY[140000,130000,60000]);
     -- Independent exhaustive reference for every distribution of small rooms.
     FOREACH rooms SLICE 1 IN ARRAY ARRAY[[1,1,1,1],[1,2,3,4],[2,2,4,4],[1,3,3,5]] LOOP
         FOR men IN 0..14 LOOP

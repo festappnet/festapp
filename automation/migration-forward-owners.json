@@ -1564,6 +1564,8 @@
         "occasion_setup/sale_status.sql",
         "others/duplicate_occasion.sql",
         "others/configuration_settings_contract.sql",
+        "others/configuration_settings.sql",
+        "others/get_ticket_layout_write_contract_v1.sql",
         "others/update_occasion.sql",
         "eshop_forms/get_form_by_link.sql",
         "eshop_forms/update_form.sql",

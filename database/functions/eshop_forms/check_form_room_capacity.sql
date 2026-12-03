@@ -56,29 +56,29 @@ BEGIN
         RETURN jsonb_build_object('errorCode', 'ROOM_CAPACITY_EXCEEDED');
     END IF;
 
-    IF EXISTS (
-        SELECT 1 FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
-        CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
-        JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
-        JOIN public.inventory_contexts c ON c.id = pic.inventory_context
-        WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
-        GROUP BY person.idx,c.id HAVING sum(pic.quantity) > 1
-    ) THEN
-        RETURN jsonb_build_object('errorCode', 'ROOM_TOO_MANY_BEDS');
-    END IF;
-
     FOR v_context IN
-        SELECT c.id, c.inventory_pool, sum(pic.quantity) AS quantity,
-            sum(pic.quantity) FILTER (WHERE person.data->>'sex' = 'male') AS men,
-            sum(pic.quantity) FILTER (WHERE person.data->>'sex' = 'female') AS women,
-            min(person.idx) FILTER (WHERE coalesce(person.data->>'sex', '') NOT IN ('male', 'female')) AS missing
-        FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
-        CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
-        JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
-        JOIN public.inventory_contexts c ON c.id = pic.inventory_context
-        WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
-        GROUP BY c.id, c.inventory_pool ORDER BY c.id
+        WITH person_contexts AS (
+            SELECT c.id, c.inventory_pool, person.idx, person.data->>'sex' AS sex,
+                sum(pic.quantity) AS quantity
+            FROM jsonb_array_elements(p_people) WITH ORDINALITY AS person(data, idx)
+            CROSS JOIN LATERAL jsonb_array_elements_text(person.data->'products') AS selected(id)
+            JOIN eshop.product_inventory_contexts pic ON pic.product = selected.id::bigint
+            JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+            WHERE pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
+            GROUP BY c.id, c.inventory_pool, person.idx, person.data->>'sex'
+        )
+        SELECT id, inventory_pool, sum(quantity) AS quantity,
+            sum(quantity) FILTER (WHERE sex = 'male') AS men,
+            sum(quantity) FILTER (WHERE sex = 'female') AS women,
+            min(idx) FILTER (WHERE coalesce(sex, '') NOT IN ('male', 'female')) AS missing,
+            bool_or(quantity > 1) AS multiple_beds
+        FROM person_contexts
+        GROUP BY id, inventory_pool
+        ORDER BY multiple_beds DESC, id
     LOOP
+        IF v_context.multiple_beds THEN
+            RETURN jsonb_build_object('errorCode', 'ROOM_TOO_MANY_BEDS');
+        END IF;
         IF v_context.missing IS NOT NULL THEN
             RETURN jsonb_build_object('errorCode', 'ROOM_SEX_REQUIRED', 'personIndex', v_context.missing - 1);
         END IF;
@@ -101,5 +101,5 @@ BEGIN
     RETURN jsonb_build_object('available', true);
 END $$;
 
-REVOKE ALL ON FUNCTION public.check_form_room_capacity(uuid,jsonb,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.check_form_room_capacity(uuid,jsonb,uuid,text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.check_form_room_capacity(uuid,jsonb,uuid,text) TO anon, authenticated;

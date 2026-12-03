@@ -113,7 +113,9 @@ BEGIN
       RAISE invalid_parameter_value USING MESSAGE='MapLibre requires a bundle manifest'; END IF;
     END LOOP;
    END IF;
-   FOR k,rule IN SELECT * FROM jsonb_each(spec->'features'->code) LOOP
+   FOR k,rule IN SELECT * FROM jsonb_each(
+     (spec->'features'->code) || coalesce(spec#>ARRAY['nativeFeatures',code],'{}'::jsonb)
+   ) LOOP
     IF f ? k THEN PERFORM public.validate_configuration_value_internal_v1(f->k,rule); END IF;
    END LOOP;
   END IF;

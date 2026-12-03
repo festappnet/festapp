@@ -3610,6 +3610,18 @@
     "c5cea9308f30b54011c8f612abc11e5aece2b70b1f31ab3b114bbda54950deeb": {
       "signature": "public.get_buyer_email_render_context(uuid,uuid)",
       "source": "database/functions/buyer_email/delivery.sql"
+    },
+    "eb0f4e6d3c716c60c2c192a7e82d04900889bf1a036d06800bc5d1a04e478123": {
+      "signature": "public.check_form_room_capacity(uuid,jsonb,uuid,text)",
+      "source": "database/functions/eshop_forms/check_form_room_capacity.sql"
+    },
+    "390e12d6c66329a1b681ce1fea2fe4eacc4ce1a983eb4c1217d6795359b06528": {
+      "signature": "public.get_room_setup(bigint,bigint)",
+      "source": "database/functions/inventory/room_setup.sql"
+    },
+    "9cc5363c62f58020d0edacadc447453b05aa3c3c3c4e3f24af3e388c3cb9f713": {
+      "signature": "public.save_room_ticket_sex(bigint,bigint,text)",
+      "source": "database/functions/inventory/room_setup.sql"
     }
   }
 }

@@ -83,5 +83,5 @@ BEGIN
     ORDER BY affected.id;
 END $$;
 
-REVOKE ALL ON FUNCTION public.get_room_setup(bigint,bigint), public.save_room_ticket_sex(bigint,bigint,text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_room_setup(bigint,bigint), public.save_room_ticket_sex(bigint,bigint,text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.get_room_setup(bigint,bigint), public.save_room_ticket_sex(bigint,bigint,text) TO authenticated;

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "31ce02f7ac28cb15106e5fc0f55a73523ecb5c5dc7d1fa8aa235b6f0ae01b237",
+  "sourceDigest": "9ea3317e582e2837d1da91a5ba0a6d5a3c8df4c99f35e8c5ef23e45bc6845dcb",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -9851,9 +9851,6 @@
                             "stay",
                             "capacity_groups"
                           ]
-                        },
-                        "room_rules_enabled": {
-                          "type": "boolean"
                         },
                         "allow_accommodation": {
                           "type": "boolean"
