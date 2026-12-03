@@ -3630,6 +3630,14 @@
     "9cc5363c62f58020d0edacadc447453b05aa3c3c3c4e3f24af3e388c3cb9f713": {
       "signature": "public.save_room_ticket_sex(bigint,bigint,text)",
       "source": "database/functions/inventory/room_setup.sql"
+    },
+    "7515a7cf8bf67652437d11f86fd6ca0f73b774487015bbfb7672a42bbb76fb43": {
+      "signature": "public.get_waitlist_offer_form(text,uuid,bigint,jsonb)",
+      "source": "database/functions/eshop_waitlist/capabilities.sql"
+    },
+    "9f64e1b9768e7623765cd65729f53e2ea82c52d82677a28e3fab36d182b97ff6": {
+      "signature": "public.get_waitlist_offer_form(text,uuid,bigint)",
+      "source": "database/functions/eshop_waitlist/capabilities.sql"
     }
   }
 }

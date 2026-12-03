@@ -697,6 +697,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'eshop_discounts/schema.sql':['eshop.discount_codes','eshop.order_discounts','eshop.discount_code_audit'],
       'customer_order_changes/policy_schema.sql':['eshop.customer_order_change_policies'],
       'presale_content/archive.sql':['public.form_presale_content_archive'],
+      'eshop_forms/form_pages.sql':['public.form_pages'],
       'notification_center/prepared_schema.sql':['projection_scopes','view_members','member_subjects','batch_summaries','summary_scopes','group_repairs','views','view_rows'].map(n=>'public.notification_center_'+n),
     };
     for(const [source,relations] of Object.entries(reviewedPrivateSources)){
@@ -758,6 +759,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     for(const column_name of ['base_price','discount_amount','net_price'])expectedColumns.push(...linePriceColumnTemplate.map(g=>({...g,column_name})));
     for(const [table_name,columns,count] of [
       ['occasions',['customer_self_service_epoch'],7],
+      ['form_fields',['page_id'],10],
     ]) {
       const inherited=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name===table_name&&g.column_name==='id');
       assert.equal(inherited.length,count);
