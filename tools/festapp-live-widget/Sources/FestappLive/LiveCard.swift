@@ -18,6 +18,7 @@ struct LiveCard: View {
     static func height(showCapacity: Bool) -> CGFloat { showCapacity ? 276 : 224 }
 
     @ObservedObject var model: LiveModel
+    let showsCapacity: Bool
     let openSettings: () -> Void
     let hideWindow: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,14 +47,14 @@ struct LiveCard: View {
                         .foregroundStyle(PortalBrand.navy.opacity(0.72))
                 }
                 Spacer(minLength: 4)
-                if model.showCapacity { capacity }
+                if showsCapacity { capacity }
                 footer
                     .padding(.top, 6)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: Self.width, height: Self.height(showCapacity: model.showCapacity))
+        .frame(width: Self.width, height: Self.height(showCapacity: showsCapacity))
         .foregroundStyle(PortalBrand.navy)
         .background(.white)
         .overlay(alignment: .center) {

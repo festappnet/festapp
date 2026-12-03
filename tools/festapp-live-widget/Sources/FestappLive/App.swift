@@ -79,9 +79,10 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             panel.hidesOnDeactivate = false
             panel.isMovableByWindowBackground = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            let hosting = NSHostingView(rootView: LiveCard(model: model, openSettings: showSettings, hideWindow: hideWidget))
+            let hosting = NSHostingView(rootView: liveCard(showCapacity: model.showCapacity))
             // The panel owns its compact and expanded sizes.
             hosting.sizingOptions = []
+            hosting.autoresizingMask = [.width, .height]
             hosting.frame = NSRect(origin: .zero, size: size)
             panel.contentView = hosting
             panel.setFrameAutosaveName("FestappLiveWidget")
@@ -89,16 +90,22 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
                 panel.setFrame(frame, display: false)
             }
             model.$alwaysOnTop.sink { [weak self] in self?.panel.level = $0 ? .floating : .normal }.store(in: &observers)
-            model.$showCapacity.dropFirst().sink { [weak panel] shown in
-                guard let panel else { return }
+            model.$showCapacity.dropFirst().receive(on: RunLoop.main).sink { [weak self, weak hosting] shown in
+                guard let self, let hosting else { return }
                 let height = LiveCard.height(showCapacity: shown)
                 var frame = panel.frame
                 frame.origin.y = frame.maxY - height
                 frame.size.height = height
+                hosting.rootView = liveCard(showCapacity: shown)
                 panel.setFrame(frame, display: true)
+                hosting.layoutSubtreeIfNeeded()
             }.store(in: &observers)
         }
         panel.orderFrontRegardless()
+    }
+
+    private func liveCard(showCapacity: Bool) -> LiveCard {
+        LiveCard(model: model, showsCapacity: showCapacity, openSettings: showSettings, hideWindow: hideWidget)
     }
 
     private func showCelebration(_ celebration: LiveModel.Celebration?) {
