@@ -215,7 +215,29 @@ GRANT EXECUTE ON FUNCTION public.preview_payment_operation(jsonb) TO authenticat
 CREATE OR REPLACE FUNCTION public.get_bank_refund_instructions(input_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders; pi eshop.payment_info; c jsonb; cap jsonb; amount numeric; iban text; name text;
+ bank_account bigint; requested_transfer uuid; payout record;
 BEGIN
+ IF input_data ? 'transferId' THEN
+  bank_account:=(input_data->>'bankAccountId')::bigint;
+  requested_transfer:=(input_data->>'transferId')::uuid;
+  IF public.can_manage_bank_account(bank_account) IS NOT TRUE
+   OR public.get_is_admin_on_bank_account(bank_account) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  SELECT t.gross-t.fee amount,trim(t.currency) currency,f.payout_reference reference,recipient.iban,recipient.recipient_name
+  INTO payout
+  FROM eshop.ticket_transfers t
+  JOIN eshop.ticket_resale_finances f ON f.transfer_id=t.id
+  CROSS JOIN LATERAL public.bank_transfer_recipient_internal(t.seller_iban,t.seller_name,trim(t.currency)) recipient
+  WHERE t.id=requested_transfer AND t.payout_bank_account_id=bank_account AND t.state='completed'
+   AND f.payout_due_at IS NOT NULL AND f.payout_settled_at IS NULL
+   AND f.stripe_refund_observed_at IS NULL AND f.stripe_dispute_observed_at IS NULL
+   AND NOT EXISTS(SELECT 1 FROM eshop.ticket_resale_bank_facts b
+    WHERE b.transfer_id=t.id AND b.purpose='payout' AND b.result='review');
+  IF NOT FOUND THEN RAISE EXCEPTION 'TICKET_RESALE_PAYOUT_UNAVAILABLE'; END IF;
+  RETURN jsonb_build_object('code',200,'instructions',jsonb_build_object(
+   'purpose','ticket_resale_payout_instruction','method','bank','verification','bank_event','allowed',true,
+   'transferId',requested_transfer,'bankAccountId',bank_account,'recipientIban',payout.iban,'recipientName',payout.recipient_name,
+   'amount',payout.amount::text,'currency',payout.currency,'reference',payout.reference));
+ END IF;
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=(input_data->>'orderId')::bigint;
  IF NOT public.can_read_orders(o.occasion) THEN RAISE insufficient_privilege; END IF;
  PERFORM public.payment_policy_fence_internal(oc.organization) FROM public.occasions oc WHERE oc.id=o.occasion;
@@ -227,10 +249,8 @@ BEGIN
  IF jsonb_typeof(input_data->'amount') IS DISTINCT FROM 'string' OR input_data->>'amount' !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$' THEN RAISE EXCEPTION 'PAYMENT_AMOUNT_INVALID'; END IF;
  amount:=(input_data->>'amount')::numeric;
  IF amount<=0 OR amount>(c->>'available')::numeric THEN RAISE EXCEPTION 'REFUND_AVAILABLE_EXCEEDED'; END IF;
- iban:=public.canonical_payment_reference_account_internal(input_data->>'recipientIban');
- name:=trim(input_data->>'recipientName');
- IF name IS NULL OR length(name) NOT BETWEEN 1 AND 70 OR name ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'REFUND_RECIPIENT_INVALID'; END IF;
- IF trim(pi.currency_code)='CZK' AND iban NOT LIKE 'CZ%' THEN RAISE EXCEPTION 'SPD_DOMESTIC_ACCOUNT_REQUIRED'; END IF;
+ SELECT recipient.iban,recipient.recipient_name INTO STRICT iban,name
+ FROM public.bank_transfer_recipient_internal(input_data->>'recipientIban',input_data->>'recipientName',trim(pi.currency_code)) recipient;
  RETURN jsonb_build_object('code',200,'sourceOrderId',o.id,'instructions',jsonb_build_object('purpose','bank_refund_instruction','method','bank','verification','bank_event','allowed',true,'sourceOrderId',o.id,'sourcePaymentId',pi.id,'sourceMethod',pi.payment_method,'recipientIban',iban,'recipientName',name,
   'amount',amount::text,'currency',trim(pi.currency_code),'variableSymbol',pi.variable_symbol::text,
   'creditorReference',pi.creditor_reference,'reference',CASE WHEN trim(pi.currency_code)='EUR' THEN pi.creditor_reference ELSE pi.variable_symbol::text END));

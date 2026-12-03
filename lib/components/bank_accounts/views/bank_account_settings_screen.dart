@@ -1,6 +1,7 @@
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'bank_account_dialog_scope.dart';
+import 'ticket_resale_payouts_dialog.dart';
 import 'dart:async';
 import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -719,7 +720,7 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
   Widget _general(BuildContext context) {
     final draft = _nationalDrafts[_inputMode] ??
         _nationalDrafts[BankAccountInputMode.czech]!;
-    return BankAccountGeneralTab(
+    final general = BankAccountGeneralTab(
       isReadOnly: _isReadOnly,
       isSaving: _isSaving,
       formKey: _formKey,
@@ -742,6 +743,26 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
       onSave: _saveGeneralInfo,
       onIbanChanged: _onIbanChanged,
       onNationalAccountChanged: _onNationalAccountChanged,
+    );
+    if (_account.id == 0 || _isReadOnly) return general;
+    return Column(
+      children: [
+        Expanded(child: general),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: OutlinedButton.icon(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => TicketResalePayoutsDialog(
+                accountId: _account.id,
+                bank: DbBankAccounts.current,
+              ),
+            ),
+            icon: const Icon(Icons.payments_outlined),
+            label: Text(TicketResalePayoutsDialog.title),
+          ),
+        ),
+      ],
     );
   }
   Widget _connection(BuildContext context) {

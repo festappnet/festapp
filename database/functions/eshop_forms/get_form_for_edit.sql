@@ -48,7 +48,18 @@ BEGIN
         'created_at', f.created_at,
         'data', public.normalize_form_metadata_internal(f.data),
         'measurement_status', public.form_measurement_status_internal(f.id),
-        'customer_self_service',public.customer_order_policy_internal(f.id)||jsonb_build_object('canEnableAutomaticRefund',public.can_manage_customer_order_policy(f.id,true)),
+        'customer_self_service',public.customer_order_policy_internal(f.id)||jsonb_build_object(
+            'canEnableAutomaticRefund',public.can_manage_customer_order_policy(f.id,true),
+            'payoutBankAccounts',CASE WHEN p_related_only THEN '[]'::jsonb ELSE (
+                SELECT coalesce(jsonb_agg(jsonb_build_object('id',ba.id,'title',ba.title,
+                    'account_number_human_readable',coalesce(ba.account_number_human_readable,ba.account_number),
+                    'supported_currencies',ba.supported_currencies) ORDER BY link.priority,ba.id),'[]'::jsonb)
+                FROM eshop.unit_bank_accounts link
+                JOIN eshop.bank_accounts ba ON ba.id=link.bank_account
+                WHERE link.unit=v_unit_id AND ba.type IS DISTINCT FROM 'CASH'
+                    AND NOT public.is_demo_bank_account(ba.id)
+                    AND public.get_is_admin_on_bank_account(ba.id)
+            ) END),
         'type', f.type,
         'title', f.title,
         'header', f.header,

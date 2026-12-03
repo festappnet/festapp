@@ -45,7 +45,8 @@ BEGIN
  PERFORM public.require_service_role();
  IF p_hash !~ '^[a-f0-9]{64}$' THEN RETURN NULL; END IF;
  PERFORM public.refresh_ticket_wallet_term_internal((SELECT ticket_id FROM eshop.ticket_wallet_capabilities WHERE token_hash=p_hash));
- SELECT * INTO c FROM eshop.ticket_wallet_capabilities WHERE token_hash=p_hash AND revoked_at IS NULL AND expires_at>now() AND reissue_after IS NULL;
+ SELECT * INTO c FROM eshop.ticket_wallet_capabilities WHERE token_hash=p_hash AND revoked_at IS NULL AND expires_at>now() AND reissue_after IS NULL
+  AND (transfer_id IS NOT NULL OR NOT public.ticket_transfer_completed_internal(ticket_id));
  IF c.ticket_id IS NOT NULL THEN
   SELECT * INTO i FROM eshop.ticket_wallet_integrations WHERE organization=c.organization AND NOT paused;
  ELSE

@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart';
 import 'package:fstapp/services/app_logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../eshop/db_orders.dart';
 import 'bank_email_queue_summary.dart';
 
 bool isBankAccountOrderConflict(Object error) =>
@@ -25,6 +26,32 @@ class SupabaseBankAccounts {
   SupabaseBankAccounts(this._supabase);
   final SupabaseClient _supabase;
   final Map<int, int> _accountUnitContexts = {};
+
+  Future<List<Map<String, dynamic>>> getTicketResalePayouts(int accountId) async {
+    final rows = await _rpc(
+      'get_ticket_resale_payouts',
+      params: {'p_bank_account': accountId},
+    ) as List;
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> getTicketResalePayoutInstructions(
+    int accountId,
+    String transferId,
+  ) => DbOrders.bankTransferInstructions({
+    'bankAccountId': accountId,
+    'transferId': transferId,
+  }, client: _supabase);
+
+  Future<List<Map<String, dynamic>>> getTicketResaleFinanceReviews(
+    int accountId,
+  ) async {
+    final rows = await _rpc(
+      'get_ticket_resale_finance_reviews',
+      params: {'p_bank_account': accountId},
+    ) as List;
+    return rows.cast<Map<String, dynamic>>();
+  }
 
   Future<List<BankEmailQueueSummary>> getUnitEmailQueueSummary(int unitId) async {
     final rows = await _rpc(

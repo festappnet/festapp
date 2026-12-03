@@ -1,3 +1,4 @@
+import { prepareTicketTransferInvitation } from "./ticketTransferInvitation.ts";
 import {
   customerChangeHeaders as headers,
   openCustomerChangeSource,
@@ -60,6 +61,16 @@ export function createCustomerOrderChangesHandler(rpc: CustomerChangeRpc) {
           p_ip_hash: ipHash,
         });
         return respond({ code: 202 }, 202);
+      }
+      if (action === "command" && input.operation === "transfer" && !input.payload?.withdrawTransferId) {
+        const context = await rpc({ ...params, p_action: "resolve" });
+        const source = await openCustomerChangeSource(
+          context.source, input.token, context.orderId,
+        );
+        const delivery = await prepareTicketTransferInvitation(
+          context.transferDelivery, source.payload,
+        );
+        return respond(await rpc({ ...params, p_action: action, p_delivery: delivery }));
       }
       const data = await rpc({ ...params, p_action: action });
       if (action === "resolve") {

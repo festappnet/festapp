@@ -493,7 +493,7 @@
     },
     {
       "migration": "20261116020000_customer_cancellation_default_deadline.sql",
-      "active": true,
+      "sha256": "51c5e5b05ade8a562f1599213f6ffb22adbd71ef7c81278517b5481bf6952f70",
       "header": "-- An omitted cancellation deadline follows the current occasion start; explicit deadlines retain precedence.",
       "sources": [
         "customer_order_changes/policy.sql",
@@ -502,7 +502,7 @@
     },
     {
       "migration": "20261116120000_bank_multicurrency_availability.sql",
-      "active": true,
+      "sha256": "b9e8839d9eb4e617f74dea078159f1ec382e9bb3e0404c239b0b01ddbaeb01fe",
       "header": "-- Allow separate receiving accounts to cover the currencies offered by a form.",
       "sources": [
         "payment_providers/builtin.sql"
@@ -699,7 +699,7 @@
     },
     {
       "migration": "20261120100000_transactional_order_email_admission.sql",
-      "active": true,
+      "sha256": "d7d5b705c3c44e2374810d42f6c57ea5eb9a0fde3fd2ffbb8842a7ee094bba26",
       "header": "-- Separate verified system order delivery from user-triggered email limits.",
       "sources": [
         "abuse/order_delivery.sql",
@@ -991,7 +991,9 @@
         "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
       ],
       "selectors": {
-        "eshop_bank_sync/bank_sync_authority.sql": ["bank_sync_accounts_match"]
+        "eshop_bank_sync/bank_sync_authority.sql": [
+          "bank_sync_accounts_match"
+        ]
       }
     },
     {
@@ -1026,7 +1028,9 @@
         "abuse/policy.sql"
       ],
       "selectors": {
-        "abuse/policy.sql": ["abuse_effective_rules_v1"]
+        "abuse/policy.sql": [
+          "abuse_effective_rules_v1"
+        ]
       }
     },
     {
@@ -1140,8 +1144,12 @@
         "eshop_forms/meta_purchase_settings.sql"
       ],
       "selectors": {
-        "eshop_forms/meta_purchase_worker.sql": ["finish_meta_purchase_delivery"],
-        "eshop_forms/meta_purchase_settings.sql": ["get_unit_meta_purchase"]
+        "eshop_forms/meta_purchase_worker.sql": [
+          "finish_meta_purchase_delivery"
+        ],
+        "eshop_forms/meta_purchase_settings.sql": [
+          "get_unit_meta_purchase"
+        ]
       }
     },
     {
@@ -1158,16 +1166,26 @@
         "eshop_waitlist/order_overview.sql"
       ],
       "selectors": {
-        "eshop_forms/form_datalayer.sql": ["form_purchase_datalayer_internal"],
-        "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"],
-        "eshop_forms/meta_purchase_worker.sql": ["claim_meta_purchase_deliveries", "prepare_meta_purchase_delivery", "wake_meta_purchase_worker"]
+        "eshop_forms/form_datalayer.sql": [
+          "form_purchase_datalayer_internal"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ],
+        "eshop_forms/meta_purchase_worker.sql": [
+          "claim_meta_purchase_deliveries",
+          "prepare_meta_purchase_delivery",
+          "wake_meta_purchase_worker"
+        ]
       }
     },
     {
       "migration": "20261129221000_bank_email_unit_queue.sql",
       "active": true,
       "header": "-- Share pending email bank observations between account pagination and Unit payment summaries.",
-      "sources": ["eshop_bank_sync/bank_sync_email_confirmation.sql"],
+      "sources": [
+        "eshop_bank_sync/bank_sync_email_confirmation.sql"
+      ],
       "selectors": {
         "eshop_bank_sync/bank_sync_email_confirmation.sql": [
           "bank_sync_email_pending_rows_internal",
@@ -1189,17 +1207,27 @@
         "eshop_waitlist/order_overview.sql"
       ],
       "selectors": {
-        "eshop_stripe/checkout.sql": ["read_stripe_return_internal"],
-        "eshop_gopay/runtime.sql": ["gopay_runtime_internal"],
-        "eshop_barion/runtime.sql": ["barion_runtime_internal"],
-        "eshop_waitlist/order_overview.sql": ["get_customer_order_overview_internal"]
+        "eshop_stripe/checkout.sql": [
+          "read_stripe_return_internal"
+        ],
+        "eshop_gopay/runtime.sql": [
+          "gopay_runtime_internal"
+        ],
+        "eshop_barion/runtime.sql": [
+          "barion_runtime_internal"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ]
       }
     },
     {
       "migration": "20261129224000_bank_email_queue_acl.sql",
       "active": true,
       "header": "-- Enforce the authenticated Unit summary and keep inbox row selection internal.",
-      "sources": ["eshop_bank_sync/bank_sync_email_confirmation.sql"],
+      "sources": [
+        "eshop_bank_sync/bank_sync_email_confirmation.sql"
+      ],
       "privilegeSelectors": {
         "eshop_bank_sync/bank_sync_email_confirmation.sql": [
           "public.bank_sync_email_pending_rows_internal(bigint)",
@@ -1212,14 +1240,18 @@
       "sha256": "88ac64772e735fbb68dea3f2fb9836f3dbd780c825db9dad7c25947b02d25623",
       "checkSources": true,
       "header": "-- Accept the current hosted GoPay sandbox checkout URL.",
-      "sources": ["eshop_gopay/runtime.sql"]
+      "sources": [
+        "eshop_gopay/runtime.sql"
+      ]
     },
     {
       "migration": "20261130094000_gopay_sandbox_recovery.sql",
       "sha256": "5b5340359af4de8a2a3c5efcd44497978688d586e7ba6f902291f1fb827307be",
       "checkSources": true,
       "header": "-- Disambiguate GoPay recovery and source cleanup table aliases.",
-      "sources": ["eshop_gopay/runtime.sql"]
+      "sources": [
+        "eshop_gopay/runtime.sql"
+      ]
     },
     {
       "migration": "20261130120000_measurement_coupon_discount.sql",
@@ -1234,11 +1266,13 @@
       "migration": "20261201145000_payment_webhook_pairing_lookup.sql",
       "active": true,
       "header": "-- Prepare the movement audit lookup in its own transaction before changing webhook tables.\nSET LOCAL lock_timeout = '2s';\nSET LOCAL statement_timeout = '30s';",
-      "sources": ["eshop_transactions/payment_pairing_lookup.sql"]
+      "sources": [
+        "eshop_transactions/payment_pairing_lookup.sql"
+      ]
     },
     {
       "migration": "20261201150000_payment_received_webhook.sql",
-      "active": true,
+      "sha256": "2db9975009e9548aeb64fd94af3c14f6eec68b4a5ce927d16536590f5082f124",
       "header": "-- Store new incoming payment facts and defer typed delivery to the authorized worker.\n-- Retry activation if an existing checkout, worker or retention transaction owns these tables.\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;",
       "sources": [
         "integration_webhooks/webhooks.sql",
@@ -1254,7 +1288,9 @@
         "eshop_gopay/runtime.sql"
       ],
       "selectors": {
-        "eshop_waitlist/order_overview.sql": ["customer_order_payment_internal"]
+        "eshop_waitlist/order_overview.sql": [
+          "customer_order_payment_internal"
+        ]
       }
     },
     {
@@ -1269,7 +1305,7 @@
     },
     {
       "migration": "20261202130000_unify_notification_batches_and_form_catalog_reads.sql",
-      "active": true,
+      "sha256": "c3f319f6b33a174102eaafc1779684f0e1884c087f450215444e6f20fcb90309",
       "header": "-- Share notification batching and released form-link product catalog reads.\nSET LOCAL ROLE postgres;\nDROP FUNCTION\n  public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries),\n  public.notification_center_prepared_batch_at(public.notification_center_events,public.notification_center_deliveries,timestamptz)\nRESTRICT;",
       "sources": [
         "notification_center/shared.sql",
@@ -1310,7 +1346,7 @@
     },
     {
       "migration": "20261202140000_buyer_email.sql",
-      "active": true,
+      "sha256": "d4744e40a0b2a54a47a96130956b54b913f05a657a6ea583996a3609d4ed6606",
       "header": "-- Store verified organizer buyer notices in the canonical email queue.",
       "sources": [
         "buyer_email/schema.sql",
@@ -1355,6 +1391,160 @@
         ],
         "others/delete_occasion.sql": [
           "delete_occasion_internal_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261203090000_ticket_transfer_domain.sql",
+      "active": true,
+      "header": "-- Install ticket transfer, resale settlement and buyer access without enabling the feature.",
+      "sources": [
+        "payment_providers/bank_transfer_recipient.sql",
+        "ticket_resales/schema.sql",
+        "ticket_resales/wallet_schema.sql",
+        "ticket_resales/wallet.sql",
+        "ticket_resales/finance_schema.sql",
+        "ticket_resales/finance_quote.sql",
+        "ticket_resales/finance_bank.sql",
+        "ticket_resales/finance_recovery.sql",
+        "ticket_resales/finance_stripe.sql",
+        "ticket_resales/eligibility.sql",
+        "ticket_resales/lifecycle.sql",
+        "ticket_resales/buyer.sql",
+        "ticket_resales/notification.sql",
+        "customer_order_changes/policy.sql",
+        "customer_order_changes/commands.sql",
+        "customer_order_changes/preview.sql",
+        "payment_providers/builtin.sql",
+        "payment_providers/operations.sql",
+        "notification_center/center_policy.sql",
+        "scanning/admission.sql",
+        "ticket_wallet/capabilities.sql",
+        "ticket_wallet/collections.sql",
+        "ticket_wallet/projection.sql",
+        "ticket_wallet/sync.sql",
+        "ticket_wallet/enqueue.sql",
+        "notification_center/shared.sql"
+      ],
+      "selectors": {
+        "customer_order_changes/policy.sql": [
+          "normalize_customer_order_policy_internal",
+          "save_customer_order_policy_internal",
+          "customer_order_operation_enabled_internal"
+        ],
+        "customer_order_changes/commands.sql": [
+          "customer_order_change_gateway"
+        ],
+        "customer_order_changes/preview.sql": [
+          "customer_order_actions_internal",
+          "preview_customer_order_change_internal"
+        ],
+        "payment_providers/builtin.sql": [
+          "bank_payment_provider_internal"
+        ],
+        "payment_providers/operations.sql": [
+          "get_bank_refund_instructions"
+        ],
+        "notification_center/center_policy.sql": [
+          "notification_center_event_relevant_internal"
+        ],
+        "scanning/admission.sql": [
+          "scanner_lookup_ticket_internal"
+        ],
+        "ticket_wallet/capabilities.sql": [
+          "prepare_ticket_wallet",
+          "ticket_transfer_revoke_wallet_internal"
+        ],
+        "ticket_wallet/collections.sql": [
+          "ticket_wallet_scope_internal"
+        ],
+        "ticket_wallet/projection.sql": [
+          "ticket_wallet_state_internal",
+          "ticket_wallet_projection_internal"
+        ],
+        "ticket_wallet/sync.sql": [
+          "claim_ticket_wallet"
+        ],
+        "ticket_wallet/enqueue.sql": [
+          "enqueue_ticket_wallet_internal"
+        ],
+        "notification_center/shared.sql": [
+          "notification_center_bank_display_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261203090100_ticket_transfer_access.sql",
+      "active": true,
+      "header": "-- Guard original delivery, scanner admission and access to resale payout notifications.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "scanning/snapshots.sql",
+        "scanning/projection.sql",
+        "eshop_orders/scan_ticket.sql",
+        "eshop_orders/update_ticket_to_used.sql",
+        "eshop_waitlist/order_overview.sql",
+        "emails/email_queue.sql",
+        "ticket_resales/documents.sql",
+        "eshop_transactions/apply_transaction_pairing.sql",
+        "notification_center/core.sql",
+        "notification_center/shared.sql",
+        "notification_center/prepared_projection.sql",
+        "notification_center/prepared_views.sql",
+        "eshop_forms/get_form_for_edit.sql",
+        "payment_providers/registry.sql"
+      ],
+      "selectors": {
+        "scanning/snapshots.sql": [
+          "ticket_transfer_assert_offline_safe_internal",
+          "prepare_scanner_snapshot"
+        ],
+        "scanning/projection.sql": [
+          "scanner_ticket_projection_internal"
+        ],
+        "eshop_orders/scan_ticket.sql": [
+          "scan_ticket"
+        ],
+        "eshop_orders/update_ticket_to_used.sql": [
+          "confirm_ticket_to_used_v1",
+          "update_ticket_to_used"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ],
+        "emails/email_queue.sql": [
+          "email_intent_valid"
+        ],
+        "eshop_transactions/apply_transaction_pairing.sql": [
+          "apply_transaction_pairing"
+        ],
+        "notification_center/core.sql": [
+          "notification_center_allowed"
+        ],
+        "notification_center/shared.sql": [
+          "notification_center_batch_internal"
+        ],
+        "notification_center/prepared_projection.sql": [
+          "notification_center_prepared_tags",
+          "notification_center_prepared_allowed_scopes",
+          "notification_center_prepared_apply",
+          "notification_center_prepared_on_delivery"
+        ],
+        "notification_center/prepared_views.sql": [
+          "notification_center_prepared_event_access"
+        ],
+        "eshop_forms/get_form_for_edit.sql": [
+          "get_form_editor_bundle_internal"
+        ],
+        "payment_providers/registry.sql": [
+          "provider_ticket_admission_allowed_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "scanning/snapshots.sql": [
+          "public.ticket_transfer_assert_offline_safe_internal(bigint)"
+        ],
+        "eshop_orders/update_ticket_to_used.sql": [
+          "public.confirm_ticket_to_used_v1(bigint,text,text)"
         ]
       }
     }

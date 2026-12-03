@@ -1,6 +1,7 @@
-CREATE OR REPLACE FUNCTION public.update_ticket_to_used(
+CREATE OR REPLACE FUNCTION public.confirm_ticket_to_used_v1(
     ticket_id bigint,
-    scan_code text
+    scan_code text,
+    scanned_id text
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -10,6 +11,7 @@ AS $$
 DECLARE
     occasion_id bigint;
     current_state text;
+    current_symbol text;
     expected_scan_code text;
 BEGIN
     IF NOT public.check_scan_attempt_budget_v1((SELECT occasion FROM eshop.tickets WHERE id=ticket_id)) THEN
@@ -74,7 +76,12 @@ BEGIN
     END IF;
 
     PERFORM public.scanner_lock_ticket_internal(ticket_id);
-    SELECT state INTO current_state FROM eshop.tickets WHERE id=ticket_id;
+    SELECT state,ticket_symbol INTO current_state,current_symbol FROM eshop.tickets WHERE id=ticket_id;
+    -- The legacy confirm API carries no QR proof. A prior online lookup can
+    -- have preceded a transfer, so a stable ticket ID is no longer sufficient.
+    IF public.ticket_transfer_completed_internal(ticket_id) AND scanned_id IS DISTINCT FROM current_symbol THEN
+        RETURN jsonb_build_object('code',409,'message','ticket_credential_changed');
+    END IF;
 
     -- 2a. Validate Ticket State (New Check)
     IF current_state = 'used' THEN
@@ -109,4 +116,11 @@ EXCEPTION
             'detail', SQLERRM
         );
 END;
+$$;
+REVOKE ALL ON FUNCTION public.confirm_ticket_to_used_v1(bigint,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_ticket_to_used_v1(bigint,text,text) TO anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.update_ticket_to_used(ticket_id bigint,scan_code text)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT public.confirm_ticket_to_used_v1(ticket_id,scan_code,NULL);
 $$;

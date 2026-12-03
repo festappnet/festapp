@@ -1,6 +1,8 @@
 import { orderItemSeatingText } from "../../services/seating_labels.js";
 import { LocalizationService } from "../../services/localization_service.js";
 import { randomUuid } from "../../utils/random_uuid.js";
+import { transferMethods, transferText } from "./ticket_transfer_details.js";
+import { appendTicketTransferForm, renderTransferConfirmation, renderTransferOffers } from "./ticket_transfer_seller.js";
 const text = (key) => LocalizationService.tr(`CustomerSelfService.${key}`);
 const node = (host, tag, value = "", attrs = {}) => {
   const el = document.createElement(tag);
@@ -68,6 +70,9 @@ export function renderCustomerOrderChanges(
     a.enabled && a.operation === "cancel"
   );
   const requests = data.changeRequests || [];
+  const transfers = data.ticketTransfers || {};
+  const transferEnabled = transfers.eligibleTicketIds?.length > 0 &&
+    transferMethods(transfers.methods).length > 0;
   let session = host._customerChangeSession;
   const token = takeCustomerChangeToken();
   if (token) {
@@ -76,7 +81,8 @@ export function renderCustomerOrderChanges(
       commandId: randomUuid(),
     };
   }
-  if (!actions.length && !requests.length && !session) return;
+  if (!actions.length && !requests.length && !session &&
+    !transferEnabled && !transfers.offers?.length) return;
   const panel = node(host, "section", "", {
     class: "overview-customer-changes",
     "aria-labelledby": "customer-changes-title",
@@ -96,12 +102,12 @@ export function renderCustomerOrderChanges(
   });
   const work = node(panel, "div");
   const report = (error) => {
+    status.setAttribute("role", "alert");
     status.textContent = text(
       ["conflict", "invalid", "unavailable"].includes(error?.message)
         ? error.message
         : "failed",
     );
-    status.setAttribute("role", "alert");
   };
   const end = () => {
     work.replaceChildren();
@@ -129,6 +135,7 @@ export function renderCustomerOrderChanges(
         operation,
         payload,
       });
+      status.setAttribute("role", "status");
       status.textContent = text("linkSent");
       end();
     });
@@ -246,11 +253,30 @@ export function renderCustomerOrderChanges(
     };
     form.querySelector("input,select,textarea,button")?.focus();
   }
-  if (actions.length && !session) {
+  function openTransfer(trigger) {
+    end();
+    host.dataset.customerEditing = "true";
+    status.setAttribute("role", "status");
+    status.textContent = "";
+    const form = node(work, "form", "", { method: "post" });
+    const readPayload = appendTicketTransferForm(form, transfers, ticketLabel);
+    const submit = node(form, "button", text("sendLink"), { type: "submit" });
+    button(form, "close", () => { end(); trigger.focus(); });
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      if (form.reportValidity()) void challenge("transfer", readPayload(), submit);
+    };
+    form.querySelector("select").focus();
+  }
+  if ((actions.length || transferEnabled) && !session) {
     node(panel, "p", text("intro"));
     const controls = node(panel, "div", "", {
       class: "overview-admission-actions",
     });
+    if (transferEnabled) {
+      const transfer = node(controls, "button", transferText("sellerAction"), { type: "button" });
+      transfer.onclick = () => openTransfer(transfer);
+    }
     for (const action of actions) {
       button(
         controls,
@@ -293,6 +319,8 @@ export function renderCustomerOrderChanges(
       }
     }
   }
+  if (!session) renderTransferOffers(panel, transfers.offers, ticketLabel,
+    (id, button) => challenge("transfer", { withdrawTransferId: id }, button));
   if (session) {
     host.dataset.customerEditing = "true";
     async function preview() {
@@ -309,7 +337,7 @@ export function renderCustomerOrderChanges(
           session.proposal = source;
         }
         const proposal = session.proposal;
-        if (!["cancel", "withdraw"].includes(proposal.operation)) {
+        if (!["cancel", "withdraw", "transfer"].includes(proposal.operation)) {
           throw new Error("unavailable");
         }
         const impact = await customerChangeCall(client, {
@@ -320,20 +348,27 @@ export function renderCustomerOrderChanges(
           commandId: session.commandId,
         });
         if (!panel.isConnected) return;
+        status.setAttribute("role", "status");
         status.textContent = "";
         node(work, "h3", text("preview"));
-        node(work, "p", text("review"));
-        node(
-          work,
-          "p",
-          text(
-            impact.partial
-              ? `${impact.effect}_selected`
-              : ["edit", "withdraw", "cancel"].includes(impact.effect)
-              ? `${impact.effect}_effect`
-              : impact.effect,
-          ),
-        );
+        if (proposal.operation === "transfer") {
+          if (!renderTransferConfirmation(work, proposal.payload, impact, ticketLabel)) {
+            throw new Error("unavailable");
+          }
+        } else {
+          node(work, "p", text("review"));
+          node(
+            work,
+            "p",
+            text(
+              impact.partial
+                ? `${impact.effect}_selected`
+                : ["edit", "withdraw", "cancel"].includes(impact.effect)
+                ? `${impact.effect}_effect`
+                : impact.effect,
+            ),
+          );
+        }
         if (proposal.operation === "cancel" && impact.partial) {
           node(work, "p", text("remainingTickets"));
           const list = node(work, "ul");
@@ -388,7 +423,9 @@ export function renderCustomerOrderChanges(
         }
         const confirm = button(
           work,
-          impact.effect.startsWith("request_")
+          proposal.operation === "transfer"
+            ? impact.effect === "transfer_withdraw" ? "confirmTransferWithdrawal" : "confirmTransfer"
+            : impact.effect.startsWith("request_")
             ? "confirmRequest"
             : impact.effect.startsWith("cancel")
             ? "confirmCancel"
@@ -406,7 +443,9 @@ export function renderCustomerOrderChanges(
                 });
                 delete host._customerChangeSession;
                 end();
-                status.textContent = text("success");
+                status.textContent = proposal.operation === "transfer"
+                  ? transferText(impact.effect === "transfer_withdraw" ? "withdrawn" : "sellerSuccess")
+                  : text("success");
                 await onRefresh();
               } catch (error) {
                 if (error.status === 409) {

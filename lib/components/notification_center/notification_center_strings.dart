@@ -14,6 +14,7 @@ class NotificationCenterStrings {
         'form_opened',
         'form_closed',
         'customer_order_request',
+        'ticket_resale_payout',
         'order_created',
         'waitlist_registered',
         'order_cancelled',

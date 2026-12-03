@@ -9,10 +9,32 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,ex
 DECLARE op record; rule jsonb; field jsonb; result jsonb:='{}';
 BEGIN
  IF p_policy IS NULL OR jsonb_typeof(p_policy)<>'object' OR octet_length(p_policy::text)>16384
-  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_policy) k WHERE k NOT IN ('edit','cancel')) THEN
+  OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_policy) k WHERE k NOT IN ('edit','cancel','transfer')) THEN
   RAISE invalid_parameter_value USING MESSAGE='invalid customer change policy'; END IF;
  FOR op IN SELECT * FROM jsonb_each(p_policy) LOOP
   rule:=op.value;
+  IF op.key='transfer' THEN
+   IF jsonb_typeof(rule) IS DISTINCT FROM 'object'
+    OR jsonb_typeof(rule->'enabled') IS DISTINCT FROM 'boolean'
+    OR rule-ARRAY['enabled','bank','stripe_fee','payout_bank_account']<>'{}'::jsonb
+    OR (rule ? 'bank' AND jsonb_typeof(rule->'bank') IS DISTINCT FROM 'boolean')
+    OR (rule ? 'payout_bank_account' AND (jsonb_typeof(rule->'payout_bank_account') IS DISTINCT FROM 'number'
+       OR rule->>'payout_bank_account' !~ '^[1-9][0-9]{0,17}$'))
+    OR ((rule->'bank'='true'::jsonb OR rule ? 'stripe_fee') AND NOT rule ? 'payout_bank_account')
+    OR (rule ? 'stripe_fee' AND (jsonb_typeof(rule->'stripe_fee') IS DISTINCT FROM 'object'
+       OR (rule->'stripe_fee')-ARRAY['bps','fixed']<>'{}'::jsonb
+       OR jsonb_typeof(rule#>'{stripe_fee,bps}') IS DISTINCT FROM 'number'
+       OR rule#>>'{stripe_fee,bps}' !~ '^[0-9]{1,4}$'
+       OR jsonb_typeof(rule#>'{stripe_fee,fixed}') IS DISTINCT FROM 'string'
+       OR rule#>>'{stripe_fee,fixed}' !~ '^[0-9]{1,6}(\.[0-9]{1,2})?$')) THEN
+    RAISE invalid_parameter_value USING MESSAGE='invalid ticket transfer policy';
+   END IF;
+   IF rule ? 'stripe_fee' AND (rule#>>'{stripe_fee,bps}')::integer=0 AND (rule#>>'{stripe_fee,fixed}')::numeric=0 THEN
+    RAISE invalid_parameter_value USING MESSAGE='ticket resale card fee required';
+   END IF;
+   result:=result||jsonb_build_object(op.key,rule);
+   CONTINUE;
+  END IF;
   IF jsonb_typeof(rule)<>'object' OR jsonb_typeof(rule->'enabled') IS DISTINCT FROM 'boolean'
    OR EXISTS(SELECT 1 FROM jsonb_object_keys(rule) k WHERE k NOT IN ('enabled','allowed_until',
      'fields','mode','reason_required','refund_mode')) THEN
@@ -58,6 +80,17 @@ BEGIN
  SELECT occasion INTO STRICT fid FROM public.forms WHERE id=p_form;
  PERFORM public.lock_blueprint_scope_internal(ARRAY[fid]);
  PERFORM 1 FROM public.forms WHERE id=p_form FOR UPDATE;
+ SELECT policy INTO previous FROM eshop.customer_order_change_policies WHERE form_id=p_form FOR UPDATE;
+ IF previous ? 'transfer' AND NOT normalized ? 'transfer' THEN
+  normalized:=normalized||jsonb_build_object('transfer',previous->'transfer');
+ END IF;
+ rule:=normalized->'transfer';
+ IF rule IS DISTINCT FROM previous->'transfer' AND rule->'enabled'='true'::jsonb AND rule ? 'payout_bank_account' THEN
+  IF NOT public.get_is_admin_on_bank_account((rule->>'payout_bank_account')::bigint)
+   OR NOT EXISTS(SELECT 1 FROM eshop.unit_bank_accounts l JOIN public.occasions o ON o.unit=l.unit
+      WHERE o.id=fid AND l.bank_account=(rule->>'payout_bank_account')::bigint)
+  THEN RAISE insufficient_privilege USING MESSAGE='ticket resale bank account editor required'; END IF;
+ END IF;
  FOR field IN SELECT value FROM jsonb_array_elements(coalesce(normalized#>'{edit,fields}','[]')) LOOP
   IF NOT EXISTS(SELECT 1 FROM public.form_fields f WHERE f.form=p_form AND f.id=(field->>'id')::bigint
     AND f.type=field->>'type' AND NOT coalesce(f.is_hidden,false) AND f.product_type IS NULL) THEN
@@ -66,7 +99,6 @@ BEGIN
  -- Submitted answers are customer read-only in this release, including contact
  -- fields. Retain legacy input validation but never persist an enabled edit rule.
  IF normalized ? 'edit' THEN normalized:=jsonb_set(normalized,'{edit}','{"enabled":false,"fields":[]}'::jsonb); END IF;
- SELECT policy INTO previous FROM eshop.customer_order_change_policies WHERE form_id=p_form FOR UPDATE;
  IF previous IS NOT DISTINCT FROM normalized THEN RETURN; END IF;
  INSERT INTO eshop.customer_order_change_policies(form_id,revision,policy,updated_by)
  VALUES(p_form,1,normalized,auth.uid()) ON CONFLICT(form_id) DO UPDATE
@@ -90,7 +122,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
   AND jsonb_path_exists(coalesce(o.features,'[]'),'$[*] ? (@.code == "customer_self_service" && @.is_enabled == true)')
   FROM public.forms f JOIN public.occasions o ON o.id=f.occasion
   JOIN eshop.customer_order_change_policies p ON p.form_id=f.id
-  WHERE f.id=p_form AND p_operation='cancel'),false);
+  WHERE f.id=p_form AND p_operation IN ('cancel','transfer')),false);
 $$;
 REVOKE ALL ON FUNCTION public.customer_order_operation_enabled_internal(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
 

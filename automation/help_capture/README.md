@@ -162,3 +162,17 @@ Use absolute screenshot paths. Register current images and SHA-256 values in
 `media.json` and the `customer-self-service-20261115` catalogue chapter. Stop the
 owned Node process with SIGTERM, which releases its DB lease, local Edge process,
 PostgREST container and private files. Do not stop another session's runtime.
+
+For a ticket transfer recording, start the same harness with
+`CUSTOMER_PREVIEW_TRANSFER=1 CUSTOMER_PREVIEW_SEATS=1`. Its Czech and English
+orders include two paid tickets, an organizer payout account and a disposable
+BankSync connection. The holder's actual invitation is in
+`/fixture/mail?order_id=…&recipient=holder`. Open email links in fresh recording
+tabs so the document captures the private fragment before the application starts.
+
+The mode-0600 locator also contains a local fixture key. Use it as the
+`x-fixture-key` header for the test-only `POST /fixture/bank?order_id=…&direction=incoming`
+after acceptance and `direction=outgoing` after payout becomes due. These routes
+submit signed synthetic movements to the actual BankSync webhook. The authorized
+`GET /fixture/payouts?order_id=…` returns the recorded pending or settled payout.
+Keep the fixture key, mail links and private URLs out of the recording.

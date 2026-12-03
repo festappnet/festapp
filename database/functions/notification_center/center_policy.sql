@@ -24,6 +24,11 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
  SELECT CASE WHEN e.kind='provider_problem' THEN e.status NOT IN ('recovered','resolved') AND EXISTS(
   SELECT 1 FROM eshop.provider_connection_notification_incidents i WHERE i.organization=e.organization AND i.provider=e.data->>'provider'
    AND i.connection_id::text=e.data->>'connectionId' AND i.unit::text=e.data->>'unitId' AND i.active AND i.incident_id::text=e.data->>'incidentId')
+ WHEN e.kind='ticket_resale_payout' THEN EXISTS(
+  SELECT 1 FROM eshop.ticket_resale_finances f JOIN eshop.ticket_transfers t ON t.id=f.transfer_id
+  WHERE t.id::text=e.data->>'transferId' AND t.payout_bank_account_id::text=e.data->>'bankAccountId'
+   AND t.organization_id=e.organization AND f.payout_due_at IS NOT NULL AND f.payout_settled_at IS NULL
+   AND f.stripe_refund_observed_at IS NULL AND f.stripe_dispute_observed_at IS NULL)
  WHEN e.kind='payment_problem' THEN e.status NOT IN ('recovered','resolved') AND EXISTS(
   SELECT 1 FROM eshop.payment_notification_incidents i JOIN eshop.orders o ON o.payment_info=i.payment_id
    JOIN public.occasions oc ON oc.id=o.occasion AND oc.organization=e.organization

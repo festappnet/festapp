@@ -589,11 +589,12 @@ class DbOrders {
     return Map<String, dynamic>.from(result['preview']);
   }
 
-  static Future<Map<String, dynamic>> bankRefundInstructions(
-    Map<String, dynamic> input,
-  ) async {
+  static Future<Map<String, dynamic>> bankTransferInstructions(
+    Map<String, dynamic> input, {
+    SupabaseClient? client,
+  }) async {
     try {
-      final response = await _supabase.functions.invoke(
+      final response = await (client ?? _supabase).functions.invoke(
         'payment-operation',
         body: {
           'input_data': {...input, 'operation': 'bank_instructions'},

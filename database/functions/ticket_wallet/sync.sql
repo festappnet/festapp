@@ -26,7 +26,7 @@ BEGIN
  AND (p_ticket IS NULL OR (kind='object' AND ticket_id=p_ticket) OR (kind='class' AND resource=(SELECT class_id FROM eshop.ticket_wallet_objects WHERE ticket_id=p_ticket)))
  AND (kind='class' OR EXISTS(SELECT 1 FROM eshop.ticket_wallet_work cls JOIN eshop.ticket_wallet_objects obj ON obj.class_id=cls.resource
   WHERE cls.kind='class' AND obj.ticket_id=work.ticket_id AND cls.applied>0)
-  OR NOT EXISTS(SELECT 1 FROM eshop.tickets WHERE id=work.ticket_id)
+  OR NOT EXISTS(SELECT 1 FROM eshop.tickets WHERE id=public.ticket_wallet_source_ticket_internal(work.ticket_id))
   OR EXISTS(SELECT 1 FROM eshop.ticket_wallet_capabilities WHERE ticket_id=work.ticket_id AND revoked_at IS NOT NULL))
  ORDER BY turns.last_claim,dirty_since,CASE WHEN kind='class' THEN 0 ELSE 1 END,resource LIMIT 1 FOR UPDATE OF work SKIP LOCKED;
  IF q.resource IS NULL THEN RETURN NULL; END IF;

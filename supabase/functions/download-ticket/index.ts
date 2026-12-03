@@ -1,10 +1,7 @@
-import { documentLimits, boundDocumentInput, boundDocumentOutput } from '../_shared/documentLimits.ts';
-import { authorizeCustomerTicket } from './customerAccess.ts';
-import { prepareTicketRenderer } from '../_shared/ticketGeneration.ts';
+import { customerTicketDocumentArgs } from './customerAccess.ts';
+import { renderTicketDocument } from '../_shared/renderTicketDocument.ts';
 import { supabaseAdmin, createUserClient } from "../_shared/supabaseUtil.ts";
 import { authorizeRequest, AuthError } from "../_shared/auth.ts";
-// Import Buffer for easy Base64 encoding (Supabase Deno supports Node polyfills)
-import { Buffer } from "node:buffer";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,32 +30,17 @@ Deno.serve(async (req) => {
       throw new AuthError("Unauthorized", 401);
     }
 
-    if (customer && !await authorizeCustomerTicket(reqData, async (token, orderId) =>
-      await supabaseAdmin.rpc('get_customer_order_overview', { p_token: token, p_order_id: orderId }))) {
-      throw new AuthError("Ticket is not available", 403);
-    }
-
-    const authorizationHeader=req.headers.get('Authorization');
-    let client;
-    if(customer)client=supabaseAdmin; // Capability was checked before any ticket read above.
-    else if(requestSecret){await authorizeRequest({requestSecret});client=supabaseAdmin;}
-    else client=createUserClient(authorizationHeader!);
-    const {data:result,error:rpcError}=await client.rpc('get_ticket_document_data_v1',{p_ticket:ticketId});
-    if(rpcError)throw new AuthError('Ticket document temporarily unavailable',rpcError.code==='PT429'?429:403);
-    if(!result)throw new AuthError('Ticket is not available',403);
-    const limits=documentLimits(result);boundDocumentInput(result,limits.inputBytes);
-    const {ticket,occasion}=result;
-    if(customer&&!['paid','sent','used'].includes(ticket.state))throw new AuthError('Ticket is not available',403);
-
-    const render = await prepareTicketRenderer(occasion, ticket, result.order_data);
-    const { bytes: pdfBytes } = await render(ticket);
-
-    boundDocumentOutput(pdfBytes,1,limits);
-    // Encode only the bounded output.
-    const base64Pdf = Buffer.from(pdfBytes).toString('base64');
-
-    // Return JSON with the Base64 string
-    return new Response(JSON.stringify({ file: base64Pdf, filename: `ticket_${ticket.ticket_symbol}.pdf` }), {
+    const customerArgs = customer ? customerTicketDocumentArgs(reqData) : null;
+    if (customer && !customerArgs) throw new AuthError("Ticket is not available", 403);
+    if (!customer && requestSecret) await authorizeRequest({ requestSecret });
+    const authorizationHeader = req.headers.get("Authorization");
+    const client = customer || requestSecret ? supabaseAdmin : createUserClient(authorizationHeader!);
+    const { data: result, error: rpcError } = customerArgs
+      ? await client.rpc("get_customer_ticket_document_data_v1", customerArgs)
+      : await client.rpc("get_ticket_document_data_v1", { p_ticket: ticketId });
+    if (rpcError) throw new AuthError("Ticket document temporarily unavailable", rpcError.code === "PT429" ? 429 : 403);
+    if (!result) throw new AuthError("Ticket is not available", 403);
+    return new Response(JSON.stringify(await renderTicketDocument(result)), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,
     });

@@ -854,7 +854,7 @@ void main() {
     () async {
       instructionsError = 'SPD_DOMESTIC_ACCOUNT_REQUIRED';
       await expectLater(
-        DbOrders.bankRefundInstructions({
+        DbOrders.bankTransferInstructions({
           'orderId': 5,
           'currency': 'CZK',
           'amount': '1000',

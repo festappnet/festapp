@@ -140,7 +140,8 @@ BEGIN
   FROM (SELECT snapshots.*,lag(state) OVER w previous_state,lag(price) OVER w previous_price,
    lag(items) OVER w previous_items,lag(details) OVER w previous_details FROM (
     SELECT h.id,h.created_at,h."order",h.state,h.price,coalesce(h.currency_code,o.currency_code) currency_code,o.order_symbol,
-     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p->'id','ticketId',t->'id','ticketSymbol',t->>'ticket_symbol','title',p->>'title','price',p->'price') ORDER BY t->>'id',p->>'id'),'[]')
+     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p->'id','ticketId',t->'id','ticketSymbol',CASE WHEN NOT public.ticket_transfer_completed_internal(
+      CASE WHEN t->>'id' ~ '^[0-9]{1,18}$' THEN (t->>'id')::bigint END) THEN t->>'ticket_symbol' END,'title',p->>'title','price',p->'price') ORDER BY t->>'id',p->>'id'),'[]')
       FROM jsonb_array_elements(coalesce(h.data->'tickets','[]')) t
       CROSS JOIN LATERAL jsonb_array_elements(coalesce(t->'products','[]')) p) items,
      jsonb_build_object('fields',coalesce(h.data->'fields',h.data#>'{input_data,fields}'),'tickets',
@@ -153,8 +154,9 @@ BEGIN
  ) events),
  'organizationIdentity',CASE WHEN occ.organization=(SELECT organization FROM public.units WHERE id=occ.unit) THEN public.get_verified_unit_identity_internal(occ.unit) END,
  'allowedActions',public.customer_order_actions_internal(root.id),'changeRequests',public.customer_order_change_requests_internal(root.id),
+ 'ticketTransfers',public.ticket_transfer_overview_internal(root.id),
  'serverTime',statement_timestamp(),'accessExpiresAt',cap.expires_at,'actions',jsonb_build_array('refresh'),
- 'people',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,f.id),'symbol',t.ticket_symbol,
+ 'people',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,f.id),'symbol',CASE WHEN NOT public.ticket_transfer_completed_internal(t.id) THEN t.ticket_symbol END,
   'answers',public.customer_order_answers_internal(f.id,t.data,true),'effectiveLifecycle',CASE WHEN (SELECT state FROM eshop.orders WHERE id=x."order")='preparing_payment' THEN 'preparing' ELSE public.get_effective_waitlist_ticket_lifecycle_internal(t.id) END,'currentOrderId',x."order") ORDER BY t.id),'[]')
   FROM (SELECT DISTINCT "order",ticket FROM eshop.order_product_ticket WHERE "order"=ANY(ids)) x JOIN eshop.tickets t ON t.id=x.ticket),
  'offers',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',w.id,'expiresAt',w.expires_at,
@@ -181,7 +183,7 @@ BEGIN
   'tickets',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,f.id),'rawState',t.state,
    'displayStatus',CASE t.state WHEN 'ordered' THEN 'awaiting_payment' WHEN 'paid' THEN 'unused' WHEN 'sent' THEN 'unused' WHEN 'used' THEN 'used' WHEN 'storno' THEN 'cancelled' ELSE 'unknown' END,
    'usageStatus',CASE t.state WHEN 'ordered' THEN 'unused' WHEN 'paid' THEN 'unused' WHEN 'sent' THEN 'unused' WHEN 'used' THEN 'used' WHEN 'storno' THEN 'cancelled' ELSE 'unknown' END) ORDER BY t.id),'[]')
-   FROM public.get_order_tickets_internal(o.id) t)) ORDER BY o.id),'[]')
+   FROM public.get_order_tickets_internal(o.id) t WHERE NOT public.ticket_transfer_completed_internal(t.id))) ORDER BY o.id),'[]')
   FROM eshop.orders o WHERE o.id=ANY(ids) AND o.state IS DISTINCT FROM 'waitlisted')) INTO result;
  result:=result||jsonb_build_object('measurementFormLink',f.link);
  IF EXISTS(SELECT FROM analytics.meta_purchase_deliveries d

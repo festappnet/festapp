@@ -9,6 +9,7 @@ import {
   verifyStripeEvent,
 } from "./provider.ts";
 import { observeStripeConnection } from "./connectionStatus.ts";
+import { observeTicketTransferStripeWebhook } from "./ticketTransfer.ts";
 import {
   checkoutHandoff,
   checkoutPayment,
@@ -85,6 +86,9 @@ export async function stripeWebhookHandler(
     });
   }
   try {
+    if (await observeTicketTransferStripeWebhook(event, deps)) {
+      return Response.json({ received: true }, { headers });
+    }
     const object = event.data.object;
     const bodyHash = Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", raw)),

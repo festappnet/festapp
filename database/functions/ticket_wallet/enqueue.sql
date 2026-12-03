@@ -3,7 +3,12 @@ CREATE OR REPLACE FUNCTION public.enqueue_ticket_wallet_internal(p_tickets bigin
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE w eshop.ticket_wallet_objects;
 BEGIN
- FOR w IN SELECT * FROM eshop.ticket_wallet_objects WHERE ticket_id=ANY(p_tickets) ORDER BY ticket_id LOOP
+ FOR w IN SELECT * FROM eshop.ticket_wallet_objects WHERE ticket_id IN(
+  SELECT unnest(p_tickets)
+  UNION
+  SELECT c.ticket_id FROM eshop.ticket_transfers r JOIN eshop.ticket_wallet_capabilities c ON c.transfer_id=r.id
+  WHERE r.ticket_id=ANY(p_tickets) AND r.state='completed'
+ ) ORDER BY ticket_id LOOP
   INSERT INTO eshop.ticket_wallet_work(kind,resource,organization,occasion,ticket_id)
   VALUES('object',w.object_id,w.organization,w.occasion,w.ticket_id)
   ON CONFLICT(provider,kind,resource) DO UPDATE SET requested=ticket_wallet_work.requested+1,

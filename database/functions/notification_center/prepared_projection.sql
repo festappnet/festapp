@@ -32,6 +32,7 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
   CASE WHEN cardinality(e.affected_occasions)=0 THEN ARRAY['bank-shared:'||(e.data->>'bankConnectionId')] ELSE '{}'::text[] END||
   ARRAY(SELECT 'bank-occasion:'||x FROM unnest(e.affected_occasions) x)||
   ARRAY(SELECT 'bank-current:'||(e.data->>'bankConnectionId')||':'||x FROM unnest(e.affected_occasions) x)
+ WHEN e.kind='ticket_resale_payout' THEN ARRAY['ticket-resale-payout:'||(e.data->>'bankAccountId')]
  WHEN e.kind='provider_problem' THEN ARRAY['provider-unit:'||(e.data->>'unitId')]
  WHEN e.kind='email_problem' THEN ARRAY['email-admin:'||coalesce(e.occasion::text,'shared')]||
   CASE WHEN e.occasion IS NOT NULL THEN ARRAY['orders:'||e.occasion] ELSE '{}'::text[] END
@@ -73,6 +74,7 @@ RETURNS TABLE(scope text,section integer) LANGUAGE sql STABLE SET search_path=pu
  UNION ALL SELECT 'bank-occasion:'||id,CASE WHEN p_current IS NULL OR id=p_current THEN 0 ELSE 2 END FROM occasions WHERE bank
  UNION ALL SELECT 'provider-unit:'||un.id,0 FROM public.units un JOIN public.unit_users um ON um.unit=un.id
  WHERE un.organization=p_org AND um."user"=p_user AND um.is_manager AND public.payment_provider_unit_manager_internal(un.id,p_user) AND NOT public.is_demo_unit(un.id)
+ UNION ALL SELECT 'ticket-resale-payout:'||bank_account,0 FROM bank_access
  UNION ALL SELECT 'bank:'||id,CASE WHEN p_current IS NULL THEN 0 ELSE 2 END FROM banks
  UNION ALL SELECT 'bank-shared:'||id,0 FROM banks
  UNION ALL SELECT 'bank-current:'||id||':'||p_current,0 FROM banks WHERE p_current IS NOT NULL;
@@ -112,7 +114,7 @@ BEGIN
  SELECT * INTO old FROM public.notification_center_view_members WHERE organization=d.organization AND recipient=d.recipient AND event_id=d.event_id;
  IF FOUND AND old.sequence>d.sequence THEN RETURN; END IF;
  SELECT * INTO b FROM public.notification_center_batch_internal(e,d,p_anchor,false);
- id:=CASE WHEN e.kind IN ('email_problem','bank_problem','payment_problem','provider_problem') OR e.occasion IS NULL THEN e.id::text WHEN b.is_read THEN b.group_key||':history:read' ELSE b.batch_id||':unread' END;
+ id:=CASE WHEN e.kind IN ('email_problem','bank_problem','payment_problem','provider_problem','ticket_resale_payout') OR e.occasion IS NULL THEN e.id::text WHEN b.is_read THEN b.group_key||':history:read' ELSE b.batch_id||':unread' END;
  visible:=public.notification_center_prepared_policy(e,p_anchor,coalesce(p_privacy,(SELECT privacy FROM public.notification_center_projection_scopes WHERE organization=d.organization AND recipient=d.recipient)));
  facts:=public.notification_center_event_facts_internal(e);
  places:=nullif((facts->>'count')::bigint,0);
@@ -125,7 +127,7 @@ BEGIN
  END IF;
  INSERT INTO public.notification_center_view_members(organization,recipient,event_id,sequence,attention_revision,source_revision,group_key,batch_id,is_read,after_sequence,through_sequence,eligible,occurred_at,expires_at,places,multiple)
  VALUES(d.organization,d.recipient,e.id,d.sequence,d.attention_revision,e.view_revision,b.group_key,id,b.is_read,b.after_sequence,b.through_sequence,visible,e.occurred_at,
-  CASE WHEN e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem') THEN e.occurred_at+interval '30 days' END,places,multi)
+  CASE WHEN e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem','ticket_resale_payout') THEN e.occurred_at+interval '30 days' END,places,multi)
  ON CONFLICT(organization,recipient,event_id) DO UPDATE SET sequence=excluded.sequence,attention_revision=excluded.attention_revision,source_revision=excluded.source_revision,
  group_key=excluded.group_key,batch_id=excluded.batch_id,is_read=excluded.is_read,after_sequence=excluded.after_sequence,through_sequence=excluded.through_sequence,
  eligible=excluded.eligible,occurred_at=excluded.occurred_at,expires_at=excluded.expires_at,places=excluded.places,multiple=excluded.multiple;
@@ -216,7 +218,7 @@ BEGIN
  PERFORM public.notification_center_prepared_apply(e,d);
  UPDATE public.notification_center_recipients SET view_required_revision=e.view_revision,view_applied_revision=e.view_revision WHERE event_id=e.id AND recipient=d.recipient;
  UPDATE public.notification_center_projection_scopes SET prepared_sequence=d.sequence,
-  next_expiry=least(next_expiry,CASE WHEN e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem') AND public.notification_center_prepared_policy(e,clock_timestamp(),s.privacy) THEN e.occurred_at+interval '30 days' END)
+  next_expiry=least(next_expiry,CASE WHEN e.kind NOT IN ('email_problem','bank_problem','payment_problem','provider_problem','ticket_resale_payout') AND public.notification_center_prepared_policy(e,clock_timestamp(),s.privacy) THEN e.occurred_at+interval '30 days' END)
   WHERE organization=d.organization AND recipient=d.recipient;
 END $$;
 -- One receipt owner serves both external serializers after their scope checks.

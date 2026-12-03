@@ -1,3 +1,23 @@
+-- A downloaded offline grant cannot receive a QR revocation. Serialize snapshot
+-- materialization against the transfer so no old grant can slip in between.
+CREATE OR REPLACE FUNCTION public.ticket_transfer_assert_offline_safe_internal(p_ticket bigint)
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE v_occasion bigint;
+BEGIN
+ SELECT occasion INTO STRICT v_occasion FROM eshop.tickets WHERE id=p_ticket;
+ PERFORM pg_advisory_xact_lock(hashtextextended(v_occasion::text,5321));
+ IF EXISTS(
+  SELECT 1 FROM public.scanner_sessions s
+  JOIN public.scanner_snapshots sn ON sn.session_id=s.id AND sn.expires_at>clock_timestamp()
+  JOIN public.scanner_snapshot_pages pg ON pg.snapshot_id=sn.id
+  CROSS JOIN LATERAL jsonb_array_elements(pg.payload_text::jsonb) item
+  WHERE s.occasion_id=v_occasion AND item->>'ticket_id'=p_ticket::text
+    AND item->>'online_required' IS DISTINCT FROM 'true'
+ ) THEN RAISE SQLSTATE '55000' USING MESSAGE='TICKET_TRANSFER_OFFLINE_GRANT_ACTIVE'; END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.ticket_transfer_assert_offline_safe_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.ticket_transfer_assert_offline_safe_internal(bigint) TO postgres;
+
 CREATE OR REPLACE FUNCTION public.prepare_scanner_snapshot(p_session uuid,p_token text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE s public.scanner_sessions; cfg public.scanner_settings; sid uuid:=gen_random_uuid(); v_manifest jsonb;
@@ -7,6 +27,7 @@ BEGIN
  IF NOT (cfg.config#>>'{offline,enabled}')::boolean OR s.offline_until<=now() THEN RAISE insufficient_privilege USING MESSAGE='offline_disabled'; END IF;
  -- Bound repeated materialization per device, in addition to existing operation/export policy.
  PERFORM pg_advisory_xact_lock(hashtextextended(p_session::text,5318));
+ PERFORM pg_advisory_xact_lock(hashtextextended(s.occasion_id::text,5321));
  IF EXISTS(SELECT 1 FROM public.scanner_snapshots WHERE session_id=p_session AND created_at>now()-interval '60 seconds') THEN
   RETURN jsonb_build_object('code',429,'reason','snapshot_rate_limit','retry_after_ms',60000,'server_time',now()); END IF;
  IF NOT public.admit_scan_access_v1(s.occasion_id,true) THEN RETURN jsonb_build_object('code',429,'reason','abuse_limit_exceeded','server_time',now()); END IF;
@@ -18,6 +39,7 @@ BEGIN
  -- Exactly one statement snapshot supplies pages AND manifest. Never paginate live tickets.
  WITH projected AS MATERIALIZED (
   SELECT ticket_id,dto,row_number() OVER(ORDER BY ticket_id) rn FROM public.scanner_ticket_projection_internal(s.occasion_id,cfg.config)
+  WHERE NOT public.ticket_transfer_admission_online_only_internal(ticket_id)
  ), pages AS MATERIALIZED (
   SELECT ((rn-1)/200)::integer idx,jsonb_agg(dto ORDER BY rn)::text payload,count(*) n FROM projected GROUP BY ((rn-1)/200)::integer
  ), stored AS (
