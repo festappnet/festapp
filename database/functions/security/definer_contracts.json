@@ -509,6 +509,10 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "4a937547e6cc06f75db540b48b40c7b0f4ad5de3fccfdf8c71f6ed298571fb98": {
+      "signature": "public.get_operator_registration_revision_v1(bigint,bigint,bigint)",
+      "source": "database/functions/eshop_orders/registration_revision.sql"
+    },
     "3cc61995600a55e499d718e177039fe85a8d6615ba26e03d8d27335542678e0b": {
       "signature": "public.get_operator_registration_products_v1(bigint,bigint,bigint,bigint,bigint,integer,boolean,text)",
       "source": "database/functions/eshop_orders/registration_products.sql"

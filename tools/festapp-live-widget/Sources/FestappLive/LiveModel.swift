@@ -5,6 +5,8 @@ import SwiftUI
 final class LiveModel: ObservableObject {
     enum Status: Equatable {
         case demo, authorizing, connecting, live, stale, disconnected
+
+        var showsConnectionCard: Bool { self == .disconnected || self == .authorizing }
     }
 
     enum CapacityState: Equatable { case idle, current, stale, unavailable }
@@ -115,6 +117,8 @@ final class LiveModel: ObservableObject {
     private var productCatalogueAt: Date?
     private var work: Task<Void, Never>?
     private var refreshSleep: Task<Void, Never>?
+    private var watch: Task<String, Error>?
+    private var refreshRequested = false
     private var celebrationTimeout: Task<Void, Never>?
     private var demoParticipants: [Participant] = []
 
@@ -219,7 +223,6 @@ final class LiveModel: ObservableObject {
                 }
                 await persist(api, eventID: occasion.id)
                 try Task.checkCancellation()
-                isConnected = true
                 track(occasion, api: api)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -238,25 +241,85 @@ final class LiveModel: ObservableObject {
         }
     }
 
-    private func track(_ occasion: FestappOccasion, api: FestappAPI) {
+    func track(_ occasion: FestappOccasion, api: FestappAPI) {
+        self.api = api
+        isConnected = true
         title = occasion.title
         selectedOccasion = occasion
         productID = settings.string(forKey: "celebrationProduct.\(occasion.id)").flatMap { Int64($0) }
         rosterAlerts = settings.bool(forKey: "rosterAlerts.\(occasion.id)")
-        work = Task {
-            while !Task.isCancelled, let delay = await fetchSnapshot(api, occasion: occasion) {
-                if delay > 15 {
-                    do { try await Task.sleep(for: .seconds(delay)) }
-                    catch { return }
-                } else {
-                    refreshSleep = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
-                    await refreshSleep?.value
+        work = Task { await monitor(api, occasion: occasion) }
+    }
+
+    private func monitor(_ api: FestappAPI, occasion: FestappOccasion) async {
+        let clock = ContinuousClock()
+        var revision: String?
+        var reconcileAt = clock.now
+        var retryWatchAt = clock.now
+
+        while !Task.isCancelled {
+            var observed = revision
+            if clock.now >= retryWatchAt, revision == nil || (!refreshRequested && clock.now < reconcileAt) {
+                let started = clock.now
+                let request = Task { [revision] in try await api.registrationRevision(for: occasion.id, after: revision) }
+                watch = request
+                let result = await request.result
+                guard !Task.isCancelled else { return }
+                watch = nil
+                await persist(api, eventID: occasion.id)
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .success(let value):
+                    observed = value
+                    if value == revision, !refreshRequested, clock.now < reconcileAt {
+                        // Defend against a server returning immediate identical heartbeats.
+                        if clock.now - started < .seconds(1) { await pause(for: .seconds(1)) }
+                        continue
+                    }
+                    if value != revision { productCatalogueAt = nil }
+                case .failure(let error):
+                    if case .rateLimited(let seconds) = error as? FestappFailure {
+                        do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                    }
+                    if !request.isCancelled {
+                        retryWatchAt = clock.now.advanced(by: .seconds(60))
+                        observed = nil
+                    }
                 }
             }
+
+            guard !Task.isCancelled else { return }
+            refreshRequested = false
+            guard let result = await fetchSnapshot(api, occasion: occasion) else { return }
+            switch result {
+            case .current:
+                // The revision was observed before every snapshot that acknowledges it.
+                revision = observed
+                reconcileAt = clock.now.advanced(by: .seconds(60))
+                if revision != nil { continue }
+            case .retry:
+                revision = nil
+                retryWatchAt = clock.now.advanced(by: .seconds(60))
+            case .rateLimited(let seconds):
+                revision = nil
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                continue
+            }
+            if !refreshRequested { await pause(for: .seconds(15)) }
         }
     }
 
-    func refresh() { refreshSleep?.cancel() }
+    private func pause(for duration: Duration) async {
+        refreshSleep = Task { _ = try? await Task.sleep(for: duration) }
+        await refreshSleep?.value
+    }
+
+    func refresh() {
+        guard isConnected else { return }
+        refreshRequested = true
+        watch?.cancel()
+        refreshSleep?.cancel()
+    }
 
     func disconnect() {
         let previous = api ?? FestappAPI()
@@ -280,8 +343,10 @@ final class LiveModel: ObservableObject {
         }
     }
 
-    private func fetchSnapshot(_ api: FestappAPI, occasion: FestappOccasion) async -> Int? {
-        var delay = 15
+    private enum SnapshotResult: Equatable { case current, retry, rateLimited(Int) }
+
+    private func fetchSnapshot(_ api: FestappAPI, occasion: FestappOccasion) async -> SnapshotResult? {
+        var result = SnapshotResult.current
         var rosterChange: SnapshotChange?
         do {
             let style = nameStyle
@@ -306,19 +371,20 @@ final class LiveModel: ObservableObject {
                 status = .live
                 message = nil
             case .rateLimited(let seconds):
-                delay = seconds
+                result = .rateLimited(seconds)
                 status = .stale
                 message = error.localizedDescription
             default:
+                result = .retry
                 status = .stale
                 message = error.localizedDescription
             }
         }
         await persist(api, eventID: occasion.id)
         guard !Task.isCancelled else { return nil }
-        if delay > 15 {
+        if case .rateLimited = result {
             markCapacityStale()
-            return delay
+            return result
         }
         if showCapacity {
             do {
@@ -338,49 +404,51 @@ final class LiveModel: ObservableObject {
                     capacityState = .unavailable
                 case .rateLimited(let seconds):
                     markCapacityStale()
-                    delay = seconds
+                    result = .rateLimited(seconds)
                 default:
+                    result = .retry
                     markCapacityStale()
                 }
             }
         }
         await persist(api, eventID: occasion.id)
         guard !Task.isCancelled else { return nil }
-        if delay == 15 {
-            let previousCheckoutUpdate = checkoutLastUpdate
-            do {
-                try await updateCheckoutNotifications(api, occasion: occasion)
-                if rosterAlerts, let rosterChange { announceRoster(rosterChange) }
-            } catch {
-                guard !Task.isCancelled else { return nil }
-                let checkoutWasRefreshed = checkoutLastUpdate != previousCheckoutUpdate
-                switch error as? FestappFailure {
-                case .expired:
-                    accountExpired(error.localizedDescription)
-                    return nil
-                case .permission:
-                    if !checkoutWasRefreshed {
-                        checkoutCount = nil
-                        checkoutLastUpdate = nil
-                        hasTickets = nil
-                        checkoutTracker = SnapshotTracker()
-                    }
-                    products = []
-                    productStatus = "Objednávky a výběry produktů nejsou zpřístupněné."
-                    productCatalogueAt = Date()
-                    if (rosterAlerts || !checkoutWasRefreshed), let rosterChange { announceRoster(rosterChange) }
-                case .rateLimited(let seconds):
-                    productStatus = error.localizedDescription
-                    delay = seconds
-                    if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
-                default:
-                    productStatus = "Objednávky se nepodařilo načíst. Widget načtení zopakuje."
-                    if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
+        if case .rateLimited = result { return result }
+        let previousCheckoutUpdate = checkoutLastUpdate
+        do {
+            let catalogueCurrent = try await updateCheckoutNotifications(api, occasion: occasion)
+            if !catalogueCurrent { result = .retry }
+            if rosterAlerts, let rosterChange { announceRoster(rosterChange) }
+        } catch {
+            guard !Task.isCancelled else { return nil }
+            let checkoutWasRefreshed = checkoutLastUpdate != previousCheckoutUpdate
+            switch error as? FestappFailure {
+            case .expired:
+                accountExpired(error.localizedDescription)
+                return nil
+            case .permission:
+                if !checkoutWasRefreshed {
+                    checkoutCount = nil
+                    checkoutLastUpdate = nil
+                    hasTickets = nil
+                    checkoutTracker = SnapshotTracker()
                 }
+                products = []
+                productStatus = "Objednávky a výběry produktů nejsou zpřístupněné."
+                productCatalogueAt = Date()
+                if (rosterAlerts || !checkoutWasRefreshed), let rosterChange { announceRoster(rosterChange) }
+            case .rateLimited(let seconds):
+                productStatus = error.localizedDescription
+                result = .rateLimited(seconds)
+                if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
+            default:
+                result = .retry
+                productStatus = "Objednávky se nepodařilo načíst. Widget načtení zopakuje."
+                if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
             }
-            await persist(api, eventID: occasion.id)
         }
-        return Task.isCancelled ? nil : delay
+        await persist(api, eventID: occasion.id)
+        return Task.isCancelled ? nil : result
     }
 
     func chooseRosterAlerts(_ roster: Bool) {
@@ -397,16 +465,22 @@ final class LiveModel: ObservableObject {
         refresh()
     }
 
-    private func updateCheckoutNotifications(_ api: FestappAPI, occasion: FestappOccasion) async throws {
+    private func updateCheckoutNotifications(_ api: FestappAPI, occasion: FestappOccasion) async throws -> Bool {
+        var catalogueCurrent = true
         if productCatalogueAt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true {
             do {
-                products = try await api.registrationProducts(for: occasion.id)
+                let catalogue = try await api.registrationProducts(for: occasion.id)
+                try Task.checkCancellation()
+                products = catalogue
                 productCatalogueAt = Date()
                 productStatus = nil
-            } catch let failure as FestappFailure where failure == .expired {
-                throw failure
+            } catch FestappFailure.expired {
+                throw FestappFailure.expired
+            } catch FestappFailure.rateLimited(let seconds) {
+                throw FestappFailure.rateLimited(seconds: seconds)
             } catch {
                 try Task.checkCancellation()
+                catalogueCurrent = false
                 productStatus = "Seznam extra produktů se nepodařilo obnovit."
             }
         }
@@ -432,7 +506,7 @@ final class LiveModel: ObservableObject {
         status = .live
         message = nil
         let change = checkoutTracker.update(snapshot.selectionIDs.map { Participant(id: String($0), createdAt: "") })
-        guard !rosterAlerts, !change.arrivals.isEmpty else { return }
+        guard !rosterAlerts, !change.arrivals.isEmpty else { return catalogueCurrent }
         let arrivals = Set(change.arrivals.map(\.id))
         let matching = snapshot.selections.filter { arrivals.contains(String($0.id)) }
         let activeProduct = requestedProduct?.id == productID ? requestedProduct : nil
@@ -441,6 +515,7 @@ final class LiveModel: ObservableObject {
                                product: selection.selectedProduct ? activeProduct?.title : nil)
         }
         celebrate(count: matching.count, details: details, hasTickets: snapshot.hasTickets)
+        return catalogueCurrent
     }
 
     func chooseForm(_ id: Int64) {
@@ -549,6 +624,9 @@ final class LiveModel: ObservableObject {
     private func resetTracking() {
         work?.cancel()
         work = nil
+        watch?.cancel()
+        watch = nil
+        refreshRequested = false
         refreshSleep?.cancel()
         refreshSleep = nil
         celebrationTimeout?.cancel()

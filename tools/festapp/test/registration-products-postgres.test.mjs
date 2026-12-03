@@ -96,3 +96,61 @@ test('registration products use scoped, distinct admitted tickets, including fre
     await db.query("select set_config('request.jwt.claim.sub',gen_random_uuid()::text,true)");
     await assert.rejects(read({}), {code:'42501'});
 });
+
+test('the widget revision follows committed event changes without exposing their contents', {
+    skip: !process.env.FESTAPP_MCP_TEST_DATABASE_URL,
+}, async t => {
+    const db = await openDisposableDatabase(process.env.FESTAPP_MCP_TEST_DATABASE_URL);
+    await db.query('BEGIN');
+    t.after(async () => { await db.query('ROLLBACK'); await db.end(); });
+    const f = await fixture(db, 2);
+    const otherOccasion = (await db.query('SELECT id FROM occasions WHERE organization=$1 AND id<>$2', [f.org, f.occasion])).rows[0].id;
+    const commit = (occasion, entityType) => db.query(
+        "SELECT public.record_client_sync_commit_v1($1,'widget.registration.test','inventory',$2,'{}')",
+        [occasion, JSON.stringify([{entityType, entityId: '1', operation: 'insert', changedFields: ['state']}])],
+    );
+    const read = async ({occasion=f.occasion, organization=f.org, unit=f.unit} = {}) => {
+        await db.query('SET LOCAL ROLE authenticated');
+        const result = await db.query('SELECT public.get_operator_registration_revision_v1($1,$2,$3) data',
+            [occasion, organization, unit]);
+        await db.query('RESET ROLE');
+        return result.rows[0].data;
+    };
+    const initial = await read();
+    assert.deepEqual(Object.keys(initial).sort(), ['occasionId', 'revision']);
+    assert.equal(initial.occasionId, f.occasion);
+    assert.match(initial.revision, /^[a-f0-9]{64}$/);
+    await commit(otherOccasion, 'order');
+    await commit(f.occasion, 'newsletter');
+    assert.deepEqual(await read(), initial);
+    await db.query('SAVEPOINT before_order');
+    await commit(f.occasion, 'order');
+    assert.notEqual((await read()).revision, initial.revision);
+    await db.query('ROLLBACK TO before_order');
+    assert.deepEqual(await read(), initial);
+
+    await commit(f.occasion, 'occasion_user');
+    const roster = await read();
+    assert.notEqual(roster.revision, initial.revision);
+    const form = (await db.query(
+        "INSERT INTO public.forms(occasion,title,key,link,data) VALUES($1,'Přihlášky',gen_random_uuid(),gen_random_uuid()::text,'{}') RETURNING id",
+        [f.occasion],
+    )).rows[0].id;
+    const withForm = await read();
+    assert.notEqual(withForm.revision, roster.revision);
+    await db.query('UPDATE forms SET capacity_revision=capacity_revision+1 WHERE id=$1', [form]);
+    assert.notEqual((await read()).revision, withForm.revision);
+
+    // Check cross-tenant / cross-organizer rejection and the grant's ACL.
+    for (const context of [{organization:f.org + 1}, {unit:f.unit + 1}]) {
+        await db.query('SAVEPOINT denied');
+        await assert.rejects(read(context), {code:'42501'});
+        await db.query('ROLLBACK TO denied');
+    }
+    const {rows:[privileges]} = await db.query(`SELECT
+        has_function_privilege('authenticated',signature,'EXECUTE') permitted,
+        has_function_privilege('anon',signature,'EXECUTE') anonymous,
+        has_function_privilege('service_role',signature,'EXECUTE') service
+        FROM (VALUES ('public.get_operator_registration_revision_v1(bigint,bigint,bigint)')) s(signature)`);
+    assert.deepEqual(privileges,{permitted:true,anonymous:false,service:false});
+});

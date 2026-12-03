@@ -4,9 +4,9 @@ Festapp Live je přesouvatelný panel značky vstupenky.online. Ukazuje počet p
 
 ## Připojení k akci
 
-1. Klikněte na **Propojit s akcí**. Widget otevře vstupenky.online v prohlížeči.
+1. Klikněte na **Propojit akci**. Widget otevře vstupenky.online v prohlížeči.
 2. Pokud je to potřeba, přihlaste se účtem Festapp. Na webu vyberte jednu akci a potvrďte přístup pouze ke čtení.
-3. Widget automaticky načte vybranou akci a aktualizuje ji přibližně po 15 sekundách.
+3. Widget načte vybranou akci a obnoví ji po signálu změny. Pokud server čekání na změnu nepodporuje, widget kontroluje stav přibližně po 15 sekundách.
 4. Přístup můžete odvolat tlačítkem **Odpojit** v nastavení widgetu nebo ve [Správě přístupů](https://vstupenky.online/settings/connections).
 
 V nastavení akce vyberte formulář pro zobrazení kapacity a případně nastavte nižší cíl widgetu. Cíl se projeví jen na Macu. Ukazatel kapacity můžete úplně skrýt. Údaj o volných místech je ve výchozím stavu skrytý a lze jej zapnout zvlášť. Widget ukládá obnovovací token a vybranou akci do macOS Klíčenky. Při výpadku zobrazuje stav posledního úspěšného načtení. Vyžaduje macOS 14 nebo novější. Sestavení na tomto Macu vytváří aplikaci pro Apple Silicon.

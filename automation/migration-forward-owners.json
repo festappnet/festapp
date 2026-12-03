@@ -1581,6 +1581,14 @@
         "eshop_waitlist/accept_offer.sql",
         "eshop_waitlist/fakturoid_recovery.sql"
       ]
+    },
+    {
+      "migration": "20261203170000_registration_revision.sql",
+      "active": true,
+      "header": "-- Read the committed change revision for a single authorized occasion.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_orders/registration_revision.sql"
+      ]
     }
   ]
 }

@@ -201,12 +201,31 @@ public actor FestappAPI {
         throw FestappFailure.invalidResponse
     }
 
-    private func productPage(occasionID: Int64, productID: Int64?, after: Int64?, registrations: Bool = false,
-                             nameStyle: ParticipantNameStyle = .hidden) async throws -> ProductPage {
+    public func registrationRevision(for occasionID: Int64, after revision: String? = nil) async throws -> String {
+        try requireProductAccess(for: occasionID)
+        var watch: [String: String] = [:]
+        if let revision {
+            guard RegistrationRevision.isValid(revision) else { throw FestappFailure.invalidResponse }
+            watch["revision"] = revision
+        }
+        let response: RegistrationRevision = try await tool("festapp_orders_registration_products",
+                                                            arguments: ["occasionId": occasionID, "watch": watch])
+        guard response.occasionId == occasionID, RegistrationRevision.isValid(response.revision) else {
+            throw FestappFailure.invalidResponse
+        }
+        return response.revision
+    }
+
+    private func requireProductAccess(for occasionID: Int64) throws {
         guard permittedOccasionID == occasionID,
               connection?.scope.split(separator: " ").contains(Substring(WidgetAuthorization.productScope)) == true else {
             throw FestappFailure.permission
         }
+    }
+
+    private func productPage(occasionID: Int64, productID: Int64?, after: Int64?, registrations: Bool = false,
+                             nameStyle: ParticipantNameStyle = .hidden) async throws -> ProductPage {
+        try requireProductAccess(for: occasionID)
         var arguments: [String: Any] = ["occasionId": occasionID, "limit": 100]
         if registrations { arguments["registrations"] = true }
         if nameStyle != .hidden { arguments["nameStyle"] = nameStyle.rawValue }
@@ -257,7 +276,9 @@ public actor FestappAPI {
     private func accessToken(force: Bool = false) async throws -> String {
         guard let connection else { throw FestappFailure.expired }
         if !force && expiresAt.timeIntervalSinceNow > 30 { return connection.access_token }
-        try await restore(refreshToken: connection.refresh_token)
+        // Local refresh can interrupt a watch. Finish any credential rotation before returning.
+        try await Task { try await self.restore(refreshToken: connection.refresh_token) }.value
+        try Task.checkCancellation()
         guard let refreshed = self.connection else { throw FestappFailure.expired }
         return refreshed.access_token
     }
@@ -306,7 +327,7 @@ public actor FestappAPI {
             "params": ["name": name, "arguments": arguments, "_meta": [
                 "io.modelcontextprotocol/protocolVersion": Self.protocolVersion,
                 "io.modelcontextprotocol/clientCapabilities": [String: String](),
-                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.3"],
+                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.5"],
             ]],
         ])
         return try await send(request)
@@ -408,6 +429,15 @@ public struct RegistrationSelection: Decodable, Sendable {
         }
     }
 }
+private struct RegistrationRevision: Decodable {
+    let occasionId: Int64
+    let revision: String
+
+    static func isValid(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
 private struct ProductPage: Decodable {
     let occasionId: Int64
     let hasTickets: Bool

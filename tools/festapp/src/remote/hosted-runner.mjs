@@ -16,6 +16,7 @@ const documentOperations = new Set(publicCatalog().filter(d => d.costClass === '
 export function createHostedRunner({ config, storage, provider, fetchImpl, audit, limit }) {
     const active = new Map(), artifacts = new PreviewArtifacts();
     const verifyProof = createProofVerifier({ storage });
+    const watching = new Set();
     let total = 0, documentCount = 0;
     const documentOrgs = new Set(), documentClients = new Set();
     return async function run(req, endpoint, transport, action) {
@@ -34,10 +35,24 @@ export function createHostedRunner({ config, storage, provider, fetchImpl, audit
         limit(`client:${client.id}:${owner.profile.organizationId}`, 120);
         limit(`organization:${owner.profile.organizationId}`, 240);
         check((client.transports ?? ['mcp']).includes(transport), 'FORBIDDEN');
-        if ((active.get(token.grantId) ?? 0) >= 2 || total >= 16)
-            throw new OperationError('TEMPORARILY_LIMITED', true);
+        const watch = transport === 'mcp' && req.body?.method === 'tools/call' &&
+            req.body.params?.name === 'festapp_orders_registration_products' &&
+            req.body.params?.arguments?.watch !== undefined && owner.permitsOperation('orders.registrationProducts', grant);
+        const disconnect = watch ? new AbortController() : null;
+        const abort = () => disconnect.abort();
+        const full = watch ? watching.has(token.grantId) || watching.size >= 4
+            : (active.get(token.grantId) ?? 0) >= 2 || total >= 16;
+        if (full) throw new OperationError('TEMPORARILY_LIMITED', true);
         limit(`grant:${token.grantId}`, 60);
-        active.set(token.grantId, (active.get(token.grantId) ?? 0) + 1); total++;
+        if (watch) {
+            watching.add(token.grantId);
+            req.res.once('close', abort);
+            if (req.res.destroyed) abort();
+            owner.registrationWatchSignal = disconnect.signal;
+        } else {
+            active.set(token.grantId, (active.get(token.grantId) ?? 0) + 1);
+            total++;
+        }
         const pendingInvocations = new Set();
         const track = task => {
             let tracked;
@@ -89,9 +104,14 @@ export function createHostedRunner({ config, storage, provider, fetchImpl, audit
             // same admission slots until all already-started work has settled.
             await Promise.allSettled([...pendingInvocations]);
             if (documentAdmitted) {documentCount--;documentOrgs.delete(documentOrg);documentClients.delete(documentClient);}
-            const count = (active.get(token.grantId) ?? 1) - 1;
-            if (count) active.set(token.grantId, count); else active.delete(token.grantId);
-            total--;
+            if (watch) {
+                req.res.off('close', abort);
+                watching.delete(token.grantId);
+            } else {
+                const count = active.get(token.grantId) - 1;
+                if (count) active.set(token.grantId, count); else active.delete(token.grantId);
+                total--;
+            }
         }
     };
 }

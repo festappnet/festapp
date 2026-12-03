@@ -27,7 +27,7 @@ struct LiveSettings: View {
                             Button("Obnovit připojení", action: model.restoreAccount)
                             Button("Odpojit", action: model.disconnect)
                         } else {
-                            Button("Propojit s akcí", action: model.connect)
+                            Button("Propojit akci", action: model.connect)
                                 .buttonStyle(.borderedProminent)
                                 .keyboardShortcut(.defaultAction)
                             Button("Vyzkoušet demo", action: model.startDemo)

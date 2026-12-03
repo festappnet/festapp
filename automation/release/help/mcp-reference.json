@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "71eca0f27d6a5436f7028e2a3eda9edd1369b4816cb9854cace0758e2e5b11a3",
+  "sourceDigest": "aec5f8fd82a76088b38cfea2012b849ba82630f1e49f512076f9144ac1a35df8",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -10967,7 +10967,7 @@
     {
       "id": "orders.registrationProducts",
       "name": "festapp_orders_registration_products",
-      "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs and mark the tickets that selected productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue.",
+      "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs and mark the tickets that selected productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue. With only occasionId and watch, read the current revision. Supply watch.revision to wait briefly for a change; an unchanged revision is a heartbeat.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read"
@@ -11008,10 +11008,21 @@
             "maximum": 9007199254740991
           },
           "limit": {
-            "default": 100,
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "watch": {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

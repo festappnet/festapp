@@ -1,5 +1,7 @@
 import CryptoKit
+@testable import FestappLive
 @testable import FestappLiveCore
+import os
 import Foundation
 import XCTest
 
@@ -128,6 +130,67 @@ final class FestappAPITests: XCTestCase {
         XCTAssertTrue(checkout.selections.allSatisfy { $0.displayName == nil })
     }
 
+    func testRegistrationRevisionBaselineHeartbeatAndChange() async throws {
+        let api = makeAPI()
+        try await exchange(api)
+        _ = try await api.connectedOccasion()
+        let baseline = try await api.registrationRevision(for: 42)
+        let heartbeat = try await api.registrationRevision(for: 42, after: baseline)
+        let changed = try await api.registrationRevision(for: 42, after: String(repeating: "b", count: 64))
+        XCTAssertEqual(baseline, String(repeating: "a", count: 64))
+        XCTAssertEqual(heartbeat, baseline)
+        XCTAssertEqual(changed, baseline)
+    }
+
+    func testMonitorReconcilesLocalRefreshAndCelebratesEachChangedRegistrationOnce() async throws {
+        let suite = "net.festapp.live-widget.test." + UUID().uuidString
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let model = LiveModel(settings: preferences, store: ConnectionStore(service: suite))
+        let api = makeAPI(MonitorMCPStub.self)
+        try await api.restore(refreshToken: "fixture-refresh")
+        let occasion = try await api.connectedOccasion()
+        MonitorMCPStub.trace.withLock { $0 = [] }
+        model.track(occasion, api: api)
+        defer { model.disconnect(); preferences.removePersistentDomain(forName: suite) }
+
+        try await waitUntil { MonitorMCPStub.trace.withLock { $0.count >= 3 } }
+        XCTAssertEqual(MonitorMCPStub.trace.withLock { Array($0.prefix(3)) }, ["revision", "snapshot", "revision"])
+        XCTAssertNil(model.celebration)
+        XCTAssertEqual(model.checkoutCount, 3)
+
+        // Wake and settings changes both interrupt the heartbeat and request a full read.
+        model.refresh()
+        try await waitUntil { model.checkoutCount == 4 }
+        let celebration = try XCTUnwrap(model.celebration)
+        XCTAssertEqual(celebration.count, 1)
+        let updated = model.checkoutLastUpdate
+        model.refresh()
+        try await waitUntil { model.checkoutLastUpdate != updated }
+        XCTAssertEqual(model.celebration?.id, celebration.id)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(5))
+        while !condition() {
+            if ContinuousClock.now >= end { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testInvalidRevisionResponsesAllowOrdinarySnapshotsToRecover() async throws {
+        for transport in [MalformedRevisionStub.self, WrongRevisionOccasionStub.self, LegacyRevisionStub.self] as [MCPStub.Type] {
+            let api = makeAPI(transport)
+            try await exchange(api)
+            _ = try await api.connectedOccasion()
+            do {
+                _ = try await api.registrationRevision(for: 42)
+                XCTFail("Invalid watch result accepted")
+            } catch { XCTAssertEqual(error as? FestappFailure, .invalidResponse) }
+            let snapshot = try await api.registrations(for: 42)
+            XCTAssertEqual(snapshot.selectionIDs, [101, 105, 107])
+        }
+    }
+
     func testCapacityPermissionDoesNotRemoveAccessToTheRoster() async throws {
         let api = makeAPI(DeniedFormMCPStub.self)
         try await exchange(api)
@@ -170,6 +233,8 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
     var unregistered: Bool { false }
     var baseOnly: Bool { false }
     var paginated: Bool { false }
+    var watchResponse: [String: Any] { ["occasionId": 42, "revision": String(repeating: "a", count: 64)] }
+    var extraRegistrations: [[String: Any]] { [] }
     var deniedForm: Bool { false }
     var occasionIDs: [Int] { [42] }
     var rateLimitedForm: Bool { false }
@@ -228,6 +293,11 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(arguments?["occasionId"] as? Int, 42)
                 result = ["occasionId": 42, "forms": [["id": 5, "title": "Přihlášky", "registrationMode": "regular",
                     "capacity": ["limit": 40, "occupiedPeople": 23, "remainingPublic": 12]]], "nextCursor": NSNull()]
+            } else if name == "festapp_orders_registration_products", let watch = arguments?["watch"] as? [String: String] {
+                XCTAssertEqual(arguments?["occasionId"] as? Int, 42)
+                XCTAssertEqual(arguments?.count, 2)
+                XCTAssertTrue(watch.isEmpty || watch.keys.sorted() == ["revision"])
+                result = watchResponse
             } else if name == "festapp_orders_registration_products" {
                 XCTAssertEqual(arguments?["occasionId"] as? Int, 42)
                 let selected = arguments?["productId"] as? Int
@@ -239,7 +309,7 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
                 let purchases: [[String: Any]] = [exact, ["id": 105, "selectedProduct": false], ["id": 107, "selectedProduct": false]]
                 result = ["occasionId": 42, "hasTickets": true,
                     "products": registration ? [] : [["id": 8, "title": "Bezplatný workshop"]],
-                    "selections": registration ? purchases : [], "nextCursor": NSNull()]
+                    "selections": registration ? purchases + extraRegistrations : [], "nextCursor": NSNull()]
             } else {
                 XCTAssertEqual(name, "festapp_profiles_list")
                 XCTAssertEqual(arguments?["occasionId"] as? Int, 42)
@@ -310,4 +380,38 @@ private final class EmptyGrantMCPStub: MCPStub, @unchecked Sendable {
 
 private final class MultipleEventsMCPStub: MCPStub, @unchecked Sendable {
     override var occasionIDs: [Int] { [42, 43] }
+}
+
+
+private final class MalformedRevisionStub: MCPStub, @unchecked Sendable {
+    override var watchResponse: [String: Any] { ["occasionId": 42, "revision": String(repeating: "A", count: 64)] }
+}
+
+private final class WrongRevisionOccasionStub: MCPStub, @unchecked Sendable {
+    override var watchResponse: [String: Any] { ["occasionId": 1, "revision": String(repeating: "a", count: 64)] }
+}
+
+private final class LegacyRevisionStub: MCPStub, @unchecked Sendable {
+    override var watchResponse: [String: Any] { ["occasionId": 42, "products": [], "selections": []] }
+}
+
+
+private final class MonitorMCPStub: MCPStub, @unchecked Sendable {
+    static let trace = OSAllocatedUnfairLock(initialState: [String]())
+
+    override var watchResponse: [String: Any] {
+        let changed = Self.trace.withLock { trace in
+            trace.append("revision")
+            return trace.filter { $0 == "revision" }.count >= 3
+        }
+        return ["occasionId": 42, "revision": String(repeating: changed ? "b" : "a", count: 64)]
+    }
+
+    override var extraRegistrations: [[String: Any]] {
+        let changed = Self.trace.withLock { trace in
+            trace.append("snapshot")
+            return trace.filter { $0 == "revision" }.count >= 3
+        }
+        return changed ? [["id": 110, "selectedProduct": false]] : []
+    }
 }

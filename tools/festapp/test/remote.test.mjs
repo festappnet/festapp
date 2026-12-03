@@ -1211,7 +1211,8 @@ function pilotBackend(url, init) {
         return reply({ occasionId: 7, orders: page, nextCursor: orders.length > page.length ? page.at(-1).id : null });
     }
 }
-const jsonRpc = (f, token, method, params = {}, version = '2026-07-28') => fetch(f.config.resource, {
+const jsonRpc = (f, token, method, params = {}, version = '2026-07-28', signal) => fetch(f.config.resource, {
+    signal,
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json',
         accept: 'application/json, text/event-stream', 'mcp-protocol-version': version,
         ...(version === '2026-07-28' ? { 'mcp-method': method, ...(params.name ? { 'mcp-name': params.name } : {}) } : {}) },
@@ -1338,6 +1339,8 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
         id: 12, occasion: 7, aggregate_version: 1, title: 'Přihláška na ples',
         participant_capacity: 40, capacity, registrationMode: 'regular',
     };
+    let revision = 'a'.repeat(64);
+    let onRevisionRead;
     const f = await setup(t, {
         tenant: true,
         registeredClient: { ...registration, resources: undefined,
@@ -1354,6 +1357,10 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
                 assert.equal(p_action, 'profiles.list');
                 assert.equal(p_occasion, 7);
                 return reply({ items: [participant] });
+            }
+            if (url.pathname === '/rest/v1/rpc/get_operator_registration_revision_v1') {
+                assert.deepEqual(JSON.parse(init.body), { p_occasion: 7, p_organization: 1, p_unit: null });
+                return onRevisionRead?.(init.signal) ?? reply({ occasionId: 7, revision });
             }
             if (url.pathname === '/rest/v1/rpc/get_operator_registration_products_v1') {
                 const { p_occasion, p_product, p_registrations, p_name_style } = JSON.parse(init.body);
@@ -1421,6 +1428,35 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const outsideProduct = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 8, productId: 9 } });
     assert.equal(outsideProduct.structuredContent.error.code, 'FORBIDDEN');
 
+    const watchTool = (watch, occasionId = 7) => ({name: 'festapp_orders_registration_products', arguments: {occasionId, watch}});
+    assert.deepEqual((await client.callTool(watchTool({}))).structuredContent.data, {occasionId: 7, revision});
+    assert.equal((await client.callTool(watchTool({}, 8))).structuredContent.error.code, 'FORBIDDEN');
+
+    // The pending wait has its own admission slot and does not hold the connection's rotation lock.
+    const started = Promise.withResolvers();
+    onRevisionRead = () => { started.resolve(); };
+    const pending = client.callTool(watchTool({revision}));
+    await started.promise;
+    assert.equal((await jsonRpc(f, tokens.access_token, 'tools/call', watchTool({revision}))).status, 429);
+    assert.deepEqual((await client.callTool({name: 'festapp_forms_list', arguments: {occasionId: 7}})).structuredContent.data.forms, [form]);
+    revision = 'b'.repeat(64);
+    assert.deepEqual((await pending).structuredContent.data, {occasionId: 7, revision});
+
+    // Disconnect a raw HTTP caller mid-RPC and observe cancellation at the backend.
+    const controller = new AbortController();
+    const reading = Promise.withResolvers(), aborted = Promise.withResolvers();
+    onRevisionRead = signal => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => { aborted.resolve(); reject(signal.reason); }, {once: true});
+        reading.resolve();
+    });
+    const disconnected = jsonRpc(f, tokens.access_token, 'tools/call', watchTool({revision}), undefined, controller.signal);
+    await reading.promise;
+    controller.abort();
+    await assert.rejects(disconnected, {name: 'AbortError'});
+    await aborted.promise;
+    onRevisionRead = undefined;
+    assert.deepEqual((await client.callTool(watchTool({}))).structuredContent.data, {occasionId: 7, revision});
+
     const outsideGrant = await client.callTool({ name: 'festapp_forms_list', arguments: { occasionId: 8 } });
     assert.equal(outsideGrant.structuredContent.error.code, 'FORBIDDEN');
     for (const [name, args] of [
@@ -1456,9 +1492,15 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const renewed = await (await refresh()).json();
     assert.ok(renewed.refresh_token);
     assert.equal((await jsonRpc(f, renewed.access_token, 'tools/list', {})).status, 200);
+    const beforeRevoke = Promise.withResolvers(), finishRead = Promise.withResolvers();
+    onRevisionRead = async () => { beforeRevoke.resolve(); await finishRead.promise; return reply({occasionId: 7, revision}); };
+    const inFlight = client.callTool(watchTool({}));
+    await beforeRevoke.promise;
     const revoke = await fetch(f.issuer + '/token/revocation', { method: 'POST', body: new URLSearchParams({
         client_id: registration.id, token: renewed.refresh_token, token_type_hint: 'refresh_token' }) });
     assert.equal(revoke.status, 200);
+    finishRead.resolve();
+    assert.equal((await inFlight).structuredContent.error.code, 'AUTHENTICATION_REQUIRED');
     assert.equal((await jsonRpc(f, renewed.access_token, 'tools/list', {})).status, 401);
     assert.deepEqual(await manageConnection('list'), { connections: [] });
     assert.equal((await jsonRpc(f, tokens.access_token, 'tools/list', {})).status, 401);
