@@ -6,6 +6,13 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 class FormStrings {
+  static String defaultPageTitle(int index) =>
+      page('defaultTitle').replaceAll('{0}', '${index + 1}');
+  static String page(String key) => 'FormPages.$key'.tr();
+  static String pageProgress(int index, int count) =>
+      page('progress')
+          .replaceAll('{0}', '${index + 1}')
+          .replaceAll('{1}', '$count');
   static String get purchaseTiming => 'FeatureFormSettings.purchaseTiming'.tr();
   static String get purchaseTimingHelp =>
       'FeatureFormSettings.purchaseTimingHelp'.tr();
@@ -407,6 +414,15 @@ class FormStrings {
 
   static String saveError(Object error) {
     final message = error.toString();
+    if (message.contains('INVALID_FORM_PAGE_MEMBERSHIP')) {
+      return page('membership');
+    }
+    if (message.contains('INVALID_FORM_PAGES')) {
+      return page('invalid');
+    }
+    if (message.contains('FORM_PAGES_CLIENT_UPDATE_REQUIRED')) {
+      return page('update');
+    }
     if (message.contains('ROOM_FORM_SEX_FIELD_REQUIRED')) {
       return InventoryStrings.roomSetupFormFieldRequired;
     }

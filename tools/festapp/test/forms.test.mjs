@@ -218,3 +218,16 @@ test('setPublicLink: readback failure after commit, and SQL conflict or expiry o
   assert.equal((await f.ops.invoke('forms.setPublicLink',writeArgs('forms.setPublicLink'))).error?.code,expected);
  }
 });
+
+test('form page authoring uses the existing response extension and stable field ID', async () => {
+ const pages = ['Contact','Visit'].map((title,order)=>({
+  id:`00000000-0000-4000-8000-00000000000${order}`,title,order,
+ }));
+ const fields=[{id:15,page_id:pages[0].id,type:'email'}];
+ const f=fixture({occasionId:7,authoring:{...state,pages,fields}});
+ const result=await f.ops.invoke('forms.inspect',{occasionId:7,formId:42});
+ assert.equal(result.ok,true,JSON.stringify(result));
+ assert.deepEqual(result.data.authoring.form.data.pages,pages);
+ assert.deepEqual(result.data.authoring.fields,fields);
+ assert.equal(Object.hasOwn(result.data.authoring,'pages'),false);
+});

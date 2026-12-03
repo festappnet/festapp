@@ -43,6 +43,9 @@ BEGIN
  PERFORM public.check_occasion_writable(occ);
  IF occ IS NULL THEN RAISE EXCEPTION 'INVALID_CAPABILITY'; END IF;
  -- Match checkout and cancellation: scope precedes the form/order parents.
+ IF p_operation='accept' THEN
+  PERFORM public.payment_policy_fence_internal((SELECT organization FROM public.occasions WHERE id=occ));
+ END IF;
  PERFORM public.lock_blueprint_scope_internal(ARRAY[occ]);
  IF p_operation IN ('send','cancel') AND NOT public.can_write_orders_as_actor_internal(p_actor,occ) THEN
   RAISE insufficient_privilege USING MESSAGE='Order editor required'; END IF;
@@ -68,6 +71,11 @@ BEGIN
  IF p_operation IN ('accept','decline','cancel','withdraw') THEN
   PERFORM public.check_waitlist_scope_internal(oid,offer,p_payload->>'token',p_actor,p_operation); END IF;
 
+  IF p_operation='register' THEN
+   PERFORM public.check_customer_form_revision_internal(fid,'waitlist',p_payload);
+  ELSIF p_operation='accept' AND (p_actor IS NULL OR p_payload->>'token' IS NOT NULL) THEN
+   PERFORM public.check_customer_form_revision_internal(fid,'offer',p_payload->'orderDetails');
+  END IF;
   PERFORM public.expire_waitlist_form_internal(fid);
   c:=public.get_form_capacity_snapshot_internal(fid);
   IF p_operation='register' THEN
@@ -79,7 +87,7 @@ BEGIN
    IF EXISTS(SELECT 1 FROM jsonb_array_elements(people) p CROSS JOIN LATERAL jsonb_array_elements(coalesce(p->'fields','[]')) a WHERE a ? 'product_type') THEN
     RAISE EXCEPTION 'Waitlist does not accept products'; END IF;
    oid:=public.allocate_ticket_order_identity_internal(fid);
-   UPDATE eshop.orders SET state='waitlisted',price=NULL,payment_info=NULL,data=p_payload-'tickets'-'token' WHERE id=oid;
+   UPDATE eshop.orders SET state='waitlisted',price=NULL,payment_info=NULL,data=p_payload-ARRAY['tickets','token','form_revision','client_capabilities'] WHERE id=oid;
    FOR person IN SELECT * FROM jsonb_array_elements(people) LOOP
     INSERT INTO eshop.tickets(occasion,state,ticket_symbol,data,waitlist_queue_at)
      VALUES(occ,'waitlisted',NULL,public.extract_ticket_answers_internal(fid,person),clock_timestamp()) RETURNING id INTO created_ticket;

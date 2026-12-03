@@ -65,6 +65,24 @@ class FormHolder {
   FormHolderController? controller;
   final emailSuffixConfirmations = EmailSuffixSession();
   final List<FieldHolder> fields;
+  final List<FormPageDefinition> pages;
+  final Map<int, String> fieldPages;
+  final String? formRevision;
+  final pageHeadings = <String, GlobalKey>{};
+  int activePage = 0;
+  VoidCallback? continuePage;
+  bool get hasNextPage => activePage + 1 < pages.length;
+  List<FieldHolder> fieldsOnPage(int index) =>
+      fields.where((field) => fieldPages[field.id] == pages[index].id).toList();
+  int pageOf(int id) => pages.indexWhere((page) => page.id == fieldPages[id]);
+
+  void restorePage(FormHolder previous) {
+    if (previous.pages.isEmpty) return;
+    final id = previous.pages[previous.activePage].id;
+    final index = pages.indexWhere((page) => page.id == id);
+    if (index >= 0) activePage = index;
+  }
+
   final bool isCardDesign;
   final List<String> phonePrefixes;
   final String? communicationTone;
@@ -88,7 +106,12 @@ class FormHolder {
     final fields = <String, dynamic>{
       if (paymentType != null) 'payment_type': paymentType,
       if (method != null) 'payment_method': method,
-      'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+      'client_capabilities': [
+        'cash_reservations',
+        'no_payment_deadline',
+        'form_pages_v1',
+      ],
+      if (formRevision != null) 'form_revision': formRevision,
     };
     final hosted = paymentConnectors.getHosted(method);
     if (hosted != null) {
@@ -104,39 +127,57 @@ class FormHolder {
   TicketHolder? getTicket() =>
       fields.firstWhereOrNull((f) => f is TicketHolder) as TicketHolder?;
 
-  FormHolder(
-      {required this.fields,
-      required this.isCardDesign,
-      this.phonePrefixes = const [],
-      this.communicationTone});
+  FormHolder({
+    required this.fields,
+    required this.isCardDesign,
+    this.phonePrefixes = const [],
+    this.communicationTone,
+    this.pages = const [],
+    this.fieldPages = const {},
+    this.formRevision,
+  }) {
+    for (final page in pages) {
+      pageHeadings[page.id] = GlobalKey();
+    }
+  }
 
   factory FormHolder.fromDefinition(FormDefinition formModel) {
     // Extract and sort ticket child fields.
-    final ticketChildFields = formModel.relatedFields
-        .where((f) =>
-            f.isTicketField == true &&
-            (!formModel.isWaitlist ||
-                (f.type != FormMetadata.fieldTypeProductType &&
-                    f.type != FormMetadata.fieldTypeSpot &&
-                    f.productTypeId == null)) &&
-            !(f.type == FormMetadata.fieldTypeSpot && f.isHidden == true) &&
-            !(f.type == FormMetadata.fieldTypeProductType &&
-                f.productType?.type == ProductModel.spotType &&
-                formModel.usesSeatSelection))
-        .toList()
-      ..sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
+    final ticketChildFields =
+        formModel.relatedFields
+            .where(
+              (f) =>
+                  f.isTicketField == true &&
+                  (!formModel.isWaitlist ||
+                      (f.type != FormMetadata.fieldTypeProductType &&
+                          f.type != FormMetadata.fieldTypeSpot &&
+                          f.productTypeId == null &&
+                          (f.data is! Map ||
+                              f.data["product_dependent"] != true))) &&
+                  !(f.type == FormMetadata.fieldTypeSpot &&
+                      f.isHidden == true) &&
+                  !(f.type == FormMetadata.fieldTypeProductType &&
+                      f.productType?.type == ProductModel.spotType &&
+                      formModel.usesSeatSelection),
+            )
+            .toList()
+          ..sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
 
     // Process non-ticket fields.
     final otherFields = formModel.relatedFields
-        .where((f) =>
-            f.isTicketField != true &&
-            (!formModel.isWaitlist ||
-                (f.type != FormMetadata.fieldTypeProductType &&
-                    f.type != FormMetadata.fieldTypeSpot &&
-                    f.productTypeId == null)) &&
-            !(f.type == FormMetadata.fieldTypeProductType &&
-                f.productType?.type == ProductModel.spotType &&
-                formModel.usesSeatSelection))
+        .where(
+          (f) =>
+              f.isTicketField != true &&
+              (!formModel.isWaitlist ||
+                  (f.type != FormMetadata.fieldTypeProductType &&
+                      f.type != FormMetadata.fieldTypeSpot &&
+                      f.productTypeId == null &&
+                      (f.data is! Map ||
+                          f.data["product_dependent"] != true))) &&
+              !(f.type == FormMetadata.fieldTypeProductType &&
+                  f.productType?.type == ProductModel.spotType &&
+                  formModel.usesSeatSelection),
+        )
         .map((f) => createFieldHolder(f))
         .toList();
 
@@ -158,18 +199,33 @@ class FormHolder {
 
       if (formModel.registrationMode == 'regular' &&
           formModel.capacity?.remainingPublic != null) {
-        ticket.maxTickets =
-            ticket.maxTickets.clamp(0, formModel.capacity!.remainingPublic!);
+        ticket.maxTickets = ticket.maxTickets.clamp(
+          0,
+          formModel.capacity!.remainingPublic!,
+        );
       }
     }
+    final fieldPages = {
+      for (final field in formModel.relatedFields)
+        if (field.id != null && field.pageId != null) field.id!: field.pageId!,
+    };
     return FormHolder(
-        fields: otherFields,
-        isCardDesign: formModel.isCardDesign,
-        phonePrefixes:
-            formModel.data != null && formModel.data!['phone_prefixes'] != null
-                ? List<String>.from(formModel.data!['phone_prefixes'])
-                : [],
-        communicationTone: formModel.communicationTone);
+      fields: otherFields,
+      formRevision: formModel.formRevision,
+      fieldPages: fieldPages,
+      pages: formModel.pages
+          .where(
+            (page) =>
+                otherFields.any((field) => fieldPages[field.id] == page.id),
+          )
+          .toList(),
+      isCardDesign: formModel.isCardDesign,
+      phonePrefixes:
+          formModel.data != null && formModel.data!['phone_prefixes'] != null
+          ? List<String>.from(formModel.data!['phone_prefixes'])
+          : [],
+      communicationTone: formModel.communicationTone,
+    );
   }
 
   /// Creates a [FieldHolder] instance based on the provided [FormFieldDefinition].

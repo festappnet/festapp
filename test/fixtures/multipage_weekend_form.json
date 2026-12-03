@@ -1,0 +1,43 @@
+{
+  "title": "Podzimní víkend",
+  "key": "95ebb8d8-15d7-4637-99ad-381320f3f5a1",
+  "form_revision": "weekend-registration",
+  "is_open": true,
+  "registrationMode": "regular",
+  "payments": {"available": ["bank"], "bank": {"available": true}},
+  "pages": [
+    {"id": "30000000-0000-4000-8000-000000000001", "order": 0, "title": "Kontakt"},
+    {"id": "30000000-0000-4000-8000-000000000002", "order": 1, "title": "Účast a ubytování"},
+    {"id": "30000000-0000-4000-8000-000000000003", "order": 2, "title": "Strava a příjezd"}
+  ],
+  "fields": [
+    {"id": 101, "type": "name", "title": "Jméno", "order": 0, "is_required": true, "page_id": "30000000-0000-4000-8000-000000000001"},
+    {"id": 102, "type": "email", "title": "E-mail", "order": 1, "is_required": true, "page_id": "30000000-0000-4000-8000-000000000001"},
+    {"id": 200, "type": "ticket", "title": "Účastník", "order": 2, "is_required": true, "page_id": "30000000-0000-4000-8000-000000000002", "data": {"max_tickets": 1}},
+    {"id": 201, "type": "sex", "title": "Údaj pro rozdělení pokojů", "order": 0, "is_ticket_field": true, "is_required": true},
+    {
+      "id": 202, "type": "product_type", "title": "Místo na spaní", "order": 1, "is_ticket_field": true, "is_required": true, "product_type": 22,
+      "product_type_data": {
+        "id": 22, "title": "Místo na spaní", "type": "spot",
+        "products": [
+          {"id": 31, "title": "Lůžko na chatě", "price": 480, "currency_code": "CZK", "requires_room_sex": true},
+          {"id": 32, "title": "Pokoj v penzionu", "price": 650, "currency_code": "CZK", "maximum": 3, "ordered_count": 3, "is_dynamically_available": false},
+          {"id": 33, "title": "Místo pro vlastní stan", "price": 120, "currency_code": "CZK"}
+        ]
+      }
+    },
+    {
+      "id": 203, "type": "product_type", "title": "Program navíc", "order": 2, "is_ticket_field": true, "product_type": 23,
+      "data": {"selection_type": "select_many"},
+      "product_type_data": {
+        "id": 23, "title": "Program navíc", "type": "spot",
+        "products": [{"id": 41, "title": "Sobotní dílna", "price": 90, "currency_code": "CZK"}]
+      }
+    },
+    {
+      "id": 301, "type": "select_many", "title": "Stravovací požadavky", "order": 3, "page_id": "30000000-0000-4000-8000-000000000003",
+      "data": {"options": [{"value": "Vegetariánská strava"}, {"value": "Bez lepku"}]}
+    },
+    {"id": 302, "type": "text", "title": "Poznámka k příjezdu", "order": 4, "page_id": "30000000-0000-4000-8000-000000000003"}
+  ]
+}

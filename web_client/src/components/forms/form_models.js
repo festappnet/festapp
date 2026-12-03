@@ -56,6 +56,7 @@ export class FormFieldModel {
         this.isHidden = data.is_hidden;
         this.isTicketField = data.is_ticket_field;
         this.formId = data.form;
+        this.pageId = data.page_id ?? null;
         this.order = data.order;
         this.productTypeId = data.product_type;
         this.data = data.data || {};
@@ -213,6 +214,11 @@ export class FormModel {
             this.relatedFields = this.relatedFields.filter(personal);
             if (ticketField?.subFields) ticketField.subFields = ticketField.subFields.filter(personal);
         }
+        this.formRevision = data.form_revision ?? null;
+        const displayFields = this.displayFields || this.visibleFields;
+        this.pages = (data.pages || []).map(page => ({
+            ...page, fields: displayFields.filter(field => field.pageId === page.id),
+        })).filter(page => page.fields.length);
         this.stats = data.stats ? new FormStatsModel(data.stats) : null;
         
         // Capture Features for FeatureService

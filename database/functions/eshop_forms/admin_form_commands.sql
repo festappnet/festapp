@@ -26,7 +26,7 @@ BEGIN
   WHEN 'save' THEN ARRAY['payment_selection_intent','id','expected_aggregate_version','expected_product_versions','expected_product_type_versions',
    'title','header','header_off','is_open','blueprint','bank_account','deadline_duration_seconds',
    'participant_capacity','waitlist_enabled','show_remaining_capacity','waitlist_offer_duration_seconds',
-   'form_fields','deleted_field_ids','deleted_product_ids','settings','customer_self_service']
+   'pages','client_capabilities','form_fields','deleted_field_ids','deleted_product_ids','settings','customer_self_service']
   WHEN 'duplicate' THEN ARRAY['source_form_id','source_occasion_id','source_unit_id','locale']
   WHEN 'delete' THEN ARRAY['id','expected_aggregate_version']
  END;
@@ -52,7 +52,7 @@ BEGIN
   IF p_payload ? 'form_fields' AND (jsonb_typeof(p_payload->'form_fields')<>'array' OR
     EXISTS(SELECT 1 FROM jsonb_array_elements(p_payload->'form_fields') f WHERE
       jsonb_typeof(f)<>'object' OR EXISTS(SELECT 1 FROM jsonb_object_keys(f) k WHERE k NOT IN
-       ('id','title','description','type','is_required','is_hidden','is_ticket_field','order','data','product_type_id','product_type')))) THEN
+       ('id','page_id','title','description','type','is_required','is_hidden','is_ticket_field','order','data','product_type_id','product_type')))) THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid form fields'; END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(p_payload->'form_fields','[]')) f
     WHERE f ? 'data' AND f->'data'<>'null'::jsonb AND

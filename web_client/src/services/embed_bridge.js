@@ -128,10 +128,10 @@ export class EmbedBridge {
     }
 }
 // Presentation steps remain owned by the existing components, never the host.
-export function revealEmbedStep(element, { block = 'start' } = {}) {
+export function revealEmbedStep(element, { block = 'start', focusTarget = element } = {}) {
     if (!isEmbed() || !element) return;
-    if (!element.matches('input, button, select, textarea, a[href], [tabindex]')) element.tabIndex = -1;
-    element.focus({ preventScroll: true });
+    if (!focusTarget.matches('input, button, select, textarea, a[href], [tabindex]')) focusTarget.tabIndex = -1;
+    focusTarget.focus({ preventScroll: true });
     window.dispatchEvent(new CustomEvent('festapp-embed-step', { detail: { element, block } }));
 }
 

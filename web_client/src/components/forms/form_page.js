@@ -379,37 +379,56 @@ export class FormPage extends Component {
 
     async continueOverviewOffer() {
         const scope = this.continuationScope;
+        const generation = this.loadGeneration;
         if (!scope) return;
         try {
             const bundle = await this.waitlistCommands.read(scope);
-            if (!bundle.form || !bundle.pendingCount) return;
+            if (generation !== this.loadGeneration || scope !== this.continuationScope ||
+                !bundle.form || !bundle.pendingCount) return;
             this.waitlistScope = scope;
             const model = new FormModel(bundle.form); model.offerBundle = bundle;
             this.renderForm(model, false);
         } catch { /* The overview remains available if the offer ended. */ }
     }
 
-    async refreshOffer(model) {
+    async refreshOffer(model, definitionChanged = false) {
+        const previous = this.currentSession;
+        const scope = this.waitlistScope;
+        if (!previous || previous.formModel !== model || !scope) return false;
         try {
-            const bundle = await this.waitlistCommands.read(this.waitlistScope);
-            if (!bundle.form || !bundle.pendingCount) { this.renderWaitlistManagement(bundle); return; }
+            const bundle = await this.waitlistCommands.read(scope);
+            if (this.currentSession !== previous || this.waitlistScope !== scope) return false;
+            if (!bundle.form || !bundle.pendingCount) {
+                this.renderWaitlistManagement(bundle);
+                return true;
+            }
             const updated = new FormModel(bundle.form); updated.offerBundle = bundle;
-            updated.offerDraft = { fields: [...this.currentSession.state.fields], tickets: this.currentSession.state.tickets };
+            updated.offerDraft = { fields: [...previous.state.fields], tickets: previous.state.tickets };
             updated.selectedTicketIds = model.selectedTicketIds.filter(id => bundle.tickets.some(p => p.id === id && !['admitted', 'withdrawn', 'cancelled'].includes(p.lifecycle))).slice(0, bundle.pendingCount);
-            this.renderForm(updated, false);
+            this.renderForm(updated, false, {previous, spots: []});
+            if (definitionChanged) this.showDefinitionChange();
+            return true;
         } catch { /* Keep the editable draft on a network failure. */ }
+    }
+
+    showDefinitionChange() {
+        const message = document.createElement('p');
+        message.setAttribute('role', 'alert');
+        message.textContent = FormStrings.definitionChanged;
+        this.host.prepend(message);
     }
 
     async refreshCapacityChoice(model, reason = 'FORM_CAPACITY_EXCEEDED') {
         const current = this.currentSession;
         const link = this.currentLink;
+        const definitionChanged = reason === 'FORM_DEFINITION_CHANGED';
         const priceChanged = ['STRIPE_PRICE_CHANGED','DISCOUNT_QUOTE_CHANGED','DISCOUNT_INVALID'].includes(reason);
         const recipientChanged = reason === 'STRIPE_RECIPIENT_CHANGED';
         const reviewRequired = priceChanged || recipientChanged;
         if (reviewRequired) this._paymentReviewPending = true;
         const message = document.createElement('div'); message.setAttribute('role', 'alert');
         const text = document.createElement('p');
-        text.textContent = recipientChanged ? paymentMethodText('reason_recipient_changed') : priceChanged ? paymentMethodText('priceChanged') : WaitlistStrings.text(reason);
+        text.textContent = definitionChanged ? FormStrings.definitionChanged : recipientChanged ? paymentMethodText('reason_recipient_changed') : priceChanged ? paymentMethodText('priceChanged') : WaitlistStrings.text(reason);
         const button = document.createElement('button'); button.type = 'button';
         button.textContent = priceChanged ? paymentMethodText('reviewCurrentPrices') : CommonStrings.refresh;
         if (reviewRequired) button.dataset.refreshPayment = 'true';
@@ -434,11 +453,13 @@ export class FormPage extends Component {
                 this._pendingPaymentType = this._pendingPaymentMethod = this._pendingPaymentQuote = null;
                 this._paymentReviewPending = false;
                 this.renderForm(latest, false, { previous: current, spots, plan, blueprintProducts, review: reviewRequired });
+                if (definitionChanged) this.showDefinitionChange();
             } catch {
                 text.textContent = paymentMethodText('refreshFailed');
             } finally { button.disabled = false; }
         };
         message.append(text, button); this.host.prepend(message);
+        if (definitionChanged) await button.onclick();
     }
 
     renderWaitlistOutcome(outcome, bundle) {
@@ -714,6 +735,7 @@ export class FormPage extends Component {
 
     renderForm(formModel, showPreview, restoredDraft = null) {
         this.setOverviewLayout(false);
+        if (showPreview) formModel.demoSimulation = true;
         this.metaPurchaseNotice = !showPreview && !formModel.offerBundle &&
             !formModel.demoSimulation && formModel.registrationMode !== 'waitlist'
             ? { model: formModel, choice: DbForms.getMetaPurchaseConsent(formModel.link).catch(() => null) }
@@ -722,7 +744,12 @@ export class FormPage extends Component {
         this.currentPriceWidget?.destroy();
         this.currentPriceWidget = null;
         // Initialize Session
+        const previousSession = this.currentSession;
         const session = new FormSession(formModel);
+        if (previousSession?.formModel === formModel) {
+            session.restorePage(previousSession);
+            session.emailSuffixConfirmations = previousSession.emailSuffixConfirmations;
+        }
         this.currentSession = session;
         prepareOfferSession(session, formModel);
         if (restoredDraft) {
@@ -747,6 +774,7 @@ export class FormPage extends Component {
             onInteraction: () => {
                 window.FestappRuntime?.protectDraft();
             },
+            checkParticipants: step => this.roomCapacity?.check(true, () => !step.hidden) ?? true,
             onInput: (e, form, model) => {
                 if (e.type === 'input') FormValidator.handleInputValidation(e, form, session);
 
@@ -914,8 +942,7 @@ export class FormPage extends Component {
                 // Parse the initial form state (e.g. default values) into the session
                 if (restoredDraft) {
                     prefillOfferFields(form, session);
-                    session._syncPayloadFromState();
-                    session._recalculate();
+                    session.refreshPayload(form, {includeMissingDefaults: true});
                 } else session.initialize(form);
                 if (formModel.offerBundle) prefillOfferFields(form, session);
 
@@ -982,14 +1009,7 @@ export class FormPage extends Component {
 
     // --- DEBUG HELPER ---
     async handlePreview(form, formModel) {
-        // Native Validation Check
-        // Explicitly check native validity before proceeding,
-        // as some browsers might not block onSubmit if preventDefault was called early?
-        // Actually, normally 'submit' event only fires if valid.
-        // But we are calling this from our explicit handler.
-        if (!form.reportValidity()) {
-            return;
-        }
+        if (!formModel.pages?.length && !form.reportValidity()) return;
 
         if (this.discountCode?.code) {
             try { if (!await this.discountCode.apply()) return; }
@@ -1110,7 +1130,7 @@ export class FormPage extends Component {
         const loader = this.showFullScreenLoader();
 
         // 3. Prepare Data
-        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline']};
+        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1'], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
 
         if (!retrySubmission && metaPurchaseConsent) payload.metaPurchaseConsent = metaPurchaseConsent;
 
@@ -1244,6 +1264,10 @@ export class FormPage extends Component {
                  window.scrollTo(0, 0);
              }
 
+             if (!result.success && result.data?.errorCode === 'FORM_DEFINITION_CHANGED') {
+                 await this.refreshCapacityChoice(formModel, 'FORM_DEFINITION_CHANGED');
+                 return;
+             }
              if (!result.success && ['ROOM_SEX_REQUIRED', 'ROOM_CAPACITY_EXCEEDED', 'ROOM_TOO_MANY_BEDS'].includes(result.data?.errorCode) && this.roomCapacity) {
                  this.roomCapacity.show(result.data.errorCode, true);
                  return;
@@ -1262,6 +1286,13 @@ export class FormPage extends Component {
              if (this.roomCapacity && ['ROOM_SEX_REQUIRED', 'ROOM_CAPACITY_EXCEEDED', 'ROOM_TOO_MANY_BEDS'].includes(e.data?.errorCode)) {
                  this.roomCapacity.show(e.data.errorCode, true);
                  return;
+             }
+             if (e.data?.errorCode === 'FORM_DEFINITION_CHANGED') {
+                 if (!formModel.offerBundle) {
+                     await this.refreshCapacityChoice(formModel, 'FORM_DEFINITION_CHANGED');
+                     return;
+                 }
+                 if (await this.refreshOffer(formModel, true)) return;
              }
              if (formModel.offerBundle && !uncertain) await this.refreshOffer(formModel);
              this.showFullScreenResult(false, e.data || { code: 999, errorCode: e.message }, formModel,uncertain ? retryOriginal : null);

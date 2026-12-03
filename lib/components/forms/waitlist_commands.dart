@@ -19,6 +19,24 @@ class WaitlistCommandException implements Exception {
       data['errorCode']?.toString() ?? 'WAITLIST_COMMAND_FAILED';
 }
 
+/// The buyer may substitute another waiting person from the same registration.
+Iterable<int> selectableWaitlistOfferTickets(Map<String, dynamic> bundle) {
+  final assigned = {
+    for (final slot in bundle['slots'] as List)
+      if (slot['outcome'] == 'pending') slot['ticketId'],
+  };
+  return [
+    for (final person in bundle['tickets'] as List)
+      if (!const [
+            'admitted',
+            'withdrawn',
+            'cancelled',
+          ].contains(person['lifecycle']) &&
+          (person['lifecycle'] != 'offered' || assigned.contains(person['id'])))
+        person['id'] as int,
+  ];
+}
+
 /// In-memory command identities: capability data must never be persisted.
 class WaitlistCommands {
   WaitlistCommands([SupabaseClient? client])
@@ -39,10 +57,11 @@ class WaitlistCommands {
           'p_token': token,
           'p_offer_id': offerId,
           'p_order_id': orderId,
+          'p_client_capabilities': ['form_pages_v1'],
         },
       ),
     );
-    if (result['code'] != 200) throw StateError('INVALID_CAPABILITY');
+    if (result['code'] != 200) throw WaitlistCommandException(result);
     return result;
   }
 

@@ -1,5 +1,7 @@
 import { SupabaseService } from '../../services/supabase_service.js';
 import { LocalizationService } from '../../services/localization_service.js';
+import { isEmbed } from '../../services/embed_context.js';
+import { revealEmbedStep } from '../../services/embed_bridge.js';
 
 export function roomCapacityMessage(code) {
     const key = {
@@ -60,10 +62,18 @@ export class RoomCapacityCheck {
     show(code, focus = false) {
         this.status.hidden = !code;
         this.status.textContent = code ? roomCapacityMessage(code) : '';
-        if (code && focus) this.status.focus();
+        if (code && focus) {
+            const step = this.status.closest('[data-form-step]');
+            if (step?.hidden) {
+                const {CustomEvent} = this.form.ownerDocument.defaultView;
+                this.form.dispatchEvent(new CustomEvent('form-reveal-field', {detail: this.status}));
+            }
+            if (step && isEmbed()) revealEmbedStep(this.status, {block: 'nearest'});
+            else this.status.focus();
+        }
     }
 
-    async check(force = false) {
+    async check(force = false, canFocus = () => true) {
         const people = getRoomSelections(this.session);
         const signature = JSON.stringify(people);
         if (!people.some(person => person.products.length)) {
@@ -80,7 +90,7 @@ export class RoomCapacityCheck {
 
         const missing = people.findIndex(person => person.products.length && !['male', 'female'].includes(person.sex));
         if (missing >= 0) {
-            this.show('ROOM_SEX_REQUIRED', force);
+            this.show('ROOM_SEX_REQUIRED', force && canFocus());
             return false;
         }
         this.show('pending');
@@ -107,7 +117,7 @@ export class RoomCapacityCheck {
             JSON.stringify(getRoomSelections(this.session)) !== signature) return false;
         this.#pending = null;
         this.#result = !code;
-        this.show(code, force);
+        this.show(code, force && canFocus());
         return this.#result;
     }
 }

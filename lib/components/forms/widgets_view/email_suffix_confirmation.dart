@@ -9,10 +9,15 @@ class EmailSuffixSession {
   final _states = <(FormBuilderState, String), EmailSuffixConfirmation>{};
   final _views = <(FormBuilderState, String), _EmailSuffixFieldState>{};
 
-  Future<bool> validate(Iterable<FormBuilderState?> forms) async {
+  Future<bool> validate(
+    Iterable<FormBuilderState?> forms, {
+    bool Function(FormBuilderState form, String name)? includes,
+    Future<void> Function(FormBuilderState form, String name)? reveal,
+  }) async {
     for (final form in forms) {
       if (form == null) continue;
       for (final entry in form.fields.entries) {
+        if (includes?.call(form, entry.key) == false) continue;
         final view = _views[(form, entry.key)];
         if (view == null ||
             !view.mounted ||
@@ -22,6 +27,8 @@ class EmailSuffixSession {
         }
         view.confirmation.update(entry.value.value?.toString() ?? '');
         if (view.confirmation.needsConfirmation) {
+          await reveal?.call(form, entry.key);
+          if (!view.mounted) return false;
           view.reveal();
           await Scrollable.ensureVisible(view.context);
           return false;

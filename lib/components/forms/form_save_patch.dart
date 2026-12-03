@@ -18,8 +18,11 @@ class FormSavePatch {
     }
     if (_hasStructuralChanges(_baseline, draft)) {
       for (final key in _structure) {
-        _changes[key] = draft[key];
+        if (key != 'pages' || !_same.equals(_baseline[key], draft[key])) {
+          _changes[key] = draft[key];
+        }
       }
+      _changes['client_capabilities'] = ['form_pages_v1'];
     }
     if (draft.containsKey('customer_self_service')) {
       _changes['customer_self_service'] = draft['customer_self_service'];
@@ -68,6 +71,7 @@ class FormSavePatch {
     'link',
   ];
   static const _structure = [
+    'pages',
     'form_fields',
     'deleted_field_ids',
     'deleted_product_ids',
@@ -123,7 +127,9 @@ class FormSavePatch {
       return false;
     }
     for (final key in _changes.keys) {
-      if (!_same.equals(_baseline[key], current[key])) return false;
+      if (key != 'client_capabilities' &&
+          !_same.equals(_baseline[key], current[key]))
+        return false;
     }
     for (final key in _settings.keys) {
       if (_independentSettings.contains(key)) {

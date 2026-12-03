@@ -11,9 +11,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, extensions AS $$
       'header_off',f.header_off,'deadline_duration_seconds',f.deadline_duration_seconds,
       'participant_capacity',f.participant_capacity,'waitlist_enabled',f.waitlist_enabled,
       'show_remaining_capacity',f.show_remaining_capacity,'waitlist_offer_duration_seconds',f.waitlist_offer_duration_seconds,
-      'is_open',false,'blueprint',f.blueprint,
+      'is_open',false,'blueprint',f.blueprint,'pages',public.get_form_pages_internal(f.id),
       'fields',COALESCE((SELECT jsonb_agg(jsonb_build_object(
-        'title',ff.title,'description',ff.description,'data',ff.data,'type',ff.type,
+        'page_id',ff.page_id,'title',ff.title,'description',ff.description,'data',ff.data,'type',ff.type,
         'is_required',ff.is_required,'is_hidden',ff.is_hidden,'order',ff."order",
         'is_ticket_field',ff.is_ticket_field,
         'product_type_data',(SELECT jsonb_build_object('id',pt.id,'title',pt.title,

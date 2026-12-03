@@ -22,7 +22,9 @@ import 'package:fstapp/components/forms/public_order_strings.dart';
 
 import '../models/holder_models/form_holder.dart';
 import '../models/holder_models/ticket_holder.dart';
+import '../form_strings.dart';
 import '../payment_method_strings.dart';
+import '../waitlist_strings.dart';
 import '../widgets_view/payment_method_picker.dart';
 
 class OrderPreviewScreen extends StatefulWidget {
@@ -34,6 +36,7 @@ class OrderPreviewScreen extends StatefulWidget {
   final String? tone;
   final VerifiedOrganizationIdentity? organizationIdentity;
   final bool hasTickets;
+  final bool joinsWaitlist;
   final Map<String, double> metaSurchargeSums;
   final Map<String, dynamic>? payments;
   final String paymentSurface;
@@ -50,6 +53,7 @@ class OrderPreviewScreen extends StatefulWidget {
     this.tone,
     this.organizationIdentity,
     this.hasTickets = true,
+    this.joinsWaitlist = false,
     this.metaSurchargeSums = const {},
     this.payments,
     this.paymentSurface = 'web',
@@ -80,7 +84,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
 
     // After the frame is rendered, animate scroll to the bottom to reveal the Submit button.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
+      if (widget.formHolder.pages.isEmpty && _scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
           duration: const Duration(seconds: 1),
@@ -143,6 +147,10 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                         ),
                         const SizedBox(height: 16),
 
+                        if (widget.joinsWaitlist) ...[
+                          Text(WaitlistStrings.explanation),
+                          const SizedBox(height: 16),
+                        ],
                         // Personal Info Section with dividers between rows (no extra divider at end)
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,12 +165,13 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                         const SizedBox(height: 16),
 
                         // Payment type choice (deposit vs full), only for on-site deposit
-                        if (_hasDepositProducts() &&
+                        if (!widget.joinsWaitlist &&
+                            _hasDepositProducts() &&
                             FeatureService.isDepositChoiceAvailable())
                           _buildDepositSection(context),
 
                         // One summary owns original, reduction and final price.
-                        _buildTotalPrice(context),
+                        if (!widget.joinsWaitlist) _buildTotalPrice(context),
 
                         const SizedBox(height: 16),
 
@@ -210,7 +219,9 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                                         widget.onSendPressed();
                                       },
                                 child: Text(
-                                  widget.totalPrice <= 0
+                                  widget.joinsWaitlist
+                                      ? WaitlistStrings.register
+                                      : widget.totalPrice <= 0
                                       ? PaymentMethodStrings.text('finishFree')
                                       : paymentConnectors.containsHosted(
                                           _paymentMethod,
@@ -226,6 +237,15 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                             ),
                           ),
                         ),
+                        if (widget.formHolder.pages.isNotEmpty)
+                          Center(
+                            child: TextButton(
+                              onPressed:
+                                  widget.onClose ??
+                                  () => Navigator.of(context).pop(),
+                              child: Text(FormStrings.page('backToAnswers')),
+                            ),
+                          ),
                         OrganizationIdentityFooter(
                           identity: widget.organizationIdentity,
                         ),
@@ -263,9 +283,16 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
 
   // Builds a list of info rows for the personal data section.
   List<Widget> _buildDataSection(BuildContext context) {
-    final dataFields = widget.formHolder.fields.where((field) {
-      return field.fieldType != FormMetadata.fieldTypeTicket;
-    }).toList();
+    final holder = widget.formHolder;
+    final orderedFields = holder.pages.isEmpty
+        ? holder.fields
+        : [
+            for (var index = 0; index < holder.pages.length; index++)
+              ...holder.fieldsOnPage(index),
+          ];
+    final dataFields = orderedFields.where(
+      (field) => field.fieldType != FormMetadata.fieldTypeTicket,
+    );
 
     final List<Widget> infoRows = [];
     for (var field in dataFields) {
@@ -284,9 +311,8 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
   }
 
   Widget _buildTicketsSection(BuildContext context) {
-    final ticketHolder = widget.formHolder.fields.firstWhere(
-      (field) => field.fieldType == FormMetadata.fieldTypeTicket,
-    ) as TicketHolder;
+    final ticketHolder = widget.formHolder.getTicket();
+    if (ticketHolder == null) return const SizedBox.shrink();
 
     return Column(
       children: ticketHolder.tickets.asMap().entries.map((entry) {
@@ -297,7 +323,11 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
 
         ticketInfoRows.add(
           Text(
-            ticketHolder.tickets.length > 1
+            widget.joinsWaitlist
+                ? ticketHolder.tickets.length == 1
+                      ? WaitlistStrings.text('yourRegistration')
+                      : "${WaitlistStrings.text('person')} $ticketIndex"
+                : ticketHolder.tickets.length > 1
                 ? "${OrderItemStrings.singular(widget.hasTickets)} $ticketIndex"
                 : OrderItemStrings.singular(widget.hasTickets),
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -355,7 +385,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                     0,
                     (sum, product) => sum + product.price,
                   );
-                  s = value.toString();
+                  s = products.map((product) => product.title).join(', ');
                   priceText =
                       '+ ${Utilities.formatPrice(context, sectionPrice, currencyCode: _quotedCurrency, decimalDigits: (_paymentOptions.cardConfigured || widget.discount != null) ? null : 0)}';
                   final metaTexts = products
@@ -421,6 +451,9 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
     String? fieldType,
     String? priceText,
   ]) {
+    final displayValue = fieldType == FormMetadata.fieldTypeSelectMany
+        ? value.split(FormMetadata.optionDelimiter).join(', ')
+        : FormHelper.fieldTypeValue(context, value, fieldType);
     final labelValueWidget = SelectableText.rich(
       TextSpan(
         children: [
@@ -433,7 +466,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                 TextStyle(fontSize: 14 * OrderPreviewScreen.fontSizeFactor),
           ),
           TextSpan(
-            text: FormHelper.fieldTypeValue(context, value, fieldType),
+            text: displayValue,
             style:
                 Theme.of(context).textTheme.bodyMedium?.copyWith(
                   fontSize: 14 * OrderPreviewScreen.fontSizeFactor,

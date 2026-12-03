@@ -6,10 +6,11 @@ import { FormStrings } from './form_strings.js';
 
 // One map per session, separate from payload and blocking validation errors.
 export class EmailSuffixConfirmation {
-    static eligible(input) {
+    static eligible(input, {includeOtherPages = false} = {}) {
         if (input.type !== 'email' || input.disabled || input.readOnly) return false;
         const view = input.ownerDocument.defaultView;
         for (let node = input; node; node = node.parentElement) {
+            if (includeOtherPages && node.hidden && 'formStep' in node.dataset) continue;
             if (node.hidden || view.getComputedStyle(node).display === 'none' || view.getComputedStyle(node).visibility === 'hidden') return false;
         }
         return !input.matches(':disabled');
@@ -23,14 +24,14 @@ export class EmailSuffixConfirmation {
         return `field:${input.name || input.id}`;
     }
 
-    static refresh(input, states, session, show = false, syntaxValid = input => input.validity.valid && isValidEmail(input.value)) {
+    static refresh(input, states, session, show = false, syntaxValid = input => input.validity.valid && isValidEmail(input.value), eligibility) {
         const key = this.key(input, session);
         let state = states.get(key);
         if (!state) { state = { value: input.value, confirmed: false, visible: false }; states.set(key, state); }
         if (state.value !== input.value) { state.value = input.value; state.confirmed = false; }
         if (show) state.visible = true;
         const result = classifyEmailDomainSuffix(input.value);
-        const needsConfirmation = this.eligible(input) && input.value.trim() !== '' && syntaxValid(input) && result.status === 'unrecognizedSuffix' && !state.confirmed;
+        const needsConfirmation = this.eligible(input, eligibility) && input.value.trim() !== '' && syntaxValid(input) && result.status === 'unrecognizedSuffix' && !state.confirmed;
         let warning = input.parentElement.querySelector('[data-email-suffix-warning]');
         if (!warning) {
             warning = input.ownerDocument.createElement('div');
@@ -83,9 +84,14 @@ export class EmailSuffixConfirmation {
     }
 
     static validate(form, states, session, syntaxValid) {
+        const includeOtherPages = form.tagName === 'FORM' && Boolean(session?.formModel?.pages?.length);
         for (const input of form.querySelectorAll('input[type="email"]')) {
-            if (this.refresh(input, states, session, true, syntaxValid)) {
+            if (this.refresh(input, states, session, true, syntaxValid, {includeOtherPages})) {
                 const warning = input.parentElement.querySelector('[data-email-suffix-warning]');
+                if (includeOtherPages && input.closest('[data-form-step][hidden]')) {
+                    const {CustomEvent} = input.ownerDocument.defaultView;
+                    form.dispatchEvent(new CustomEvent('form-reveal-field', {detail: input}));
+                }
                 if (isEmbed()) revealEmbedStep(warning, {block: 'nearest'});
                 else warning.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
                 warning.querySelector('button').focus({preventScroll: true});

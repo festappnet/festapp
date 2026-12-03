@@ -57,6 +57,7 @@ DECLARE
     ----------------------------------------------------------------------------
     form_fields_data     JSONB := '[]'::JSONB; -- Final array of form_fields for the response
     field_data           JSONB;                -- Each form_field from input
+    field_page_id        UUID;
     field_id             BIGINT;               -- ID for a form_field (new or existing)
     field_product_type   BIGINT;               -- Will store the final product_type.id for the form_field
     field_occ            BIGINT;               -- Verify product_type's occasion if referenced
@@ -181,6 +182,7 @@ BEGIN
 
         -- Explicit removals are part of this save transaction, never inferred from
         -- omitted fields in partial/older-client payloads. Exceptions roll back the save.
+        PERFORM public.prepare_form_pages_internal(form_id,input_data);
         SELECT coalesce(array_agg(DISTINCT pt.id),'{}'::bigint[]) INTO protected_primary_types
         FROM public.form_fields ff JOIN eshop.product_types pt ON pt.id=ff.product_type
         WHERE ff.form=form_id AND pt.type='spot';
@@ -292,6 +294,20 @@ BEGIN
 
             FOR field_data IN SELECT * FROM JSONB_ARRAY_ELEMENTS(input_data->'form_fields')
             LOOP
+                IF input_data->'pages'='[]'::jsonb THEN
+                    field_data:=field_data||'{"page_id":null}'::jsonb;
+                END IF;
+                BEGIN
+                    field_page_id := (field_data->>'page_id')::uuid;
+                EXCEPTION WHEN invalid_text_representation THEN
+                    RAISE EXCEPTION '%',jsonb_build_object('code',422,'errorCode','INVALID_FORM_PAGE_MEMBERSHIP');
+                END;
+                IF field_page_id IS NOT NULL AND (
+                    coalesce((field_data->>'is_ticket_field')::boolean,false) OR NOT EXISTS(
+                      SELECT 1 FROM public.form_pages p WHERE p.form=form_id AND p.id=field_page_id)
+                ) THEN
+                    RAISE EXCEPTION '%',jsonb_build_object('code',422,'errorCode','INVALID_FORM_PAGE_MEMBERSHIP');
+                END IF;
                 IF field_data->>'type' IN ('select_one','select_many') THEN
                     IF jsonb_typeof(field_data#>'{data,options}') IS DISTINCT FROM 'array' THEN
                         RAISE EXCEPTION '%', jsonb_build_object('code', 422,
@@ -547,6 +563,7 @@ BEGIN
                            "order" = NULLIF(field_data->>'order','')::BIGINT,
                            product_type = CASE WHEN field_data ? 'product_type' OR field_data ? 'product_type_id' THEN field_product_type ELSE product_type END,
                            is_ticket_field = COALESCE((field_data->>'is_ticket_field')::BOOLEAN, false),
+                           page_id = CASE WHEN field_data ? 'page_id' THEN field_page_id ELSE page_id END,
                            form = form_id
                      WHERE id = field_id
                        AND form = form_id;
@@ -572,6 +589,7 @@ BEGIN
                         is_hidden,
                         "order",
                         product_type,
+                        page_id,
                         is_ticket_field
                     )
                     VALUES (
@@ -585,6 +603,7 @@ BEGIN
                         COALESCE((field_data->>'is_hidden')::BOOLEAN, false),
                         NULLIF(field_data->>'order','')::BIGINT,
                         field_product_type,
+                        field_page_id,
                         COALESCE((field_data->>'is_ticket_field')::BOOLEAN, false)
                     )
                     RETURNING id INTO field_id;
@@ -592,6 +611,7 @@ BEGIN
                     field_data := jsonb_set(field_data, '{id}', TO_JSONB(field_id));
                 END IF;
 
+                field_data:=field_data||jsonb_build_object('page_id',(SELECT page_id FROM public.form_fields WHERE id=field_id));
                 form_fields_data := form_fields_data || field_data;
             END LOOP;
         END IF;
@@ -706,6 +726,7 @@ BEGIN
         ----------------------------------------------------------------------------
         -- Prepare a success response
         ----------------------------------------------------------------------------
+        PERFORM public.finish_form_pages_internal(form_id,input_data->'pages');
         PERFORM public.sync_form_blueprint_internal(form_id);
         PERFORM public.assert_form_seating_source_internal(form_id);
         result := JSONB_BUILD_OBJECT(
@@ -713,6 +734,7 @@ BEGIN
             'message', 'Form updated successfully',
             'form_id', form_id,
             'link', link_param,
+            'pages', public.get_form_pages_internal(form_id),
             'form_fields', form_fields_data
         );
 

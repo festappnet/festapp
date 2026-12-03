@@ -19,6 +19,7 @@ export class WaitlistCommands {
     async read(scope) {
         const { data, error } = await this.clientFor(scope).rpc('get_waitlist_offer_form', {
             p_token: scope.token || null, p_offer_id: scope.offerId || null, p_order_id: scope.orderId || null,
+            p_client_capabilities: ['form_pages_v1'],
         });
         if (error || data?.code !== 200) throw new Error(data?.errorCode || 'INVALID_CAPABILITY');
         return data;
@@ -77,6 +78,11 @@ export function waitlistRegistrationPayload(session) {
             return { [f._subFieldId]: f[def?.type] ?? f[f._subFieldId] };
         }),
     })) };
+    if (model.pages?.length && !model.visibleFields.some(field => field.type === 'ticket')) {
+        payload.tickets = [{fields: []}];
+    }
+    if (model.formRevision) payload.form_revision = model.formRevision;
+    payload.client_capabilities = ['form_pages_v1'];
     for (const type of ['email', 'name', 'surname', 'phone']) {
         const field = model.visibleFields.find(f => f.type === type);
         if (field) payload[type] = session.state.fields.get(String(field.id));

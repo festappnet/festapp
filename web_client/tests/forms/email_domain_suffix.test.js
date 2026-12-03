@@ -16,8 +16,8 @@ LocalizationService.translations = { EmailDomainSuffix: { warning: 'Unknown .{su
 const type = (input, value) => { input.value = value; input.dispatchEvent(new dom.window.Event('input', { bubbles: true })); };
 const warning = input => input.parentElement.querySelector('[data-email-suffix-warning]');
 
-function fixture(fields = [{ id: 1, type: 'email', isRequired: true }]) {
-    const model = { key: 'test', secret: 'test', visibleFields: fields, relatedFields: fields };
+function fixture(fields = [{ id: 1, type: 'email', isRequired: true }], pages = []) {
+    const model = { key: 'test', secret: 'test', visibleFields: fields, relatedFields: fields, pages };
     const session = new FormSession(model);
     const host = document.createElement('div');
     document.body.replaceChildren(host);
@@ -134,4 +134,23 @@ test('invalid contact syntax appears on blur and clears after correction', () =>
     assert.equal(f.input().classList.contains('invalid'), false);
     f.submit();
     assert.equal(f.requests(), 1);
+});
+
+test('checkout reveals an earlier page when autofill changes its confirmed email', () => {
+    const email = {id: 1, type: 'email', isRequired: true, pageId: 'contact'};
+    const message = {id: 2, type: 'text', pageId: 'message'};
+    const f = fixture([email, message], [
+        {id: 'contact', title: 'Contact', fields: [email]},
+        {id: 'message', title: 'Message', fields: [message]},
+    ]);
+    type(f.input(), 'first@example.czz');
+    f.submit();
+    warning(f.input()).querySelector('button').click();
+    f.submit();
+    assert.equal(f.session.activePage, 1);
+    type(f.input(), 'updated@example.czz');
+    f.submit();
+    assert.equal(f.requests(), 0);
+    assert.equal(f.session.activePage, 0);
+    assert.equal(document.activeElement, warning(f.input()).querySelector('button'));
 });

@@ -51,10 +51,16 @@ export class PriceWidget {
 
         this.updateSubmitButton(true);
 
+        const locale = LocalizationService.currentLocale;
+        const formattedPrice = formatPrice(totalPrice, currency, (this.session.discountCode?.valid || formPaymentOptions(formModel.payments).cardConfigured) ? 2 : 0, locale);
+        // Visual-only surcharges are not added to the order total.
+        const metaLines = FormHelper.formatMetaSurchargeSumLines(metaSurchargeSums, locale);
+
         if (!this.element) {
             this.element = document.createElement('div');
             this.element.id = 'floating-price-widget';
             this.element.className = 'floating-price-widget';
+            if (formModel.pages?.length) this.element.dataset.paged = '';
             
             // Attach to BODY to break out of any stacking contexts (transforms) in the app
             document.body.appendChild(this.element);
@@ -89,7 +95,7 @@ export class PriceWidget {
                 cursor: pointer;
             `;
 
-            if (isEmbed() && window.ResizeObserver) {
+            if ((isEmbed() || formModel.pages?.length) && window.ResizeObserver) {
                 this._priceResizeObserver = new window.ResizeObserver(() => {
                     if (this._priceResizeFrame) return;
                     // Write layout outside ResizeObserver delivery to avoid a
@@ -128,13 +134,6 @@ export class PriceWidget {
             };
         }
 
-        const locale = LocalizationService.currentLocale;
-        const formattedPrice = formatPrice(totalPrice, currency, (this.session.discountCode?.valid || formPaymentOptions(this.session.formModel.payments).cardConfigured) ? 2 : 0, locale);
-
-        // Per-currency meta surcharge lines (visual-only, NOT added to totalPrice).
-        // Negative amounts (slevy) render with "−".
-        const metaLines = FormHelper.formatMetaSurchargeSumLines(metaSurchargeSums, locale);
-
         const metaHtml = metaLines.length > 0
             ? `<div style="font-size: 0.9rem; font-weight: 700; margin-top: 4px;">
                  ${metaLines.map(l => `<div>${l}</div>`).join('')}
@@ -153,6 +152,7 @@ export class PriceWidget {
     }
 
     updateSubmitButton(isEnabled) {
+        if (this.session.formModel.pages?.length) return;
         // We need to find the submit button. Ideally the session knows the form, or we search?
         // FormSession doesn't store DOM. We search by ID as 'dynamic-form' is standard.
         // Use container if available to avoid global search

@@ -46,6 +46,10 @@ BEGIN
     AND NOT p_form ? 'expected_aggregate_version' THEN
     RAISE invalid_parameter_value USING MESSAGE='modern payment snapshot requires original form revision'; END IF;
   -- Missing baseline remains an installed-client adapter, explicitly not MCP-ready.
+  IF p_form ? 'pages' AND NOT p_form ? 'expected_aggregate_version' THEN
+    RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',422,
+      jsonb_build_object('errorCode','FORM_PAGES_REQUIRE_VERSION'));
+  END IF;
   v_expected:=CASE WHEN p_form ? 'expected_aggregate_version' THEN (p_form->>'expected_aggregate_version')::bigint ELSE v_version END;
   IF v_expected IS DISTINCT FROM v_version THEN
     RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,jsonb_build_object('aggregate_version',v_version)); END IF;

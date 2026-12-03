@@ -14,6 +14,7 @@ DECLARE
   new_pt_id       bigint;
   new_product_id  bigint;
   new_form_id     bigint;
+  form_page_maps jsonb:='{}';
   v_source_unit bigint;
   v_target_unit bigint;
   v_organization bigint;
@@ -366,6 +367,7 @@ BEGIN
 
     UPDATE public.forms SET link=public.reserve_public_link_internal('form',v_new_id,NULL,true) WHERE id=v_new_id;
 
+    form_page_maps:=form_page_maps||jsonb_build_object(rec.id,public.copy_form_pages_internal(rec.id,v_new_id));
     INSERT INTO tmp_forms (old_id, new_id)
     VALUES (rec.id, v_new_id);
   END LOOP;
@@ -374,12 +376,13 @@ BEGIN
   FOR rec IN SELECT ff.* FROM public.form_fields ff WHERE ff.form IN (SELECT old_id FROM tmp_forms)
     AND NOT (ff.type='product_type' AND ff.is_ticket_field AND ff.is_hidden AND EXISTS(SELECT 1 FROM eshop.product_types pt WHERE pt.id=ff.product_type AND pt.type='spot')
       AND NOT EXISTS(SELECT 1 FROM eshop.products p WHERE p.product_type=ff.product_type)) LOOP
-    INSERT INTO public.form_fields(created_at,title,description,data,type,is_required,form,is_hidden,"order",product_type,is_ticket_field)
+    INSERT INTO public.form_fields(created_at,title,description,data,type,is_required,form,is_hidden,"order",product_type,is_ticket_field,page_id)
     VALUES(now(),rec.title,rec.description,rec.data,rec.type,rec.is_required,
       (SELECT new_id FROM tmp_forms WHERE old_id=rec.form),
       CASE WHEN rec.type='product_type' AND rec.is_ticket_field AND EXISTS(SELECT 1 FROM eshop.product_types pt WHERE pt.id=rec.product_type AND pt.type='spot')
         THEN false ELSE rec.is_hidden END,rec."order",
-      (SELECT new_id FROM tmp_product_types WHERE old_id=rec.product_type),rec.is_ticket_field) RETURNING id INTO v_new_id;
+      (SELECT new_id FROM tmp_product_types WHERE old_id=rec.product_type),rec.is_ticket_field,
+      (form_page_maps->rec.form::text->>rec.page_id::text)::uuid) RETURNING id INTO v_new_id;
     INSERT INTO tmp_scanner_fields VALUES(rec.id,v_new_id);
   END LOOP;
   INSERT INTO public.scanner_settings(occasion_id,config)

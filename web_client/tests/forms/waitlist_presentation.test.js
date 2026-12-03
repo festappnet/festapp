@@ -255,7 +255,8 @@ test('waitlist validates into the classic preview and submits personal payload t
         OrderPreview.show = (form, passedModel, price, callback) => { assert.equal(passedModel, model); confirmation = callback; };
         page._previewModulePromise = Promise.resolve({ OrderPreview });
         const form = document.createElement('form');
-        page.validateAndSubmit(form, model);
+        document.body.append(form);
+        await page.validateAndSubmit(form, model);
         await new Promise(resolve => setTimeout(resolve, 0));
         assert.equal(registered, 0); assert.equal(typeof confirmation, 'function');
         const overlay = document.createElement('div'); overlay.id = 'order-preview-overlay'; document.body.appendChild(overlay);

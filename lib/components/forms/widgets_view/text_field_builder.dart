@@ -1,3 +1,4 @@
+import 'package:festapp_core/forms.dart';
 import 'package:fstapp/components/forms/email_validation.dart';
 import 'email_suffix_confirmation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -154,6 +155,15 @@ class TextFieldBuilder extends StatelessWidget {
   }
 }
 
+bool _multiline(FormHolder holder, FieldHolder field) =>
+    holder.continuePage == null ||
+    field.fieldType == FormMetadata.fieldTypeNote ||
+    field.fieldType == FormMetadata.fieldTypeAddress;
+
+TextInputAction? _pageAction(FormHolder holder, FieldHolder field) =>
+    _multiline(holder, field) ? null : holder.hasNextPage
+        ? TextInputAction.next : TextInputAction.done;
+
 class _StandardTextField extends StatefulWidget {
   final FormFieldState<String?> field;
   final FieldHolder fieldHolder;
@@ -234,7 +244,10 @@ class _StandardTextFieldState extends State<_StandardTextField> {
               (FormBuilder.of(context)?.enabled ?? true),
           controller: _controller,
           focusNode: _focusNode,
-          maxLines: null,
+          maxLines: _multiline(widget.formHolder, widget.fieldHolder) ? null : 1,
+          textInputAction: _pageAction(widget.formHolder, widget.fieldHolder),
+          onSubmitted: _multiline(widget.formHolder, widget.fieldHolder) ? null
+              : (_) => widget.formHolder.continuePage?.call(),
           autofillHints: widget.autofillHints,
           inputFormatters: widget.isPhone ? [PhoneInputFormatter()] : null,
           decoration: InputDecoration(
@@ -370,9 +383,15 @@ class _CardTextFieldState extends State<_CardTextField> {
                 (FormBuilder.of(context)?.enabled ?? true),
             controller: _controller,
             focusNode: _focusNode,
-            maxLines: null,
+            maxLines: _multiline(widget.formHolder, widget.fieldHolder) ? null : 1,
+            textInputAction: _pageAction(widget.formHolder, widget.fieldHolder),
+            onSubmitted: _multiline(widget.formHolder, widget.fieldHolder) ? null
+              : (_) => widget.formHolder.continuePage?.call(),
             autofillHints: widget.autofillHints,
-            keyboardType: _getKeyboardType(),
+            keyboardType: _multiline(widget.formHolder, widget.fieldHolder)
+                ? _getKeyboardType()
+                : widget.isEmail ? TextInputType.emailAddress
+                : widget.isPhone ? TextInputType.phone : TextInputType.text,
             inputFormatters: widget.isPhone ? [PhoneInputFormatter()] : null,
             decoration: InputDecoration(
               hintText: widget.isPhone

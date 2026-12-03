@@ -139,7 +139,8 @@ class SupabaseFormCommands implements FormCommands {
           isFormRevision: response.data['entity_type'] == null,
         );
       }
-      throw StateError(message ?? 'Form rejected');
+      final errorCode = response.data['errorCode']?.toString();
+      throw StateError(message ?? errorCode ?? 'Form rejected');
     }
     await applyClientCommandReplacements(response);
     return response.data;

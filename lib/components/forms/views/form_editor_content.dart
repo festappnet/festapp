@@ -1,6 +1,7 @@
 import 'form_availability_status.dart';
 import 'form_editor_toolbar.dart';
 import 'form_editor_outline.dart';
+import 'form_editor_pages.dart';
 import '../widgets_editor/form_fields_navigation_controller.dart';
 import '../../_shared/editor_scroll.dart';
 import 'form_unavailable_content_editor.dart';
@@ -190,6 +191,14 @@ class _FormEditorContentState extends State<FormEditorContent>
     // UPDATED: Check for bundle and use bundle.form
     if (_bundle == null) return;
     final form = _bundle!.form;
+    if (!form.validPages) {
+      ToastHelper.Show(
+        context,
+        FormStrings.page('invalid'),
+        severity: ToastSeverity.NotOk,
+      );
+      return;
+    }
     if (form.relatedFields.any((field) => field.hasInvalidSelectionOptions)) {
       ToastHelper.Show(
         context,
@@ -757,6 +766,7 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
 
     setState(() {
+      form.moveField(newField, form.definition.pages.firstOrNull?.id);
       form.relatedFields = List.from(form.relatedFields)..add(newField);
     });
     _draftChanged();
@@ -901,6 +911,7 @@ class _FormEditorContentState extends State<FormEditorContent>
                                   builder: (context, _) => FormEditorOutline(
                                     key: const ValueKey('form-editor-outline'),
                                     fields: _fieldNavigation.fields,
+                                    pages: _bundle!.form.definition.pages,
                                     selectedIdentity:
                                         _fieldNavigation.selectedIdentity,
                                     selectedSection: _selectedSection.value,
@@ -967,6 +978,15 @@ class _FormEditorContentState extends State<FormEditorContent>
                                     ),
                                   ),
                                   const SizedBox(height: 24),
+                                  if (_canEdit && !_prototype)
+                                    FormEditorPages(
+                                      key: ObjectKey(_bundle),
+                                      form: _bundle!.form,
+                                      onChanged: (edit) {
+                                        setState(edit);
+                                        _draftChanged();
+                                      },
+                                    ),
                                   if (_canEdit) ...[
                                     Align(
                                       alignment: Alignment.centerLeft,

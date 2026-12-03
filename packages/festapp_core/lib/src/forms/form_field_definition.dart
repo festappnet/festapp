@@ -19,6 +19,7 @@ class FormFieldDefinition {
   final bool? isTicketField;
   final int? form;
   final int? order;
+  final String? pageId;
   final int? productTypeId;
   final dynamic data;
   final List<FormOptionDefinition> options;
@@ -43,6 +44,7 @@ class FormFieldDefinition {
     this.isTicketField,
     this.form,
     this.order,
+    this.pageId,
     dynamic data,
     this.productTypeId,
     this.productType,
@@ -85,6 +87,7 @@ class FormFieldDefinition {
       isTicketField: json['is_ticket_field'],
       form: json['form'],
       order: json['order'],
+      pageId: json['page_id'] as String?,
       data: data,
       productTypeId: json['product_type'],
       productType: json['product_type_data'] != null
@@ -120,6 +123,7 @@ class FormFieldDefinition {
       'is_hidden': isHidden,
       'is_ticket_field': isTicketField,
       'order': order,
+      'page_id': pageId,
       'data': jsonData.isNotEmpty ? jsonData : null,
       'product_type': productType,
     };
@@ -139,6 +143,7 @@ class FormFieldDefinition {
     Object? isTicketField = _unchanged,
     Object? form = _unchanged,
     Object? order = _unchanged,
+    Object? pageId = _unchanged,
     Object? productTypeId = _unchanged,
     Object? data = _unchanged,
     Object? options = _unchanged,
@@ -173,6 +178,7 @@ class FormFieldDefinition {
         : isTicketField as bool?,
     form: identical(form, _unchanged) ? this.form : form as int?,
     order: identical(order, _unchanged) ? this.order : order as int?,
+    pageId: identical(pageId, _unchanged) ? this.pageId : pageId as String?,
     productTypeId: identical(productTypeId, _unchanged)
         ? this.productTypeId
         : productTypeId as int?,
