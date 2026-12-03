@@ -1547,6 +1547,14 @@
           "public.confirm_ticket_to_used_v1(bigint,text,text)"
         ]
       }
+    },
+    {
+      "migration": "20261203123000_registration_products.sql",
+      "active": true,
+      "header": "-- Read the scoped product catalogue and anonymous admitted tickets.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_orders/registration_products.sql"
+      ]
     }
   ]
 }

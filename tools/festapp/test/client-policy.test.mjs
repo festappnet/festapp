@@ -199,7 +199,7 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     const catalog = new Operations({ root: '/catalog-only', allowedOperations: DELEGATED_OPERATIONS });
     catalog.setWriteReady(true);
     const reads = catalog.catalog.filter(tool =>
-        tool.domainReadOnly && scopesForOperation(tool.id).every(scope => scope.endsWith(':read')));
+        tool.id !== 'orders.registrationProducts' && tool.domainReadOnly && scopesForOperation(tool.id).every(scope => scope.endsWith(':read')));
     assert.deepEqual(privateReader.allowedOperations, reads.map(tool => tool.id).sort());
     assert.deepEqual(privateReader.allowedScopes, [...new Set(reads.flatMap(tool => scopesForOperation(tool.id)))].sort());
     assert(privateReader.allowedOperations.includes('orders.report'));

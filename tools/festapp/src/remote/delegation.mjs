@@ -69,6 +69,8 @@ export class DelegatedOwner {
     registeredOperationScopes(id) {
         const client = clientPolicy(this.config, this.token.clientId);
         if (!client) return null;
+        if (id === 'orders.registrationProducts' && (client.id !== 'festapp-live-widget' ||
+            this.transport !== 'mcp' || client.dataProfile !== 'operator' || !client.allowedOperations?.includes(id))) return null;
         if (this.transport === 'legacy-make' &&
             (client.id !== MAKE_CLIENT_ID || !this.orderSummaryOnly || !MAKE_READ_OPERATIONS.includes(id))) return null;
         if (client.allowedOperations && !client.allowedOperations.includes(id)) return null;
