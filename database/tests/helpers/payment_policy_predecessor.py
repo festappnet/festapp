@@ -24,6 +24,12 @@ for sql in (baseline, *(read_text(path) for path in migration_paths()
                 prior[signature] = statement
 changed = set()
 policy_sources=set(manifest['sources'])
+# The current form-page checkout and waitlist entrypoints take the policy fence
+# before locking form rows. Restore their exact predecessors with the policy.
+policy_sources.update({
+    'eshop_orders/create_ticket_order_client_sync_v1.sql',
+    'eshop_waitlist/commands.sql',
+})
 for extra in ['payment-policy-refinement-migration.json','payment-policy-release-integration-migration.json']:
     extra_path=ROOT/'automation'/extra
     if extra_path.exists(): policy_sources.update(json.loads(extra_path.read_text())['sources'])

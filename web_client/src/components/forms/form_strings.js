@@ -1,6 +1,15 @@
 import { LocalizationService } from '../../services/localization_service.js';
 
 export class FormStrings {
+    static get pageNext() { return LocalizationService.tr('FormPages.next'); }
+    static get reviewAnswers() { return LocalizationService.tr('FormPages.review'); }
+    static get backToAnswers() { return LocalizationService.tr('FormPages.backToAnswers'); }
+    static get pageBack() { return LocalizationService.tr('FormPages.back'); }
+    static pageProgress(index, count) {
+        return LocalizationService.tr('FormPages.progress').replace('{0}', index + 1).replace('{1}', count);
+    }
+    static get updateRequired() { return LocalizationService.tr('FormPages.update'); }
+    static get definitionChanged() { return LocalizationService.tr('FormPages.changed'); }
     static emailSuffixWarning(suffix, informal = false) { return LocalizationService.tr(`EmailDomainSuffix.${informal ? 'warningInformal' : 'warning'}`, { suffix }); }
     static get emailSuffixConfirm() { return LocalizationService.tr('EmailDomainSuffix.confirm'); }
 

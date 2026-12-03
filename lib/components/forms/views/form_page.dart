@@ -1,4 +1,5 @@
 import 'package:festapp_core/formatting.dart';
+
 import 'dart:convert';
 
 import 'package:fstapp/components/features/feature_constants.dart';
@@ -75,7 +76,9 @@ import 'package:flutter/services.dart';
 import 'package:fstapp/components/html/html_view.dart';
 
 import '../models/holder_models/form_holder.dart';
+import '../models/holder_models/ticket_holder.dart';
 import '../form_strings.dart';
+import '../widgets_view/form_page_fields.dart';
 import 'order_finish_screen.dart';
 
 @RoutePage()
@@ -111,6 +114,8 @@ class _FormPageState extends State<FormPage> {
   bool _demoCompleted = false;
   FormBundle? _changedCapacityForm;
   String? _paymentChangeReason;
+  bool _definitionChanged = false;
+  bool _checkingPage = false;
   bool get _paymentReviewRequired => _paymentChangeReason != null;
   bool _refreshingChangedForm = false;
   bool _isLoading = false;
@@ -133,9 +138,17 @@ class _FormPageState extends State<FormPage> {
   Map<String, dynamic>? _discountQuote;
   String? _discountError;
   bool _discountBusy = false;
+  bool get _previewOnly =>
+      RightsService.canSeeReservations() &&
+      context.routeData.queryParams
+              .get('preview', false)
+              .toString()
+              .toLowerCase() ==
+          'true';
   bool get _discountEnabled =>
       form != null &&
       !form!.demoSimulation &&
+      !_previewOnly &&
       (!form!.definition.isWaitlist || _offerBundle != null) &&
       FeatureService.isFeatureEnabled(
         FeatureConstants.discountCodes,
@@ -377,7 +390,7 @@ class _FormPageState extends State<FormPage> {
             secret: formHolder!.controller!.secret!,
             formDataKey: formHolder!.controller!.formKey!,
             blueprintId: formHolder!.controller!.blueprintId!,
-            demoSimulation: form!.demoSimulation,
+            demoSimulation: form!.demoSimulation || _previewOnly,
             selectedSeats: formSession!.currentSeats,
             maxTickets: formHolder!.getTicket()?.maxTickets,
             selectedAreaQuantity: (id) => formSession!.areaQuantity(id),
@@ -421,90 +434,97 @@ class _FormPageState extends State<FormPage> {
       formSession?.metaSurchargeSums ?? const {},
     );
 
-    return Positioned(
-      top: 16,
-      right: 16,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-        decoration: BoxDecoration(
-          color: form?.definition.primaryColor != null
-              ? Color(form!.definition.primaryColor!)
-              : Theme.of(context).primaryColor,
-          borderRadius: BorderRadius.circular(8.0),
-          boxShadow: [BoxShadow(blurRadius: 5, color: Colors.black26)],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  "${formSession?.totalTickets ?? 0}x",
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Icon(Icons.local_activity, color: Colors.white, size: 24),
-                const SizedBox(width: 10),
-                FormTotalPrice(
-                  amount:
-                      (_discountQuote?['net'] as num?)?.toDouble() ??
-                      formSession?.totalPrice ??
-                      0,
-                  discounted: _discountQuote != null,
-                  currencyCode: formHolder!.controller!.currencyCode,
-                  payments: form?.definition.payments,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-            for (final line in metaLines)
-              Padding(
-                padding: const EdgeInsets.only(top: 2.0),
-                child: Text(
-                  line,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
+    final price = FormTotalPrice(
+      amount:
+          (_discountQuote?['net'] as num?)?.toDouble() ??
+          formSession?.totalPrice ??
+          0,
+      discounted: _discountQuote != null,
+      currencyCode: formHolder!.controller!.currencyCode,
+      payments: form?.definition.payments,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.bold,
+        color: Colors.white,
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+      decoration: BoxDecoration(
+        color: form?.definition.primaryColor != null
+            ? Color(form!.definition.primaryColor!)
+            : Theme.of(context).primaryColor,
+        borderRadius: BorderRadius.circular(8.0),
+        boxShadow: [BoxShadow(blurRadius: 5, color: Colors.black26)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "${formSession?.totalTickets ?? 0}x",
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
                 ),
               ),
-          ],
-        ),
+              const SizedBox(width: 6),
+              Icon(Icons.local_activity, color: Colors.white, size: 24),
+              const SizedBox(width: 10),
+              price,
+            ],
+          ),
+          for (final line in metaLines)
+            Padding(
+              padding: const EdgeInsets.only(top: 2.0),
+              child: Text(
+                line,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
   Future<bool> _checkRoomCapacity() async {
     final definition = form!.definition;
-    if (definition.demoSimulation || (definition.isWaitlist && _offerId == null)) {
+    if (definition.demoSimulation ||
+        (definition.isWaitlist && _offerId == null)) {
       return true;
     }
     final roomProducts = <String>{
       for (final field in definition.relatedFields)
-        for (final product in field.productType?.products ?? const <ProductModel>[])
+        for (final product
+            in field.productType?.products ?? const <ProductModel>[])
           if (product.requiresRoomSex) product.id.toString(),
     };
     if (roomProducts.isEmpty) return true;
     final holder = formHolder!;
+    final startingPage = holder.activePage;
     final snapshot = FormHelper.getDataFromForm(holder);
     final people = <Map<String, dynamic>>[];
     for (final ticket in (snapshot['ticket'] as List? ?? const [])) {
       final products = <String>[];
       String? sex;
       for (final answer in (ticket['fields'] as List? ?? const [])) {
-        final product = answer['product_type']?.toString();
-        if (roomProducts.contains(product)) products.add(product!);
+        final product = switch (answer['product_type']) {
+          FormOptionProductModel(:final id) => id,
+          String id => id,
+          int id => id.toString(),
+          _ => null,
+        };
+        if (product != null && roomProducts.contains(product)) {
+          products.add(product);
+        }
         if (answer['sex'] is String) sex = answer['sex'] as String;
       }
       people.add({'sex': sex, 'products': products});
@@ -515,16 +535,19 @@ class _FormPageState extends State<FormPage> {
 
     var message = InventoryStrings.roomCheckFailed;
     try {
-      final result = await Supabase.instance.client.rpc(
-        'check_form_room_capacity',
-        params: {
-          'p_form_key': definition.key,
-          'p_people': people,
-          if (_offerId != null) 'p_offer_id': _offerId,
-          if (_offerId != null) 'p_offer_token': _waitlistToken,
-        },
-      ).timeout(const Duration(seconds: 8));
-      if (!mounted || formHolder != holder ||
+      final result = await Supabase.instance.client
+          .rpc(
+            'check_form_room_capacity',
+            params: {
+              'p_form_key': definition.key,
+              'p_people': people,
+              if (_offerId != null) 'p_offer_id': _offerId,
+              if (_offerId != null) 'p_offer_token': _waitlistToken,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      if (!mounted ||
+          formHolder != holder ||
           jsonEncode(FormHelper.getDataFromForm(holder)['ticket']) !=
               jsonEncode(snapshot['ticket'])) {
         return false;
@@ -538,10 +561,161 @@ class _FormPageState extends State<FormPage> {
         message = InventoryStrings.roomTooManyBeds;
       }
     } catch (_) {
-      if (!mounted) return false;
+      if (!mounted || formHolder != holder) return false;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (holder.activePage != startingPage) return false;
+    final ticket = holder.getTicket();
+    final lodgingPage = ticket == null ? -1 : holder.pageOf(ticket.id);
+    if (lodgingPage >= 0 && lodgingPage != startingPage) {
+      await _openFormPage(lodgingPage);
+    }
+    if (mounted && formHolder == holder) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
     return false;
+  }
+
+  Future<void> _revealFieldPage(int fieldId) async {
+    final holder = formHolder!;
+    final index = holder.pageOf(fieldId);
+    if (index < 0 || index == holder.activePage) return;
+    setState(() => holder.activePage = index);
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  Future<void> _openFormPage(int index) async {
+    final holder = formHolder!;
+    setState(() => holder.activePage = index);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || holder != formHolder || holder.activePage != index) return;
+    final heading = holder.pageHeadings[holder.pages[index].id]?.currentContext;
+    if (heading == null || !heading.mounted) return;
+    Focus.of(heading).requestFocus();
+    await Scrollable.ensureVisible(heading);
+  }
+
+  Future<void> _continueForm(BuildContext scrollContext) async {
+    final holder = formHolder!;
+    if (_checkingPage) return;
+    _checkingPage = true;
+    try {
+      if (!holder.hasNextPage) {
+        await _showOrderPreview(scrollContext);
+        return;
+      }
+      final page = holder.activePage;
+      final ids = holder.fieldsOnPage(page).map((field) => field.id).toSet();
+      if (await FormHelper.saveValidateAndScroll(holder, fieldIds: ids) &&
+          mounted &&
+          holder == formHolder &&
+          page == holder.activePage) {
+        final ticket = holder.getTicket();
+        if (ticket != null && ids.contains(ticket.id)) {
+          if (!_checkParticipants(ticket) || !await _checkRoomCapacity())
+            return;
+          if (!mounted || formHolder != holder || holder.activePage != page)
+            return;
+        }
+        await _openFormPage(page + 1);
+      }
+    } finally {
+      _checkingPage = false;
+    }
+  }
+
+  bool _checkParticipants(TicketHolder ticket) {
+    final noProducts =
+        !form!.definition.isWaitlist && (formSession?.totalProducts ?? 0) == 0;
+    if (ticket.tickets.isNotEmpty &&
+        ticket.tickets.length <= ticket.maxTickets &&
+        !noProducts) {
+      return true;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          noProducts && ticket.tickets.isNotEmpty
+              ? FormStrings.page('chooseProduct')
+              : WaitlistStrings.text('FORM_CAPACITY_EXCEEDED'),
+        ),
+      ),
+    );
+    return false;
+  }
+
+  Future<void> _registerWaitlist() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final data = FormHelper.getDataFromForm(formHolder!);
+      final payload = <String, dynamic>{
+        'form': form!.definition.key,
+        'form_revision': ?formHolder!.formRevision,
+        'client_capabilities': ['form_pages_v1'],
+        'fields': data['fields'],
+        'tickets': [
+          for (final person
+              in (data['ticket'] as List? ??
+                  (formHolder!.pages.isNotEmpty
+                      ? [
+                          {'fields': <Object>[]},
+                        ]
+                      : [])))
+            {
+              'fields': [
+                for (final field in person['fields'])
+                  {
+                    for (final entry in (field as Map).entries)
+                      if (int.tryParse(entry.key.toString()) != null)
+                        entry.key.toString(): entry.value,
+                  },
+              ],
+            },
+        ],
+      };
+      for (final field in formHolder!.fields) {
+        if (['email', 'name', 'surname', 'phone'].contains(field.fieldType)) {
+          payload[field.fieldType] = field.getValue(_formKey);
+        }
+      }
+      final result = await _waitlist.command('register', payload);
+      if (result['orderOverviewUrl'] is String) {
+        final scope = CustomerOrderScope.fromUri(
+          Uri.parse(result['orderOverviewUrl']),
+        );
+        if (mounted) {
+          setState(() {
+            _overviewScope = scope;
+            _showOverview = scope != null;
+          });
+        }
+        _replaceOverviewUrl();
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _waitlistMessage =
+              '${WaitlistStrings.registered} ${result['order']?['order_symbol'] ?? ''}. ${WaitlistStrings.explanation} ${WaitlistStrings.queued}';
+        });
+      }
+    } on WaitlistCommandException catch (e) {
+      if (mounted && e.data['errorCode'] == 'FORM_DEFINITION_CHANGED') {
+        setState(() => _definitionChanged = true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(FormStrings.page('waitlistRetry'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(FormStrings.page('waitlistRetry'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   Future<void> _showOrderPreview(BuildContext scrollContext) async {
@@ -562,78 +736,30 @@ class _FormPageState extends State<FormPage> {
     }
     TextInput.finishAutofillContext();
     final ticket = formHolder?.getTicket();
-    if (ticket != null &&
-        (ticket.tickets.isEmpty || ticket.tickets.length > ticket.maxTickets)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(WaitlistStrings.text('FORM_CAPACITY_EXCEEDED'))),
-      );
+    final valid = await FormHelper.saveValidateAndScroll(
+      formHolder!,
+      reveal: _revealFieldPage,
+    );
+    if (valid && mounted && ticket != null && !_checkParticipants(ticket)) {
+      await _revealFieldPage(ticket.id);
       return;
     }
-    var valid = await FormHelper.saveValidateAndScroll(formHolder!);
     if (!mounted) return;
     if (valid && !await _checkRoomCapacity()) return;
     if (!mounted || formHolder?.controller?.reservationPending == true) return;
     setState(() {});
-    if (valid &&
-        !form!.definition.demoSimulation &&
+    final joinsWaitlist =
         form!.definition.isWaitlist &&
-        _offerBundle == null) {
+        _offerBundle == null &&
+        !form!.definition.demoSimulation &&
+        !_previewOnly;
+    if (valid && joinsWaitlist && formHolder!.pages.isEmpty) {
       final confirmed = await DialogHelper.showConfirmationDialog(
         context,
         WaitlistStrings.title,
         WaitlistStrings.explanation,
       );
-      if (!confirmed || !mounted) return;
-      setState(() => _isLoading = true);
-      try {
-        final data = FormHelper.getDataFromForm(formHolder!);
-        final payload = <String, dynamic>{
-          'form': form!.definition.key,
-          'fields': data['fields'],
-          'tickets': [
-            for (final person in (data['ticket'] as List? ?? []))
-              {
-                'fields': [
-                  for (final field in person['fields'])
-                    {
-                      for (final entry in (field as Map).entries)
-                        if (int.tryParse(entry.key.toString()) != null)
-                          entry.key.toString(): entry.value,
-                    },
-                ],
-              },
-          ],
-        };
-        for (final field in formHolder!.fields) {
-          if (['email', 'name', 'surname', 'phone'].contains(field.fieldType))
-            payload[field.fieldType] = field.getValue(_formKey);
-        }
-        final result = await _waitlist.command('register', payload);
-        if (result['orderOverviewUrl'] is String) {
-          final scope = CustomerOrderScope.fromUri(
-            Uri.parse(result['orderOverviewUrl']),
-          );
-          if (mounted)
-            setState(() {
-              _overviewScope = scope;
-              _showOverview = scope != null;
-            });
-          _replaceOverviewUrl();
-          return;
-        }
-        if (mounted)
-          setState(() {
-            _waitlistMessage =
-                '${WaitlistStrings.registered} ${result['order']?['order_symbol'] ?? ''}. ${WaitlistStrings.explanation} ${WaitlistStrings.queued}';
-          });
-      } catch (e) {
-        if (mounted)
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${WaitlistStrings.stale} ($e)')),
-          );
-      } finally {
-        if (mounted) setState(() => _isLoading = false);
-      }
+      if (confirmed && mounted) await _registerWaitlist();
       return;
     }
     if (valid &&
@@ -644,51 +770,57 @@ class _FormPageState extends State<FormPage> {
       final confirmedDiscount = _discountQuote == null
           ? null
           : Map<String, dynamic>.unmodifiable(_discountQuote!);
-      final confirmedTotal =
-          (confirmedDiscount?['net'] as num?)?.toDouble() ??
-          formSession?.totalPrice ??
-          0;
+      final confirmedTotal = joinsWaitlist
+          ? 0.0
+          : (confirmedDiscount?['net'] as num?)?.toDouble() ??
+                formSession?.totalPrice ??
+                0;
       RouterService.pushOverlayState('order-preview');
       setState(() {
         _isOrderPreviewVisible = true;
       });
 
-      await showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) {
-          // Inherit the theme from the current context (which has the form's custom theme)
-          return Theme(
-            data: _buildFormTheme(context),
-            child: OrderPreviewScreen(
-              organizationIdentity: form?.organizationIdentity,
-              formHolder: formHolder!,
-              totalPrice: confirmedTotal,
-              discount: confirmedDiscount,
-              payments: form!.definition.payments,
-              paymentSurface: paymentSurface(),
-              metaSurchargeSums: formSession?.metaSurchargeSums ?? const {},
-              onSendPressed: () => _sendOrder(confirmedDiscount),
-              // When user clicks Close in UI, we just pop the sheet.
-              // verification of _isOrderPreviewVisible in whenComplete will handle history sync.
-
-              // verification of _isOrderPreviewVisible in whenComplete will handle history sync.
-              onClose: () => Navigator.of(context).pop(),
-              tone: form!.definition.data?[FormMetadata.metaCommunicationTone],
-              hasTickets: FeatureService.usesTicketTerminology(
-                features: form!.occasion?.features,
-              ),
-            ),
-          );
-        },
-      ).whenComplete(() {
-        // If flag is still true, it means the sheet was closed via swipe or UI close button,
-        // (not by our back button handler which sets it to false first).
-        // So we need to sync history (pop the hash).
-        if (_isOrderPreviewVisible) {
-          _hideOrderPreview();
-        }
-      });
+      final confirmed =
+          await showModalBottomSheet<bool>(
+            context: context,
+            isScrollControlled: true,
+            builder: (sheetContext) {
+              // Inherit the theme from the current context (which has the form's custom theme)
+              return Theme(
+                data: _buildFormTheme(context),
+                child: OrderPreviewScreen(
+                  organizationIdentity: form?.organizationIdentity,
+                  formHolder: formHolder!,
+                  totalPrice: confirmedTotal,
+                  discount: confirmedDiscount,
+                  payments: form!.definition.payments,
+                  paymentSurface: paymentSurface(),
+                  metaSurchargeSums: formSession?.metaSurchargeSums ?? const {},
+                  joinsWaitlist: joinsWaitlist,
+                  onSendPressed: joinsWaitlist
+                      ? () => Navigator.of(sheetContext).pop(true)
+                      : () => _sendOrder(confirmedDiscount),
+                  onClose: () => Navigator.of(context).pop(),
+                  tone: form!
+                      .definition
+                      .data?[FormMetadata.metaCommunicationTone],
+                  hasTickets: FeatureService.usesTicketTerminology(
+                    features: form!.occasion?.features,
+                  ),
+                ),
+              );
+            },
+          ).whenComplete(() {
+            // If flag is still true, it means the sheet was closed via swipe or UI close button,
+            // (not by our back button handler which sets it to false first).
+            // So we need to sync history (pop the hash).
+            if (_isOrderPreviewVisible) {
+              _hideOrderPreview();
+            }
+          });
+      if (confirmed == true && joinsWaitlist && mounted) {
+        await _registerWaitlist();
+      }
     }
   }
 
@@ -702,7 +834,7 @@ class _FormPageState extends State<FormPage> {
         form == null ||
         formHolder?.controller?.reservationPending == true)
       return;
-    if (form!.demoSimulation) {
+    if (form!.demoSimulation || _previewOnly) {
       _hideOrderPreview();
       setState(() => _demoCompleted = true);
       return;
@@ -762,6 +894,9 @@ class _FormPageState extends State<FormPage> {
                 },
               );
             } on WaitlistCommandException catch (e) {
+              if (mounted && e.data['errorCode'] == 'FORM_DEFINITION_CHANGED') {
+                setState(() => _definitionChanged = true);
+              }
               if (mounted &&
                   [
                     'DISCOUNT_QUOTE_CHANGED',
@@ -776,6 +911,11 @@ class _FormPageState extends State<FormPage> {
             data,
             reusePendingOnly: reusePendingOnly,
           );
+          if (mounted &&
+              response.data is Map &&
+              response.data['errorCode'] == 'FORM_DEFINITION_CHANGED') {
+            setState(() => _definitionChanged = true);
+          }
           if (response.data is Map &&
               {
                 'STRIPE_PRICE_CHANGED',
@@ -838,7 +978,8 @@ class _FormPageState extends State<FormPage> {
     );
 
     if (!mounted) return;
-    if (_paymentReviewRequired && _isOrderPreviewVisible) {
+    if ((_paymentReviewRequired || _definitionChanged) &&
+        _isOrderPreviewVisible) {
       Navigator.of(context)
           .pop(); // Retire the stale quote after closing its error.
       _scrollToTop();
@@ -1121,224 +1262,288 @@ class _FormPageState extends State<FormPage> {
         ),
       );
     } else {
-      // Main Form Content
+      final paged = formHolder?.pages.isNotEmpty == true;
+      final showPrice =
+          form?.definition.isWaitlist != true &&
+          (formSession?.totalPrice ?? 0) > 0;
+      final formContent = Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: StylesConfig.formMaxWidth),
+          child: Builder(
+            builder: (scrollContext) {
+              return SingleChildScrollView(
+                controller: _scrollController,
+                child: Padding(
+                  padding: const EdgeInsets.all(12.0),
+                  child: Column(
+                    children: [
+                      if (form!.demoSimulation)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Text(
+                            FormStrings.demoNotice,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      if (showPreview)
+                        Container(
+                          width: double.infinity,
+                          color: Colors.orangeAccent,
+                          padding: const EdgeInsets.all(8.0),
+                          margin: const EdgeInsets.only(bottom: 16.0),
+                          child: Text(
+                            FormStrings.previewMode,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ),
+                      if (formHolder == null)
+                        const Center(child: CircularProgressIndicator())
+                      else
+                        FormBuilder(
+                          key: _formKey,
+                          onChanged: () {
+                            if (_discountQuote != null)
+                              setState(() => _discountQuote = null);
+                          },
+                          child: Builder(
+                            builder: (context) {
+                              formHolder!.continuePage =
+                                  formHolder!.pages.isEmpty
+                                  ? null
+                                  : () => _continueForm(scrollContext);
+                              return AutofillGroup(
+                                child: Column(
+                                  children: [
+                                    if (form!.definition.header != null)
+                                      Column(
+                                        children: [
+                                          HtmlView(
+                                            html: form!.definition.header!,
+                                            isSelectable: true,
+                                          ),
+                                          const SizedBox(height: 16),
+                                        ],
+                                      ),
+                                    if (_definitionChanged ||
+                                        _changedCapacityForm != null ||
+                                        _paymentReviewRequired)
+                                      Column(
+                                        children: [
+                                          Text(
+                                            _definitionChanged
+                                                ? FormStrings.page('changed')
+                                                : _paymentReviewRequired
+                                                ? PaymentMethodStrings.text(
+                                                    _paymentChangeReason == 'STRIPE_RECIPIENT_CHANGED'
+                                                        ? 'reason_recipient_changed'
+                                                        : 'priceChanged',
+                                                  )
+                                                : WaitlistStrings.text(
+                                                    'FORM_CAPACITY_EXCEEDED',
+                                                  ),
+                                          ),
+                                          TextButton(
+                                            onPressed: _refreshingChangedForm
+                                                ? null
+                                                : _applyChangedCapacity,
+                                            child: Text(
+                                              (_changedCapacityForm
+                                                          ?.definition
+                                                          .isWaitlist ??
+                                                      false)
+                                                  ? WaitlistStrings.text(
+                                                      'regularToWaitlist',
+                                                    )
+                                                  : CommonStrings.refresh,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    if (form!.definition.isWaitlist)
+                                      Text(
+                                        '${WaitlistStrings.title}. ${WaitlistStrings.explanation}',
+                                      ),
+                                    if (_offerBundle == null &&
+                                        form!.definition.isWaitlist &&
+                                        form!.definition.showWaitlistCount &&
+                                        form!.definition.capacity != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 16),
+                                        child: Text.rich(
+                                          TextSpan(
+                                            children: [
+                                              TextSpan(
+                                                text: WaitlistStrings
+                                                    .countSummary
+                                                    .split('{count}')
+                                                    .first,
+                                              ),
+                                              TextSpan(
+                                                text: formatDisplayNumber(
+                                                  form!
+                                                          .definition
+                                                          .capacity!
+                                                          .waitingPeople +
+                                                      form!
+                                                          .definition
+                                                          .capacity!
+                                                          .offeredPlaces,
+                                                ),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              TextSpan(
+                                                text: WaitlistStrings
+                                                    .countSummary
+                                                    .split('{count}')
+                                                    .last,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    if (_offerBundle != null) ...[
+                                      _buildOverview(),
+                                      _buildWaitlistPeople(),
+                                    ],
+                                    if (_offerBundle == null &&
+                                        form!
+                                                .definition
+                                                .capacity
+                                                ?.showRemaining ==
+                                            true &&
+                                        form!
+                                                .definition
+                                                .capacity
+                                                ?.remainingPublic !=
+                                            null)
+                                      Text(
+                                        '${WaitlistStrings.remaining}: ${form!.definition.capacity!.remainingPublic}',
+                                      ),
+                                    if (formHolder!.pages.isEmpty)
+                                      ...FormHelper.getAllFormFields(
+                                        context,
+                                        _formKey,
+                                        formHolder!,
+                                      )
+                                    else
+                                      FormPageFields(
+                                        formKey: _formKey,
+                                        holder: formHolder!,
+                                      ),
+                                    if (_discountEnabled &&
+                                        !formHolder!.hasNextPage)
+                                      DiscountCodeEntry(
+                                        controller: _discountCodeController,
+                                        busy: _discountBusy,
+                                        quote: _discountQuote,
+                                        error: _discountError,
+                                        onChanged: () => setState(
+                                          () => _discountQuote = null,
+                                        ),
+                                        onApply: () {
+                                          _quoteDiscount();
+                                        },
+                                        onRemove: () {
+                                          setState(() {
+                                            _discountCodeController.clear();
+                                            _discountQuote = null;
+                                            _discountError = null;
+                                          });
+                                        },
+                                      ),
+                                    const SizedBox(height: 32),
+                                    if (formHolder!.activePage > 0)
+                                      TextButton(
+                                        onPressed: () => _openFormPage(
+                                          formHolder!.activePage - 1,
+                                        ),
+                                        child: Text(FormStrings.page('back')),
+                                      ),
+                                    ButtonsHelper.primaryButton(
+                                      context: context,
+                                      onPressed:
+                                          (_isLoading ||
+                                              formHolder
+                                                      ?.controller
+                                                      ?.reservationPending ==
+                                                  true ||
+                                              (!_definitionChanged &&
+                                                  formHolder!.pages.isEmpty &&
+                                                  !form!
+                                                      .definition
+                                                      .isWaitlist &&
+                                                  (formSession?.totalProducts ??
+                                                          0) ==
+                                                      0))
+                                          ? null
+                                          : _definitionChanged
+                                          ? _applyChangedCapacity
+                                          : () => _continueForm(scrollContext),
+                                      label: _definitionChanged
+                                          ? CommonStrings.refresh
+                                          : formHolder!.hasNextPage
+                                          ? FormStrings.page('next')
+                                          : formHolder!.pages.isNotEmpty
+                                          ? FormStrings.page('review')
+                                          : form!.definition.isWaitlist
+                                          ? WaitlistStrings.register
+                                          : (_offerId != null
+                                                ? WaitlistStrings.accept
+                                                : FormStrings.buttonContinue),
+                                      isLoading: _isLoading,
+                                      height: 50.0,
+                                      width: 250.0,
+                                    ),
+                                    const SizedBox(height: 32),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      OrganizationIdentityFooter(
+                        identity:
+                            form?.organizationIdentity ?? _terminalIdentity,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
       bodyContent = SafeArea(
         child: Stack(
           children: [
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: StylesConfig.formMaxWidth,
-                ),
-                child: Builder(
-                  builder: (scrollContext) {
-                    return SingleChildScrollView(
-                      controller: _scrollController,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12.0),
-                        child: Column(
-                          children: [
-                            if (form!.demoSimulation)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: Text(
-                                  FormStrings.demoNotice,
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            if (showPreview)
-                              Container(
-                                width: double.infinity,
-                                color: Colors.orangeAccent,
-                                padding: const EdgeInsets.all(8.0),
-                                margin: const EdgeInsets.only(bottom: 16.0),
-                                child: Text(
-                                  FormStrings.previewMode,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Colors.black,
-                                  ),
-                                ),
-                              ),
-                            if (formHolder == null)
-                              const Center(child: CircularProgressIndicator())
-                            else
-                              FormBuilder(
-                                key: _formKey,
-                                onChanged: () {
-                                  if (_discountQuote != null)
-                                    setState(() => _discountQuote = null);
-                                },
-                                child: Builder(
-                                  builder: (context) {
-                                    return AutofillGroup(
-                                      child: Column(
-                                        children: [
-                                          if (form!.definition.header != null)
-                                            Column(
-                                              children: [
-                                                HtmlView(
-                                                  html:
-                                                      form!.definition.header!,
-                                                  isSelectable: true,
-                                                ),
-                                                const SizedBox(height: 16),
-                                              ],
-                                            ),
-                                          if (_changedCapacityForm != null ||
-                                              _paymentReviewRequired)
-                                            Column(
-                                              children: [
-                                                Text(
-                                                  _paymentReviewRequired
-                                                      ? PaymentMethodStrings.text(
-                                                          _paymentChangeReason == 'STRIPE_RECIPIENT_CHANGED'
-                                                              ? 'reason_recipient_changed'
-                                                              : 'priceChanged',
-                                                        )
-                                                      : WaitlistStrings.text(
-                                                          'FORM_CAPACITY_EXCEEDED',
-                                                        ),
-                                                ),
-                                                TextButton(
-                                                  onPressed:
-                                                      _refreshingChangedForm
-                                                      ? null
-                                                      : _applyChangedCapacity,
-                                                  child: Text(
-                                                    (_changedCapacityForm
-                                                                ?.definition
-                                                                .isWaitlist ??
-                                                            false)
-                                                        ? WaitlistStrings.text(
-                                                            'regularToWaitlist',
-                                                          )
-                                                        : CommonStrings.refresh,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          if (form!.definition.isWaitlist)
-                                            Text(
-                                              '${WaitlistStrings.title}. ${WaitlistStrings.explanation}',
-                                            ),
-                                          if (_offerBundle == null &&
-                                              form!.definition.isWaitlist &&
-                                              form!.definition.showWaitlistCount &&
-                                              form!.definition.capacity != null)
-                                            Padding(
-                                              padding: const EdgeInsets.only(top: 16),
-                                              child: Text.rich(TextSpan(children: [
-                                                TextSpan(text: WaitlistStrings.countSummary.split('{count}').first),
-                                                TextSpan(
-                                                  text: formatDisplayNumber(
-                                                    form!.definition.capacity!.waitingPeople +
-                                                    form!.definition.capacity!.offeredPlaces,
-                                                  ),
-                                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                                ),
-                                                TextSpan(text: WaitlistStrings.countSummary.split('{count}').last),
-                                              ])),
-                                            ),
-                                          if (_offerBundle != null) ...[
-                                            _buildOverview(),
-                                            _buildWaitlistPeople(),
-                                          ],
-                                          if (_offerBundle == null &&
-                                              form!
-                                                      .definition
-                                                      .capacity
-                                                      ?.showRemaining ==
-                                                  true &&
-                                              form!
-                                                      .definition
-                                                      .capacity
-                                                      ?.remainingPublic !=
-                                                  null)
-                                            Text(
-                                              '${WaitlistStrings.remaining}: ${form!.definition.capacity!.remainingPublic}',
-                                            ),
-                                          ...FormHelper.getAllFormFields(
-                                            context,
-                                            _formKey,
-                                            formHolder!,
-                                          ),
-                                          if (_discountEnabled)
-                                            DiscountCodeEntry(
-                                              controller:
-                                                  _discountCodeController,
-                                              busy: _discountBusy,
-                                              quote: _discountQuote,
-                                              error: _discountError,
-                                              onChanged: () => setState(
-                                                () => _discountQuote = null,
-                                              ),
-                                              onApply: () {
-                                                _quoteDiscount();
-                                              },
-                                              onRemove: () {
-                                                setState(() {
-                                                  _discountCodeController
-                                                      .clear();
-                                                  _discountQuote = null;
-                                                  _discountError = null;
-                                                });
-                                              },
-                                            ),
-                                          const SizedBox(height: 32),
-                                          ButtonsHelper.primaryButton(
-                                            context: context,
-                                            onPressed:
-                                                (_isLoading ||
-                                                    formHolder
-                                                            ?.controller
-                                                            ?.reservationPending ==
-                                                        true ||
-                                                    (!form!
-                                                            .definition
-                                                            .isWaitlist &&
-                                                        (formSession?.totalProducts ??
-                                                                0) ==
-                                                            0))
-                                                ? null
-                                                : () => _showOrderPreview(
-                                                    scrollContext,
-                                                  ),
-                                            label: form!.definition.isWaitlist
-                                                ? WaitlistStrings.register
-                                                : (_offerId != null
-                                                      ? WaitlistStrings.accept
-                                                      : FormStrings
-                                                            .buttonContinue),
-                                            isLoading: _isLoading,
-                                            height: 50.0,
-                                            width: 250.0,
-                                          ),
-                                          const SizedBox(height: 32),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            OrganizationIdentityFooter(
-                              identity:
-                                  form?.organizationIdentity ??
-                                  _terminalIdentity,
-                            ),
-                          ],
-                        ),
+            if (paged)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showPrice)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: _buildPriceAndTicketInfo(),
                       ),
-                    );
-                  },
-                ),
-              ),
-            ),
+                    ),
+                  Expanded(child: formContent),
+                ],
+              )
+            else
+              formContent,
             _buildSeatReservationOverlay(),
-            if (form?.definition.isWaitlist != true) _buildPriceAndTicketInfo(),
+            if (!paged && showPrice)
+              Positioned(top: 16, right: 16, child: _buildPriceAndTicketInfo()),
           ],
         ),
       );
@@ -1448,7 +1653,23 @@ class _FormPageState extends State<FormPage> {
     final review = _paymentReviewRequired;
     setState(() => _refreshingChangedForm = true);
     try {
-      var latest = review && widget.formLink != null
+      final definitionChanged = _definitionChanged;
+      Map<String, dynamic>? latestOffer;
+      if (definitionChanged && _offerId != null) {
+        latestOffer = await _waitlist.read(
+          token: _waitlistToken,
+          offerId: _offerId,
+          orderId: _waitlistOrderId,
+        );
+        if (!mounted || formHolder != previousHolder) return;
+        if (latestOffer['form'] == null) {
+          await loadData(continueOffer: true);
+          return;
+        }
+      }
+      var latest = latestOffer != null
+          ? FormBundle.fromJson(Map<String, dynamic>.from(latestOffer['form']))
+          : (review || definitionChanged) && widget.formLink != null
           ? await DbForms.getFormFromLink(widget.formLink!)
           : _changedCapacityForm;
       if (latest == null || !mounted || formHolder != previousHolder) return;
@@ -1460,16 +1681,37 @@ class _FormPageState extends State<FormPage> {
           ))
         return;
       if (!mounted) return;
-      // Preserve the hold capability, but never prices from an old seat model.
-      latest = latest.withDefinition(
-        latest.definition.copyWith(secret: form!.definition.secret),
-      );
-      final refreshed = latest;
+      // Read the active hold from the controller. A new reservation can have
+      // replaced the secret that arrived with the original form definition.
+      final previousController = previousHolder.controller!;
+      final keepsPlan =
+          !latest.definition.isWaitlist &&
+          latest.definition.blueprint != null &&
+          latest.definition.blueprint == previousController.blueprintId;
+      final refreshed = keepsPlan
+          ? latest.withDefinition(
+              latest.definition.copyWith(secret: previousController.secret),
+            )
+          : latest;
+      final refreshedSelection = latestOffer == null
+          ? null
+          : selectableWaitlistOfferTickets(latestOffer)
+                .where(_selectedTicketIds.contains)
+                .take((latestOffer['pendingCount'] as num).toInt())
+                .toSet();
       final previousTickets =
-          previousHolder.getTicket()?.tickets ?? <FormTicketModel>[];
+          previousHolder
+              .getTicket()
+              ?.tickets
+              .where(
+                (ticket) =>
+                    refreshedSelection == null ||
+                    refreshedSelection.contains(ticket.ticketId),
+              )
+              .toList() ??
+          <FormTicketModel>[];
       final refreshedSeats = <int, BlueprintSeat>{};
-      if (!refreshed.definition.isWaitlist &&
-          previousTickets.any((ticket) => ticket.seat != null)) {
+      if (keepsPlan && previousTickets.any((ticket) => ticket.seat != null)) {
         final blueprintId = refreshed.definition.blueprint;
         if (blueprintId == null) throw StateError('Missing blueprint');
         final blueprint = await DbForms.getBlueprint(
@@ -1489,6 +1731,7 @@ class _FormPageState extends State<FormPage> {
       }
       if (!mounted || formHolder != previousHolder) return;
       final holder = FormHolder.fromDefinition(refreshed.definition);
+      holder.restorePage(previousHolder);
       void restoreFields(
         List<FieldHolder> target,
         List<FieldHolder> previous,
@@ -1498,7 +1741,7 @@ class _FormPageState extends State<FormPage> {
           final old = previous.firstWhereOrNull(
             (candidate) => candidate.id == field.id,
           );
-          if (old == null) continue;
+          if (old == null || old.fieldType != field.fieldType) continue;
           final value = old.getValue(key);
           if (field is OptionsFieldProductHolder) {
             final values = value is List ? value : [value];
@@ -1534,7 +1777,8 @@ class _FormPageState extends State<FormPage> {
         previousHolder.fields,
         previousHolder.controller!.globalKey,
       );
-      holder.getTicket()?.tickets = previousTickets.map((person) {
+      final ticketHolder = holder.getTicket();
+      ticketHolder?.tickets = previousTickets.map((person) {
         final fields = FormHolder.fromDefinition(refreshed.definition)
             .getTicket()!
             .fields;
@@ -1553,14 +1797,31 @@ class _FormPageState extends State<FormPage> {
         formHolder = holder;
         _changedCapacityForm = null;
         _paymentChangeReason = null;
-        holder.controller = FormHolderController(
-          globalKey: _formKey,
-          secret: refreshed.definition.secret,
-          blueprintId: refreshed.definition.blueprint,
-          formKey: refreshed.definition.key,
-          showSeatReservation: _showSeatReservation,
-          onCloseSeatReservation: _hideSeatReservation,
-        );
+        _definitionChanged = false;
+        if (latestOffer != null && refreshedSelection != null) {
+          _offerBundle = latestOffer;
+          _selectedTicketIds
+            ..clear()
+            ..addAll(refreshedSelection);
+          _ticketDrafts.clear();
+          ticketHolder
+            ?..fixedTickets = true
+            ..maxTickets = (latestOffer['pendingCount'] as num).toInt();
+        }
+        holder.controller =
+            FormHolderController(
+                globalKey: _formKey,
+                secret: refreshed.definition.secret,
+                blueprintId: refreshed.definition.blueprint,
+                formKey: refreshed.definition.key,
+                showSeatReservation: _showSeatReservation,
+                onCloseSeatReservation: _hideSeatReservation,
+              )
+              ..capabilityStore = previousController.capabilityStore
+              ..capability = keepsPlan ? previousController.capability : null
+              ..reservationExpiresAt = keepsPlan
+                  ? previousController.reservationExpiresAt
+                  : null;
         formSession = FormSession(
           form: refreshed,
           formHolder: holder,
@@ -1575,7 +1836,11 @@ class _FormPageState extends State<FormPage> {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
       formSession!.recalculateTotals();
-      if (review && !refreshed.definition.isWaitlist)
+      if (definitionChanged) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(FormStrings.page('changed'))));
+      }
+      if (review && !definitionChanged && !refreshed.definition.isWaitlist)
         await _showOrderPreview(context);
     } catch (_) {
       if (mounted)
@@ -1731,6 +1996,9 @@ class _FormPageState extends State<FormPage> {
         : DateFormat.yMd().add_jm().format(
             expires.toOccasionTime(bundle['timeZone'] as String?),
           );
+    final selectable = manage
+        ? null
+        : selectableWaitlistOfferTickets(bundle).toSet();
     final canDecline = _selectedTicketIds.every(
       (id) => (bundle['slots'] as List).any(
         (s) => s['ticketId'] == id && s['outcome'] == 'pending',
@@ -1774,13 +2042,7 @@ class _FormPageState extends State<FormPage> {
                       'cancelled',
                       'withdrawn',
                     ].contains(person['lifecycle']) ||
-                    (!manage &&
-                        person['lifecycle'] == 'offered' &&
-                        !(bundle['slots'] as List).any(
-                          (s) =>
-                              s['ticketId'] == person['id'] &&
-                              s['outcome'] == 'pending',
-                        )))
+                    (selectable != null && !selectable.contains(person['id'])))
                 ? null
                 : (checked) {
                     if (checked == true &&
@@ -1986,7 +2248,7 @@ class _FormPageState extends State<FormPage> {
         setState(() {});
       });
 
-      final capabilityStore = form!.demoSimulation
+      final capabilityStore = form!.demoSimulation || _previewOnly
           ? null
           : ReservationCapabilityStore(
               backend: Supabase.instance.client.rest.url,

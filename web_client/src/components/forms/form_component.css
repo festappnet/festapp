@@ -393,20 +393,71 @@ body.dark-mode .option-description {
     margin-bottom: 24px;
 }
 
+[data-form-step] > h2 {
+    margin-block: 0 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+.form-step-progress {
+    scroll-margin-block-start: 1rem;
+    font-size: 0.875em;
+    font-variant-numeric: tabular-nums;
+    margin-block: 0 0.375rem;
+}
+
+.form-step-description {
+    margin-block: 0 1.25rem;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+body:has(.order-preview-overlay:is(.visible, .closing)) > #floating-price-widget[data-paged] {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+@media (max-width: 960px) {
+    html:not(.festapp-embed) body:has(> #floating-price-widget[data-paged]) #form-page-container {
+        padding-block-start: calc(var(--embed-price-height, 48px) + 32px);
+    }
+
+    html:has(body > #floating-price-widget[data-paged]) .form-step-progress {
+        scroll-margin-block-start: calc(var(--embed-price-height, 48px) + 32px);
+    }
+}
+
 /* Actions */
+.form-actions--steps {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+}
+
+.form-actions--steps .btn {
+    max-inline-size: 100%;
+    min-block-size: 48px;
+    text-transform: none;
+    overflow-wrap: anywhere;
+}
+
+.form-step-back[hidden] {
+    display: none;
+}
+
 .form-actions {
-    margin-top: calc(32px * var(--font-scale));
+    margin-top: calc(32px * var(--font-scale, 1));
     text-align: center;
     margin-bottom: 0;
 }
 
 .btn {
-    padding: calc(12px * var(--font-scale)) calc(32px * var(--font-scale));
+    padding: calc(12px * var(--font-scale, 1)) calc(32px * var(--font-scale, 1));
     border: none;
     border-radius: 8px; /* Rectangular to match cards */
     cursor: pointer;
     font-family: var(--font-family-base, inherit); /* Ensure custom font */
-    font-size: calc(16px * var(--font-scale));
+    font-size: calc(16px * var(--font-scale, 1));
     font-weight: 600 !important; /* Bit bolder (SemiBold) attempting synthesis or fallback to Bold */
     text-transform: uppercase;
     letter-spacing: 0.5px;

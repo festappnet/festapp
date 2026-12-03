@@ -171,7 +171,11 @@ void main() {
     ...options(),
     'bank': {'available': true},
   };
-  const capabilities = ['cash_reservations', 'no_payment_deadline'];
+  const capabilities = [
+    'cash_reservations',
+    'no_payment_deadline',
+    'form_pages_v1',
+  ];
   Future<FormHolder> confirm(
     WidgetTester tester, {
     required Map<String, dynamic> payments,

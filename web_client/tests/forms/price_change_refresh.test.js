@@ -141,3 +141,38 @@ test('recipient change mandates fresh catalog/recipient review, preserves answer
     assert.equal(error.querySelector('.result-subtitle').textContent, CommonStrings.refresh);
   } finally { DbForms.getFormByLink = read; }
 });
+
+test('fresh read requires a new hold when a previously reserved seat is available again', () => {
+  const next = new FormSession(model());
+  next.restoreDraft(previous(), [{id: 40, state: 'available', productModel: {price: 300}}]);
+  assert.equal(next.state.tickets[0].fields[0].name, 'Alex');
+  assert.equal(next.payload.ticket[0].spot, undefined);
+});
+
+test('removed choices disappear from restored answers without clearing surviving choices', () => {
+  const fields = optionValues => [
+    {id: 51, type: 'select_one', data: {options: optionValues.map(value => ({value}))}},
+    {id: 52, type: 'select_many', data: {options: optionValues.map(value => ({value}))}},
+  ];
+  const old = new FormSession(new FormModel({fields: fields(['Morning', 'Evening'])}));
+  old.state.fields.set('51', 'Morning');
+  old.state.fields.set('52', 'Morning | Evening');
+  const current = new FormSession(new FormModel({fields: fields(['Evening'])}));
+  current.restoreDraft(old);
+  assert.equal(current.state.fields.get('51'), '');
+  assert.equal(current.state.fields.get('52'), 'Evening');
+});
+
+test('a late offer read cannot replace the form the visitor navigated to', async () => {
+  const page = new FormPage(document.querySelector('main'));
+  const old = previous();
+  page.currentSession = old;
+  page.waitlistScope = {offerId: 'original'};
+  let complete;
+  page.waitlistCommands = {read: () => new Promise(resolve => { complete = resolve; })};
+  page.renderWaitlistManagement = () => assert.fail('obsolete offer must not render');
+  const refresh = page.refreshOffer(old.formModel, true);
+  page.currentSession = new FormSession(model());
+  complete({pendingCount: 0});
+  assert.equal(await refresh, false);
+});

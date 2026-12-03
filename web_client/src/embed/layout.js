@@ -73,7 +73,10 @@ export class EmbedLayout {
         }
         const rect = element.getBoundingClientRect();
         const height = Math.min(limits.heightMax, Math.max(0, rect.height || rect.bottom - rect.top));
-        const y = Math.max(0, (block === 'end' ? rect.bottom : rect.top) + this.win.scrollY);
+        const margin = block === 'start'
+            ? Number.parseFloat(this.win.getComputedStyle?.(element).scrollMarginTop) || 0
+            : 0;
+        const y = Math.max(0, (block === 'end' ? rect.bottom : rect.top) + this.win.scrollY - margin);
         if (this.origin && this.autoHeight !== false && this.height <= limits.heightMax) {
             // scrollIntoView also scrolls ancestor frames. Only the host may
             // move the page for a naturally sized embed.

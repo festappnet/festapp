@@ -99,11 +99,29 @@ body.dark-mode .order-preview-header h2 {
     border: none;
     cursor: pointer;
     color: var(--text-color, #000);
-    padding: 8px;
+    inline-size: 44px;
+    block-size: 44px;
 }
 
-.btn-close-preview .material-icons {
-    font-size: 28.8px; /* 24 * 1.2 */
+.btn-close-preview::before,
+.btn-close-preview::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    pointer-events: none;
+}
+
+.btn-close-preview::before {
+    transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.btn-close-preview::after {
+    transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 /* Scrollable Body */
@@ -149,6 +167,7 @@ body.dark-mode .order-preview-header h2 {
 }
 
 .preview-label {
+    overflow-wrap: anywhere;
     margin-right: 0;
     margin-bottom: 2px;
     font-size: 0.85rem;
@@ -170,6 +189,8 @@ body.dark-mode .preview-label {
 }
 
 .preview-value {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
     font-weight: 600; /* Slightly bolder */
     font-size: 1.1rem;
     flex: 1; /* Take available space */
@@ -262,6 +283,24 @@ body.dark-mode .ticket-header-title {
     text-transform: uppercase;
     letter-spacing: 0.5px;
     transition: background-color 0.2s, filter 0.2s;
+}
+
+.preview-actions--paged {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.preview-actions--paged button {
+    flex: 1 1 12rem;
+    min-block-size: 48px;
+    text-transform: none;
+    overflow-wrap: anywhere;
+}
+
+.preview-actions--paged .btn-back-to-form {
+    background: transparent;
+    color: inherit;
+    border: 1px solid var(--divider-color, currentColor);
 }
 
 /* Deposit Section */

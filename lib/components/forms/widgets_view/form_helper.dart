@@ -172,53 +172,60 @@ class FormHelper {
     }
   }
 
-  static Future<bool> saveValidateAndScroll(FormHolder formHolder) async {
-    // Phase 1: Validate all forms without scrolling immediately.
-    bool mainFormValid =
-        formHolder.controller!.globalKey.currentState?.saveAndValidate() ??
-            false;
-    bool ticketsValid = true;
+  static Future<bool> saveValidateAndScroll(
+    FormHolder formHolder, {
+    Set<int>? fieldIds,
+    Future<void> Function(int fieldId)? reveal,
+  }) async {
+    final main = formHolder.controller!.globalKey.currentState;
+    if (main == null) return false;
+    final ticket = formHolder.getTicket();
+    final nested = [
+      if (ticket != null && (fieldIds == null || fieldIds.contains(ticket.id)))
+        for (final person in ticket.tickets) person.ticketKey.currentState,
+    ];
+    bool includes(FormBuilderState form, String name) =>
+        form != main ||
+        fieldIds == null ||
+        fieldIds.contains(int.tryParse(name));
+    int? rootId(FormBuilderState form, String name) =>
+        form == main ? int.tryParse(name) : ticket?.id;
+    final invalid = <(FormBuilderState, String, FormBuilderFieldState)>[];
 
-    // Store keys of forms that are invalid.
-    final List<GlobalKey<FormBuilderState>> invalidFormKeys = [];
-
-    if (!mainFormValid) {
-      invalidFormKeys.add(formHolder.controller!.globalKey);
-    }
-
-    var ticketHolder = formHolder.getTicket();
-    if (ticketHolder != null) {
-      for (var ticket in ticketHolder.tickets) {
-        bool ticketValid =
-            ticket.ticketKey.currentState?.saveAndValidate() ?? false;
-        if (!ticketValid) {
-          ticketsValid = false;
-          invalidFormKeys.add(ticket.ticketKey);
+    for (final form in [main, ...nested]) {
+      if (form == null) return false;
+      form.save();
+      for (final entry in form.fields.entries) {
+        if (includes(form, entry.key) &&
+            !entry.value.validate(focusOnInvalid: false)) {
+          invalid.add((form, entry.key, entry.value));
         }
       }
     }
-
-    // If everything is valid, return true.
-    if (mainFormValid && ticketsValid) {
-      return formHolder.emailSuffixConfirmations.validate([
-        formHolder.controller!.globalKey.currentState,
-        if (ticketHolder != null)
-          for (final ticket in ticketHolder.tickets)
-            ticket.ticketKey.currentState,
-      ]);
+    if (invalid.isNotEmpty) {
+      final (form, name, field) = invalid.first;
+      final id = rootId(form, name);
+      if (id != null) await reveal?.call(id);
+      if (field.mounted) {
+        field.focus();
+        await Scrollable.ensureVisible(field.context);
+      }
+      return false;
     }
-
-    // Phase 2: Scroll to the first invalid field in the first invalid form.
-    // Assumes that the main form is positioned above ticket forms.
-    if (invalidFormKeys.isNotEmpty) {
-      await scrollToInvalidField(invalidFormKeys.first);
-    }
-
-    return false;
+    return formHolder.emailSuffixConfirmations.validate(
+      [main, ...nested],
+      includes: includes,
+      reveal: (form, name) async {
+        final id = rootId(form, name);
+        if (id != null) await reveal?.call(id);
+      },
+    );
   }
 
-  static Map<String, dynamic> getDataFromForm(FormHolder formHolder,
-      [bool? returnWithType]) {
+  static Map<String, dynamic> getDataFromForm(
+    FormHolder formHolder, [
+    bool? returnWithType,
+  ]) {
     Map<String, dynamic> toReturn = {};
     for (var k in formHolder.fields) {
       var value = getFieldData(formHolder.controller!.globalKey, k);

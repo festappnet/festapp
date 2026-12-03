@@ -20,6 +20,7 @@ export class FormSession extends EventTarget {
     constructor(formModel, {reservationStorage, backend = SupabaseService.endpoint} = {}) {
         super();
         this.formModel = formModel;
+        this.activePage = 0;
         if (backend && formModel.key && (formModel.blueprint || reservationStorage) && !formModel.demoSimulation) {
             this._capabilityStore = new ReservationCapabilityStore(backend, formModel.key,
                 reservationStorage ? {storage: reservationStorage} : {});
@@ -99,21 +100,38 @@ export class FormSession extends EventTarget {
         }
     }
 
+    restorePage(previous) {
+        const previousPage = previous.formModel.pages?.[previous.activePage];
+        const pageIndex = this.formModel.pages?.findIndex(page => page.id === previousPage?.id);
+        this.activePage = pageIndex >= 0 ? pageIndex : 0;
+    }
+
     // Restore answers by stable field/product IDs, never restore quoted prices.
     restoreDraft(previous, freshSpots = [], plan = null) {
+        this.restorePage(previous);
         const optionsFor = def => def.options || def.data?.options || [];
         const restoreValue = (def, value) => {
-            if (def.type !== 'product_type') return value;
+            if (def.type === 'select_one') {
+                return optionsFor(def).some(option => String(option.id ?? option.title ?? option.value) === String(value)) ? value : '';
+            }
+            if (!['product_type', 'select_many'].includes(def.type)) return value;
             const ids = Array.isArray(value) ? value : String(value ?? '').split(' | ');
-            return ids.filter(id => optionsFor(def).some(option => String(option.id) === String(id) && option.isAvailable !== false)).join(' | ');
+            return ids.filter(id => optionsFor(def).some(option =>
+                String(option.id ?? option.title ?? option.value) === String(id) && option.isAvailable !== false
+            )).join(' | ');
         };
+        const fieldsById = model => new Map(model.visibleFields.map(field => [String(field.id), field]));
+        const currentFields = fieldsById(this.formModel);
+        const previousFields = fieldsById(previous.formModel);
         for (const [id, value] of previous.state.fields) {
-            const def = this.formModel.visibleFields.find(field => String(field.id) === String(id));
-            if (def) this.state.fields.set(id, restoreValue(def, value));
+            const def = currentFields.get(String(id));
+            const old = previousFields.get(String(id));
+            if (def && old?.type === def.type) this.state.fields.set(id, restoreValue(def, value));
         }
         this.spotModels = new Map(freshSpots.map(spot => [String(spot.id), spot]));
         const areaQuantities = new Map();
         this.state.tickets = previous.state.tickets.flatMap(ticket => {
+            if (this.formModel.offerBundle && !this.formModel.selectedTicketIds?.includes(ticket.ticketId)) return [];
             const area = ticket._blueprintArea;
             const product = plan?.areaProducts.get(area);
             if (area) {
@@ -127,7 +145,7 @@ export class FormSession extends EventTarget {
             const restored = { ...ticket, fields: [] };
             delete restored.spotPrice;
             const spot = this.spotModels.get(String(ticket.spot));
-            if (spot && ['available', 'selected_by_me'].includes(spot.state) && spot.productModel?.price != null) {
+            if (spot?.state === 'selected_by_me' && spot.productModel?.price != null) {
                 restored.spotPrice = Number(spot.productModel.price);
                 restored.spotName = spot.title;
                 this.state.currency = spot.productModel.currency_code || spot.productModel.currency || this.state.currency;
@@ -180,17 +198,17 @@ export class FormSession extends EventTarget {
      * Fully refreshes the payload from the DOM.
      * Use this on initialization or structure changes (add/remove ticket).
      */
-    refreshPayload(form) {
+    refreshPayload(form, {includeMissingDefaults = false} = {}) {
         if (!form) return;
         
         // 1. Standard Fields (Initial Srape / Sync)
-        if (this.state.fields.size === 0) {
+        if (this.state.fields.size === 0 || includeMissingDefaults) {
            const scrapedPayload = FormDataReader.getPayload(form, this.formModel);
             
             // Populate State from Scraped Payload
             scrapedPayload.fields.forEach(fieldObj => {
                 const key = Object.keys(fieldObj).find(k => k !== 'currency_code');
-                if (key) {
+                if (key && !this.state.fields.has(key)) {
                     this.state.fields.set(key, fieldObj[key]);
                 }
             });

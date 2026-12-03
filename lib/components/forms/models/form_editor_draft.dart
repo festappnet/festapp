@@ -3,6 +3,9 @@ import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:festapp_core/eshop.dart';
 
 import '../form_save_patch.dart';
+
+import 'package:uuid/uuid.dart';
+
 import 'form_field_draft.dart';
 import 'form_bundle.dart';
 
@@ -181,6 +184,110 @@ class FormEditorDraft {
           json['occasion_end_time'] as String? ?? '',
         ),
       );
+  Iterable<FormFieldDraft> get rootFields =>
+      relatedFields.where((field) => field.definition.isTicketField != true);
+
+  bool get validPages {
+    final pages = definition.pages;
+    final ids = pages.map((page) => page.id).toSet();
+    return pages.isEmpty ||
+        (pages.length >= 2 &&
+            pages.every((page) => page.title.trim().isNotEmpty) &&
+            rootFields.every((field) => ids.contains(field.definition.pageId)));
+  }
+
+  void _replacePages(List<FormPageDefinition> pages) {
+    definition = definition.copyWith(
+      pages: [
+        for (final (order, page) in pages.indexed)
+          FormPageDefinition(
+            id: page.id,
+            order: order,
+            title: page.title,
+            description: page.description,
+          ),
+      ],
+    );
+  }
+
+  void addPage(String Function(int index) titleFor) {
+    final pages = [...definition.pages];
+    if (pages.length >= 30) return;
+    if (pages.isEmpty) {
+      final first = FormPageDefinition(
+        id: const Uuid().v4(),
+        order: 0,
+        title: titleFor(0),
+      );
+      pages.add(first);
+      for (final field in rootFields) {
+        moveField(field, first.id);
+      }
+    }
+    pages.add(
+      FormPageDefinition(
+        id: const Uuid().v4(),
+        order: pages.length,
+        title: titleFor(pages.length),
+      ),
+    );
+    _replacePages(pages);
+  }
+
+  void editPage(String id, {String? title, String? description}) {
+    _replacePages([
+      for (final page in definition.pages)
+        if (page.id == id)
+          FormPageDefinition(
+            id: id,
+            order: page.order,
+            title: title ?? page.title,
+            description: description ?? page.description,
+          )
+        else
+          page,
+    ]);
+  }
+
+  void reorderPage(String id, int index) {
+    final pages = [...definition.pages];
+    final page = pages.removeAt(pages.indexWhere((page) => page.id == id));
+    pages.insert(index, page);
+    _replacePages(pages);
+  }
+
+  void moveField(FormFieldDraft field, String? destination) {
+    if (field.definition.isTicketField != true) {
+      field.definition = field.definition.copyWith(pageId: destination);
+    }
+  }
+
+  void removePage(String id, String destination) {
+    final remaining = definition.pages.where((page) => page.id != id).toList();
+    if (remaining.length == 1) {
+      final roots = rootFields.toList();
+      final pageOrder = {
+        for (final page in definition.pages) page.id: page.order,
+      };
+      roots.sort((a, b) {
+        final pageComparison = (pageOrder[a.definition.pageId] ?? 0)
+            .compareTo(pageOrder[b.definition.pageId] ?? 0);
+        return pageComparison != 0
+            ? pageComparison
+            : (a.definition.order ?? 0).compareTo(b.definition.order ?? 0);
+      });
+      for (final (order, field) in roots.indexed) {
+        field.definition = field.definition.copyWith(pageId: null, order: order);
+      }
+      _replacePages([]);
+      return;
+    }
+    for (final field in rootFields.where((field) => field.definition.pageId == id)) {
+      moveField(field, destination);
+    }
+    _replacePages(remaining);
+  }
+
   bool get usesSeatSelection => FormDefinition.usesSeatSelectionIn(
     relatedFields.map((field) => field.definition),
   );

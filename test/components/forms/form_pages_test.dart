@@ -1,0 +1,333 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:festapp_core/forms.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/forms/models/form_editor_draft.dart';
+import 'package:fstapp/components/forms/models/form_field_draft.dart';
+import 'package:fstapp/components/forms/views/form_page.dart';
+import 'package:fstapp/components/forms/views/order_preview_screen.dart';
+import 'package:fstapp/components/forms/waitlist_commands.dart';
+import 'package:fstapp/components/forms/waitlist_strings.dart';
+import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/fixtures/root_supabase_fixture.dart';
+import '../../support/fixtures/widget_environment_fixture.dart';
+
+class _FormsRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => [
+    AutoRoute(
+      path: '/',
+      page: PageInfo(
+        'FormFixture',
+        builder: (_) => FormPage(formLink: 'navsteva'),
+      ),
+    ),
+  ];
+}
+
+void main() {
+  WidgetEnvironmentFixture.register();
+
+  test('page editing keeps original question and participant identities', () {
+    final contact = FormFieldDraft(id: 1, type: 'email');
+    final ticket = FormFieldDraft(id: 2, type: 'ticket');
+    final person = FormFieldDraft(id: 3, type: 'name', isTicketField: true);
+    final draft = FormEditorDraft(
+      id: 2,
+      relatedFields: [contact, ticket, person],
+    );
+    draft.acceptSaveBaseline();
+    String title(int index) => 'Page ${index + 1}';
+
+    draft.addPage(title);
+    draft.addPage(title);
+    final pages = draft.definition.pages;
+    draft.moveField(ticket, pages.last.id);
+    draft.reorderPage(pages.last.id, 1);
+    expect(draft.validPages, isTrue);
+    expect(draft.hasStructuralEdits, isTrue);
+    final saved = draft.savePatch(replacePaymentSelection: false).request(0);
+    expect(saved['client_capabilities'], ['form_pages_v1']);
+    expect((saved['pages'] as List)[1]['id'], pages.last.id);
+    final roundTrip = FormEditorDraft.fromJson(
+      (jsonDecode(jsonEncode(draft.toJson())) as Map).cast<String, dynamic>(),
+    );
+    expect(roundTrip.relatedFields[1].definition.id, ticket.definition.id);
+    expect(roundTrip.relatedFields[1].definition.pageId, pages.last.id);
+    expect(roundTrip.relatedFields[2].definition.pageId, isNull);
+
+    roundTrip.acceptSaveBaseline();
+    roundTrip.removePage(pages[1].id, pages[0].id);
+    roundTrip.removePage(pages.last.id, pages[0].id);
+    expect(
+      roundTrip.savePatch(replacePaymentSelection: false).request(0)['pages'],
+      isEmpty,
+    );
+    expect(roundTrip.relatedFields.map((field) => field.definition.id), [
+      1,
+      2,
+      3,
+    ]);
+    expect(
+      roundTrip.relatedFields.every((field) => field.definition.pageId == null),
+      isTrue,
+    );
+  });
+
+  test(
+    'refreshed offer allows waiting substitutes and drops resolved people',
+    () {
+      final bundle = {
+        'slots': [
+          {'ticketId': 1, 'outcome': 'pending'},
+          {'ticketId': 3, 'outcome': 'accepted'},
+        ],
+        'tickets': [
+          {'id': 1, 'lifecycle': 'offered'},
+          {'id': 2, 'lifecycle': 'waiting'},
+          {'id': 3, 'lifecycle': 'admitted'},
+          {'id': 4, 'lifecycle': 'offered'},
+          {'id': 5, 'lifecycle': 'withdrawn'},
+        ],
+      };
+      expect(selectableWaitlistOfferTickets(bundle), [1, 2]);
+    },
+  );
+
+  testWidgets(
+    'customer opens the existing summary after three one-question pages',
+    (tester) async {
+      final pages = [
+        const FormPageDefinition(id: 'contact', order: 0, title: 'Kontakt'),
+        const FormPageDefinition(id: 'visit', order: 1, title: 'Návštěva'),
+        const FormPageDefinition(id: 'message', order: 2, title: 'Zpráva'),
+      ];
+      final fields = [
+        FormFieldDefinition(
+          id: 1,
+          pageId: pages[0].id,
+          title: 'E-mail',
+          type: 'email',
+          isRequired: true,
+        ),
+        FormFieldDefinition(
+          id: 2,
+          pageId: pages[1].id,
+          title: 'Den návštěvy',
+          type: 'text',
+          isRequired: true,
+        ),
+        FormFieldDefinition(
+          id: 3,
+          pageId: pages[2].id,
+          title: 'Vaše zpráva',
+          type: 'text',
+          isRequired: true,
+        ),
+      ];
+      final data = FormDefinition(
+        isOpen: true,
+        key: '31d37a40-8ae3-42e6-9271-ed48fe1762b9',
+        demoSimulation: true,
+        pages: pages,
+        relatedFields: fields,
+        registrationMode: 'regular',
+      ).toJson()..['demo_simulation'] = true;
+      final supabase = await tester.runAsync(
+        () => RootSupabaseFixture.open((request) {
+          if (request.url.path == '/functions/v1/waitlist-commands') {
+            final commandId = jsonDecode(request.body)['commandId'];
+            return http.Response(
+              jsonEncode({
+                'status': 'applied',
+                'code': 200,
+                'sync': {'replacements': []},
+                'mutation': {
+                  'commandId': commandId,
+                  'receiptId': commandId,
+                  'replayed': false,
+                  'occurredAt': '2026-12-03T12:00:00Z',
+                },
+                'data': {
+                  'order': {'order_symbol': '42'},
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          expect(request.url.path, '/rest/v1/rpc/get_form_by_link');
+          expect(
+            jsonDecode(request.body)['input_data']['client_capabilities'],
+            contains('form_pages_v1'),
+          );
+          return http.Response(
+            jsonEncode({'code': 200, 'data': data}),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      addTearDown(() => supabase!.dispose());
+      final env = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: (jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ) as Map).cast<String, dynamic>(),
+      );
+      final router = _FormsRouter();
+      await env.pumpWidget(
+        tester,
+        MaterialApp.router(
+          routerConfig: router.config(),
+          builder: DependencyMaterialBridge.builder,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final next = find.text('Další');
+      final back = find.text('Zpět');
+      final answer = find.byType(TextField);
+      expect(find.text('Stránka 1 z 3'), findsOneWidget);
+      expect(answer, findsOneWidget);
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Stránka 1 z 3'), findsOneWidget);
+      await tester.enterText(answer, 'jana@example.com');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(find.text('Stránka 2 z 3'), findsOneWidget);
+      await tester.enterText(answer, 'Sobota');
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Stránka 3 z 3'), findsOneWidget);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(answer).controller!.text, 'Sobota');
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(answer).controller!.text,
+        'jana@example.com',
+      );
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.enterText(answer, 'Prosím o bezbariérový vstup.');
+      final finish = find.text('Přejít k souhrnu');
+      await tester.ensureVisible(finish);
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      final summary = find.byType(OrderPreviewScreen);
+      expect(summary, findsOneWidget);
+      final answers = tester
+          .widgetList<SelectableText>(
+            find.descendant(of: summary, matching: find.byType(SelectableText)),
+          )
+          .map((widget) => widget.textSpan?.toPlainText())
+          .whereType<String>();
+      for (final answer in [
+        'Sobota',
+        'jana@example.com',
+        'Prosím o bezbariérový vstup.',
+      ]) {
+        expect(answers.any((row) => row.endsWith(answer)), isTrue);
+      }
+      final backToAnswers = find.text('Zpět k odpovědím');
+      await tester.ensureVisible(backToAnswers);
+      await tester.tap(backToAnswers);
+      await tester.pumpAndSettle();
+      expect(find.text('Stránka 3 z 3'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(answer).controller!.text,
+        'Prosím o bezbariérový vstup.',
+      );
+      expect(supabase!.requests, hasLength(1));
+
+      // Open the same saved definition in waitlist mode through the real route.
+      await env.pumpWidget(tester, const SizedBox.shrink());
+      data['demo_simulation'] = false;
+      data['registrationMode'] = 'waitlist';
+      data['form_revision'] = 'waitlist-revision';
+      await env.pumpWidget(
+        tester,
+        MaterialApp.router(
+          routerConfig: _FormsRouter().config(),
+          builder: DependencyMaterialBridge.builder,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (index, value) in [
+        'jana@example.com',
+        'Sobota',
+        'Děkuji',
+      ].indexed) {
+        await tester.ensureVisible(answer);
+        await tester.enterText(answer, value);
+        final submit = index == 2 ? finish : next;
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+      }
+      final waitlistReview = tester.widget<OrderPreviewScreen>(summary);
+      expect(waitlistReview.joinsWaitlist, isTrue);
+      expect(
+        find.descendant(
+          of: summary,
+          matching: find.text(WaitlistStrings.register),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        supabase.requests,
+        hasLength(2),
+        reason: 'Opening the summary never joins the waitlist',
+      );
+      final register = find.descendant(
+        of: summary,
+        matching: find.text(WaitlistStrings.register),
+      );
+      await tester.ensureVisible(register);
+      await tester.pumpAndSettle();
+      await tester.tap(register);
+      await tester.pump();
+      final registered = find.textContaining(
+        '${WaitlistStrings.registered} 42.',
+      );
+      // The Supabase SDK encodes and decodes function bodies in a real isolate.
+      for (
+        var attempt = 0;
+        attempt < 100 && registered.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(summary, findsNothing);
+      expect(registered, findsOneWidget);
+      final requests = supabase.requests.where(
+        (request) => request.url.path.endsWith('/waitlist-commands'),
+      );
+      expect(requests, hasLength(1));
+      final packet = jsonDecode(requests.single.body) as Map;
+      expect(packet['operation'], 'register');
+      final payload = packet['payload'] as Map;
+      expect(payload['form_revision'], 'waitlist-revision');
+      expect(payload['fields'], [
+        {'1': 'jana@example.com'},
+        {'2': 'Sobota'},
+        {'3': 'Děkuji'},
+      ]);
+    },
+  );
+}

@@ -153,6 +153,7 @@ BEGIN
     SELECT COALESCE(jsonb_agg(
         jsonb_build_object(
             'id', ff.id,
+            'page_id', ff.page_id,
             'can_delete', usage.reason IS NULL,
             'delete_blocked_reason', usage.reason,
             'form', ff.form,
@@ -203,6 +204,7 @@ BEGIN
         'code', 200,
         'data', jsonb_build_object(
             'form', formData,
+            'pages', public.get_form_pages_internal(v_form_id),
             'form_fields', formFieldsData,
             'product_types', productTypesData,
             'products', productsData,

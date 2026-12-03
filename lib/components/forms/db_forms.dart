@@ -29,7 +29,10 @@ class FormEditBundle {
     List<BankAccountModel>? banks,
   }) {
     // 1. Parse all individual JSON lists into Dart models.
-    final form = FormEditorDraft.fromJson(data['form']);
+    final form = FormEditorDraft.fromJson({
+      ...Map<String, dynamic>.from(data['form']),
+      'pages': data['pages'],
+    });
     form.paymentMethodPolicy = data['payment_method_policy'] is Map
         ? Map<String, dynamic>.from(data['payment_method_policy'])
         : null;
@@ -99,6 +102,7 @@ class FormEditBundle {
         'link': response['link'],
       },
       'form_fields': state['fields'],
+      'pages': state['pages'],
       'product_types': state['productTypes'],
       'products': state['products'],
       'available_bank_accounts': const [],
@@ -295,7 +299,11 @@ class DbForms {
       params: {
         'input_data': {
           'form_link': link,
-          'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+          'client_capabilities': [
+            'cash_reservations',
+            'no_payment_deadline',
+            'form_pages_v1',
+          ],
         },
       },
     );

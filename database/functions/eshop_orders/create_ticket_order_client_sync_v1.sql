@@ -51,6 +51,17 @@ BEGIN
     END IF;
     RETURN public.project_local_payment_reference_order_internal(v_result);
   END IF;
+  IF p_context IS NULL THEN
+    BEGIN
+      PERFORM public.payment_policy_fence_internal((SELECT organization FROM public.occasions WHERE id=v_occasion));
+      PERFORM public.lock_blueprint_scope_internal(ARRAY[v_occasion]);
+      SELECT id INTO v_form FROM public.forms WHERE key=(p_order->>'form')::uuid FOR UPDATE;
+      PERFORM public.check_customer_form_revision_internal(v_form,'regular',p_order);
+    EXCEPTION WHEN raise_exception THEN
+      IF left(SQLERRM,1)<>'{' THEN RAISE; END IF;
+      RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',409,SQLERRM::jsonb);
+    END;
+  END IF;
   IF p_order ? 'checkoutOrigin' THEN
     SELECT id INTO v_form FROM public.forms WHERE key=(p_order->>'form')::uuid;
     v_origin:=public.read_checkout_origin_internal(p_order->>'checkoutOrigin',v_form);

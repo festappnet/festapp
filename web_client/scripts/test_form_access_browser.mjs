@@ -262,7 +262,7 @@ try {
                     const colors=palette==='oklch' ? 'color:white;background:oklch(0.25 0.05 260)'
                         : palette==='p3' ? 'color:white;background:color(display-p3 0.1 0.2 0.3)' : '';
                     res.setHeader('Content-Type','text/html');
-                    res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;${colors}}iframe{display:block;width:100%;border:0}header{height:300px}footer{height:600px}</style></head><body><header>Organizer website</header><div ${native?'data-festapp-embed-host':''}><iframe data-festapp-embed src="/form/price-position?embed=1" height="800" title="Registration"></iframe></div><footer>Footer</footer><script src="/embed.js"></script></body></html>`);return;
+                    res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;${colors}}iframe{display:block;width:100%;border:0}header{height:300px}footer{height:600px}</style></head><body><header>Organizer website</header><div ${native?'data-festapp-embed-host':''}><iframe data-festapp-embed src="/form/price-position?embed=1${params.get('paged') === '1' ? '&paged=1' : ''}" height="800" title="Registration"></iframe></div><footer>Footer</footer><script src="/embed.js"></script></body></html>`);return;
                 }
                 if (req.url.startsWith('/form/account-access') || req.url === '/' || req.url.startsWith('/?')) {
                     res.setHeader('Content-Type', 'text/html');
@@ -488,8 +488,8 @@ try {
     // otherwise moves the fixed price beyond the visible screen on Android.
     for (const width of [390,1280]) {
         for (const presentation of ['regular','native-embed','legacy-embed']) {
-            const url=presentation==='regular' ? `${origin}/form/price-position`
-                : `${origin}/__price_position_host?native=${presentation==='native-embed'?1:0}`;
+            const url=presentation==='regular' ? `${origin}/form/price-position?paged=1`
+                : `${origin}/__price_position_host?native=${presentation==='native-embed'?1:0}&paged=1`;
             await openBrowser(url);
             await page.setViewportSize({width, height:844});
             const selector=presentation==='native-embed' ? '[data-festapp-embed-price] button' : '#floating-price-widget';

@@ -39,7 +39,7 @@ export class OrderPreview {
     static show(form, formModel, priceData, onConfirm, onClose, precalculatedPayload = null, presentation = {}) {
         const previousFocus = document.activeElement;
         // 1. Calculate and Prepare Data
-        const data = { ...OrderPreview._prepareData(form, formModel, priceData, precalculatedPayload), presentation };
+        const data = { ...OrderPreview._prepareData(form, formModel, priceData, precalculatedPayload), presentation, paged: Boolean(formModel.pages?.length) };
         
         // 2. Render Overlay
         let overlay = document.getElementById('order-preview-overlay');
@@ -109,6 +109,7 @@ export class OrderPreview {
         };
 
         const closeBtn = overlay.querySelector('.btn-close-preview');
+        const backBtn = overlay.querySelector('.btn-back-to-form');
         // Close via Button -> Navigate Back (which triggers popstate -> close) OR Close directly?
         // Flutter logic: Navigator.pop().
         // SPA logic: history.back().
@@ -122,6 +123,7 @@ export class OrderPreview {
             RouterService.goBackProgrammatically();
         };
 
+        if (backBtn) backBtn.onclick = triggerBack;
         if (closeBtn) {
             closeBtn.onclick = triggerBack;
             closeBtn.setAttribute('aria-label', LocalizationService.tr('Common.close'));
@@ -136,7 +138,7 @@ export class OrderPreview {
                 const controls = [...overlay.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
                     .filter(el => !el.disabled && el.tabIndex >= 0 && !el.closest('[hidden]') && el.type !== 'hidden');
                 const first = controls[0], last = controls[controls.length - 1];
-                if (first && (!overlay.contains(document.activeElement) ||
+                if (first && (!controls.includes(document.activeElement) ||
                     (e.shiftKey && document.activeElement === first) ||
                     (!e.shiftKey && document.activeElement === last))) {
                     e.preventDefault(); (e.shiftKey ? last : first).focus();
@@ -174,7 +176,11 @@ export class OrderPreview {
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-labelledby', 'order-preview-title');
         if (!isEmbed()) dialog.setAttribute('aria-modal', 'true');
-        if (isEmbed()) {
+        if (data.paged) {
+            const heading = overlay.querySelector('#order-preview-title');
+            heading.focus({preventScroll: true});
+            if (isEmbed()) revealEmbedStep(heading);
+        } else if (isEmbed()) {
             revealEmbedStep(overlay.querySelector('.preview-actions') || submitBtn || dialog, {block: 'end'});
             submitBtn?.focus({preventScroll: true});
         } else closeBtn?.focus({preventScroll: true});
@@ -267,7 +273,7 @@ export class OrderPreview {
         // "scrolling can be bit slower" -> Custom JS animation required as 'smooth' is browser-fixed.
         if (!isEmbed()) setTimeout(() => {
              if (body && !isClosing && overlay.isConnected) {
-                 OrderPreview._animateScrollToBottom(body, 700); // 700ms duration (User Request)
+                 if (!data.paged) OrderPreview._animateScrollToBottom(body, 700); // 700ms duration (User Request)
              }
         }, 150); 
         
@@ -330,8 +336,11 @@ export class OrderPreview {
 
         const personalInfo = [];
 
+        const pageOrder = new Map((formModel.pages || []).map((page, index) => [page.id, index]));
+        const reviewFields = [...(formModel.visibleFields || [])].sort((a, b) =>
+            (pageOrder.get(a.pageId) ?? 0) - (pageOrder.get(b.pageId) ?? 0)
+        );
         // 1. Process Payload Fields (for Personal Info)
-        // Ensure deterministic order by iterating formModel.visibleFields
         const payloadFieldsMap = new Map();
         if (payload.fields) {
             payload.fields.forEach(fObj => {
@@ -339,8 +348,8 @@ export class OrderPreview {
             });
         }
 
-        if (formModel.visibleFields) {
-            formModel.visibleFields.forEach(field => {
+        if (reviewFields.length) {
+            reviewFields.forEach(field => {
                  // Skip ticket fields
                  if (field.type === 'ticket') return;
                  
@@ -366,8 +375,8 @@ export class OrderPreview {
         
         // Collect all ticket sub-definitions in order from formModel
         const allSubFieldsOrdered = [];
-        if (formModel.visibleFields) {
-            formModel.visibleFields.forEach(f => {
+        if (reviewFields.length) {
+            reviewFields.forEach(f => {
                 if (f.type === 'ticket') {
                     const subs = f.subFields || f.fields || (f.data && f.data.fields) || [];
                     allSubFieldsOrdered.push(...subs);
@@ -534,8 +543,8 @@ export class OrderPreview {
                     <div class="order-preview-handle"></div>
                 </div>
                 <div class="order-preview-header">
-                    <h2 id="order-preview-title">${data.presentation?.title || (isWaitlist ? WaitlistStrings.title : PublicOrderStrings.summary)}</h2>
-                    <button type="button" class="btn-close-preview"><i class="material-icons" aria-hidden="true">close</i></button>
+                    <h2 id="order-preview-title" tabindex="-1">${data.presentation?.title || (isWaitlist ? WaitlistStrings.title : PublicOrderStrings.summary)}</h2>
+                    <button type="button" class="btn-close-preview"></button>
                 </div>
                 <div class="order-preview-body" tabindex="0" role="region" aria-labelledby="order-preview-title">
         `;
@@ -666,8 +675,9 @@ export class OrderPreview {
         const submitLabel = data.presentation?.submitLabel || (isWaitlist ? WaitlistStrings.register : data.acceptingOffer ? WaitlistStrings.text(data.ticketCount === 1 ? 'acceptOne' : 'accept', tone) : PublicOrderStrings.getSubmitButton(hasTickets, tone));
 
         html += `
-             <div class="preview-actions">
-                 <button class="btn-submit-order">
+             <div class="preview-actions ${data.paged ? 'preview-actions--paged' : ''}">
+                 ${data.paged ? htmlText`<button type="button" class="btn-back-to-form">${FormStrings.backToAnswers}</button>` : ''}
+                 <button type="button" class="btn-submit-order">
                      ${submitLabel}
                  </button>
              </div>

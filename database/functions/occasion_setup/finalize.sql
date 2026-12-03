@@ -2,7 +2,8 @@
 -- source product IDs are never accepted as IDs in the new aggregate.
 CREATE OR REPLACE FUNCTION public.finalize_occasion_setup_draft(p_id uuid,p_expected_revision bigint,p_command_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, extensions AS $$
-DECLARE policies jsonb; d public.occasion_setup_drafts; payload jsonb; config jsonb; features jsonb := '[]';
+DECLARE
+ page_map jsonb:='{}'; pages jsonb; policies jsonb; d public.occasion_setup_drafts; payload jsonb; config jsonb; features jsonb := '[]';
  started jsonb; receipt jsonb; new_id bigint; form_id bigint; form_data jsonb; fields jsonb := '[]';
  field jsonb; pt jsonb; products jsonb; product jsonb; result jsonb; source_id bigint; configuration_source bigint;
  old_products jsonb := '[]'; old_types jsonb := '[]'; type_map jsonb := '{}'; final_features jsonb; new_products jsonb; product_map jsonb := '{}'; idx integer; j integer;
@@ -250,6 +251,17 @@ BEGIN
     END;
    END LOOP;
   END IF;
+  PERFORM 1 FROM public.forms WHERE id=form_id FOR UPDATE;
+  IF EXISTS(SELECT 1 FROM public.form_pages WHERE form=form_id) THEN
+   RAISE EXCEPTION 'Cannot replace published form pages from occasion setup';
+  END IF;
+  IF jsonb_typeof(form_data->'pages')='array' THEN
+   SELECT coalesce(jsonb_object_agg(page->>'id',gen_random_uuid()),'{}') INTO page_map
+   FROM jsonb_array_elements(form_data->'pages') page;
+   SELECT coalesce(jsonb_agg(page||jsonb_build_object('id',page_map->(page->>'id')) ORDER BY n),'[]')
+   INTO pages FROM jsonb_array_elements(form_data->'pages') WITH ORDINALITY AS p(page,n);
+   form_data:=form_data||jsonb_build_object('pages',pages,'client_capabilities',jsonb_build_array('form_pages_v1'));
+  END IF;
   DELETE FROM public.form_fields WHERE form=form_id;
   DELETE FROM eshop.products WHERE occasion=new_id;
   DELETE FROM eshop.product_types WHERE occasion=new_id;
@@ -265,7 +277,7 @@ BEGIN
   FOR field IN SELECT value FROM jsonb_array_elements(coalesce(form_data->'fields','[]')) LOOP
    pt := coalesce(nullif(field->'product_type_data','null'::jsonb),field->'product_type');
    IF jsonb_typeof(pt)<>'object' THEN pt := NULL; END IF;
-   field := field - 'id' - 'form' - 'product_type';
+   field := (field - 'id' - 'form' - 'product_type')||jsonb_build_object('page_id',page_map->(field->>'page_id'));
    IF pt IS NOT NULL AND pt<>'null'::jsonb THEN
     old_products := old_products || coalesce(pt->'products','[]');
     products := '[]';

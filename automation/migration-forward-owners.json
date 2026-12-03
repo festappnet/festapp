@@ -1589,6 +1589,29 @@
       "sources": [
         "eshop_orders/registration_revision.sql"
       ]
+    },
+    {
+      "migration": "20261203180000_multipage_forms.sql",
+      "active": true,
+      "header": "-- Add linear form pages and customer definition revisions.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_forms/form_pages.sql",
+        "eshop_forms/get_form_for_edit.sql",
+        "eshop_forms/get_form_by_link.sql",
+        "eshop_forms/update_form.sql",
+        "eshop_forms/update_form_client_sync_v1.sql",
+        "eshop_forms/admin_form_reads.sql",
+        "eshop_forms/admin_form_commands.sql",
+        "eshop_forms/duplicate_form_to_occasion.sql",
+        "others/duplicate_occasion.sql",
+        "occasion_setup/sources.sql",
+        "occasion_setup/finalize.sql",
+        "eshop_waitlist/capabilities.sql",
+        "eshop_orders/create_ticket_order_client_sync_v1.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_waitlist/commands.sql",
+        "eshop_waitlist/accept_offer.sql"
+      ]
     }
   ]
 }

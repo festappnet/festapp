@@ -1,3 +1,4 @@
+import 'form_strings.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../features/feature_service.dart';
 
@@ -15,7 +16,11 @@ class WaitlistStrings {
   static String get cancelOfferTitle => text('cancelOfferTitle');
   static String get cancelOfferExplanation => text('cancelOfferExplanation');
   static String get refreshAfterMutation => text('refreshAfterMutation');
-  static String text(String key) => 'Waitlist.$key'.tr();
+  static String text(String key) => switch (key) {
+    'FORM_DEFINITION_CHANGED' => FormStrings.page('changed'),
+    'FORM_PAGES_CLIENT_UPDATE_REQUIRED' => FormStrings.page('update'),
+    _ => 'Waitlist.$key'.tr(),
+  };
   static String get formOpenWaitlistMessage => text('formOpenWaitlistMessage');
   static String get limitCapacity => text('limitCapacity');
   static String get limitTickets => text('limitTickets');

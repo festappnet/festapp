@@ -4019,6 +4019,16 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.get_waitlist_offer_form(text,uuid,bigint,jsonb)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.get_waitlist_offer_form(text,uuid,bigint)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
     }
   },
   "extension_client_execute": {

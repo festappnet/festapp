@@ -2,7 +2,7 @@ import 'package:festapp_core/forms.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/services/utilities_all.dart';
 
-/// The floating quote follows the same currency precision as the review.
+/// The displayed quote follows the same currency precision as the review.
 /// Temporary card unavailability does not change configured price precision.
 class FormTotalPrice extends StatelessWidget {
   const FormTotalPrice({
@@ -20,8 +20,8 @@ class FormTotalPrice extends StatelessWidget {
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) => Text(
-    Utilities.formatPrice(
+  Widget build(BuildContext context) {
+    final formattedPrice = Utilities.formatPrice(
       context,
       amount,
       currencyCode: currencyCode,
@@ -29,7 +29,7 @@ class FormTotalPrice extends StatelessWidget {
           (discounted || FormPaymentOptions.fromJson(payments).cardConfigured)
           ? null
           : 0,
-    ),
-    style: style,
-  );
+    );
+    return Text(formattedPrice, style: style);
+  }
 }

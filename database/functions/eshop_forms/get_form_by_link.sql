@@ -1,5 +1,5 @@
 CREATE OR REPLACE FUNCTION public.get_form_bundle_internal(p_form_id bigint,p_allow_closed boolean DEFAULT false)
-RETURNS JSON LANGUAGE plpgsql SECURITY INVOKER
+RETURNS JSON LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = public, extensions AS $$
 DECLARE
     allData JSON;
@@ -89,6 +89,7 @@ BEGIN
                 SELECT jsonb_agg(
                     jsonb_build_object(
                         'id', ff.id,
+                        'page_id', ff.page_id,
                         'title', ff.title,
                         'description', ff.description,
                         'data', ff.data,
@@ -139,7 +140,7 @@ BEGIN
                                 ELSE NULL
                             END
                         )
-                    ) ORDER BY COALESCE(ff."order", 0)
+                    ) ORDER BY COALESCE(ff."order", 0),ff.id
                 )
                 FROM public.form_fields ff
                 LEFT JOIN eshop.product_types pt ON ff.product_type = pt.id
@@ -155,7 +156,10 @@ BEGIN
     LEFT JOIN public.occasions o ON f.occasion = o.id
     WHERE f.id = p_form_id;
 
-    RETURN allData;
+    RETURN jsonb_set(allData::jsonb,'{data}',(allData::jsonb->'data')||jsonb_build_object(
+        'pages',public.get_form_pages_internal(p_form_id,coalesce(nullif(allData::jsonb#>'{data,fields}','null'),'[]')),
+        'form_revision',public.get_customer_form_revision_internal(p_form_id,allData::jsonb#>>'{data,registrationMode}')
+    ));
 END;
 $$;
 
@@ -163,15 +167,22 @@ REVOKE ALL ON FUNCTION public.get_form_bundle_internal(bigint,boolean) FROM PUBL
 
 CREATE OR REPLACE FUNCTION public.get_form_by_link(input_data jsonb)
 RETURNS json LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE f bigint; policy jsonb; method text;
+DECLARE f bigint; policy jsonb; method text; bundle jsonb;
 BEGIN
  f:=public.resolve_form_link_internal(input_data->>'form_link');
- IF f IS NOT NULL THEN
+ bundle:=public.get_form_bundle_internal(f,false);
+ IF bundle->>'code'='200' THEN
+  IF NOT coalesce(input_data->'client_capabilities' ? 'form_pages_v1',false)
+     AND EXISTS(SELECT 1 FROM public.form_pages WHERE form=f) THEN
+   RETURN jsonb_build_object('code',400,'errorCode','FORM_PAGES_CLIENT_UPDATE_REQUIRED',
+    'data',jsonb_build_object('is_open',false,'header_off',
+     '<p>Otevřete formulář na aktuálním webu Festappu nebo aktualizujte aplikaci.</p><p>Open the form on the current Festapp website or update the app.</p>'));
+  END IF;
   SELECT CASE WHEN data#>'{payments,cashEnabled}'='true'::jsonb THEN 'cash' ELSE 'bank' END INTO method FROM public.forms WHERE id=f;
   policy:=public.resolve_form_payment_policy_internal(f,method);
   PERFORM public.check_payment_client_capabilities_internal(policy,method,input_data->'client_capabilities');
  END IF;
- RETURN public.get_form_bundle_internal(f,false);
+ RETURN bundle;
 EXCEPTION WHEN raise_exception THEN
  IF left(SQLERRM,1)='{' THEN RETURN SQLERRM::json; END IF; RAISE;
 END $$;

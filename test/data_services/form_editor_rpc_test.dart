@@ -127,7 +127,11 @@ void main() {
         expect(params, {
           'input_data': {
             'form_link': 'spolutvurcem2026',
-            'client_capabilities': ['cash_reservations', 'no_payment_deadline'],
+            'client_capabilities': [
+              'cash_reservations',
+              'no_payment_deadline',
+              'form_pages_v1',
+            ],
           },
         });
         response = {'code': 404};

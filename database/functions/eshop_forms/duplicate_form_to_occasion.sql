@@ -17,6 +17,7 @@ DECLARE
     has_source_permission BOOLEAN;
     has_target_permission BOOLEAN;
     new_form_id BIGINT;
+    page_map jsonb;
     v_new_form_link TEXT;
     form_field_record RECORD;
     new_product_type_id BIGINT;
@@ -85,6 +86,7 @@ BEGIN
     UPDATE public.forms SET link=public.reserve_public_link_internal('form',new_form_id,NULL,true) WHERE id=new_form_id;
 
     -- Step 7: Loop through each field of the source form and perform a deep copy.
+    page_map:=public.copy_form_pages_internal(source_form_id,new_form_id);
     FOR form_field_record IN
         SELECT ff.* FROM public.form_fields ff WHERE ff.form = source_form_id
           -- Empty hidden primary selectors are obsolete presentation fields.
@@ -112,21 +114,21 @@ BEGIN
                 );
             END LOOP;
 
-            INSERT INTO public.form_fields (title, description, data, type, is_required, form, is_hidden, "order", product_type, is_ticket_field)
+            INSERT INTO public.form_fields (title, description, data, type, is_required, form, is_hidden, "order", product_type, is_ticket_field, page_id)
             VALUES (
                 form_field_record.title, form_field_record.description, form_field_record.data, form_field_record.type,
                 form_field_record.is_required, new_form_id,
                 CASE WHEN form_field_record.type='product_type' AND form_field_record.is_ticket_field AND EXISTS(SELECT 1 FROM eshop.product_types pt WHERE pt.id=form_field_record.product_type AND pt.type='spot')
                   THEN false ELSE form_field_record.is_hidden END, form_field_record.order,
-                new_product_type_id, form_field_record.is_ticket_field
+                new_product_type_id, form_field_record.is_ticket_field, (page_map->>form_field_record.page_id::text)::uuid
             );
         ELSE
             -- B) If not, perform a simple copy of the form field.
-            INSERT INTO public.form_fields (title, description, data, type, is_required, form, is_hidden, "order", product_type, is_ticket_field)
+            INSERT INTO public.form_fields (title, description, data, type, is_required, form, is_hidden, "order", product_type, is_ticket_field, page_id)
             VALUES (
                 form_field_record.title, form_field_record.description, form_field_record.data, form_field_record.type,
                 form_field_record.is_required, new_form_id, form_field_record.is_hidden, form_field_record.order,
-                NULL, form_field_record.is_ticket_field
+                NULL, form_field_record.is_ticket_field, (page_map->>form_field_record.page_id::text)::uuid
             );
         END IF;
     END LOOP;

@@ -57,3 +57,64 @@ window.resetRoomFixture = async () => {
     });
     window.roomCheck = new RoomCapacityCheck(document.querySelector('form'), session);
 };
+
+window.openMultipage = async ({offer = false} = {}) => {
+    const {FormPage} = await import('../../../src/components/forms/form_page.js');
+    const {LocalizationService} = await import('../../../src/services/localization_service.js');
+    const catalog = await import('../../../../assets/translations/en.json');
+    LocalizationService.translations = catalog.default;
+    const host = document.querySelector('main');
+    const page = new FormPage(host);
+    page.startMeasurement = () => null;
+    const pages = ['Contact', 'Visit', 'Message'].map((title, order) => ({
+        id: `30000000-0000-4000-8000-00000000000${order}`, title, order,
+    }));
+    const model = new FormModel({
+        demo_simulation: true, is_open: true, registrationMode: offer ? 'offer' : 'regular', pages,
+        fields: ['email', 'text', 'text'].map((type, order) => ({
+            id: order + 1, title: ['Email', 'Visit date', 'Message'][order],
+            page_id: pages[order].id, is_required: true, type, order,
+        })),
+    });
+    if (offer) model.offerBundle = {
+        expiresAt: '2099-01-01T00:00:00Z', pendingCount: 1, orderData: {},
+        tickets: [{id: 11, lifecycle: 'offered', displayName: 'Alex'}, {id: 12, lifecycle: 'waiting', displayName: 'Robin'}],
+        slots: [{ticketId: 11, outcome: 'pending'}],
+    };
+    page.renderForm(model, false);
+    window.multipage = page;
+    window.pageCopies = {
+        next: catalog.default.FormPages.next, back: catalog.default.FormPages.back,
+        review: catalog.default.FormPages.review,
+        backToAnswers: catalog.default.FormPages.backToAnswers,
+    };
+};
+
+window.openWeekendRegistration = async () => {
+    const {FormPage} = await import('../../../src/components/forms/form_page.js');
+    const {LocalizationService} = await import('../../../src/services/localization_service.js');
+    const {SupabaseService} = await import('../../../src/services/supabase_service.js');
+    const [{default: catalog}, {default: definition}] = await Promise.all([
+        import('../../../../assets/translations/cs.json'),
+        import('../../../../test/fixtures/multipage_weekend_form.json'),
+    ]);
+    LocalizationService.translations = catalog;
+    const {FormNetwork} = await import('../../../src/components/forms/form_network.js');
+    window.weekendSubmissions = [];
+    FormNetwork.submitOrder = async payload => {
+        window.weekendSubmissions.push(structuredClone(payload));
+        return {success: true, data: {demoSimulation: true}};
+    };
+    window.roomCalls = [];
+    window.lodgingStillAvailable = true;
+    SupabaseService.publicCheckoutRpc = async (name, args) => {
+        if (name !== 'check_form_room_capacity') throw new Error(`Unexpected RPC: ${name}`);
+        window.roomCalls.push(args);
+        const available = window.lodgingStillAvailable && args.p_people.every(person => person.sex === 'female');
+        return {data: available ? {available} : {available, errorCode: 'ROOM_CAPACITY_EXCEEDED'}, error: null};
+    };
+    const page = new FormPage(document.querySelector('main'));
+    page.startMeasurement = () => null;
+    page.renderForm(new FormModel(definition), false);
+    window.multipage = page;
+};

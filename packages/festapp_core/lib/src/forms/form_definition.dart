@@ -29,7 +29,38 @@ class FormStatsModel {
   }
 }
 
+class FormPageDefinition {
+  final String id;
+  final int order;
+  final String title;
+  final String? description;
+
+  const FormPageDefinition({
+    required this.id,
+    required this.order,
+    required this.title,
+    this.description,
+  });
+
+  factory FormPageDefinition.fromJson(Map<String, dynamic> json) =>
+      FormPageDefinition(
+        id: json['id'] as String,
+        order: json['order'] as int,
+        title: json['title'] as String,
+        description: json['description'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'order': order,
+    'title': title,
+    'description': description,
+  };
+}
+
 class FormDefinition {
+  final List<FormPageDefinition> pages;
+  final String? formRevision;
   final bool demoSimulation;
   final int? participantCapacity;
   final bool waitlistEnabled;
@@ -105,6 +136,8 @@ class FormDefinition {
     this.waitlistOfferDurationSeconds,
     this.capacity,
     this.registrationMode,
+    List<FormPageDefinition> pages = const [],
+    this.formRevision,
     this.saleOpeningNotification,
     Map<String, dynamic>? payments,
     this.id,
@@ -127,7 +160,8 @@ class FormDefinition {
     this.stats,
     this.isReminderEnabled,
     this.canDelete,
-  }) : customerSelfService = customerSelfService == null
+  }) : pages = List.unmodifiable(pages),
+       customerSelfService = customerSelfService == null
            ? null
            : freezeJsonValue(customerSelfService) as Map<String, dynamic>,
        measurementStatus = measurementStatus == null
@@ -161,6 +195,14 @@ class FormDefinition {
           ? FormCapacityModel.fromJson(json['capacity'])
           : null,
       registrationMode: json['registrationMode'],
+      pages: (json['pages'] as List? ?? const [])
+          .map(
+            (page) => FormPageDefinition.fromJson(
+              Map<String, dynamic>.from(page as Map),
+            ),
+          )
+          .toList(),
+      formRevision: json['form_revision'] as String?,
       saleOpeningNotification: (json['saleOpeningNotification'] as Map?)
           ?.cast<String, dynamic>(),
       payments: json['payments'] is Map
@@ -241,6 +283,8 @@ class FormDefinition {
     'header_off': headerOff,
     'link': link,
     'fields': relatedFields,
+    'pages': pages.map((page) => page.toJson()).toList(),
+    if (formRevision != null) 'form_revision': formRevision,
   };
 
   // Helper for Design Data
@@ -548,6 +592,7 @@ class FormDefinition {
     Object? waitlistOfferDurationSeconds = _unchanged,
     Object? capacity = _unchanged,
     Object? registrationMode = _unchanged,
+    List<FormPageDefinition>? pages,
     Object? payments = _unchanged,
     Object? id = _unchanged,
     Object? createdAt = _unchanged,
@@ -577,6 +622,8 @@ class FormDefinition {
         ? this.measurementStatus
         : (measurementStatus as Map?)?.cast<String, dynamic>(),
     demoSimulation: demoSimulation,
+    pages: pages ?? this.pages,
+    formRevision: formRevision,
     saleOpeningNotification: saleOpeningNotification,
     participantCapacity: identical(participantCapacity, _unchanged)
         ? this.participantCapacity

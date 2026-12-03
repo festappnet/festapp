@@ -147,13 +147,14 @@ export class FormValidator {
     /**
      * @returns {boolean} true if valid, false if invalid (and errors shown)
      */
-    static validateAndShowErrors(form, formModel, session) {
+    static validateAndShowErrors(form, formModel, session, scope = null) {
             const errors = {}; // { fieldId: message }
 
             // 1. HTML5 Validity Check
             const elements = form.elements;
             for (let i = 0; i < elements.length; i++) {
                 const el = elements[i];
+                if (el.matches?.(':disabled') || (scope && !scope.step.contains(el))) continue;
                 if (el.nodeName === 'BUTTON' || el.type === 'submit') continue;
                 
                 if (errors[el.name]) continue;
@@ -206,6 +207,7 @@ export class FormValidator {
             const payloadFields = payload ? payload.fields : [];
 
             formModel.visibleFields.forEach(field => {
+                if (scope && field.pageId !== scope.pageId) return;
                 if (field.type === 'ticket') {
                     // Ticket Validation
                     // We need to validate each ticket item against required subfields
@@ -262,7 +264,9 @@ export class FormValidator {
 
                     // Check if field itself is required (min 1 ticket)
                     if (field.isRequired) {
-                         const hasTickets = tickets.length > 0;
+                         const hasTickets = tickets.length > 0 &&
+                             (!formModel.pages?.length || formModel.registrationMode === 'waitlist' ||
+                              session?.state.totalItems > 0);
                          if (!hasTickets) {
                              errors[field.id] = FormStrings.fieldCannotBeEmpty;
                          }
@@ -299,7 +303,10 @@ export class FormValidator {
 
             // 4. Check & Focus
             if (Object.keys(errors).length > 0) {
-                 const firstErrorId = Object.keys(errors)[0];
+                 const firstField = Array.from(form.querySelectorAll('[name], [data-field-id]'))
+                     .find(element => errors[element.name] || errors[element.dataset.fieldId]);
+                 const firstErrorId = (errors[firstField?.name] ? firstField.name : firstField?.dataset.fieldId)
+                     ?? Object.keys(errors)[0];
                  
                  // Try to Find via form.elements (Standard HTML Collection)
                  // This handles RadioNodeList and works without CSS selector escaping issues
@@ -319,7 +326,12 @@ export class FormValidator {
                       }
                  }
                  
+                 firstInvalid ||= firstField;
                  if (firstInvalid) {
+                     if (formModel.pages?.length) {
+                         const {CustomEvent} = form.ownerDocument.defaultView;
+                         form.dispatchEvent(new CustomEvent('form-reveal-field', {detail: firstInvalid}));
+                     }
                      // Try to scroll to container
                      const container = firstInvalid.closest('.form-field-container');
                      if (isEmbed()) revealEmbedStep(container || firstInvalid, {block: 'nearest'});
@@ -334,15 +346,25 @@ export class FormValidator {
                  return false;
             }
 
-            return EmailSuffixConfirmation.validate(form, session.emailSuffixConfirmations ??= new Map(), session);
+            return EmailSuffixConfirmation.validate(scope?.step || form, session.emailSuffixConfirmations ??= new Map(), session);
     }
 
     static renderErrors(container, errors) {
         // Clear all existing errors first
         const allErrors = container.querySelectorAll('.form-field-error');
         allErrors.forEach(el => el.style.display = 'none');
-        const allInvalid = container.querySelectorAll('.invalid');
-        allInvalid.forEach(el => el.classList.remove('invalid'));
+        const allInvalid = container.querySelectorAll('.invalid, [data-validation-description]');
+        allInvalid.forEach(el => {
+            el.classList.remove('invalid');
+            el.removeAttribute('aria-invalid');
+            const errorId = el.dataset.validationDescription;
+            if (errorId) {
+                const ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(id => id && id !== errorId);
+                if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+                else el.removeAttribute('aria-describedby');
+                delete el.dataset.validationDescription;
+            }
+        });
 
         // Show active errors
         if (!errors || Object.keys(errors).length === 0) return;
@@ -375,6 +397,10 @@ export class FormValidator {
                  if (fieldContainer) {
                      const errorDiv = fieldContainer.querySelector('.form-field-error');
                      if (errorDiv) {
+                         errorDiv.id ||= `form-error-${fieldId}`;
+                         input.setAttribute('aria-invalid', 'true');
+                         input.dataset.validationDescription = errorDiv.id;
+                         input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), errorDiv.id].filter(Boolean).join(' '));
                          errorDiv.textContent = message;
                          errorDiv.style.display = 'block';
                      } else {

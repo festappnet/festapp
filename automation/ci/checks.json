@@ -1103,7 +1103,7 @@
       ]
     },
     "seat-services": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/customer_order_changes_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js tests/forms/ticket_transfer.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/customer_order_changes_concurrency.test.js tests/database/form_pages_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js tests/forms/ticket_transfer.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
       "after": [
         "database-services-install",
         "seat-database"
@@ -1132,6 +1132,7 @@
         "web_client/tests/database/sql_runner.test.js",
         "database/tests/eshop_discounts/discount_codes_concurrency.test.mjs",
         "web_client/tests/database/customer_order_changes_concurrency.test.js",
+        "web_client/tests/database/form_pages_concurrency.test.js",
         "web_client/tests/forms/customer_order_changes.test.js",
         "web_client/tests/forms/ticket_transfer.test.js",
         "*database/tests/occasion_setup*",
@@ -1353,7 +1354,7 @@
       "requires": []
     },
     "ticket-client": {
-      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/buyer_email_cases.dart\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/buyer_email_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/forms/form_pages_test.dart test/components/forms/form_weekend_registration_test.dart\n",
       "after": [
         "ticket-core"
       ],
@@ -1390,6 +1391,8 @@
         "packages/irondash_engine_context/**",
         "packages/windows_file_picker/**",
         "automation/testing/ticket_default_ci.dart",
+        "test/components/forms/form_pages_test.dart",
+        "test/components/forms/form_weekend_registration_test.dart",
         "test/sessions/ticket_czech_cases.dart",
         "test/sessions/ticket_futura_cases.dart",
         "test/sessions/ticket_palette_cases.dart",
@@ -2098,7 +2101,8 @@
         "application_only_checkout_test.sql",
         "database/tests/blueprint/canonical_storage_test.sql",
         "database/tests/occasion_setup/copy_legacy_empty_blueprint_test.sql",
-        "database/tests/eshop/order_seating_test.sql"
+        "database/tests/eshop/order_seating_test.sql",
+        "database/tests/eshop_forms/form_pages_test.sql"
       ]
     },
     "seat-delivery-email": {
@@ -2432,6 +2436,7 @@
       "database/tests/eshop_forms/form_measurement_test.sql",
       "database/tests/eshop_forms/form_measurement_waitlist_test.sql",
       "database/tests/eshop_forms/form_measurement_website_bindings_test.sql",
+      "database/tests/eshop_forms/form_pages_test.sql",
       "database/tests/eshop_forms/form_save_recovery_test.sql",
       "database/tests/eshop_forms/get_form_for_edit_short_title_test.sql",
       "database/tests/eshop_forms/meta_purchase_consent_test.sql",
@@ -3029,6 +3034,7 @@
     "database/tests/eshop_forms/form_measurement_test.sql",
     "database/tests/eshop_forms/form_measurement_waitlist_test.sql",
     "database/tests/eshop_forms/form_measurement_website_bindings_test.sql",
+    "database/tests/eshop_forms/form_pages_test.sql",
     "database/tests/eshop_forms/form_save_recovery_test.sql",
     "database/tests/eshop_forms/get_form_for_edit_short_title_test.sql",
     "database/tests/eshop_forms/meta_purchase_consent_test.sql",
@@ -3477,6 +3483,8 @@
     "test/components/fonts/ticket_font_recovery_test.dart",
     "test/components/forms/card_payment_status_test.dart",
     "test/components/forms/form_bank_account_picker_test.dart",
+    "test/components/forms/form_pages_test.dart",
+    "test/components/forms/form_weekend_registration_test.dart",
     "test/components/images/image_upload_contract_test.dart",
     "test/components/navigation/admin_breadcrumb_navigation_test.dart",
     "test/components/navigation/help_occasion_picker_test.dart",
@@ -3711,6 +3719,7 @@
     "web_client/tests/database/barion_concurrency.test.js",
     "web_client/tests/database/barion_upgrade.test.js",
     "web_client/tests/database/customer_order_changes_concurrency.test.js",
+    "web_client/tests/database/form_pages_concurrency.test.js",
     "web_client/tests/database/disposable_database.test.js",
     "web_client/tests/database/email_variable_cutover.test.js",
     "web_client/tests/database/meta_purchase_order_consent_upgrade.test.js",

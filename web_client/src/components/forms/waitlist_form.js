@@ -168,7 +168,6 @@ export function renderWaitlistControls(page, model) {
         };
         fieldset.appendChild(label);
     }
-    form.querySelector('.btn-submit').textContent = S.text(model.selectedTicketIds.length === 1 ? 'acceptOne' : 'accept', tone);
     form.querySelectorAll('.btn-add-ticket,.btn-remove-ticket').forEach(el => el.hidden = true);
     const decline = document.createElement('button');
     decline.type = 'button'; decline.className = 'btn waitlist-decline'; decline.textContent = S.text(model.selectedTicketIds.length === 1 ? 'declineOne' : 'decline', tone);

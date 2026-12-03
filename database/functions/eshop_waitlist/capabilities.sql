@@ -65,7 +65,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
  o.state,coalesce((SELECT n>0 FROM p WHERE lifecycle='waiting'),false),s.n)
  FROM eshop.orders o CROSS JOIN s WHERE o.id=p_order;
 $$;
-CREATE OR REPLACE FUNCTION public.get_waitlist_offer_form(p_token text DEFAULT NULL,p_offer_id uuid DEFAULT NULL,p_order_id bigint DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.get_waitlist_offer_form(p_token text,p_offer_id uuid,p_order_id bigint,p_client_capabilities jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE oid bigint; fid bigint; bundle jsonb; w eshop.waitlist_offers;
 BEGIN
@@ -96,7 +96,13 @@ BEGIN
   WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex') AND revoked_at IS NOT NULL) THEN
   RAISE EXCEPTION 'INVALID_CAPABILITY';
  END IF;
+ IF p_offer_id IS NOT NULL AND NOT coalesce(p_client_capabilities ? 'form_pages_v1',false)
+    AND EXISTS(SELECT 1 FROM public.form_pages WHERE form=fid) THEN
+  RETURN jsonb_build_object('code',426,'errorCode','FORM_PAGES_CLIENT_UPDATE_REQUIRED');
+ END IF;
  bundle:=public.get_form_bundle_internal(fid,true)::jsonb;
+ bundle:=jsonb_set(bundle,'{data,form_revision}',to_jsonb(public.get_customer_form_revision_internal(fid,
+   CASE WHEN p_offer_id IS NOT NULL THEN 'offer' ELSE 'waitlist' END)),true);
  bundle:=jsonb_set(bundle,'{data,registrationMode}',to_jsonb(CASE WHEN p_offer_id IS NOT NULL THEN 'offer'::text ELSE 'waitlist' END),true);
  RETURN jsonb_build_object('code',200,'form',bundle->'data','registrationMode',CASE WHEN p_offer_id IS NOT NULL THEN 'offer' ELSE 'waitlist' END,
   'timeZone',public.get_waitlist_form_timezone_internal(fid),
@@ -111,7 +117,12 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN RETURN jsonb_build_object('code',403,'errorCode','INVALID_CAPABILITY');
 END $$;
 REVOKE ALL ON FUNCTION public.check_waitlist_scope_internal(bigint,uuid,text,uuid,text),public.get_waitlist_summary_internal(bigint) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.get_waitlist_offer_form(text,uuid,bigint) FROM PUBLIC;
+CREATE OR REPLACE FUNCTION public.get_waitlist_offer_form(p_token text DEFAULT NULL,p_offer_id uuid DEFAULT NULL,p_order_id bigint DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT public.get_waitlist_offer_form(p_token,p_offer_id,p_order_id,NULL);
+$$;
+REVOKE ALL ON FUNCTION public.get_waitlist_offer_form(text,uuid,bigint),public.get_waitlist_offer_form(text,uuid,bigint,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_waitlist_offer_form(text,uuid,bigint,jsonb) TO anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_waitlist_offer_form(text,uuid,bigint) TO anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.get_waitlist_order_detail(p_order_id bigint)

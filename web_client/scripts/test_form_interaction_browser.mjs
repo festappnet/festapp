@@ -9,9 +9,14 @@ const root=path.resolve(import.meta.dirname,'..');
 const owner=await createNativeBrowser();let context,page,server;
 try {
     server = await createServer({root, configFile:false, logLevel:'error', server:{host:'127.0.0.1', port:0}, plugins:[{name:'interaction-fixture', configureServer(s) { s.middlewares.use((req,res,next) => {
-        if (req.url !== '/form/test') return next();
+        if (req.url === '/multipage-embed-host') {
+            res.setHeader('content-type', 'text/html; charset=utf-8');
+            res.end('<!doctype html><html lang="en"><body><iframe title="Registration" src="/form/test?embed=1" width="720" height="540"></iframe></body></html>');
+            return;
+        }
+        if (req.url.split('?')[0] !== '/form/test') return next();
         res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.end('<!doctype html><html lang="en"><body><main></main><script type="module" src="/tests/fixtures/form_measurement/interaction_host.js"></script></body></html>');
+        res.end('<!doctype html><html lang="en"><body><main id="form-page-container"></main><script type="module" src="/tests/fixtures/form_measurement/interaction_host.js"></script></body></html>');
     }); }}]});
     await timed('browser.server-start', () => server.listen(), {suite: 'form_interaction_browser'});
     const origin=`http://127.0.0.1:${server.httpServer.address().port}`;owner.allow(origin);context=await owner.context();page=await context.newPage();await owner.setTopLevelColorScheme(page,'light');
@@ -60,6 +65,184 @@ try {
     await page.waitForFunction("window.roomCalls.length === 2 && document.querySelector('[role=status]').hidden");
     assert.deepEqual(await run('window.roomCalls[1].args.p_people'), [{sex:'female', products:['31']}]);
     assert.equal(await run('window.roomCheck.check(true)'), true, 'available female selection passes submission check');
+    for (const query of ['', '?embed=1']) {
+        await page.setViewportSize(query ? {width: 900, height: 850} : {width: 360, height: 720});
+        await page.goto(query ? `${origin}/multipage-embed-host` : `${origin}/form/test`);
+        const formWindow = query ? await (await page.locator('iframe').elementHandle()).contentFrame() : page;
+        await formWindow.waitForFunction('window.fixtureReady');
+        await formWindow.evaluate(() => {
+            window.revealedSteps = [];
+            window.addEventListener('festapp-embed-step', event => window.revealedSteps.push(event.detail.element.textContent));
+            return window.openMultipage();
+        });
+        const step = index => formWindow.locator(`[data-form-step="${index}"]:visible`);
+        const next = formWindow.locator('.btn-submit');
+        await next.click();
+        assert.equal(await step(0).locator('h2').textContent(), 'Contact');
+        assert.equal(await step(0).locator('input').getAttribute('aria-invalid'), 'true');
+        const email = `${'v'.repeat(60)}@${'d'.repeat(60)}.example.com`;
+        await step(0).locator('input').fill(email);
+        await step(0).evaluate(section => { section.style.paddingBlockEnd = '850px'; });
+        await next.click();
+        const visitHeading = step(1).locator('h2');
+        const progress = step(1).locator('.form-step-progress');
+        assert.equal(await visitHeading.textContent(), 'Visit');
+        assert.equal(await visitHeading.evaluate(heading => heading === document.activeElement), true);
+        if (!query) {
+            const bounds = await progress.boundingBox();
+            assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 720);
+        }
+        if (query) {
+            const progressText = await progress.textContent();
+            assert.ok(await formWindow.evaluate(text => window.revealedSteps.includes(text), progressText));
+        }
+        await step(1).locator('textarea, input').fill('Saturday');
+        await step(1).locator('input').press('Enter');
+        assert.equal(await step(2).locator('h2').textContent(), 'Message');
+        await formWindow.locator('.form-step-back').click();
+        assert.equal(await step(1).locator('textarea, input').inputValue(), 'Saturday');
+        await formWindow.locator('.form-step-back').click();
+        assert.equal(await step(0).locator('input').inputValue(), email);
+        await next.click();
+        await next.click();
+        await step(2).locator('textarea, input').fill('Accessibility request');
+        await next.click();
+        const summary = formWindow.locator('#order-preview-overlay');
+        await summary.waitFor({state: 'visible'});
+        assert.equal(await summary.locator('.btn-back-to-form').textContent(), await formWindow.evaluate(() => window.pageCopies.backToAnswers));
+        assert.equal(await summary.evaluate(overlay => overlay.contains(document.activeElement)), true);
+        if (!query) {
+            assert.equal(await formWindow.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+            const screenshotDir = process.env.FESTAPP_FORM_TEST_SCREENSHOT_DIR;
+            if (screenshotDir) {
+                await summary.evaluate(async overlay => {
+                    await Promise.allSettled(overlay.getAnimations({subtree: true}).map(animation => animation.finished));
+                });
+                await page.screenshot({path: path.join(screenshotDir, 'forms-summary-narrow.png')});
+            }
+        }
+        if (!query) {
+            const emailValue = summary.locator('.preview-value').filter({hasText: email});
+            assert.equal(await emailValue.evaluate(value => value.scrollWidth <= value.clientWidth), true);
+        }
+        for (const value of [email, 'Saturday', 'Accessibility request']) {
+            assert.ok((await summary.textContent()).includes(value));
+        }
+        await summary.locator('.btn-back-to-form').click();
+        await summary.waitFor({state: 'hidden'});
+        assert.equal(await step(2).locator('textarea, input').inputValue(), 'Accessibility request');
+    }
+    for (const embed of [false, true]) {
+        await page.setViewportSize(embed ? {width: 900, height: 850} : {width: 390, height: 844});
+        await page.goto(`${origin}/${embed ? 'multipage-embed-host' : 'form/test'}`);
+        const formWindow = embed ? await (await page.locator('iframe').elementHandle()).contentFrame() : page;
+        await formWindow.waitForFunction('window.fixtureReady');
+        await formWindow.evaluate(() => window.openWeekendRegistration());
+        const activeStep = formWindow.locator('[data-form-step]:visible');
+        const next = formWindow.locator('.btn-submit');
+        const status = formWindow.locator('#dynamic-form [role="status"]:focus');
+        const waitForRoom = () => status.filter({hasText: 'Pro zvolené účastníky už není volné ubytování.'}).waitFor();
+        const goBack = () => formWindow.locator('.form-step-back').click();
+
+        await activeStep.locator('input[name="101"]').fill('Jana Nováková');
+        await activeStep.locator('input[type="email"]').fill('jana@example.com');
+        await next.click();
+        await activeStep.getByRole('heading', {name: 'Účast a ubytování'}).waitFor();
+        assert.equal(await activeStep.locator('input[value="32"]').isDisabled(), true);
+        await activeStep.locator('input[value="male"]').check();
+        await activeStep.locator('input[value="31"]').check();
+        await next.click();
+        await waitForRoom();
+        assert.match(await status.textContent(), /kapacit|voln/i);
+        assert.equal(await activeStep.locator('h2').textContent(), 'Účast a ubytování');
+
+        await activeStep.locator('input[value="female"]').check();
+        await activeStep.locator('input[value="41"]').check();
+        await next.click();
+        await activeStep.getByRole('heading', {name: 'Strava a příjezd'}).waitFor();
+        const stepPrice = formWindow.locator('#floating-price-widget[data-paged]');
+        assert.match(await stepPrice.textContent(), /570\s*Kč/);
+        assert.equal(await stepPrice.evaluate(price => getComputedStyle(price).position), 'fixed');
+        if (!embed) {
+            await formWindow.waitForFunction(() => {
+                const price = document.querySelector('#floating-price-widget').getBoundingClientRect();
+                const heading = document.querySelector('[data-form-step]:not([hidden]) h2').getBoundingClientRect();
+                return heading.top >= price.bottom;
+            });
+            await activeStep.evaluate(section => { section.style.paddingBlockEnd = '900px'; });
+            await formWindow.evaluate(() => window.scrollTo(0, 360));
+            await formWindow.waitForFunction(() => window.scrollY >= 300);
+            const pinned = await stepPrice.boundingBox();
+            assert.ok(Math.abs(pinned.y - 16) < 2);
+            assert.ok(Math.abs(pinned.x + pinned.width - (390 - 16)) < 2);
+            await formWindow.evaluate(() => window.scrollTo(0, 0));
+        }
+        const meal = activeStep.locator('input[name="301"][type="checkbox"]');
+        await meal.nth(0).check();
+        await meal.nth(1).check();
+        const note = activeStep.locator('input[name="302"]');
+        await note.fill('Dorazím v pátek po 19. hodině.');
+        await goBack();
+        assert.equal(await activeStep.locator('input[value="31"]').isChecked(), true);
+        assert.equal(await activeStep.locator('input[value="41"]').isChecked(), true);
+        await next.click();
+        await activeStep.getByRole('heading', {name: 'Strava a příjezd'}).waitFor();
+        assert.equal(await meal.nth(1).isChecked(), true);
+        assert.equal(await note.inputValue(), 'Dorazím v pátek po 19. hodině.');
+
+        await formWindow.evaluate(() => { window.lodgingStillAvailable = false; });
+        await next.click();
+        await waitForRoom();
+        assert.equal(await activeStep.locator('h2').textContent(), 'Účast a ubytování');
+        await activeStep.locator('input[value="33"]').check();
+        await next.click();
+        await activeStep.getByRole('heading', {name: 'Strava a příjezd'}).waitFor();
+        await next.click();
+        const summary = formWindow.locator('#order-preview-overlay');
+        await summary.waitFor({state: 'visible'});
+        const text = await summary.textContent();
+        for (const value of ['Jana Nováková', 'Místo pro vlastní stan', 'Sobotní dílna',
+            'Vegetariánská strava', 'Bez lepku', 'Dorazím v pátek po 19. hodině.']) {
+            assert.ok(text.includes(value), `Summary contains ${value}`);
+        }
+        assert.match(await summary.locator('.preview-total-price').textContent(), /210\s*Kč/);
+        assert.equal(await stepPrice.isVisible(), false, 'the summary owns the visible total');
+        await summary.locator('.btn-back-to-form').click();
+        await stepPrice.waitFor({state: 'visible'});
+        assert.match(await stepPrice.textContent(), /210\s*Kč/);
+        await next.click();
+        await summary.waitFor({state: 'visible'});
+        const calls = await formWindow.evaluate(() => window.roomCalls);
+        assert.ok(calls.some(call => call.p_people.some(person => person.sex === 'female' && person.products.includes('31'))));
+        assert.equal(await summary.locator('.btn-submit-order').isDisabled(), false);
+        await summary.locator('.btn-submit-order').click();
+        await formWindow.waitForFunction('window.weekendSubmissions.length === 1');
+        const submission = await formWindow.evaluate(() => window.weekendSubmissions[0]);
+        assert.equal(submission.form_revision, 'weekend-registration');
+        assert.equal(submission.payment_method, 'bank');
+        assert.deepEqual(submission.ticket.flatMap(ticket => ticket.fields)
+            .flatMap(field => field.product_type == null ? [] : String(field.product_type).split('|')).sort(), ['33', '41']);
+    }
+    await page.setViewportSize({width: 1280, height: 800});
+    await page.goto(`${origin}/form/test`);
+    await page.waitForFunction('window.fixtureReady');
+    await page.evaluate(() => window.openMultipage({offer: true}));
+    const offerNext = page.locator('.btn-submit');
+    assert.equal(await offerNext.textContent(), await run('window.pageCopies.next'));
+    await page.locator('[data-form-step="0"] input[type="email"]').fill('visitor@example.com');
+    await offerNext.click();
+    await page.locator('[data-form-step="1"] input, [data-form-step="1"] textarea').fill('Saturday');
+    const people = page.locator('.waitlist-people input[type="checkbox"]');
+    await people.nth(0).uncheck();
+    await people.nth(1).check();
+    assert.equal(await page.locator('[data-form-step]:visible h2').textContent(), 'Visit');
+    assert.equal(await page.locator('[data-form-step="1"] input, [data-form-step="1"] textarea').inputValue(), 'Saturday');
+    assert.equal(await offerNext.textContent(), await run('window.pageCopies.next'));
+    await offerNext.click();
+    assert.equal(await offerNext.textContent(), await run('window.pageCopies.review'));
+    assert.equal(await run('window.multipage.currentSession.state.tickets[0].ticketId'), 12);
+    console.log('PASS: changing the selected offer participant preserves page, field answers and final action');
+    console.log('PASS: three one-question steps, required validation, Enter, retained answers and existing summary in public and embed');
     console.log('PASS: room feedback and ordinary product availability');
     console.log('PASS: trusted form interactions, silent initialization/blur/synthetic input, and consent boundary');
 } finally {
