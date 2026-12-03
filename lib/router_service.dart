@@ -486,8 +486,7 @@ class RouterService {
         return !RightsService.isDemoReadOnly &&
             RightsService.currentUser()?.id == userId &&
             RightsService.currentUnit()?.id == id &&
-            RightsService.hasCapability(
-                AuthorizationCapabilities.unitAdministrationRead);
+            RightsService.canReadCurrentUnitOccasionDashboard();
       }
       await RightsService.updateAppData(
           link: parts.first, force: true, refreshOffline: false);

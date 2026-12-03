@@ -334,6 +334,14 @@ class RightsService {
   static bool canUserSeeUnitWorkspace() =>
       hasCapability(AuthorizationCapabilities.navigationUnitWorkspace);
 
+  /// The context RPC includes this dashboard only after checking catalogue access.
+  static bool canReadCurrentUnitOccasionDashboard() {
+    final unitId = currentUnit()?.id;
+    return unitId != null &&
+        canUserSeeUnitWorkspace() &&
+        occasionLinkModel?.unitDashboard?['unit_id'] == unitId;
+  }
+
   static bool canOpenScheduleEntryCheck() =>
       hasCapability(AuthorizationCapabilities.navigationScheduleEntryCheck);
 
