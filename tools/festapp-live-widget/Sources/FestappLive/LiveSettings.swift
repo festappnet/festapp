@@ -59,6 +59,21 @@ struct LiveSettings: View {
                 }
                 Toggle("Spustit oslavu přes celou obrazovku", isOn: $model.fullScreenCelebrations)
                 if model.fullScreenCelebrations {
+                    Picker("Obrazovka pro oslavy", selection: $model.celebrationDisplayID) {
+                        Text("Podle umístění widgetu").tag("")
+                        ForEach(Array(model.celebrationDisplays.enumerated()), id: \.element.id) { index, display in
+                            Text(displayTitle(display, index: index)).tag(display.id)
+                        }
+                        if selectedDisplayMissing {
+                            Text("Odpojená obrazovka").tag(model.celebrationDisplayID)
+                        }
+                    }
+                    if selectedDisplayMissing {
+                        Text("Celoobrazovkové oslavy se obnoví po připojení vybrané obrazovky.")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Vyzkoušet oslavu", action: model.previewCelebration)
+                        .disabled(selectedDisplayMissing || model.celebration != nil)
                     Toggle("Zobrazovat vlastní poznámku v oslavě", isOn: $model.showCelebrationNote)
                     if model.showCelebrationNote {
                         TextField("Text poznámky", text: $model.celebrationNote)
@@ -75,4 +90,12 @@ struct LiveSettings: View {
         .preferredColorScheme(.light)
     }
 
+    private var selectedDisplayMissing: Bool {
+        !model.celebrationDisplayID.isEmpty && !model.celebrationDisplays.contains { $0.id == model.celebrationDisplayID }
+    }
+
+    private func displayTitle(_ display: CelebrationDisplay, index: Int) -> String {
+        let hasDuplicateName = model.celebrationDisplays.contains { $0.id != display.id && $0.name == display.name }
+        return hasDuplicateName ? "\(display.name) (\(index + 1))" : display.name
+    }
 }

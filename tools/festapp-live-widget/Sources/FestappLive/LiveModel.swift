@@ -19,9 +19,11 @@ final class LiveModel: ObservableObject {
         let product: String?
         let source: Source
         let hasTickets: Bool
+        var isPreview = false
 
         var headline: String {
-            hasTickets ? "Byla objednána nová vstupenka" : "Byl přihlášen nový účastník"
+            if isPreview { return "Náhled oslavy" }
+            return hasTickets ? "Byla objednána nová vstupenka" : "Byl přihlášen nový účastník"
         }
     }
 
@@ -62,6 +64,10 @@ final class LiveModel: ObservableObject {
     @Published var fullScreenCelebrations: Bool {
         didSet { settings.set(fullScreenCelebrations, forKey: "fullScreenCelebrations") }
     }
+    @Published var celebrationDisplayID: String {
+        didSet { settings.set(celebrationDisplayID, forKey: "celebrationDisplayID") }
+    }
+    @Published var celebrationDisplays: [CelebrationDisplay] = []
 
     var selectedForm: RegistrationForm? { forms.first { $0.id == formID } }
     var effectiveTarget: Int? { selectedForm?.capacity?.effectiveTarget(target) }
@@ -126,6 +132,7 @@ final class LiveModel: ObservableObject {
         showCapacity = settings.object(forKey: "showCapacity") as? Bool ?? true
         showFreePlaces = settings.bool(forKey: "showFreePlaces")
         fullScreenCelebrations = settings.bool(forKey: "fullScreenCelebrations")
+        celebrationDisplayID = settings.string(forKey: "celebrationDisplayID") ?? ""
         alwaysOnTop = settings.object(forKey: "alwaysOnTop") as? Bool ?? true
         showCelebrationNote = settings.bool(forKey: "showCelebrationNote")
         celebrationNote = String((settings.string(forKey: "celebrationNote") ?? "").prefix(120))
@@ -156,6 +163,13 @@ final class LiveModel: ObservableObject {
         let product = rosterAlerts ? nil : products.first(where: { $0.id == productID })?.title
         enqueueCelebrations([Celebration(name: name, product: product, source: rosterAlerts ? .roster : .checkout,
                                          hasTickets: demoHasTickets && !rosterAlerts)])
+    }
+
+    func previewCelebration() {
+        guard fullScreenCelebrations, celebration == nil else { return }
+        let name = nameStyle.format(givenName: "Eliška", surname: "Nováková")
+        enqueueCelebrations([Celebration(name: name, product: nil, source: .checkout,
+                                         hasTickets: hasTickets == true, isPreview: true)])
     }
 
     private func updateDemoCapacity() {

@@ -2,6 +2,12 @@
 
 Festapp Live je přesouvatelný panel značky vstupenky.online. Ukazuje počet přihlášek nebo objednaných vstupenek podle nastavení vybrané akce a obsazenost formuláře. Při nové přihlášce nebo vstupence panel krátce zobrazí konfety. Jména můžete skrýt, zkrátit na křestní jméno nebo iniciály a případně zobrazit celé. Widget zobrazí jméno pouze tehdy, když ho zná pro konkrétního účastníka nebo držitele vstupenky. V nastavení můžete zapnout oslavu přes celou obrazovku a zvolit jeden extra produkt. Po názvu události se zobrazí samotný název vybraného produktu. Každá nová přihláška nebo vstupenka má vlastní šestisekundovou oslavu. Přijdou-li současně, widget je zobrazí postupně. V nastavení celoobrazovkové oslavy můžete zapnout vlastní poznámku. Platí to i pro bezplatné produkty. Jména se zobrazují pouze při zapnuté volbě v nastavení. V ukázkové akci můžete hned kliknout na **Přidat účastníka**.
 
+## Projektor a sdílení obrazovky
+
+V **Nastavení → Oslavy** zapněte celoobrazovkovou oslavu a v nabídce **Obrazovka pro oslavy** vyberte projektor nebo monitor. Widget může zůstat na jiné obrazovce. Tlačítkem **Vyzkoušet oslavu** ověříte, co diváci uvidí, bez registrace nebo změny počtu účastníků.
+
+Při sdílení vyberte ve videohovoru celou stejnou obrazovku. Sdílení konkrétního okna zachytí jen obsah tohoto okna. Při zrcadlení macOS zobrazí stejný obraz na zrcadlených displejích. Když se vybraný displej odpojí, celoobrazovkové oslavy se pozastaví a po jeho opětovném připojení pokračují s dalšími přihlášeními.
+
 ## Připojení k akci
 
 1. Klikněte na **Propojit akci**. Widget otevře vstupenky.online v prohlížeči.

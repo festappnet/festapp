@@ -32,12 +32,25 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         let smokePath = smokeTestDirectory
         let preferences = smokePath.map { _ in UserDefaults(suiteName: "net.festapp.live-widget.smoke")! } ?? .standard
         model = LiveModel(settings: preferences)
+        if smokePath != nil { model.celebrationDisplayID = "" }
+        model.celebrationDisplays = CelebrationDisplay.connected
         makeStatusMenu()
         showWidget()
         model.$celebration.sink { [weak self] value in self?.showCelebration(value) }.store(in: &observers)
         model.$fullScreenCelebrations.sink { [weak self] enabled in
             if !enabled { self?.hideCelebration() }
         }.store(in: &observers)
+        model.$celebrationDisplayID.removeDuplicates().sink { [weak self] id in
+            guard let self else { return }
+            showCelebration(model.celebration, selectedID: id)
+        }.store(in: &observers)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.displayConfigurationChanged() }.store(in: &observers)
+        NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification, object: panel)
+            .sink { [weak self] _ in
+                guard let self, model.celebrationDisplayID.isEmpty else { return }
+                showCelebration(model.celebration)
+            }.store(in: &observers)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.model.refresh() }.store(in: &observers)
@@ -84,9 +97,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showWidget() {
         if panel == nil {
             let size = NSSize(width: LiveCard.width, height: LiveCard.height(showCapacity: model.showCapacity, status: model.status))
-            let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 650)
-            let frame = NSRect(x: visible.maxX - size.width - 22, y: visible.maxY - size.height - 18,
-                               width: size.width, height: size.height)
+            let frame = model.celebrationDisplays.first?.widgetPosition(for: size) ?? NSRect(origin: .zero, size: size)
             panel = WidgetPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = "Festapp Live"
             panel.isOpaque = false
@@ -102,9 +113,6 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             hosting.frame = NSRect(origin: .zero, size: size)
             panel.contentView = hosting
             panel.setFrameAutosaveName("FestappLiveWidget")
-            if !panel.frame.intersects(visible), !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) }) {
-                panel.setFrame(frame, display: false)
-            }
             model.$alwaysOnTop.sink { [weak self] in self?.panel.level = $0 ? .floating : .normal }.store(in: &observers)
             model.$showCapacity.combineLatest(model.$status)
                 .map { LiveCard.height(showCapacity: $0, status: $1) }
@@ -119,20 +127,44 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
                     panel.setFrame(frame, display: true)
                 }.store(in: &observers)
         }
+        keepWidgetReachable()
         panel.orderFrontRegardless()
+    }
+
+    private func displayConfigurationChanged() {
+        model.celebrationDisplays = CelebrationDisplay.connected
+        keepWidgetReachable()
+        showCelebration(model.celebration)
+    }
+
+    private func keepWidgetReachable() {
+        let frame = panel.frame
+        let displays = model.celebrationDisplays
+        guard !displays.contains(where: {
+            let overlap = $0.visibleFrame.intersection(frame)
+            return overlap.width >= min(120, frame.width) && overlap.height >= min(64, frame.height)
+        }), let primary = displays.first else { return }
+        panel.setFrame(primary.widgetPosition(for: frame.size), display: true)
     }
 
     private func liveCard() -> LiveCard {
         LiveCard(model: model, openSettings: showSettings, hideWindow: hideWidget)
     }
 
-    private func showCelebration(_ celebration: LiveModel.Celebration?) {
-        guard let celebration else { hideCelebration(); return }
-        guard model.fullScreenCelebrations, celebration.id != celebrationID,
-              let screen = panel.screen ?? NSScreen.main else { return }
+    private func showCelebration(_ celebration: LiveModel.Celebration?, selectedID: String? = nil) {
+        guard model.fullScreenCelebrations, let celebration,
+              let display = CelebrationDisplay.target(in: model.celebrationDisplays,
+                  selectedID: selectedID ?? model.celebrationDisplayID, widgetFrame: panel.frame) else {
+            hideCelebration()
+            return
+        }
+        if celebration.id == celebrationID, let overlay = celebrationWindow {
+            if overlay.frame != display.frame { overlay.setFrame(display.frame, display: true) }
+            return
+        }
         hideCelebration()
         celebrationID = celebration.id
-        let overlay = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+        let overlay = NSPanel(contentRect: display.frame, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
         overlay.contentView = NSHostingView(rootView: FullScreenCelebration(model: model))
         overlay.isOpaque = false
@@ -148,6 +180,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
     private func hideCelebration() {
         celebrationWindow?.orderOut(nil)
         celebrationWindow = nil
+        celebrationID = nil
     }
 
     @objc private func manageAccess() { NSWorkspace.shared.open(WidgetAuthorization.managementURL) }
@@ -254,7 +287,17 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
             try await Task.sleep(for: .milliseconds(700))
             guard let overlay = celebrationWindow else { throw NSError(domain: "FestappLiveSmoke", code: 3) }
-            try verify(overlay.ignoresMouseEvents && overlay.isVisible && overlay.frame == (panel.screen ?? NSScreen.main)?.frame)
+            let automaticDisplay = CelebrationDisplay.target(in: model.celebrationDisplays, selectedID: "", widgetFrame: panel.frame)
+            try verify(overlay.ignoresMouseEvents && overlay.isVisible && overlay.frame == automaticDisplay?.frame)
+            if let secondary = model.celebrationDisplays.first(where: { $0.frame != automaticDisplay?.frame }) {
+                let widgetFrame = panel.frame
+                model.celebrationDisplayID = secondary.id
+                try verify(overlay.frame == secondary.frame && panel.frame == widgetFrame)
+                try verify(model.celebration?.id == first)
+                model.celebrationDisplayID = ""
+                try verify(overlay.frame == automaticDisplay?.frame)
+                FileHandle.standardOutput.write(Data("Native fullscreen routing to a second display passed.\n".utf8))
+            }
             try capture(overlay, to: output.appendingPathComponent("oslava-cela-obrazovka.png"))
             try await Task.sleep(for: .seconds(4))
             try verify(overlay.isVisible && model.celebration?.id == first)
@@ -269,6 +312,10 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             if let second = celebrationWindow {
                 try capture(second, to: output.appendingPathComponent("druha-oslava.png"))
             }
+            model.celebrationDisplayID = "unavailable-test-display"
+            try verify(celebrationWindow == nil && model.nameStyle == .givenName && model.celebration?.name == "Matěj")
+            model.celebrationDisplayID = ""
+            try verify(celebrationWindow?.frame == automaticDisplay?.frame)
             model.showCelebrationNote = false
             try verify(model.visibleCelebrationNote == nil)
             model.fullScreenCelebrations = false
