@@ -40,6 +40,7 @@ class ProductModel {
   final String? currencyCode;
   final List<ProductInventoryContextModel> includedInventories;
   final bool? isDynamicallyAvailable;
+  final bool requiresRoomSex;
   final List<int> formIds;
   final String? formTitles;
   bool get canDelete => id == null || deletionAllowed == true;
@@ -211,6 +212,7 @@ class ProductModel {
     this.currencyCode,
     List<ProductInventoryContextModel>? includedInventories,
     this.isDynamicallyAvailable,
+    this.requiresRoomSex = false,
     List<int>? formIds,
     this.formTitles,
   }) : data = data == null
@@ -261,6 +263,7 @@ class ProductModel {
       purchasedCount: json['purchased_count'],
       sentCount: json[metaSentCount],
       isDynamicallyAvailable: json[metaIsDynamicallyAvailable],
+      requiresRoomSex: json['requires_room_sex'] == true,
       formIds: List<int>.from(json['form_ids'] ?? []),
     );
   }
@@ -309,6 +312,7 @@ class ProductModel {
     Object? currencyCode = _unchanged,
     Object? includedInventories = _unchanged,
     Object? isDynamicallyAvailable = _unchanged,
+    bool? requiresRoomSex,
     Object? formIds = _unchanged,
     Object? formTitles = _unchanged,
   }) => ProductModel(
@@ -389,6 +393,7 @@ class ProductModel {
     isDynamicallyAvailable: identical(isDynamicallyAvailable, _unchanged)
         ? this.isDynamicallyAvailable
         : isDynamicallyAvailable as bool?,
+    requiresRoomSex: requiresRoomSex ?? this.requiresRoomSex,
     formIds: identical(formIds, _unchanged)
         ? this.formIds
         : formIds as List<int>,

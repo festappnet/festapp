@@ -33,6 +33,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
     )
     SELECT 1 FROM offered_products p
     WHERE public.is_product_dynamically_available(p.id)
+        AND public.room_product_can_fit_internal(p.id)
     AND (public.blueprint_product_availability_internal(p.id)->>'available')::bigint>0
     AND (p.has_capacity OR EXISTS (
      SELECT 1 FROM eshop.blueprint_seat_bindings sb JOIN eshop.spots s ON s.id=sb.spot
@@ -56,6 +57,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
        WHERE p.product_type=ff.product_type AND NOT p.is_hidden
       )
       SELECT 1 FROM field_products p WHERE public.is_product_dynamically_available(p.id)
+        AND public.room_product_can_fit_internal(p.id)
       AND (public.blueprint_product_availability_internal(p.id)->>'available')::bigint>0))
    ELSE f.registration_mode='waitlist' END
  ) ORDER BY f.id),'[]'::jsonb)

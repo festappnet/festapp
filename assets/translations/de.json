@@ -1,4 +1,28 @@
 {
+  "Inventory": {
+    "roomSetup": "Zimmerbelegung vorbereiten",
+    "roomSetupForms": "Formulare ohne Geschlechtsangabe pro Gast",
+    "roomSetupComplete": "Alles vollständig",
+    "roomSetupPeople": "Gäste mit fehlenden Angaben",
+    "roomSetupPeopleHelp": "Ergänzen Sie die Angabe oder weisen Sie dem Gast für jeden Termin ein gemischtes Zimmer zu.",
+    "roomSetupRecord": "Geschlecht eintragen",
+    "roomSetupSaveFailed": "Die Angabe konnte nicht gespeichert werden. Prüfen Sie die Zimmerbelegung und versuchen Sie es erneut.",
+    "roomSetupMore": "Weitere Gäste",
+    "roomSetupFirst": "Zurück zum Anfang",
+    "roomRulesFeature": "Zimmerbelegung nach Geschlecht",
+    "roomRulesHelp": "Wählen Sie für jedes Zimmer eine Regel. Das Formular prüft die Verfügbarkeit für jeden Gast vor der Zimmerzuteilung.",
+    "roomMode": "Zimmerbelegung",
+    "roomModeExclusive": "Exklusiv",
+    "roomModeDefault": "Standard (exklusiv)",
+    "roomModeMixed": "Gemischt",
+    "roomModeMenOnly": "Nur für Männer",
+    "roomModeWomenOnly": "Nur für Frauen",
+    "roomTooManyBeds": "Wählen Sie je Gast und Termin höchstens ein Bett.",
+    "roomSexRequired": "Geben Sie das Geschlecht des Gastes an, der eine Unterkunft benötigt.",
+    "roomCapacityExceeded": "Für die ausgewählten Gäste ist keine Unterkunft mehr verfügbar.",
+    "roomCheckPending": "Verfügbarkeit der Unterkunft wird geprüft…",
+    "roomCheckFailed": "Die Verfügbarkeit der Unterkunft konnte nicht geprüft werden. Versuchen Sie es erneut."
+  },
   "BuyerEmail": {
     "open": "Käufer anschreiben",
     "openRegistrants": "Angemeldete anschreiben",

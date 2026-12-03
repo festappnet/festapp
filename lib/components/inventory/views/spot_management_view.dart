@@ -1,3 +1,11 @@
+import 'dart:async';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
+import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+import 'package:fstapp/router_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/inventory/models/resource_model.dart';
 import 'package:fstapp/components/inventory/models/spot_management_bundle.dart';
@@ -16,10 +24,16 @@ import 'package:fstapp/services/utilities_all.dart';
 import '../models/spot_management_constants.dart';
 import '../models/spot_matrix_row_model.dart';
 import 'inventory_strings.dart';
+import 'room_setup_dialog.dart';
 
 class SpotManagementView extends StatefulWidget {
   final int inventoryPoolId;
-  const SpotManagementView({super.key, required this.inventoryPoolId});
+  final bool canConfigureRooms;
+  const SpotManagementView({
+    super.key,
+    required this.inventoryPoolId,
+    this.canConfigureRooms = false,
+  });
 
   @override
   SpotManagementViewState createState() => SpotManagementViewState();
@@ -127,6 +141,32 @@ class SpotManagementViewState extends State<SpotManagementView> {
               isAddActionPossible: () => false,
             ),
             headerChildren: [
+              if (widget.canConfigureRooms)
+                DataGridAction(
+                  name: InventoryStrings.roomSetup,
+                  action: (controller, [_]) async {
+                    final changed = await showDialog<bool>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => RoomSetupDialog(
+                        poolId: widget.inventoryPoolId,
+                        onOpenForm: RightsService.hasCapability(
+                                AuthorizationCapabilities.formsWrite)
+                            ? (link) {
+                                unawaited(pushRootPath(
+                                  context.router.root,
+                                  '${RouterService.getCurrentLink()}reservations/'
+                                  '${NavigationPaths.forms}/${Uri.encodeComponent(link)}/'
+                                  '${NavigationPaths.editor}',
+                                ));
+                              }
+                            : null,
+                      ),
+                    );
+                    if (changed == true && mounted) await _initializeController();
+                  },
+                  isEnabled: () => true,
+                ),
               DataGridAction(
                 name: _clearAllTitle,
                 action: (controller, [_]) => _clearAllAssignments(controller),

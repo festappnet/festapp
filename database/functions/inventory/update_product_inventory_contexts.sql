@@ -62,6 +62,11 @@ BEGIN
     END IF;
 
 
+    PERFORM public.assert_room_pool_setup_internal(affected.inventory_pool)
+    FROM (SELECT DISTINCT c.inventory_pool FROM eshop.product_inventory_contexts pic
+          JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+          WHERE pic.product = p_product_id) affected ORDER BY affected.inventory_pool;
+
     -- After updating the product's context associations, re-run allocations
     -- for all orders that contain this product.
     FOR v_order_id IN

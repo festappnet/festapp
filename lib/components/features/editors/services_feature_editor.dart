@@ -86,6 +86,20 @@ extension ServicesFeatureSettingsEditor on ServicesFeature {
             dense: true,
             contentPadding: EdgeInsets.zero,
           ),
+          if (isCapacityGroupsMode)
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: CheckboxListTile(
+                title: Text(InventoryStrings.roomRulesFeature),
+                subtitle: Text(InventoryStrings.roomRulesHelp),
+                value: roomRulesEnabled,
+                onChanged: (value) => setLocal(() {
+                  roomRulesEnabled = value == true;
+                }),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+            ),
         ],
       );
     });

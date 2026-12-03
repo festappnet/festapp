@@ -135,4 +135,5 @@ class FeatureConstants {
   // Independent sub-toggles, only relevant in "stay" mode.
   static const String servicesAllowAccommodation = "allow_accommodation";
   static const String servicesAllowFood = "allow_food";
+  static const String servicesRoomRulesEnabled = "room_rules_enabled";
 }

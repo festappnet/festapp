@@ -13,6 +13,8 @@ DECLARE
     v_spots_to_disallocate BIGINT[];
     v_occasion_features JSONB;
     v_is_blueprint_enabled BOOLEAN;
+    v_room_context bigint;
+    v_room_rules boolean;
 BEGIN
     PERFORM public.lock_ticket_order_products_internal(p_order_id);
     -- Initial check for the order's state.
@@ -72,6 +74,7 @@ BEGIN
         SELECT
             opt.id AS order_product_ticket_id,
             opt.product AS product_id,
+            opt.ticket AS ticket_id,
             pic.inventory_context AS inventory_context_id,
             pic.quantity AS required_quantity
         FROM eshop.orders o
@@ -92,6 +95,21 @@ BEGIN
 
         IF v_spots_to_claim <= 0 THEN
             CONTINUE;
+        END IF;
+
+        SELECT public.room_rules_apply_to_pool_internal(c.inventory_pool) INTO v_room_rules
+        FROM public.inventory_contexts c WHERE c.id = v_item_to_allocate.inventory_context_id;
+        IF v_room_rules AND NOT EXISTS (
+            SELECT 1 FROM eshop.order_product_ticket opt
+            JOIN eshop.orders o ON o.id = opt."order"
+            JOIN eshop.tickets t ON t.id = opt.ticket
+            LEFT JOIN eshop.ticket_room_preferences pref ON pref.ticket = t.id
+            WHERE opt.id = v_item_to_allocate.order_product_ticket_id
+              AND coalesce(pref.sex, public.room_ticket_answer_internal(o.form, t.data)) IS NOT NULL
+        ) THEN
+            RAISE object_not_in_prerequisite_state USING MESSAGE = jsonb_build_object(
+                'code', 1017, 'errorCode', 'ROOM_SEX_REQUIRED',
+                'productId', v_item_to_allocate.product_id)::text;
         END IF;
 
         IF EXISTS(SELECT 1 FROM public.inventory_contexts ic JOIN public.inventory_pools ip ON ip.id=ic.inventory_pool
@@ -160,6 +178,8 @@ BEGIN
                 order_product_ticket = v_item_to_allocate.order_product_ticket_id,
                 occasion = v_occasion_id,
                 state = 'ordered',
+                resource = CASE WHEN v_room_rules THEN NULL ELSE resource END,
+                resource_slot = CASE WHEN v_room_rules THEN NULL ELSE resource_slot END,
                 secret = NULL,
                 secret_expiration_time = NULL,
                 updated_at = now()
@@ -177,12 +197,31 @@ BEGIN
                 WHERE ic.id = v_item_to_allocate.inventory_context_id;
 
                 -- If auto-assignment is enabled for this pool, call the assignment function.
-                IF v_is_auto_assign IS TRUE THEN
+                IF v_is_auto_assign IS TRUE AND NOT v_room_rules THEN
                     PERFORM assign_spot_to_resource(v_available_spot_id, v_item_to_allocate.inventory_context_id);
                 END IF;
             END;
 
         END LOOP;
+    END LOOP;
+    FOR v_room_context IN
+        SELECT DISTINCT s.inventory_context FROM eshop.spots s
+        JOIN eshop.order_product_ticket opt ON opt.id = s.order_product_ticket
+        WHERE opt."order" = p_order_id AND s.inventory_context IS NOT NULL
+        ORDER BY s.inventory_context
+    LOOP
+        IF public.room_rules_apply_to_pool_internal(
+            (SELECT inventory_pool FROM public.inventory_contexts WHERE id = v_room_context))
+            AND EXISTS (
+                SELECT 1 FROM eshop.spots s JOIN eshop.order_product_ticket opt ON opt.id = s.order_product_ticket
+                WHERE s.inventory_context = v_room_context AND opt."order" = p_order_id
+                GROUP BY opt.ticket HAVING count(*) > 1
+            )
+        THEN
+            RAISE object_not_in_prerequisite_state USING MESSAGE = jsonb_build_object(
+                'code', 1017, 'errorCode', 'ROOM_TOO_MANY_BEDS')::text;
+        END IF;
+        PERFORM public.assert_room_context_internal(v_room_context);
     END LOOP;
     PERFORM public.notification_center_order_capacity_internal(p_order_id);
 END;

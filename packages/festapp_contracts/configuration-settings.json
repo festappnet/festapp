@@ -180,6 +180,9 @@
           "capacity_groups"
         ]
       },
+      "room_rules_enabled": {
+        "type": "boolean"
+      },
       "allow_accommodation": {
         "type": "boolean"
       },

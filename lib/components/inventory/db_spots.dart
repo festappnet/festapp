@@ -6,6 +6,17 @@ class DbSpots {
   static final _supabase = Supabase.instance.client;
   static SpotCommands get _commands => SupabaseSpotCommands(_supabase);
 
+  static Future<Map<String, dynamic>> getRoomSetup(int poolId,
+      {int afterTicket = 0}) async {
+    final result = await _supabase.rpc('get_room_setup',
+        params: {'p_pool': poolId, 'p_after_ticket': afterTicket});
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  static Future<void> saveRoomTicketSex(int poolId, int ticketId, String sex) =>
+      _supabase.rpc('save_room_ticket_sex',
+          params: {'p_pool': poolId, 'p_ticket': ticketId, 'p_sex': sex});
+
   /// Fetches a bundle of spots and all related data for a given inventory pool.
   static Future<SpotManagementBundle> getSpotManagementBundle(
       int inventoryPoolId) async {

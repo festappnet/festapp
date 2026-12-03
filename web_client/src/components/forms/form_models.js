@@ -26,6 +26,7 @@ export class FormOptionModel {
         this.name = data[FormOptionModel.metaOptionsName] || null;
         this.id = data[FormOptionModel.metaOptionsId] || null;
         this.price = data[FormOptionModel.metaOptionsPrice] || 0;
+        this.requiresRoomSex = data.requires_room_sex === true;
         this.isAvailable = data.is_dynamically_available !== false && (!(Number(data.maximum) > 0) || Number(data.ordered_count || 0) < Number(data.maximum));
         this.currency = data[FormOptionModel.metaCurrency];
         this.data = data[FormOptionModel.metaData] || null;
@@ -85,6 +86,7 @@ export class FormFieldModel {
             const products = this.productTypeData.products || [];
              this.options = products.map(p => new FormOptionModel({
                  is_dynamically_available: p.is_dynamically_available,
+                 requires_room_sex: p.requires_room_sex,
                  maximum: p.maximum,
                  ordered_count: p.ordered_count,
                  [FormOptionModel.metaValue]: p.title,

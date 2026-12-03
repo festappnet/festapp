@@ -14,6 +14,7 @@ class ServicesFeature extends Feature {
   String mode;
   bool allowAccommodation;
   bool allowFood;
+  bool roomRulesEnabled;
 
   ServicesFeature({
     required super.code,
@@ -23,6 +24,7 @@ class ServicesFeature extends Feature {
     String? mode,
     bool? allowAccommodation,
     bool? allowFood,
+    this.roomRulesEnabled = false,
   })  : mode = mode ?? FeatureConstants.servicesModeStay,
         allowAccommodation = allowAccommodation ?? true,
         allowFood = allowFood ?? true;
@@ -47,6 +49,7 @@ class ServicesFeature extends Feature {
       mode: json[FeatureConstants.servicesMode],
       allowAccommodation: json[FeatureConstants.servicesAllowAccommodation],
       allowFood: json[FeatureConstants.servicesAllowFood],
+      roomRulesEnabled: json[FeatureConstants.servicesRoomRulesEnabled] == true,
     );
   }
 
@@ -60,6 +63,9 @@ class ServicesFeature extends Feature {
     if (isStayMode) {
       data[FeatureConstants.servicesAllowAccommodation] = allowAccommodation;
       data[FeatureConstants.servicesAllowFood] = allowFood;
+    }
+    if (isCapacityGroupsMode) {
+      data[FeatureConstants.servicesRoomRulesEnabled] = roomRulesEnabled;
     }
     return data;
   }

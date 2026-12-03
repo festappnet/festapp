@@ -1,4 +1,28 @@
 {
+  "Inventory": {
+    "roomSetup": "Przygotowanie zasad zakwaterowania",
+    "roomSetupForms": "Formularze bez pola płci uczestnika",
+    "roomSetupComplete": "Wszystkie dane uzupełnione",
+    "roomSetupPeople": "Uczestnicy z brakującymi danymi",
+    "roomSetupPeopleHelp": "Uzupełnij dane lub przypisz uczestnika do mieszanego pokoju w każdym terminie.",
+    "roomSetupRecord": "Uzupełnij płeć",
+    "roomSetupSaveFailed": "Nie udało się zapisać danych. Sprawdź przydział pokoi i spróbuj ponownie.",
+    "roomSetupMore": "Kolejni uczestnicy",
+    "roomSetupFirst": "Wróć na początek",
+    "roomRulesFeature": "Zasady przydziału pokoi według płci",
+    "roomRulesHelp": "Wybierz zasadę dla każdego pokoju. Formularz sprawdzi dostępność dla każdego uczestnika przed przydzieleniem pokoi.",
+    "roomMode": "Zasada przydziału pokoju",
+    "roomModeExclusive": "Ekskluzywny",
+    "roomModeDefault": "Domyślny (ekskluzywny)",
+    "roomModeMixed": "Mieszany",
+    "roomModeMenOnly": "Tylko dla mężczyzn",
+    "roomModeWomenOnly": "Tylko dla kobiet",
+    "roomTooManyBeds": "Wybierz najwyżej jedno łóżko na uczestnika w każdym terminie.",
+    "roomSexRequired": "Podaj płeć uczestnika, dla którego wybierasz zakwaterowanie.",
+    "roomCapacityExceeded": "Brak wolnych miejsc dla wybranych uczestników.",
+    "roomCheckPending": "Sprawdzamy dostępność zakwaterowania…",
+    "roomCheckFailed": "Nie udało się sprawdzić dostępności zakwaterowania. Spróbuj ponownie."
+  },
   "BuyerEmail": {
     "open": "Napisz do kupujących",
     "openRegistrants": "Napisz do zapisanych",

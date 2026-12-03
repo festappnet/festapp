@@ -12,17 +12,21 @@ class ResourceEditorView extends StatefulWidget {
   static const String RESOURCE_ID = "resourceId";
   static const String RESOURCE_TITLE = "resourceTitle";
   static const String RESOURCE_CAPACITY = "resourceCapacity";
+  static const String roomModeField = "roomMode";
   // Hidden fields
+  static const String bookingRulesField = "bookingRules";
   static const String INVENTORY_POOL_ID_FIELD = "inventoryPoolId";
   static const String AGGREGATE_VERSION_FIELD =
       ResourceModel.aggregateVersionColumn;
   static const String OCCASION_ID_FIELD = "occasionId";
 
   final int inventoryPoolId;
+  final bool canConfigureRooms;
 
   const ResourceEditorView({
     super.key,
     required this.inventoryPoolId,
+    this.canConfigureRooms = false,
   });
 
   @override
@@ -55,7 +59,20 @@ class _ResourceEditorViewState extends State<ResourceEditorView> {
   }
 
   List<TrinaColumn> _buildResourceColumns() {
+    final modes = {
+      ResourceModel.exclusive: InventoryStrings.roomModeExclusive,
+      ResourceModel.mixed: InventoryStrings.roomModeMixed,
+      ResourceModel.menOnly: InventoryStrings.roomModeMenOnly,
+      ResourceModel.womenOnly: InventoryStrings.roomModeWomenOnly,
+    };
     return [
+      TrinaColumn(
+        hide: true,
+        title: '',
+        field: ResourceEditorView.bookingRulesField,
+        type: TrinaColumnType.text(),
+        readOnly: true,
+      ),
       TrinaColumn(
         hide: true,
         readOnly: true,
@@ -97,6 +114,16 @@ class _ResourceEditorViewState extends State<ResourceEditorView> {
         width: 100,
         textAlign: TrinaColumnTextAlign.end,
       ),
+      if (widget.canConfigureRooms)
+        TrinaColumn(
+          title: InventoryStrings.roomMode,
+          field: ResourceEditorView.roomModeField,
+          type: TrinaColumnType.select(modes.keys.toList(),
+              defaultValue: '', itemToString: (value) => modes[value] ?? ''),
+          width: 215,
+          renderer: (cell) => Text(
+              modes[cell.cell.value] ?? InventoryStrings.roomModeDefault),
+        ),
     ];
   }
 

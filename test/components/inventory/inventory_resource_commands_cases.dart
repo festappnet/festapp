@@ -7,6 +7,7 @@ import '../../support/fixtures/client_command_response_fixture.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/inventory/inventory_commands.dart';
 import 'package:fstapp/components/inventory/models/resource_model.dart';
+import 'package:fstapp/components/inventory/views/resource_editor_view.dart';
 import 'package:fstapp/data_services/client_sync/client_command_transport.dart';
 
 void main() {
@@ -98,6 +99,7 @@ void main() {
               'capacity': 2,
               'inventory_pool': 3,
               'aggregate_version': 5,
+              'booking_rules': {'existing_rule': true, 'room_occupancy_mode': 'mixed'},
             },
           },
           'sync': {'replacements': <Object>[]},
@@ -107,13 +109,15 @@ void main() {
 
     final result = await commands.saveResource(
       7,
-      ResourceModel(
-        id: 9,
-        title: 'Room',
-        capacity: 2,
-        inventoryPoolId: 3,
-        aggregateVersion: 4,
-      ),
+      ResourceModel.fromPlutoJson({
+        ResourceEditorView.RESOURCE_ID: 9,
+        ResourceEditorView.RESOURCE_TITLE: 'Room',
+        ResourceEditorView.RESOURCE_CAPACITY: 2,
+        ResourceEditorView.INVENTORY_POOL_ID_FIELD: 3,
+        ResourceEditorView.AGGREGATE_VERSION_FIELD: 4,
+        ResourceEditorView.bookingRulesField: <String, dynamic>{'existing_rule': true},
+        ResourceEditorView.roomModeField: ResourceModel.mixed,
+      }),
     );
 
     expect(functionName, 'manage_inventory');
@@ -122,6 +126,11 @@ void main() {
     expect(parameters['p_organization'], AppConfig.organization);
     expect(parameters['p_editor'], true);
     expect(parameters['p_payload']['expectedVersion'], 4);
+    expect(parameters['p_payload']['resource']['booking_rules'], {
+      'existing_rule': true,
+      'room_occupancy_mode': 'mixed',
+    });
+    expect(result.bookingRules?[ResourceModel.occupancyModeKey], ResourceModel.mixed);
     expect(result.aggregateVersion, 5);
   });
 

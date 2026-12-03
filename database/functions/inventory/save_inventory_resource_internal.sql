@@ -19,6 +19,9 @@ BEGIN
     OR coalesce((p_resource->>'capacity')::integer,-1) NOT BETWEEN 0 AND 1000000
     OR jsonb_typeof(COALESCE(p_resource->'booking_rules','{}'))<>'object' THEN
     RAISE invalid_parameter_value USING MESSAGE='invalid resource aggregate'; END IF;
+  IF p_resource#>'{booking_rules,room_occupancy_mode}' IS NOT NULL
+    AND coalesce(p_resource#>>'{booking_rules,room_occupancy_mode}', '') NOT IN ('exclusive','mixed','men_only','women_only') THEN
+    RAISE invalid_parameter_value USING MESSAGE='invalid room occupancy mode'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.inventory_pools WHERE id=v_pool AND occasion=p_occasion) THEN
     RAISE invalid_parameter_value USING MESSAGE='inventory pool is outside occasion'; END IF;
   IF v_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.resources WHERE id=v_id AND occasion=p_occasion) THEN
@@ -40,6 +43,11 @@ BEGIN
     IF p_expected_version IS DISTINCT FROM v_version THEN
       RETURN jsonb_build_object('status','conflict','code',409,'data',jsonb_build_object('version',v_version,'resource',v_current||
           jsonb_build_object('aggregate_version',v_version))); END IF;
+    IF v_current#>'{booking_rules,room_occupancy_mode}' IS NOT NULL
+      AND p_resource#>'{booking_rules,room_occupancy_mode}' IS NULL THEN
+      p_resource:=p_resource || jsonb_build_object('booking_rules',
+        coalesce(p_resource->'booking_rules','{}') || jsonb_build_object('room_occupancy_mode',v_current#>'{booking_rules,room_occupancy_mode}'));
+    END IF;
     IF jsonb_build_object('title',v_current->>'title','capacity',(v_current->>'capacity')::integer,
       'booking_rules',COALESCE(v_current->'booking_rules','{}'),
       'inventory_pool',(v_current->>'inventory_pool')::bigint)=jsonb_build_object(
