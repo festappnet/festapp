@@ -493,7 +493,7 @@
     },
     {
       "migration": "20261116020000_customer_cancellation_default_deadline.sql",
-      "active": true,
+      "sha256": "51c5e5b05ade8a562f1599213f6ffb22adbd71ef7c81278517b5481bf6952f70",
       "header": "-- An omitted cancellation deadline follows the current occasion start; explicit deadlines retain precedence.",
       "sources": [
         "customer_order_changes/policy.sql",
@@ -502,7 +502,7 @@
     },
     {
       "migration": "20261116120000_bank_multicurrency_availability.sql",
-      "active": true,
+      "sha256": "b9e8839d9eb4e617f74dea078159f1ec382e9bb3e0404c239b0b01ddbaeb01fe",
       "header": "-- Allow separate receiving accounts to cover the currencies offered by a form.",
       "sources": [
         "payment_providers/builtin.sql"
@@ -699,7 +699,7 @@
     },
     {
       "migration": "20261120100000_transactional_order_email_admission.sql",
-      "active": true,
+      "sha256": "d7d5b705c3c44e2374810d42f6c57ea5eb9a0fde3fd2ffbb8842a7ee094bba26",
       "header": "-- Separate verified system order delivery from user-triggered email limits.",
       "sources": [
         "abuse/order_delivery.sql",
@@ -1272,7 +1272,7 @@
     },
     {
       "migration": "20261201150000_payment_received_webhook.sql",
-      "active": true,
+      "sha256": "2db9975009e9548aeb64fd94af3c14f6eec68b4a5ce927d16536590f5082f124",
       "header": "-- Store new incoming payment facts and defer typed delivery to the authorized worker.\n-- Retry activation if an existing checkout, worker or retention transaction owns these tables.\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;",
       "sources": [
         "integration_webhooks/webhooks.sql",
@@ -1305,7 +1305,7 @@
     },
     {
       "migration": "20261202130000_unify_notification_batches_and_form_catalog_reads.sql",
-      "active": true,
+      "sha256": "c3f319f6b33a174102eaafc1779684f0e1884c087f450215444e6f20fcb90309",
       "header": "-- Share notification batching and released form-link product catalog reads.\nSET LOCAL ROLE postgres;\nDROP FUNCTION\n  public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries),\n  public.notification_center_prepared_batch_at(public.notification_center_events,public.notification_center_deliveries,timestamptz)\nRESTRICT;",
       "sources": [
         "notification_center/shared.sql",
@@ -1346,7 +1346,7 @@
     },
     {
       "migration": "20261202140000_buyer_email.sql",
-      "active": true,
+      "sha256": "d4744e40a0b2a54a47a96130956b54b913f05a657a6ea583996a3609d4ed6606",
       "header": "-- Store verified organizer buyer notices in the canonical email queue.",
       "sources": [
         "buyer_email/schema.sql",

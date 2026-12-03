@@ -454,6 +454,15 @@
       ],
       "mutates_authority": true
     },
+    "ticket-transfer": {
+      "trigger": "capability-http",
+      "effects": [
+        "database-rpc",
+        "stripe-api",
+        "remote-asset-read"
+      ],
+      "mutates_authority": true
+    },
     "ticket-wallet": {
       "trigger": "capability-http",
       "effects": [
@@ -597,6 +606,7 @@
       "payment-webhook": "explicit-installed-connector-raw-body-stripe-signature-or-durable-barion-hint-then-account-bound-authenticated-state-transactional-payment-fact-with-asynchronous-delivery",
       "payment-reconcile": "short-lived-vault-machine-proof-bounded-leased-recovery-transactional-payment-fact-with-asynchronous-delivery",
       "payment-operation": "live-user-jwt-stored-order-scope-typed-operation-policy-exact-receipt-no-client-provider-secrets",
+      "ticket-transfer": "bounded-body-256bit-buyer-capability-transactional-acceptance-current-admission-verified-stripe-session-no-store",
       "ticket-wallet": "explicit-post-256bit-ticket-capability-current-admission-fixed-origin-no-store-fenced-provider-identity",
       "sync-ticket-wallet": "private-machine-proof-fenced-bounded-current-ticket-state-reconciliation",
       "apple-wallet": "pass-type-and-serial-bound-ApplePass-auth-device-scoped-update-enumeration-bounded-discarded-logs-service-only-persistence",
