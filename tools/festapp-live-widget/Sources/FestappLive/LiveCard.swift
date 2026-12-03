@@ -22,6 +22,7 @@ struct LiveCard: View {
     let openSettings: () -> Void
     let hideWindow: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealedExtraID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,16 +34,16 @@ struct LiveCard: View {
                     .help(model.title)
                     .accessibilityAddTraits(.isHeader)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(model.count?.formatted() ?? "—")
+                    Text(model.visibleCount?.formatted() ?? "—")
                         .font(.system(size: 63, weight: .semibold))
                         .tracking(-3)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.35)
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: model.count)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: model.visibleCount)
                         .accessibilityIdentifier("participantCount")
-                    Text(model.rosterRestricted ? "Seznam účastníků není zpřístupněn" : "Přihlášení účastníci")
+                    Text(model.visibleCountTitle)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(PortalBrand.navy.opacity(0.72))
                 }
@@ -68,19 +69,27 @@ struct LiveCard: View {
                 .allowsHitTesting(false)
         }
         .preferredColorScheme(.light)
+        .task(id: model.celebration?.id) {
+            guard let celebration = model.celebration,
+                  celebration.details.first?.product != nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(800))
+                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.25)) { revealedExtraID = celebration.id }
+            } catch { }
+        }
     }
 
     @ViewBuilder private var capacity: some View {
         if let form = model.selectedForm, let capacity = form.capacity {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(form.title ?? "Kapacita formuláře").lineLimit(1)
+                    Text(form.title ?? (model.hasTickets == true ? "Kapacita vstupenek" : "Kapacita formuláře")).lineLimit(1)
                     Spacer(minLength: 6)
                     if let limit = capacity.limit {
                         Text("\(capacity.occupiedPeople.formatted()) / \(limit.formatted())")
                             .monospacedDigit().fontWeight(.semibold)
                     } else {
-                        Text("\(capacity.occupiedPeople.formatted()) přihlášení").fontWeight(.semibold)
+                        Text(capacity.occupiedPeople.formatted()).fontWeight(.semibold)
                     }
                 }
                 if let limit = capacity.limit {
@@ -92,7 +101,7 @@ struct LiveCard: View {
                     if model.capacityState == .stale {
                         Text("Poslední stav kapacity")
                     } else if form.registrationMode == "closed" {
-                        Text("Přihlašování je uzavřené")
+                        Text(model.hasTickets == true ? "Prodej je uzavřený" : "Přihlašování je uzavřené")
                     } else if form.registrationMode == "blueprint" {
                         Text("Kapacitu určuje plánek")
                     } else if model.showFreePlaces, let remaining = capacity.remainingPublic {
@@ -156,15 +165,28 @@ struct LiveCard: View {
             if let celebration = model.celebration {
                 Image(systemName: "party.popper.fill").foregroundStyle(PortalBrand.link)
                     .accessibilityHidden(true)
-                Text(celebrationLabel(celebration)).fontWeight(.semibold)
-                    .accessibilityIdentifier("arrivalMessage")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(celebration.headline).fontWeight(.semibold)
+                        .accessibilityIdentifier("arrivalMessage")
+                    if let first = celebration.details.first {
+                        if let name = first.name {
+                            Text(name).foregroundStyle(PortalBrand.navy.opacity(0.78))
+                        }
+                        if revealedExtraID == celebration.id, let product = first.product {
+                            Label("Extra produkt · \(product)", systemImage: "sparkles")
+                                .foregroundStyle(PortalBrand.link)
+                                .transition(.opacity)
+                        }
+                    }
+                }
+                .help(celebrationHelp(celebration))
             } else {
                 Circle().fill(statusColor).frame(width: 6, height: 6).accessibilityHidden(true)
                 Text(statusLabel)
             }
             Spacer(minLength: 4)
             if model.status == .demo {
-                Button("Přidat přihlášení", action: model.addDemoParticipant)
+                Button("Přidat účastníka", action: model.addDemoParticipant)
                     .buttonStyle(.link)
                     .accessibilityIdentifier("simulateArrival")
             } else if model.status == .disconnected || model.status == .chooseOccasion {
@@ -180,18 +202,22 @@ struct LiveCard: View {
         }
         .font(.system(size: 11))
         .lineLimit(1)
-        .frame(height: 27)
+        .frame(height: footerHeight)
         .padding(.horizontal, 10)
         .background(PortalBrand.canvas, in: RoundedRectangle(cornerRadius: 8))
         .help(model.message ?? statusLabel)
     }
 
-    private func celebrationLabel(_ celebration: LiveModel.Celebration) -> String {
-        if let product = celebration.product { return "+\(celebration.count) · \(product)" }
-        if celebration.count == 1, let name = celebration.names.first { return "+1 · \(name)" }
-        if !celebration.names.isEmpty { return "+\(celebration.count) · \(celebration.names.joined(separator: ", "))" }
-        if celebration.count == 1 { return "+1 nové přihlášení!" }
-        return "+\(celebration.count) přihlášení!"
+    private func celebrationHelp(_ celebration: LiveModel.Celebration) -> String {
+        let details = revealedExtraID == celebration.id ? celebration.details.compactMap(\.text) : celebration.details.compactMap(\.name)
+        return ([celebration.headline] + details).joined(separator: "\n")
+    }
+
+    private var footerHeight: CGFloat {
+        guard let celebration = model.celebration, let detail = celebration.details.first else { return 27 }
+        let hasExtra = revealedExtraID == celebration.id && detail.product != nil
+        if detail.name != nil && hasExtra { return 52 }
+        return detail.name != nil || hasExtra ? 40 : 27
     }
 
     private var statusColor: Color {
@@ -210,7 +236,7 @@ struct LiveCard: View {
         case .authorizing: "Čekám na připojení…"
         case .connecting: "Načítám účastníky…"
         case .chooseOccasion: "Účet je propojený"
-        case .stale: model.lastUpdate.map { "Poslední stav · \($0.formatted(date: .omitted, time: .shortened))" } ?? "Připojení se obnovuje…"
+        case .stale: model.visibleLastUpdate.map { "Poslední stav · \($0.formatted(date: .omitted, time: .shortened))" } ?? "Připojení se obnovuje…"
         case .disconnected: model.message ?? "Účet není propojený"
         }
     }

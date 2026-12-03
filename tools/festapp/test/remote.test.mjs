@@ -1336,11 +1336,14 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
                 return reply({ items: [participant] });
             }
             if (url.pathname === '/rest/v1/rpc/get_operator_registration_products_v1') {
-                const { p_occasion, p_product } = JSON.parse(init.body);
+                const { p_occasion, p_product, p_registrations, p_name_style } = JSON.parse(init.body);
                 assert.equal(p_occasion, 7);
                 if (p_product != null) assert.equal(p_product, 9);
-                return reply({ occasionId: 7, products: p_product == null ? [{ id: 9, title: 'Bezplatný workshop' }] : [],
-                    selections: p_product == null ? [] : [{ id: 51 }], nextCursor: null });
+                const catalogue = p_product == null && !p_registrations;
+                const selections = p_registrations ? [{ id: 51, selectedProduct: p_product === 9,
+                    ...(p_name_style === 'givenName' ? { displayName: 'Alex' } : {}) }, { id: 52, selectedProduct: false }] : [{ id: 51 }];
+                return reply({ occasionId: 7, hasTickets: true, products: catalogue ? [{ id: 9, title: 'Bezplatný workshop' }] : [],
+                    selections: catalogue ? [] : selections, nextCursor: null });
             }
             if (url.pathname === '/rest/v1/rpc/get_form_catalog_page') {
                 const { p_occasion } = JSON.parse(init.body);
@@ -1371,6 +1374,14 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
 
     const products = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7 } });
     assert.deepEqual(products.structuredContent.data.products, [{ id: 9, title: 'Bezplatný workshop' }]);
+    const registrations = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7, registrations: true } });
+    assert.equal(registrations.structuredContent.data.hasTickets, true);
+    assert.deepEqual(registrations.structuredContent.data.selections, [{ id: 51, selectedProduct: false }, { id: 52, selectedProduct: false }]);
+    const marked = await client.callTool({ name: 'festapp_orders_registration_products', arguments: {
+        occasionId: 7, registrations: true, productId: 9, nameStyle: 'givenName',
+    } });
+    assert.deepEqual(marked.structuredContent.data.selections, [{ id: 51, selectedProduct: true, displayName: 'Alex' },
+        { id: 52, selectedProduct: false }]);
     const selections = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7, productId: 9 } });
     assert.deepEqual(selections.structuredContent.data.selections, [{ id: 51 }]);
     const outsideProduct = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 8, productId: 9 } });

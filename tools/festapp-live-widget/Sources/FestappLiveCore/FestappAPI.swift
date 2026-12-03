@@ -117,7 +117,7 @@ public actor FestappAPI {
         return result.occasions.sorted { $0.id > $1.id }
     }
 
-    public func participants(for occasionID: Int64, showNames: Bool) async throws -> [Participant] {
+    public func participants(for occasionID: Int64, nameStyle: ParticipantNameStyle = .hidden) async throws -> [Participant] {
         guard permittedOccasionIDs.contains(occasionID) else { throw FestappFailure.permission }
         var participants: [Participant] = []
         var after: String?
@@ -125,7 +125,7 @@ public actor FestappAPI {
         for _ in 0..<100 {
             var arguments: [String: Any] = ["occasionId": occasionID, "limit": 100]
             if let after { arguments["after"] = after }
-            let result: ParticipantProjection = try await tool("festapp_profiles_list", arguments: arguments, showNames: showNames)
+            let result: ParticipantProjection = try await tool("festapp_profiles_list", arguments: arguments, nameStyle: nameStyle)
             guard result.items.count <= 100 else { throw FestappFailure.invalidResponse }
             participants.append(contentsOf: result.items.map { Participant(id: $0.userId.uuidString, createdAt: "", name: $0.name) })
             if result.items.count < 100 { return participants }
@@ -178,31 +178,37 @@ public actor FestappAPI {
         throw FestappFailure.invalidResponse
     }
 
-    public func selections(for occasionID: Int64, productID: Int64) async throws -> [Int64] {
-        var selections: [Int64] = []
+    public func registrations(for occasionID: Int64, productID: Int64? = nil, nameStyle: ParticipantNameStyle = .hidden) async throws -> RegistrationSnapshot {
+        var selections: [RegistrationSelection] = []
         var after: Int64?
+        var hasTickets: Bool?
         for _ in 0..<100 {
-            let page = try await productPage(occasionID: occasionID, productID: productID, after: after)
+            let page = try await productPage(occasionID: occasionID, productID: productID, after: after, registrations: true, nameStyle: nameStyle)
             let ids = page.selections.map(\.id)
-            guard page.products.allSatisfy({ $0.id == productID }), ids.count <= 100,
+            guard page.products.isEmpty, ids.count <= 100,
+                  hasTickets.map({ $0 == page.hasTickets }) ?? true,
                   zip([after ?? 0] + ids, ids).allSatisfy({ $0 < $1 }) else { throw FestappFailure.invalidResponse }
-            selections.append(contentsOf: ids)
-            guard let next = page.nextCursor else { return selections }
+            selections.append(contentsOf: page.selections)
+            hasTickets = page.hasTickets
+            guard let next = page.nextCursor else { return RegistrationSnapshot(hasTickets: page.hasTickets, selections: selections) }
             guard next == ids.last else { throw FestappFailure.invalidResponse }
             after = next
         }
         throw FestappFailure.invalidResponse
     }
 
-    private func productPage(occasionID: Int64, productID: Int64?, after: Int64?) async throws -> ProductPage {
+    private func productPage(occasionID: Int64, productID: Int64?, after: Int64?, registrations: Bool = false,
+                             nameStyle: ParticipantNameStyle = .hidden) async throws -> ProductPage {
         guard permittedOccasionIDs.contains(occasionID),
               connection?.scope.split(separator: " ").contains(Substring(WidgetAuthorization.productScope)) == true else {
             throw FestappFailure.permission
         }
         var arguments: [String: Any] = ["occasionId": occasionID, "limit": 100]
+        if registrations { arguments["registrations"] = true }
+        if nameStyle != .hidden { arguments["nameStyle"] = nameStyle.rawValue }
         if let productID { arguments["productId"] = productID }
         if let after { arguments["after"] = after }
-        let response: ProductPage = try await tool("festapp_orders_registration_products", arguments: arguments)
+        let response: ProductPage = try await tool("festapp_orders_registration_products", arguments: arguments, nameStyle: nameStyle)
         guard response.occasionId == occasionID else { throw FestappFailure.invalidResponse }
         return response
     }
@@ -251,7 +257,7 @@ public actor FestappAPI {
         return refreshed.access_token
     }
 
-    private func tool<Result: Decodable>(_ name: String, arguments: [String: Any], showNames: Bool = false) async throws -> Result {
+    private func tool<Result: Decodable>(_ name: String, arguments: [String: Any], nameStyle: ParticipantNameStyle = .hidden) async throws -> Result {
         let id = UUID().uuidString
         let token = try await accessToken()
         var (data, response) = try await callTool(name, arguments: arguments, id: id, token: token)
@@ -266,7 +272,7 @@ public actor FestappAPI {
         default: throw availabilityError(response)
         }
         let decoder = JSONDecoder()
-        decoder.userInfo[.includeNames] = showNames
+        decoder.userInfo[.nameStyle] = nameStyle
         let contentType = response.value(forHTTPHeaderField: "Content-Type") ?? ""
         let messages = contentType.hasPrefix("text/event-stream") ? Self.events(data) : [data]
         for message in messages {
@@ -348,7 +354,7 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 private extension CodingUserInfoKey {
-    static let includeNames = CodingUserInfoKey(rawValue: "includeNames")!
+    static let nameStyle = CodingUserInfoKey(rawValue: "nameStyle")!
 }
 
 private struct RPC<Payload: Decodable>: Decodable {
@@ -374,11 +380,34 @@ public struct RegistrationProduct: Decodable, Sendable, Identifiable, Equatable 
         self.title = title
     }
 }
+public struct RegistrationSnapshot: Sendable {
+    public let hasTickets: Bool
+    public let selections: [RegistrationSelection]
+    public var selectionIDs: [Int64] { selections.map(\.id) }
+}
+
+public struct RegistrationSelection: Decodable, Sendable {
+    enum Field: CodingKey { case id, selectedProduct, displayName }
+    public let id: Int64
+    public let selectedProduct: Bool
+    public let displayName: String?
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Field.self)
+        id = try fields.decode(Int64.self, forKey: .id)
+        selectedProduct = try fields.decodeIfPresent(Bool.self, forKey: .selectedProduct) ?? false
+        if let style = decoder.userInfo[.nameStyle] as? ParticipantNameStyle, style != .hidden {
+            displayName = try fields.decodeIfPresent(String.self, forKey: .displayName)
+        } else {
+            displayName = nil
+        }
+    }
+}
 private struct ProductPage: Decodable {
-    struct Selection: Decodable { let id: Int64 }
     let occasionId: Int64
+    let hasTickets: Bool
     let products: [RegistrationProduct]
-    let selections: [Selection]
+    let selections: [RegistrationSelection]
     let nextCursor: Int64?
 }
 private struct FormPage: Decodable {
@@ -396,11 +425,9 @@ private struct ParticipantProjection: Decodable {
         init(from decoder: any Decoder) throws {
             let fields = try decoder.container(keyedBy: Field.self)
             userId = try fields.decode(UUID.self, forKey: .userId)
-            if decoder.userInfo[.includeNames] as? Bool == true {
-                let parts = try [fields.decodeIfPresent(String.self, forKey: .name), fields.decodeIfPresent(String.self, forKey: .surname)]
-                let fullName = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }.joined(separator: " ")
-                name = fullName.isEmpty ? nil : fullName
+            if let style = decoder.userInfo[.nameStyle] as? ParticipantNameStyle, style != .hidden {
+                name = try style.format(givenName: fields.decodeIfPresent(String.self, forKey: .name),
+                                        surname: fields.decodeIfPresent(String.self, forKey: .surname))
             } else {
                 name = nil
             }

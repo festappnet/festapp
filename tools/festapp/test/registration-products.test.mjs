@@ -19,14 +19,16 @@ test('only an explicitly registered widget can obtain the MCP product projection
 });
 
 test('registration products reject cross-event, malformed pages and unexpected identifying fields', async () => {
-    const base={occasionId:7,products:[],selections:[{id:14}],nextCursor:null};
+    const base={occasionId:7,hasTickets:false,products:[],selections:[{id:14}],nextCursor:null};
     const owner={profile:{organizationId:1}};
     const args={occasionId:7,productId:3,after:10,limit:2};
     for (const invalid of [
-        {...base,occasionId:8}, {...base,selections:[{id:10}]},
+        {...base,occasionId:8}, {...base,hasTickets:undefined}, {...base,selections:[{id:10}]},
         {...base,products:[{id:1,title:'Extra'}]}, {...base,selections:[{id:14},{id:14}]},
         {...base,selections:[{id:13},{id:14},{id:15}]}, {...base,nextCursor:14},
         {...base,selections:[{id:14,name:'Private'}]},
+        {...base,selections:[{id:14,displayName:'Hidden holder'}]},
+        {...base,selections:[{id:14,selectedProduct:true}]},
     ]) {
         await assert.rejects(invokeOrderOperation(owner,{rpc:async()=>({data:invalid})},operation,args));
     }

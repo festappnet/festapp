@@ -60,8 +60,8 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         quit.target = NSApp
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
-        model.$count.combineLatest(model.$status).sink { [weak self] count, state in
-            self?.statusItem.button?.title = (state == .live || state == .stale) ? count.map { " \($0)" } ?? "" : ""
+        model.$count.combineLatest(model.$checkoutCount, model.$status).sink { [weak self] roster, checkout, state in
+            self?.statusItem.button?.title = (state == .live || state == .stale) ? (checkout ?? roster).map { " \($0)" } ?? "" : ""
         }.store(in: &observers)
     }
 
@@ -125,8 +125,9 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         celebrationWindow = overlay
         overlay.orderFrontRegardless()
+        let hasExtra = celebration.details.contains { $0.product != nil }
         celebrationTimer = Task {
-            do { try await Task.sleep(for: .seconds(3)) }
+            do { try await Task.sleep(for: .seconds(hasExtra ? 4 : 3)) }
             catch { return }
             hideCelebration()
         }
@@ -171,9 +172,10 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             try await Task.sleep(for: .milliseconds(200))
             model.fullScreenCelebrations = false
+            model.nameStyle = .hidden
             model.showCapacity = true
             model.showFreePlaces = false
-            try verify(panel.isVisible && model.count == 24 && model.celebration == nil && !model.showNames)
+            try verify(panel.isVisible && model.count == 24 && model.celebration == nil && model.nameStyle == .hidden)
             try verify(model.selectedForm?.capacity?.limit == 40 && model.selectedForm?.capacity?.remainingPublic == 15)
             model.setTarget(34)
             try verify(model.effectiveTarget == 34)
@@ -197,14 +199,17 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
                 settingsWindow.orderOut(nil)
             }
             model.addDemoParticipant()
-            try verify(model.count == 25 && model.celebration?.count == 1 && model.celebration?.names == [])
+            try verify(model.count == 25 && model.celebration?.count == 1 && model.celebration?.details == [])
+            try verify(model.celebration?.headline == "Byl přihlášen nový účastník")
+            try verify(LiveModel.Celebration(count: 2).headline == "Přibyli 2 noví účastníci")
+            try verify(LiveModel.Celebration(count: 5).headline == "Přibylo 5 nových účastníků")
             try await Task.sleep(for: .milliseconds(350))
             try capture(panel, to: output.appendingPathComponent("celebration.png"))
-            model.showNames = true
+            model.nameStyle = .fullName
             model.addDemoParticipant()
-            try verify(model.count == 26 && model.celebration?.names == ["Matěj Veselý"])
-            model.showNames = false
-            try verify(model.celebration?.names == [])
+            try verify(model.count == 26 && model.celebration?.details.first?.name == "Matěj Veselý")
+            model.nameStyle = .hidden
+            try verify(model.celebration?.details.first?.name == nil)
             hideWidget()
             try verify(!panel.isVisible)
             showWidget()
@@ -213,14 +218,24 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try verify(panel.level == .normal)
             model.alwaysOnTop = true
             try verify(panel.level == .floating)
-            model.chooseProduct(1)
+            model.demoHasTickets = true
+            model.addDemoParticipant()
+            try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
+            try verify(model.visibleCountTitle == "Objednané vstupenky")
+            model.chooseExtraProduct(1)
+            model.nameStyle = .givenName
             model.fullScreenCelebrations = true
             model.addDemoParticipant()
-            try verify(model.celebration?.product == "Bezplatný workshop")
+            try verify(model.celebration?.details.first?.product == "Bezplatný workshop")
+            try verify(model.celebration?.details.first?.name == "Adam")
+            try verify(model.celebration?.headline == "Byla objednána nová vstupenka")
             try await Task.sleep(for: .milliseconds(940))
             guard let overlay = celebrationWindow else { throw NSError(domain: "FestappLiveSmoke", code: 3) }
             try verify(overlay.ignoresMouseEvents && overlay.isVisible && overlay.frame == (panel.screen ?? NSScreen.main)?.frame)
             try capture(overlay, to: output.appendingPathComponent("oslava-cela-obrazovka.png"))
+            try await Task.sleep(for: .milliseconds(900))
+            try verify(overlay.isVisible)
+            try capture(overlay, to: output.appendingPathComponent("oslava-extra-produkt.png"))
             model.fullScreenCelebrations = false
             try verify(celebrationWindow == nil)
             try await verifyBrowserCallback()

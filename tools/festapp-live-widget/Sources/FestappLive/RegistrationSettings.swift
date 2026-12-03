@@ -6,21 +6,37 @@ struct ProductAlertSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Oslavit", selection: selection) {
-                Text("Nové účastníky").tag(nil as Int64?)
-                if let selection = model.productID, !model.products.contains(where: { $0.id == selection }) {
-                    Text("Vybraný produkt").tag(Optional(selection))
+            if model.status == .demo {
+                Picker("Režim ukázky", selection: $model.demoHasTickets) {
+                    Text("Přihlášky").tag(false)
+                    Text("Vstupenky").tag(true)
                 }
-                ForEach(model.products) { product in
-                    Text(product.title).tag(Optional(product.id))
+            }
+            Picker("Oslavit", selection: rosterSelection) {
+                Text(model.hasTickets == true ? "Objednané vstupenky" : "Nové přihlášky").tag(false)
+                Text("Nové osoby v seznamu účastníků").tag(true)
+            }
+            if !model.rosterAlerts {
+                Picker("Sledovat extra produkt", selection: productSelection) {
+                    Text("Žádný produkt").tag(nil as Int64?)
+                    if let selection = model.productID, !model.products.contains(where: { $0.id == selection }) {
+                        Text("Vybraný produkt").tag(Optional(selection))
+                    }
+                    ForEach(model.products) { product in
+                        Text(product.title).tag(Optional(product.id))
+                    }
                 }
             }
             if let message = model.productStatus { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 
-    private var selection: Binding<Int64?> {
-        Binding(get: { model.productID }, set: { model.chooseProduct($0) })
+    private var rosterSelection: Binding<Bool> {
+        Binding(get: { model.rosterAlerts }, set: { model.chooseRosterAlerts($0) })
+    }
+
+    private var productSelection: Binding<Int64?> {
+        Binding(get: { model.productID }, set: { model.chooseExtraProduct($0) })
     }
 }
 

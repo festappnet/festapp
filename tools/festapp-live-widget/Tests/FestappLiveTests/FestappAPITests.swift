@@ -33,21 +33,25 @@ final class FestappAPITests: XCTestCase {
         let occasions = try await api.availableOccasions()
         XCTAssertEqual(occasions.map(\.id), [42])
         do {
-            _ = try await api.participants(for: 999, showNames: false)
+            _ = try await api.participants(for: 999, nameStyle: .hidden)
             XCTFail("An occasion outside the discovered access must fail before any roster request")
         } catch { XCTAssertEqual(error as? FestappFailure, .permission) }
-        let anonymous = try await api.participants(for: 42, showNames: false)
-        let visible = try await api.participants(for: 42, showNames: true)
+        let anonymous = try await api.participants(for: 42, nameStyle: .hidden)
+        let visible = try await api.participants(for: 42, nameStyle: .fullName)
+        let given = try await api.participants(for: 42, nameStyle: .givenName)
+        let initials = try await api.participants(for: 42, nameStyle: .initials)
         XCTAssertEqual(anonymous.map(\.id), [MCPStub.participantID])
         XCTAssertNil(anonymous.first?.name)
         XCTAssertEqual(visible.first?.name, "Eliška Veselá")
+        XCTAssertEqual(given.first?.name, "Eliška")
+        XCTAssertEqual(initials.first?.name, "E. V.")
     }
 
     func testRefreshAfterUnauthorizedReadAndExplicitRevocation() async throws {
         let api = makeAPI(RefreshMCPStub.self)
         try await exchange(api)
         _ = try await api.availableOccasions()
-        let roster = try await api.participants(for: 42, showNames: false)
+        let roster = try await api.participants(for: 42, nameStyle: .hidden)
         let credential = await api.refreshCredential()
         XCTAssertEqual(roster.count, 1)
         XCTAssertEqual(credential, "rotated-refresh")
@@ -82,7 +86,7 @@ final class FestappAPITests: XCTestCase {
         let api = makeAPI(PaginatedMCPStub.self)
         try await exchange(api)
         _ = try await api.availableOccasions()
-        let participants = try await api.participants(for: 42, showNames: false)
+        let participants = try await api.participants(for: 42, nameStyle: .hidden)
         XCTAssertEqual(participants.count, 101)
         XCTAssertEqual(Set(participants.map(\.id)).count, 101)
     }
@@ -97,8 +101,16 @@ final class FestappAPITests: XCTestCase {
         XCTAssertEqual(forms.first?.capacity?.effectiveTarget(60), 40)
         let products = try await api.registrationProducts(for: 42)
         XCTAssertEqual(products.first?.title, "Bezplatný workshop")
-        let selections = try await api.selections(for: 42, productID: 8)
-        XCTAssertEqual(selections, [101, 105])
+        let checkout = try await api.registrations(for: 42)
+        XCTAssertTrue(checkout.hasTickets)
+        XCTAssertEqual(checkout.selectionIDs, [101, 105, 107])
+        let selections = try await api.registrations(for: 42, productID: 8, nameStyle: .givenName)
+        XCTAssertTrue(selections.hasTickets)
+        XCTAssertEqual(selections.selectionIDs, [101, 105, 107])
+        XCTAssertEqual(selections.selections.filter(\.selectedProduct).map(\.id), [101])
+        XCTAssertEqual(selections.selections.first?.displayName, "Eliška")
+        XCTAssertNil(selections.selections[1].displayName)
+        XCTAssertTrue(checkout.selections.allSatisfy { $0.displayName == nil })
     }
 
     func testCapacityPermissionDoesNotRemoveAccessToTheRoster() async throws {
@@ -109,7 +121,7 @@ final class FestappAPITests: XCTestCase {
             _ = try await api.registrationForms(for: 42)
             XCTFail("The form permission is separate from the participant permission")
         } catch { XCTAssertEqual(error as? FestappFailure, .permission) }
-        let participants = try await api.participants(for: 42, showNames: false)
+        let participants = try await api.participants(for: 42, nameStyle: .hidden)
         XCTAssertEqual(participants.count, 1)
     }
 
@@ -202,9 +214,15 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
             } else if name == "festapp_orders_registration_products" {
                 XCTAssertEqual(arguments?["occasionId"] as? Int, 42)
                 let selected = arguments?["productId"] as? Int
+                let registration = arguments?["registrations"] as? Bool == true
                 if let selected { XCTAssertEqual(selected, 8) }
-                result = ["occasionId": 42, "products": selected == nil ? [["id": 8, "title": "Bezplatný workshop"]] : [],
-                    "selections": selected == nil ? [] : [["id": 101], ["id": 105]], "nextCursor": NSNull()]
+                let style = arguments?["nameStyle"] as? String
+                var exact: [String: Any] = ["id": 101, "selectedProduct": selected != nil]
+                if style == "givenName" { exact["displayName"] = "Eliška" }
+                let purchases: [[String: Any]] = [exact, ["id": 105, "selectedProduct": false], ["id": 107, "selectedProduct": false]]
+                result = ["occasionId": 42, "hasTickets": true,
+                    "products": registration ? [] : [["id": 8, "title": "Bezplatný workshop"]],
+                    "selections": registration ? purchases : [], "nextCursor": NSNull()]
             } else {
                 XCTAssertEqual(name, "festapp_profiles_list")
                 XCTAssertEqual(arguments?["occasionId"] as? Int, 42)

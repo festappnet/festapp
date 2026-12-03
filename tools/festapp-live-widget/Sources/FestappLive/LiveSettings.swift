@@ -17,7 +17,7 @@ struct LiveSettings: View {
                 occasionPicker
             } else {
                 Text("Propojte účet Festapp").font(.title2.bold())
-                Text("Na vstupenky.online vyberete akci a povolíte widgetu čtení účastníků.")
+                Text("Na vstupenky.online vyberete akci a povolíte přístup ke čtení.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -50,7 +50,9 @@ struct LiveSettings: View {
                 Text(notice).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Divider()
-            Toggle("Zobrazovat jména při oslavě", isOn: $model.showNames)
+            Picker("Jména v oznámení", selection: $model.nameStyle) {
+                ForEach(ParticipantNameStyle.allCases) { style in Text(style.title).tag(style) }
+            }
             Toggle("Spustit oslavu přes celou obrazovku", isOn: $model.fullScreenCelebrations)
             Toggle("Nechat widget nad ostatními okny", isOn: $model.alwaysOnTop)
         }

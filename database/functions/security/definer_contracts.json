@@ -509,6 +509,10 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "3cc61995600a55e499d718e177039fe85a8d6615ba26e03d8d27335542678e0b": {
+      "signature": "public.get_operator_registration_products_v1(bigint,bigint,bigint,bigint,bigint,integer,boolean,text)",
+      "source": "database/functions/eshop_orders/registration_products.sql"
+    },
     "ee2a7b1b722040a6f03fbd1da8541ec52210056af803d28e0a403402e8004b26": {
       "signature": "public.confirm_ticket_to_used_v1(bigint,text,text)",
       "source": "database/functions/eshop_orders/update_ticket_to_used.sql"

@@ -10,22 +10,57 @@ final class LiveModel: ObservableObject {
     enum CapacityState: Equatable { case idle, current, stale, unavailable }
 
     struct Celebration: Identifiable, Equatable {
+        struct Detail: Equatable {
+            let name: String?
+            let product: String?
+
+            var text: String? {
+                let components = [name, product.map { "Extra produkt · \($0)" }].compactMap { $0 }
+                return components.isEmpty ? nil : components.joined(separator: " · ")
+            }
+        }
+
         let id: UUID
         let count: Int
-        let names: [String]
-        let product: String?
+        let details: [Detail]
+        let hasTickets: Bool
 
-        init(id: UUID = UUID(), count: Int, names: [String], product: String? = nil) {
+        var headline: String {
+            if hasTickets {
+                if count == 1 { return "Byla objednána nová vstupenka" }
+                if (2...4).contains(count) { return "Byly objednány \(count) nové vstupenky" }
+                return "Bylo objednáno \(count) nových vstupenek"
+            }
+            if count == 1 { return "Byl přihlášen nový účastník" }
+            if (2...4).contains(count) { return "Přibyli \(count) noví účastníci" }
+            return "Přibylo \(count) nových účastníků"
+        }
+
+        init(id: UUID = UUID(), count: Int, details: [Detail] = [], hasTickets: Bool = false) {
             self.id = id
             self.count = count
-            self.names = names
-            self.product = product
+            self.details = details
+            self.hasTickets = hasTickets
         }
     }
 
     @Published private(set) var status = Status.demo
     @Published private(set) var title = "Letní slavnost"
     @Published private(set) var count: Int?
+    @Published private(set) var checkoutCount: Int?
+    @Published private(set) var hasTickets: Bool?
+    @Published private(set) var checkoutLastUpdate: Date?
+    @Published private(set) var rosterAlerts = false
+    @Published var demoHasTickets = false {
+        didSet { if status == .demo { hasTickets = demoHasTickets } }
+    }
+    var visibleCount: Int? { checkoutCount ?? count }
+    var visibleLastUpdate: Date? { checkoutCount == nil ? lastUpdate : checkoutLastUpdate }
+    var visibleCountTitle: String {
+        if checkoutCount != nil && hasTickets == true { return "Objednané vstupenky" }
+        if rosterRestricted && checkoutCount == nil { return "Seznam účastníků není zpřístupněn" }
+        return "Přihlášení účastníci"
+    }
     @Published private(set) var rosterRestricted = false
     @Published private(set) var forms: [RegistrationForm] = []
     @Published private(set) var capacityState = CapacityState.idle
@@ -57,10 +92,14 @@ final class LiveModel: ObservableObject {
     @Published private(set) var canRetryRestore = false
     @Published private(set) var occasions: [FestappOccasion] = []
     @Published private(set) var selectedOccasion: FestappOccasion?
-    @Published var showNames = false {
+    @Published var nameStyle: ParticipantNameStyle {
         didSet {
-            if !showNames, let celebration {
-                self.celebration = Celebration(id: celebration.id, count: celebration.count, names: [], product: celebration.product)
+            guard nameStyle != oldValue else { return }
+            settings.set(nameStyle.rawValue, forKey: "participantNameStyle")
+            if let celebration {
+                self.celebration = Celebration(id: celebration.id, count: celebration.count,
+                                               details: celebration.details.map { .init(name: nil, product: $0.product) },
+                                               hasTickets: celebration.hasTickets)
             }
         }
     }
@@ -73,17 +112,17 @@ final class LiveModel: ObservableObject {
     private var saved: SavedConnection?
     private var api: FestappAPI?
     private var tracker = SnapshotTracker()
-    private var productTracker = SnapshotTracker()
+    private var checkoutTracker = SnapshotTracker()
     private var productCatalogueAt: Date?
     private var work: Task<Void, Never>?
     private var refreshSleep: Task<Void, Never>?
     private var celebrationTimeout: Task<Void, Never>?
     private var demoParticipants: [Participant] = []
-    private var demoSelections: [Int64] = []
 
     init(settings: UserDefaults = .standard, store: ConnectionStore = ConnectionStore()) {
         self.settings = settings
         self.store = store
+        nameStyle = settings.string(forKey: "participantNameStyle").flatMap(ParticipantNameStyle.init(rawValue:)) ?? .hidden
         showCapacity = settings.object(forKey: "showCapacity") as? Bool ?? true
         showFreePlaces = settings.bool(forKey: "showFreePlaces")
         fullScreenCelebrations = settings.bool(forKey: "fullScreenCelebrations")
@@ -97,23 +136,24 @@ final class LiveModel: ObservableObject {
         status = .demo
         title = "Letní slavnost"
         demoParticipants = (1...24).map { Participant(id: "demo-\($0)", createdAt: "") }
-        apply(demoParticipants)
+        _ = apply(demoParticipants)
+        checkoutCount = demoParticipants.count
+        hasTickets = demoHasTickets
         updateDemoCapacity()
         products = [RegistrationProduct(id: 1, title: "Bezplatný workshop")]
     }
 
     func addDemoParticipant() {
         guard status == .demo else { return }
-        let demoNames = ["Eliška Nováková", "Matěj Veselý", "Tereza Dvořáková", "Adam Procházka"]
-        let number = demoParticipants.count - 24
-        demoParticipants.append(Participant(id: "demo-\(demoParticipants.count + 1)", createdAt: "",
-                                            name: showNames ? demoNames[number % demoNames.count] : nil))
-        apply(demoParticipants)
+        let demoNames = [("Eliška", "Nováková"), ("Matěj", "Veselý"), ("Tereza", "Dvořáková"), ("Adam", "Procházka")]
+        let person = demoNames[(demoParticipants.count - 24) % demoNames.count]
+        let name = nameStyle.format(givenName: person.0, surname: person.1)
+        demoParticipants.append(Participant(id: "demo-\(demoParticipants.count + 1)", createdAt: "", name: name))
+        let change = apply(demoParticipants)
+        checkoutCount = demoParticipants.count
         updateDemoCapacity()
-        if let product = products.first(where: { $0.id == productID }) {
-            demoSelections.append(Int64(demoParticipants.count))
-            applyProductSelections(demoSelections, product: product)
-        }
+        let product = rosterAlerts ? nil : products.first(where: { $0.id == productID })?.title
+        celebrate(count: change.arrivals.count, details: [.init(name: name, product: product)], hasTickets: demoHasTickets && !rosterAlerts)
     }
 
     private func updateDemoCapacity() {
@@ -222,6 +262,7 @@ final class LiveModel: ObservableObject {
         title = occasion.title
         selectedOccasion = occasion
         productID = settings.string(forKey: "celebrationProduct.\(occasion.id)").flatMap { Int64($0) }
+        rosterAlerts = settings.bool(forKey: "rosterAlerts.\(occasion.id)")
         work = Task {
             while !Task.isCancelled, let delay = await fetchSnapshot(api, occasion: occasion) {
                 if delay > 15 {
@@ -256,13 +297,15 @@ final class LiveModel: ObservableObject {
 
     private func fetchSnapshot(_ api: FestappAPI, occasion: FestappOccasion) async -> Int? {
         var delay = 15
+        var rosterChange: SnapshotChange?
         do {
-            let participants = try await api.participants(for: occasion.id, showNames: showNames)
+            let style = nameStyle
+            let participants = try await api.participants(for: occasion.id, nameStyle: style)
             try Task.checkCancellation()
             rosterRestricted = false
             status = .live
             message = nil
-            apply(participants)
+            rosterChange = apply(style == nameStyle ? participants : participants.map { Participant(id: $0.id, createdAt: $0.createdAt) })
         } catch {
             guard !Task.isCancelled else { return nil }
             switch error as? FestappFailure {
@@ -319,22 +362,35 @@ final class LiveModel: ObservableObject {
         await persist(api, eventID: occasion.id)
         guard !Task.isCancelled else { return nil }
         if delay == 15 {
-            do { try await updateProductNotifications(api, occasion: occasion) }
-            catch {
+            let previousCheckoutUpdate = checkoutLastUpdate
+            do {
+                try await updateCheckoutNotifications(api, occasion: occasion)
+                if rosterAlerts, let rosterChange { announceRoster(rosterChange) }
+            } catch {
                 guard !Task.isCancelled else { return nil }
+                let checkoutWasRefreshed = checkoutLastUpdate != previousCheckoutUpdate
                 switch error as? FestappFailure {
                 case .expired:
                     accountExpired(error.localizedDescription)
                     return nil
                 case .permission:
+                    if !checkoutWasRefreshed {
+                        checkoutCount = nil
+                        checkoutLastUpdate = nil
+                        hasTickets = nil
+                        checkoutTracker = SnapshotTracker()
+                    }
                     products = []
-                    productTracker = SnapshotTracker()
-                    productStatus = "Produkty nejsou zpřístupněné. Oprávnění zahrnuje čtení objednávek."
+                    productStatus = "Objednávky a výběry produktů nejsou zpřístupněné."
                     productCatalogueAt = Date()
+                    if (rosterAlerts || !checkoutWasRefreshed), let rosterChange { announceRoster(rosterChange) }
                 case .rateLimited(let seconds):
                     productStatus = error.localizedDescription
                     delay = seconds
-                default: productStatus = "Produkty se nepodařilo načíst. Widget načtení zopakuje."
+                    if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
+                default:
+                    productStatus = "Objednávky se nepodařilo načíst. Widget načtení zopakuje."
+                    if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
                 }
             }
             await persist(api, eventID: occasion.id)
@@ -342,44 +398,64 @@ final class LiveModel: ObservableObject {
         return Task.isCancelled ? nil : delay
     }
 
-    func chooseProduct(_ id: Int64?) {
+    func chooseRosterAlerts(_ roster: Bool) {
         guard selectedOccasion != nil || status == .demo else { return }
-        productID = id
-        if let occasion = selectedOccasion {
-            settings.set(id.map(String.init), forKey: "celebrationProduct.\(occasion.id)")
-        }
-        productTracker = SnapshotTracker()
-        if status == .demo, let product = products.first(where: { $0.id == id }) {
-            applyProductSelections(demoSelections, product: product)
-        }
-        celebration = nil
+        rosterAlerts = roster
+        if let occasion = selectedOccasion { settings.set(roster, forKey: "rosterAlerts.\(occasion.id)") }
         refresh()
     }
 
-    private func updateProductNotifications(_ api: FestappAPI, occasion: FestappOccasion) async throws {
-        if productCatalogueAt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true {
-            let catalogue = try await api.registrationProducts(for: occasion.id)
-            try Task.checkCancellation()
-            products = catalogue
-            productCatalogueAt = Date()
-            productStatus = nil
-        }
-        guard let requested = productID else { return }
-        guard let product = products.first(where: { $0.id == requested }) else {
-            if productStatus == nil { productStatus = "Vybraný produkt už není dostupný. Vyberte jiný produkt." }
-            return
-        }
-        let selections = try await api.selections(for: occasion.id, productID: product.id)
-        try Task.checkCancellation()
-        guard productID == requested else { return }
-        productStatus = nil
-        applyProductSelections(selections, product: product)
+    func chooseExtraProduct(_ id: Int64?) {
+        guard selectedOccasion != nil || status == .demo else { return }
+        productID = id
+        if let occasion = selectedOccasion { settings.set(id.map(String.init), forKey: "celebrationProduct.\(occasion.id)") }
+        refresh()
     }
 
-    private func applyProductSelections(_ selections: [Int64], product: RegistrationProduct) {
-        let change = productTracker.update(selections.map { Participant(id: String($0), createdAt: "") })
-        guard !change.arrivals.isEmpty else { return }
-        celebrate(count: change.arrivals.count, names: [], product: product.title)
+    private func updateCheckoutNotifications(_ api: FestappAPI, occasion: FestappOccasion) async throws {
+        if productCatalogueAt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true {
+            do {
+                products = try await api.registrationProducts(for: occasion.id)
+                productCatalogueAt = Date()
+                productStatus = nil
+            } catch let failure as FestappFailure where failure == .expired {
+                throw failure
+            } catch {
+                try Task.checkCancellation()
+                productStatus = "Seznam extra produktů se nepodařilo obnovit."
+            }
+        }
+        let product = products.first(where: { $0.id == productID })
+        if !rosterAlerts && productID != nil && product == nil && productStatus == nil {
+            productStatus = "Vybraný extra produkt už není dostupný. Vyberte jiný produkt."
+        }
+        let style = nameStyle
+        let requestedProduct = rosterAlerts ? nil : product
+        let requestedNameStyle = rosterAlerts ? ParticipantNameStyle.hidden : style
+        let snapshot: RegistrationSnapshot
+        do {
+            snapshot = try await api.registrations(for: occasion.id, productID: requestedProduct?.id, nameStyle: requestedNameStyle)
+        } catch let failure as FestappFailure where failure == .permission && requestedProduct != nil {
+            snapshot = try await api.registrations(for: occasion.id, nameStyle: requestedNameStyle)
+            productCatalogueAt = nil
+            productStatus = "Sledovaný extra produkt už není dostupný."
+        }
+        try Task.checkCancellation()
+        checkoutCount = snapshot.selectionIDs.count
+        checkoutLastUpdate = Date()
+        hasTickets = snapshot.hasTickets
+        status = .live
+        message = nil
+        let change = checkoutTracker.update(snapshot.selectionIDs.map { Participant(id: String($0), createdAt: "") })
+        guard !rosterAlerts, !change.arrivals.isEmpty else { return }
+        let arrivals = Set(change.arrivals.map(\.id))
+        let matching = snapshot.selections.filter { arrivals.contains(String($0.id)) }
+        let activeProduct = requestedProduct?.id == productID ? requestedProduct : nil
+        let details = matching.map { selection in
+            Celebration.Detail(name: style == nameStyle ? selection.displayName : nil,
+                               product: selection.selectedProduct ? activeProduct?.title : nil)
+        }
+        celebrate(count: matching.count, details: details, hasTickets: snapshot.hasTickets)
     }
 
     func chooseForm(_ id: Int64) {
@@ -462,17 +538,23 @@ final class LiveModel: ObservableObject {
         }
     }
 
-    private func apply(_ participants: [Participant]) {
+    private func apply(_ participants: [Participant]) -> SnapshotChange {
         let change = tracker.update(participants)
         count = change.count
         lastUpdate = Date()
-        guard !change.arrivals.isEmpty, productID == nil else { return }
-        celebrate(count: change.arrivals.count, names: showNames ? change.arrivals.prefix(3).compactMap(\.name) : [])
+        return change
     }
 
-    private func celebrate(count: Int, names: [String], product: String? = nil) {
+    private func announceRoster(_ change: SnapshotChange) {
+        guard !change.arrivals.isEmpty else { return }
+        celebrate(count: change.arrivals.count, details: change.arrivals.map { .init(name: $0.name, product: nil) })
+    }
+
+    private func celebrate(count: Int, details: [Celebration.Detail], hasTickets: Bool = false) {
         celebrationTimeout?.cancel()
-        celebration = Celebration(count: count, names: names, product: product)
+        let extras = details.filter { $0.product != nil }
+        let named = details.filter { $0.product == nil && $0.name != nil }
+        celebration = Celebration(count: count, details: Array((extras + named).prefix(3)), hasTickets: hasTickets)
         celebrationTimeout = Task {
             do { try await Task.sleep(for: .seconds(7)) }
             catch { return }
@@ -489,20 +571,23 @@ final class LiveModel: ObservableObject {
         tracker = SnapshotTracker()
         count = nil
         rosterRestricted = false
+        rosterAlerts = false
+        checkoutTracker = SnapshotTracker()
+        checkoutCount = nil
+        checkoutLastUpdate = nil
+        hasTickets = nil
         forms = []
         formID = nil
         target = nil
         productID = nil
         products = []
         productStatus = nil
-        productTracker = SnapshotTracker()
         productCatalogueAt = nil
         capacityState = .idle
         celebration = nil
         lastUpdate = nil
         message = nil
         demoParticipants = []
-        demoSelections = []
         selectedOccasion = nil
     }
 }
