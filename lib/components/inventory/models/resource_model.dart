@@ -9,6 +9,11 @@ import 'package:fstapp/components/inventory/db_inventory_pools.dart';
 
 class ResourceModel implements ITrinaRowModel {
   static const String aggregateVersionColumn = TrinaRowVersion.column;
+  static const String occupancyModeKey = 'room_occupancy_mode';
+  static const String exclusive = 'exclusive';
+  static const String mixed = 'mixed';
+  static const String menOnly = 'men_only';
+  static const String womenOnly = 'women_only';
   @override
   int? id;
   String? title;
@@ -40,7 +45,15 @@ class ResourceModel implements ITrinaRowModel {
   }
 
   static ResourceModel fromPlutoJson(Map<String, dynamic> json) {
+    final storedRules = json[ResourceEditorView.bookingRulesField];
+    final occupancyMode = json[ResourceEditorView.roomModeField];
+    final bookingRules = <String, dynamic>{
+      if (storedRules is Map<String, dynamic>) ...storedRules,
+      if (occupancyMode is String && occupancyMode.isNotEmpty)
+        occupancyModeKey: occupancyMode,
+    };
     return ResourceModel(
+      bookingRules: bookingRules.isEmpty ? null : bookingRules,
       id: json[ResourceEditorView.RESOURCE_ID] == -1
           ? null
           : json[ResourceEditorView.RESOURCE_ID],
@@ -86,6 +99,9 @@ class ResourceModel implements ITrinaRowModel {
       ResourceEditorView.RESOURCE_ID: TrinaCell(value: id),
       ResourceEditorView.RESOURCE_TITLE: TrinaCell(value: title),
       ResourceEditorView.RESOURCE_CAPACITY: TrinaCell(value: capacity),
+      ResourceEditorView.bookingRulesField: TrinaCell(value: bookingRules),
+      ResourceEditorView.roomModeField:
+          TrinaCell(value: bookingRules?[occupancyModeKey] ?? ''),
       ResourceEditorView.INVENTORY_POOL_ID_FIELD:
           TrinaCell(value: inventoryPoolId),
       ResourceEditorView.AGGREGATE_VERSION_FIELD:

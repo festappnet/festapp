@@ -675,6 +675,18 @@ BEGIN
           PERFORM public.assert_form_primary_products_internal(form_id,protected_primary_types);
         END IF;
         PERFORM public.validate_form_payment_configuration_internal(form_id);
+        PERFORM 1 FROM public.inventory_pools pool
+        WHERE public.room_rules_feature_enabled_internal(
+                (SELECT features FROM public.occasions WHERE id = occasion_id))
+          AND pool.id IN (
+            SELECT c.inventory_pool FROM public.form_fields f
+            JOIN eshop.products p ON p.product_type = f.product_type
+            JOIN eshop.product_inventory_contexts pic ON pic.product = p.id
+            JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+            WHERE f.form = form_id
+          )
+        ORDER BY pool.id FOR UPDATE;
+        PERFORM public.assert_room_form_internal(form_id);
 
         ----------------------------------------------------------------------------
         -- After updating the form, requeue payment reminders for the whole occasion

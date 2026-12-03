@@ -1555,6 +1555,32 @@
       "sources": [
         "eshop_orders/registration_products.sql"
       ]
+    },
+    {
+      "migration": "20261203143000_capacity_group_room_rules.sql",
+      "active": true,
+      "header": "-- Add optional room occupancy rules to capacity groups.",
+      "sources": [
+        "inventory/room_capacity.sql",
+        "inventory/room_setup.sql",
+        "eshop_forms/check_form_room_capacity.sql",
+        "inventory/apply_allocations.sql",
+        "inventory/adjust_spot_capacity_for_pool.sql",
+        "inventory/save_inventory_resource_internal.sql",
+        "inventory/update_spots_assignments.sql",
+        "inventory/update_product_inventory_contexts.sql",
+        "occasion_setup/sale_status.sql",
+        "others/duplicate_occasion.sql",
+        "others/configuration_settings_contract.sql",
+        "others/configuration_settings.sql",
+        "others/get_ticket_layout_write_contract_v1.sql",
+        "others/update_occasion.sql",
+        "eshop_forms/get_form_by_link.sql",
+        "eshop_forms/update_form.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_waitlist/accept_offer.sql",
+        "eshop_waitlist/fakturoid_recovery.sql"
+      ]
     }
   ]
 }

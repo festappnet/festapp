@@ -123,7 +123,12 @@ BEGIN
                                                         WHERE opt.product = p.id
                                                     ),
                                                     'maximum', p.maximum,
-                                                    'is_dynamically_available', is_product_dynamically_available(p.id)
+                                                    'requires_room_sex', CASE WHEN public.room_rules_feature_enabled_internal(o.features)
+                                                       THEN public.room_product_requires_answer_internal(p.id) ELSE false END,
+                                                    'is_dynamically_available', CASE
+                                                        WHEN NOT is_product_dynamically_available(p.id) THEN false
+                                                        WHEN NOT public.room_rules_feature_enabled_internal(o.features) THEN true
+                                                        ELSE public.room_product_can_fit_internal(p.id) END
                                                 ) ORDER BY COALESCE(p."order", 0)
                                             )
                                             FROM eshop.products p

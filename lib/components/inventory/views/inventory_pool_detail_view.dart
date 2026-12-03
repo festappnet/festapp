@@ -109,6 +109,9 @@ class _InventoryPoolDetailPageState extends State<InventoryPoolDetailPage> {
     if (!_ready) return const Center(child: CircularProgressIndicator());
     return InventoryPoolRouteScope(
         identity: int.parse(widget.poolId),
+        canConfigureRooms: _pools.any((pool) =>
+            pool.id.toString() == widget.poolId &&
+            pool.type == InventoryPoolType.other),
         onDeleted: _back,
         onUpdated: _updated,
         occupancyKey: _occupancyKey,
@@ -231,12 +234,14 @@ class _InventoryPoolDetailPageState extends State<InventoryPoolDetailPage> {
 
 class InventoryPoolRouteScope extends InheritedWidget {
   final int identity;
+  final bool canConfigureRooms;
   final GlobalKey<SpotManagementViewState> occupancyKey;
   final VoidCallback onDeleted;
   final VoidCallback onUpdated;
   const InventoryPoolRouteScope(
       {super.key,
       required this.identity,
+      this.canConfigureRooms = false,
       required this.onDeleted,
       required this.onUpdated,
       required this.occupancyKey,
@@ -245,7 +250,8 @@ class InventoryPoolRouteScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<InventoryPoolRouteScope>()!;
   @override
   bool updateShouldNotify(InventoryPoolRouteScope oldWidget) =>
-      oldWidget.identity != identity;
+      oldWidget.identity != identity ||
+      oldWidget.canConfigureRooms != canConfigureRooms;
 }
 
 @RoutePage(name: 'InventoryPoolTabsRoute')
@@ -281,7 +287,9 @@ class InventoryPoolOccupancyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = InventoryPoolRouteScope.of(context);
     return SpotManagementView(
-        key: scope.occupancyKey, inventoryPoolId: scope.identity);
+        key: scope.occupancyKey,
+        inventoryPoolId: scope.identity,
+        canConfigureRooms: scope.canConfigureRooms);
   }
 }
 
@@ -291,7 +299,11 @@ class InventoryPoolRoomsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = InventoryPoolRouteScope.of(context);
-    return ResourceEditorView(inventoryPoolId: scope.identity);
+    return ResourceEditorView(
+      key: ValueKey(scope.canConfigureRooms),
+      inventoryPoolId: scope.identity,
+      canConfigureRooms: scope.canConfigureRooms,
+    );
   }
 }
 

@@ -1,4 +1,28 @@
 {
+  "Inventory": {
+    "roomSetup": "Príprava pravidiel izieb",
+    "roomSetupForms": "Formuláre bez poľa Pohlavie pri účastníkovi",
+    "roomSetupComplete": "Všetko je doplnené",
+    "roomSetupPeople": "Účastníci s chýbajúcim údajom",
+    "roomSetupPeopleHelp": "Doplňte údaj alebo účastníka priraďte do zmiešanej izby v každom termíne.",
+    "roomSetupRecord": "Doplniť pohlavie",
+    "roomSetupSaveFailed": "Údaj sa nepodarilo uložiť. Skontrolujte obsadenie izby a skúste to znova.",
+    "roomSetupMore": "Ďalší účastníci",
+    "roomSetupFirst": "Späť na začiatok",
+    "roomRulesFeature": "Pravidlá izieb podľa pohlavia",
+    "roomRulesHelp": "Režim vyberte pri jednotlivých izbách. Formulár overí dostupnosť pre každého účastníka ešte pred rozdelením do izieb.",
+    "roomMode": "Pravidlo izby",
+    "roomModeExclusive": "Exkluzívna",
+    "roomModeDefault": "Predvolená (exkluzívna)",
+    "roomModeMixed": "Zmiešaná",
+    "roomModeMenOnly": "Len pre mužov",
+    "roomModeWomenOnly": "Len pre ženy",
+    "roomTooManyBeds": "Pre každého účastníka vyberte najviac jedno lôžko na termín.",
+    "roomSexRequired": "Uveďte pohlavie účastníka, pre ktorého vyberáte ubytovanie.",
+    "roomCapacityExceeded": "Pre vybraných účastníkov už nie je voľné ubytovanie.",
+    "roomCheckPending": "Overujeme dostupnosť ubytovania…",
+    "roomCheckFailed": "Dostupnosť ubytovania sa nepodarilo overiť. Skúste to znova."
+  },
   "BuyerEmail": {
     "open": "Napísať kupujúcim",
     "openRegistrants": "Napísať prihláseným",

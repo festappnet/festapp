@@ -113,6 +113,13 @@ SET search_path = public, extensions
          END IF;
 
          processed_features := public.merge_ticket_layout_features(old_features, processed_features, input_data->'ticket_layout_change');
+         IF public.room_rules_feature_enabled_internal(old_features) THEN
+           SELECT coalesce(jsonb_agg(CASE
+             WHEN item->>'code' = 'services' AND item->>'services_mode' = 'capacity_groups'
+                  AND NOT item ? 'room_rules_enabled'
+             THEN item || '{"room_rules_enabled":true}' ELSE item END ORDER BY position), '[]')
+           INTO processed_features FROM jsonb_array_elements(processed_features) WITH ORDINALITY AS config(item,position);
+         END IF;
          PERFORM public.validate_ticket_layout_references(occ_id, f->'layout') FROM jsonb_array_elements(processed_features) f WHERE f->>'code'='ticket' AND f ? 'layout';
 
          -- Determine the final unit, allowing it to be updated.
@@ -158,6 +165,13 @@ SET search_path = public, extensions
                 features    = processed_features -- Use the processed features
           WHERE id = occ_id
           RETURNING * INTO updated_occ;
+
+         IF public.room_rules_feature_enabled_internal(processed_features)
+            IS DISTINCT FROM public.room_rules_feature_enabled_internal(old_features) THEN
+           PERFORM 1 FROM public.inventory_pools WHERE occasion=occ_id ORDER BY id FOR UPDATE;
+           PERFORM public.assert_room_pool_setup_internal(id)
+             FROM public.inventory_pools WHERE occasion=occ_id ORDER BY id;
+         END IF;
 
      ELSE
          -- This is an INSERT operation

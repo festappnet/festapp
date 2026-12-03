@@ -39,6 +39,10 @@ BEGIN
   GROUP BY r.id,r.capacity,s.inventory_context HAVING count(*)>r.capacity)
  OR EXISTS(SELECT 1 FROM eshop.spots WHERE resource=ANY(resource_ids) AND resource_slot IS NOT NULL GROUP BY resource_slot,inventory_context HAVING count(*)>1) THEN
   RAISE object_not_in_prerequisite_state USING MESSAGE='RESOURCE_CAPACITY_EXCEEDED'; END IF;
+ FOR context_id IN SELECT DISTINCT inventory_context FROM eshop.spots
+  WHERE id=ANY(spot_ids) AND inventory_context IS NOT NULL ORDER BY inventory_context LOOP
+  PERFORM public.assert_room_context_internal(context_id);
+ END LOOP;
 END $$;
 REVOKE ALL ON FUNCTION public.update_spot_assignments_internal_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 

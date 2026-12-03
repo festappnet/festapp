@@ -45,6 +45,22 @@ try {
     await run('window.allowed = true'); assert.equal(await count(), 0, 'grant does not replay');
     await page.locator('input[type=email]').first().fill('after@example.test');
     assert.equal(await count(), 1, 'new interaction after grant starts form once');
+    await run('window.resetRoomFixture()');
+    assert.equal(await page.locator('input[value="32"]').isDisabled(), true, 'exhausted ordinary product is disabled');
+    assert.equal(await page.locator('input[value="33"]').isDisabled(), false, 'ordinary product with remaining capacity is enabled');
+    await page.locator('input[value="31"]').check();
+    await page.waitForFunction("document.querySelector('[role=status]')?.textContent.length > 0");
+    assert.equal(await run('window.roomCalls.length'), 0, 'missing sex is rejected before RPC');
+    assert.equal(await page.locator('[role=status]').textContent(), await run("window.roomCapacityMessage('ROOM_SEX_REQUIRED')"));
+    await page.locator('input[value="male"]').check();
+    await page.waitForFunction("window.roomCalls.length === 1 && !document.querySelector('[role=status]').hidden && document.querySelector('[role=status]').textContent === window.roomCapacityMessage('ROOM_CAPACITY_EXCEEDED')");
+    assert.equal(await run('window.roomCalls[0].name'), 'check_form_room_capacity');
+    assert.deepEqual(await run('window.roomCalls[0].args.p_people'), [{sex:'male', products:['31']}]);
+    await page.locator('input[value="female"]').check();
+    await page.waitForFunction("window.roomCalls.length === 2 && document.querySelector('[role=status]').hidden");
+    assert.deepEqual(await run('window.roomCalls[1].args.p_people'), [{sex:'female', products:['31']}]);
+    assert.equal(await run('window.roomCheck.check(true)'), true, 'available female selection passes submission check');
+    console.log('PASS: room feedback and ordinary product availability');
     console.log('PASS: trusted form interactions, silent initialization/blur/synthetic input, and consent boundary');
 } finally {
     try { await owner.close(); } finally { await server?.close(); }

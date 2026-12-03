@@ -57,6 +57,7 @@ DECLARE
     order_data JSONB;
     order_note TEXT;
     ticket_note TEXT;
+    v_room_sex text;
     reply_to TEXT;
     is_open_val BOOLEAN;
     is_editor BOOLEAN;
@@ -220,6 +221,21 @@ BEGIN
               VALUES('ordered',occasion_id,v_ticket_symbol,ticket_note,public.extract_ticket_answers_internal(form_id,ticket_data),now,now) RETURNING id INTO ticket_id;
             END IF;
             result:=public.materialize_ticket_products_internal_v1(order_id,form_id,ticket_id,ticket_data,(input_data->>'secret')::uuid);
+            IF EXISTS (
+                SELECT 1 FROM eshop.order_product_ticket opt
+                JOIN eshop.product_inventory_contexts pic ON pic.product = opt.product
+                JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+                WHERE opt.ticket = ticket_id AND opt."order" = order_id
+                  AND pic.quantity > 0 AND public.room_rules_apply_to_pool_internal(c.inventory_pool)
+            ) THEN
+                v_room_sex := public.room_ticket_answer_internal(form_id, ticket_data);
+                IF v_room_sex IS NULL THEN
+                    RAISE object_not_in_prerequisite_state USING MESSAGE = jsonb_build_object(
+                        'code', 1017, 'errorCode', 'ROOM_SEX_REQUIRED')::text;
+                END IF;
+                INSERT INTO eshop.ticket_room_preferences(ticket, sex) VALUES (ticket_id, v_room_sex)
+                ON CONFLICT (ticket) DO UPDATE SET sex = excluded.sex;
+            END IF;
             IF first_currency_code IS NULL THEN first_currency_code:=result->>'currency_code';
             ELSIF first_currency_code IS DISTINCT FROM result->>'currency_code' THEN
               RAISE EXCEPTION '%',jsonb_build_object('code',1014,'message','Products in the order must have the same currency',

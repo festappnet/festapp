@@ -1,6 +1,30 @@
 import 'package:easy_localization/easy_localization.dart';
 
 class InventoryStrings {
+  static String get roomSetup => 'Inventory.roomSetup'.tr();
+  static String get roomSetupForms => 'Inventory.roomSetupForms'.tr();
+  static String get roomSetupComplete => 'Inventory.roomSetupComplete'.tr();
+  static String get roomSetupPeople => 'Inventory.roomSetupPeople'.tr();
+  static String get roomSetupPeopleHelp => 'Inventory.roomSetupPeopleHelp'.tr();
+  static String get roomSetupRecord => 'Inventory.roomSetupRecord'.tr();
+  static String get roomSetupSaveFailed => 'Inventory.roomSetupSaveFailed'.tr();
+  static String get roomSetupMore => 'Inventory.roomSetupMore'.tr();
+  static String get roomSetupFirst => 'Inventory.roomSetupFirst'.tr();
+
+  static String get roomRulesFeature => 'Inventory.roomRulesFeature'.tr();
+  static String get roomRulesHelp => 'Inventory.roomRulesHelp'.tr();
+  static String get roomMode => 'Inventory.roomMode'.tr();
+  static String get roomModeExclusive => 'Inventory.roomModeExclusive'.tr();
+  static String get roomModeDefault => 'Inventory.roomModeDefault'.tr();
+  static String get roomModeMixed => 'Inventory.roomModeMixed'.tr();
+  static String get roomModeMenOnly => 'Inventory.roomModeMenOnly'.tr();
+  static String get roomModeWomenOnly => 'Inventory.roomModeWomenOnly'.tr();
+  static String get roomTooManyBeds => 'Inventory.roomTooManyBeds'.tr();
+  static String get roomSexRequired => 'Inventory.roomSexRequired'.tr();
+  static String get roomCapacityExceeded => 'Inventory.roomCapacityExceeded'.tr();
+  static String get roomCheckPending => 'Inventory.roomCheckPending'.tr();
+  static String get roomCheckFailed => 'Inventory.roomCheckFailed'.tr();
+
   // --- Feature Description ---
   static String get featureDescription => 'Inventory.featureDescription'
       .tr(); // "This feature allows for managing capacities for accommodation, meals, and daily program slots. It supports the assignment of participants to specific rooms and displays this information on their profile within the application."

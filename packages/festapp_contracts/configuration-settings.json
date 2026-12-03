@@ -539,6 +539,13 @@
       }
     }
   },
+  "nativeFeatures": {
+    "services": {
+      "room_rules_enabled": {
+        "type": "boolean"
+      }
+    }
+  },
   "appOnly": [
     "workshops",
     "map",

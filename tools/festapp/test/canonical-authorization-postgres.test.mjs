@@ -682,6 +682,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "scanning/credential_revocations.sql":["public.scanner_revoked_credentials"],
       "ticket_wallet/schema.sql":["eshop.ticket_wallet_integrations", "eshop.ticket_wallet_capabilities", "eshop.ticket_wallet_objects", "eshop.ticket_wallet_audit", "eshop.ticket_wallet_limits"],
       "ticket_wallet/work_schema.sql":["eshop.ticket_wallet_work"],
+      "inventory/room_capacity.sql":["eshop.ticket_room_preferences"],
       "ticket_resales/schema.sql":["eshop.ticket_transfers"],
       "ticket_resales/finance_schema.sql":["eshop.ticket_resale_finances","eshop.ticket_resale_bank_facts"],
       "ticket_wallet/collections_schema.sql":["eshop.ticket_wallet_collections"],

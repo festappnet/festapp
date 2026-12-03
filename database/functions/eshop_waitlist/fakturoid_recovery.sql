@@ -27,6 +27,12 @@ BEGIN
   IF NOT (p->>'id')::bigint=ANY(a.ticket_ids) THEN CONTINUE; END IF;
   UPDATE eshop.tickets SET state=p->>'state',ticket_symbol=p->>'ticket_symbol',data=p->'data',note=p->>'note',
    note_hidden=p->>'note_hidden',waitlist_queue_at=(p->>'waitlist_queue_at')::timestamptz,updated_at=clock_timestamp() WHERE id=(p->>'id')::bigint;
+  IF p->>'room_sex' IS NULL THEN
+   DELETE FROM eshop.ticket_room_preferences WHERE ticket=(p->>'id')::bigint;
+  ELSE
+   INSERT INTO eshop.ticket_room_preferences(ticket,sex) VALUES ((p->>'id')::bigint,p->>'room_sex')
+   ON CONFLICT(ticket) DO UPDATE SET sex=excluded.sex;
+  END IF;
  END LOOP;
  INSERT INTO eshop.order_product_ticket SELECT * FROM jsonb_populate_recordset(NULL::eshop.order_product_ticket,a.previous_links);
  UPDATE eshop.waitlist_offer_slots SET outcome='accepted' WHERE id=ANY(a.slot_ids);

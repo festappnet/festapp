@@ -1,3 +1,4 @@
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/discount_codes/discount_strings.dart';
 import 'package:festapp_core/payments.dart';
@@ -432,6 +433,15 @@ class _FinishOrderScreenState extends State<FinishOrderScreen>
     } else if (_orderData?['errorCode'] == 'ORDER_RECOVERY_REQUIRED') {
       title = DiscountStrings.text('recoveryUnavailable');
       subtitle = '';
+    } else if (_orderData?['errorCode'] == 'ROOM_SEX_REQUIRED') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = InventoryStrings.roomSexRequired;
+    } else if (_orderData?['errorCode'] == 'ROOM_CAPACITY_EXCEEDED') {
+      title = InventoryStrings.roomCapacityExceeded;
+      subtitle = PublicOrderStrings.chooseDifferentVariant(widget.tone);
+    } else if (_orderData?['errorCode'] == 'ROOM_TOO_MANY_BEDS') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = InventoryStrings.roomTooManyBeds;
     } else if (code == 1017) {
       final prodTitle = _errorProduct?["title"] ?? "";
       title = PublicOrderStrings.productUnavailable(prodTitle);

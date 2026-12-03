@@ -45,6 +45,7 @@ import 'dart:async';
 import 'package:fstapp/components/forms/widgets_view/presale_content.dart';
 import 'package:fstapp/components/fonts/form_font_catalog.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
@@ -484,6 +485,65 @@ class _FormPageState extends State<FormPage> {
     );
   }
 
+  Future<bool> _checkRoomCapacity() async {
+    final definition = form!.definition;
+    if (definition.demoSimulation || (definition.isWaitlist && _offerId == null)) {
+      return true;
+    }
+    final roomProducts = <String>{
+      for (final field in definition.relatedFields)
+        for (final product in field.productType?.products ?? const <ProductModel>[])
+          if (product.requiresRoomSex) product.id.toString(),
+    };
+    if (roomProducts.isEmpty) return true;
+    final holder = formHolder!;
+    final snapshot = FormHelper.getDataFromForm(holder);
+    final people = <Map<String, dynamic>>[];
+    for (final ticket in (snapshot['ticket'] as List? ?? const [])) {
+      final products = <String>[];
+      String? sex;
+      for (final answer in (ticket['fields'] as List? ?? const [])) {
+        final product = answer['product_type']?.toString();
+        if (roomProducts.contains(product)) products.add(product!);
+        if (answer['sex'] is String) sex = answer['sex'] as String;
+      }
+      people.add({'sex': sex, 'products': products});
+    }
+    if (!people.any((person) => (person['products'] as List).isNotEmpty)) {
+      return true;
+    }
+
+    var message = InventoryStrings.roomCheckFailed;
+    try {
+      final result = await Supabase.instance.client.rpc(
+        'check_form_room_capacity',
+        params: {
+          'p_form_key': definition.key,
+          'p_people': people,
+          if (_offerId != null) 'p_offer_id': _offerId,
+          if (_offerId != null) 'p_offer_token': _waitlistToken,
+        },
+      ).timeout(const Duration(seconds: 8));
+      if (!mounted || formHolder != holder ||
+          jsonEncode(FormHelper.getDataFromForm(holder)['ticket']) !=
+              jsonEncode(snapshot['ticket'])) {
+        return false;
+      }
+      if (result['available'] == true) return true;
+      if (result['errorCode'] == 'ROOM_SEX_REQUIRED') {
+        message = InventoryStrings.roomSexRequired;
+      } else if (result['errorCode'] == 'ROOM_CAPACITY_EXCEEDED') {
+        message = InventoryStrings.roomCapacityExceeded;
+      } else if (result['errorCode'] == 'ROOM_TOO_MANY_BEDS') {
+        message = InventoryStrings.roomTooManyBeds;
+      }
+    } catch (_) {
+      if (!mounted) return false;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    return false;
+  }
+
   Future<void> _showOrderPreview(BuildContext scrollContext) async {
     if (formHolder?.controller?.reservationPending == true) return;
     if (_paymentReviewRequired) {
@@ -510,6 +570,8 @@ class _FormPageState extends State<FormPage> {
       return;
     }
     var valid = await FormHelper.saveValidateAndScroll(formHolder!);
+    if (!mounted) return;
+    if (valid && !await _checkRoomCapacity()) return;
     if (!mounted || formHolder?.controller?.reservationPending == true) return;
     setState(() {});
     if (valid &&

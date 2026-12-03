@@ -75,8 +75,9 @@ BEGIN
  ORDER BY CASE WHEN ticket_id=ANY(ids) THEN 0 ELSE 1 END,id LIMIT n FOR UPDATE) s;
  IF coalesce(cardinality(selected_slots),0)<>n THEN RAISE EXCEPTION 'OFFER_SLOT_ALREADY_RESOLVED'; END IF;
  -- Journal the exact pre-swap bindings, including displaced offered people.
- SELECT jsonb_agg(to_jsonb(p)) INTO old_tickets FROM eshop.tickets p
- WHERE id=ANY(ids) OR id IN(SELECT ticket_id FROM eshop.waitlist_offer_slots WHERE id=ANY(selected_slots));
+ SELECT jsonb_agg(to_jsonb(p) || jsonb_build_object('room_sex',pref.sex)) INTO old_tickets FROM eshop.tickets p
+ LEFT JOIN eshop.ticket_room_preferences pref ON pref.ticket=p.id
+ WHERE p.id=ANY(ids) OR p.id IN(SELECT ticket_id FROM eshop.waitlist_offer_slots WHERE id=ANY(selected_slots));
  SELECT jsonb_agg(to_jsonb(s)) INTO old_slots FROM eshop.waitlist_offer_slots s WHERE id=ANY(selected_slots);
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') INTO old_links FROM eshop.order_product_ticket x WHERE x."order"=o.id AND x.ticket=ANY(ids);
  -- Release temporary bindings using a terminal outcome so the pending uniqueness invariant never needs deferral.

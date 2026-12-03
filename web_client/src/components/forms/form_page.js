@@ -45,6 +45,7 @@ import { CountdownWidget } from './widgets/countdown_widget.js';
 import { FormRenderer } from './form_renderer.js';
 import { FormDataReader } from './form_data_reader.js';
 import { FormSession } from './form_session.js';
+import { RoomCapacityCheck } from './room_capacity.js';
 import { PriceWidget } from './widgets/price_widget.js';
 import { CurrencySelectorWidget } from './widgets/currency_selector_widget.js';
 import { FormValidator } from './form_validator.js';
@@ -761,6 +762,11 @@ export class FormPage extends Component {
             }
         });
 
+        const roomForm = this.host.querySelector('form');
+        this.roomCapacity = !showPreview && roomForm && formModel.relatedFields.some(field =>
+            field.subFields?.some(subField => subField.options?.some(option => option.requiresRoomSex)))
+            ? new RoomCapacityCheck(roomForm, session, this.waitlistScope) : null;
+
         this.discountCode = null;
         if (!formModel.demoSimulation && formModel.registrationMode !== 'waitlist' &&
             formModel.occasionFeatures?.some(f => f.code === 'discount_codes' && (f.is_enabled === true || f.isEnabled === true))) {
@@ -948,7 +954,7 @@ export class FormPage extends Component {
          FormValidator.handleInputValidation(e, form, this.currentSession);
     }
 
-    validateAndSubmit(form, formModel) {
+    async validateAndSubmit(form, formModel) {
         if (this._paymentReviewPending) {
             this.host.querySelector('[data-refresh-payment]')?.click();
             return;
@@ -961,8 +967,8 @@ export class FormPage extends Component {
         }
         const isValid = FormValidator.validateAndShowErrors(form, formModel, this.currentSession);
 
-        if (isValid) {
-            this.handlePreview(form, formModel);
+        if (isValid && (!this.roomCapacity || await this.roomCapacity.check(true))) {
+            if (form.isConnected) this.handlePreview(form, formModel);
         }
     }
 
@@ -1238,6 +1244,10 @@ export class FormPage extends Component {
                  window.scrollTo(0, 0);
              }
 
+             if (!result.success && ['ROOM_SEX_REQUIRED', 'ROOM_CAPACITY_EXCEEDED', 'ROOM_TOO_MANY_BEDS'].includes(result.data?.errorCode) && this.roomCapacity) {
+                 this.roomCapacity.show(result.data.errorCode, true);
+                 return;
+             }
              if (!result.success && ['FORM_CAPACITY_EXCEEDED', 'STRIPE_PRICE_CHANGED', 'STRIPE_RECIPIENT_CHANGED', 'DISCOUNT_QUOTE_CHANGED', 'DISCOUNT_INVALID'].includes(result.data?.errorCode)) await this.refreshCapacityChoice(formModel, result.data.errorCode);
              this.showFullScreenResult(result.success, result.data, formModel, payload.discount && result.data?.code===503 ? retryOriginal : null);
 
@@ -1249,6 +1259,10 @@ export class FormPage extends Component {
              loader.remove();
              document.body.style.overflow = '';
              const uncertain = payload.discount && (e.data?.code===503 || e.message==='WAITLIST_COMMAND_FAILED');
+             if (this.roomCapacity && ['ROOM_SEX_REQUIRED', 'ROOM_CAPACITY_EXCEEDED', 'ROOM_TOO_MANY_BEDS'].includes(e.data?.errorCode)) {
+                 this.roomCapacity.show(e.data.errorCode, true);
+                 return;
+             }
              if (formModel.offerBundle && !uncertain) await this.refreshOffer(formModel);
              this.showFullScreenResult(false, e.data || { code: 999, errorCode: e.message }, formModel,uncertain ? retryOriginal : null);
         });
