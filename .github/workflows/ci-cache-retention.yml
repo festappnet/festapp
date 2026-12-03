@@ -1,21 +1,43 @@
 name: Retire closed pull request caches
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Closed pull request number (leave blank to scan all cached pull request refs)
+        type: string
 permissions:
   actions: write
+  pull-requests: read
+concurrency:
+  group: festapp-closed-pr-cache-retention
+  cancel-in-progress: false
 jobs:
   retire-closed-pr-cache:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Delete only caches scoped to the closed pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.number }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
-          gh cache delete --repo "$GITHUB_REPOSITORY" --all --succeed-on-no-caches \
-            --ref "refs/pull/$PR_NUMBER/merge"
+          if [[ -n "$PR_NUMBER" ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            refs="refs/pull/$PR_NUMBER/merge"
+          else
+            refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
+              --jq '.actions_caches[].ref | select(test("^refs/pull/[1-9][0-9]*/merge$"))' | sort -u)
+          fi
+
+          while IFS= read -r ref; do
+            [[ "$ref" =~ ^refs/pull/([1-9][0-9]*)/merge$ ]] || continue
+            number=${BASH_REMATCH[1]}
+            state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .state)
+            if [[ "$state" == closed ]]; then
+              gh cache delete --repo "$GITHUB_REPOSITORY" --all --succeed-on-no-caches --ref "$ref"
+            fi
+          done <<< "$refs"
