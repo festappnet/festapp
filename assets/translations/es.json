@@ -4352,6 +4352,8 @@
     "ordersWrite": "Editar los datos y productos de los pedidos, y cancelar pedidos",
     "paymentsWrite": "Registrar pagos manuales y marcar pedidos como pagados",
     "ticketsSend": "Enviar entradas a los clientes por correo",
+    "chooseSingleOccasion": "Elija un evento",
+    "singleOccasionReadOnly": "El widget solo puede leer participantes, aforo y productos seleccionados del evento elegido.",
     "chooseScope": "Al elegir un organizador se incluyen sus eventos actuales y futuros. Despliega un organizador para elegir eventos concretos.",
     "showOccasions": "Mostrar eventos ({count})",
     "hideOccasions": "Ocultar eventos ({count})",

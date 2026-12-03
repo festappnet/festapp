@@ -25,7 +25,7 @@ import { check, safeError } from '../errors.mjs';
 import { digest } from '../context/profile.mjs';
 import { operatorAccess, verifySelection, canCreateWithAccess } from '../operations/access.mjs';
 import { contextConfig, remoteContexts, canonicalRemote, READ_SCOPE, CREATE_SCOPE, MCP_SCOPES, verifyPermissions, clientAllowsScopes } from './config.mjs';
-import { DOMAIN_SCOPES, clientPolicy, allowsMetadataFetch, allowsMetadataClient } from './client-policy.mjs';
+import { DOMAIN_SCOPES, LIVE_WIDGET_CLIENT_ID, clientPolicy, clientAllowsSelection, allowsMetadataFetch, allowsMetadataClient } from './client-policy.mjs';
 import { MCP_CONSENT_MODES, permissionsForConsent } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { boundOwner, connectionBinding, connectionContext } from './delegation.mjs';
 import { loginForm, consentForm, contextChoiceForm, contextManagementPage, publicDocument, serviceDocumentation, connectionsPage, page, oauthFailure } from './views.mjs';
@@ -267,6 +267,7 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
         check(new Set(resources).size === 1 && resourceEndpoint(config, resources[0]), 'FORBIDDEN');
         d.integrationEndpoint = resourceEndpoint(config, resources[0]);
         check(d.uid === req.params.uid && clientPolicy(config, d.params.client_id), 'FORBIDDEN');
+        check(d.params.client_id !== LIVE_WIDGET_CLIENT_ID || tenantRedirect, 'FORBIDDEN');
         const requested = String(d.params.scope ?? '').split(' ');
         check(requested.includes(READ_SCOPE) && clientAllowsScopes(config, d.params.client_id, requested), 'FORBIDDEN');
         return d;
@@ -295,6 +296,7 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
         const consentOwner = loginOwner(d.uid);
         const access = await consentOwner.authorized(async backend =>
             verifySelection(selection, await availableAccess(consentOwner, backend), canRequestCreate(d)));
+        check(clientAllowsSelection(d.params.client_id, access), 'FORBIDDEN');
         const permissions = verifyPermissions(f.permissions, String(d.params.scope ?? '').split(' '));
         const scopes = [READ_SCOPE, ...(canCreateWithAccess(access) ? [CREATE_SCOPE] : []), ...permissions].join(' ');
         check(clientAllowsScopes(config, d.params.client_id, scopes.split(' ')), 'FORBIDDEN');

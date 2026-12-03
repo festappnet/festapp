@@ -171,6 +171,10 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             try await Task.sleep(for: .milliseconds(200))
+            try verify(model.status == .disconnected && model.selectedOccasion == nil)
+            try capture(panel, to: output.appendingPathComponent("propojit-s-akci.png"))
+            model.startDemo()
+            try await Task.sleep(for: .milliseconds(150))
             model.fullScreenCelebrations = false
             model.nameStyle = .hidden
             model.showCapacity = true

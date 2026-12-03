@@ -63,7 +63,10 @@ export class McpConnectionPage {
         return data;
     }
 
+    get singleOccasion() { return this.details?.selectionPolicy === 'single-occasion'; }
+
     get access() {
+        if (this.singleOccasion) return { type: 'selection', units: [], occasionIds: [...this.selected] };
         if (!this.selectedUnits.size) return { type: 'occasions', occasionIds: [...this.selected] };
         return { type: 'selection', units: [...this.selectedUnits].map(([unitId, canCreateOccasions]) =>
             ({ unitId, canCreateOccasions: canCreateOccasions && this.canRequestCreate })), occasionIds: [...this.selected] };
@@ -78,6 +81,7 @@ export class McpConnectionPage {
         const ids = new Set((this.details?.occasions || []).map(o => o.id));
         const units = this.details?.units || [];
         if (!MCP_CONSENT_MODES.includes(this.permissionMode) || !validPermissions(this.details?.requestedPermissions ?? [])) return false;
+        if (this.singleOccasion) return this.permissionMode === 'requested' && !this.selectedUnits.size && this.selected.size === 1 && ids.has([...this.selected][0]);
         return this.selected.size + this.selectedUnits.size > 0 && this.selected.size <= 100 && this.selectedUnits.size <= 100 &&
             [...this.selected].every(id => ids.has(id)) && [...this.selectedUnits].every(([id, create]) =>
                 units.some(u => u.id === id && (!create || (this.details.canRequestCreate && u.canCreateOccasions))));
@@ -115,6 +119,11 @@ export class McpConnectionPage {
                 const details = await this.call('details');
                 if (generation !== this.generation) return;
                 this.details = details;
+                if (this.singleOccasion) {
+                    this.selectedUnits.clear();
+                    this.permissionMode = 'requested';
+                    if (this.selected.size !== 1) this.selected.clear();
+                }
                 const latest = details.connections?.find(c => c.defaultEligible !== false);
                 this.connection = details.connections ? { mode: latest ? 'replace' : (details.connections.length ? '' : 'new'), ...(latest ? { connectionId: latest.id } : {}), name: latest?.name || '', durationDays: DEFAULT_CONNECTION_DURATION_DAYS } : undefined;
                 if (!Array.isArray(this.details.occasions) || this.details.occasions.some(o => !Number.isSafeInteger(o.id))) {
@@ -239,7 +248,7 @@ export class McpConnectionPage {
             add('p', this.user.email?.replace(new RegExp(`^${AppConfig.organization}\\+`), '') || '', identity).className = 'connection-identity';
             const settings = add('div', '');
             settings.className = 'mcp-settings';
-            if (this.details.requestedPermissions?.length || this.details.canRequestCreate) {
+            if (!this.singleOccasion && (this.details.requestedPermissions?.length || this.details.canRequestCreate)) {
                 const permissionSettings = add('div', '', settings);
                 const label = add('label', this.text('permissionMode'), permissionSettings);
                 const mode = add('select', '', label); mode.name = 'permissionMode'; mode.disabled = this.busy;
@@ -331,111 +340,138 @@ export class McpConnectionPage {
             }
             const fieldset = add('fieldset', '');
             fieldset.disabled = this.busy;
-            add('legend', this.text('choose'), fieldset);
-            add('p', this.text('chooseScope'), fieldset).className = 'mcp-scope-hint';
-            const occasions = this.details.occasions;
-            const checkbox = (title, checked, action, parent = fieldset) => {
-                const label = add('label', '', parent);
-                label.className = 'mcp-choice';
-                const input = document.createElement('input');
-                input.type = 'checkbox';
-                input.checked = checked;
-                input.addEventListener('change', action);
-                label.appendChild(input);
-                add('span', title, label);
-                return input;
-            };
-            const units = this.details.units || [];
-            if (occasions.length > 100) add('p', this.text('selectionLimit'), fieldset);
-            if (occasions.length) {
-                const all = !this.selectedUnits.size && occasions.every(o => this.selected.has(o.id));
-                const bulk = checkbox(this.text('selectAll'), all, () => {
-                    this.selected.clear(); this.selectedUnits.clear();
-                    if (!all) occasions.forEach(o => this.selected.add(o.id));
-                    this.render();
-                    this.container.querySelector('[data-select-all]')?.focus();
+            if (this.singleOccasion) {
+                const label = add('label', this.text('chooseSingleOccasion'), fieldset);
+                const select = add('select', '', label);
+                select.name = 'occasion';
+                select.required = true;
+                const placeholder = add('option', this.text('chooseSingleOccasion'), select);
+                placeholder.value = '';
+                placeholder.disabled = true;
+                const compare = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
+                const titles = new Map();
+                for (const { title } of this.details.occasions) titles.set(title, (titles.get(title) || 0) + 1);
+                for (const { id, title } of [...this.details.occasions].sort((a, b) => compare(a.title, b.title) || a.id - b.id)) {
+                    const option = add('option', titles.get(title) > 1 ? `${title} #${id}` : title, select);
+                    option.value = String(id);
+                }
+                select.value = String([...this.selected][0] ?? '');
+                select.addEventListener('change', () => {
+                    this.selected = new Set(select.value ? [Number(select.value)] : []);
+                    const approve = root.querySelector('button[data-primary]');
+                    if (approve) approve.disabled = this.busy || !this.canApprove;
                 });
-                bulk.dataset.selectAll = '';
-                bulk.disabled = occasions.length > 100;
-                bulk.indeterminate = !all && (this.selected.size > 0 || this.selectedUnits.size > 0);
-            }
-            const groups = new Map(units.map(u => [u.id, { unit: u, occasions: [] }]));
-            for (const occasion of occasions) {
-                if (!groups.has(occasion.unitId)) groups.set(occasion.unitId, { occasions: [] });
-                groups.get(occasion.unitId).occasions.push(occasion);
-            }
-            const title = ([id, group]) => group.unit?.title || `${this.text('organizer')}${id ? ` #${id}` : ''}`;
-            const compare = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
-            for (const [id, group] of [...groups].sort((a, b) => compare(title(a), title(b)) || (a[0] || 0) - (b[0] || 0))) {
-                const section = add('div', '', fieldset);
-                section.className = 'mcp-organizer';
-                const header = add('div', '', section);
-                header.className = 'mcp-organizer-header';
-                const heading = add('h3', '', header);
-                const whole = this.selectedUnits.has(id);
-                const creates = this.canRequestCreate && (whole ? this.selectedUnits.get(id) : group.unit?.canCreateOccasions === true);
-                const parent = checkbox(title([id, group]), whole, () => {
-                    if (whole) this.selectedUnits.delete(id);
-                    else {
-                        this.selectedUnits.set(id, creates);
-                        group.occasions.forEach(o => this.selected.delete(o.id));
-                    }
-                    this.render();
-                    this.container.querySelector(`[data-unit="${id}"]`)?.focus();
-                }, heading);
-                parent.dataset.unit = id ?? '';
-                parent.disabled = !group.unit || (!whole && this.selectedUnits.size >= 100);
-                parent.indeterminate = !whole && group.occasions.some(o => this.selected.has(o.id));
-                heading.querySelector('span').dataset.unitHeading = id ?? '';
-                const selectedCount = group.occasions.filter(o => this.selected.has(o.id)).length;
-                const status = add('p', this.text(whole ? 'wholeOrganizerSelected' : 'groupSelection', { selected: selectedCount, count: group.occasions.length }), section);
-                status.className = 'mcp-organizer-hint';
-                const hint = add('p', this.text(!group.unit ? 'individualOnlyHint' : creates ? 'organizerCreateHint' : 'organizerReadHint'), section);
-                hint.className = 'mcp-organizer-hint';
-                hint.id = `mcp-unit-hint-${id ?? 'individual'}`;
-                parent.setAttribute('aria-describedby', hint.id);
-                const key = String(id ?? 'individual');
-                if (!this.expandedUnits.has(key)) this.expandedUnits.set(key, groups.size <= 2);
-                const expanded = this.expandedUnits.get(key);
-                const toggle = add('button', this.text(expanded ? 'hideOccasions' : 'showOccasions', { count: group.occasions.length }), header);
-                toggle.type = 'button';
-                toggle.className = 'mcp-organizer-toggle';
-                toggle.dataset.unitToggle = key;
-                toggle.setAttribute('aria-expanded', String(expanded));
-                toggle.setAttribute('aria-controls', `mcp-unit-events-${key}`);
-                toggle.setAttribute('aria-label', `${toggle.textContent}: ${title([id, group])}`);
-                toggle.addEventListener('click', () => {
-                    this.expandedUnits.set(key, !expanded);
-                    this.render();
-                    this.container.querySelector(`[data-unit-toggle="${key}"]`)?.focus();
-                });
-                const children = add('div', '', section);
-                children.id = `mcp-unit-events-${key}`;
-                children.hidden = !expanded;
-                children.className = 'mcp-organizer-occasions';
-                if (whole) add('p', this.text('inheritedSelectionHint'), children);
-                for (const occasion of [...group.occasions].sort((a, b) => compare(a.title, b.title) || a.id - b.id)) {
-                    const input = checkbox(occasion.title, whole || this.selected.has(occasion.id), () => {
-                        if (input.checked) this.selected.add(occasion.id);
-                        else this.selected.delete(occasion.id);
+            } else {
+                add('legend', this.text('choose'), fieldset);
+                add('p', this.text('chooseScope'), fieldset).className = 'mcp-scope-hint';
+                const occasions = this.details.occasions;
+                const checkbox = (title, checked, action, parent = fieldset) => {
+                    const label = add('label', '', parent);
+                    label.className = 'mcp-choice';
+                    const input = document.createElement('input');
+                    input.type = 'checkbox';
+                    input.checked = checked;
+                    input.addEventListener('change', action);
+                    label.appendChild(input);
+                    add('span', title, label);
+                    return input;
+                };
+                const units = this.details.units || [];
+                if (occasions.length > 100) add('p', this.text('selectionLimit'), fieldset);
+                if (occasions.length) {
+                    const all = !this.selectedUnits.size && occasions.every(o => this.selected.has(o.id));
+                    const bulk = checkbox(this.text('selectAll'), all, () => {
+                        this.selected.clear(); this.selectedUnits.clear();
+                        if (!all) occasions.forEach(o => this.selected.add(o.id));
                         this.render();
-                        this.container.querySelector(`[data-occasion="${occasion.id}"]`)?.focus();
-                    }, children);
-                    input.dataset.occasion = occasion.id;
-                    input.disabled = whole || (!input.checked && this.selected.size >= 100);
+                        this.container.querySelector('[data-select-all]')?.focus();
+                    });
+                    bulk.dataset.selectAll = '';
+                    bulk.disabled = occasions.length > 100;
+                    bulk.indeterminate = !all && (this.selected.size > 0 || this.selectedUnits.size > 0);
+                }
+                const groups = new Map(units.map(u => [u.id, { unit: u, occasions: [] }]));
+                for (const occasion of occasions) {
+                    if (!groups.has(occasion.unitId)) groups.set(occasion.unitId, { occasions: [] });
+                    groups.get(occasion.unitId).occasions.push(occasion);
+                }
+                const title = ([id, group]) => group.unit?.title || `${this.text('organizer')}${id ? ` #${id}` : ''}`;
+                const compare = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
+                for (const [id, group] of [...groups].sort((a, b) => compare(title(a), title(b)) || (a[0] || 0) - (b[0] || 0))) {
+                    const section = add('div', '', fieldset);
+                    section.className = 'mcp-organizer';
+                    const header = add('div', '', section);
+                    header.className = 'mcp-organizer-header';
+                    const heading = add('h3', '', header);
+                    const whole = this.selectedUnits.has(id);
+                    const creates = this.canRequestCreate && (whole ? this.selectedUnits.get(id) : group.unit?.canCreateOccasions === true);
+                    const parent = checkbox(title([id, group]), whole, () => {
+                        if (whole) this.selectedUnits.delete(id);
+                        else {
+                            this.selectedUnits.set(id, creates);
+                            group.occasions.forEach(o => this.selected.delete(o.id));
+                        }
+                        this.render();
+                        this.container.querySelector(`[data-unit="${id}"]`)?.focus();
+                    }, heading);
+                    parent.dataset.unit = id ?? '';
+                    parent.disabled = !group.unit || (!whole && this.selectedUnits.size >= 100);
+                    parent.indeterminate = !whole && group.occasions.some(o => this.selected.has(o.id));
+                    heading.querySelector('span').dataset.unitHeading = id ?? '';
+                    const selectedCount = group.occasions.filter(o => this.selected.has(o.id)).length;
+                    const status = add('p', this.text(whole ? 'wholeOrganizerSelected' : 'groupSelection', { selected: selectedCount, count: group.occasions.length }), section);
+                    status.className = 'mcp-organizer-hint';
+                    const hint = add('p', this.text(!group.unit ? 'individualOnlyHint' : creates ? 'organizerCreateHint' : 'organizerReadHint'), section);
+                    hint.className = 'mcp-organizer-hint';
+                    hint.id = `mcp-unit-hint-${id ?? 'individual'}`;
+                    parent.setAttribute('aria-describedby', hint.id);
+                    const key = String(id ?? 'individual');
+                    if (!this.expandedUnits.has(key)) this.expandedUnits.set(key, groups.size <= 2);
+                    const expanded = this.expandedUnits.get(key);
+                    const toggle = add('button', this.text(expanded ? 'hideOccasions' : 'showOccasions', { count: group.occasions.length }), header);
+                    toggle.type = 'button';
+                    toggle.className = 'mcp-organizer-toggle';
+                    toggle.dataset.unitToggle = key;
+                    toggle.setAttribute('aria-expanded', String(expanded));
+                    toggle.setAttribute('aria-controls', `mcp-unit-events-${key}`);
+                    toggle.setAttribute('aria-label', `${toggle.textContent}: ${title([id, group])}`);
+                    toggle.addEventListener('click', () => {
+                        this.expandedUnits.set(key, !expanded);
+                        this.render();
+                        this.container.querySelector(`[data-unit-toggle="${key}"]`)?.focus();
+                    });
+                    const children = add('div', '', section);
+                    children.id = `mcp-unit-events-${key}`;
+                    children.hidden = !expanded;
+                    children.className = 'mcp-organizer-occasions';
+                    if (whole) add('p', this.text('inheritedSelectionHint'), children);
+                    for (const occasion of [...group.occasions].sort((a, b) => compare(a.title, b.title) || a.id - b.id)) {
+                        const input = checkbox(occasion.title, whole || this.selected.has(occasion.id), () => {
+                            if (input.checked) this.selected.add(occasion.id);
+                            else this.selected.delete(occasion.id);
+                            this.render();
+                            this.container.querySelector(`[data-occasion="${occasion.id}"]`)?.focus();
+                        }, children);
+                        input.dataset.occasion = occasion.id;
+                        input.disabled = whole || (!input.checked && this.selected.size >= 100);
+                    }
                 }
             }
             const summary = add('section', '');
             summary.className = 'mcp-access-summary';
             add('h2', this.text('accessSummary'), summary);
             add('p', this.text('sameRights'), summary);
-            const effectivePermissions = permissionsForConsent(this.details.requestedPermissions ?? [], this.permissionMode);
-            if (effectivePermissions.length) {
-                const list = add('ul', '', summary);
-                for (const scope of effectivePermissions) add('li', this.text(MCP_PERMISSIONS[scope].label), list);
+            if (this.singleOccasion) {
+                add('p', this.text('singleOccasionReadOnly'), summary);
+            } else {
+                const effectivePermissions = permissionsForConsent(this.details.requestedPermissions ?? [], this.permissionMode);
+                if (effectivePermissions.length) {
+                    const list = add('ul', '', summary);
+                    for (const scope of effectivePermissions) add('li', this.text(MCP_PERMISSIONS[scope].label), list);
+                }
+                const selectionSummary = add('p', this.text(this.selectedUnits.size || this.selected.size ? 'selectionSummary' : 'selectionRequired', { organizers: this.selectedUnits.size, occasions: this.selected.size }));
+                selectionSummary.className = 'mcp-selection-summary';
             }
-            const selectionSummary = add('p', this.text(this.selectedUnits.size || this.selected.size ? 'selectionSummary' : 'selectionRequired', { organizers: this.selectedUnits.size, occasions: this.selected.size }));
-            selectionSummary.className = 'mcp-selection-summary';
             add('p', this.text('duration', { appName: AppConfig.appName }));
             const actions = add('div', '');
             actions.className = 'mcp-actions';

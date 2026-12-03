@@ -2,12 +2,12 @@
 
 Festapp Live je přesouvatelný panel značky vstupenky.online. Ukazuje počet přihlášek nebo objednaných vstupenek podle nastavení vybrané akce a obsazenost formuláře. Při nové přihlášce nebo vstupence panel krátce zobrazí konfety. Jména můžete skrýt, zkrátit na křestní jméno nebo iniciály a případně zobrazit celé. Widget zobrazí jméno pouze tehdy, když ho zná pro konkrétního účastníka nebo držitele vstupenky. V nastavení můžete zapnout oslavu přes celou obrazovku a zvolit jeden extra produkt. Pokud produkt patří k nové přihlášce nebo vstupence, jeho konkrétní název se odhalí ve druhé oslavě. Platí to i pro bezplatné produkty. Jména se zobrazují pouze při zapnuté volbě v nastavení. V ukázkové akci můžete hned kliknout na **Přidat účastníka**.
 
-## Připojení účtu
+## Připojení k akci
 
-1. V nastavení widgetu klikněte na **Propojit na webu**.
-2. Na vstupenky.online vyberte akce a potvrďte oprávnění ke čtení účastníků, formulářů a výběrů produktů.
-3. Vraťte se do widgetu a vyberte akci. Widget ověřuje stav přes chráněné Festapp API přibližně po 15 sekundách.
-4. Přístup najdete pod názvem **Festapp Live** ve [Správě přístupů](https://vstupenky.online/settings/connections). Odtud jej můžete kdykoli odebrat.
+1. Klikněte na **Propojit s akcí**. Widget otevře vstupenky.online v prohlížeči.
+2. Pokud je to potřeba, přihlaste se účtem Festapp. Na webu vyberte jednu akci a potvrďte přístup pouze ke čtení.
+3. Widget automaticky načte vybranou akci a aktualizuje ji přibližně po 15 sekundách.
+4. Přístup můžete odvolat tlačítkem **Odpojit** v nastavení widgetu nebo ve [Správě přístupů](https://vstupenky.online/settings/connections).
 
 V nastavení akce vyberte formulář pro zobrazení kapacity a případně nastavte nižší cíl widgetu. Cíl se projeví jen na Macu. Ukazatel kapacity můžete úplně skrýt. Údaj o volných místech je ve výchozím stavu skrytý a lze jej zapnout zvlášť. Widget ukládá obnovovací token a vybranou akci do macOS Klíčenky. Při výpadku zobrazuje stav posledního úspěšného načtení. Vyžaduje macOS 14 nebo novější. Sestavení na tomto Macu vytváří aplikaci pro Apple Silicon.
 

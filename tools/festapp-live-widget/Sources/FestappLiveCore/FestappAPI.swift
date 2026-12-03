@@ -12,8 +12,8 @@ public enum FestappFailure: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .expired: "Platnost přístupu vypršela. Propojte účet znovu."
-        case .permission: "Ve Festappu povolte čtení účastníků vybrané akce."
+        case .expired: "Platnost přístupu vypršela. Propojte akci znovu."
+        case .permission: "Propojte na webu Festappu jednu akci a povolte její čtení."
         case .unavailable: "Festapp je momentálně nedostupný."
         case .rateLimited: "Festapp omezuje počet obnovení. Widget chvíli počká."
         case .invalidResponse: "Festapp vrátil neúplná data."
@@ -88,7 +88,7 @@ public actor FestappAPI {
     private let http: URLSession
     private var connection: TokenResponse?
     private var expiresAt = Date.distantPast
-    private var permittedOccasionIDs: Set<Int64> = []
+    private var permittedOccasionID: Int64?
 
     public init(urlSession: URLSession? = nil) {
         let config = URLSessionConfiguration.ephemeral
@@ -111,14 +111,18 @@ public actor FestappAPI {
 
     public func refreshCredential() -> String? { connection?.refresh_token }
 
-    public func availableOccasions() async throws -> [FestappOccasion] {
+    public func connectedOccasion() async throws -> FestappOccasion {
+        permittedOccasionID = nil
         let result: AccessProjection = try await tool("festapp_access_inspect", arguments: [:])
-        permittedOccasionIDs = Set(result.occasions.map(\.id))
-        return result.occasions.sorted { $0.id > $1.id }
+        guard result.occasions.count == 1, let occasion = result.occasions.first, occasion.id > 0 else {
+            throw FestappFailure.permission
+        }
+        permittedOccasionID = occasion.id
+        return occasion
     }
 
     public func participants(for occasionID: Int64, nameStyle: ParticipantNameStyle = .hidden) async throws -> [Participant] {
-        guard permittedOccasionIDs.contains(occasionID) else { throw FestappFailure.permission }
+        guard permittedOccasionID == occasionID else { throw FestappFailure.permission }
         var participants: [Participant] = []
         var after: String?
         // Refresh cadence and position stay bounded for unusually large or changing rosters.
@@ -138,7 +142,7 @@ public actor FestappAPI {
     }
 
     public func registrationForms(for occasionID: Int64) async throws -> [RegistrationForm] {
-        guard permittedOccasionIDs.contains(occasionID),
+        guard permittedOccasionID == occasionID,
               connection?.scope.split(separator: " ").contains(Substring(WidgetAuthorization.formsScope)) == true else {
             throw FestappFailure.permission
         }
@@ -199,7 +203,7 @@ public actor FestappAPI {
 
     private func productPage(occasionID: Int64, productID: Int64?, after: Int64?, registrations: Bool = false,
                              nameStyle: ParticipantNameStyle = .hidden) async throws -> ProductPage {
-        guard permittedOccasionIDs.contains(occasionID),
+        guard permittedOccasionID == occasionID,
               connection?.scope.split(separator: " ").contains(Substring(WidgetAuthorization.productScope)) == true else {
             throw FestappFailure.permission
         }
@@ -213,16 +217,17 @@ public actor FestappAPI {
         return response
     }
 
-    public func revoke() async throws {
-        guard let connection else { return }
-        for (hint, token) in [("refresh_token", connection.refresh_token), ("access_token", connection.access_token)] {
-            let request = formRequest(path: "token/revocation", values: ["client_id": WidgetAuthorization.clientID,
-                                   "token": token, "token_type_hint": hint])
-            let (_, response) = try await send(request)
-            guard response.statusCode == 200 else { throw FestappFailure.unavailable }
-        }
+    public func revoke(savedRefreshToken: String? = nil) async throws {
+        guard let refreshToken = connection?.refresh_token ?? savedRefreshToken else { return }
+        permittedOccasionID = nil
+        let request = formRequest(path: "token/revocation", values: [
+            "client_id": WidgetAuthorization.clientID,
+            "token": refreshToken,
+            "token_type_hint": "refresh_token",
+        ])
+        let (_, response) = try await send(request)
+        guard response.statusCode == 200 else { throw FestappFailure.unavailable }
         self.connection = nil
-        permittedOccasionIDs = []
     }
 
     private func tokens(_ fields: [String: String]) async throws {
@@ -301,7 +306,7 @@ public actor FestappAPI {
             "params": ["name": name, "arguments": arguments, "_meta": [
                 "io.modelcontextprotocol/protocolVersion": Self.protocolVersion,
                 "io.modelcontextprotocol/clientCapabilities": [String: String](),
-                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.2"],
+                "io.modelcontextprotocol/clientInfo": ["name": WidgetAuthorization.clientID, "version": "1.3"],
             ]],
         ])
         return try await send(request)

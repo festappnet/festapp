@@ -973,7 +973,7 @@ test('configuration scopes and whole-unit selection stay separate from occasion-
  token.scope=READ_SCOPE+' festapp:unit-settings:read';assert(!owner().allowedOperations.includes('units.settings.save'));
 });
 
-async function connectTenant(f, { clientId = 'chatgpt-fixture', scopes = [READ_SCOPE, 'festapp:orders:read'], selection = { type: 'occasions', occasionIds: [7] }, requestScopes = scopes, connection, legacy = false, pending = false, prepareStatus = 200, contextIndex = 0, proofToken = supabaseToken, sessionRefresh = 'independent-fixture-refresh', callbackUri = f.config.clients.find(c => c.id === clientId).redirectUris[0] } = {}) {
+async function connectTenant(f, { beforePrepare, clientId = 'chatgpt-fixture', scopes = [READ_SCOPE, 'festapp:orders:read'], selection = { type: 'occasions', occasionIds: [7] }, requestScopes = scopes, connection, legacy = false, pending = false, prepareStatus = 200, contextIndex = 0, proofToken = supabaseToken, sessionRefresh = 'independent-fixture-refresh', callbackUri = f.config.clients.find(c => c.id === clientId).redirectUris[0] } = {}) {
     const verifier = randomBytes(32).toString('base64url');
     let r = await f.browser('/auth?' + new URLSearchParams({ client_id: clientId, response_type: 'code',
         redirect_uri: callbackUri, resource: f.config.resource, scope: ['openid', 'offline_access', ...requestScopes].join(' '),
@@ -994,11 +994,13 @@ async function connectTenant(f, { clientId = 'chatgpt-fixture', scopes = [READ_S
         headers: { 'content-type': 'application/json', 'x-festapp-mcp-broker': 'b'.repeat(43) },
         body: JSON.stringify({ operation, request, tenantId: selected.profile.tenantId,
             organizationId: selected.profile.organizationId, tenantOrigin: selected.tenantOrigin, ...extra }) });
+    if (beforePrepare) await beforePrepare(broker);
     r = await broker('prepare', { accessToken: proofToken, access: legacy ? { type: 'occasions', occasionIds: [7] } : { consentVersion: 2,
         selection, permissions: scopes.filter(s => MCP_SCOPES.includes(s)), ...(connection ? { connection } : {}) } });
     assert.equal(r.status, prepareStatus);
     if (prepareStatus !== 200) return;
-    const { lease } = await r.json();
+    const { lease, userId } = await r.json();
+    assert.deepEqual(await (await broker('check', { lease })).json(), { valid: true, userId });
     r = await broker('complete', { lease, session: { access_token: proofToken, refresh_token: sessionRefresh } });
     assert.equal(r.status, 200);
     r = await f.browser((await r.json()).resumeUrl);
@@ -1313,6 +1315,17 @@ for (const modern of [true, false]) test(`private read pilot: two clients, ${mod
     t.diagnostic(JSON.stringify({ fixture: 'read-pilot', protocol: version, runtime: process.version, receipts }));
 });
 
+test('Festapp Live requires the tenant consent broker', async t => {
+    const registration = JSON.parse(await readFile(new URL('../../festapp-live-widget/issuer-client.json', import.meta.url), 'utf8'));
+    const f = await setup(t, { registeredClient: { ...registration, resources: undefined } });
+    const authorization = await f.browser('/auth?' + new URLSearchParams({ client_id: registration.id,
+        response_type: 'code', redirect_uri: 'http://127.0.0.1:51789/callback', resource: f.config.resource,
+        scope: READ_SCOPE, code_challenge_method: 'S256', code_challenge: 'a'.repeat(43) }));
+    assert.equal(authorization.status, 303);
+    assert.equal((await f.browser(authorization.headers.get('location'))).status, 403);
+    assert.equal(f.storage.values('Connect').length, 0);
+});
+
 test('Festapp Live native consent allows the selected occasion roster, capacity and product selections until revoked', async t => {
     const registration = JSON.parse(await readFile(new URL('../../festapp-live-widget/issuer-client.json', import.meta.url), 'utf8'));
     assert.deepEqual(registration.resources, ['https://mcp.vstupenky.online/mcp']);
@@ -1327,8 +1340,15 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     };
     const f = await setup(t, {
         tenant: true,
-        registeredClient: { ...registration, resources: undefined },
+        registeredClient: { ...registration, resources: undefined,
+            allowedScopes: [...scopes, CREATE_SCOPE],
+            allowedOperations: [...registration.allowedOperations, 'orders.list', 'occasions.create'],
+        },
         fetchImpl(url, init) {
+            if (url.pathname === '/rest/v1/rpc/get_operator_access_v1') {
+                return reply({ units: [{ id: 3, title: 'Pořadatel', canCreateOccasions: true }],
+                    occasions: [7, 8].map(id => ({ id, title: 'Akce ' + id, unitId: 3, capabilities: { 'ticket_layouts.read': true } })) });
+            }
             if (url.pathname === '/rest/v1/rpc/manage_people') {
                 const { p_action, p_occasion } = JSON.parse(init.body);
                 assert.equal(p_action, 'profiles.list');
@@ -1352,9 +1372,23 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
             }
         },
     });
-    const selection = { type: 'occasions', occasionIds: [7] };
+    const selection = { type: 'selection', units: [], occasionIds: [7] };
     const tokens = await connectTenant(f, {
         clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes, selection,
+        async beforePrepare(broker) {
+            const details = await broker('details', { accessToken: supabaseToken });
+            assert.equal((await details.json()).selectionPolicy, 'single-occasion');
+            for (const invalid of [
+                { type: 'selection', units: [], occasionIds: [7, 8] },
+                { type: 'unit', unitId: 3, canCreateOccasions: false },
+                { type: 'selection', units: [{ unitId: 3, canCreateOccasions: false }], occasionIds: [7] },
+                { type: 'occasions', occasionIds: [9] },
+            ]) {
+                const response = await broker('prepare', { accessToken: supabaseToken,
+                    access: { consentVersion: 2, selection: invalid, permissions: [] } });
+                assert.equal(response.status, 403);
+            }
+        },
     });
     assert.deepEqual(tokens.scope.split(' ').sort(), scopes.toSorted());
 
@@ -1412,7 +1446,20 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     assert.equal(grant.client, 'Festapp Live');
     assert.deepEqual(grant.access, { type: 'selection', units: [], occasionIds: [7] });
     assert.deepEqual(grant.permissions.toSorted(), ['festapp:forms:read', 'festapp:orders:read', 'festapp:people:read']);
-    assert.deepEqual(await manageConnection('revoke', { connectionId: grant.id }), { revoked: true, connectionId: grant.id });
+    const stored = f.storage.get('Delegation', grant.id);
+    f.storage.putUntil('Delegation', grant.id, { ...stored, access: { type: 'occasions', occasionIds: [7, 8] } }, stored.expiresAt);
+    assert.equal((await jsonRpc(f, tokens.access_token, 'tools/list', {})).status, 401);
+    const refresh = () => fetch(f.issuer + '/token', { method: 'POST', body: new URLSearchParams({
+        client_id: registration.id, grant_type: 'refresh_token', refresh_token: tokens.refresh_token, resource: f.config.resource }) });
+    assert.equal((await (await refresh()).json()).error, 'invalid_grant');
+    f.storage.putUntil('Delegation', grant.id, stored, stored.expiresAt);
+    const renewed = await (await refresh()).json();
+    assert.ok(renewed.refresh_token);
+    assert.equal((await jsonRpc(f, renewed.access_token, 'tools/list', {})).status, 200);
+    const revoke = await fetch(f.issuer + '/token/revocation', { method: 'POST', body: new URLSearchParams({
+        client_id: registration.id, token: renewed.refresh_token, token_type_hint: 'refresh_token' }) });
+    assert.equal(revoke.status, 200);
+    assert.equal((await jsonRpc(f, renewed.access_token, 'tools/list', {})).status, 401);
     assert.deepEqual(await manageConnection('list'), { connections: [] });
     assert.equal((await jsonRpc(f, tokens.access_token, 'tools/list', {})).status, 401);
 });

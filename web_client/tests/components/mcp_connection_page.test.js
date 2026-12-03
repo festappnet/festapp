@@ -15,7 +15,7 @@ before(async () => {
     LocalizationService.translations = JSON.parse(readFileSync(new URL('../../../assets/translations/cs.json', import.meta.url)));
 });
 after(() => dom.window.close());
-function fixture({ native = false, authenticated = true, occasions = [{ id: 99, title: '<img src=x onerror=alert(1)>' }, { id: 100, title: 'Ples' }], invoke } = {}) {
+function fixture({ native = false, authenticated = true, occasions = [{ id: 99, title: '<img src=x onerror=alert(1)>' }, { id: 100, title: 'Ples' }], invoke, login } = {}) {
     const calls = [], navigation = [], popup = { opener: {}, location: { replace: url => navigation.push(url) }, close() { this.closed = true; } };
     let opened = 0;
     const browser = { location: { href: window.location.href, assign: url => navigation.push(url) }, open() { opened++; return popup; }, close() {} };
@@ -26,8 +26,8 @@ function fixture({ native = false, authenticated = true, occasions = [{ id: 99, 
             return { data: body.operation === 'details' ? { client: 'Codex', applicationType: native ? 'native' : 'web', occasions } : body.operation === 'status' ? { status: 'connected' } : { resumeUrl: resume, issuer } };
         } } };
     const container = document.getElementById('form-page-container');
-    const page = new Page(container, { client, browser, pause: async () => {} });
-    return { page, calls, container, navigation, popup, browser, opened: () => opened };
+    const page = new Page(container, { client, browser, login, pause: async () => {} });
+    return { page, calls, container, navigation, popup, browser, signIn: () => { authenticated = true; }, opened: () => opened };
 }
 test('select all is explicit, supports mixed/clear, and sends only shown IDs on approval', async () => {
     const f = fixture(); await f.page.init();
@@ -50,6 +50,38 @@ test('missing request and logged-out route never query consent details', async (
     const f = fixture({ authenticated: false }); await f.page.init();
     assert.equal(f.calls.length, 0); assert.equal(f.page.state, 'login');
     f.page.request = ''; await f.page.init(); assert.equal(f.page.state, 'invalid'); assert.equal(f.calls.length, 0);
+});
+test('Festapp Live signs in on the tenant and approves only the chosen event', async () => {
+    const permissions = ['festapp:people:read', 'festapp:forms:read', 'festapp:orders:read'];
+    let signedIn = 0;
+    const f = fixture({ authenticated: false, login: () => { signedIn++; f.signIn(); }, invoke: body =>
+        ({ data: body.operation === 'details' ? {
+            client: 'Festapp Live', applicationType: 'native', selectionPolicy: 'single-occasion',
+            requestedPermissions: permissions, units: [{ id: 4, title: 'Pořadatel' }],
+            occasions: [{ id: 99, title: 'Jarní slavnost', unitId: 4 }, { id: 100, title: 'Letní slavnost', unitId: 4 }],
+        } : body.operation === 'status' ? { status: 'connected' } : { resumeUrl: resume, issuer } })
+    });
+    await f.page.init();
+    assert.equal(f.calls.length, 0);
+    f.container.querySelector('[data-primary]').click();
+    assert.equal(signedIn, 1);
+    await f.page.init();
+    assert.equal(f.container.querySelector('[data-select-all], [data-unit], [name="permissionMode"]'), null);
+    assert.match(f.container.textContent, /pouze číst/);
+    const select = f.container.querySelector('select[name="occasion"]');
+    const approve = f.container.querySelector('[data-primary]');
+    assert.equal(approve.disabled, true);
+    for (const id of ['99', '100']) {
+        select.value = id;
+        select.dispatchEvent(new window.Event('change'));
+        assert.equal(approve.disabled, false);
+        assert.deepEqual([...f.page.selected], [Number(id)]);
+    }
+    await f.page.finish('approve');
+    assert.deepEqual(f.calls[1].access, {
+        consentVersion: 2, selection: { type: 'selection', units: [], occasionIds: [100] }, permissions,
+    });
+    assert.equal(f.page.state, 'connected');
 });
 test('empty events cannot be approved', async () => {
     const f = fixture({ occasions: [] }); await f.page.init();

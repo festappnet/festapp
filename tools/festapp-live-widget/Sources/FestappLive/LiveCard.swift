@@ -189,8 +189,12 @@ struct LiveCard: View {
                 Button("Přidat účastníka", action: model.addDemoParticipant)
                     .buttonStyle(.link)
                     .accessibilityIdentifier("simulateArrival")
-            } else if model.status == .disconnected || model.status == .chooseOccasion {
-                Button(model.status == .chooseOccasion ? "Vybrat akci" : "Propojit účet", action: openSettings).buttonStyle(.link)
+            } else if model.status == .disconnected {
+                if model.canRetryRestore {
+                    Button("Obnovit", action: model.restoreAccount).buttonStyle(.link)
+                } else {
+                    Button("Propojit s akcí", action: model.connect).buttonStyle(.link)
+                }
             } else if model.status == .live || model.status == .stale {
                 Button(action: model.refresh) {
                     Image(systemName: "arrow.clockwise")
@@ -223,7 +227,7 @@ struct LiveCard: View {
     private var statusColor: Color {
         switch model.status {
         case .live: Color(red: 0.08, green: 0.45, blue: 0.33)
-        case .demo, .authorizing, .connecting, .chooseOccasion: PortalBrand.link
+        case .demo, .authorizing, .connecting: PortalBrand.link
         case .stale: Color(red: 0.66, green: 0.32, blue: 0.04)
         case .disconnected: PortalBrand.navy.opacity(0.42)
         }
@@ -235,7 +239,6 @@ struct LiveCard: View {
         case .live: "Živě · každých 15 s"
         case .authorizing: "Čekám na připojení…"
         case .connecting: "Načítám účastníky…"
-        case .chooseOccasion: "Účet je propojený"
         case .stale: model.visibleLastUpdate.map { "Poslední stav · \($0.formatted(date: .omitted, time: .shortened))" } ?? "Připojení se obnovuje…"
         case .disconnected: model.message ?? "Účet není propojený"
         }

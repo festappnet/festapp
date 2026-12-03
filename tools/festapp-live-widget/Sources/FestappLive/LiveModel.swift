@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class LiveModel: ObservableObject {
     enum Status: Equatable {
-        case demo, authorizing, connecting, chooseOccasion, live, stale, disconnected
+        case demo, authorizing, connecting, live, stale, disconnected
     }
 
     enum CapacityState: Equatable { case idle, current, stale, unavailable }
@@ -44,8 +44,8 @@ final class LiveModel: ObservableObject {
         }
     }
 
-    @Published private(set) var status = Status.demo
-    @Published private(set) var title = "Letní slavnost"
+    @Published private(set) var status = Status.disconnected
+    @Published private(set) var title = "Propojte akci"
     @Published private(set) var count: Int?
     @Published private(set) var checkoutCount: Int?
     @Published private(set) var hasTickets: Bool?
@@ -90,7 +90,6 @@ final class LiveModel: ObservableObject {
     @Published private(set) var celebration: Celebration?
     @Published private(set) var isConnected = false
     @Published private(set) var canRetryRestore = false
-    @Published private(set) var occasions: [FestappOccasion] = []
     @Published private(set) var selectedOccasion: FestappOccasion?
     @Published var nameStyle: ParticipantNameStyle {
         didSet {
@@ -127,11 +126,10 @@ final class LiveModel: ObservableObject {
         showFreePlaces = settings.bool(forKey: "showFreePlaces")
         fullScreenCelebrations = settings.bool(forKey: "fullScreenCelebrations")
         alwaysOnTop = settings.object(forKey: "alwaysOnTop") as? Bool ?? true
-        startDemo()
     }
 
     func startDemo() {
-        guard !isConnected else { return }
+        guard !isConnected, status == .disconnected || status == .demo, !canRetryRestore else { return }
         resetTracking()
         status = .demo
         title = "Letní slavnost"
@@ -166,7 +164,7 @@ final class LiveModel: ObservableObject {
     }
 
     func connect() {
-        guard !isConnected, status != .authorizing else { return }
+        guard status == .disconnected || status == .demo, !canRetryRestore else { return }
         let attempt = WidgetAuthorization()
         authenticate(restoring: nil) { api in
             let callback = try await authorizeInBrowser(attempt) { NSWorkspace.shared.open($0) }
@@ -181,13 +179,13 @@ final class LiveModel: ObservableObject {
     }
 
     func restoreAccount() {
-        guard api == nil, !settings.bool(forKey: "skipConnectionRestore") else { return }
+        guard !isConnected, status == .disconnected else { return }
         let credential: SavedConnection
         do {
-            guard let stored = try store.read() else { return }
+            guard let stored = try saved ?? (settings.bool(forKey: "skipConnectionRestore") ? nil : store.read()) else { return }
             credential = stored
         } catch {
-            storageNotice = "Klíčenka není dostupná. Propojte účet znovu."
+            storageNotice = "Klíčenka není dostupná. Propojte akci znovu."
             return
         }
         saved = credential
@@ -198,8 +196,8 @@ final class LiveModel: ObservableObject {
 
     private func authenticate(restoring: SavedConnection?, action: @escaping (FestappAPI) async throws -> Void) {
         resetTracking()
-        status = .authorizing
-        title = restoring == nil ? "Potvrďte přístup na webu" : "Obnovuji připojení"
+        status = restoring == nil ? .authorizing : .connecting
+        title = restoring == nil ? "Vyberte akci na webu" : "Obnovuji připojení"
         canRetryRestore = false
         let api = FestappAPI()
         work = Task {
@@ -210,55 +208,37 @@ final class LiveModel: ObservableObject {
                     return
                 }
                 self.api = api
-                isConnected = true
+                status = .connecting
+                title = "Ověřuji přístup k akci"
                 await persist(api, eventID: restoring?.eventID)
                 try Task.checkCancellation()
-                title = "Vyberte akci"
-                status = .chooseOccasion
-                work = Task { await loadOccasions(api, preferredID: restoring?.eventID) }
+                let occasion = try await api.connectedOccasion()
+                try Task.checkCancellation()
+                if let expectedID = restoring?.eventID, expectedID != occasion.id {
+                    throw FestappFailure.permission
+                }
+                await persist(api, eventID: occasion.id)
+                try Task.checkCancellation()
+                isConnected = true
+                track(occasion, api: api)
             } catch {
                 guard !Task.isCancelled else { return }
                 let failure = error as? FestappFailure
                 if [.expired, .permission].contains(failure) {
                     forgetAccount()
+                    showDisconnected(message: error.localizedDescription)
+                    if failure == .permission { await revokeConnection(api) }
                 } else {
-                    canRetryRestore = restoring != nil
+                    await persist(api, eventID: restoring?.eventID)
+                    guard !Task.isCancelled else { return }
+                    canRetryRestore = saved != nil
+                    showDisconnected(message: error.localizedDescription)
                 }
-                showDisconnected(message: error.localizedDescription)
             }
         }
     }
 
-    func refreshOccasions() {
-        guard let api, status == .chooseOccasion else { return }
-        work?.cancel()
-        work = Task { await loadOccasions(api, preferredID: nil) }
-    }
-
-    private func loadOccasions(_ api: FestappAPI, preferredID: Int64?) async {
-        do {
-            let available = try await api.availableOccasions()
-            try Task.checkCancellation()
-            occasions = available
-            message = available.isEmpty ? "Pro widget zatím nejsou povolené žádné akce." : nil
-            await persist(api, eventID: preferredID)
-            try Task.checkCancellation()
-            if let preferredID, let occasion = available.first(where: { $0.id == preferredID }) {
-                chooseOccasion(occasion)
-            }
-        } catch {
-            guard !Task.isCancelled else { return }
-            await persist(api, eventID: preferredID)
-            guard !Task.isCancelled else { return }
-            if error as? FestappFailure == .expired { accountExpired(error.localizedDescription) }
-            else { message = error.localizedDescription }
-        }
-    }
-
-    func chooseOccasion(_ occasion: FestappOccasion) {
-        guard let api else { return }
-        resetTracking()
-        status = .connecting
+    private func track(_ occasion: FestappOccasion, api: FestappAPI) {
         title = occasion.title
         selectedOccasion = occasion
         productID = settings.string(forKey: "celebrationProduct.\(occasion.id)").flatMap { Int64($0) }
@@ -279,18 +259,23 @@ final class LiveModel: ObservableObject {
     func refresh() { refreshSleep?.cancel() }
 
     func disconnect() {
-        let previous = api
+        let previous = api ?? FestappAPI()
+        let savedToken = saved?.refreshToken
+        let stoppedWork = work
         resetTracking()
         forgetAccount()
         showDisconnected()
-        if let previous {
-            Task {
-                do { try await previous.revoke() }
-                catch {
-                    if !isConnected && status == .disconnected {
-                        message = "Widget se odpojil. Přístup ve Festappu můžete odebrat ve správě přístupů."
-                    }
-                }
+        Task {
+            await stoppedWork?.value
+            await revokeConnection(previous, savedRefreshToken: savedToken)
+        }
+    }
+
+    private func revokeConnection(_ api: FestappAPI, savedRefreshToken: String? = nil) async {
+        do { try await api.revoke(savedRefreshToken: savedRefreshToken) }
+        catch {
+            if !isConnected && status == .disconnected {
+                message = "Odvolání přístupu se nepodařilo potvrdit. Přístup můžete odebrat ve správě přístupů na webu."
             }
         }
     }
@@ -498,7 +483,7 @@ final class LiveModel: ObservableObject {
 
     private func showDisconnected(message: String? = nil) {
         status = .disconnected
-        title = "Propojte účet Festapp"
+        title = "Propojte akci"
         self.message = message
     }
 
@@ -512,9 +497,9 @@ final class LiveModel: ObservableObject {
         guard let token = await api.refreshCredential(), !Task.isCancelled else { return }
         let credential = SavedConnection(eventID: eventID, refreshToken: token)
         guard credential != saved || settings.bool(forKey: "skipConnectionRestore") else { return }
+        saved = credential
         do {
             try store.write(credential)
-            saved = credential
             settings.removeObject(forKey: "skipConnectionRestore")
             storageNotice = nil
         } catch {
@@ -527,7 +512,6 @@ final class LiveModel: ObservableObject {
         settings.set(true, forKey: "skipConnectionRestore")
         api = nil
         isConnected = false
-        occasions = []
         saved = nil
         canRetryRestore = false
         do {

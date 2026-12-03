@@ -3,34 +3,33 @@ import SwiftUI
 
 struct LiveSettings: View {
     @ObservedObject var model: LiveModel
-    @State private var search = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if model.isConnected {
                 HStack {
-                    Label("Účet Festapp je propojený", systemImage: "checkmark.circle.fill")
+                    Label(model.title, systemImage: "checkmark.circle.fill")
                         .font(.headline)
                     Spacer()
-                    Button("Odpojit na Macu", action: model.disconnect)
+                    Button("Odpojit", action: model.disconnect)
                 }
-                occasionPicker
             } else {
-                Text("Propojte účet Festapp").font(.title2.bold())
+                Text("Propojte akci").font(.title2.bold())
                 Text("Na vstupenky.online vyberete akci a povolíte přístup ke čtení.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    if model.status == .authorizing {
+                    if model.status == .authorizing || model.status == .connecting {
                         ProgressView().controlSize(.small)
-                        Button("Zrušit", action: model.cancelAuthorization)
+                        if model.status == .authorizing { Button("Zrušit", action: model.cancelAuthorization) }
                     } else {
-                        Button("Propojit na webu", action: model.connect)
-                            .buttonStyle(.borderedProminent)
-                            .keyboardShortcut(.defaultAction)
                         if model.canRetryRestore {
                             Button("Obnovit připojení", action: model.restoreAccount)
+                            Button("Odpojit", action: model.disconnect)
                         } else {
+                            Button("Propojit s akcí", action: model.connect)
+                                .buttonStyle(.borderedProminent)
+                                .keyboardShortcut(.defaultAction)
                             Button("Vyzkoušet demo", action: model.startDemo)
                         }
                     }
@@ -65,33 +64,4 @@ struct LiveSettings: View {
         .preferredColorScheme(.light)
     }
 
-    private var occasionPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if model.occasions.isEmpty {
-                Button("Načíst dostupné akce", action: model.refreshOccasions)
-            } else {
-                TextField("Hledat akci", text: $search)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(model.occasions.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }) { occasion in
-                            Button { model.chooseOccasion(occasion) } label: {
-                                HStack {
-                                    Text(occasion.title).lineLimit(1)
-                                    Spacer()
-                                    if model.selectedOccasion == occasion {
-                                        Image(systemName: "checkmark").accessibilityLabel("Vybraná akce")
-                                    }
-                                }.contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .padding(8)
-                            .disabled(model.status == .connecting)
-                        }
-                    }
-                }
-                .frame(height: 110)
-                .background(PortalBrand.canvas, in: RoundedRectangle(cornerRadius: 6))
-            }
-        }
-    }
 }

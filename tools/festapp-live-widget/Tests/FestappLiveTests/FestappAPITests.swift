@@ -30,8 +30,8 @@ final class FestappAPITests: XCTestCase {
     func testConsentLimitsReadsToDiscoveredOccasionsAndNamesRequireOptIn() async throws {
         let api = makeAPI()
         try await exchange(api)
-        let occasions = try await api.availableOccasions()
-        XCTAssertEqual(occasions.map(\.id), [42])
+        let occasion = try await api.connectedOccasion()
+        XCTAssertEqual(occasion.id, 42)
         do {
             _ = try await api.participants(for: 999, nameStyle: .hidden)
             XCTFail("An occasion outside the discovered access must fail before any roster request")
@@ -47,10 +47,25 @@ final class FestappAPITests: XCTestCase {
         XCTAssertEqual(initials.first?.name, "E. V.")
     }
 
+    func testInvalidEventGrantsPreventAllEventReads() async throws {
+        for transport in [EmptyGrantMCPStub.self, MultipleEventsMCPStub.self] as [MCPStub.Type] {
+            let api = makeAPI(transport)
+            try await exchange(api)
+            do {
+                _ = try await api.connectedOccasion()
+                XCTFail("The grant must contain one event")
+            } catch { XCTAssertEqual(error as? FestappFailure, .permission) }
+            do {
+                _ = try await api.participants(for: 42)
+                XCTFail("The roster must stay inaccessible after a rejected grant")
+            } catch { XCTAssertEqual(error as? FestappFailure, .permission) }
+        }
+    }
+
     func testRefreshAfterUnauthorizedReadAndExplicitRevocation() async throws {
         let api = makeAPI(RefreshMCPStub.self)
         try await exchange(api)
-        _ = try await api.availableOccasions()
+        _ = try await api.connectedOccasion()
         let roster = try await api.participants(for: 42, nameStyle: .hidden)
         let credential = await api.refreshCredential()
         XCTAssertEqual(roster.count, 1)
@@ -85,7 +100,7 @@ final class FestappAPITests: XCTestCase {
     func testReadsTheNextPageUsingTheLastParticipantAsCursor() async throws {
         let api = makeAPI(PaginatedMCPStub.self)
         try await exchange(api)
-        _ = try await api.availableOccasions()
+        _ = try await api.connectedOccasion()
         let participants = try await api.participants(for: 42, nameStyle: .hidden)
         XCTAssertEqual(participants.count, 101)
         XCTAssertEqual(Set(participants.map(\.id)).count, 101)
@@ -94,7 +109,7 @@ final class FestappAPITests: XCTestCase {
     func testReadsAuthoritativeFormCapacityAndSelectedProductWithoutBuyerData() async throws {
         let api = makeAPI()
         try await exchange(api)
-        _ = try await api.availableOccasions()
+        _ = try await api.connectedOccasion()
         let forms = try await api.registrationForms(for: 42)
         XCTAssertEqual(forms.first?.capacity, RegistrationCapacity(limit: 40, occupiedPeople: 23, remainingPublic: 12))
         XCTAssertEqual(forms.first?.capacity?.effectiveTarget(34), 34)
@@ -116,7 +131,7 @@ final class FestappAPITests: XCTestCase {
     func testCapacityPermissionDoesNotRemoveAccessToTheRoster() async throws {
         let api = makeAPI(DeniedFormMCPStub.self)
         try await exchange(api)
-        _ = try await api.availableOccasions()
+        _ = try await api.connectedOccasion()
         do {
             _ = try await api.registrationForms(for: 42)
             XCTFail("The form permission is separate from the participant permission")
@@ -128,7 +143,7 @@ final class FestappAPITests: XCTestCase {
     func testRateLimitDoesNotLookLikeARevokedConnection() async throws {
         let api = makeAPI(RateLimitedFormMCPStub.self)
         try await exchange(api)
-        _ = try await api.availableOccasions()
+        _ = try await api.connectedOccasion()
         do {
             _ = try await api.registrationForms(for: 42)
             XCTFail("Rate limit must defer the next request")
@@ -156,6 +171,7 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
     var baseOnly: Bool { false }
     var paginated: Bool { false }
     var deniedForm: Bool { false }
+    var occasionIDs: [Int] { [42] }
     var rateLimitedForm: Bool { false }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -175,7 +191,8 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
             let fields = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
             XCTAssertEqual(fields["client_id"], "festapp-live-widget")
             if url.path == "/token/revocation" {
-                XCTAssertEqual(fields["token"], fields["token_type_hint"] == "refresh_token" ? "rotated-refresh" : "rotated-access")
+                XCTAssertEqual(fields["token_type_hint"], "refresh_token")
+                XCTAssertEqual(fields["token"], "rotated-refresh")
                 reply(status: 200, body: Data())
                 return
             }
@@ -204,7 +221,7 @@ private class MCPStub: URLProtocol, @unchecked Sendable {
             let id = json?["id"] as? String ?? ""
             let result: [String: Any]
             if name == "festapp_access_inspect" {
-                result = ["occasions": [["id": 42, "title": "Jarní slavnost"]]]
+                result = ["occasions": occasionIDs.map { ["id": $0, "title": "Jarní slavnost"] }]
             } else if name == "festapp_forms_list" {
                 if deniedForm { return reply(status: 403, body: Data()) }
                 if rateLimitedForm { return reply(status: 429, body: Data(), extraHeaders: ["Retry-After": "45"]) }
@@ -285,4 +302,12 @@ private final class DeniedFormMCPStub: MCPStub, @unchecked Sendable {
 }
 private final class RateLimitedFormMCPStub: MCPStub, @unchecked Sendable {
     override var rateLimitedForm: Bool { true }
+}
+
+private final class EmptyGrantMCPStub: MCPStub, @unchecked Sendable {
+    override var occasionIDs: [Int] { [] }
+}
+
+private final class MultipleEventsMCPStub: MCPStub, @unchecked Sendable {
+    override var occasionIDs: [Int] { [42, 43] }
 }
