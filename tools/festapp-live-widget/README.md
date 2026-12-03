@@ -4,7 +4,7 @@ Festapp Live je přesouvatelný panel značky vstupenky.online. Ukazuje počet p
 
 ## Připojení k akci
 
-1. Klikněte na **Propojit s akcí**. Widget otevře vstupenky.online v prohlížeči.
+1. Klikněte na **Propojit akci**. Widget otevře vstupenky.online v prohlížeči.
 2. Pokud je to potřeba, přihlaste se účtem Festapp. Na webu vyberte jednu akci a potvrďte přístup pouze ke čtení.
 3. Widget automaticky načte vybranou akci a aktualizuje ji přibližně po 15 sekundách.
 4. Přístup můžete odvolat tlačítkem **Odpojit** v nastavení widgetu nebo ve [Správě přístupů](https://vstupenky.online/settings/connections).

@@ -15,10 +15,12 @@ enum PortalBrand {
 struct LiveCard: View {
     static let width: CGFloat = 350
 
-    static func height(showCapacity: Bool) -> CGFloat { showCapacity ? 276 : 224 }
+    static func height(showCapacity: Bool, status: LiveModel.Status) -> CGFloat {
+        if status.showsConnectionCard { return 224 }
+        return showCapacity ? 276 : 224
+    }
 
     @ObservedObject var model: LiveModel
-    let showsCapacity: Bool
     let openSettings: () -> Void
     let hideWindow: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,35 +29,13 @@ struct LiveCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            VStack(alignment: .leading, spacing: 0) {
-                Text(model.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-                    .help(model.title)
-                    .accessibilityAddTraits(.isHeader)
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(model.visibleCount?.formatted() ?? "—")
-                        .font(.system(size: 63, weight: .semibold))
-                        .tracking(-3)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.35)
-                        .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: model.visibleCount)
-                        .accessibilityIdentifier("participantCount")
-                    Text(model.visibleCountTitle)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(PortalBrand.navy.opacity(0.72))
-                }
-                Spacer(minLength: 4)
-                if showsCapacity { capacity }
-                footer
-                    .padding(.top, 6)
+            if model.status.showsConnectionCard {
+                connectionCard
+            } else {
+                countCard
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
         }
-        .frame(width: Self.width, height: Self.height(showCapacity: showsCapacity))
+        .frame(width: Self.width, height: Self.height(showCapacity: model.showCapacity, status: model.status))
         .foregroundStyle(PortalBrand.navy)
         .background(.white)
         .overlay(alignment: .center) {
@@ -77,6 +57,72 @@ struct LiveCard: View {
                 withAnimation(reduceMotion ? nil : .easeIn(duration: 0.25)) { revealedExtraID = celebration.id }
             } catch { }
         }
+    }
+
+    private var connectionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.title)
+                .font(.system(size: 20, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(connectionMessage)
+                .font(.system(size: 13))
+                .foregroundStyle(PortalBrand.navy.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if model.status == .authorizing {
+                    ProgressView().controlSize(.small)
+                    Button("Zrušit", action: model.cancelAuthorization).controlSize(.regular)
+                } else if model.canRetryRestore {
+                    Button("Obnovit připojení", action: model.restoreAccount)
+                        .buttonStyle(.borderedProminent)
+                    Button("Odpojit", action: model.disconnect)
+                } else {
+                    Button("Propojit akci", action: model.connect)
+                        .buttonStyle(.borderedProminent)
+                    Button("Vyzkoušet demo", action: model.startDemo)
+                }
+            }
+            .controlSize(.large)
+            .tint(PortalBrand.link)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var connectionMessage: String {
+        if model.status == .authorizing { return "Výběr dokončete v prohlížeči." }
+        return model.message ?? model.storageNotice ?? "Na webu Festappu vyberete akci a povolíte přístup ke čtení."
+    }
+
+    private var countCard: some View {
+    VStack(alignment: .leading, spacing: 0) {
+        Text(model.title)
+            .font(.system(size: 16, weight: .semibold))
+            .lineLimit(1)
+            .help(model.title)
+            .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(model.visibleCount?.formatted() ?? "—")
+                .font(.system(size: 63, weight: .semibold))
+                .tracking(-3)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.35)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: model.visibleCount)
+                .accessibilityIdentifier("participantCount")
+            Text(model.visibleCountTitle)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(PortalBrand.navy.opacity(0.72))
+        }
+        Spacer(minLength: 4)
+        if model.showCapacity { capacity }
+        footer
+            .padding(.top, 6)
+    }
+    .padding(.horizontal, 18)
+    .padding(.vertical, 12)
     }
 
     @ViewBuilder private var capacity: some View {
@@ -189,12 +235,6 @@ struct LiveCard: View {
                 Button("Přidat účastníka", action: model.addDemoParticipant)
                     .buttonStyle(.link)
                     .accessibilityIdentifier("simulateArrival")
-            } else if model.status == .disconnected {
-                if model.canRetryRestore {
-                    Button("Obnovit", action: model.restoreAccount).buttonStyle(.link)
-                } else {
-                    Button("Propojit s akcí", action: model.connect).buttonStyle(.link)
-                }
             } else if model.status == .live || model.status == .stale {
                 Button(action: model.refresh) {
                     Image(systemName: "arrow.clockwise")

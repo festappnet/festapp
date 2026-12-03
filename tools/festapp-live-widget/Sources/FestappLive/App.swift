@@ -67,7 +67,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showWidget() {
         if panel == nil {
-            let size = NSSize(width: LiveCard.width, height: LiveCard.height(showCapacity: model.showCapacity))
+            let size = NSSize(width: LiveCard.width, height: LiveCard.height(showCapacity: model.showCapacity, status: model.status))
             let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 650)
             let frame = NSRect(x: visible.maxX - size.width - 22, y: visible.maxY - size.height - 18,
                                width: size.width, height: size.height)
@@ -79,7 +79,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             panel.hidesOnDeactivate = false
             panel.isMovableByWindowBackground = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            let hosting = NSHostingView(rootView: liveCard(showCapacity: model.showCapacity))
+            let hosting = NSHostingView(rootView: liveCard())
             // The panel owns its compact and expanded sizes.
             hosting.sizingOptions = []
             hosting.autoresizingMask = [.width, .height]
@@ -90,22 +90,24 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
                 panel.setFrame(frame, display: false)
             }
             model.$alwaysOnTop.sink { [weak self] in self?.panel.level = $0 ? .floating : .normal }.store(in: &observers)
-            model.$showCapacity.dropFirst().receive(on: RunLoop.main).sink { [weak self, weak hosting] shown in
-                guard let self, let hosting else { return }
-                let height = LiveCard.height(showCapacity: shown)
-                var frame = panel.frame
-                frame.origin.y = frame.maxY - height
-                frame.size.height = height
-                hosting.rootView = liveCard(showCapacity: shown)
-                panel.setFrame(frame, display: true)
-                hosting.layoutSubtreeIfNeeded()
-            }.store(in: &observers)
+            model.$showCapacity.combineLatest(model.$status)
+                .map { LiveCard.height(showCapacity: $0, status: $1) }
+                .removeDuplicates()
+                .dropFirst()
+                .receive(on: RunLoop.main)
+                .sink { [weak self] height in
+                    guard let self, panel.frame.height != height else { return }
+                    var frame = panel.frame
+                    frame.origin.y = frame.maxY - height
+                    frame.size.height = height
+                    panel.setFrame(frame, display: true)
+                }.store(in: &observers)
         }
         panel.orderFrontRegardless()
     }
 
-    private func liveCard(showCapacity: Bool) -> LiveCard {
-        LiveCard(model: model, showsCapacity: showCapacity, openSettings: showSettings, hideWindow: hideWidget)
+    private func liveCard() -> LiveCard {
+        LiveCard(model: model, openSettings: showSettings, hideWindow: hideWidget)
     }
 
     private func showCelebration(_ celebration: LiveModel.Celebration?) {
@@ -172,6 +174,7 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             try await Task.sleep(for: .milliseconds(200))
             try verify(model.status == .disconnected && model.selectedOccasion == nil)
+            try verify(panel.frame.height == LiveCard.height(showCapacity: model.showCapacity, status: .disconnected))
             try capture(panel, to: output.appendingPathComponent("propojit-s-akci.png"))
             model.startDemo()
             try await Task.sleep(for: .milliseconds(150))
@@ -187,12 +190,12 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
             try capture(panel, to: output.appendingPathComponent("widget.png"))
             model.showCapacity = false
             try await Task.sleep(for: .milliseconds(120))
-            try verify(panel.frame.height == LiveCard.height(showCapacity: false))
+            try verify(panel.frame.height == LiveCard.height(showCapacity: false, status: .demo))
             try capture(panel, to: output.appendingPathComponent("bez-kapacity.png"))
             model.showCapacity = true
             model.showFreePlaces = true
             try await Task.sleep(for: .milliseconds(120))
-            try verify(panel.frame.height == LiveCard.height(showCapacity: true))
+            try verify(panel.frame.height == LiveCard.height(showCapacity: true, status: .demo))
             try capture(panel, to: output.appendingPathComponent("volna-mista.png"))
             model.showFreePlaces = false
             prepareSettingsWindow()

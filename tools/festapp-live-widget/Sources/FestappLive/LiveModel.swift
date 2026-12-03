@@ -5,6 +5,8 @@ import SwiftUI
 final class LiveModel: ObservableObject {
     enum Status: Equatable {
         case demo, authorizing, connecting, live, stale, disconnected
+
+        var showsConnectionCard: Bool { self == .disconnected || self == .authorizing }
     }
 
     enum CapacityState: Equatable { case idle, current, stale, unavailable }
