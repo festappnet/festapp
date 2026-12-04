@@ -220,12 +220,14 @@ class _FormEditorContentState extends State<FormEditorContent>
     }
 
     if (form.hasStructuralEdits) {
-      form.relatedFields.sort(
-        (a, b) => (a.definition.order ?? 0).compareTo(b.definition.order ?? 0),
-      );
-      for (int i = 0; i < form.relatedFields.length; i++) {
-        form.relatedFields[i].definition = form.relatedFields[i].definition
-            .copyWith(order: i);
+      if (form.definition.pages.isEmpty) {
+        form.relatedFields.sort(
+          (a, b) => (a.definition.order ?? 0).compareTo(b.definition.order ?? 0),
+        );
+        for (int i = 0; i < form.relatedFields.length; i++) {
+          form.relatedFields[i].definition = form.relatedFields[i].definition
+              .copyWith(order: i);
+        }
       }
 
       for (final field in form.relatedFields) {
@@ -767,8 +769,9 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
 
     setState(() {
-      form.moveField(newField, pageId ?? pages.firstOrNull?.id);
-      form.relatedFields = List.from(form.relatedFields)..add(newField);
+      form.relatedFields = [...form.relatedFields, newField];
+      final destination = pageId ?? pages.firstOrNull?.id;
+      if (destination != null) form.placePageField(newField, destination);
     });
     _draftChanged();
 
@@ -780,6 +783,32 @@ class _FormEditorContentState extends State<FormEditorContent>
       _selectedSection.value = null;
       _fieldNavigation.revealField(newField);
     });
+  }
+
+  void _editPages(VoidCallback edit) {
+    setState(edit);
+    _draftChanged();
+  }
+
+  void _placePageField(
+    FormFieldDraft field,
+    String pageId,
+    FormFieldDraft? before,
+  ) {
+    final form = _bundle!.form;
+    _editPages(() => form.placePageField(field, pageId, before: before));
+  }
+
+  Future<void> _movePageField(FormFieldDraft field) async {
+    final bundle = _bundle!;
+    final placement = await showFormFieldPlacement(
+      context,
+      bundle.form,
+      field,
+      formEditorFieldTitle(field),
+    );
+    if (!mounted || !identical(bundle, _bundle) || placement == null) return;
+    _placePageField(field, placement.pageId, placement.before);
   }
 
   void _revealSection(String section, GlobalKey anchor) {
@@ -925,6 +954,15 @@ class _FormEditorContentState extends State<FormEditorContent>
                                       'introduction',
                                       _introductionAnchor,
                                     ),
+                                    onAddPageField: _canEdit && !_prototype && hasPages
+                                        ? (pageId) => _addNewField(pageId: pageId)
+                                        : null,
+                                    onPlacePageField: _canEdit && !_prototype && hasPages
+                                        ? _placePageField
+                                        : null,
+                                    onMovePageField: _canEdit && !_prototype && hasPages
+                                        ? _movePageField
+                                        : null,
                                     onField: (field) {
                                       _selectedSection.value = null;
                                       _fieldNavigation.revealField(field);
@@ -980,21 +1018,7 @@ class _FormEditorContentState extends State<FormEditorContent>
                                     ),
                                   ),
                                   const SizedBox(height: 24),
-                                  if (_canEdit && !_prototype && hasPages)
-                                    ListenableBuilder(
-                                      listenable: _draftRevision,
-                                      builder: (context, _) => FormEditorPages(
-                                        key: ObjectKey(_bundle),
-                                        form: _bundle!.form,
-                                        onAddField: (pageId) =>
-                                            _addNewField(pageId: pageId),
-                                        onChanged: (edit) {
-                                          setState(edit);
-                                          _draftChanged();
-                                        },
-                                      ),
-                                    ),
-                                  if (_canEdit) ...[
+                                  if (_canEdit && (!hasPages || _prototype)) ...[
                                     Wrap(
                                       spacing: 8,
                                       runSpacing: 4,
@@ -1044,10 +1068,15 @@ class _FormEditorContentState extends State<FormEditorContent>
                                       navigationController: _fieldNavigation,
                                       revealScrollController: _scrollController,
                                       editingEnabled: _canEdit,
+                                      onAddPageField: _canEdit && !_prototype
+                                          ? (pageId) => _addNewField(pageId: pageId)
+                                          : null,
+                                      onMovePageField: _movePageField,
+                                      onPagesChanged: _editPages,
                                       onChanged: _draftChanged,
                                     ),
                                   ),
-                                  if (_canEdit)
+                                  if (_canEdit && (!hasPages || _prototype))
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: TextButton.icon(

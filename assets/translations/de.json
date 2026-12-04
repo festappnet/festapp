@@ -21,7 +21,11 @@
     "mergeHelp": "Alle Fragen erscheinen in der aktuellen Reihenfolge auf einer Seite.",
     "titleRequired": "Geben Sie einen Seitentitel ein.",
     "membership": "Ordnen Sie jede Frage einer Seite zu.",
-    "moveQuestion": "„{0}“ auf eine andere Seite verschieben",
+    "moveQuestion": "„{0}“ verschieben",
+    "questionTitle": "Fragetext",
+    "moveBefore": "Vor „{0}“",
+    "moveEnd": "Ans Seitenende",
+    "unassignedQuestions": "Nicht zugeordnete Fragen",
     "backToAnswers": "Zurück zu den Antworten",
     "waitlistRetry": "Ihre Anmeldung zur Warteliste konnte nicht bestätigt werden. Versuchen Sie es erneut.",
     "description": "Seitenbeschreibung (optional)"

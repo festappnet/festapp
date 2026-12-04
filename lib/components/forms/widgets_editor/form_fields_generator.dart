@@ -15,6 +15,7 @@ import '../models/form_field_draft.dart';
 import '../widgets_view/form_helper.dart';
 import 'birth_date_editor.dart';
 import 'form_fields_navigation_controller.dart';
+import '../views/form_editor_pages.dart';
 import '../../_shared/editor_scroll.dart';
 import 'description_with_edit.dart';
 import 'sex_editor.dart';
@@ -36,6 +37,9 @@ class FormFieldsGenerator extends StatefulWidget {
   final bool expandProducts;
   final FormFieldsNavigationController? navigationController;
   final ScrollController? revealScrollController;
+  final ValueChanged<String>? onAddPageField;
+  final ValueChanged<FormFieldDraft>? onMovePageField;
+  final void Function(VoidCallback edit)? onPagesChanged;
   const FormFieldsGenerator({
     super.key,
     required this.bundle,
@@ -44,6 +48,9 @@ class FormFieldsGenerator extends StatefulWidget {
     this.expandProducts = false,
     this.navigationController,
     this.revealScrollController,
+    this.onAddPageField,
+    this.onMovePageField,
+    this.onPagesChanged,
   });
 
   @override
@@ -55,9 +62,13 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
   final Map<Object, GlobalKey> _anchors = {};
   bool _publicationPending = false;
   Object _identity(FormFieldDraft field) => field.definition.id ?? field;
-  List<FormFieldDraft> get _topLevelFields => widget.bundle.form.relatedFields
-      .where((field) => field.definition.isTicketField != true)
-      .toList();
+  bool get _hasPageLayout =>
+      widget.onAddPageField != null &&
+      widget.bundle.form.definition.pages.isNotEmpty;
+
+  List<FormFieldDraft> get _topLevelFields => _hasPageLayout
+      ? widget.bundle.form.rootsInPageOrder
+      : widget.bundle.form.rootFields.toList();
 
   void _publishNavigation() {
     final fields = _topLevelFields;
@@ -167,6 +178,16 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
     // Use the form from the bundle
     final topLevelFields = _topLevelFields;
 
+    if (_hasPageLayout) {
+      return FormEditorPages(
+        form: widget.bundle.form,
+        buildField: (field) =>
+            _buildFieldItem(context, null, field, topLevelFields),
+        onAddField: widget.onAddPageField!,
+        onChanged: widget.onPagesChanged!,
+      );
+    }
+
     return ReorderableListView.builder(
       shrinkWrap: true,
       primary: false,
@@ -204,7 +225,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
 
   Widget _buildFieldItem(
     BuildContext context,
-    int index,
+    int? index,
     FormFieldDraft field,
     List<FormFieldDraft> displayList,
   ) {
@@ -261,6 +282,18 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                   ),
                   const SizedBox(height: 12),
                 ],
+                if (_hasPageLayout && widget.onMovePageField != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: IconButton(
+                      tooltip: FormStrings.page('moveQuestion').replaceFirst(
+                        '{0}',
+                        formEditorFieldTitle(field),
+                      ),
+                      onPressed: () => widget.onMovePageField!(field),
+                      icon: const Icon(Icons.drive_file_move_outline),
+                    ),
+                  ),
                 if (isSelected)
                   _buildFieldItemSelected(field, displayList, index)
                 else
@@ -352,7 +385,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
   Widget _buildFieldItemSelected(
     FormFieldDraft field,
     List<FormFieldDraft> displayList,
-    int index,
+    int? index,
   ) {
     if (!widget.editingEnabled || RightsService.isDemoReadOnly) {
       return _buildFieldItemNonSelected(field);
@@ -372,13 +405,15 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Center(
-          child: ReorderableDragStartListener(
-            index: index,
-            child: const Icon(Icons.drag_handle, color: Colors.grey, size: 24),
+        if (index != null) ...[
+          Center(
+            child: ReorderableDragStartListener(
+              index: index,
+              child: const Icon(Icons.drag_handle, color: Colors.grey, size: 24),
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         if (isTicket)
           Row(
             children: [
@@ -405,6 +440,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
             ),
             decoration: InputDecoration(
               border: const UnderlineInputBorder(),
+              labelText: FormStrings.page('questionTitle'),
               hintText: FormHelper.fieldTypeToLocale(
                 field.definition.type ?? '',
               ),

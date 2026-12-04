@@ -348,6 +348,7 @@ class FormHelper {
     final bool isRequiredField = field.isRequired;
     switch (field.fieldType) {
       case FormMetadata.fieldTypeText:
+        field.title = Utilities.replaceIfNullOrEmpty(field.title, textLabel());
         return FormFieldBuilders.buildTextField(context, formHolder, field, []);
       case FormMetadata.fieldTypeNote:
         field.title = Utilities.replaceIfNullOrEmpty(field.title, noteLabel());
@@ -399,10 +400,12 @@ class FormHelper {
         return RadioFieldBuilder.buildRadioField(
             context, field, sexOptions, formHolder);
       case FormMetadata.fieldTypeSelectOne:
+        field.title = Utilities.replaceIfNullOrEmpty(field.title, selectOneLabel());
         var optionsField = field as OptionsFieldHolder;
         return RadioFieldBuilder.buildRadioField(
             context, optionsField, optionsField.options, formHolder);
       case FormMetadata.fieldTypeSelectMany:
+        field.title = Utilities.replaceIfNullOrEmpty(field.title, selectManyLabel());
         var optionsField = field as OptionsFieldHolder;
         return CheckboxFieldBuilder.buildSelectManyField(
             context, optionsField, optionsField.options, formHolder);

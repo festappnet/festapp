@@ -38,6 +38,7 @@ import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
 import 'package:fstapp/components/forms/views/form_editor_content.dart';
+import 'package:fstapp/components/forms/views/form_editor_outline.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/users/occasion_user_model.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -127,7 +128,7 @@ void main() {
         expect(navigation.selectedIdentity, navigation.fields.last.identity);
         expect(find.widgetWithText(TextFormField, 'Původní otázka'), findsNothing);
         final title = find.descendant(
-          of: find.byType(FormFieldsGenerator),
+          of: find.byKey(ObjectKey(added)),
           matching: find.byWidgetPredicate((widget) =>
               widget is TextFormField && (widget.initialValue?.isEmpty ?? true)),
         );
@@ -139,27 +140,54 @@ void main() {
         if (destination != null) {
           expect(added.definition.pageId, destination.id);
           expect(original.definition.pageId, form.definition.pages.first.id);
+          expect(find.byKey(const ValueKey('add-form-field-top')), findsNothing);
           expect(
             find.descendant(
               of: find.byKey(ValueKey(destination.id)),
-              matching: find.widgetWithText(ListTile, 'Nová otázka'),
+              matching: find.byKey(ObjectKey(added)),
             ),
             findsOneWidget,
           );
-          final move = find.byTooltip(
-            FormStrings.page('moveQuestion').replaceFirst(
-              '{0}',
-              'Původní otázka',
+          final outline = find.byType(FormEditorOutline);
+          final source = find.descendant(
+            of: outline,
+            matching: find.byKey(const ValueKey<(String, Object)>(('drag-field', 1))),
+          );
+          final target = find.descendant(
+            of: outline,
+            matching: find.byKey(ValueKey<Object>(added)),
+          );
+          await tester.ensureVisible(target);
+          final box = tester.getRect(target);
+          final gesture = await tester.startGesture(tester.getCenter(source));
+          await gesture.moveBy(const Offset(0, 20));
+          await tester.pump();
+          await gesture.moveTo(Offset(box.center.dx, box.top + 6));
+          await tester.pump();
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(original.definition.pageId, destination.id);
+          expect(form.rootsInPageOrder, [original, added]);
+
+          final move = find.descendant(
+            of: find.byKey(ValueKey(destination.id)),
+            matching: find.byTooltip(
+              FormStrings.page('moveQuestion').replaceFirst(
+                '{0}',
+                'Původní otázka',
+              ),
             ),
           );
           await tester.ensureVisible(move);
           await tester.tap(move);
           await tester.pumpAndSettle();
           await tester.tap(
-            find.widgetWithText(PopupMenuItem<String>, destination.title),
+            find.widgetWithText(SimpleDialogOption, destination.title),
           );
           await tester.pumpAndSettle();
-          expect(original.definition.pageId, destination.id);
+          await tester.tap(find.text(FormStrings.page('moveEnd')));
+          await tester.pumpAndSettle();
+          expect(form.rootsInPageOrder, [added, original]);
           final request = form
               .savePatch(replacePaymentSelection: false)
               .request(0);

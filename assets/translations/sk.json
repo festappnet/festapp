@@ -22,7 +22,11 @@
     "mergeHelp": "Všetky otázky budú na jednej stránke v aktuálnom poradí.",
     "titleRequired": "Zadajte názov stránky.",
     "membership": "Každú otázku priraďte k stránke.",
-    "moveQuestion": "Presunúť „{0}“ na inú stránku",
+    "moveQuestion": "Presunúť „{0}“",
+    "questionTitle": "Text otázky",
+    "moveBefore": "Pred „{0}“",
+    "moveEnd": "Na koniec stránky",
+    "unassignedQuestions": "Nezaradené otázky",
     "backToAnswers": "Späť k odpovediam",
     "waitlistRetry": "Registráciu na čakaciu listinu sa nepodarilo potvrdiť. Skúste to znova."
   },

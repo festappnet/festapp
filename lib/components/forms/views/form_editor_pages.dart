@@ -12,22 +12,18 @@ class FormEditorPages extends StatelessWidget {
   const FormEditorPages({
     super.key,
     required this.form,
+    required this.buildField,
     required this.onAddField,
     required this.onChanged,
   });
 
   final FormEditorDraft form;
+  final Widget Function(FormFieldDraft field) buildField;
   final ValueChanged<String> onAddField;
   final void Function(VoidCallback edit) onChanged;
 
-  String _pageLabel(FormPageDefinition page) {
-    final number = FormStrings.defaultPageTitle(page.order);
-    final title = page.title.trim();
-    return title.isEmpty || title == number ? number : '$number · $title';
-  }
-
   String _pageAction(String action, FormPageDefinition page) =>
-      '${FormStrings.page(action)} · ${_pageLabel(page)}';
+      '${FormStrings.page(action)} · ${formEditorPageLabel(page)}';
 
   Future<void> _remove(BuildContext context, FormPageDefinition page) async {
     final alternatives = form.definition.pages
@@ -64,13 +60,14 @@ class FormEditorPages extends StatelessWidget {
       context: context,
       builder: (context) => AppSimpleDialog(
         title: Text(
-          FormStrings.page('moveFrom').replaceFirst('{0}', _pageLabel(page)),
+          FormStrings.page('moveFrom')
+              .replaceFirst('{0}', formEditorPageLabel(page)),
         ),
         children: [
           for (final other in alternatives)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, other),
-              child: Text(_pageLabel(other)),
+              child: Text(formEditorPageLabel(other)),
             ),
         ],
       ),
@@ -80,14 +77,14 @@ class FormEditorPages extends StatelessWidget {
     }
   }
 
-  String _fieldTitle(FormFieldDraft field) =>
-      field.definition.title?.trim().isNotEmpty == true
-      ? field.definition.title!
-      : FormHelper.fieldTypeToLocale(field.definition.type ?? '');
-
   @override
   Widget build(BuildContext context) {
     final pages = form.definition.pages;
+    final fields = form.rootsInPageOrder;
+    final pageIds = pages.map((page) => page.id).toSet();
+    final unassigned = fields
+        .where((field) => !pageIds.contains(field.definition.pageId))
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -111,112 +108,164 @@ class FormEditorPages extends StatelessWidget {
           ],
         ),
         for (final page in pages)
-          Card(
+          Padding(
             key: ValueKey(page.id),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          FormStrings.defaultPageTitle(page.order),
-                          style: Theme.of(context).textTheme.labelLarge,
+            padding: const EdgeInsets.only(top: 8, bottom: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        initialValue: page.title,
+                        maxLength: 160,
+                        decoration: InputDecoration(
+                          labelText: FormStrings.page('title'),
+                          counterText: '',
+                          errorText: page.title.trim().isEmpty
+                              ? FormStrings.page('titleRequired')
+                              : null,
+                        ),
+                        onChanged: (title) => onChanged(
+                          () => form.editPage(page.id, title: title),
                         ),
                       ),
-                      IconButton(
-                        tooltip: _pageAction('up', page),
-                        onPressed: page.order == 0
-                            ? null
-                            : () => onChanged(
-                                () => form.reorderPage(page.id, page.order - 1),
-                              ),
-                        icon: const Icon(Icons.arrow_upward),
-                      ),
-                      IconButton(
-                        tooltip: _pageAction('down', page),
-                        onPressed: page.order == pages.length - 1
-                            ? null
-                            : () => onChanged(
-                                () => form.reorderPage(page.id, page.order + 1),
-                              ),
-                        icon: const Icon(Icons.arrow_downward),
-                      ),
-                      IconButton(
-                        tooltip: _pageAction(
-                          pages.length == 2 ? 'merge' : 'remove',
-                          page,
-                        ),
-                        onPressed: () => _remove(context, page),
-                        icon: Icon(
-                          pages.length == 2
-                              ? Icons.merge_type
-                              : Icons.delete_outline,
-                        ),
-                      ),
-                    ],
-                  ),
-                  TextFormField(
-                    initialValue: page.title,
-                    maxLength: 160,
-                    decoration: InputDecoration(
-                      labelText: FormStrings.page('title'),
-                      errorText: page.title.trim().isEmpty
-                          ? FormStrings.page('titleRequired')
-                          : null,
                     ),
-                    onChanged: (title) =>
-                        onChanged(() => form.editPage(page.id, title: title)),
-                  ),
-                  TextFormField(
-                    initialValue: page.description,
-                    maxLength: 1000,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: FormStrings.page('description'),
+                    IconButton(
+                      tooltip: _pageAction('up', page),
+                      onPressed: page.order == 0
+                          ? null
+                          : () => onChanged(
+                              () => form.reorderPage(page.id, page.order - 1),
+                            ),
+                      icon: const Icon(Icons.arrow_upward),
                     ),
-                    onChanged: (description) => onChanged(
-                      () => form.editPage(page.id, description: description),
+                    IconButton(
+                      tooltip: _pageAction('down', page),
+                      onPressed: page.order == pages.length - 1
+                          ? null
+                          : () => onChanged(
+                              () => form.reorderPage(page.id, page.order + 1),
+                            ),
+                      icon: const Icon(Icons.arrow_downward),
                     ),
-                  ),
-                  for (final field in form.rootFields.where(
-                    (field) => field.definition.pageId == page.id,
-                  ))
-                    ListTile(
-                      key: ObjectKey(field),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(_fieldTitle(field)),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: FormStrings.page('moveQuestion')
-                            .replaceFirst('{0}', _fieldTitle(field)),
-                        icon: const Icon(Icons.drive_file_move_outline),
-                        onSelected: (id) =>
-                            onChanged(() => form.moveField(field, id)),
-                        itemBuilder: (context) => [
-                          for (final other in pages)
-                            if (other.id != page.id)
-                              PopupMenuItem(
-                                value: other.id,
-                                child: Text(_pageLabel(other)),
-                              ),
-                        ],
+                    IconButton(
+                      tooltip: _pageAction(
+                        pages.length == 2 ? 'merge' : 'remove',
+                        page,
+                      ),
+                      onPressed: () => _remove(context, page),
+                      icon: Icon(
+                        pages.length == 2
+                            ? Icons.merge_type
+                            : Icons.delete_outline,
                       ),
                     ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () => onAddField(page.id),
-                      icon: const Icon(Icons.add),
-                      label: Text(FormStrings.addFieldTitle),
-                    ),
+                  ],
+                ),
+                TextFormField(
+                  initialValue: page.description,
+                  maxLength: 1000,
+                  minLines: 1,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: FormStrings.page('description'),
+                    counterText: '',
                   ),
-                ],
-              ),
+                  onChanged: (description) => onChanged(
+                    () => form.editPage(page.id, description: description),
+                  ),
+                ),
+                for (final field in fields)
+                  if (field.definition.pageId == page.id) buildField(field),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => onAddField(page.id),
+                    icon: const Icon(Icons.add),
+                    label: Text(FormStrings.addFieldTitle),
+                  ),
+                ),
+              ],
             ),
           ),
+        if (unassigned.isNotEmpty) ...[
+          Text(FormStrings.page('unassignedQuestions')),
+          for (final field in unassigned) buildField(field),
+        ],
       ],
     );
   }
 }
+
+String formEditorPageLabel(FormPageDefinition page) {
+  final number = FormStrings.defaultPageTitle(page.order);
+  final title = page.title.trim();
+  return title.isEmpty || title == number ? number : '$number · $title';
+}
+
+Future<({String pageId, FormFieldDraft? before})?> showFormFieldPlacement(
+  BuildContext context,
+  FormEditorDraft form,
+  FormFieldDraft field,
+  String title,
+) async {
+  final action = FormStrings.page('moveQuestion').replaceFirst('{0}', title);
+  final destination = await showDialog<FormPageDefinition>(
+    context: context,
+    builder: (context) => AppSimpleDialog(
+      title: Text(action),
+      children: [
+        for (final page in form.definition.pages)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, page),
+            child: Text(formEditorPageLabel(page)),
+          ),
+      ],
+    ),
+  );
+  if (!context.mounted || destination == null) return null;
+  final siblings = form.rootsInPageOrder
+      .where(
+        (other) =>
+            !identical(field, other) && other.definition.pageId == destination.id,
+      )
+      .toList();
+  final titles = siblings.map(formEditorFieldTitle).toList();
+  final seen = <String>{};
+  final repeated = {for (final title in titles) if (!seen.add(title)) title};
+  return showDialog<({String pageId, FormFieldDraft? before})>(
+    context: context,
+    builder: (context) => AppSimpleDialog(
+      title: Text(formEditorPageLabel(destination)),
+      children: [
+        for (final (index, sibling) in siblings.indexed)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, (
+              pageId: destination.id,
+              before: sibling,
+            )),
+            child: Text(
+              FormStrings.page('moveBefore').replaceFirst(
+                '{0}',
+                repeated.contains(titles[index])
+                    ? '${index + 1}. ${titles[index]}'
+                    : titles[index],
+              ),
+            ),
+          ),
+        SimpleDialogOption(
+          onPressed: () =>
+              Navigator.pop(context, (pageId: destination.id, before: null)),
+          child: Text(FormStrings.page('moveEnd')),
+        ),
+      ],
+    ),
+  );
+}
+
+String formEditorFieldTitle(FormFieldDraft field) =>
+    field.definition.title?.trim().isNotEmpty == true
+    ? field.definition.title!
+    : FormHelper.fieldTypeToLocale(field.definition.type ?? '');
