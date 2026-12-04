@@ -236,18 +236,20 @@ void main() {
     expect(proposalCalls, isEmpty);
   });
 
-  testWidgets('expired waitlist offers stay visible with Active on or off',
+  testWidgets('expired waitlist orders appear only when Active is off',
       (tester) async {
     await open(tester, [
       order(5, lifecycle: 'offer_expired', active: false),
       order(6, lifecycle: 'withdrawn', active: false),
+      order(7),
     ]);
 
     final expired = find.text('ORDER5');
     final withdrawn = find.text('ORDER6');
     final activeFilter = find.byKey(const ValueKey('onlyNonCancelled'));
     expect(grid.additionalFilterEnabled, isTrue);
-    expect(expired, findsOneWidget);
+    expect(expired, findsNothing);
+    expect(find.text('ORDER7'), findsOneWidget);
     expect(withdrawn, findsNothing);
 
     await tester.tap(activeFilter);
@@ -255,6 +257,13 @@ void main() {
     expect(grid.additionalFilterEnabled, isFalse);
     expect(expired, findsOneWidget);
     expect(withdrawn, findsOneWidget);
+
+    await tester.tap(activeFilter);
+    await tester.pumpAndSettle();
+    expect(grid.additionalFilterEnabled, isTrue);
+    expect(expired, findsNothing);
+    expect(withdrawn, findsNothing);
+    expect(find.text('ORDER7'), findsOneWidget);
   });
 
   testWidgets(
