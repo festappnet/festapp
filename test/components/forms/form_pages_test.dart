@@ -7,7 +7,9 @@ import 'package:festapp_core/eshop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
+import 'package:fstapp/components/forms/views/form_editor_outline.dart';
 import 'package:fstapp/components/forms/views/form_page.dart';
+import 'package:fstapp/components/forms/widgets_editor/form_fields_navigation_controller.dart';
 import 'package:fstapp/components/forms/widgets_editor/product_buyer_fields_editor.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/components/forms/waitlist_commands.dart';
@@ -34,6 +36,98 @@ class _FormsRouter extends RootStackRouter {
 
 void main() {
   WidgetEnvironmentFixture.register();
+
+  testWidgets(
+    'outline scrolls during a drag and drops at the current pointer',
+    (tester) async {
+      final pages = [
+        for (var index = 0; index < 12; index++)
+          FormPageDefinition(
+            id: 'page-$index',
+            order: index,
+            title: 'Stránka ${index + 1}',
+          ),
+      ];
+      final fields = <FormFieldNavigationItem>[
+        for (var index = 0; index < pages.length; index++)
+          FormFieldNavigationItem(
+            field: FormFieldDraft.fromDefinition(
+              FormFieldDefinition(id: index, type: 'text', pageId: pages[index].id),
+            ),
+            identity: index,
+            title: 'Otázka ${index + 1}',
+          ),
+      ];
+      ({FormFieldDraft field, String pageId, FormFieldDraft? before})? drop;
+      final environment = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: (jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ) as Map).cast<String, dynamic>(),
+      );
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 216,
+                height: 300,
+                child: FormEditorOutline(
+                  fields: fields,
+                  pages: pages,
+                  selectedIdentity: null,
+                  selectedSection: null,
+                  onAvailability: () {},
+                  onIntroduction: () {},
+                  onField: (_) {},
+                  onPlacePageField: (field, pageId, before) {
+                    drop = (field: field, pageId: pageId, before: before);
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final source = find.byKey(const ValueKey<(String, Object)>(('drag-field', 0)));
+      final viewport = tester.getRect(find.byType(ListView));
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      final gesture = await tester.startGesture(tester.getCenter(source));
+      await gesture.moveBy(const Offset(0, 12));
+      final pointer = Offset(viewport.center.dx, viewport.bottom - 12);
+      await gesture.moveTo(pointer);
+
+      FormFieldNavigationItem? target;
+      FormFieldDraft? before;
+      for (var frame = 0; frame < 160 && target == null; frame++) {
+        await tester.pump(const Duration(milliseconds: 56));
+        for (final item in fields.skip(3)) {
+          final finder = find.byKey(ValueKey<Object>(item.identity));
+          if (finder.evaluate().isNotEmpty &&
+              tester.getRect(finder).contains(pointer)) {
+            target = item;
+            if (pointer.dy < tester.getRect(finder).center.dy) {
+              before = item.field;
+            }
+            break;
+          }
+        }
+      }
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(target, isNotNull);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(drop?.field, same(fields.first.field));
+      expect(drop?.pageId, target!.field.definition.pageId);
+      expect(drop?.before, same(before));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
 
   testWidgets('product editor opts in to quantity and retains existing question IDs', (tester) async {
     final product = ProductModel(

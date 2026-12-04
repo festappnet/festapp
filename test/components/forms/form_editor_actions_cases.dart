@@ -188,6 +188,50 @@ void main() {
           await tester.tap(find.text(FormStrings.page('moveEnd')));
           await tester.pumpAndSettle();
           expect(form.rootsInPageOrder, [added, original]);
+
+          final pageLink = find.descendant(
+            of: outline,
+            matching: find.widgetWithText(ListTile, destination.title),
+          );
+          await tester.ensureVisible(pageLink);
+          await tester.tap(pageLink);
+          await tester.pumpAndSettle();
+          expect(tester.widget<ListTile>(pageLink).selected, isTrue);
+          final pageTitle = find.descendant(
+            of: find.byKey(ValueKey(destination.id)),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is TextFormField && widget.initialValue == destination.title,
+            ),
+          );
+          expect(pageTitle.hitTestable(), findsOneWidget);
+
+          final originalLink = find.descendant(
+            of: outline,
+            matching: find.widgetWithText(ListTile, 'Původní otázka'),
+          );
+          await tester.ensureVisible(originalLink);
+          await tester.tap(originalLink);
+          await tester.pumpAndSettle();
+          final insert = find.byTooltip(
+            FormStrings.page('insertBeforeQuestion')
+                .replaceFirst('{0}', 'Původní otázka'),
+          );
+          await tester.ensureVisible(insert);
+          await tester.tap(insert);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip(CommonStrings.close).hitTestable());
+          await tester.pumpAndSettle();
+          expect(form.rootsInPageOrder, [added, original]);
+          await tester.tap(insert);
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ListTile, FormStrings.textFieldType));
+          await tester.pumpAndSettle();
+          final inserted = form.rootsInPageOrder[1];
+          expect(inserted.definition.pageId, destination.id);
+          expect(form.rootsInPageOrder, [added, inserted, original]);
+          expect(navigation.selectedIdentity, inserted);
+
           final request = form
               .savePatch(replacePaymentSelection: false)
               .request(0);

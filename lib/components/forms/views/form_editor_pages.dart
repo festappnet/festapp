@@ -15,10 +15,12 @@ class FormEditorPages extends StatelessWidget {
     required this.buildField,
     required this.onAddField,
     required this.onChanged,
+    this.pageAnchor,
   });
 
   final FormEditorDraft form;
   final Widget Function(FormFieldDraft field) buildField;
+  final GlobalKey Function(String pageId)? pageAnchor;
   final ValueChanged<String> onAddField;
   final void Function(VoidCallback edit) onChanged;
 
@@ -115,6 +117,7 @@ class FormEditorPages extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
+                  key: pageAnchor?.call(page.id),
                   children: [
                     Expanded(
                       child: TextFormField(
@@ -229,12 +232,16 @@ Future<({String pageId, FormFieldDraft? before})?> showFormFieldPlacement(
   final siblings = form.rootsInPageOrder
       .where(
         (other) =>
-            !identical(field, other) && other.definition.pageId == destination.id,
+            !identical(field, other) &&
+            other.definition.pageId == destination.id,
       )
       .toList();
   final titles = siblings.map(formEditorFieldTitle).toList();
   final seen = <String>{};
-  final repeated = {for (final title in titles) if (!seen.add(title)) title};
+  final repeated = {
+    for (final title in titles)
+      if (!seen.add(title)) title,
+  };
   return showDialog<({String pageId, FormFieldDraft? before})>(
     context: context,
     builder: (context) => AppSimpleDialog(

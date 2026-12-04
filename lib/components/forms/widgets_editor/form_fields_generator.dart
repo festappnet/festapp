@@ -39,6 +39,8 @@ class FormFieldsGenerator extends StatefulWidget {
   final ScrollController? revealScrollController;
   final ValueChanged<String>? onAddPageField;
   final ValueChanged<FormFieldDraft>? onMovePageField;
+  final ValueChanged<FormFieldDraft>? onInsertPageField;
+  final GlobalKey Function(String pageId)? pageAnchor;
   final void Function(VoidCallback edit)? onPagesChanged;
   const FormFieldsGenerator({
     super.key,
@@ -50,6 +52,8 @@ class FormFieldsGenerator extends StatefulWidget {
     this.revealScrollController,
     this.onAddPageField,
     this.onMovePageField,
+    this.onInsertPageField,
+    this.pageAnchor,
     this.onPagesChanged,
   });
 
@@ -184,6 +188,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
         buildField: (field) =>
             _buildFieldItem(context, null, field, topLevelFields),
         onAddField: widget.onAddPageField!,
+        pageAnchor: widget.pageAnchor,
         onChanged: widget.onPagesChanged!,
       );
     }
@@ -283,16 +288,27 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                   const SizedBox(height: 12),
                 ],
                 if (_hasPageLayout && widget.onMovePageField != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: IconButton(
-                      tooltip: FormStrings.page('moveQuestion').replaceFirst(
-                        '{0}',
-                        formEditorFieldTitle(field),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (isSelected &&
+                          field.definition.pageId != null &&
+                          widget.onInsertPageField != null)
+                        IconButton(
+                          tooltip: FormStrings.page('insertBeforeQuestion')
+                              .replaceFirst('{0}', formEditorFieldTitle(field)),
+                          onPressed: () => widget.onInsertPageField!(field),
+                          icon: const Icon(Icons.add),
+                        ),
+                      IconButton(
+                        tooltip: FormStrings.page('moveQuestion').replaceFirst(
+                          '{0}',
+                          formEditorFieldTitle(field),
+                        ),
+                        onPressed: () => widget.onMovePageField!(field),
+                        icon: const Icon(Icons.drive_file_move_outline),
                       ),
-                      onPressed: () => widget.onMovePageField!(field),
-                      icon: const Icon(Icons.drive_file_move_outline),
-                    ),
+                    ],
                   ),
                 if (isSelected)
                   _buildFieldItemSelected(field, displayList, index)

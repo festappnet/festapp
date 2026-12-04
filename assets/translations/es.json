@@ -49,6 +49,7 @@
     "membership": "Asigna cada pregunta a una página.",
     "moveQuestion": "Mover «{0}»",
     "questionTitle": "Texto de la pregunta",
+    "insertBeforeQuestion": "Insertar un campo antes de «{0}»",
     "moveBefore": "Antes de «{0}»",
     "moveEnd": "Al final de la página",
     "unassignedQuestions": "Preguntas sin asignar",
