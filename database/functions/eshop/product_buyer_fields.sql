@@ -35,7 +35,7 @@ BEGIN
  END LOOP;
  RETURN true;
 END $$;
-REVOKE ALL ON FUNCTION public.product_buyer_fields_valid_internal(jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.product_buyer_fields_valid_internal(jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.product_buyer_fields_valid_internal(jsonb) TO authenticated,service_role;
 
 ALTER TABLE eshop.products ADD COLUMN IF NOT EXISTS buyer_fields jsonb;
