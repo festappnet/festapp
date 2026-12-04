@@ -16,7 +16,6 @@
     "invalid": "Prüfen Sie die Seitentitel und die Zuordnung der Fragen.",
     "update": "Öffnen Sie das Formular auf der aktuellen Festapp-Website oder aktualisieren Sie die App.",
     "review": "Antworten prüfen",
-    "intro": "Fügen Sie eine Seite hinzu und verschieben Sie Fragen dorthin. Tickets, Plätze und Teilnehmerdaten werden gemeinsam verschoben.",
     "emptyPage": "Verschieben Sie eine Frage von einer anderen Seite hierher.",
     "moveFrom": "Fragen von „{0}“ verschieben",
     "merge": "Seiten zusammenführen",

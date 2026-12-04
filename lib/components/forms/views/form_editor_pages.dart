@@ -104,15 +104,10 @@ class FormEditorPages extends StatelessWidget {
                       () => form.addPage(FormStrings.defaultPageTitle),
                     ),
               icon: const Icon(Icons.add),
-              label: Text(FormStrings.page(pages.isEmpty ? 'split' : 'add')),
+              label: Text(FormStrings.page('add')),
             ),
           ],
         ),
-        if (pages.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(FormStrings.page('intro')),
-          ),
         for (final page in pages)
           Card(
             key: ValueKey(page.id),
