@@ -653,8 +653,9 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
   }
 
-  void _addNewField() async {
-    if (_bundle == null) return;
+  Future<void> _addNewField({String? pageId}) async {
+    final bundle = _bundle;
+    if (bundle == null) return;
 
     final availableTypes = _availableFieldTypes;
     final personalInfoTypes = FormMetadata.personalInfoFields
@@ -748,15 +749,15 @@ class _FormEditorContentState extends State<FormEditorContent>
       },
     );
 
-    if (finalSelectedType != null) {
-      _addFieldOfType(finalSelectedType);
+    if (mounted && identical(_bundle, bundle) && finalSelectedType != null) {
+      _addFieldOfType(bundle, finalSelectedType, pageId: pageId);
     }
   }
 
-  void _addFieldOfType(String type) {
-    if (!mounted || _bundle == null) return;
-    final bundle = _bundle!;
+  void _addFieldOfType(FormEditBundle bundle, String type, {String? pageId}) {
     final form = bundle.form;
+    final pages = form.definition.pages;
+    if (pageId != null && !pages.any((page) => page.id == pageId)) return;
     final newField = FormFieldDraft(
       type: type,
       order: form.relatedFields.length,
@@ -766,7 +767,7 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
 
     setState(() {
-      form.moveField(newField, form.definition.pages.firstOrNull?.id);
+      form.moveField(newField, pageId ?? pages.firstOrNull?.id);
       form.relatedFields = List.from(form.relatedFields)..add(newField);
     });
     _draftChanged();
@@ -980,13 +981,18 @@ class _FormEditorContentState extends State<FormEditorContent>
                                   ),
                                   const SizedBox(height: 24),
                                   if (_canEdit && !_prototype && hasPages)
-                                    FormEditorPages(
-                                      key: ObjectKey(_bundle),
-                                      form: _bundle!.form,
-                                      onChanged: (edit) {
-                                        setState(edit);
-                                        _draftChanged();
-                                      },
+                                    ListenableBuilder(
+                                      listenable: _draftRevision,
+                                      builder: (context, _) => FormEditorPages(
+                                        key: ObjectKey(_bundle),
+                                        form: _bundle!.form,
+                                        onAddField: (pageId) =>
+                                            _addNewField(pageId: pageId),
+                                        onChanged: (edit) {
+                                          setState(edit);
+                                          _draftChanged();
+                                        },
+                                      ),
                                     ),
                                   if (_canEdit) ...[
                                     Wrap(

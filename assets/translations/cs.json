@@ -17,7 +17,6 @@
     "invalid": "Zadejte název každé stránky a zkontrolujte přiřazení otázek.",
     "update": "Otevřete formulář na aktuálním webu Festappu nebo aktualizujte aplikaci.",
     "review": "Přejít k souhrnu",
-    "emptyPage": "Přesuňte sem otázku z jiné stránky.",
     "moveFrom": "Přesuňte otázky ze stránky „{0}“",
     "merge": "Sloučit stránky",
     "mergeHelp": "Všechny otázky budou na jedné stránce v aktuálním pořadí.",

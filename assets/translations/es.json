@@ -16,7 +16,6 @@
     "invalid": "Revisa los títulos de las páginas y la asignación de las preguntas.",
     "update": "Abre el formulario en la web actual de Festapp o actualiza la aplicación.",
     "review": "Revisar respuestas",
-    "emptyPage": "Mueve aquí una pregunta de otra página.",
     "moveFrom": "Mover preguntas de «{0}»",
     "merge": "Combinar páginas",
     "mergeHelp": "Todas las preguntas aparecerán en una sola página en el orden actual.",

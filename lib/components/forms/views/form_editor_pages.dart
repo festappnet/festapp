@@ -12,10 +12,12 @@ class FormEditorPages extends StatelessWidget {
   const FormEditorPages({
     super.key,
     required this.form,
+    required this.onAddField,
     required this.onChanged,
   });
 
   final FormEditorDraft form;
+  final ValueChanged<String> onAddField;
   final void Function(VoidCallback edit) onChanged;
 
   String _pageLabel(FormPageDefinition page) {
@@ -179,13 +181,6 @@ class FormEditorPages extends StatelessWidget {
                       () => form.editPage(page.id, description: description),
                     ),
                   ),
-                  if (!form.rootFields.any(
-                    (field) => field.definition.pageId == page.id,
-                  ))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(FormStrings.page('emptyPage')),
-                    ),
                   for (final field in form.rootFields.where(
                     (field) => field.definition.pageId == page.id,
                   ))
@@ -209,6 +204,14 @@ class FormEditorPages extends StatelessWidget {
                         ],
                       ),
                     ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => onAddField(page.id),
+                      icon: const Icon(Icons.add),
+                      label: Text(FormStrings.addFieldTitle),
+                    ),
+                  ),
                 ],
               ),
             ),

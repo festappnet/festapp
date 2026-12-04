@@ -59,7 +59,7 @@ void main() {
       ) as Map<String, dynamic>,
     );
   });
-  for (final entry in ['top', 'bottom', 'prototype', 'embedded']) {
+  for (final entry in ['top', 'bottom', 'prototype', 'embedded', 'page']) {
     testWidgetsWithEnvironment(
       () => _environment,
       'adding a field selects its editor immediately via $entry',
@@ -80,6 +80,13 @@ void main() {
               relatedFields: [original]),
           productTypes: [], products: [], availableBankAccounts: [],
         );
+        final form = bundle.form;
+        if (entry == 'page') {
+          form.addPage(FormStrings.defaultPageTitle);
+          form.addPage(FormStrings.defaultPageTitle);
+          form.acceptSaveBaseline();
+        }
+        final destination = form.definition.pages.lastOrNull;
         final prototype = entry == 'prototype' || entry == 'embedded';
         final editor = prototype
             ? FormEditorContent.prototype(bundle: bundle,
@@ -92,10 +99,19 @@ void main() {
               : editor,
         ));
         await tester.pumpAndSettle();
-        final add = entry == 'embedded'
-            ? find.widgetWithText(FilledButton, FormStrings.addFieldTitle)
-            : find.byKey(ValueKey(entry == 'bottom'
-                ? 'add-form-field-bottom' : 'add-form-field-top'));
+        final add = switch (entry) {
+          'embedded' => find.widgetWithText(
+            FilledButton,
+            FormStrings.addFieldTitle,
+          ),
+          'page' => find.descendant(
+            of: find.byKey(ValueKey(destination!.id)),
+            matching: find.widgetWithText(TextButton, FormStrings.addFieldTitle),
+          ),
+          'bottom' => find.byKey(const ValueKey('add-form-field-bottom')),
+          _ => find.byKey(const ValueKey('add-form-field-top')),
+        };
+        expect(add, findsOneWidget);
         await tester.ensureVisible(add);
         await tester.tap(add);
         await tester.pumpAndSettle();
@@ -120,6 +136,43 @@ void main() {
         await tester.pumpAndSettle();
         expect(added.definition.title, 'Nová otázka');
         expect(original.definition.title, 'Původní otázka');
+        if (destination != null) {
+          expect(added.definition.pageId, destination.id);
+          expect(original.definition.pageId, form.definition.pages.first.id);
+          expect(
+            find.descendant(
+              of: find.byKey(ValueKey(destination.id)),
+              matching: find.widgetWithText(ListTile, 'Nová otázka'),
+            ),
+            findsOneWidget,
+          );
+          final move = find.byTooltip(
+            FormStrings.page('moveQuestion').replaceFirst(
+              '{0}',
+              'Původní otázka',
+            ),
+          );
+          await tester.ensureVisible(move);
+          await tester.tap(move);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.widgetWithText(PopupMenuItem<String>, destination.title),
+          );
+          await tester.pumpAndSettle();
+          expect(original.definition.pageId, destination.id);
+          final request = form
+              .savePatch(replacePaymentSelection: false)
+              .request(0);
+          final savedFields = (request['form_fields'] as List).cast<Map>();
+          final savedField = savedFields.singleWhere(
+            (field) => field['title'] == 'Nová otázka',
+          );
+          expect(savedField['page_id'], destination.id);
+          final reloaded = FormEditorDraft.fromJson(
+            jsonDecode(jsonEncode(form.toJson())) as Map<String, dynamic>,
+          );
+          expect(reloaded.relatedFields.last.definition.pageId, destination.id);
+        }
         expect(tester.takeException(), isNull);
       },
     );
