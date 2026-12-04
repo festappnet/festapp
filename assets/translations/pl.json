@@ -49,6 +49,7 @@
     "membership": "Przypisz każde pytanie do strony.",
     "moveQuestion": "Przenieś „{0}”",
     "questionTitle": "Treść pytania",
+    "insertBeforeQuestion": "Wstaw pole przed „{0}”",
     "moveBefore": "Przed „{0}”",
     "moveEnd": "Na koniec strony",
     "unassignedQuestions": "Nieprzypisane pytania",

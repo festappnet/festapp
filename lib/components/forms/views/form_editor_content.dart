@@ -117,6 +117,7 @@ class _FormEditorContentState extends State<FormEditorContent>
   final _selectedSection = ValueNotifier<String?>(null);
   GlobalKey _availabilityAnchor = GlobalKey();
   GlobalKey _introductionAnchor = GlobalKey();
+  final _pageAnchors = <String, GlobalKey>{};
   FormEditBundle? _anchorBundle;
   bool _prototypeSaved = false;
   bool get _prototype => widget.prototypeBundle != null;
@@ -655,7 +656,10 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
   }
 
-  Future<void> _addNewField({String? pageId}) async {
+  Future<void> _addNewField({
+    String? pageId,
+    FormFieldDraft? before,
+  }) async {
     final bundle = _bundle;
     if (bundle == null) return;
 
@@ -752,14 +756,23 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
 
     if (mounted && identical(_bundle, bundle) && finalSelectedType != null) {
-      _addFieldOfType(bundle, finalSelectedType, pageId: pageId);
+      _addFieldOfType(bundle, finalSelectedType, pageId: pageId, before: before);
     }
   }
 
-  void _addFieldOfType(FormEditBundle bundle, String type, {String? pageId}) {
+  void _addFieldOfType(
+    FormEditBundle bundle,
+    String type, {
+    String? pageId,
+    FormFieldDraft? before,
+  }) {
     final form = bundle.form;
     final pages = form.definition.pages;
     if (pageId != null && !pages.any((page) => page.id == pageId)) return;
+    if (before != null &&
+        (before.definition.pageId != pageId || !form.rootFields.contains(before))) {
+      return;
+    }
     final newField = FormFieldDraft(
       type: type,
       order: form.relatedFields.length,
@@ -771,7 +784,9 @@ class _FormEditorContentState extends State<FormEditorContent>
     setState(() {
       form.relatedFields = [...form.relatedFields, newField];
       final destination = pageId ?? pages.firstOrNull?.id;
-      if (destination != null) form.placePageField(newField, destination);
+      if (destination != null) {
+        form.placePageField(newField, destination, before: before);
+      }
     });
     _draftChanged();
 
@@ -786,7 +801,11 @@ class _FormEditorContentState extends State<FormEditorContent>
   }
 
   void _editPages(VoidCallback edit) {
-    setState(edit);
+    setState(() {
+      edit();
+      final ids = _bundle!.form.definition.pages.map((page) => page.id).toSet();
+      _pageAnchors.removeWhere((id, _) => !ids.contains(id));
+    });
     _draftChanged();
   }
 
@@ -814,14 +833,13 @@ class _FormEditorContentState extends State<FormEditorContent>
   void _revealSection(String section, GlobalKey anchor) {
     _fieldNavigation.clearSelection();
     _selectedSection.value = section;
-    final target = anchor.currentContext;
-    if (target != null) {
-      revealEditorTarget(
-        target,
-        controller: _scrollController,
-        alignment: 0,
-      );
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedSection.value != section) return;
+      final target = anchor.currentContext;
+      if (target != null) {
+        revealEditorTarget(target, controller: _scrollController, alignment: 0);
+      }
+    });
   }
 
   ButtonStyle _fieldActionButtonStyle() => TextButton.styleFrom(
@@ -839,6 +857,7 @@ class _FormEditorContentState extends State<FormEditorContent>
       _anchorBundle = _bundle;
       _availabilityAnchor = GlobalKey();
       _introductionAnchor = GlobalKey();
+      _pageAnchors.clear();
     }
     if (_bundle == null) {
       return Scaffold(
@@ -954,6 +973,14 @@ class _FormEditorContentState extends State<FormEditorContent>
                                       'introduction',
                                       _introductionAnchor,
                                     ),
+                                    onPage: _canEdit && !_prototype && hasPages
+                                        ? (id) {
+                                            final anchor = _pageAnchors[id];
+                                            if (anchor != null) {
+                                              _revealSection(id, anchor);
+                                            }
+                                          }
+                                        : null,
                                     onAddPageField: _canEdit && !_prototype && hasPages
                                         ? (pageId) => _addNewField(pageId: pageId)
                                         : null,
@@ -1072,6 +1099,12 @@ class _FormEditorContentState extends State<FormEditorContent>
                                           ? (pageId) => _addNewField(pageId: pageId)
                                           : null,
                                       onMovePageField: _movePageField,
+                                      onInsertPageField: (field) => _addNewField(
+                                        pageId: field.definition.pageId,
+                                        before: field,
+                                      ),
+                                      pageAnchor: (id) => _pageAnchors
+                                          .putIfAbsent(id, GlobalKey.new),
                                       onPagesChanged: _editPages,
                                       onChanged: _draftChanged,
                                     ),

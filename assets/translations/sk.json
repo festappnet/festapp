@@ -50,6 +50,7 @@
     "membership": "Každú otázku priraďte k stránke.",
     "moveQuestion": "Presunúť „{0}“",
     "questionTitle": "Text otázky",
+    "insertBeforeQuestion": "Vložiť pole pred „{0}“",
     "moveBefore": "Pred „{0}“",
     "moveEnd": "Na koniec stránky",
     "unassignedQuestions": "Nezaradené otázky",

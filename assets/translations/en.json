@@ -50,6 +50,7 @@
     "membership": "Assign each question to a page.",
     "moveQuestion": "Move “{0}”",
     "questionTitle": "Question text",
+    "insertBeforeQuestion": "Insert field before “{0}”",
     "moveBefore": "Before “{0}”",
     "moveEnd": "At the end of the page",
     "unassignedQuestions": "Unassigned questions",

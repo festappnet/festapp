@@ -49,6 +49,7 @@
     "membership": "Призначте кожне запитання сторінці.",
     "moveQuestion": "Перемістити «{0}»",
     "questionTitle": "Текст запитання",
+    "insertBeforeQuestion": "Вставити поле перед «{0}»",
     "moveBefore": "Перед «{0}»",
     "moveEnd": "У кінець сторінки",
     "unassignedQuestions": "Нерозподілені запитання",
