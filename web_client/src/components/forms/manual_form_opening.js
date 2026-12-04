@@ -29,7 +29,7 @@ export function watchManualFormOpening({ read, onChanged, doc = document, win = 
             checking = false;
         }
         if (stopped) return;
-        if (model && !model.manuallyClosed && canCheck()) {
+        if (model !== undefined && !model?.manuallyClosed && canCheck()) {
             stop();
             onChanged(model);
             return;

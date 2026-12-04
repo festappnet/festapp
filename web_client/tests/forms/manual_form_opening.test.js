@@ -84,6 +84,13 @@ test('a manually closed public page displays fields on reopening without a secon
     await page.init('test', { forceReload: true });
     assert.ok(page.host.querySelector('.not-available-widget'));
     assert.equal(timers.size, 0);
+
+    response = { code: 400, data: { is_open: false } };
+    await page.init('test', { forceReload: true });
+    response = { code: 404 };
+    await tick(15_000, 25_000);
+    assert.equal(page.host.querySelector('.not-available-widget'), null);
+    assert.equal(timers.size, 0);
 });
 
 test('leaving a closed form discards a pending opening check', async () => {

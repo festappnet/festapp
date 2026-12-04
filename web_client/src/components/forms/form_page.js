@@ -259,7 +259,9 @@ export class FormPage extends Component {
             } else {
                 const early = earlyFormLoad.consume(link, {win: window, service: SupabaseService,
                     disabled: options.forceReload || Boolean(this.saleOpeningScope)});
-                formModel = options.refreshedForm ?? await early ?? await DbForms.getFormByLink(link);
+                formModel = options.refreshedForm !== undefined
+                    ? options.refreshedForm
+                    : await early ?? await DbForms.getFormByLink(link);
             }
             if (loadGeneration !== this.loadGeneration) return;
 
