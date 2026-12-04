@@ -77,6 +77,21 @@ export function operationExamples(descriptor, inputSchema, outputSchema) {
     if (descriptor.id === 'units.websiteConsent.save') Object.assign(request,{websiteOrigin:SITE,platform:'wordpress',
         providerConfig:{provider:'complianz',policyId:'42'},expectedVersion:2,expectedConsentRevision:REVISION,coverageConfirmed:true,verifyComplianz:true});
     if (descriptor.id === 'forms.measurement.inspect') Object.assign(request,{occasionId:7,formId:42});
+    if (descriptor.id === 'forms.save') {
+        const contacts = '11111111-1111-4111-8111-111111111112';
+        const visit = '11111111-1111-4111-8111-111111111113';
+        Object.assign(request, {occasionId:7, commandId:UUID, form:{
+            id:42, expected_aggregate_version:3, expected_product_versions:{}, expected_product_type_versions:{},
+            client_capabilities:['form_pages_v1'],
+            pages:[{id:contacts, order:0, title:'Contact'}, {id:visit, order:1, title:'Your visit'}],
+            form_fields:[
+                {id:71, page_id:contacts, type:'email', title:'Email', description:null,
+                    is_required:true, is_hidden:false, is_ticket_field:false, order:0},
+                {page_id:visit, type:'text', title:'When do you plan to arrive?', description:null,
+                    is_required:false, is_hidden:false, is_ticket_field:false, order:1},
+            ],
+        }});
+    }
     if (['units.websiteConsent.export','units.websiteConsent.disable'].includes(descriptor.id)) Object.assign(request,{bindingId:UUID,expectedVersion:2});
     if (descriptor.id === 'forms.embedCode') Object.assign(request,{occasionId:7,formId:42,language:'en'});
     if (descriptor.id === 'songs.save') Object.assign(request,{occasionId:7,expectedVersion:null,information:{title:'Opening song',description:'<p>Sing together</p>',type:'song',isHidden:false,order:1,data:null}});

@@ -100,6 +100,27 @@
     }
   },
   {
+    "id": "form-pages",
+    "operations": [
+      "access.inspect",
+      "forms.list",
+      "forms.inspect",
+      "forms.save"
+    ],
+    "cs": {
+      "title": "Rozdělit formulář na stránky",
+      "prompt": "Navrhni ve formuláři Slavnostního plesu U Lípy stránky Kontakt a Příjezd. Na stránce Příjezd vlož otázku Kdy dorazíte? před Poznámku a přesuň sem otázku Jak přijedete?. Zachovej stávající otázky. Ukaž návrh ke schválení."
+    },
+    "en": {
+      "title": "Split a form into pages",
+      "prompt": "Propose Contact and Arrival pages for the Linden Hall Ball form. Insert When will you arrive? before Notes on Arrival and move How will you get here? onto that page. Keep the existing questions and show the draft for approval."
+    },
+    "sk": {
+      "title": "Rozdeliť formulár na stránky",
+      "prompt": "Navrhni vo formulári Slávnostného plesu Pod lipou stránky Kontakt a Príchod. Na stránke Príchod vlož otázku Kedy dorazíte? pred Poznámku a presuň sem otázku Ako prídete?. Zachovaj existujúce otázky. Ukáž návrh na schválenie."
+    }
+  },
+  {
     "id": "schedule",
     "operations": [
       "access.inspect",

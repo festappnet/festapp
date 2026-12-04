@@ -563,6 +563,26 @@ does not renew that authentication time. The first-party consent upgrades a
 separate delegated session using the account's verified TOTP factor, preserving
 the browser's independent refresh credential. API bodies cannot assert MFA.
 
+### Multi-page forms
+
+Read the saved layout with `festapp_forms_inspect` or `POST /integrations/v1/operations/forms.inspect`.
+Page definitions are available in `authoring.form.data.pages` when the form has explicit pages.
+Question IDs, page membership and order are in `authoring.fields`.
+
+Save through `festapp_forms_save` or `POST /integrations/v1/operations/forms.save`
+using the form and catalog versions from the read, a fresh `commandId` and
+`form.client_capabilities: ["form_pages_v1"]`. Send the full list of pages with
+stable UUIDs and zero-based `order` when editing the layout. Assign all root
+fields when first splitting a form. For a new question, omit its `id`.
+For a move, keep its existing `id`, set the destination `page_id` and update its
+`order` and the affected siblings in the same save. Ticket subfields inherit
+the ticket page. Use `pages: []` to return to a single implicit page.
+
+A read-only connection can inspect its approved forms. Editing requires a
+connection explicitly granted `festapp:forms:write` and authoring rights for
+the event. Reload and reapply the intended change after a version conflict.
+After a lost response, retry the same `commandId` with the original payload.
+
 Consent defaults to seven days; explicit client policy may allow 30/90/365 days
 with the fixed deadline and 30-day idle limit. Exact spent-token replay evidence
 is packed into capped encrypted buckets in the existing store. No service
