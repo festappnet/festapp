@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {postgresApi} from './api-postgres-fixture.mjs';
+import {connect} from './api-fixture.mjs';
+import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
+import {READ_SCOPE} from '../src/remote/config.mjs';
 const options={skip:!process.env.FESTAPP_MCP_TEST_DATABASE_URL};
 
 function event(title='Program item') {return{title,startTime:new Date(Date.now()+3600000).toISOString(),endTime:new Date(Date.now()+7200000).toISOString(),maxParticipants:10,description:'Scoped program',placeId:null,splitForMenWomen:false,isGroupEvent:false,isHidden:false,type:null,data:{is_cancelled:false},order:0,parentEventIds:[],eventRoleIds:[]};}
@@ -100,6 +103,75 @@ test('HTTP SQL: form CRUD and public link retain original versions and command i
  await s.command('forms.delete',{formId:duplicate.formId,expectedVersion:duplicate.authoring.form.aggregate_version});
  const link=await s.invoke('occasions.publicLink');
  const relinked=await s.command('occasions.setPublicLink',{expectedVersion:link.aggregateVersion,link:'http-'+randomUUID().slice(0,8)});assert.notEqual(relinked.link,link.link);
+});
+
+test('HTTP and MCP SQL: add pages, insert a question and move an existing one with the same ID',options,async t=>{
+ const s=await postgresApi(t),{f}=s;
+ const created=await s.command('forms.create',{title:'Linden Hall Ball registration'}),formId=created.formId;
+ const page=(title,order)=>({id:randomUUID(),title,order});
+ const contact=page('Contact',0),arrival=page('Arrival',1);
+ const versions=state=>({
+  id:formId,expected_aggregate_version:state.form.aggregate_version,
+  expected_product_versions:state.productVersions,expected_product_type_versions:state.productTypeVersions,
+  client_capabilities:['form_pages_v1'],
+ });
+ const roots=created.authoring.fields.filter(field=>!field.is_ticket_field);
+ const rootField=(field,pageId,order)=>({
+  id:field.id,page_id:pageId,order,type:field.type,title:field.title??null,
+  description:field.description??null,is_required:field.is_required===true,
+  is_hidden:field.is_hidden===true,is_ticket_field:false,
+ });
+ const question=(title,pageId,order)=>({
+  page_id:pageId,order,type:'text',title,description:null,
+  is_required:false,is_hidden:false,is_ticket_field:false,
+ });
+ const first=await s.command('forms.save',{form:{...versions(created.authoring),pages:[contact,arrival],form_fields:[
+  ...roots.map((field,order)=>rootField(field,contact.id,order)),
+  question('Contact note',contact.id,roots.length),
+  question('How will you get here?',arrival.id,roots.length+1),
+ ]}});
+ const initial=first.authoring;
+ const move=initial.fields.find(field=>field.title==='How will you get here?');
+ const anchor=initial.fields.find(field=>field.title==='Contact note');
+ assert.equal(move.page_id,arrival.id);
+ assert.deepEqual(initial.form.data.pages.map(({id})=>id),[contact.id,arrival.id]);
+ s.service.clearBrowserCookies();
+ const mcp=await connect(s.service,{
+  clientId:'chatgpt-fixture',resources:[s.service.config.resource],visibleOccasionId:f.occasion,
+  occasionIds:[f.occasion],scope:[READ_SCOPE,'festapp:forms:read','festapp:forms:write'].join(' '),
+ });
+ const sdk=new Client({name:'multi-page-form-fixture',version:'1'});
+ t.after(()=>sdk.close());
+ await sdk.connect(new StreamableHTTPClientTransport(new URL(s.service.config.resource),{
+  requestInit:{headers:{authorization:'Bearer '+mcp.tokens.access_token}},
+ }));
+ const describe=(await sdk.listTools()).tools.find(tool=>tool.name==='festapp_forms_save');
+ assert.ok(describe?.inputSchema.properties.form.properties.pages);
+ const call=async(name,args)=>{
+  const reply=(await sdk.callTool({name,arguments:{occasionId:f.occasion,...args}})).structuredContent;
+  assert.equal(reply?.ok,true,JSON.stringify(reply));
+  return reply.data;
+ };
+ assert.equal((await call('festapp_forms_inspect',{formId})).authoring.form.aggregate_version,initial.form.aggregate_version);
+ const programme=page('Programme',2);
+ const command={commandId:randomUUID(),form:{...versions(initial),pages:[contact,arrival,programme],form_fields:[
+  rootField(move,contact.id,anchor.order),
+  rootField(anchor,contact.id,anchor.order+1),
+  question('When will you arrive?',arrival.id,anchor.order+2),
+ ]}};
+ const saved=await call('festapp_forms_save',command);
+ assert.equal(saved.formId,formId);
+ assert.deepEqual(await call('festapp_forms_save',command),saved);
+ const current=(await s.invoke('forms.inspect',{formId})).authoring;
+ assert.deepEqual(current.form.data.pages.map(({id})=>id),[contact.id,arrival.id,programme.id]);
+ const placed=current.fields.filter(field=>field.page_id===contact.id).sort((a,b)=>a.order-b.order);
+ assert.equal(placed.at(-2).id,move.id);
+ assert.equal(placed.at(-1).id,anchor.id);
+ assert.equal(current.fields.find(field=>field.title==='When will you arrive?').page_id,arrival.id);
+ await assert.rejects(s.command('forms.save',{form:command.form}),error=>error.code==='FORM_CHANGED_RELOAD_REQUIRED');
+ const final=(await call('festapp_forms_inspect',{formId})).authoring;
+ assert.deepEqual(final.fields,current.fields);
+ assert.deepEqual(final.form.data.pages,current.form.data.pages);
 });
 
 test('HTTP SQL: lost artwork response remains recoverable after OAuth reconnect with the original SQL command',options,async t=>{
