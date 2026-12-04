@@ -22,7 +22,11 @@
     "mergeHelp": "All questions will appear on one page in their current order.",
     "titleRequired": "Enter a page title.",
     "membership": "Assign each question to a page.",
-    "moveQuestion": "Move “{0}” to another page",
+    "moveQuestion": "Move “{0}”",
+    "questionTitle": "Question text",
+    "moveBefore": "Before “{0}”",
+    "moveEnd": "At the end of the page",
+    "unassignedQuestions": "Unassigned questions",
     "backToAnswers": "Back to answers",
     "waitlistRetry": "We could not confirm your waitlist registration. Try again."
   },

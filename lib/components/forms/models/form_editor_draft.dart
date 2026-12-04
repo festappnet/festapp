@@ -187,6 +187,69 @@ class FormEditorDraft {
   Iterable<FormFieldDraft> get rootFields =>
       relatedFields.where((field) => field.definition.isTicketField != true);
 
+  /// Keep unassigned roots visible after the known pages until repaired.
+  List<FormFieldDraft> get rootsInPageOrder {
+    final pages = definition.pages;
+    if (pages.isEmpty) return rootFields.toList();
+    final pageOrders = {for (final page in pages) page.id: page.order};
+    final indexed = rootFields.indexed.toList();
+    indexed.sort((a, b) {
+      final left = a.$2.definition;
+      final right = b.$2.definition;
+      final pageOrder = (pageOrders[left.pageId] ?? pages.length).compareTo(
+        pageOrders[right.pageId] ?? pages.length,
+      );
+      if (pageOrder != 0) return pageOrder;
+      final fieldOrder = (left.order ?? 0).compareTo(right.order ?? 0);
+      return fieldOrder != 0 ? fieldOrder : a.$1.compareTo(b.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  void _applyRootOrder(List<FormFieldDraft> roots) {
+    final children = relatedFields.where(
+      (f) => f.definition.isTicketField == true,
+    );
+    relatedFields = [...roots, ...children];
+    for (final (order, field) in roots.indexed) {
+      if (field.definition.order != order) {
+        field.definition = field.definition.copyWith(order: order);
+      }
+    }
+  }
+
+  /// A missing anchor appends on the destination page. Draft object identity
+  /// supports new fields before their first save assigns a database ID.
+  void placePageField(
+    FormFieldDraft field,
+    String destination, {
+    FormFieldDraft? before,
+  }) {
+    final pages = definition.pages;
+    final pageOrders = {for (final page in pages) page.id: page.order};
+    final destinationOrder = pageOrders[destination];
+    if (destinationOrder == null || identical(field, before)) return;
+
+    final roots = rootsInPageOrder;
+    final oldIndex = roots.indexOf(field);
+    if (oldIndex < 0) return;
+    roots.removeAt(oldIndex);
+    var index = roots.indexWhere(
+      (f) =>
+          (pageOrders[f.definition.pageId] ?? pages.length) > destinationOrder,
+    );
+    if (before != null) {
+      if (before.definition.pageId != destination) return;
+      index = roots.indexOf(before);
+      if (index < 0) return;
+    }
+    if (index < 0) index = roots.length;
+    if (field.definition.pageId == destination && oldIndex == index) return;
+    roots.insert(index, field);
+    moveField(field, destination);
+    _applyRootOrder(roots);
+  }
+
   bool get validPages {
     final pages = definition.pages;
     final ids = pages.map((page) => page.id).toSet();
@@ -251,9 +314,12 @@ class FormEditorDraft {
 
   void reorderPage(String id, int index) {
     final pages = [...definition.pages];
-    final page = pages.removeAt(pages.indexWhere((page) => page.id == id));
+    final from = pages.indexWhere((page) => page.id == id);
+    if (from < 0 || from == index || index < 0 || index >= pages.length) return;
+    final page = pages.removeAt(from);
     pages.insert(index, page);
     _replacePages(pages);
+    _applyRootOrder(rootsInPageOrder);
   }
 
   void moveField(FormFieldDraft field, String? destination) {
@@ -263,29 +329,36 @@ class FormEditorDraft {
   }
 
   void removePage(String id, String destination) {
-    final remaining = definition.pages.where((page) => page.id != id).toList();
+    final pages = definition.pages;
+    final remaining = pages.where((page) => page.id != id).toList();
+    if (remaining.length == pages.length ||
+        !remaining.any((page) => page.id == destination))
+      return;
+    final roots = rootsInPageOrder;
     if (remaining.length == 1) {
-      final roots = rootFields.toList();
-      final pageOrder = {
-        for (final page in definition.pages) page.id: page.order,
-      };
-      roots.sort((a, b) {
-        final pageComparison = (pageOrder[a.definition.pageId] ?? 0)
-            .compareTo(pageOrder[b.definition.pageId] ?? 0);
-        return pageComparison != 0
-            ? pageComparison
-            : (a.definition.order ?? 0).compareTo(b.definition.order ?? 0);
-      });
-      for (final (order, field) in roots.indexed) {
-        field.definition = field.definition.copyWith(pageId: null, order: order);
+      for (final field in roots) {
+        moveField(field, null);
       }
       _replacePages([]);
+      _applyRootOrder(roots);
       return;
     }
-    for (final field in rootFields.where((field) => field.definition.pageId == id)) {
+
+    // Append the removed page's block after the destination's existing fields.
+    final moved = roots.where((f) => f.definition.pageId == id).toList();
+    final known = {for (final page in pages) page.id};
+    final ordered = [
+      for (final page in remaining) ...[
+        ...roots.where((f) => f.definition.pageId == page.id),
+        if (page.id == destination) ...moved,
+      ],
+      ...roots.where((f) => !known.contains(f.definition.pageId)),
+    ];
+    for (final field in moved) {
       moveField(field, destination);
     }
     _replacePages(remaining);
+    _applyRootOrder(ordered);
   }
 
   bool get usesSeatSelection => FormDefinition.usesSeatSelectionIn(

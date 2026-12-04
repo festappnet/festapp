@@ -79,6 +79,72 @@ void main() {
     );
   });
 
+  test('page placement preserves sibling positions and ticket children', () {
+    final email = FormFieldDraft(id: 1, type: 'email', order: 0);
+    final ticket = FormFieldDraft(id: 2, type: 'ticket', order: 1);
+    final note = FormFieldDraft(id: 3, type: 'text', order: 2);
+    final child = FormFieldDraft(
+      id: 4,
+      type: 'name',
+      order: 9,
+      isTicketField: true,
+    );
+    final childDefinition = child.definition;
+    final draft = FormEditorDraft(
+      id: 7,
+      relatedFields: [email, ticket, child, note],
+    );
+    draft.addPage((i) => 'Page ${i + 1}');
+    final first = draft.definition.pages.first.id;
+    final last = draft.definition.pages.last.id;
+    draft.acceptSaveBaseline();
+    draft.placePageField(email, first, before: ticket);
+    draft.placePageField(email, first, before: email);
+    draft.placePageField(child, first);
+    draft.placePageField(note, 'missing');
+    draft.placePageField(note, last, before: email);
+    expect(draft.hasStructuralEdits, isFalse);
+
+    draft.placePageField(ticket, last);
+    draft.placePageField(email, last, before: ticket);
+    draft.placePageField(note, last, before: ticket);
+    expect(draft.rootsInPageOrder, [email, note, ticket]);
+    draft.placePageField(ticket, last, before: note);
+    expect(draft.rootsInPageOrder, [email, ticket, note]);
+    draft.placePageField(email, last);
+    expect(draft.rootsInPageOrder, [ticket, note, email]);
+
+    final added = FormFieldDraft(type: 'text');
+    draft.relatedFields.add(added);
+    expect(draft.validPages, isFalse);
+    expect(draft.rootsInPageOrder.last, same(added));
+    draft.placePageField(added, first);
+    expect(draft.validPages, isTrue);
+    expect(draft.rootFields, [added, ticket, note, email]);
+    expect(child.definition, same(childDefinition));
+
+    final request = draft.savePatch(replacePaymentSelection: false).request(0);
+    final fields = request['form_fields'] as List;
+    expect(fields.map((f) => f['order']), [0, 1, 2, 3, 9]);
+    expect(fields.map((f) => f['page_id']), [first, last, last, last, null]);
+    final decoded = FormEditorDraft.fromJson(
+      (jsonDecode(jsonEncode(draft.toJson())) as Map).cast<String, dynamic>(),
+    );
+    expect(decoded.rootsInPageOrder.map((f) => f.definition.id), [
+      null,
+      2,
+      3,
+      1,
+    ]);
+
+    draft.reorderPage(last, 0);
+    draft.removePage(last, first);
+    expect(draft.definition.pages, isEmpty);
+    expect(draft.rootFields, [ticket, note, email, added]);
+    expect(draft.rootFields.every((f) => f.definition.pageId == null), isTrue);
+    expect(child.definition, same(childDefinition));
+  });
+
   test(
     'refreshed offer allows waiting substitutes and drops resolved people',
     () {
@@ -125,7 +191,6 @@ void main() {
         FormFieldDefinition(
           id: 3,
           pageId: pages[2].id,
-          title: 'Vaše zpráva',
           type: 'text',
           isRequired: true,
         ),

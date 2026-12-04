@@ -21,7 +21,11 @@
     "mergeHelp": "Todas las preguntas aparecerán en una sola página en el orden actual.",
     "titleRequired": "Escribe un título para la página.",
     "membership": "Asigna cada pregunta a una página.",
-    "moveQuestion": "Mover «{0}» a otra página",
+    "moveQuestion": "Mover «{0}»",
+    "questionTitle": "Texto de la pregunta",
+    "moveBefore": "Antes de «{0}»",
+    "moveEnd": "Al final de la página",
+    "unassignedQuestions": "Preguntas sin asignar",
     "backToAnswers": "Volver a las respuestas",
     "waitlistRetry": "No se pudo confirmar tu inscripción en la lista de espera. Inténtalo de nuevo.",
     "description": "Descripción de la página (opcional)"

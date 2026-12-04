@@ -21,7 +21,11 @@
     "mergeHelp": "Wszystkie pytania znajdą się na jednej stronie w bieżącej kolejności.",
     "titleRequired": "Wpisz tytuł strony.",
     "membership": "Przypisz każde pytanie do strony.",
-    "moveQuestion": "Przenieś „{0}” na inną stronę",
+    "moveQuestion": "Przenieś „{0}”",
+    "questionTitle": "Treść pytania",
+    "moveBefore": "Przed „{0}”",
+    "moveEnd": "Na koniec strony",
+    "unassignedQuestions": "Nieprzypisane pytania",
     "backToAnswers": "Wróć do odpowiedzi",
     "waitlistRetry": "Nie udało się potwierdzić zapisu na listę oczekujących. Spróbuj ponownie.",
     "description": "Opis strony (opcjonalny)"
