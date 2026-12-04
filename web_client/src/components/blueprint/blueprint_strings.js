@@ -12,7 +12,7 @@ export class BlueprintStrings {
     static get viewerMessages() {
         return Object.fromEntries(["viewerLabel", "places", "place", "standing", "availableCount", "confirmQuantity", "addOne", "removeOne", "selectedQuantity", "quantityRejected", "placeUnavailable", "selectedPlaces", "releasedPlaces", "selectionRejected", "backgroundUnavailable", "placesTogether", "pending", "available", "occupied", "reserved", "blocked", "unavailable", "disabled", "sold"].map(key => [key, LocalizationService.tr(`FeatureBlueprint.viewer.${key}`)]));
     }
-    static get layoutTitle() { return LocalizationService.tr('FeatureBlueprint.changeTitle', {}, 'Seat layout'); }
+    static get layoutTitle() { return LocalizationService.tr('FeatureBlueprint.viewer.viewerLabel', {}, 'Venue layout'); }
     static get layoutUnavailable() { return LocalizationService.tr('FeatureBlueprint.layoutUnavailable', {}, 'This layout is not ready.'); }
     static get close() { return LocalizationService.tr('Common.close', {}, 'Close'); }
 

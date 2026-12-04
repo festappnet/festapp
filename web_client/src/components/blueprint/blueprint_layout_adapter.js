@@ -13,7 +13,7 @@ const basicSeatFills = {
 
 /** Public commerce/session adapter. All geometry and gestures belong to the package. */
 export class BlueprintLayoutAdapter {
-    constructor(data, { session, initialSeats = [], seatFills = {},
+    constructor(data, { session, seatFills = {},
         locale = LocalizationService.currentLocale, priceLabel = CommonStrings.price } = {}) {
         if (!data?.layout) throw new Error('Blueprint V2 layout unavailable');
         this.document = data.layout;
@@ -56,8 +56,18 @@ export class BlueprintLayoutAdapter {
                 },
             });
         }
+        const simulated = this.session?.formModel?.demoSimulation;
+        if (simulated) {
+            // The public inventory snapshot contains no holds for this preview.
+            const localSeats = new Set(this.session.state.tickets.map(ticket => String(ticket.spot)));
+            for (const model of this.models.values()) {
+                if (localSeats.has(String(model.id)) && this.#seatSelectable(model)) {
+                    model.state = SeatStates.SELECTED_BY_ME;
+                }
+            }
+        }
         if (this.session) this.session.blueprintProducts = this.measurementProducts;
-        this.session?.reconcileReservations?.([...this.models.values()], data);
+        this.session?.reconcileReservations?.([...this.models.values()], simulated ? {} : data);
     }
     // The host supplies only the permission-checked reader; this adapter updates
     // commercial presentation and payload without replacing document or camera.

@@ -46,7 +46,8 @@ class _ProductBuyerFieldsEditorState extends State<ProductBuyerFieldsEditor> {
   final _form = GlobalKey<FormState>();
   final _controllers = <TextEditingController>[];
   late final List<_FieldDraft> _fields;
-  late int _quantity;
+  late bool _allowMultiple;
+  late int _purchaseLimit;
 
   bool get _quantityAllowed =>
       widget.product.allowsQuantity ??
@@ -61,7 +62,9 @@ class _ProductBuyerFieldsEditorState extends State<ProductBuyerFieldsEditor> {
   @override
   void initState() {
     super.initState();
-    _quantity = widget.product.maxPerParticipant ?? 1;
+    final quantity = widget.product.maxPerParticipant ?? 1;
+    _allowMultiple = quantity > 1;
+    _purchaseLimit = _allowMultiple ? quantity : 2;
     _fields = [
       for (final field
           in widget.product.buyerFields ?? const <ProductBuyerField>[])
@@ -101,7 +104,7 @@ class _ProductBuyerFieldsEditorState extends State<ProductBuyerFieldsEditor> {
     if (!_form.currentState!.validate()) return;
     Navigator.of(context).pop(
       widget.product.copyWith(
-        maxPerParticipant: _quantityAllowed ? _quantity : 1,
+        maxPerParticipant: _quantityAllowed && _allowMultiple ? _purchaseLimit : 1,
         buyerFields: [
           for (final field in _fields)
             ProductBuyerField(
@@ -183,7 +186,7 @@ class _ProductBuyerFieldsEditorState extends State<ProductBuyerFieldsEditor> {
                     Expanded(
                       child: _label(
                         option.label,
-                        '${_text('choices')} ${index + 1}',
+                        '${_text('option')} ${index + 1}',
                       ),
                     ),
                     IconButton(
@@ -230,18 +233,20 @@ class _ProductBuyerFieldsEditorState extends State<ProductBuyerFieldsEditor> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(_text('allowMultiple')),
-                value: _quantity > 1,
-                onChanged: (enabled) => setState(() => _quantity = enabled ? 2 : 1),
+                value: _allowMultiple,
+                onChanged: (enabled) => setState(() => _allowMultiple = enabled),
               ),
-            if (_quantityAllowed && _quantity > 1)
+            if (_quantityAllowed && _allowMultiple)
               DropdownButtonFormField<int>(
-                initialValue: _quantity,
+                initialValue: _purchaseLimit,
                 decoration: InputDecoration(labelText: _text('purchaseLimit')),
                 items: [
                   for (var value = 2; value <= 20; value++)
                     DropdownMenuItem(value: value, child: Text('$value')),
                 ],
-                onChanged: (value) => setState(() => _quantity = value ?? 1),
+                onChanged: (value) {
+                  if (value != null) setState(() => _purchaseLimit = value);
+                },
               ),
             for (var index = 0; index < _fields.length; index++) _field(index),
             Wrap(

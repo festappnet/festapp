@@ -7,9 +7,11 @@ const dom = new JSDOM('<html><body><button id="before">Form</button></body></htm
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 globalThis.CustomEvent = dom.window.CustomEvent;
+globalThis.EventTarget = dom.window.EventTarget;
 globalThis.self = globalThis;
 dom.window.SVGElement.prototype.getScreenCTM = () => null;
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+const { FormSession } = await import('../../src/components/forms/form_session.js');
 const { BlueprintSelector } = await import('../../src/components/blueprint/blueprint_selector.js');
 
 test('V2 selector keeps failed load repairable and disposes the shared viewer', async t => {
@@ -54,6 +56,35 @@ test('shared V2 selector preserves embedded query and restores focus without ano
     assert.equal(window.location.search, '?embed=1&preview=false');
     assert.equal(document.activeElement.id, 'before');
     assert.equal(steps.length, 1);
+});
+
+test('demo seating keeps selections across picker visits without live reservations', async t => {
+    const nodeId = '00000000-0000-4000-8000-000000000101';
+    const layout = {...emptyLayout, nodes: [{id: nodeId, kind: 'seat', width: 20, height: 20,
+        transform: {x: 100, y: 100, rotation: 0}}]};
+    const read = t.mock.method(DbForms, 'getBlueprint', async () => ({
+        layout, products: [{id: 5, price: 100, currency_code: 'CZK'}],
+        spots: [{id: 10, state: 'available'}], seatBindings: [{nodeId, productId: 5, spotId: 10}],
+    }));
+    const write = t.mock.method(DbForms, 'selectSpot', () => assert.fail('Unexpected live reservation'));
+    const session = new FormSession({key: 'form', secret: 'checkout-secret', blueprint: 1,
+        demoSimulation: true, relatedFields: [], visibleFields: []});
+    const selector = new BlueprintSelector();
+    t.after(() => selector.close?.());
+
+    await selector.open(session);
+    assert.ok(document.querySelector('.venue-layout-viewer'));
+    assert.equal(document.querySelector('[role="dialog"]').getAttribute('aria-label'), 'Venue layout');
+    assert.equal((await selector.capacityControls.options.onSelectionRequested(new Set([nodeId]), true)).accepted, true);
+    assert.deepEqual(session.payload.ticket.map(ticket => ticket.spot), [10]);
+    selector.close();
+
+    await selector.open(session);
+    assert.equal(selector.adapter.seatPresentation[nodeId].selected, true);
+    assert.equal((await selector.capacityControls.options.onSelectionRequested(new Set([nodeId]), false)).accepted, true);
+    assert.deepEqual(session.payload.ticket, []);
+    assert.deepEqual(read.mock.calls.map(call => call.arguments), [[null, 'form', 1], [null, 'form', 1]]);
+    assert.equal(write.mock.callCount(), 0);
 });
 
 test('seat and quantity intent notify interaction, but opening and presentation updates do not', async t => {

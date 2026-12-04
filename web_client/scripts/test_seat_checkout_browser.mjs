@@ -74,21 +74,50 @@ try {
     await timed('browser.server-start', () => server.listen(), {suite: 'seat_checkout_browser'});
     const port = server.httpServer.address().port;
     const origin=`http://127.0.0.1:${port}`;owner.allow(origin);context=await owner.context();page=await context.newPage();await owner.setTopLevelColorScheme(page,'light');page.setDefaultTimeout(8000);
-    await page.goto(`${origin}/tests/fixtures/seat_checkout/index.html`);
-    assert.equal(context.pages().length,1,'Use an isolated local browser');
-    await page.locator(`input[name="${fixture.email}"]`).first().waitFor();
-    await page.locator(`input[name="${fixture.email}"]`).first().fill('regression@example.invalid');
-    await page.locator(`input[name="${fixture.name}"]`).first().fill('Test');
-    await page.locator(`input[name="${fixture.surname}"]`).first().fill('Checkout');
-    // The reserved .invalid fixture deliberately needs the real email-suffix
-    // confirmation. Preserve that confirmation through seat-widget rerenders
-    // and the offline recovery below instead of bypassing email validation.
-    const suffixWarning = '[data-email-suffix-warning]:not([hidden])';
-    await page.locator(suffixWarning).first().waitFor();
-    await page.locator(`${suffixWarning} button`).first().click();
-    await page.waitForFunction('!document.querySelector("[data-email-suffix-warning]:not([hidden])")');
-    await page.locator('.btn-blueprint-select').first().click();
+    const fixtureUrl = `${origin}/tests/fixtures/seat_checkout/index.html`;
     const seatSelector = `.venue-layout-viewer svg g:nth-child(1 of [data-node-id="${fixture.node}"])`;
+    const selectedTicket = `.ticket-item[data-seat-id="${fixture.seat}"]`;
+    const suffixWarning = '[data-email-suffix-warning]:not([hidden])';
+    const fillContact = async () => {
+        await page.locator(`input[name="${fixture.email}"]`).first().fill('regression@example.invalid');
+        await page.locator(`input[name="${fixture.name}"]`).first().fill('Test');
+        await page.locator(`input[name="${fixture.surname}"]`).first().fill('Checkout');
+        // Keep the real confirmation for the reserved .invalid email suffix.
+        await page.locator(`${suffixWarning} button`).first().click();
+        await page.waitForFunction('!document.querySelector("[data-email-suffix-warning]:not([hidden])")');
+    };
+    const closeMap = async () => {
+        await page.locator('.blueprint-btn-confirm').first().click();
+        await page.waitForFunction('!document.querySelector(".blueprint-modal-container")');
+    };
+
+    await page.goto(`${fixtureUrl}?preview=true`);
+    assert.equal(context.pages().length,1,'Use an isolated local browser');
+    await page.locator('.demo-form-notice').first().waitFor();
+    await fillContact();
+    await page.locator('.btn-blueprint-select').first().click();
+    assert.equal(await page.locator('.blueprint-modal-container').first().getAttribute('aria-label'), 'Plánek sálu');
+    await page.locator(seatSelector).first().click();
+    await page.locator(selectedTicket).first().waitFor();
+    await closeMap();
+    await page.locator('.btn-blueprint-select').first().click();
+    await page.locator(seatSelector).first().waitFor();
+    await closeMap();
+    await page.locator(selectedTicket).first().waitFor();
+    await page.locator('#dynamic-form .btn-submit').first().click();
+    await page.locator('.btn-submit-order').first().click();
+    await page.locator('.result-title.success-color').first().waitFor();
+    assert.equal(calls.filter(name => name === 'get_blueprint').length, 2);
+    assert.ok(!calls.includes('select_spot') && !calls.includes('send-ticket-order'),
+        'A completed organizer preview must never reserve or order on the server');
+    const previewSpot = (await db.query('SELECT secret, order_product_ticket FROM eshop.spots WHERE id=$1', [fixture.seat])).rows[0];
+    assert.deepEqual(previewSpot, {secret: null, order_product_ticket: null});
+    console.log('PASS: organizer preview loads the SQL map and completes locally without a reservation or order');
+
+    calls.length = 0;
+    await page.goto(fixtureUrl);
+    await fillContact();
+    await page.locator('.btn-blueprint-select').first().click();
     await page.locator(seatSelector).first().waitFor();
     const controls = (await page.evaluate(`(() => {
         const modal=document.querySelector('.blueprint-modal-container');
@@ -149,8 +178,7 @@ try {
         // replayed: a fresh read should confirm the original SQL hold instead.
         await context.setOffline(false);
     }
-    await page.locator('.blueprint-btn-confirm').first().click();
-    await page.waitForFunction('!document.querySelector(".blueprint-modal-container")');
+    await closeMap();
     await page.locator('#dynamic-form .btn-submit').first().scrollIntoViewIfNeeded();
     await page.locator('#dynamic-form .btn-submit').first().click();
     await page.locator('.btn-submit-order').first().waitFor();

@@ -126,7 +126,13 @@ class ProductBuyerInputs extends StatelessWidget {
         FormBuilderDropdown<int>(
           name: '$scope:quantity',
           initialValue: 1,
-          decoration: InputDecoration(labelText: productBuyerText('quantity')),
+          decoration: InputDecoration(
+            labelText: productBuyerText('quantity'),
+            helperText: fields.isEmpty
+                ? null
+                : productBuyerText('quantityAnswersHint'),
+            helperMaxLines: 3,
+          ),
           items: [
             for (var quantity = 1; quantity <= quantityLimit; quantity++)
               DropdownMenuItem(value: quantity, child: Text('$quantity')),

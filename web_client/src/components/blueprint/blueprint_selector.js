@@ -136,16 +136,16 @@ export class BlueprintSelector {
             loadingLabel.append(spinner);
             content.replaceChildren(loadingLabel);
             try {
-                if (session.formModel.demoSimulation) throw new Error(FormStrings.demoNotice);
+                const simulated = session.formModel.demoSimulation;
                 const blueprint = field?.data?.blueprintId ?? session.formModel.blueprint;
                 const blueprintId = typeof blueprint === 'object' ? blueprint?.id : blueprint;
                 if (!blueprintId) throw new Error(BlueprintStrings.layoutUnavailable);
-                const data = await DbForms.getBlueprint(session.formModel.secret, session.formModel.key, blueprintId);
+                const data = await DbForms.getBlueprint(simulated ? null : session.formModel.secret, session.formModel.key, blueprintId);
                 if (closed) return;
                 if (!data?.layout) throw new Error(BlueprintStrings.layoutUnavailable);
                 await loadKernel(kernelUrl);
                 if (closed) return;
-                if (data.secret) {
+                if (!simulated && data.secret) {
                     session.formModel.secret = data.secret;
                     if (session.payload) session.payload[DbForms.metaSecret] = data.secret;
                 }
@@ -155,9 +155,11 @@ export class BlueprintSelector {
                     JSON.stringify(data.layout), JSON.stringify(data.layoutResources || {}), '{}'));
                 const seatFills = Object.fromEntries(authoredScene.items
                     .filter(item => item.kind === 'seat').map(item => [item.id, item.fill]));
-                this.adapter = new BlueprintLayoutAdapter(data, { session, initialSeats, seatFills });
-                this.adapter.setReservationReader(() => DbForms.getBlueprint(
-                    session.formModel.secret, session.formModel.key, blueprintId));
+                this.adapter = new BlueprintLayoutAdapter(data, { session, seatFills });
+                if (!simulated) {
+                    this.adapter.setReservationReader(() => DbForms.getBlueprint(
+                        session.formModel.secret, session.formModel.key, blueprintId));
+                }
                 content.replaceChildren();
                 this.createZoomControls(content);
                 const options = this.adapter.options();

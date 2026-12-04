@@ -27,7 +27,7 @@ SupabaseService.getClient = () => ({
     functions: { invoke: (name, { body }) => request(name, body) },
 });
 RightsService.updateAppData = async () => {};
-RightsService.canSeeReservations = () => false;
+RightsService.canSeeReservations = () => new URLSearchParams(location.search).get('preview') === 'true';
 LocalizationService.currentLocale = 'cs';
 await LocalizationService.loadTranslations('cs');
 await new FormPage('form-page-container').init('seat-checkout-regression');
