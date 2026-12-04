@@ -17,6 +17,10 @@ import '../_shared/async_download_button.dart';
 import 'order_grid_filters.dart';
 import 'package:fstapp/components/email_delivery/email_delivery_indicator.dart';
 import 'package:fstapp/components/email_delivery/email_delivery_strings.dart';
+import 'package:fstapp/components/html/html_helper.dart';
+import 'package:fstapp/components/html/html_view.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+import 'package:fstapp/widgets/standard_dialog.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_saver/file_saver.dart'; // Added for file saving
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -317,6 +321,30 @@ class EshopColumns {
                 type: TrinaColumnType.text(),
                 width: 150,
                 renderer: (ctx) {
+                  final description =
+                      ctx.row.cells[EshopColumnIds.PRODUCT_DESCRIPTION]!.value
+                          as String?;
+                  final title =
+                      ctx.row.cells[EshopColumnIds.PRODUCT_TITLE]!.value
+                          as String?;
+                  if (RightsService.isDemoReadOnly || ctx.column.readOnly) {
+                    if (description == null ||
+                        HtmlHelper.isHtmlEmptyOrNull(description)) {
+                      return const SizedBox.shrink();
+                    }
+                    return TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => StandardDialog(
+                          title: Text(title ?? OrdersStrings.gridDescription),
+                          content: SingleChildScrollView(
+                            child: HtmlView(html: description),
+                          ),
+                        ),
+                      ),
+                      child: Text('ProductBuyerFields.showDescription'.tr()),
+                    );
+                  }
                   return DataGridHelper.buildHtmlEditorButton(
                     context: context,
                     occasionId: (ctx
@@ -326,7 +354,7 @@ class EshopColumns {
                         ?.product
                         .occasion,
                     field: EshopColumnIds.PRODUCT_DESCRIPTION,
-                    title: ctx.row.cells[EshopColumnIds.PRODUCT_TITLE]!.value,
+                    title: title,
                     rendererContext: ctx,
                     loadContent: () async => ctx
                         .row.cells[EshopColumnIds.PRODUCT_DESCRIPTION]!.value,

@@ -836,7 +836,7 @@ class FormStrings {
   static String get noOptions => 'FormsFeature.noOptions'.tr(); // "No options"
   static String get options => 'FormsFeature.options'.tr(); // "Options"
   static String get productQuantity =>
-      'FormsFeature.productQuantity'.tr(); // "Product Quantity"
+      'ProductBuyerFields.totalStock'.tr();
   static String get productType =>
       'FormsFeature.productType'.tr(); // "Product Type"
   static String get productTypeTitle =>

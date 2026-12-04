@@ -109,6 +109,7 @@ try {
     await first.locator(`input[value="${shirt}"]`).check();
     await first.getByLabel('Velikost').selectOption('m');
     await first.getByLabel('Počet kusů').selectOption('2');
+    await first.getByText('Při nákupu více kusů platí odpovědi pro všechny kusy.').filter({visible:true}).waitFor();
     await first.getByRole('checkbox', {name:'Stuha'}).check();
     await first.getByRole('checkbox', {name:'Visačka'}).check();
     await first.getByLabel('Věnování').filter({visible:true}).fill('Pro Annu <3');

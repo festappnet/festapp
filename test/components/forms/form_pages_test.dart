@@ -163,6 +163,16 @@ void main() {
 
     await tapText('Upravit tričko');
     await tapText('Povolit nákup více kusů');
+    final limit = find.byType(DropdownButtonFormField<int>);
+    expect(tester.state<FormFieldState<int>>(limit).value, 2);
+    await tester.ensureVisible(limit);
+    await tester.tap(limit);
+    await tester.pumpAndSettle();
+    await tapText('5');
+    await tapText('Povolit nákup více kusů');
+    expect(limit, findsNothing);
+    await tapText('Povolit nákup více kusů');
+    expect(tester.state<FormFieldState<int>>(limit).value, 5);
     await tapText('Přidat výběr více možností');
     final fields = find.byType(TextFormField);
     await tester.ensureVisible(fields.at(1));
@@ -171,7 +181,7 @@ void main() {
     await tester.enterText(fields.at(2), 'Visačka');
     await tapText('Uložit');
 
-    expect(saved?.maxPerParticipant, 2);
+    expect(saved?.maxPerParticipant, 5);
     expect(saved?.buyerFields?.first.id, 'note');
     expect(saved?.buyerFields?.last.label, 'Doplňky');
     expect(saved?.buyerFields?.last.type, ProductBuyerFieldType.selectMany);

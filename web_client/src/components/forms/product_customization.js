@@ -73,7 +73,7 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
         row.append(error);
         group.append(row);
     };
-    const addControl = (name, label, control, required) => {
+    const addControl = (name, label, control, required, hint) => {
         const row = document.createElement('div');
         row.className = 'form-field-container product-customization-field';
         configure(control, name, required);
@@ -86,6 +86,14 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
         text.textContent = label;
         if (required) addRequiredMark(text);
         row.append(text, control);
+        if (hint) {
+            const description = document.createElement('p');
+            description.className = 'form-field-hint';
+            description.id = `${control.id}-hint`;
+            description.textContent = hint;
+            control.setAttribute('aria-describedby', description.id);
+            row.append(description);
+        }
         addError(row);
     };
 
@@ -138,7 +146,8 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
     if (maximum > 1) {
         const quantity = document.createElement('select');
         for (let value = 1; value <= maximum; value++) quantity.add(new Option(String(value), String(value)));
-        addControl('quantity', productBuyerText('quantity'), quantity, false);
+        const hint = fields.length ? productBuyerText('quantityAnswersHint') : undefined;
+        addControl('quantity', productBuyerText('quantity'), quantity, false, hint);
     }
 
     groups.set(group, {key, input, product});
