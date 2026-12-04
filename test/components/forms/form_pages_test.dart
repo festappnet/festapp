@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:festapp_core/forms.dart';
+import 'package:festapp_core/eshop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/views/form_page.dart';
+import 'package:fstapp/components/forms/widgets_editor/product_buyer_fields_editor.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
@@ -32,6 +34,56 @@ class _FormsRouter extends RootStackRouter {
 
 void main() {
   WidgetEnvironmentFixture.register();
+
+  testWidgets('product editor opts in to quantity and retains existing question IDs', (tester) async {
+    final product = ProductModel(
+      title: 'Festivalové tričko',
+      allowsQuantity: true,
+      buyerFields: [
+        ProductBuyerField(id: 'note', type: ProductBuyerFieldType.text,
+          label: 'Vzkaz', required: false),
+      ],
+    );
+    ProductModel? saved;
+    final env = WidgetEnvironmentFixture(
+      locale: const Locale('cs'),
+      translations: (jsonDecode(
+        File('assets/translations/cs.json').readAsStringSync(),
+      ) as Map).cast<String, dynamic>(),
+    );
+    await env.pumpWidget(tester, MaterialApp(
+      builder: DependencyMaterialBridge.builder,
+      home: Scaffold(body: Builder(builder: (context) => TextButton(
+        child: const Text('Upravit tričko'),
+        onPressed: () async {
+          saved = await ProductBuyerFieldsEditor.show(context, product);
+        },
+      ))),
+    ));
+    Future<void> tapText(String label) async {
+      final target = find.text(label).first;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tapText('Upravit tričko');
+    await tapText('Povolit nákup více kusů');
+    await tapText('Přidat výběr více možností');
+    final fields = find.byType(TextFormField);
+    await tester.ensureVisible(fields.at(1));
+    await tester.enterText(fields.at(1), 'Doplňky');
+    await tester.ensureVisible(fields.at(2));
+    await tester.enterText(fields.at(2), 'Visačka');
+    await tapText('Uložit');
+
+    expect(saved?.maxPerParticipant, 2);
+    expect(saved?.buyerFields?.first.id, 'note');
+    expect(saved?.buyerFields?.last.label, 'Doplňky');
+    expect(saved?.buyerFields?.last.type, ProductBuyerFieldType.selectMany);
+    expect(saved?.buyerFields?.last.options.single.label, 'Visačka');
+    expect(product.maxPerParticipant, isNull);
+  });
 
   test('page editing keeps original question and participant identities', () {
     final contact = FormFieldDraft(id: 1, type: 'email');

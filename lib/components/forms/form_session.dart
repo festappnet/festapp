@@ -96,7 +96,8 @@ class FormSession extends ChangeNotifier {
     final option = FormOptionProductModel(product.id.toString(), product.title ?? '',
         price: product.price!, currencyCode: product.currencyCode,
         maximum: product.maximum, orderedCount: product.orderedCount,
-        isDynamicallyAvailable: product.isDynamicallyAvailable, data: product.data);
+        isDynamicallyAvailable: product.isDynamicallyAvailable, data: product.data,
+        buyerFields: product.buyerFields ?? const []);
     final existingField = [...holder.fields.whereType<OptionsFieldProductHolder>(),
       ...holder.offeredProductFields].firstWhereOrNull((field) => field.options.any(
         (entry) => entry.id.toString() == product.id.toString()));
@@ -165,14 +166,14 @@ class FormSession extends ChangeNotifier {
     final bool depositOn =
         FeatureService.isFeatureEnabled(FeatureConstants.deposit);
     final Map<String, double> metaSums = {};
-    void addMeta(FormOptionProductModel p) {
+    void addMeta(FormOptionProductModel p, [int quantity = 1]) {
       if (!depositOn) return;
       final amount = p.metaSurchargeAmount;
       if (amount == null || amount == 0) return;
       // Surcharge doesn't share the product price currency by default.
       final curr = p.metaSurchargeCurrency ??
           OptionFieldHelper.defaultMetaSurchargeCurrency;
-      metaSums.update(curr, (v) => v + amount, ifAbsent: () => amount);
+      metaSums.update(curr, (v) => v + amount * quantity, ifAbsent: () => amount * quantity);
     }
 
     for (var field in formHolder.fields) {
@@ -202,10 +203,11 @@ class FormSession extends ChangeNotifier {
           for (var ticketField in ticketData[FormMetadata.metaFields]) {
             for (var fValue in ticketField.values) {
               if (fValue is FormOptionProductModel) {
-                totalProducts++;
-                totalPrice += fValue.price;
+                final quantity = ticketField['quantity'] as int? ?? 1;
+                totalProducts += quantity;
+                totalPrice += fValue.price * quantity;
                 currencyC ??= fValue.currencyCode;
-                addMeta(fValue);
+                addMeta(fValue, quantity);
               } else if (fValue is Iterable) {
                 var products = List<FormOptionProductModel>.from(fValue);
                 totalProducts += products.length;

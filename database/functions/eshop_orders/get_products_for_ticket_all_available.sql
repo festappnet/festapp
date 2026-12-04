@@ -38,6 +38,8 @@ BEGIN
              'currency_code', p.currency_code,
              'type_title',    pt.title,
              'type',          pt.type,
+             'buyer_fields', coalesce(p.buyer_fields,'[]'),
+             'max_per_participant', public.effective_product_quantity_limit_internal(p.id,p.product_type,p.max_per_participant),
              'product_type',  pt.id
            )
          )

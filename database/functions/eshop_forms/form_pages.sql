@@ -107,7 +107,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.get_customer_form_revision_internal(p_form bigint,p_mode text)
 RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
- SELECT encode(extensions.digest(jsonb_build_array(p_form,CASE WHEN p_mode IN ('offer','waitlist') THEN p_mode ELSE 'sale' END,public.get_form_pages_internal(p_form),
+ SELECT encode(extensions.digest((jsonb_build_array(p_form,CASE WHEN p_mode IN ('offer','waitlist') THEN p_mode ELSE 'sale' END,public.get_form_pages_internal(p_form),
    f.blueprint,coalesce((
     SELECT jsonb_agg(jsonb_build_array(ff.id,ff.page_id,ff."order",ff.type,ff.is_required,
      ff.is_hidden,ff.is_ticket_field,ff.product_type,ff.data,
@@ -116,14 +116,20 @@ RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensi
     FROM public.form_fields ff WHERE ff.form=p_form AND (NOT ff.is_hidden OR ff.type='ticket')
       AND (p_mode<>'waitlist' OR (ff.type NOT IN ('spot','product_type') AND ff.product_type IS NULL
         AND coalesce(ff.data->'product_dependent','false')<>'true'))
-   ),'[]'))::text,'sha256'),'hex')
- FROM public.forms f WHERE f.id=p_form;
+   ),'[]')) || CASE WHEN p_mode='waitlist' OR config.value IS NULL THEN '[]'::jsonb
+    ELSE jsonb_build_array(config.value) END)::text,'sha256'),'hex')
+ FROM public.forms f CROSS JOIN LATERAL (SELECT public.form_buyer_product_config_internal(f.id) value) config WHERE f.id=p_form;
 $$;
 
 CREATE OR REPLACE FUNCTION public.check_customer_form_revision_internal(p_form bigint,p_mode text,p_input jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE revision text:=p_input->>'form_revision';
 BEGIN
+ IF p_mode<>'waitlist' AND public.form_buyer_product_config_internal(p_form) IS NOT NULL THEN
+  IF NOT coalesce(p_input->'client_capabilities' ? 'product_buyer_fields_v1',false) THEN
+   RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode','PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED')::text;
+  ELSIF revision IS NULL THEN RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode','FORM_DEFINITION_CHANGED')::text; END IF;
+ END IF;
  IF revision IS NULL AND EXISTS(SELECT 1 FROM public.form_pages WHERE form=p_form) THEN
   RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode',
    CASE WHEN coalesce(p_input->'client_capabilities' ? 'form_pages_v1',false)

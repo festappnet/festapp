@@ -73,6 +73,13 @@ void main() {
         expect(sameProductSelection(list1, list2), isFalse);
       });
 
+      test('distinguishes purchased units of the same product', () {
+        final firstShirt = ProductModel(id: 1, orderItemId: 10, price: 250);
+        final secondShirt = firstShirt.copyWith(orderItemId: 11);
+        expect(sameProductSelection([firstShirt], [secondShirt]), isFalse);
+        expect(sameProductSelection([secondShirt.copyWith()], [secondShirt]), isTrue);
+      });
+
       test('handles duplicate IDs by last-wins in map', () {
         // When duplicates exist, the map will keep the last entry
         final list1 = [

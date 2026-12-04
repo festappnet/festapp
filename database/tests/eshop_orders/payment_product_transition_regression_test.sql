@@ -18,6 +18,9 @@ BEGIN
    'deposit-paid ticket remains eligible');
   PERFORM pg_temp.payment_assert_edit_history(x,history_before,'paid',1100);
   PERFORM assert_eq(pg_temp.payment_identity(x),identity_before,'deposit edit preserves ticket/OPT/seat identity');
+  PERFORM assert_eq((SELECT jsonb_build_array(base_price,net_price,discount_amount)
+   FROM eshop.order_product_ticket WHERE "order"=oid),'[1100,1100,0]'::jsonb,
+   'deposit edit updates the price on the retained unit');
   PERFORM assert_eq((SELECT email_payment_version FROM eshop.orders WHERE id=oid),version_before+1,'deposit edit invalidates email content exactly once');
   PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE order_id=oid AND message_kind='order_tickets'
    AND source_version=version_before+1),1::bigint,'deposit edit creates one final-version ticket intent');
@@ -38,6 +41,9 @@ BEGIN
     'price rise must revoke unpaid admission consistently with bank unpairing');
    PERFORM pg_temp.payment_assert_edit_history(x,history_before,'ordered',1100);
    PERFORM assert_eq(pg_temp.payment_identity(x),identity_before,'price rise preserves ticket/OPT/seat identity');
+  PERFORM assert_eq((SELECT jsonb_build_array(base_price,net_price,discount_amount)
+   FROM eshop.order_product_ticket WHERE "order"=oid),'[1100,1100,0]'::jsonb,
+   'price rise updates the price on the retained unit');
    PERFORM assert_eq((SELECT email_payment_version FROM eshop.orders WHERE id=oid),version_before+1,'debt edit invalidates old email exactly once');
    PERFORM set_config('request.jwt.claim.role','service_role',true);
    PERFORM assert_false((SELECT public.email_intent_valid(m) FROM public.email_messages m WHERE message_id=mid),'old ticket source version is no longer valid');

@@ -23,15 +23,15 @@ BEGIN
  IF c.usage_limit IS NOT NULL AND (SELECT count(*) FROM eshop.order_discounts WHERE code_id=c.id)>=c.usage_limit THEN RAISE EXCEPTION 'DISCOUNT_EXHAUSTED'; END IF;
  WITH tickets AS (SELECT t,n FROM jsonb_array_elements(public.normalize_form_ticket_answers_internal(f.id,p_input->'ticket')) WITH ORDINALITY s(t,n)),
  selection AS (
-  SELECT n,m,p.id,p.title,p.price,p.currency_code,coalesce((p.data#>>'{deposit,amount}')::numeric,0) deposit,p.product_type,p.is_hidden
-  FROM tickets CROSS JOIN LATERAL jsonb_array_elements(coalesce(t->'fields','[]')) WITH ORDINALITY a(answer,m)
-   JOIN eshop.products p ON p.id=(answer->>'product_type')::bigint WHERE answer ? 'product_type'
-  UNION ALL SELECT n,2147483647,p.id,p.title,p.price,p.currency_code,coalesce((p.data#>>'{deposit,amount}')::numeric,0),p.product_type,p.is_hidden
+  SELECT n,m,unit,p.id,p.title,p.price,p.currency_code,coalesce((p.data#>>'{deposit,amount}')::numeric,0) deposit,p.product_type,p.is_hidden
+  FROM tickets CROSS JOIN LATERAL public.product_selection_units_internal(t) a(selected,customization,m,unit)
+   JOIN eshop.products p ON p.id=selected
+  UNION ALL SELECT n,2147483647,1,p.id,p.title,p.price,p.currency_code,coalesce((p.data#>>'{deposit,amount}')::numeric,0),p.product_type,p.is_hidden
   FROM tickets JOIN eshop.spots s ON s.id=(t->>'spot')::bigint JOIN eshop.products p ON p.id=s.product
   WHERE s.blueprint=f.blueprint),
  scoped AS (SELECT s.*,p.occasion FROM selection s JOIN eshop.product_types p ON p.id=s.product_type)
  SELECT jsonb_agg(jsonb_build_object('productId',id,'title',title,'base',price,'currency',currency_code,'deposit',deposit,
-  'eligible',price>0 AND (cardinality(c.product_ids)=0 OR id=ANY(c.product_ids))) ORDER BY n,m),min(currency_code)
+  'eligible',price>0 AND (cardinality(c.product_ids)=0 OR id=ANY(c.product_ids))) ORDER BY n,m,unit),min(currency_code)
  INTO lines,currency FROM scoped WHERE occasion=f.occasion AND NOT is_hidden AND
  (EXISTS(SELECT 1 FROM public.form_fields ff WHERE ff.form=f.id AND ff.product_type=scoped.product_type AND NOT ff.is_hidden)
   OR EXISTS(SELECT 1 FROM public.blueprint_form_products_internal(f.id) b WHERE b.product=scoped.id AND b.has_capacity));
@@ -40,7 +40,7 @@ BEGIN
  IF c.kind='fixed' AND c.currency_code IS DISTINCT FROM currency THEN RAISE EXCEPTION 'DISCOUNT_CURRENCY_MISMATCH'; END IF;
  digits:=CASE WHEN currency IN ('JPY','KRW','VND','CLP','ISK','BIF','DJF','GNF','KMF','PYG','RWF','UGX','VUV','XAF','XOF','XPF') THEN 0 ELSE 2 END;
  result:=public.calculate_order_discount_internal(lines,c.kind,c.value,digits)||jsonb_build_object('currency',currency,'code',c.normalized_code,'codeId',c.id,'revision',c.revision);
- RETURN result||jsonb_build_object('fingerprint',encode(extensions.digest(convert_to(jsonb_build_object('quote',result,'policy',policy,'form',f.id,'selection',p_input->'ticket')::text,'UTF8'),'sha256'),'hex'));
+ RETURN result||jsonb_build_object('fingerprint',encode(extensions.digest(convert_to(jsonb_build_object('quote',result,'policy',policy,'form',f.id,'selection',public.without_product_customization_internal(p_input->'ticket'))::text,'UTF8'),'sha256'),'hex'));
 END $$;
 -- Public analytics groups by the immutable coupon identity, without exposing
 -- either the redeemable text or the internal discount table ID.

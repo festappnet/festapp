@@ -34,7 +34,7 @@ BEGIN
              'title', p.title,
              'short_title', p.data->>'short_title',
              'product_type', p.product_type,
-             'data', p.data,
+             'data', p.data,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',p.max_per_participant,
              'price', p.price,
              'currency_code', p.currency_code,
              'is_hidden', p.is_hidden,

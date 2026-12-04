@@ -222,12 +222,8 @@ class DbEshop {
 
   static Future<dynamic> updateProductsForOrder(
     int ticketId,
-    List<ProductModel> products,
+    List<Map<String, dynamic>> productsJson,
   ) {
-    final productsJson = products
-        .map((p) => {'id': p.id, 'price': p.price})
-        .toList();
-
     if (ClientSyncRuntime.isV1Selected) {
       return commands.updateTicketProducts(ticketId, productsJson);
     }

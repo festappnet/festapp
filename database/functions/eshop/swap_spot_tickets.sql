@@ -125,6 +125,17 @@ BEGIN
     new_product_json := public._swap_spots_generate_product_json(p_new_product_id, p_new_spot_id)
       || jsonb_build_object('order_product_ticket_id',opt.id,'base_price',
         (SELECT price FROM eshop.products WHERE id=p_new_product_id),'discount_amount',0);
+    IF original_product_id=p_new_product_id THEN
+        new_product_json:=new_product_json||jsonb_strip_nulls(jsonb_build_object(
+            'buyer_fields',original_product_json->'buyer_fields','buyer_answers',original_product_json->'buyer_answers'));
+    ELSE
+        -- A move can retain a configured admission, but cannot supply another
+        -- buyer's choices when exchanging it for a different configured item.
+        PERFORM public.product_buyer_answers_internal(p.id,p.buyer_fields,NULL)
+         FROM eshop.products p WHERE p.id=p_new_product_id;
+        new_product_json:=new_product_json||jsonb_strip_nulls(jsonb_build_object('buyer_fields',
+         (SELECT nullif(buyer_fields,'[]') FROM eshop.products WHERE id=p_new_product_id)));
+    END IF;
     new_price := (new_product_json->>'price')::numeric;
     IF new_product_json->>'currency_code' IS DISTINCT FROM ord.currency_code THEN
       RAISE EXCEPTION 'BLUEPRINT_CURRENCY_MISMATCH'; END IF;

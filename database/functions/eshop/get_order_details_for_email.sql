@@ -96,7 +96,7 @@ BEGIN
     END IF;
 
     -- Return a success response with the collected data
-    RETURN jsonb_build_object('code', 200, 'data', result_data);
+    RETURN jsonb_build_object('code', 200, 'data', public.redact_product_buyer_data_internal(result_data));
 
 END;
 $$;

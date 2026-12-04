@@ -9,7 +9,7 @@ DECLARE
  missing_required_product_field bigint;
  ticket_note text; product_id bigint; ordered_count bigint; field_item jsonb;
  products_array bigint[] := '{}'; product_data record; ticket_products jsonb;
- order_product_ticket_id bigint; first_currency_code text; calculated_price numeric := 0;
+ unit_row record; buyer_answers jsonb; order_product_ticket_id bigint; first_currency_code text; calculated_price numeric := 0;
  v_product_deposit numeric; v_total_deposit numeric := 0; now timestamptz := clock_timestamp();
 BEGIN
  SELECT occasion INTO STRICT occasion_id FROM public.forms WHERE id=form_id;
@@ -92,7 +92,12 @@ BEGIN
                 RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode',SQLERRM)::text;
             END;
 
-            FOREACH product_id IN ARRAY products_array LOOP
+            FOR unit_row IN
+              SELECT * FROM public.product_selection_units_internal(ticket_data)
+              UNION ALL SELECT spot_product_id,ticket_data->'spot_customization',9223372036854775807::bigint,1 WHERE spot_id IS NOT NULL
+              ORDER BY selection_index,unit_index
+            LOOP
+                product_id:=unit_row.product_id;
 
                 IF product_id IS NULL THEN
                     CONTINUE;
@@ -105,7 +110,7 @@ BEGIN
                 WHERE i.id = product_id
                   AND it.occasion = occasion_id;
 
-                IF product_data.id IS NOT NULL AND spot_id IS NULL AND NOT EXISTS(SELECT 1 FROM public.form_fields ff
+                IF product_data.id IS NOT NULL AND product_id IS DISTINCT FROM spot_product_id AND NOT EXISTS(SELECT 1 FROM public.form_fields ff
                   WHERE ff.form=form_id AND ff.product_type=product_data.product_type AND NOT ff.is_hidden)
                   AND NOT EXISTS(SELECT 1 FROM public.blueprint_form_products_internal(form_id) offered
                     WHERE offered.product=product_data.id AND offered.has_capacity) THEN
@@ -168,6 +173,7 @@ BEGIN
                     END IF;
                 END IF;
 
+                buyer_answers:=public.product_buyer_answers_internal(product_id,product_data.buyer_fields,unit_row.customization);
                 INSERT INTO eshop.order_product_ticket ("order", product, ticket,base_price,net_price)
                 VALUES (order_id, product_id, ticket_id,product_data.price,product_data.price)
                 RETURNING id INTO order_product_ticket_id;
@@ -190,6 +196,8 @@ BEGIN
                     ticket_products := ticket_products || jsonb_strip_nulls(JSONB_BUILD_OBJECT(
                         'id', product_id,
                         'order_product_ticket_id',order_product_ticket_id,
+                        'buyer_fields',nullif(product_data.buyer_fields,'[]'),
+                        'buyer_answers',nullif(buyer_answers,'[]'),
                         'base_price',product_data.price,'discount_amount',0,
                         'title', product_data.title,
                         'type', product_data.type,

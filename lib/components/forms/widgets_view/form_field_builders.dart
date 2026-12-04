@@ -21,6 +21,7 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import '../models/holder_models/form_ticket_model.dart';
 import '../models/holder_models/ticket_holder.dart';
 import 'birth_year_field_builder.dart';
+import 'product_buyer_inputs.dart';
 import '../models/holder_models/field_holder.dart';
 import '../models/holder_models/form_holder.dart';
 
@@ -134,6 +135,7 @@ class FormFieldBuilders {
                     ]),
                   FormBuilder(
                       key: ticket.tickets[i].ticketKey,
+                      clearValueOnUnregister: true,
                       onChanged: formHolder.controller!.updateTotalPrice,
                       child: Column(
                           children: FormHelper.getFormFields(
@@ -292,17 +294,24 @@ class FormFieldBuilders {
                         Divider(color: Colors.black),
                         FormBuilder(
                           key: ticket.tickets[i].ticketKey,
+                          clearValueOnUnregister: true,
                           onChanged: formHolder.controller!.updateTotalPrice,
                           child: Column(
-                            children: FormHelper.getFormFields(
-                                context,
-                                ticket.tickets[i].ticketKey,
-                                formHolder,
-                                ticket.tickets[i].ticketValues
-                                    .where((f) =>
-                                        f.fieldType !=
-                                        FormMetadata.fieldTypeSpot)
-                                    .toList()),
+                            children: [
+                              if (ticket.tickets[i].seat?.seat?.product case final product?)
+                                if (product.buyerFields case final fields?)
+                                  ProductBuyerInputs(
+                                    scope: ProductBuyerInputs.scopeFor('spot', product.id!),
+                                    fields: fields,
+                                  ),
+                              ...FormHelper.getFormFields(
+                                  context,
+                                  ticket.tickets[i].ticketKey,
+                                  formHolder,
+                                  ticket.tickets[i].ticketValues
+                                      .where((f) => f.fieldType != FormMetadata.fieldTypeSpot)
+                                      .toList()),
+                            ],
                           ),
                         ),
                       ],

@@ -243,6 +243,33 @@ try {
     assert.equal(await run('window.multipage.currentSession.state.tickets[0].ticketId'), 12);
     console.log('PASS: changing the selected offer participant preserves page, field answers and final action');
     console.log('PASS: three one-question steps, required validation, Enter, retained answers and existing summary in public and embed');
+    await run('window.openGiftForm()');
+    const firstGiftTicket = page.locator('.ticket-item').first();
+    const firstShirt = firstGiftTicket.locator('input[value="32"]');
+    await firstGiftTicket.locator('input[value="31"]').uncheck();
+    await firstShirt.check();
+    await firstGiftTicket.getByLabel('Size').selectOption('m');
+    await firstGiftTicket.getByLabel('Quantity').selectOption('2');
+    await firstGiftTicket.getByRole('group', {name: 'Festival T-shirt'}).getByLabel('Dedication').fill('For Anna <3');
+    await page.locator('.btn-add-ticket').click();
+    const secondGiftTicket = page.locator('.ticket-item').nth(1);
+    await secondGiftTicket.locator('input[value="31"]').check();
+    await secondGiftTicket.getByRole('group', {name: 'Candle'}).getByLabel('Dedication').fill('For Alex');
+    const giftPayload = await run('window.giftPayload().ticket');
+    assert.deepEqual(giftPayload.map(ticket => ticket.fields.map(field => ({
+        product: String(field.product_type), quantity: field.quantity ?? 1, customization: field.customization,
+    }))), [
+        [{product: '32', quantity: 2, customization: {size: 'm', note: 'For Anna <3'}}],
+        [{product: '31', quantity: 1, customization: {note: 'For Alex'}}],
+    ]);
+    assert.equal(await run('window.giftPage.currentSession.state.totalPrice'), 570);
+    await firstShirt.uncheck();
+    await firstShirt.check();
+    assert.equal(await firstGiftTicket.getByRole('group', {name: 'Festival T-shirt'}).getByLabel('Dedication').inputValue(), '');
+    assert.equal(await firstGiftTicket.getByLabel('Quantity').inputValue(), '1');
+    assert.equal(await firstGiftTicket.getByLabel('Size').inputValue(), '');
+    assert.equal(await secondGiftTicket.getByRole('group', {name: 'Candle'}).getByLabel('Dedication').inputValue(), 'For Alex');
+    console.log('PASS: five-gift UI, quantities, independent answers and removal');
     console.log('PASS: room feedback and ordinary product availability');
     console.log('PASS: trusted form interactions, silent initialization/blur/synthetic input, and consent boundary');
 } finally {

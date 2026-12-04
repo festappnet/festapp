@@ -46,10 +46,15 @@ CREATE OR REPLACE FUNCTION public.normalize_form_ticket_answers_internal(p_form 
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE tickets jsonb:='[]'; ticket jsonb; answer jsonb; fields jsonb; field_id bigint; numeric_keys text[];
  definition public.form_fields; value jsonb; seen bigint[]; product_choices text[]; product_choice text;
+ selected_ids bigint[]; selected bigint; extra_units integer:=0;
 BEGIN
  IF jsonb_typeof(p_tickets) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Invalid ticket answers'; END IF;
  FOR ticket IN SELECT * FROM jsonb_array_elements(p_tickets) LOOP
-  fields:='[]'; seen:='{}'; product_choices:='{}';
+  fields:='[]'; seen:='{}'; product_choices:='{}'; selected_ids:='{}';
+  IF ticket ? 'quantity' THEN RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','PRODUCT_QUANTITY_INVALID')::text; END IF;
+  IF ticket ? 'spot_customization' AND ticket->>'spot' IS NULL THEN
+   RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','PRODUCT_BUYER_CUSTOMIZATION_INVALID')::text;
+  END IF;
   IF ticket ? 'fields' AND jsonb_typeof(ticket->'fields') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Invalid ticket fields'; END IF;
   FOR answer IN SELECT * FROM jsonb_array_elements(coalesce(ticket->'fields','[]')) LOOP
    IF jsonb_typeof(answer) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Invalid ticket field'; END IF;
@@ -72,7 +77,7 @@ BEGIN
      RAISE EXCEPTION 'FORM_FIELD_VALUE_CONFLICT'; END IF;
     -- A typed name cannot stand in for another field type with the same ID.
     IF EXISTS(SELECT 1 FROM jsonb_object_keys(answer) key WHERE key<>field_id::text AND key<>definition.type
-     AND key NOT IN ('_subFieldId','currency_code','price')) THEN
+     AND key NOT IN ('_subFieldId','currency_code','price') AND NOT (definition.type='product_type' AND key IN ('customization','quantity'))) THEN
       RAISE EXCEPTION 'FORM_FIELD_TYPE_MISMATCH'; END IF;
     value:=coalesce(answer->(field_id::text),answer->definition.type);
     IF field_id=ANY(seen) AND NOT (definition.type='product_type' AND coalesce(definition.data->>'selection_type','')='select_many') THEN
@@ -89,6 +94,27 @@ BEGIN
     -- They never determine payment; the finalizer prices actual products only.
     answer:=answer-'price';
     answer:=answer||jsonb_build_object(field_id::text,value,definition.type,value,'_subFieldId',field_id);
+   END IF;
+   IF answer ? 'customization' AND answer->>'product_type' IS NULL THEN
+    RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','PRODUCT_BUYER_CUSTOMIZATION_INVALID')::text;
+   END IF;
+   IF answer ? 'quantity' AND answer->>'product_type' IS NULL THEN
+    RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','PRODUCT_QUANTITY_INVALID')::text;
+   END IF;
+   IF answer ? 'product_type' THEN
+    selected:=(answer->>'product_type')::bigint;
+    IF selected=ANY(selected_ids) THEN
+     IF EXISTS(SELECT 1 FROM eshop.products p JOIN eshop.product_types pt ON pt.id=p.product_type
+       WHERE p.id=selected AND pt.type='spot') THEN
+      RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode','ADMISSION_MULTIPLE_PRODUCTS')::text;
+     END IF;
+     RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','PRODUCT_QUANTITY_INVALID','productId',selected)::text;
+    END IF;
+    selected_ids:=array_append(selected_ids,selected);
+    IF answer ? 'quantity' THEN
+     extra_units:=extra_units+public.checked_product_quantity_internal(selected,answer->'quantity')-1;
+     IF extra_units>20 THEN RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','ORDER_PRODUCT_QUANTITY_LIMIT')::text; END IF;
+    END IF;
    END IF;
    fields:=fields||jsonb_build_array(answer);
   END LOOP;

@@ -20,13 +20,22 @@ DECLARE
   v_diff             numeric;
   v_products_json    jsonb;
   v_old_products     jsonb;
-  v_old_ids          bigint[];
-  v_new_ids          bigint[];
+  added_ids          bigint[]:='{}';
+  kept_ids           bigint[]:='{}';
+  request_item       jsonb;
+  old_item           jsonb;
+  new_item           jsonb;
+  catalog            record;
+  existing_ids       bigint[];
+  item_id            bigint;
+  requested_units    integer;
+  unit               integer;
+  extra_units        integer:=0;
+  normalized_answers jsonb;
   v_price            numeric;
   v_reconciliation   jsonb;
   v_occasion_features jsonb;
   v_form_settings     jsonb;
-  v_current_products_for_compare jsonb;
   v_admission jsonb;
   v_requested_admission jsonb;
 BEGIN
@@ -98,71 +107,76 @@ BEGIN
     RAISE EXCEPTION '%', jsonb_build_object('code', 400, 'message', 'Product prices cannot be negative.')::text;
   END IF;
 
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_products) x JOIN eshop.products p ON p.id=(x->>'id')::bigint
-    WHERE p.maximum>0 AND (SELECT count(*) FROM eshop.order_product_ticket WHERE product=p.id)+
-      CASE WHEN EXISTS(SELECT 1 FROM eshop.order_product_ticket WHERE ticket=p_ticket_id AND product=p.id) THEN 0 ELSE 1 END>p.maximum) THEN
+  SELECT coalesce(t->'products','[]') INTO STRICT v_old_products
+   FROM jsonb_array_elements(v_old_data->'tickets') t WHERE t->>'id'=p_ticket_id::text;
+  SELECT coalesce(sum((i->>'price')::numeric),0) INTO v_sum_old FROM jsonb_array_elements(v_old_products) i;
+  v_products_json:='[]';
+
+  -- Validate and retain exact old units before touching their allocations.
+  -- An omitted item identity is supported only for an unambiguous legacy row.
+  FOR request_item IN SELECT value FROM jsonb_array_elements(p_products) LOOP
+    SELECT p.*,pt.type AS type_code,pt.title AS type_title INTO STRICT catalog FROM eshop.products p
+     JOIN eshop.product_types pt ON pt.id=p.product_type WHERE p.id=(request_item->>'id')::bigint AND p.occasion=v_occasion_id;
+    SELECT coalesce(array_agg(id ORDER BY id),'{}') INTO existing_ids FROM eshop.order_product_ticket
+     WHERE "order"=v_order_id AND ticket=p_ticket_id AND product=catalog.id;
+    item_id:=NULL;
+    IF request_item ? 'order_product_ticket_id' THEN
+      item_id:=(request_item->>'order_product_ticket_id')::bigint;
+      IF item_id IS NULL OR NOT item_id=ANY(existing_ids) OR request_item ?| ARRAY['quantity','customization'] THEN
+        RAISE EXCEPTION 'ORDER_PRODUCT_UNIT_MISMATCH'; END IF;
+    ELSIF NOT (request_item ?| ARRAY['quantity','customization']) THEN
+      IF cardinality(existing_ids)>1 THEN RAISE EXCEPTION 'ORDER_PRODUCT_UNIT_ID_REQUIRED'; END IF;
+      item_id:=existing_ids[1];
+    END IF;
+    requested_units:=public.checked_product_quantity_internal(catalog.id,request_item->'quantity');
+    extra_units:=extra_units+requested_units-1;
+    IF extra_units>20 THEN RAISE EXCEPTION 'ORDER_PRODUCT_QUANTITY_LIMIT'; END IF;
+    IF item_id IS NOT NULL THEN
+      IF item_id=ANY(kept_ids) THEN RAISE EXCEPTION 'ORDER_PRODUCT_UNIT_MISMATCH'; END IF;
+      SELECT value INTO STRICT old_item FROM jsonb_array_elements(v_old_products)
+       WHERE value->>'id'=catalog.id::text AND (value->>'order_product_ticket_id'=item_id::text
+         OR (NOT value ? 'order_product_ticket_id' AND cardinality(existing_ids)=1));
+      new_item:=old_item;
+    ELSE
+      normalized_answers:=public.product_buyer_answers_internal(catalog.id,catalog.buyer_fields,request_item->'customization');
+      old_item:='{}';
+      new_item:=jsonb_strip_nulls(jsonb_build_object('id',catalog.id,'type',catalog.type_code,
+       'title',catalog.title,'type_title',catalog.type_title,'currency_code',catalog.currency_code,'buyer_fields',nullif(catalog.buyer_fields,'[]'),
+       'buyer_answers',nullif(normalized_answers,'[]')));
+    END IF;
+    new_item:=new_item||jsonb_build_object('price',(request_item->>'price')::numeric);
+    IF (old_item->>'price')::numeric IS DISTINCT FROM (request_item->>'price')::numeric THEN
+      new_item:=new_item||jsonb_build_object('base_price',(request_item->>'price')::numeric,'discount_amount',0);
+    END IF;
+    FOR unit IN 1..requested_units LOOP
+      IF item_id IS NULL THEN
+        INSERT INTO eshop.order_product_ticket("order",ticket,product,base_price,net_price)
+          VALUES(v_order_id,p_ticket_id,catalog.id,(request_item->>'price')::numeric,(request_item->>'price')::numeric)
+          RETURNING id INTO item_id;
+        added_ids:=array_append(added_ids,item_id);
+      END IF;
+      kept_ids:=array_append(kept_ids,item_id);
+      v_products_json:=v_products_json||jsonb_build_array(new_item||jsonb_build_object('order_product_ticket_id',item_id));
+      v_sum_new:=v_sum_new+(request_item->>'price')::numeric;
+      item_id:=NULL;
+    END LOOP;
+  END LOOP;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_products_json) i JOIN eshop.products p ON p.id=(i->>'id')::bigint
+     GROUP BY p.id,p.max_per_participant,p.product_type HAVING count(*)>1 AND
+       bool_or((i->>'order_product_ticket_id')::bigint=ANY(added_ids)) AND
+       (count(*)>p.max_per_participant OR NOT public.product_allows_quantity_internal(p.id,p.product_type))) THEN
+    RAISE EXCEPTION 'PRODUCT_QUANTITY_INVALID'; END IF;
+  IF EXISTS(SELECT 1 FROM eshop.products p WHERE p.maximum>0 AND EXISTS(
+      SELECT 1 FROM eshop.order_product_ticket i WHERE i.id=ANY(added_ids) AND i.product=p.id)
+    AND (SELECT count(*) FROM eshop.order_product_ticket i WHERE i.product=p.id
+       AND (i.ticket IS DISTINCT FROM p_ticket_id OR i.id=ANY(kept_ids)))>p.maximum) THEN
     RAISE EXCEPTION 'PRODUCT_CAPACITY_EXCEEDED'; END IF;
-  /* get old products for the ticket */
-  SELECT t->'products' INTO v_old_products FROM jsonb_array_elements(v_old_data->'tickets') t
-  WHERE t->>'id'=p_ticket_id::text;
-  v_old_products := COALESCE(v_old_products, '[]'::jsonb);
 
-  /* compute old/new ID arrays and check for changes */
-  SELECT array_agg((p->>'id')::bigint) INTO v_old_ids FROM jsonb_array_elements(v_old_products) p;
-  SELECT array_agg((p->>'id')::bigint) INTO v_new_ids FROM jsonb_array_elements(p_products) p;
-
-  -- Create a comparable representation of products (id and price)
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p->'id', 'price', p->'price') ORDER BY (p->>'id')::int), '[]'::jsonb)
-  INTO v_current_products_for_compare
-  FROM jsonb_array_elements(v_old_products) p;
-
-  -- If product sets (ID and price) are identical, bail early.
-  IF v_current_products_for_compare = (
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p->'id', 'price', p->'price') ORDER BY (p->>'id')::int), '[]'::jsonb)
-    FROM jsonb_array_elements(p_products) p
-  ) THEN
-    RETURN jsonb_build_object('code',200,'data',v_old_data, 'message', 'No changes detected.');
+  IF NOT EXISTS(SELECT 1 FROM eshop.order_product_ticket WHERE ticket=p_ticket_id AND NOT id=ANY(kept_ids))
+    AND (SELECT jsonb_agg(i ORDER BY i->>'order_product_ticket_id') FROM jsonb_array_elements(v_products_json) i)
+      IS NOT DISTINCT FROM (SELECT jsonb_agg(i ORDER BY i->>'order_product_ticket_id') FROM jsonb_array_elements(v_old_products) i) THEN
+    RETURN jsonb_build_object('code',200,'data',v_old_data,'message','No changes detected.');
   END IF;
-
-  /* 1) old subtotal */
-  SELECT COALESCE(SUM((p->>'price')::numeric), 0)
-  INTO v_sum_old
-  FROM jsonb_array_elements(v_old_products) AS p;
-
-  /* 2) new products JSON + subtotal (FIXED HERE) */
-  -- We now find the matching old product and merge it (||) with the new data.
-  -- This preserves 'spot_title', 'spot_id' or any other extra fields.
-  SELECT
-    jsonb_agg(
-      -- Start with the old product object if it exists (for this ID)
-      COALESCE(
-        (
-           SELECT old_p
-           FROM jsonb_array_elements(v_old_products) AS old_p
-           WHERE (old_p->>'id')::bigint = p_info.id
-           LIMIT 1
-        ),
-        '{}'::jsonb
-      )
-      ||
-      -- Overwrite with refreshed/new standard fields
-      jsonb_build_object(
-        'id',            p_info.id,
-        'type',          pt.type,
-        'price',         (p_new.data->>'price')::numeric, -- Use price from input
-        'title',         p_info.title,
-        'type_title',    pt.title,
-        'currency_code', p_info.currency_code
-      )
-    ),
-    COALESCE(SUM((p_new.data->>'price')::numeric), 0)
-  INTO v_products_json, v_sum_new
-  FROM jsonb_array_elements(p_products) AS p_new(data)
-  JOIN eshop.products           AS p_info ON p_info.id = (p_new.data->>'id')::bigint
-  LEFT JOIN eshop.product_types AS pt     ON pt.id = p_info.product_type
-  WHERE p_info.occasion = v_occasion_id;
-
-  v_products_json := COALESCE(v_products_json, '[]'::jsonb);
 
   /* 3) rewrite just that ticket’s products array in orders.data */
   SELECT jsonb_set(
@@ -188,30 +202,13 @@ BEGIN
      SET updated_at = now()
    WHERE id = p_ticket_id;
 
-  /* 4) granularly update the link‐table rows */
-  v_old_ids := COALESCE(v_old_ids, ARRAY[]::bigint[]);
-  v_new_ids := COALESCE(v_new_ids, ARRAY[]::bigint[]);
-
-  -- Before deleting order_product_ticket rows, nullify the reference in eshop.spots
-  UPDATE eshop.spots s
-     SET order_product_ticket = NULL
-  WHERE s.order_product_ticket IN (
-      SELECT opt.id
-      FROM eshop.order_product_ticket opt
-      WHERE opt.ticket = p_ticket_id
-        AND opt.product IN (SELECT unnest FROM unnest(v_old_ids) EXCEPT SELECT unnest FROM unnest(v_new_ids))
-  );
-
-  -- Delete link-table rows for products that were removed.
-  DELETE FROM eshop.order_product_ticket
-  WHERE ticket = p_ticket_id
-    AND product IN (SELECT unnest FROM unnest(v_old_ids) EXCEPT SELECT unnest FROM unnest(v_new_ids));
-
-  -- Insert new link-table rows for products that were added.
-  INSERT INTO eshop.order_product_ticket ("order", ticket, product)
-  SELECT v_order_id, p_ticket_id, new_pid
-    FROM (SELECT unnest FROM unnest(v_new_ids) EXCEPT SELECT unnest FROM unnest(v_old_ids)) AS t(new_pid)
-  ON CONFLICT DO NOTHING;
+  UPDATE eshop.order_product_ticket x SET base_price=(i->>'price')::numeric, net_price=(i->>'price')::numeric
+    FROM jsonb_array_elements(v_products_json) i
+    WHERE x.id=(i->>'order_product_ticket_id')::bigint AND x."order"=v_order_id AND x.ticket=p_ticket_id
+      AND x.net_price IS DISTINCT FROM (i->>'price')::numeric;
+  UPDATE eshop.spots s SET order_product_ticket=NULL WHERE s.order_product_ticket IN (
+    SELECT id FROM eshop.order_product_ticket WHERE ticket=p_ticket_id AND "order"=v_order_id AND NOT id=ANY(kept_ids));
+  DELETE FROM eshop.order_product_ticket WHERE ticket=p_ticket_id AND "order"=v_order_id AND NOT id=ANY(kept_ids);
 
   /* 5) adjust payment_info.amount and order.price by the delta */
   v_diff := v_sum_new - v_sum_old;

@@ -1,3 +1,4 @@
+import { DelegatedOwner } from '../src/remote/delegation.mjs';
 import test from 'node:test';
 import { Provider } from 'oidc-provider';
 import assert from 'node:assert/strict';
@@ -211,7 +212,8 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     const publicClient = clientPolicy(config, publicPolicy.id);
     assert.equal(publicClient.dataProfile, 'order-summary');
     assert.deepEqual(publicClient.allowedScopes, privateReader.allowedScopes);
-    assert.deepEqual(publicClient.allowedOperations, privateReader.allowedOperations);
+    assert.deepEqual(publicClient.allowedOperations, privateReader.allowedOperations.filter(id => id !== 'orders.productUnits'));
+    assert(!publicClient.allowedOperations.includes('orders.productUnits'));
     const packageConfig = await readPolicy('mcp.json');
     const auth = packageConfig.mcpServers.festapp.extensions['com.openai'].auth;
     assert.equal(auth.client.clientId, publicPolicy.id);
@@ -223,6 +225,22 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     });
     assert.deepEqual(publicCatalog.catalog.map(tool => tool.id).sort(), publicClient.allowedOperations);
     assert(publicCatalog.catalog.every(tool => tool.domainReadOnly));
+});
+
+test('purchased product units require an operator profile and orders-read scope on HTTP and MCP', () => {
+    const operation = 'orders.productUnits';
+    for (const transport of ['api', 'mcp']) {
+        const scopes = [READ_SCOPE, 'festapp:orders:read'];
+        const registered = (dataProfile, allowedScopes) => {
+            const client = {id: 'purchase-reader', dataProfile, allowedScopes, allowedOperations: [operation]};
+            return DelegatedOwner.prototype.registeredOperationScopes.call({
+                config: {clients: [client]}, token: {clientId: client.id}, transport,
+            }, operation);
+        };
+        assert.deepEqual(registered('operator', scopes), scopes);
+        assert.equal(registered('order-summary', scopes), null);
+        assert.equal(registered('operator', [READ_SCOPE]), null);
+    }
 });
 
 test('Inspector origin must exactly match a literal loopback HTTP origin', () => {

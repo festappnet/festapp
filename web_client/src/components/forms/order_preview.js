@@ -18,6 +18,7 @@ import { FeatureService } from '../features/feature_service.js';
 import { FormDataReader } from './form_data_reader.js';
 import { FieldPreviewFactory } from './previews/field_preview_factory.js';
 import { FormHelper } from './form_helper.js';
+import { productAnswerRows } from './product_customization.js';
 import { LocalizationService } from '../../services/localization_service.js';
 import { formPaymentOptions } from './form_payment_options.js';
 import { renderPaymentMethodPicker } from './payment_method_picker.js';
@@ -39,7 +40,7 @@ export class OrderPreview {
     static show(form, formModel, priceData, onConfirm, onClose, precalculatedPayload = null, presentation = {}) {
         const previousFocus = document.activeElement;
         // 1. Calculate and Prepare Data
-        const data = { ...OrderPreview._prepareData(form, formModel, priceData, precalculatedPayload), presentation, paged: Boolean(formModel.pages?.length) };
+        const data = { ...OrderPreview._prepareData(form, formModel, priceData, precalculatedPayload, presentation), presentation, paged: Boolean(formModel.pages?.length) };
         
         // 2. Render Overlay
         let overlay = document.getElementById('order-preview-overlay');
@@ -326,7 +327,7 @@ export class OrderPreview {
         animateScroll();
     }
 
-    static _prepareData(form, formModel, priceData, precalculatedPayload) {
+    static _prepareData(form, formModel, priceData, precalculatedPayload, presentation = {}) {
         // Use passed payload (from Session) or generalized helper (Scraper)
         const payload = precalculatedPayload || FormDataReader.getPayload(form, formModel);
         
@@ -407,11 +408,37 @@ export class OrderPreview {
                  }
                  
                  tData.rows.push({ label: OrdersStrings.gridSpot || "Spot", value: spotLabel, price: spotPrice, isSpot: true });
+                 for (const row of productAnswerRows(presentation.spotProduct?.(ticketData.spot), ticketData.spot_customization)) {
+                     tData.rows.push({label: row.label, value: htmlText`${row.value}`});
+                 }
              }
              
              if (ticketData.fields) {
                  // Iterate definitions to ensure correct order
                  allSubFieldsOrdered.forEach(subDef => {
+                      if (subDef.type === 'product_type') {
+                          const entries = ticketData.fields.filter(entry =>
+                              entry._subFieldId != null
+                                  ? String(entry._subFieldId) === String(subDef.id)
+                                  : (subDef.options ?? []).some(option => String(option.id) === String(entry.product_type)));
+                          for (const productEntry of entries) {
+                              const quantity = productEntry.quantity ?? 1;
+                              const product = (subDef.options ?? []).find(option => String(option.id) === String(productEntry.product_type));
+                              const formatted = FieldPreviewFactory.format(subDef, productEntry.product_type, {
+                                  currency: totalPriceData.currency, cardPricing, features: formModel.occasionFeatures
+                              });
+                              const price = quantity > 1 && productEntry.price
+                                  ? formatPrice(productEntry.price * quantity, productEntry.currency_code || totalPriceData.currency,
+                                      cardPricing ? 2 : 0, LocalizationService.currentLocale)
+                                  : formatted.price;
+                              tData.rows.push({label: formFieldTitle(subDef), value: quantity > 1 ? `${quantity} × ${formatted.value}` : formatted.value,
+                                  price, metaSurcharge: formatted.metaSurcharge});
+                              for (const row of productAnswerRows(product, productEntry.customization)) {
+                                  tData.rows.push({label: row.label, value: htmlText`${row.value}`});
+                              }
+                          }
+                          return;
+                      }
                       // Find matching data entry in ticketData.fields
                       const fObj = ticketData.fields.find(obj => {
                            if (obj['_subFieldId']) {
@@ -516,7 +543,7 @@ export class OrderPreview {
                         String(productId).split(' | ').forEach(pid => {
                             const depAmount = depositMap.get(String(pid));
                             if (depAmount) {
-                                depositTotal += depAmount;
+                                depositTotal += depAmount * (f.quantity ?? 1);
                                 hasDeposit = true;
                             }
                         });

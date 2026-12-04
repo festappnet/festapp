@@ -9,9 +9,14 @@ BEGIN
  INSERT INTO units(title,organization) VALUES('Waitlist regression',org) RETURNING id INTO un;
  INSERT INTO occasions(title,unit,organization,link,start_time,end_time) VALUES('Waitlist regression',un,org,suffix,now(),now()+interval '1 day') RETURNING id INTO oc;
  INSERT INTO forms(occasion,link,participant_capacity,waitlist_enabled,waitlist_offer_duration_seconds) VALUES(oc,suffix,cap,cap IS NOT NULL,CASE WHEN cap IS NOT NULL THEN 3600 END) RETURNING id,key INTO f,fk;
- INSERT INTO eshop.bank_accounts(title,type,supported_currencies) VALUES('Regression bank','FIO',ARRAY['CZK']) RETURNING id INTO bank;
+ INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
+ INSERT INTO eshop.bank_accounts(title,type,account_number,supported_currencies) VALUES('Regression bank','FIO','123/0100',ARRAY['CZK']) RETURNING id INTO bank;
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account) VALUES(un,bank);
- INSERT INTO eshop.product_types(title,type,occasion) VALUES('spot','spot',oc) RETURNING id INTO pt;
+ UPDATE public.forms SET bank_account=bank,data='{"payments":{"bankEnabled":true}}' WHERE id=f;
+ -- An application-only ticket can own multiple ordinary products. The singular
+ -- admission identity is validated independently by the admission tests.
+ INSERT INTO public.form_fields(form,type,is_hidden) VALUES(f,'ticket',true);
+ INSERT INTO eshop.product_types(title,type,occasion) VALUES('Extras','other',oc) RETURNING id INTO pt;
  INSERT INTO eshop.products(title,product_type,price,currency_code,occasion) VALUES('Admission',pt,100,'CZK',oc) RETURNING id INTO prod;
  INSERT INTO form_fields(form,product_type,type) VALUES(f,pt,'product_type');
  SELECT id INTO actor FROM auth.users ORDER BY id LIMIT 1;

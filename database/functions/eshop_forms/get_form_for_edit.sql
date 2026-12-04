@@ -126,7 +126,7 @@ BEGIN
                 WHERE opt.product = p.id AND o.state <> 'storno'
             ),
             'maximum', p.maximum,
-            'data', p.data
+            'data', p.data,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',p.max_per_participant,'allows_quantity',public.product_allows_quantity_internal(p.id,p.product_type)
         ) ORDER BY COALESCE(p."order", 0)
     ), '[]'::jsonb)
     INTO productsData

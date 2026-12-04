@@ -1,11 +1,18 @@
+import 'package:collection/collection.dart';
 import 'package:festapp_core/forms.dart';
 
 import 'order_model.dart';
+import 'order_data_product_model.dart';
 
 Map<String, dynamic> detailMap(dynamic value) =>
     value is Map ? Map<String, dynamic>.from(value) : {};
 List<Map<String, dynamic>> detailRows(dynamic value) =>
     (value as List? ?? const []).map(detailMap).toList();
+
+typedef OrderProductBuyerEdit = ({
+  OrderDataProductModel product,
+  String revision,
+});
 
 /// Admin read contract: snapshots, live identities and geometry stay separate.
 class OrderAdminDetail {
@@ -17,6 +24,27 @@ class OrderAdminDetail {
     if (json['waitlistSummary'] != null)
       'waitlistSummary': json['waitlistSummary'],
   });
+  OrderProductBuyerEdit? productBuyerEdit(int ticketId, int? itemId) {
+    final revision = json['orderRevision'] as String?;
+    if (!canWrite || revision == null || itemId == null) return null;
+    final ticket = tickets.firstWhereOrNull(
+      (ticket) => ticket['id'] == ticketId,
+    );
+    if (ticket == null ||
+        !detailRows(ticket['items']).any(
+          (item) => item['id'] == itemId && item['canEditBuyerAnswers'] == true,
+        ))
+      return null;
+    final snapshot = detailRows(ticket['snapshot']?['products'])
+        .firstWhereOrNull(
+          (product) => product['order_product_ticket_id'] == itemId,
+        );
+    if (snapshot == null) return null;
+    final product = OrderDataProductModel.fromJson(snapshot);
+    if (product.buyerFields.isEmpty) return null;
+    return (product: product, revision: revision);
+  }
+
   Map<String, dynamic> get payment => detailMap(json['payment']);
   Map<String, dynamic> get bankPaymentDetails =>
       detailMap(json['bankPaymentDetails']);

@@ -52,6 +52,10 @@ class _ProductsDialogState extends State<ProductsDialog> {
       _bundle!.ticket.state != OrderModel.stornoState;
   TicketDetailsBundle? _bundle;
   List<ProductModel> _orig = [], _current = [];
+  final _additions = <int, TicketProductAddition>{};
+  int _quantity(ProductModel product) =>
+      product.orderItemId == null ? _additions[product.id]?.quantity ?? 1 : 1;
+
   double _sumOrig = 0, _sumCur = 0;
 
   @override
@@ -73,6 +77,7 @@ class _ProductsDialogState extends State<ProductsDialog> {
       _current =
           _bundle!.ticket.relatedProducts?.map((p) => p.copyWith()).toList() ??
               [];
+      _additions.clear();
       _recalc();
     }
     setState(() => _loading = false);
@@ -83,31 +88,39 @@ class _ProductsDialogState extends State<ProductsDialog> {
 
   void _recalc() {
     _sumOrig = _orig.fold(0, (s, p) => s + (p.price ?? 0));
-    _sumCur = _current.fold(0, (s, p) => s + (p.price ?? 0));
+    _sumCur = _current.fold(0, (s, p) => s + (p.price ?? 0) * _quantity(p));
   }
 
   Future<void> _add() async {
     if (!_canEditProducts) return;
-    final added = await Navigator.of(context).push<List<ProductModel>>(
+    final added = await Navigator.of(context).push<List<TicketProductAddition>>(
       MaterialPageRoute(
         builder: (_) => SearchProductsScreen(
           ticketId: widget.ticketId,
           alreadySelected: _current,
+          pendingProductIds: _additions.keys.toSet(),
         ),
       ),
     );
-    if (added != null && added.isNotEmpty) {
+    if (mounted && added != null && added.isNotEmpty) {
       setState(() {
-        _current.addAll(added.where(isTicketAddon));
+        for (final addition in added) {
+          _additions[addition.product.id!] = addition;
+          _current.add(addition.product);
+        }
         _recalc();
       });
     }
   }
 
+  bool _sameItem(ProductModel a, ProductModel b) =>
+      (a.id, a.orderItemId) == (b.id, b.orderItemId);
+
   void _remove(ProductModel p) {
     if (!_canEditProducts || p.productTypeString == ProductModel.spotType) return;
     setState(() {
-      _current.removeWhere((c) => c.id == p.id);
+      _current.removeWhere((c) => _sameItem(c, p));
+      if (p.orderItemId == null) _additions.remove(p.id);
       _recalc();
     });
   }
@@ -131,7 +144,7 @@ class _ProductsDialogState extends State<ProductsDialog> {
 
     if (newPrice != null) {
       setState(() {
-        final pIndex = _current.indexWhere((p) => p.id == product.id);
+        final pIndex = _current.indexWhere((p) => _sameItem(p, product));
         if (pIndex != -1) {
           _current[pIndex] = _current[pIndex].copyWith(price: newPrice);
           _recalc();
@@ -147,7 +160,19 @@ class _ProductsDialogState extends State<ProductsDialog> {
       // The rpc call now either returns the success data or throws an exception.
       await DbEshop.updateProductsForOrder(
         widget.ticketId,
-        _current,
+        [
+          for (final product in _current)
+            {
+              'id': product.id,
+              'price': product.price,
+              if (product.orderItemId case final id?)
+                'order_product_ticket_id': id
+              else if (_additions[product.id] case final addition?) ...{
+                'quantity': addition.quantity,
+                'customization': addition.answers,
+              },
+            },
+        ],
       );
 
       // If we reach here, the call was successful.
@@ -176,7 +201,8 @@ class _ProductsDialogState extends State<ProductsDialog> {
     }
   }
 
-  bool get _hasUnsavedChanges => !sameProductSelection(_orig, _current);
+  bool get _hasUnsavedChanges =>
+      _additions.isNotEmpty || !sameProductSelection(_orig, _current);
 
   Future<void> _showSendUpdateConfirmDialog() async {
     if (!_canManageOrder || _hasUnsavedChanges) return;
@@ -218,9 +244,9 @@ class _ProductsDialogState extends State<ProductsDialog> {
   Widget build(BuildContext context) {
     // figure out added vs removed
     final added =
-        _current.where((p) => !_orig.any((o) => o.id == p.id)).toList();
+        _current.where((p) => !_orig.any((o) => _sameItem(o, p))).toList();
     final removed =
-        _orig.where((p) => !_current.any((c) => c.id == p.id)).toList();
+        _orig.where((p) => !_current.any((c) => _sameItem(c, p))).toList();
 
     // build unified list: orig items first (incl. removed), then newly added
     final allItems = [..._orig, ...added];
@@ -310,12 +336,12 @@ class _ProductsDialogState extends State<ProductsDialog> {
                         itemBuilder: (_, i) {
                           final p = allItems[i];
                           final pCurrent =
-                              _current.firstWhereOrNull((c) => c.id == p.id);
+                              _current.firstWhereOrNull((c) => _sameItem(c, p));
                           final pOrig =
-                              _orig.firstWhereOrNull((o) => o.id == p.id);
+                              _orig.firstWhereOrNull((o) => _sameItem(o, p));
 
-                          final isAdded = added.any((x) => x.id == p.id);
-                          final isRemoved = removed.any((x) => x.id == p.id);
+                          final isAdded = added.any((x) => _sameItem(x, p));
+                          final isRemoved = removed.any((x) => _sameItem(x, p));
                           final isPriceChanged = !isAdded &&
                               !isRemoved &&
                               pCurrent != null &&
@@ -323,7 +349,7 @@ class _ProductsDialogState extends State<ProductsDialog> {
                               pCurrent.price != pOrig.price;
 
                           final priceText = isAdded
-                              ? "+${_money(p.price ?? 0)}"
+                              ? "+${_money((pCurrent?.price ?? 0) * _quantity(p))}"
                               : isRemoved
                                   ? "-${_money(p.price ?? 0)}"
                                   : isPriceChanged
@@ -353,7 +379,9 @@ class _ProductsDialogState extends State<ProductsDialog> {
                                 borderRadius: BorderRadius.circular(8)),
                             elevation: 1,
                             child: ListTile(
-                              title: SelectableText(p.title ?? ""),
+                              title: SelectableText(_quantity(p) > 1
+                                  ? '${p.title ?? ""} × ${_quantity(p)}'
+                                  : p.title ?? ""),
                               subtitle: SelectableText(
                                   p.productTypeTitleString ?? ""),
                               trailing: Row(

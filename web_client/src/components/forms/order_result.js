@@ -1,3 +1,4 @@
+import { productBuyerText } from './product_customization.js';
 import { LocalizationService } from '../../services/localization_service.js';
 import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
 import { FormStrings } from './form_strings.js';
@@ -58,9 +59,10 @@ export class OrderResult {
         const tone = formModel.communicationTone; 
         const hasTickets = FeatureService.usesTicketTerminology(formModel.occasionFeatures);
         
-        let title, subtitle;
-        let icon = 'check_circle';
-        let colorClass = 'success-color'; 
+        let title = PublicOrderStrings.orderFailed;
+        let subtitle;
+        let icon = success ? 'check_circle' : 'error';
+        let colorClass = success ? 'success-color' : 'error-color';
 
         if (success && formModel.demoSimulation) {
             title = FormStrings.demoComplete;
@@ -87,6 +89,13 @@ export class OrderResult {
             subtitle = PublicOrderStrings.text('PublicOrder.outcomeUnknownHint', tone);
             icon = 'info';
             colorClass = 'error-color';
+        } else if (resultData?.errorCode === 'PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED') {
+            subtitle = productBuyerText('clientUpdate');
+        } else if (resultData?.errorCode === 'PRODUCT_BUYER_ANSWER_REQUIRED') {
+            subtitle = productBuyerText('answerRequired');
+        } else if (['PRODUCT_BUYER_ANSWER_INVALID', 'PRODUCT_BUYER_CUSTOMIZATION_INVALID',
+            'PRODUCT_QUANTITY_INVALID', 'ORDER_PRODUCT_QUANTITY_LIMIT'].includes(resultData?.errorCode)) {
+            subtitle = productBuyerText('answerInvalid');
         } else if (resultData?.errorCode === 'STRIPE_RECIPIENT_CHANGED') {
             title=paymentMethodText('reason_recipient_changed');subtitle=CommonStrings.refresh;icon='error';colorClass='error-color';
         } else if (['ORDER_RECOVERY_REQUIRED','PAYMENT_RECOVERY_REQUIRED','PAYMENT_RECOVERY_PRINCIPAL_CHANGED'].includes(resultData?.errorCode)) {

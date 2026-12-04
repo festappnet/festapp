@@ -118,3 +118,47 @@ window.openWeekendRegistration = async () => {
     page.renderForm(new FormModel(definition), false);
     window.multipage = page;
 };
+
+window.openGiftForm = async (bundle = null) => {
+    const {FormPage} = await import('../../../src/components/forms/form_page.js');
+    const {LocalizationService} = await import('../../../src/services/localization_service.js');
+    LocalizationService.translations = bundle ? (await import('../../../../assets/translations/cs.json')).default
+        : (await import('../../../../assets/translations/en.json')).default;
+    if (bundle) {
+        const {SupabaseService} = await import('../../../src/services/supabase_service.js');
+        SupabaseService._backend = {supabaseUrl: location.origin};
+        SupabaseService.getClient = () => ({
+            auth: {getSession: async () => ({data: {session: null}, error: null})},
+            functions: {invoke: async (name, {body}) => {
+                if (name !== 'send-ticket-order') throw new Error(`Unexpected function: ${name}`);
+                return (await fetch('/__gift_checkout', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(body),
+                })).json();
+            }},
+        });
+        LocalizationService.currentLocale = 'cs';
+    }
+    const note = {id: 'note', type: 'text', label: 'Dedication', required: false};
+    const size = {id: 'size', type: 'select', label: 'Size', required: true,
+        options: [{id: 's', label: 'S'}, {id: 'm', label: 'M'}, {id: 'l', label: 'L'}]};
+    const model = new FormModel(bundle ?? {
+        demo_simulation: true, is_open: true, registrationMode: 'regular',
+        fields: [
+            {id: 20, type: 'ticket', data: {max_tickets: 3}},
+            {id: 21, type: 'product_type', title: 'Gifts', is_ticket_field: true,
+                data: {selection_type: 'select_many'}, product_type_data: {products: [
+                    {id: 31, title: 'Candle', maximum: 1, price: 70, currency_code: 'CZK', buyer_fields: [note]},
+                    {id: 32, title: 'Festival T-shirt', maximum: 3, max_per_participant: 3, price: 250, currency_code: 'CZK', buyer_fields: [size, note]},
+                    {id: 33, title: 'Canvas bag', price: 120, currency_code: 'CZK'},
+                    {id: 34, title: 'Badge', price: 30, currency_code: 'CZK'},
+                    {id: 35, title: 'Mug', price: 150, currency_code: 'CZK'},
+                ]}},
+        ],
+    });
+    const page = new FormPage(document.querySelector('main'));
+    page.startMeasurement = () => null;
+    page.renderForm(model, false);
+    window.giftPage = page;
+    window.giftPayload = () => page.currentSession.payload;
+};

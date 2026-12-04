@@ -459,7 +459,7 @@ BEGIN
                                     data,
                                     is_hidden,
                                     "order",
-                                    maximum
+                                    maximum, buyer_fields, max_per_participant
                                 )
                                 VALUES (
                                     now_ts,
@@ -473,7 +473,7 @@ BEGIN
                                     product_data->'data',
                                     COALESCE((product_data->>'is_hidden')::BOOLEAN, false),
                                     NULLIF(product_data->>'order','')::BIGINT,
-                                    NULLIF(product_data->>'maximum','')::BIGINT
+                                    NULLIF(product_data->>'maximum','')::BIGINT, product_data->'buyer_fields',coalesce(public.product_quantity_limit_internal(product_data->'max_per_participant'),1)
                                 )
                                 RETURNING id INTO product_id;
 
@@ -520,12 +520,15 @@ BEGIN
                                        data = product_data->'data',
                                        is_hidden = COALESCE((product_data->>'is_hidden')::BOOLEAN, false),
                                        "order" = NULLIF(product_data->>'order','')::BIGINT,
+                                       buyer_fields = coalesce(product_data->'buyer_fields',buyer_fields),
+                                       max_per_participant = coalesce(public.product_quantity_limit_internal(product_data->'max_per_participant'),max_per_participant),
                                        maximum = NULLIF(product_data->>'maximum','')::BIGINT
                                  WHERE id = product_id
                                    AND product_type = product_type_id;
                             END IF;
 
                             PERFORM public.advance_ticketing_authoring_version_internal_v1('product',occasion_id,product_id);
+                            PERFORM public.assert_product_quantity_config_internal(product_id);
                             product_array_data := product_array_data || product_data;
                         END LOOP;
 

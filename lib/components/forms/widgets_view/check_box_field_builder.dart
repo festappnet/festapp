@@ -11,6 +11,7 @@ import '../models/holder_models/field_holder.dart';
 import '../models/holder_models/form_holder.dart';
 import 'form_helper.dart';
 import 'option_field_helper.dart';
+import 'product_buyer_inputs.dart';
 
 class CheckboxFieldBuilder {
   static Widget buildSelectManyField(
@@ -77,6 +78,7 @@ class CheckboxFieldBuilder {
                   ...optionsIn.map(
                     (o) => _buildOptionCard(context, field, o, formHolder),
                   ),
+                  ...ProductBuyerInputs.selectedProducts(fieldHolder.id, field.value ?? const []),
                   // Show error text below the options if validation fails.
                   if (field.errorText != null)
                     Padding(
@@ -321,6 +323,11 @@ class _BasicCheckboxFieldWidgetState extends State<_BasicCheckboxFieldWidget> {
             widget.formHolder.controller?.updateTotalPrice?.call();
             setState(() {}); // Force rebuild to update visual cues.
           },
+        ),
+        ...ProductBuyerInputs.selectedProducts(
+          widget.fieldHolder.id,
+          fieldKey.currentState?.value as List<FormOptionDefinition>? ??
+              CheckboxFieldBuilder.resolveDefaults(widget.fieldHolder, widget.optionsIn),
         ),
         Divider(
           thickness: 1,

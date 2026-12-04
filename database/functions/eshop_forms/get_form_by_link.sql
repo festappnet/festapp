@@ -116,7 +116,7 @@ BEGIN
                                                     'description', p.description,
                                                     'price', p.price,
                                                     'currency_code', p.currency_code,
-                                                    'data', p.data,
+                                                    'data', p.data,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',public.effective_product_quantity_limit_internal(p.id,p.product_type,p.max_per_participant),
                                                     'order', p."order",
                                                     'ordered_count', (
                                                         SELECT count(*)
@@ -172,6 +172,13 @@ BEGIN
  f:=public.resolve_form_link_internal(input_data->>'form_link');
  bundle:=public.get_form_bundle_internal(f,false);
  IF bundle->>'code'='200' THEN
+  IF coalesce(bundle#>>'{data,registrationMode}','regular')<>'waitlist'
+   AND NOT coalesce(input_data->'client_capabilities' ? 'product_buyer_fields_v1',false)
+   AND public.form_buyer_product_config_internal(f) IS NOT NULL THEN
+   RETURN jsonb_build_object('code',400,'errorCode','PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED',
+    'data',jsonb_build_object('is_open',false,'header_off',
+     '<p>Otevřete formulář na aktuálním webu Festappu nebo aktualizujte aplikaci.</p><p>Open the form on the current Festapp website or update the app.</p>'));
+  END IF;
   IF NOT coalesce(input_data->'client_capabilities' ? 'form_pages_v1',false)
      AND EXISTS(SELECT 1 FROM public.form_pages WHERE form=f) THEN
    RETURN jsonb_build_object('code',400,'errorCode','FORM_PAGES_CLIENT_UPDATE_REQUIRED',

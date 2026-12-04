@@ -1,5 +1,6 @@
 import 'package:festapp_core/forms.dart';
 import 'package:festapp_core/json_values.dart';
+import '../eshop/product_buyer_field.dart';
 
 class FormOptionProductModel extends FormOptionDefinition {
   static const String metaMaximum = "maximum";
@@ -14,6 +15,8 @@ class FormOptionProductModel extends FormOptionDefinition {
   final String? currencyCode;
   final bool? isDynamicallyAvailable;
   final Map<String, dynamic>? data;
+  final List<ProductBuyerField> buyerFields;
+  final int maxPerParticipant;
 
   FormOptionProductModel(
     super.id,
@@ -24,9 +27,12 @@ class FormOptionProductModel extends FormOptionDefinition {
     this.currencyCode,
     this.isDynamicallyAvailable,
     Map<String, dynamic>? data,
+    List<ProductBuyerField> buyerFields = const [],
+    this.maxPerParticipant = 1,
     super.type,
     super.description,
-  }) : data = data == null
+  }) : buyerFields = List.unmodifiable(buyerFields),
+       data = data == null
            ? null
            : freezeJsonValue(data) as Map<String, dynamic>;
 

@@ -769,8 +769,13 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'retired form term columns have no remaining grants');
     const paymentColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='payment_info'&&g.column_name==='id');
     for(const column_name of ['payment_method','stripe_connection_id','barion_connection_id','gopay_connection_id'])expectedColumns.push(...paymentColumnTemplate.map(g=>({...g,column_name})));
+    // Product configuration inherits the existing catalog ACL. Sold answers
+    // are stored on order snapshots and are outside this catalog projection.
+    const productColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='products'&&g.column_name==='maximum');
+    assert(productColumnTemplate.length > 0, 'Existing product ACL supplies the inherited catalog grants');
+    for(const column_name of ['buyer_fields','max_per_participant'])expectedColumns.push(...productColumnTemplate.map(g=>({...g,column_name})));
     assert.deepEqual(sorted(after.columnGrants),sorted([...before.columnGrants,...expectedColumns]),
-        'Every old column grant remains exact; additions match the reviewed Stripe ownership/inheritance');
+        'Every old column grant remains exact; additions match the reviewed ownership and inheritance');
     const old=new Map(before.functions.map(f=>[f.signature,f]));
     const configuration=JSON.parse(await readFile(new URL('../../../automation/canonical-source-contract.json',import.meta.url),'utf8'));
     const retired=new Set(configuration.retiredSignatures.map(s=>s.replace(/^public\./,'')));

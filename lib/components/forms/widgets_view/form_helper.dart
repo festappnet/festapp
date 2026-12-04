@@ -1,3 +1,4 @@
+import 'product_buyer_inputs.dart';
 import 'package:fstapp/components/eshop/order_item_strings.dart';
 import 'package:festapp_core/forms.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -305,9 +306,12 @@ class FormHelper {
                 // Ensure value is a list before iterating
                 for (var v in value) {
                   ticketData[FormMetadata.metaFields]
-                      .add({subFieldHolder.fieldType: v});
+                      .add(_productAnswer(ticketKey.currentState, subFieldHolder.id, v));
                 }
               }
+            } else if (subFieldHolder.fieldType == FormMetadata.fieldTypeProductType) {
+              ticketData[FormMetadata.metaFields]
+                  .add(_productAnswer(ticketKey.currentState, subFieldHolder.id, value));
             } else {
               ticketData[FormMetadata.metaFields].add({
                 subFieldHolder.fieldType: value,
@@ -318,8 +322,17 @@ class FormHelper {
             }
           }
           if (ticket.tickets[i].seat != null) {
-            ticketData[FormMetadata.fieldTypeSpot] =
-                ticket.tickets[i].seat!.seat;
+            final seat = ticket.tickets[i].seat!.seat;
+            ticketData[FormMetadata.fieldTypeSpot] = seat;
+            final product = seat?.product;
+            if (product?.id != null && product?.buyerFields != null) {
+              final answers = ProductBuyerInputs.readAnswers(
+                ticketKey.currentState,
+                ProductBuyerInputs.scopeFor('spot', product!.id!),
+                product.buyerFields!,
+              );
+              if (answers.isNotEmpty) ticketData['spot_customization'] = answers;
+            }
           }
           tickets.add(ticketData);
         }
@@ -338,6 +351,22 @@ class FormHelper {
         }
         return fieldValue;
     }
+  }
+
+  static Map<String, dynamic> _productAnswer(
+    FormBuilderState? form,
+    int fieldId,
+    Object? value,
+  ) {
+    final answer = <String, dynamic>{FormMetadata.fieldTypeProductType: value};
+    if (value is FormOptionProductModel) {
+      final scope = ProductBuyerInputs.scopeFor(fieldId, value.id);
+      final quantity = ProductBuyerInputs.readQuantity(form, scope);
+      final customization = ProductBuyerInputs.readAnswers(form, scope, value.buyerFields);
+      if (quantity > 1) answer['quantity'] = quantity;
+      if (customization.isNotEmpty) answer['customization'] = customization;
+    }
+    return answer;
   }
 
   static Widget createFormField(

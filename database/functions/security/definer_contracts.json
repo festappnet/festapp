@@ -3638,6 +3638,10 @@
     "9f64e1b9768e7623765cd65729f53e2ea82c52d82677a28e3fab36d182b97ff6": {
       "signature": "public.get_waitlist_offer_form(text,uuid,bigint)",
       "source": "database/functions/eshop_waitlist/capabilities.sql"
+    },
+    "3952bfaac7dbce00ba051caabda179f281cfcad9818115ada03185d25d030841": {
+      "signature": "public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)",
+      "source": "database/functions/eshop_orders/product_buyer_answers.sql"
     }
   }
 }

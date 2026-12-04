@@ -148,9 +148,13 @@ BEGIN
    FOR person IN SELECT value FROM jsonb_array_elements(selections) LOOP
      spot:=(person->>'spot')::bigint;
      IF p_ticket IS NULL THEN
-       SELECT ARRAY(SELECT (x->>'product_type')::bigint FROM jsonb_array_elements(person->'fields') x WHERE x ? 'product_type'
+       SELECT ARRAY(SELECT product_id FROM public.product_selection_units_internal(person)
          UNION ALL SELECT s.product FROM eshop.spots s WHERE s.id=spot) INTO ids;
        PERFORM public.assert_single_ticket_admission_internal(ids);
+       PERFORM public.product_buyer_answers_internal(p.id,p.buyer_fields,u.customization)
+        FROM public.product_selection_units_internal(person) u JOIN eshop.products p ON p.id=u.product_id;
+       PERFORM public.product_buyer_answers_internal(p.id,p.buyer_fields,person->'spot_customization')
+        FROM eshop.spots s JOIN eshop.products p ON p.id=s.product WHERE s.id=spot;
        IF EXISTS(SELECT 1 FROM jsonb_array_elements(person->'fields') a
          WHERE a ? 'product_type' AND NOT a ? '_subFieldId' AND (spot IS NOT NULL OR a->>'product_type'<>dst::text)) THEN
          RAISE EXCEPTION 'PRODUCT_SCOPE_MISMATCH';
@@ -163,7 +167,7 @@ BEGIN
      END IF;
      PERFORM public.assert_ticket_required_products_internal(f.id,ids);
      IF p_ticket IS NOT NULL THEN ids:=ARRAY[dst]; END IF;
-     IF cardinality(ids)<>(SELECT count(DISTINCT i) FROM unnest(ids) i) OR EXISTS(
+     IF EXISTS(
        SELECT 1 FROM unnest(ids) i LEFT JOIN eshop.products p ON p.id=i AND p.occasion=o.occasion
        LEFT JOIN eshop.product_types pt ON pt.id=p.product_type AND pt.occasion=o.occasion
        WHERE p.id IS NULL OR pt.id IS NULL OR p.is_hidden OR p.price IS NULL OR p.price<0
@@ -171,7 +175,7 @@ BEGIN
      PERFORM public.assert_admission_seating_internal(f.id,i,spot) FROM unnest(ids) i;
      SELECT coalesce(sum(p.price),0),coalesce(sum((p.data#>>'{deposit,amount}')::numeric),0),
        bool_and(p.currency_code=o.currency_code) INTO STRICT subtotal,deposit,currency_ok
-     FROM eshop.products p WHERE p.id=ANY(ids);
+     FROM unnest(ids) selected(product) JOIN eshop.products p ON p.id=selected.product;
      IF currency_ok IS NOT TRUE THEN RAISE EXCEPTION 'BLUEPRINT_CURRENCY_MISMATCH'; END IF;
      IF deposit<>0 AND (p_ticket IS NULL OR src.product<>dst) THEN RAISE EXCEPTION 'ORDER_ADMISSION_DEPOSIT_UNSUPPORTED'; END IF;
      -- Sum the same catalog prices that the materializer saves.
@@ -210,8 +214,8 @@ BEGIN
 
  -- Count product demand across a whole selection unit before showing the quote.
  IF p_ticket IS NULL THEN
-   SELECT ARRAY(SELECT (x->>'product_type')::bigint FROM jsonb_array_elements(selections) t
-     CROSS JOIN LATERAL jsonb_array_elements(t->'fields') x WHERE x ? 'product_type'
+   SELECT ARRAY(SELECT u.product_id FROM jsonb_array_elements(selections) t
+     CROSS JOIN LATERAL public.product_selection_units_internal(t) u
      UNION ALL SELECT s.product FROM eshop.spots s WHERE s.id=ANY(target.spots)) INTO ids;
  ELSIF quantity=1 THEN ids:=CASE WHEN src.product=dst THEN '{}' ELSE ARRAY[dst] END;
  ELSE SELECT ARRAY(SELECT s.product FROM eshop.spots s WHERE s.id=ANY(target.spots) AND mapping IS NULL) INTO ids;
@@ -261,7 +265,8 @@ BEGIN
    'BLUEPRINT_LAYOUT_MIGRATION_REQUIRED','ATOMIC_UNIT_INCOMPLETE','PRODUCT_MISMATCH','MODE_CHANGED',
    'PLACEMENT_MODE_AMBIGUOUS','ADMISSION_ASSIGNED_ELSEWHERE','CONTEXT_CHANGED','BLUEPRINT_SWAP_REJECTED',
    'BLUEPRINT_SWAP_MONEY_UNAVAILABLE','BLUEPRINT_UNIT_SIZE_MISMATCH','SEAT_UNAVAILABLE','HOLD_ACTIVE','PAYMENT_METHOD_POLICY_DISABLED',
-   'PAYMENT_ACCOUNT_NOT_CONFIGURED']) THEN
+   'PAYMENT_ACCOUNT_NOT_CONFIGURED','PRODUCT_BUYER_ANSWER_REQUIRED','PRODUCT_BUYER_ANSWER_INVALID',
+   'PRODUCT_BUYER_CUSTOMIZATION_INVALID','PRODUCT_QUANTITY_INVALID','ORDER_PRODUCT_QUANTITY_LIMIT']) THEN
    RAISE EXCEPTION '%',p_message;
  END IF;
  RETURN jsonb_strip_nulls(jsonb_build_object('reason',reason,'fieldId',error_data->'fieldId'));

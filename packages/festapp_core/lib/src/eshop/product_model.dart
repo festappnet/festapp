@@ -1,5 +1,6 @@
 import 'package:festapp_core/formatting.dart';
 import 'product_price_change.dart';
+import 'product_buyer_field.dart';
 import 'product_price_wave.dart';
 import 'product_inventory_context_model.dart';
 import 'package:festapp_core/json_values.dart';
@@ -8,6 +9,9 @@ const _unchanged = Object();
 
 class ProductModel {
   final int? id;
+
+  /// Present when loaded from a sold ticket rather than the catalog.
+  final int? orderItemId;
   final int aggregateVersion;
   final String? deleteBlockedReason;
   final bool? deletionAllowed;
@@ -25,6 +29,11 @@ class ProductModel {
   final String? description;
   final double? price;
   final Map<String, dynamic>? data;
+
+  /// Null means the projection omitted the configuration. An empty list clears it.
+  final List<ProductBuyerField>? buyerFields;
+  final int? maxPerParticipant;
+  final bool? allowsQuantity;
   final int? productTypeId;
   final int? occasion;
   final String? productTypeString;
@@ -184,6 +193,7 @@ class ProductModel {
 
   ProductModel({
     this.id,
+    this.orderItemId,
     this.aggregateVersion = 0,
     this.deleteBlockedReason,
     this.deletionAllowed,
@@ -199,6 +209,9 @@ class ProductModel {
     this.description,
     this.price,
     Map<String, dynamic>? data,
+    List<ProductBuyerField>? buyerFields,
+    this.maxPerParticipant,
+    this.allowsQuantity,
     this.productTypeId,
     this.occasion,
     this.productTypeString,
@@ -218,6 +231,7 @@ class ProductModel {
   }) : data = data == null
            ? null
            : freezeJsonValue(data) as Map<String, dynamic>,
+       buyerFields = buyerFields == null ? null : List.unmodifiable(buyerFields),
        priceChanges = List.unmodifiable(priceChanges ?? const []),
        visibilityChanges = List.unmodifiable(visibilityChanges ?? const []),
        includedInventories = List.unmodifiable(includedInventories ?? const []),
@@ -235,6 +249,7 @@ class ProductModel {
           .map((c) => ProductPriceChange.fromJson(c))
           .toList(),
       id: json['id'],
+      orderItemId: json['order_product_ticket_id'] as int?,
       deleteBlockedReason: json['delete_blocked_reason'],
       deletionAllowed: json['can_delete'],
       createdAt: json['created_at'] != null
@@ -252,6 +267,11 @@ class ProductModel {
           : null,
       currencyCode: json['currency_code'],
       data: data,
+      buyerFields: json['buyer_fields'] == null
+          ? null
+          : ProductBuyerField.readList(json['buyer_fields']),
+      maxPerParticipant: json['max_per_participant'] as int?,
+      allowsQuantity: json['allows_quantity'] as bool?,
       productTypeId: json['product_type'],
       occasion: json['occasion'],
       productTypeString: json[metaTypeField],
@@ -276,6 +296,9 @@ class ProductModel {
     'price': price,
     'currency_code': currencyCode,
     'data': data,
+    if (buyerFields case final fields?)
+      'buyer_fields': fields.map((field) => field.toJson()).toList(),
+    if (maxPerParticipant case final limit?) 'max_per_participant': limit,
     'product_type': productTypeId,
     'occasion': occasion,
     'order': order,
@@ -285,6 +308,7 @@ class ProductModel {
   ProductModel copyWith({
     int? aggregateVersion,
     Object? id = _unchanged,
+    Object? orderItemId = _unchanged,
     Object? deleteBlockedReason = _unchanged,
     Object? deletionAllowed = _unchanged,
     Object? priceChanges = _unchanged,
@@ -299,6 +323,9 @@ class ProductModel {
     Object? description = _unchanged,
     Object? price = _unchanged,
     Object? data = _unchanged,
+    Object? buyerFields = _unchanged,
+    Object? maxPerParticipant = _unchanged,
+    Object? allowsQuantity = _unchanged,
     Object? productTypeId = _unchanged,
     Object? occasion = _unchanged,
     Object? productTypeString = _unchanged,
@@ -318,6 +345,9 @@ class ProductModel {
   }) => ProductModel(
     aggregateVersion: aggregateVersion ?? this.aggregateVersion,
     id: identical(id, _unchanged) ? this.id : id as int?,
+    orderItemId: identical(orderItemId, _unchanged)
+        ? this.orderItemId
+        : orderItemId as int?,
     deleteBlockedReason: identical(deleteBlockedReason, _unchanged)
         ? this.deleteBlockedReason
         : deleteBlockedReason as String?,
@@ -358,6 +388,15 @@ class ProductModel {
     data: identical(data, _unchanged)
         ? this.data
         : (data as Map?)?.cast<String, dynamic>(),
+    buyerFields: identical(buyerFields, _unchanged)
+        ? this.buyerFields
+        : buyerFields as List<ProductBuyerField>?,
+    maxPerParticipant: identical(maxPerParticipant, _unchanged)
+        ? this.maxPerParticipant
+        : maxPerParticipant as int?,
+    allowsQuantity: identical(allowsQuantity, _unchanged)
+        ? this.allowsQuantity
+        : allowsQuantity as bool?,
     productTypeId: identical(productTypeId, _unchanged)
         ? this.productTypeId
         : productTypeId as int?,

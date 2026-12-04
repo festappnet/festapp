@@ -1015,3 +1015,36 @@ body.festapp-consent-space :is(input,button,select,textarea,a[href],[tabindex]) 
 .ticket-transfer-recipient dd { margin: 0; font-weight: 600; }
 .ticket-transfer-recipient a + button { margin-inline-start: .75rem; }
 .ticket-transfer-recipient :focus-visible { outline: 2px solid var(--primary-color, #1565c0); outline-offset: 3px; }
+
+
+.product-customization {
+    border: 0;
+    margin: 0;
+    min-inline-size: 0;
+    padding: 0;
+}
+
+.product-customization:not([hidden]) {
+    display: grid;
+    gap: .75rem;
+    margin-block-start: .75rem;
+}
+
+.product-customization-field {
+    min-inline-size: 0;
+}
+
+.product-customization > legend {
+    clip-path: inset(50%);
+    block-size: 1px;
+    inline-size: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+}
+
+fieldset.product-customization-field {
+    border: 0;
+    margin: 0;
+    padding: 0;
+}

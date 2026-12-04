@@ -301,7 +301,7 @@ BEGIN
     RETURN jsonb_build_object(
         'code', 200,
         'ticket', to_jsonb(ticket_row)||jsonb_build_object('online_required',(public.provider_ticket_requires_online_internal(ticket_row.id) OR public.ticket_transfer_admission_online_only_internal(ticket_row.id)),'batch',(SELECT jsonb_build_object('title',b.title) FROM eshop.ticket_batch_items i JOIN eshop.ticket_batches b ON b.id=i.batch_id WHERE i.ticket_id=ticket_row.id AND b.occasion=occasion_id)),
-        'order', order_json,
+        'order', public.redact_product_buyer_data_internal(order_json),
         'products', products_json,
         'spot', spot_json,
         'groups', COALESCE(groups_json, '[]'::jsonb),

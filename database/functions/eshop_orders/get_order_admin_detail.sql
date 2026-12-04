@@ -60,7 +60,13 @@ BEGIN
   'snapshot',public.order_ticket_admission_snapshot_internal(coalesce((SELECT v FROM jsonb_array_elements(coalesce(o.data->'tickets','[]')) v WHERE v->>'id'=t.id::text),
     (SELECT v FROM eshop.orders_history h CROSS JOIN LATERAL jsonb_array_elements(coalesce(h.data->'tickets','[]')) v
      WHERE h."order"=o.id AND v->>'id'=t.id::text ORDER BY h.created_at DESC,h.id DESC LIMIT 1)),o.occasion),
-  'items',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'productId',x.product) ORDER BY x.id),'[]') FROM eshop.order_product_ticket x WHERE x."order"=o.id AND x.ticket=t.id),
+  'items',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'productId',x.product,
+    'canEditBuyerAnswers',coalesce(public.can_write_orders(o.occasion),false)
+    AND o.state NOT IN ('stock','waitlisted','preparing_payment','storno') AND t.state NOT IN ('waitlisted','storno')
+    AND NOT EXISTS(SELECT 1 FROM eshop.ticket_batch_items b WHERE b.ticket_id=t.id)
+    AND EXISTS(SELECT 1 FROM jsonb_array_elements(o.data->'tickets') snap
+     CROSS JOIN LATERAL jsonb_array_elements(snap->'products') p WHERE snap->>'id'=t.id::text
+      AND p->>'order_product_ticket_id'=x.id::text AND p->>'id'=x.product::text AND jsonb_array_length(p->'buyer_fields')>0)) ORDER BY x.id),'[]') FROM eshop.order_product_ticket x WHERE x."order"=o.id AND x.ticket=t.id),
   'admission',coalesce((SELECT jsonb_strip_nulls(jsonb_build_object('category',a.category,'reason',a.reason))
     FROM public.seating_admissions_internal(tr) a WHERE a.order_id=o.id AND a.ticket_id=t.id),'{}')
     || jsonb_strip_nulls(public.ticket_admission_integrity_internal(o.id,t.id)-'productIds'),
@@ -85,7 +91,7 @@ BEGIN
  places:=placement->'places';tickets:=placement->'tickets';plans:=placement->'plans';
  actions:=public.get_order_allowed_actions_internal_v1(o.id);
  RETURN jsonb_build_object('code',200,'data',jsonb_build_object(
-  'order',jsonb_build_object('id',o.id,'occasion',o.occasion,'form_id',o.form,'order_symbol',o.order_symbol,'order_sequence',o.order_sequence,
+  'orderRevision',public.operator_order_revision_internal_v1(o.id),'order',jsonb_build_object('id',o.id,'occasion',o.occasion,'form_id',o.form,'order_symbol',o.order_symbol,'order_sequence',o.order_sequence,
    'created_at',o.created_at,'updated_at',o.updated_at,'state',o.state,'price',o.price,'currency_code',o.currency_code,
    'data',o.data,'note_hidden',o.note_hidden,'allowedActions',actions,
    'canAddAdmission',public.can_write_orders(o.occasion) IS TRUE AND public.order_admission_blocker_internal(o.id,NULL) IS NULL

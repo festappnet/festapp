@@ -1,3 +1,5 @@
+import '../models/holder_models/form_ticket_model.dart';
+import '../widgets_view/product_buyer_inputs.dart';
 import 'package:fstapp/components/discount_codes/discount_summary.dart';
 import 'package:festapp_core/payments.dart';
 
@@ -346,6 +348,21 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
               ticket.seat!.seat.toString(),
             ),
           );
+          final product = ticket.seat?.seat?.product;
+          if (product?.id != null && product?.buyerFields != null) {
+            final fields = product!.buyerFields!;
+            final answers = ProductBuyerInputs.readAnswers(
+              ticket.ticketKey.currentState,
+              ProductBuyerInputs.scopeFor('spot', product.id!),
+              fields,
+            );
+            for (final field in fields) {
+              if (answers[field.id] case final answer?) {
+                ticketInfoRows.add(_buildInfoRow(context, field.label,
+                  field.displayAnswer(answer)));
+              }
+            }
+          }
         } else if (ticket.blueprintAreaNodeId == null && ticketHolder.hasSpot) {
           // Add warning if no seat selected but spots are enabled/required
           ticketInfoRows.add(
@@ -367,6 +384,20 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
               String s;
               String? priceText;
               var value = entry.getValue(ticket.ticketKey);
+              final selectedProducts = value is FormOptionProductModel
+                  ? [value]
+                  : value is Iterable && value.isNotEmpty && value.first is FormOptionProductModel
+                      ? value.cast<FormOptionProductModel>().toList()
+                      : const <FormOptionProductModel>[];
+              if (selectedProducts.any((product) =>
+                  product.buyerFields.isNotEmpty || product.maxPerParticipant > 1)) {
+                return Column(
+                  children: [
+                    for (final product in selectedProducts)
+                      _buildCustomizedProduct(context, ticket, entry.id, product),
+                  ],
+                );
+              }
               if (value is FormOptionDefinition) {
                 s = OptionFieldHelper.buildOptionTitle(context, value);
                 priceText = OptionFieldHelper.buildPriceText(context, value);
@@ -560,6 +591,29 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
     );
   }
 
+  Widget _buildCustomizedProduct(
+    BuildContext context,
+    FormTicketModel ticket,
+    int fieldId,
+    FormOptionProductModel product,
+  ) {
+    final scope = ProductBuyerInputs.scopeFor(fieldId, product.id);
+    final quantity = ProductBuyerInputs.readQuantity(ticket.ticketKey.currentState, scope);
+    final answers = ProductBuyerInputs.readAnswers(ticket.ticketKey.currentState, scope, product.buyerFields);
+    final total = product.price * quantity;
+    final title = quantity == 1 ? product.title : '$quantity × ${product.title}';
+    return Column(
+      children: [
+        _buildInfoRow(context, title, '', null,
+          '+ ${Utilities.formatPrice(context, total, currencyCode: product.currencyCode)}'),
+        for (final field in product.buyerFields)
+          if (answers[field.id] case final answer?)
+            _buildInfoRow(context, field.label,
+              field.displayAnswer(answer)),
+      ],
+    );
+  }
+
   bool _hasDepositProducts() {
     if (!FeatureService.isFeatureEnabled(FeatureConstants.deposit))
       return false;
@@ -595,11 +649,13 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
       for (final entry in ticket.ticketValues) {
         final value = entry.getValue(ticket.ticketKey);
         if (value is FormOptionProductModel) {
-          total += value.depositAmount ?? value.price;
+          total += (value.depositAmount ?? value.price) * ProductBuyerInputs.readQuantity(
+            ticket.ticketKey.currentState, ProductBuyerInputs.scopeFor(entry.id, value.id));
         } else if (value is Iterable) {
           for (final item in value) {
             if (item is FormOptionProductModel) {
-              total += item.depositAmount ?? item.price;
+              total += (item.depositAmount ?? item.price) * ProductBuyerInputs.readQuantity(
+                  ticket.ticketKey.currentState, ProductBuyerInputs.scopeFor(entry.id, item.id));
             }
           }
         }

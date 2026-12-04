@@ -47,7 +47,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.blueprint_form_product_catalog_internal(p_form bigint)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'title',p.title,'type_title',pt.title,'price',p.price,
-  'currency_code',p.currency_code,'maximum',p.maximum,
+  'currency_code',p.currency_code,'maximum',p.maximum,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',public.effective_product_quantity_limit_internal(p.id,p.product_type,p.max_per_participant),
   'ordered_count',(SELECT count(*) FROM eshop.order_product_ticket opt WHERE opt.product=p.id),
   'is_dynamically_available',public.is_product_dynamically_available(p.id),
   'isAvailable',(availability.value->>'available')::bigint>0 AND public.is_product_dynamically_available(p.id)

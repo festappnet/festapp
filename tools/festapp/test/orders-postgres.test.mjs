@@ -60,6 +60,11 @@ test('order MCP executor uses real SQL owners for scoped reads, edits, products,
  r=await invoke('orders.list',{before:b.id,limit:1});assert.equal(r.data.orders[0].id,a.id);assert.equal(r.data.nextCursor,null);
  const admin=(await db.query('select get_orders($1::text,NULL::text,NULL::jsonb) value',[f.link])).rows[0].value;
  let row=await inspect(a.id);assert.deepEqual(admin.data.orders.find(o=>o.id===a.id).allowedActions,row.allowedActions);assert.equal(row.ticketCount,2);assert(!JSON.stringify(row).includes('ticket_symbol'));assert(!JSON.stringify(row).includes('requestSecret'));
+ const units=async id=>{const r=await invoke('orders.productUnits',{orderId:id});assert.equal(r.ok,true,JSON.stringify(r));return r.data;};
+ assert(!JSON.stringify(row).includes('orderItemId'),'released orders.inspect shape remains stable');
+ const legacyDetail=(await db.query('select get_products_for_ticket($1) value',[a.tickets[0]])).rows[0].value;
+ assert.equal(legacyDetail.data.ticket.products[0].order_product_ticket_id,
+    (await units(a.id)).tickets.find(t=>t.id===a.tickets[0]).products[0].orderItemId,'legacy editor resolves the same unique purchased unit');
  const note={orderId:a.id,commandId:randomUUID(),expectedRevision:row.revision,changes:{note:'Reviewed',responses:{[field]:'new@example.invalid'}}};
  r=await invoke('orders.update',note);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.data.replayed,false);
  const repeated=await invoke('orders.update',note);assert.equal(repeated.ok,true,JSON.stringify(repeated));assert.equal(repeated.data.replayed,true);assert.equal(repeated.data.revision,r.data.revision);
@@ -70,6 +75,25 @@ test('order MCP executor uses real SQL owners for scoped reads, edits, products,
  r=await invoke('orders.update',{orderId:a.id,commandId:randomUUID(),expectedRevision:row.revision,changes:{tickets:[{ticketId:a.tickets[0],products:[{productId:product,price:'100'},{productId:product2,price:'50'}]}]}});assert.equal(r.ok,true,JSON.stringify(r));
  assert.equal((await inspect(a.id)).price,'250.00');
  await db.query('RESET ROLE');
+ // Model two purchased dinner units with independent sold prices.
+ await db.query('SAVEPOINT repeated_units');
+ const dinner=Number((await db.query('SELECT id FROM eshop.order_product_ticket WHERE ticket=$1 AND product=$2',[a.tickets[0],product2])).rows[0].id);
+ const secondDinner=Number((await db.query('INSERT INTO eshop.order_product_ticket("order",ticket,product,net_price) VALUES($1,$2,$3,49) RETURNING id',[a.id,a.tickets[0],product2])).rows[0].id);
+ await db.query(`UPDATE eshop.orders SET data=jsonb_set(data,'{tickets,0,products}',(data#>'{tickets,0,products}')||$2::jsonb) WHERE id=$1`,
+    [a.id,JSON.stringify([{id:product2,order_product_ticket_id:secondDinner,price:49,buyer_answers:[{id:'note',value:'PRIVATE_ORDER_TEST'}]}])]);
+ await db.query('SET LOCAL ROLE authenticated');
+ const repeatedRow=await units(a.id);
+ const sold=repeatedRow.tickets.find(t=>t.id===a.tickets[0]).products;
+ assert.deepEqual(sold.filter(p=>p.id===product2).map(p=>[p.orderItemId,Number(p.price)]),[[dinner,50],[secondDinner,49]]);
+ assert(!JSON.stringify(repeatedRow).includes('PRIVATE_ORDER_TEST'));
+ const updateUnits=products=>invoke('orders.update',{orderId:a.id,commandId:randomUUID(),expectedRevision:repeatedRow.revision,
+    changes:{tickets:[{ticketId:a.tickets[0],products}]}});
+ const payload=sold.map(p=>({productId:p.id,orderItemId:p.orderItemId,price:p.orderItemId===secondDinner?'48':p.price}));
+ assert.equal((await updateUnits(payload.map(({orderItemId,...rest})=>rest))).error.code,'ORDER_PRODUCT_UNIT_ID_REQUIRED');
+ assert.equal((await updateUnits(payload)).ok,true);
+ const edited=(await units(a.id)).tickets.find(t=>t.id===a.tickets[0]).products.filter(p=>p.id===product2);
+ assert.deepEqual(edited.map(p=>[p.orderItemId,Number(p.price)]),[[dinner,50],[secondDinner,48]]);
+ await db.query('ROLLBACK TO SAVEPOINT repeated_units');
  const admissionType=(await db.query("insert into eshop.product_types(occasion,title,type) values($1,'Standing','spot') returning id",[f.occasion])).rows[0].id;
  const admissionProduct=Number((await db.query("insert into eshop.products(occasion,product_type,title,price,currency_code) values($1,$2,'Standing',80,'CZK') returning id",[f.occasion,admissionType])).rows[0].id);
  await db.query('SET LOCAL ROLE authenticated');

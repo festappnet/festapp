@@ -74,6 +74,71 @@ void main() {
       expect(find.text(title), findsNothing);
     }
   });
+  testWidgets(
+    'Adding a configured product collects answers and remaining quantity',
+    (tester) async {
+      final shirt = ProductModel.fromJson({
+        'id': 8,
+        'title': 'Festival shirt',
+        'type': 'other',
+        'price': 250,
+        'max_per_participant': 3,
+        'buyer_fields': [
+          {
+            'id': 'note',
+            'type': 'text',
+            'label': 'Dedication',
+            'required': true,
+          },
+        ],
+      });
+      List<TicketProductAddition>? result;
+      await open(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await Navigator.of(context)
+                  .push<List<TicketProductAddition>>(
+                    MaterialPageRoute(
+                      builder: (_) => SearchProductsScreen(
+                        ticketId: 1,
+                        alreadySelected: [shirt.copyWith(orderItemId: 42)],
+                        loadProducts: (_) async => [shirt],
+                      ),
+                    ),
+                  );
+            },
+            child: const Text('Open picker'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Festival shirt'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(TextButton, 'Confirm'));
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(FilledButton, 'Confirm');
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(result, isNull);
+      await tester.enterText(
+        find.byType(EditableText).last,
+        'For Alex',
+      );
+      await tester.tap(find.byType(DropdownButton<int>));
+      await tester.pumpAndSettle();
+      expect(find.text('3'), findsNothing);
+      await tester.tap(find.text('2').last);
+      await tester.pumpAndSettle();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(result?.single.quantity, 2);
+      expect(result?.single.answers, {'note': 'For Alex'});
+    },
+  );
+
   for (final multiple in [false, true]) {
     testWidgets(
       'Stored admission price stays visible and protected with multiple=$multiple',

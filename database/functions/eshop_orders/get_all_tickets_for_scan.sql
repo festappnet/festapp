@@ -37,9 +37,9 @@ BEGIN
             'state', t.state,
             'batch', (SELECT jsonb_build_object('title',b.title) FROM eshop.ticket_batch_items i JOIN eshop.ticket_batches b ON b.id=i.batch_id WHERE i.ticket_id=t.id AND b.occasion=occasion_id_val),
             'related_order', jsonb_build_object(
-                 'data', t.data
+                 'data', public.redact_product_buyer_data_internal(t.data)
             )
-        ) 
+        )
     )
     INTO result
     FROM (

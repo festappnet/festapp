@@ -30,6 +30,8 @@ export class FormOptionModel {
         this.isAvailable = data.is_dynamically_available !== false && (!(Number(data.maximum) > 0) || Number(data.ordered_count || 0) < Number(data.maximum));
         this.currency = data[FormOptionModel.metaCurrency];
         this.data = data[FormOptionModel.metaData] || null;
+        this.buyer_fields = data.buyer_fields ?? [];
+        this.max_per_participant = data.max_per_participant ?? 1;
     }
 }
 
@@ -89,6 +91,8 @@ export class FormFieldModel {
                  is_dynamically_available: p.is_dynamically_available,
                  requires_room_sex: p.requires_room_sex,
                  maximum: p.maximum,
+                 buyer_fields: p.buyer_fields,
+                 max_per_participant: p.max_per_participant,
                  ordered_count: p.ordered_count,
                  [FormOptionModel.metaValue]: p.title,
                  [FormOptionModel.metaDescription]: p.description,

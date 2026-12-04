@@ -1,3 +1,5 @@
+import 'package:easy_localization/easy_localization.dart';
+import 'product_buyer_fields_editor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/widgets/standard_dialog.dart';
@@ -84,6 +86,18 @@ class _ProductDetailEditorDialogState extends State<ProductDetailEditorDialog> {
                 helperText: FormStrings.enterZeroForUnlimited,
                 border: const UnderlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: () async {
+                final saved = await ProductBuyerFieldsEditor.show(context, widget.product);
+                if (!mounted || saved == null) return;
+                widget.replaceProduct(widget.product.copyWith(
+                  buyerFields: saved.buyerFields,
+                  maxPerParticipant: saved.maxPerParticipant,
+                ));
+              },
+              child: Text('ProductBuyerFields.title'.tr()),
             ),
             const SizedBox(height: 16),
             // Product Description Title

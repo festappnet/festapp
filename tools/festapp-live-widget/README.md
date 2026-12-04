@@ -4,7 +4,7 @@ Festapp Live je přesouvatelný panel značky vstupenky.online. Ukazuje počet p
 
 ## Projektor a sdílení obrazovky
 
-V **Nastavení → Oslavy** zapněte celoobrazovkovou oslavu a v nabídce **Obrazovka pro oslavy** vyberte projektor nebo monitor. Widget může zůstat na jiné obrazovce. Tlačítkem **Vyzkoušet oslavu** ověříte, co diváci uvidí, bez registrace nebo změny počtu účastníků.
+V **Nastavení → Oslavy** zapněte celoobrazovkovou oslavu a v nabídce **Obrazovka pro oslavy** vyberte projektor nebo monitor. Widget může zůstat na jiné obrazovce. Oslava ukáže pořadí účastníka nebo vstupenky podle aktuálního seznamu při příchodu. Tlačítkem **Vyzkoušet oslavu** ověříte, co diváci uvidí, bez registrace nebo změny počtu účastníků.
 
 Při sdílení vyberte ve videohovoru celou stejnou obrazovku. Sdílení konkrétního okna zachytí jen obsah tohoto okna. Při zrcadlení macOS zobrazí stejný obraz na zrcadlených displejích. Když se vybraný displej odpojí, celoobrazovkové oslavy se pozastaví a po jeho opětovném připojení pokračují s dalšími přihlášeními.
 

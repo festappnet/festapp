@@ -397,7 +397,7 @@ BEGIN
         INSERT INTO eshop.orders_history (created_at, data, "order", state, price, currency_code)
         VALUES (
             now,
-            JSONB_BUILD_OBJECT('input_data', input_data-ARRAY['discount','discount_command_id'], 'discount',v_discount->'discount', 'tickets', ticket_details,'payment_policy',v_payment_policy-'durationSeconds'),
+            JSONB_BUILD_OBJECT('input_data', jsonb_set(input_data-ARRAY['discount','discount_command_id'],'{ticket}',public.without_product_customization_internal(input_data->'ticket')), 'discount',v_discount->'discount', 'tickets', ticket_details,'payment_policy',v_payment_policy-'durationSeconds'),
             order_id,
             'ordered',
             calculated_price,

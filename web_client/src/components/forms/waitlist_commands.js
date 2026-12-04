@@ -1,3 +1,4 @@
+import { productBuyerCapability } from './product_customization.js';
 import {canonicalCommandPayload,terminalOrderResponse} from '../eshop/ticket_order_identity.js';
 import { LocalizationService } from '../../services/localization_service.js';
 import { SupabaseService } from '../../services/supabase_service.js';
@@ -19,7 +20,7 @@ export class WaitlistCommands {
     async read(scope) {
         const { data, error } = await this.clientFor(scope).rpc('get_waitlist_offer_form', {
             p_token: scope.token || null, p_offer_id: scope.offerId || null, p_order_id: scope.orderId || null,
-            p_client_capabilities: ['form_pages_v1'],
+            p_client_capabilities: ['form_pages_v1', productBuyerCapability],
         });
         if (error || data?.code !== 200) throw new Error(data?.errorCode || 'INVALID_CAPABILITY');
         return data;
