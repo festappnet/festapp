@@ -44,10 +44,11 @@ export class DbForms {
             throw new Error(error.message || 'Form loading failed');
         }
         
-        if (data && data.code === 200) {
-            return new FormModel(data.data);
-        } else if ([400, 426].includes(data?.code)) {
-             return new FormModel(data.data);
+        if ([200, 400, 426].includes(data?.code)) {
+            const model = new FormModel(data.data);
+            // Capability errors may also render as closed, but a retry cannot open them.
+            model.manuallyClosed = data.code !== 426 && !data.errorCode && model.isOpen === false;
+            return model;
         }
         
         console.warn("Form fetch returned non-200 code:", data?.code, data?.message);

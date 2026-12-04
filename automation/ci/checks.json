@@ -3772,6 +3772,7 @@
     "web_client/tests/forms/form_session_id_document.test.js",
     "web_client/tests/forms/form_state_inversion.test.js",
     "web_client/tests/forms/id_document_lifecycle.test.js",
+    "web_client/tests/forms/manual_form_opening.test.js",
     "web_client/tests/forms/meta_purchase_consent.test.js",
     "web_client/tests/forms/order_delivery_status.test.js",
     "web_client/tests/forms/order_editor_button_lifecycle.test.js",
