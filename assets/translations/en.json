@@ -17,7 +17,6 @@
     "invalid": "Enter a title for each page and check the question assignments.",
     "update": "Open the form on the current Festapp website or update the app.",
     "review": "Review answers",
-    "intro": "Add a page, then move questions to it. Tickets, seats and attendee details move together.",
     "emptyPage": "Move a question here from another page.",
     "moveFrom": "Move questions from “{0}”",
     "merge": "Merge pages",

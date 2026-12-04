@@ -794,7 +794,7 @@ class _FormEditorContentState extends State<FormEditorContent>
     }
   }
 
-  ButtonStyle _addFieldButtonStyle() => TextButton.styleFrom(
+  ButtonStyle _fieldActionButtonStyle() => TextButton.styleFrom(
     minimumSize: const Size(180, 52),
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
     textStyle: Theme.of(context).textTheme.titleMedium
@@ -855,7 +855,7 @@ class _FormEditorContentState extends State<FormEditorContent>
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
-              style: _addFieldButtonStyle(),
+              style: _fieldActionButtonStyle(),
               onPressed: _canEdit ? _addNewField : null,
               icon: const Icon(Icons.add),
               label: Text(FormStrings.addFieldTitle),
@@ -870,6 +870,7 @@ class _FormEditorContentState extends State<FormEditorContent>
         builder: (context, constraints) {
           // The content remains at the same position in one tree at every width.
           // Hiding the outline must never remount rich text or field drafts.
+          final hasPages = _bundle!.form.definition.pages.isNotEmpty;
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
           final showOutline =
               !_prototype &&
@@ -978,7 +979,7 @@ class _FormEditorContentState extends State<FormEditorContent>
                                     ),
                                   ),
                                   const SizedBox(height: 24),
-                                  if (_canEdit && !_prototype)
+                                  if (_canEdit && !_prototype && hasPages)
                                     FormEditorPages(
                                       key: ObjectKey(_bundle),
                                       form: _bundle!.form,
@@ -988,17 +989,38 @@ class _FormEditorContentState extends State<FormEditorContent>
                                       },
                                     ),
                                   if (_canEdit) ...[
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: TextButton.icon(
-                                        style: _addFieldButtonStyle(),
-                                        key: const ValueKey(
-                                          'add-form-field-top',
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      children: [
+                                        TextButton.icon(
+                                          style: _fieldActionButtonStyle(),
+                                          key: const ValueKey(
+                                            'add-form-field-top',
+                                          ),
+                                          onPressed: _addNewField,
+                                          icon: const Icon(Icons.add),
+                                          label: Text(
+                                            FormStrings.addFieldTitle,
+                                          ),
                                         ),
-                                        onPressed: _addNewField,
-                                        icon: const Icon(Icons.add),
-                                        label: Text(FormStrings.addFieldTitle),
-                                      ),
+                                        if (!_prototype && !hasPages)
+                                          TextButton.icon(
+                                            style: _fieldActionButtonStyle(),
+                                            onPressed: () {
+                                              setState(() {
+                                                _bundle!.form.addPage(
+                                                  FormStrings.defaultPageTitle,
+                                                );
+                                              });
+                                              _draftChanged();
+                                            },
+                                            icon: const Icon(Icons.add),
+                                            label: Text(
+                                              FormStrings.page('split'),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                     Text(
                                       FormStrings.dragToReorder,
@@ -1023,7 +1045,7 @@ class _FormEditorContentState extends State<FormEditorContent>
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: TextButton.icon(
-                                        style: _addFieldButtonStyle(),
+                                        style: _fieldActionButtonStyle(),
                                         key: const ValueKey(
                                           'add-form-field-bottom',
                                         ),
