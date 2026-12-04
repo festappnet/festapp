@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "8323fb0eda9fb99028433c7aa93351361bef30827b97d71665205b1f1d9c50a0",
+  "sourceDigest": "e7b9186e764a036840b8902ad4e06020710cbbb70a261aca847e2385ebb93ee4",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -5488,6 +5488,29 @@
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "spot_customization": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            }
+                          }
+                        ]
+                      }
+                    },
                     "fields": {
                       "maxItems": 20000,
                       "type": "array",
@@ -5969,6 +5992,29 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "spot_customization": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            }
+                          }
+                        ]
+                      }
                     },
                     "fields": {
                       "maxItems": 20000,
@@ -11173,7 +11219,7 @@
     {
       "id": "orders.update",
       "name": "festapp_orders_update",
-      "description": "Update order form responses by their numeric field IDs, internal note, paymentDeadline (ISO instant or null for no deadline), and/or products of existing tickets using the canonical editor commands. Prices must be explicit decimal strings. Does not send an update email. Obtain explicit user approval of the exact order, changes and amounts before calling. Use the revision returned by inspect. On timeout retry the identical commandId and payload; never generate a new command for an uncertain result. A conflict requires reloading and renewed approval.",
+      "description": "Update order form responses by their numeric field IDs, internal note, paymentDeadline (ISO instant or null for no deadline), and/or products of existing tickets using the canonical editor commands. Supply the orderItemId from orders.inspect for each retained unit of a repeated product. Prices must be explicit decimal strings. Does not send an update email. Obtain explicit user approval of the exact order, changes and amounts before calling. Use the revision returned by inspect. On timeout retry the identical commandId and payload; never generate a new command for an uncertain result. A conflict requires reloading and renewed approval.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -11253,6 +11299,11 @@
                         "type": "object",
                         "properties": {
                           "productId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "orderItemId": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
@@ -17698,10 +17749,33 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "ticketId": {
+                    "spot": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "spot_customization": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            }
+                          }
+                        ]
+                      }
                     },
                     "fields": {
                       "maxItems": 20000,
@@ -17717,7 +17791,7 @@
                         }
                       }
                     },
-                    "spot": {
+                    "ticketId": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
@@ -18050,10 +18124,33 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "ticketId": {
+                    "spot": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "spot_customization": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                            }
+                          }
+                        ]
+                      }
                     },
                     "fields": {
                       "maxItems": 20000,
@@ -18069,7 +18166,7 @@
                         }
                       }
                     },
-                    "spot": {
+                    "ticketId": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
