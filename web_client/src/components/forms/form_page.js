@@ -55,6 +55,7 @@ import { OrderResult } from './order_result.js';
 import { paymentMethodText } from './payment_method_strings.js';
 import { BlueprintLayoutAdapter } from '../blueprint/blueprint_layout_adapter.js';
 import { CardPaymentController } from './card_payment_controller.js';
+import { watchManualFormOpening } from './manual_form_opening.js';
 
 const META_CHECKOUT_MATCHING_TIMEOUT_MS = 1500;
 
@@ -93,6 +94,8 @@ export class FormPage extends Component {
     }
 
     cleanup({ preserveEditButton = false } = {}) {
+        this.stopWatchingOpening?.();
+        this.stopWatchingOpening = null;
         this.analytics?.cancelPending();
         CountdownWidget.stop();
         this.identityFooter?.clear();
@@ -256,7 +259,9 @@ export class FormPage extends Component {
             } else {
                 const early = earlyFormLoad.consume(link, {win: window, service: SupabaseService,
                     disabled: options.forceReload || Boolean(this.saleOpeningScope)});
-                formModel = early ? await early ?? await DbForms.getFormByLink(link) : await DbForms.getFormByLink(link);
+                formModel = options.refreshedForm !== undefined
+                    ? options.refreshedForm
+                    : await early ?? await DbForms.getFormByLink(link);
             }
             if (loadGeneration !== this.loadGeneration) return;
 
@@ -324,6 +329,16 @@ export class FormPage extends Component {
 
             if (handled) {
                 if (!statusMeasurementStarted) this.disposeMeasurement();
+                if (!isPreviewParam && !this.waitlistScope && formModel.manuallyClosed) {
+                    this.stopWatchingOpening = watchManualFormOpening({
+                        read: () => DbForms.getFormByLink(link),
+                        onChanged: refreshedForm => {
+                            if (loadGeneration === this.loadGeneration) {
+                                void this.init(link, { forceReload: true, refreshedForm });
+                            }
+                        },
+                    });
+                }
                 return;
             }
 
