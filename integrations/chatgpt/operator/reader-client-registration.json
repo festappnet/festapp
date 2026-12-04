@@ -117,6 +117,7 @@
     "occasions.setup.inspect",
     "orders.inspect",
     "orders.list",
+    "orders.productUnits",
     "orders.report",
     "paths.inspect",
     "paths.list",

@@ -131,6 +131,7 @@ void main() {
               'cash_reservations',
               'no_payment_deadline',
               'form_pages_v1',
+              'product_buyer_fields_v1',
             ],
           },
         });

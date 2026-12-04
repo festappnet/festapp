@@ -116,7 +116,8 @@ CREATE FUNCTION pg_temp.payment_identity(x jsonb) RETURNS jsonb LANGUAGE sql AS 
   'order',(SELECT jsonb_build_array(id,order_symbol,order_sequence,payment_info) FROM eshop.orders WHERE id=(x->>'order')::bigint),
   'tickets',(SELECT jsonb_agg(jsonb_build_array(t.id,t.ticket_symbol,t.data) ORDER BY t.id) FROM eshop.tickets t
    WHERE t.id IN(SELECT ticket FROM eshop.order_product_ticket WHERE "order"=(x->>'order')::bigint)),
-  'links',(SELECT jsonb_agg(to_jsonb(opt) ORDER BY opt.id) FROM eshop.order_product_ticket opt WHERE opt."order"=(x->>'order')::bigint),
+  'links',(SELECT jsonb_agg(to_jsonb(opt)-ARRAY['base_price','net_price','discount_amount'] ORDER BY opt.id)
+   FROM eshop.order_product_ticket opt WHERE opt."order"=(x->>'order')::bigint),
   'spots',(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM eshop.spots s WHERE s.order_product_ticket IN
    (SELECT id FROM eshop.order_product_ticket WHERE "order"=(x->>'order')::bigint)),
   'spot_metadata',(SELECT jsonb_path_query_array(data,'$.tickets[*].products[*].spot_id')||

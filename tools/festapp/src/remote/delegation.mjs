@@ -68,7 +68,7 @@ export class DelegatedOwner {
     // cannot help, so callers report FORBIDDEN rather than a scope gap or a scope challenge.
     registeredOperationScopes(id) {
         const client = clientPolicy(this.config, this.token.clientId);
-        if (!client) return null;
+        if (!client || (id === 'orders.productUnits' && client.dataProfile !== 'operator')) return null;
         if (id === 'orders.registrationProducts' && (client.id !== LIVE_WIDGET_CLIENT_ID ||
             this.transport !== 'mcp' || client.dataProfile !== 'operator' || !client.allowedOperations?.includes(id))) return null;
         if (this.transport === 'legacy-make' &&

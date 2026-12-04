@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "e7b9186e764a036840b8902ad4e06020710cbbb70a261aca847e2385ebb93ee4",
+  "sourceDigest": "69aaf8c11b91846b1aa0ffe3865530b6fb79fb7d00fcee8269580a1942d48714",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -1077,6 +1077,7 @@
         "orders.report",
         "orders.list",
         "orders.inspect",
+        "orders.productUnits",
         "orders.registrationProducts"
       ],
       "requires": []
@@ -11076,6 +11077,40 @@
       }
     },
     {
+      "id": "orders.productUnits",
+      "name": "festapp_orders_product_units",
+      "description": "Read the purchased units on one order, including each ticket ID, orderItemId, product ID, sold price, catalog price and current order revision. Use these unit IDs to reprice or retain repeated products in orders.update.",
+      "scopes": [
+        "festapp:ticket-layouts:read",
+        "festapp:orders:read"
+      ],
+      "readOnly": true,
+      "destructive": false,
+      "idempotent": true,
+      "requiresLayoutWriteContract": false,
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "occasionId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "orderId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "occasionId",
+          "orderId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "id": "orders.registrationProducts",
       "name": "festapp_orders_registration_products",
       "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs and mark the tickets that selected productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue. With only occasionId and watch, read the current revision. Supply watch.revision to wait briefly for a change; an unchanged revision is a heartbeat.",
@@ -11219,7 +11254,7 @@
     {
       "id": "orders.update",
       "name": "festapp_orders_update",
-      "description": "Update order form responses by their numeric field IDs, internal note, paymentDeadline (ISO instant or null for no deadline), and/or products of existing tickets using the canonical editor commands. Supply the orderItemId from orders.inspect for each retained unit of a repeated product. Prices must be explicit decimal strings. Does not send an update email. Obtain explicit user approval of the exact order, changes and amounts before calling. Use the revision returned by inspect. On timeout retry the identical commandId and payload; never generate a new command for an uncertain result. A conflict requires reloading and renewed approval.",
+      "description": "Update order form responses by their numeric field IDs, internal note, paymentDeadline (ISO instant or null for no deadline), and/or products of existing tickets using the canonical editor commands. Supply the orderItemId from orders.productUnits for each retained unit of a repeated product. Prices must be explicit decimal strings. Does not send an update email. Obtain explicit user approval of the exact order, changes and amounts before calling. Use the revision returned by inspect. On timeout retry the identical commandId and payload; never generate a new command for an uncertain result. A conflict requires reloading and renewed approval.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",

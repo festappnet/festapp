@@ -262,6 +262,7 @@ export class Operations {
             .filter(
                 (descriptor) =>
                     (!this.owner.allowedOperations || this.owner.allowedOperations.includes(descriptor.id)) &&
+                    (!this.owner.orderSummaryOnly || descriptor.id !== 'orders.productUnits') &&
                     (!descriptor.requiresLayoutWriteContract || this.writeReady) &&
                     (!descriptor.requiresDelegatedAccess || this.owner.allowedOperations?.includes(descriptor.id) === true) &&
                     (!descriptor.requiresDelegatedCreate || this.owner.allowedOperations?.includes('occasions.create') === true),
