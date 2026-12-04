@@ -1,5 +1,6 @@
 import { SupabaseService } from '../../services/supabase_service.js';
 import { FormModel } from './form_models.js';
+import { productBuyerCapability } from './product_customization.js';
 
 async function readConsent(name, link, timeoutMs) {
     const controller = new AbortController();
@@ -25,7 +26,7 @@ export class DbForms {
         try {
             result = await Promise.race([
                 SupabaseService.publicCheckoutRpc('get_form_by_link', {
-                    input_data: {form_link: link, client_capabilities: ['cash_reservations', 'no_payment_deadline', 'form_pages_v1']},
+                    input_data: {form_link: link, client_capabilities: ['cash_reservations', 'no_payment_deadline', 'form_pages_v1', productBuyerCapability]},
                 }, controller.signal),
                 new Promise((_, reject) => {
                     timeout = setTimeout(() => {
@@ -45,7 +46,7 @@ export class DbForms {
         
         if (data && data.code === 200) {
             return new FormModel(data.data);
-        } else if (data && data.code === 400) {
+        } else if ([400, 426].includes(data?.code)) {
              return new FormModel(data.data);
         }
         

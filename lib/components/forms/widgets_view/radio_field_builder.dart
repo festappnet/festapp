@@ -9,6 +9,7 @@ import '../models/holder_models/field_holder.dart';
 import '../models/holder_models/form_holder.dart';
 import 'form_helper.dart';
 import 'option_field_helper.dart';
+import 'product_buyer_inputs.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 
 /// Builds a single-select field (radio). Decides whether to show
@@ -108,6 +109,8 @@ class RadioFieldBuilder {
                             context, field, o, formHolder))
                         .toList(),
                   ),
+                  if (field.value case final selected?)
+                    ...ProductBuyerInputs.selectedProducts(fieldHolder.id, [selected]),
                   // Animate the appearance/disappearance of the "Clear selection" button.
                   AnimatedSwitcher(
                     duration: Duration(milliseconds: 300),
@@ -481,6 +484,11 @@ class _BasicRadioFieldWidgetState extends State<_BasicRadioFieldWidget> {
             widget.formHolder.controller?.updateTotalPrice?.call();
           },
         ),
+        if ((_radioGroupKey.currentState == null
+            ? RadioFieldBuilder.resolveDefault(widget.fieldHolder, widget.optionsIn)
+            : _radioGroupKey.currentState!.value)
+                case final FormOptionDefinition selected)
+          ...ProductBuyerInputs.selectedProducts(widget.fieldHolder.id, [selected]),
         if (_radioGroupKey.currentState?.value != null)
           Align(
             alignment: Alignment.centerLeft,

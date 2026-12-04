@@ -62,6 +62,18 @@ BEGIN
   FROM   jsonb_array_elements(v_order_json->'data'->'tickets') AS t
   WHERE  (t->>'id')::bigint = ticket_id;
 
+  -- Older snapshots can predate the join ID. Enrich only when both sides
+  -- contain exactly one unit of the product on this ticket.
+  IF EXISTS(SELECT FROM jsonb_array_elements(v_ticket->'products') p WHERE NOT p ? 'order_product_ticket_id') THEN
+    v_ticket := jsonb_set(v_ticket,'{products}',(
+      SELECT jsonb_agg(CASE WHEN NOT item ? 'order_product_ticket_id' AND copies=1 AND links.id IS NOT NULL
+                      THEN item||jsonb_build_object('order_product_ticket_id',links.id) ELSE item END ORDER BY n)
+      FROM (SELECT p AS item,n,count(*) OVER(PARTITION BY p->>'id') AS copies
+            FROM jsonb_array_elements(v_ticket->'products') WITH ORDINALITY a(p,n)) items
+      LEFT JOIN LATERAL (SELECT min(x.id) AS id FROM eshop.order_product_ticket x
+        WHERE x."order"=v_order_id AND x.ticket=ticket_id AND x.product=(item->>'id')::bigint HAVING count(*)=1) links ON true));
+  END IF;
+
   v_admission := public.ticket_admission_integrity_internal(v_order_id,ticket_id)-'productIds';
   v_admission := v_admission||jsonb_build_object('recordedPlaces',coalesce((
     SELECT jsonb_agg(DISTINCT concat_ws(' · ',place->>'groupTitle',place->>'title'))

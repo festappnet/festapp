@@ -165,6 +165,7 @@ final class FestappAPITests: XCTestCase {
         try await waitUntil { model.checkoutCount == 5 }
         let first = try XCTUnwrap(model.celebration)
         XCTAssertEqual(first.name, "Anna")
+        XCTAssertEqual(first.ordinalLabel, "4. vstupenka")
         XCTAssertEqual(first.headline, "Byla objednána nová vstupenka")
         let updated = model.checkoutLastUpdate
         model.refresh()
@@ -172,6 +173,7 @@ final class FestappAPITests: XCTestCase {
         XCTAssertEqual(model.celebration?.id, first.id)
 
         try await waitUntil { model.celebration?.name == "Petr" }
+        XCTAssertEqual(model.celebration?.ordinalLabel, "5. vstupenka")
         XCTAssertNotEqual(model.celebration?.id, first.id)
         try await waitUntil { model.celebration == nil }
         let finalUpdate = model.checkoutLastUpdate
@@ -191,9 +193,11 @@ final class FestappAPITests: XCTestCase {
         model.addDemoParticipant()
         let first = try XCTUnwrap(model.celebration)
         XCTAssertEqual(first.name, "Eliška")
+        XCTAssertEqual(first.ordinalLabel, "25. účastník")
         model.nameStyle = .hidden
         XCTAssertNil(model.celebration?.name)
         try await waitUntil { model.celebration.map { $0.id != first.id } ?? false }
+        XCTAssertEqual(model.celebration?.ordinalLabel, "26. účastník")
         XCTAssertNil(model.celebration?.name)
     }
 

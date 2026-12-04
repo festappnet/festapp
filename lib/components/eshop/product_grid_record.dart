@@ -148,6 +148,9 @@ class ProductGridRecord extends ITrinaRowModel {
           title: json[EshopColumnIds.PRODUCT_TITLE],
           isHidden: json[EshopColumnIds.PRODUCT_IS_HIDDEN] == 'true',
           data: data,
+          buyerFields: model?.buyerFields,
+          maxPerParticipant: model?.maxPerParticipant,
+          allowsQuantity: model?.allowsQuantity,
           description: json[EshopColumnIds.PRODUCT_DESCRIPTION],
           price: json[EshopColumnIds.PRODUCT_PRICE] != null
               ? double.tryParse(json[EshopColumnIds.PRODUCT_PRICE].toString())

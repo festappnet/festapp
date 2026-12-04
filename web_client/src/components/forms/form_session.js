@@ -9,6 +9,7 @@ import { DbForms } from './db_forms.js';
 import { FormStrings } from './form_strings.js';
 import { BlueprintStrings } from '../blueprint/blueprint_strings.js';
 import { FieldInputHandlerFactory } from './handlers/field_input_handler_factory.js';
+import { productCustomizationKey, productCustomizationPayload } from './product_customization.js';
 
 const availableAreaProduct = (binding, product) => product &&
     String(product.id) === String(binding?.productId) && Number.isFinite(product.price) &&
@@ -158,7 +159,7 @@ export class FormSession extends EventTarget {
                     const currency = product.currency_code || product.currencyCode || product.currency || this.state.currency;
                     const field = {...answer, price: product.price, currency_code: currency};
                     restored._blueprintProduct = {
-                        id: product.id, title: product.title, type_title: product.type_title,
+                        ...product,
                         price: product.price, currency_code: currency,
                     };
                     const def = this._getTicketSubDef(answer._subFieldId);
@@ -441,6 +442,13 @@ export class FormSession extends EventTarget {
         } else if (value !== null && value !== undefined) {
              ticket.fields.push(value); // Add
         }
+        if (value && Object.hasOwn(value, 'product_type') && ticket.productCustomizations) {
+            const selected = new Set(String(value.product_type ?? '').split(' | '));
+            for (const key of Object.keys(ticket.productCustomizations)) {
+                const [scope, id] = key.split(':');
+                if (scope === String(fieldId) && !selected.has(id)) delete ticket.productCustomizations[key];
+            }
+        }
         // Special Case: Spot/Seat
         if (value && (value.type === 'spot' || value.spot !== undefined)) {
              ticket.spot = value.value || value.spot;
@@ -486,7 +494,7 @@ export class FormSession extends EventTarget {
             while (current.length < quantity) {
                 const value = {product_type: product.id, ...(field ? {_subFieldId: field.id} : {}),
                     price: product.price, currency_code: product.currency_code || product.currencyCode || this.state.currency};
-                this.addTicket({_blueprintArea: binding.nodeId, _blueprintProduct: {id:product.id,title:product.title,type_title:product.type_title,price:product.price,currency_code:value.currency_code}, fields: [value]});
+                this.addTicket({_blueprintArea: binding.nodeId, _blueprintProduct: {...product,currency_code:value.currency_code}, fields: [value]});
                 current.push(this.state.tickets[this.state.tickets.length - 1]);
             }
             this._syncPayloadFromState(); this._recalculate(); this._emitStateChanged();
@@ -728,7 +736,13 @@ export class FormSession extends EventTarget {
                 ...(t.ticketId ? { ticketId: t.ticketId } : {}),
                 fields: processedFields.map(field => {
                     const definition = this._getTicketSubDef(field._subFieldId);
-                    if (!definition || ['product_type', 'spot'].includes(definition.type)) return field;
+                    if (field.product_type != null) {
+                        const product = (definition?.options ?? []).find(option => String(option.id) === String(field.product_type))
+                            ?? (String(t._blueprintProduct?.id) === String(field.product_type) ? t._blueprintProduct : null);
+                        const key = productCustomizationKey(field._subFieldId, field.product_type);
+                        return {...field, ...productCustomizationPayload(product, t.productCustomizations?.[key])};
+                    }
+                    if (!definition || definition.type === 'spot') return field;
                     const value = field[definition.type] ?? field[definition.id];
                     return value === undefined ? field : { ...field, [definition.id]: value };
                 }),
@@ -738,6 +752,10 @@ export class FormSession extends EventTarget {
             // Map special top-level props expected by Backend/Calc
             if (t.spot) {
                 ticketObj.spot = t.spot;
+                const product = this.spotModels.get(String(t.spot))?.productModel;
+                const key = productCustomizationKey('spot', product?.id);
+                const {customization} = productCustomizationPayload(product, t.productCustomizations?.[key]);
+                if (customization) ticketObj.spot_customization = customization;
                 // The shared required-answer validator uses saved field IDs;
                 // the seat finalizer still owns the authoritative top-level spot.
                 const spotDefinition = this.formModel.visibleFields
@@ -811,6 +829,11 @@ export class FormSession extends EventTarget {
                 return; 
         }
         
+        if (target.dataset.productCustomizationKey) {
+            this._updateProductCustomization(target);
+            return;
+        }
+
         // 1. Check for Structured Data Attributes (Ticket Fields)
         if (target.dataset.ticketId && target.dataset.index !== undefined && target.dataset.subId) {
                 const ticketId = target.dataset.ticketId;
@@ -839,6 +862,24 @@ export class FormSession extends EventTarget {
         }
     }
     
+    _updateProductCustomization(target) {
+        const {index, productCustomizationKey: key, productBuyerField: field} = target.dataset;
+        const ticket = this.state.tickets[Number(index)];
+        if (!ticket || target.matches(':disabled')) return;
+        const answersByProduct = ticket.productCustomizations ??= {};
+        const current = answersByProduct[key] ??= {answers: Object.create(null), quantity: 1};
+        if (field === 'quantity') current.quantity = Number(target.value);
+        else {
+            const group = target.closest('[data-product-multiple]');
+            current.answers[field.slice('answer-'.length)] = group
+                ? Array.from(group.querySelectorAll('input:checked'), input => input.value)
+                : target.value;
+        }
+        this._syncPayloadFromState();
+        this._recalculate();
+        this._emitStateChanged();
+    }
+
     _handleTicketInputRefactored(target, form, match) {
          // match: [full, fieldId, domIndex, subId]
          // Or direct array from dataset logic
@@ -967,7 +1008,11 @@ export class FormSession extends EventTarget {
         // 1. Hydrate Tickets (One-time from DOM)
         const initialTickets = FormDataReader.getTicketDataFromDom(form, this.formModel);
         if (initialTickets.length > 0 && !this.formModel.offerBundle) {
-            this.state.tickets = initialTickets;
+            const previousTickets = this.state.tickets;
+            this.state.tickets = initialTickets.map(ticket => {
+                const previous = previousTickets[Number(ticket._ticketIndex)];
+                return {...previous, ...ticket};
+            });
         }
 
         // 2. Hydrate/Refresh Standard Fields & Calc

@@ -27,6 +27,10 @@ struct FullScreenCelebration: View {
                         .font(.system(size: 54, weight: .bold))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(PortalBrand.navy)
+                    Text(celebration.ordinalLabel)
+                        .font(.system(size: 36, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(PortalBrand.link)
                     if let name = celebration.name {
                         Text(name).font(.system(size: 30, weight: .semibold))
                             .foregroundStyle(PortalBrand.link)

@@ -572,8 +572,13 @@ class _ProductTypeEditorState extends State<ProductTypeEditor> {
                       ),
                       Expanded(
                         child: TicketProductEditorRow(
-                          readProduct: () =>
-                              ptField.definition.productType!.products![i],
+                          readProduct: () {
+                            final type = ptField.definition.productType!;
+                            final product = type.products![i];
+                            return product.productTypeString == null
+                                ? product.copyWith(productTypeString: type.type)
+                                : product;
+                          },
                           canDelete: ptField.canRemovePrimaryVariantAt(i),
                           canHide:
                               group.products![i].isHidden == true ||

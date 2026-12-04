@@ -39,3 +39,23 @@ test('original prices are explicit for discounted order rows; history keeps net 
   assert.equal(items[0].price,70);
  } finally {dom.window.close();delete globalThis.document;}
 });
+
+test('answer-only changes use the exact sold unit and render changed labels as text', async () => {
+    const {JSDOM} = await import('jsdom');
+    const {renderOverviewChanges} = await import('../../src/components/forms/order_overview_details.js');
+    const dom = new JSDOM('<main></main>');
+    globalThis.document = dom.window.document;
+    try {
+        const first = {ticketId:1, id:10, orderItemId:41, title:'Festival shirt', price:250};
+        const second = {...first, orderItemId:42};
+        const after = {...second, buyerAnswersChanged:true, changedBuyerFieldLabels:['<b>Dedication</b>']};
+        const host = document.querySelector('main');
+        renderOverviewChanges(host, {itemsBefore:[first, second], itemsAfter:[first, after]}, 'Guest', [], String, false);
+        assert.equal(host.querySelectorAll('.overview-change').length, 1);
+        assert.match(host.textContent, /<b>Dedication<\/b>/);
+        assert.equal(host.querySelector('b'), null);
+    } finally {
+        dom.window.close();
+        delete globalThis.document;
+    }
+});

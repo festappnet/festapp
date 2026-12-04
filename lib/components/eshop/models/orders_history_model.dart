@@ -16,6 +16,7 @@ import 'package:trina_grid/trina_grid.dart';
 
 import '../orders_strings.dart';
 import '../../forms/waitlist_strings.dart';
+import '../../forms/widgets_view/product_buyer_inputs.dart';
 import 'order_data_product_model.dart';
 
 // Helper class to bundle a product with its ticket context
@@ -143,6 +144,20 @@ class OrderHistoryModel extends ITrinaRowModel {
     );
   }
 
+  static bool _sameProduct(_ProductWithTicketContext a, _ProductWithTicketContext b) =>
+      a.product.orderItemId != null && b.product.orderItemId != null
+          ? a.product.orderItemId == b.product.orderItemId
+          : a.ticketSymbol == b.ticketSymbol && a.product.id == b.product.id;
+
+  static bool _sameAnswer(SoldProductAnswer? before, SoldProductAnswer? after) =>
+      before?.id == after?.id && before?.label == after?.label &&
+      before?.displayValue == after?.displayValue &&
+      const DeepCollectionEquality().equals(before?.value, after?.value);
+
+  static bool _answersChanged(OrderDataProductModel from, OrderDataProductModel to) =>
+      from.buyerAnswers.length != to.buyerAnswers.length ||
+      from.buyerAnswers.indexed.any((entry) => !_sameAnswer(entry.$2, to.buyerAnswers[entry.$1]));
+
   /// Performs the diffing logic and returns a structured result.
   _OrderChanges _calculateChanges() {
     final allCurrentProducts = dataTickets
@@ -173,7 +188,8 @@ class OrderHistoryModel extends ITrinaRowModel {
     for (int i = currentProdsMutable.length - 1; i >= 0; i--) {
       final currentP = currentProdsMutable[i];
       final matchIndex = referenceProdsMutable.indexWhere((refP) =>
-          refP.product.id == currentP.product.id &&
+          _sameProduct(refP, currentP) &&
+          !_answersChanged(refP.product, currentP.product) &&
           refP.product.price == currentP.product.price &&
           !_hasSeatChange(refP.product, currentP.product));
       if (matchIndex > -1) {
@@ -186,7 +202,7 @@ class OrderHistoryModel extends ITrinaRowModel {
     for (int i = currentProdsMutable.length - 1; i >= 0; i--) {
       final currentP = currentProdsMutable[i];
       final matchIndex = referenceProdsMutable
-          .indexWhere((refP) => refP.product.id == currentP.product.id);
+          .indexWhere((refP) => _sameProduct(refP, currentP));
       if (matchIndex > -1) {
         changed
             .add({'from': referenceProdsMutable[matchIndex], 'to': currentP});
@@ -279,6 +295,8 @@ class OrderHistoryModel extends ITrinaRowModel {
       if (_hasSeatChange(fromP, toP)) {
         changeStrings
             .add("~ ${toP.title}: ${fromP.spotTitle} → ${toP.spotTitle}");
+      } else if (_answersChanged(fromP, toP) && fromP.price == toP.price) {
+        changeStrings.add('${toP.title} · ${productBuyerText('detailsChanged')}');
       } else {
         changeStrings.add("~ ${toP.title}: $oldPrice → $newPrice");
       }
@@ -349,6 +367,8 @@ class OrderHistoryModel extends ITrinaRowModel {
             text: "~ ${toP.title}: ${fromP.spotTitle} → ${toP.spotTitle}",
             style: TextStyle(
                 color: Colors.orange.shade700, fontWeight: FontWeight.bold)));
+      } else if (_answersChanged(fromP, toP) && fromP.price == toP.price) {
+        changeSpans.add(TextSpan(text: '${toP.title} · ${productBuyerText('detailsChanged')}'));
       } else {
         changeSpans.add(TextSpan(
             text: "~ ${toP.title}: $oldPrice → $newPrice",
@@ -443,14 +463,29 @@ class OrderHistoryModel extends ITrinaRowModel {
       for (var c in changedItems) {
         final toProduct = c['to']!.product;
         final fromProduct = c['from']!.product;
-        changeRows.add(
-            _buildChangeRow(context, toProduct.title!, fromProduct, toProduct));
+        if (!_answersChanged(fromProduct, toProduct) ||
+            fromProduct.price != toProduct.price || _hasSeatChange(fromProduct, toProduct)) {
+          changeRows.add(_buildChangeRow(context, toProduct.toString(), fromProduct, toProduct));
+        }
+        if (_answersChanged(fromProduct, toProduct)) {
+          final before = {for (final answer in fromProduct.buyerAnswers) answer.id: answer};
+          final after = {for (final answer in toProduct.buyerAnswers) answer.id: answer};
+          for (final id in {...before.keys, ...after.keys}) {
+            if (_sameAnswer(before[id], after[id])) continue;
+            final label = after[id]?.label ?? before[id]!.label;
+            changeRows.add(_buildProductRow(
+              '${toProduct.title} · $label: ${before[id]?.displayValue ?? '-'} → ${after[id]?.displayValue ?? '-'}',
+              null,
+              Theme.of(context).colorScheme.onSurface,
+            ));
+          }
+        }
       }
 
       // Only add section if there are actual changes for this ticket
       if (changeRows.isNotEmpty) {
         ticketWidgets.add(_buildTicketChangeSection(
-            context, ticketSymbol ?? '?', ticketNote, changeRows));
+            context, ticketSymbol, ticketNote, changeRows));
       }
     }
 

@@ -1,5 +1,12 @@
+import 'package:festapp_core/eshop.dart';
+
+typedef SoldProductAnswer = ({String id, String label, Object value, String displayValue});
+
 class OrderDataProductModel {
   final int? id;
+  final int? orderItemId;
+  final List<ProductBuyerField> buyerFields;
+  final List<SoldProductAnswer> buyerAnswers;
   final String? type;
 
   /// Charged net amount from the sold snapshot.
@@ -14,6 +21,9 @@ class OrderDataProductModel {
 
   OrderDataProductModel({
     this.id,
+    this.orderItemId,
+    this.buyerFields = const [],
+    this.buyerAnswers = const [],
     this.type,
     this.price,
     this.basePrice,
@@ -28,6 +38,13 @@ class OrderDataProductModel {
   factory OrderDataProductModel.fromJson(Map<String, dynamic> json) {
     return OrderDataProductModel(
       id: json['id'],
+      orderItemId: json['order_product_ticket_id'] as int?,
+      buyerFields: ProductBuyerField.readList(json['buyer_fields']),
+      buyerAnswers: [
+        for (final entry in json['buyer_answers'] as List? ?? const [])
+          (id: entry['id'] as String, label: entry['label'] as String,
+            value: entry['value'] as Object, displayValue: soldProductAnswerLabel(entry)),
+      ],
       type: json['type'],
       basePrice: double.tryParse('${json['base_price']}'),
       discountAmount: double.tryParse('${json['discount_amount']}') ?? 0,

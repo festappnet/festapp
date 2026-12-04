@@ -106,7 +106,7 @@ export class FormHelper {
                     t.fields.forEach(f => {
                          // Use price on object if available (set by FormSession lookup)
                          if (f.price !== undefined) {
-                             ticketPrice += parseFloat(f.price);
+                             ticketPrice += parseFloat(f.price) * (f.quantity ?? 1);
                          } 
                          
                          if (f.currency_code) currency = f.currency_code;
@@ -191,7 +191,7 @@ export class FormHelper {
                 if (!opt || !opt.data || !opt.data.meta_surcharge) return;
                 const ms = opt.data.meta_surcharge;
                 const amount = typeof ms.amount === 'number' ? ms.amount : parseFloat(ms.amount);
-                add(amount, ms.currency || DEFAULT_META_SURCHARGE_CURRENCY);
+                add(amount * (f.quantity ?? 1), ms.currency || DEFAULT_META_SURCHARGE_CURRENCY);
             });
         };
 

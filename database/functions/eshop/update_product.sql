@@ -83,6 +83,8 @@ BEGIN
       description   = COALESCE(p_input->>'description',   p.description),
       price         = COALESCE(NULLIF(p_input->>'price', '')::NUMERIC, p.price),
       currency_code = COALESCE(p_input->>'currency_code', p.currency_code),
+      buyer_fields  = COALESCE(p_input->'buyer_fields',p.buyer_fields),
+      max_per_participant = COALESCE(public.product_quantity_limit_internal(p_input->'max_per_participant'),p.max_per_participant),
       data          = COALESCE(p_input->'data',           p.data),
       product_type  = COALESCE(NULLIF(p_input->>'product_type', '')::BIGINT, p.product_type),
       "order"       = COALESCE(NULLIF(p_input->>'order', '')::INT,  p."order"),
@@ -112,6 +114,7 @@ BEGIN
     END IF;
     PERFORM public.notification_center_product_capacity_internal(v_product_id);
     PERFORM public.enqueue_wallet_scope_internal(v_occasion_id);
+    PERFORM public.assert_product_quantity_config_internal(v_product_id);
     RETURN v_product_id;
 
   -- CASE 2: Product was NOT found (v_product_id was NULL or was an ID that doesn't exist)
@@ -168,7 +171,7 @@ BEGIN
       description,
       price,
       currency_code,
-      data,
+      data, buyer_fields, max_per_participant,
       product_type,
       "order",
       maximum,
@@ -181,7 +184,7 @@ BEGIN
       p_input->>'description',
       NULLIF(p_input->>'price', '')::NUMERIC,
       p_input->>'currency_code',
-      p_input->'data',
+      p_input->'data', p_input->'buyer_fields',coalesce(public.product_quantity_limit_internal(p_input->'max_per_participant'),1),
       v_product_type_id, -- We already extracted and validated this
       NULLIF(p_input->>'order', '')::INT,
       NULLIF(p_input->>'maximum', '')::INT,
@@ -199,6 +202,7 @@ BEGIN
     END IF;
     PERFORM public.notification_center_product_capacity_internal(v_product_id);
     PERFORM public.enqueue_wallet_scope_internal(v_occasion_id);
+    PERFORM public.assert_product_quantity_config_internal(v_product_id);
     RETURN v_product_id;
 
   END IF;

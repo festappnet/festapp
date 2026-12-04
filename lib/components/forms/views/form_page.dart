@@ -79,6 +79,7 @@ import '../models/holder_models/form_holder.dart';
 import '../models/holder_models/ticket_holder.dart';
 import '../form_strings.dart';
 import '../widgets_view/form_page_fields.dart';
+import '../widgets_view/product_buyer_inputs.dart';
 import 'order_finish_screen.dart';
 
 @RoutePage()
@@ -119,6 +120,7 @@ class _FormPageState extends State<FormPage> {
   bool get _paymentReviewRequired => _paymentChangeReason != null;
   bool _refreshingChangedForm = false;
   bool _isLoading = false;
+  bool _submittingOrder = false;
   bool _formNotAvailable = false;
   int _formLoadGeneration = 0;
   bool _formLoadFailed = false;
@@ -842,10 +844,11 @@ class _FormPageState extends State<FormPage> {
 
     setState(() {
       _isLoading = true;
+      _submittingOrder = true;
     });
 
     final submittingController = formHolder!.controller!;
-    // Snapshot mounted form fields before persistence yields and loading hides them.
+    // Pin the submitted values while the draft stays mounted behind the dialog.
     var data = FormHelper.getDataFromForm(formHolder!);
     data = FormHelper.replaceSpotWithId(data);
     data[FormMetadata.metaSecret] =
@@ -986,6 +989,7 @@ class _FormPageState extends State<FormPage> {
     }
     setState(() {
       _isLoading = false;
+      _submittingOrder = false;
     });
   }
 
@@ -1068,7 +1072,7 @@ class _FormPageState extends State<FormPage> {
             (form?.definition.data?['design']?['presale_header'] != null)) &&
         !showPreview;
 
-    if (_isLoading) {
+    if (_isLoading && !_submittingOrder) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_formLoadFailed) {
@@ -1563,7 +1567,7 @@ class _FormPageState extends State<FormPage> {
             ? SafeArea(
                 child: SingleChildScrollView(child: _withIdentity(bodyContent)),
               )
-            : bodyContent,
+            : AbsorbPointer(absorbing: _submittingOrder, child: bodyContent),
         floatingActionButtonLocation: FloatingActionButtonLocation.endDocked,
         floatingActionButton: Padding(
           padding: EdgeInsets.only(bottom: 24),
@@ -1732,11 +1736,13 @@ class _FormPageState extends State<FormPage> {
       if (!mounted || formHolder != previousHolder) return;
       final holder = FormHolder.fromDefinition(refreshed.definition);
       holder.restorePage(previousHolder);
+      final buyerValues = <GlobalKey<FormBuilderState>, Map<String, Object>>{};
       void restoreFields(
         List<FieldHolder> target,
         List<FieldHolder> previous,
-        GlobalKey<FormBuilderState> key,
-      ) {
+        GlobalKey<FormBuilderState> key, {
+        Map<String, Object>? restoredBuyerValues,
+      }) {
         for (final field in target) {
           final old = previous.firstWhereOrNull(
             (candidate) => candidate.id == field.id,
@@ -1756,13 +1762,31 @@ class _FormPageState extends State<FormPage> {
                 .where(
                   (option) => ids.contains(option.id) && option.isAvailable,
                 )
-                .map((option) => option.id)
                 .toList();
-            field.defaultValue =
+            final multiple =
                 field.selectionType ==
-                    OptionsFieldProductSelectionType.selectMany
-                ? selected
-                : selected.firstOrNull;
+                OptionsFieldProductSelectionType.selectMany;
+            field.defaultValue = multiple
+                ? selected.map((option) => option.id).toList()
+                : selected.firstOrNull?.id;
+            if (restoredBuyerValues != null &&
+                old is OptionsFieldProductHolder) {
+              for (final product in multiple ? selected : selected.take(1)) {
+                final previousProduct = old.options
+                    .whereType<FormOptionProductModel>()
+                    .firstWhereOrNull((option) => option.id == product.id);
+                if (previousProduct == null) continue;
+                restoredBuyerValues.addAll(
+                  ProductBuyerInputs.valuesForRefresh(
+                    key.currentState,
+                    ProductBuyerInputs.scopeFor(field.id, product.id),
+                    previousFields: previousProduct.buyerFields,
+                    fields: product.buyerFields,
+                    quantityLimit: product.maxPerParticipant,
+                  ),
+                );
+              }
+            }
           } else if (field.fieldType != FormMetadata.fieldTypeSpot &&
               field.fieldType != FormMetadata.fieldTypeTicket) {
             field.defaultValue = value is FormOptionDefinition
@@ -1782,12 +1806,36 @@ class _FormPageState extends State<FormPage> {
         final fields = FormHolder.fromDefinition(refreshed.definition)
             .getTicket()!
             .fields;
-        restoreFields(fields, person.ticketValues, person.ticketKey);
+        final ticketKey = GlobalKey<FormBuilderState>();
+        final values = <String, Object>{};
+        restoreFields(
+          fields,
+          person.ticketValues,
+          person.ticketKey,
+          restoredBuyerValues: values,
+        );
+        final seat = refreshedSeats[person.seat?.seat?.id];
+        final previousProduct = person.seat?.seat?.product;
+        final product = seat?.seat?.product;
+        if (product != null &&
+            previousProduct != null &&
+            product.id != null &&
+            previousProduct.id == product.id) {
+          values.addAll(
+            ProductBuyerInputs.valuesForRefresh(
+              person.ticketKey.currentState,
+              ProductBuyerInputs.scopeFor('spot', product.id!),
+              previousFields: previousProduct.buyerFields ?? const [],
+              fields: product.buyerFields ?? const [],
+            ),
+          );
+        }
+        if (values.isNotEmpty) buyerValues[ticketKey] = values;
         return FormTicketModel(
           ticketValues: fields,
-          ticketKey: GlobalKey<FormBuilderState>(),
+          ticketKey: ticketKey,
           ticketId: person.ticketId,
-          seat: refreshedSeats[person.seat?.seat?.id],
+          seat: seat,
         );
       }).toList();
       formSession?.dispose();
@@ -1834,7 +1882,12 @@ class _FormPageState extends State<FormPage> {
         holder.controller!.updateTotalPrice = formSession!.recalculateTotals;
       });
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
+      if (!mounted || formHolder != holder) return;
+      // Apply once to mounted fields so deselecting and reselecting a product
+      // still clears its previous answers.
+      for (final entry in buyerValues.entries) {
+        entry.key.currentState?.patchValue(entry.value);
+      }
       formSession!.recalculateTotals();
       if (definitionChanged) {
         ScaffoldMessenger.of(context)
@@ -2190,15 +2243,12 @@ class _FormPageState extends State<FormPage> {
           if (mounted) loadData();
         });
       }
-      RouterService.canonicalizePublicLink(
-        'form',
-        widget.formLink,
-        form!.definition.link,
-      );
-      widget.formLink = form!.definition.link;
-      if (widget.formLink != null) {
+      final canonicalLink = form!.definition.link;
+      RouterService.canonicalizePublicLink('form', widget.formLink, canonicalLink);
+      if (canonicalLink != null) {
+        widget.formLink = canonicalLink;
         await RightsService.updateAppData(
-          formLink: widget.formLink,
+          formLink: canonicalLink,
           refreshOffline: false,
         );
       }

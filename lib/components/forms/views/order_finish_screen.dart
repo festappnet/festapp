@@ -1,3 +1,4 @@
+import '../widgets_view/product_buyer_inputs.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/discount_codes/discount_strings.dart';
@@ -418,6 +419,18 @@ class _FinishOrderScreenState extends State<FinishOrderScreen>
         email: email is String ? email.trim() : '',
         state: _deliveryState,
       );
+    } else if (_orderData?['errorCode'] == 'PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = productBuyerText('clientUpdate');
+    } else if (_orderData?['errorCode'] == 'PRODUCT_BUYER_ANSWER_REQUIRED') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = productBuyerText('answerRequired');
+    } else if ([
+      'PRODUCT_BUYER_ANSWER_INVALID', 'PRODUCT_BUYER_CUSTOMIZATION_INVALID',
+      'PRODUCT_QUANTITY_INVALID', 'ORDER_PRODUCT_QUANTITY_LIMIT',
+    ].contains(_orderData?['errorCode'])) {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = productBuyerText('answerInvalid');
     } else if (_orderData?['errorCode'] == 'STRIPE_RECIPIENT_CHANGED') {
       title = PaymentMethodStrings.reason('recipient_changed');
       subtitle = CommonStrings.refresh;

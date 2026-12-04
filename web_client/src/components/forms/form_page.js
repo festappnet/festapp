@@ -44,6 +44,7 @@ import { CountdownWidget } from './widgets/countdown_widget.js';
 // import { NotAvailableWidget } from './widgets/not_available_widget.js';
 import { FormRenderer } from './form_renderer.js';
 import { FormDataReader } from './form_data_reader.js';
+import { productBuyerCapability } from './product_customization.js';
 import { FormSession } from './form_session.js';
 import { RoomCapacityCheck } from './room_capacity.js';
 import { PriceWidget } from './widgets/price_widget.js';
@@ -1038,7 +1039,9 @@ export class FormPage extends Component {
                  }, () => {
                      this.analytics?.page?.('product');
                      if (this.identityFooter) this.pageHost.append(this.identityFooter.host);
-                 }, precalculatedPayload);
+                 }, precalculatedPayload, {
+                     spotProduct: id => this.currentSession?.spotModels.get(String(id))?.productModel,
+                 });
                  this.analytics?.review(precalculatedPayload, this.currentSession);
                  const previewContent = document.querySelector('#order-preview-overlay .order-preview-content');
                  if (previewContent && this.identityFooter) previewContent.append(this.identityFooter.host);
@@ -1130,7 +1133,7 @@ export class FormPage extends Component {
         const loader = this.showFullScreenLoader();
 
         // 3. Prepare Data
-        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1'], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
+        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1',productBuyerCapability], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
 
         if (!retrySubmission && metaPurchaseConsent) payload.metaPurchaseConsent = metaPurchaseConsent;
 
@@ -1272,7 +1275,7 @@ export class FormPage extends Component {
                  this.roomCapacity.show(result.data.errorCode, true);
                  return;
              }
-             if (!result.success && ['FORM_CAPACITY_EXCEEDED', 'STRIPE_PRICE_CHANGED', 'STRIPE_RECIPIENT_CHANGED', 'DISCOUNT_QUOTE_CHANGED', 'DISCOUNT_INVALID'].includes(result.data?.errorCode)) await this.refreshCapacityChoice(formModel, result.data.errorCode);
+             if (!result.success && ['FORM_CAPACITY_EXCEEDED', 'PRODUCT_CAPACITY_EXCEEDED', 'STRIPE_PRICE_CHANGED', 'STRIPE_RECIPIENT_CHANGED', 'DISCOUNT_QUOTE_CHANGED', 'DISCOUNT_INVALID'].includes(result.data?.errorCode)) await this.refreshCapacityChoice(formModel, result.data.errorCode);
              this.showFullScreenResult(result.success, result.data, formModel, payload.discount && result.data?.code===503 ? retryOriginal : null);
 
         }).catch(async e => {

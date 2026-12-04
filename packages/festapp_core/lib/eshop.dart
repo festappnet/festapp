@@ -1,4 +1,5 @@
 export 'src/eshop/product_model.dart';
+export 'src/eshop/product_buyer_field.dart';
 export 'src/eshop/product_type_model.dart';
 export 'src/eshop/product_inventory_context_model.dart';
 export 'src/eshop/product_price_change.dart';

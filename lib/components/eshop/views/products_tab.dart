@@ -1,3 +1,5 @@
+import 'package:easy_localization/easy_localization.dart';
+import 'package:fstapp/components/forms/widgets_editor/product_buyer_fields_editor.dart';
 import 'package:fstapp/components/discount_codes/discount_codes_dialog.dart';
 import 'package:fstapp/components/discount_codes/discount_strings.dart';
 import 'package:fstapp/components/eshop/eshop_column_ids.dart';
@@ -150,6 +152,25 @@ class _ProductsTabState extends State<ProductsTab>
 
   void _explicitReloaded() {
     if (mounted && _refreshAvailable) setState(() => _refreshAvailable = false);
+  }
+
+  Future<void> _openBuyerFields(ProductModel product) async {
+    if (_dirty || _dialogOpen || !RightsService.canUpdateOrders()) return;
+    _dialogOpen = true;
+    try {
+      final draft = await ProductBuyerFieldsEditor.show(context, product);
+      if (draft == null || !mounted || !RightsService.canUpdateOrders()) return;
+      await ExceptionHandler.guard(context, futureFunction: () =>
+          DbEshop.commands.saveProduct({
+            'id': product.id,
+            'expected_aggregate_version': product.aggregateVersion,
+            'buyer_fields': draft.buyerFields!.map((field) => field.toJson()).toList(),
+            'max_per_participant': draft.maxPerParticipant,
+          }));
+    } finally {
+      _dialogOpen = false;
+      if (mounted) await _refresh(force: true);
+    }
   }
 
   Future<void> _openPlans(int id) async {
@@ -385,6 +406,24 @@ class _ProductsTabState extends State<ProductsTab>
         },
       ),
     );
+
+    newController.columns.add(TrinaColumn(
+      title: 'ProductBuyerFields.title'.tr(),
+      field: EshopColumnIds.PRODUCT_MODEL_REFERENCE,
+      type: TrinaColumnType.text(),
+      readOnly: true,
+      enableSorting: false,
+      enableFilterMenuItem: false,
+      renderer: (cell) {
+        final record = cell.cell.value as ProductGridRecord;
+        return TextButton(
+          onPressed: RightsService.canUpdateOrders() && !_dirty
+              ? () => _openBuyerFields(record.product)
+              : null,
+          child: Text('ProductBuyerFields.title'.tr()),
+        );
+      },
+    ));
 
     newController.reloadGeneration.addListener(_explicitReloaded);
 

@@ -1,3 +1,4 @@
+import 'package:fstapp/components/forms/widgets_view/product_buyer_inputs.dart';
 import 'package:fstapp/components/_shared/copy_button.dart';
 import 'package:fstapp/components/_shared/async_download_button.dart';
 
@@ -108,6 +109,9 @@ void main() {
     bool dark = false,
     Size size = const Size(1000, 1400),
     VoidCallback? onClose,
+    String Function()? revision,
+    List<Map<String, dynamic>> Function()? soldProducts,
+    Future<dynamic> Function(Map<String, dynamic>)? editBuyerAnswers,
   }) async {
     await tester.binding.setSurfaceSize(size);
     final previous = RightsService.occasionLinkModelNotifier.value;
@@ -124,6 +128,8 @@ void main() {
       orderId: 42,
       occasionId: 71,
       read: (name, args) async {
+        if (name == 'update_order_product_buyer_answers_client_sync_v1' &&
+            editBuyerAnswers != null) return editBuyerAnswers(args);
         expect(name, 'get_order_admin_detail');
         expect(args, {'p_order': 42, 'p_occasion': 71});
         return {
@@ -153,6 +159,7 @@ void main() {
               'waitlistSummary': {'counts': waitlistCounts},
             'form': {'id': 88, 'title': 'Přihláška na ples'},
             'capabilities': {'write': writable},
+            'orderRevision': revision?.call(),
             'payment':
                 paymentOverride ??
                 {'status': 'known', 'received': 0, 'totalOutstanding': price},
@@ -175,9 +182,14 @@ void main() {
                       ? 'T-${100 + i}'
                       : null,
                   'state': ticketState,
+                  if (soldProducts != null)
+                    'items': [
+                      for (final product in soldProducts())
+                        {'id': product['order_product_ticket_id'], 'canEditBuyerAnswers': true},
+                    ],
                   'snapshot': {
                     'products':
-                        productsOverride ??
+                        soldProducts?.call() ?? productsOverride ??
                         [
                           {
                             'id': 501,
@@ -251,6 +263,66 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('product correction retries the same command and refreshes a conflict', (tester) async {
+    var revision = 'rev-1';
+    var note = 'For Alex';
+    final requests = <Map<String, dynamic>>[];
+    await open(
+      tester, language: 'en', writable: true,
+      revision: () => revision,
+      soldProducts: () => [
+        {
+          'id': 501, 'order_product_ticket_id': 800, 'title': 'Festival shirt',
+          'price': 250, 'buyer_fields': [
+            {'id': 'note', 'type': 'text', 'label': 'Dedication', 'required': true},
+          ],
+          'buyer_answers': [
+            {'id': 'note', 'type': 'text', 'label': 'Dedication', 'value': note},
+          ],
+        },
+      ],
+      editBuyerAnswers: (args) async {
+        requests.add(args);
+        if (requests.length == 1) throw StateError('Lost response');
+        if (requests.length == 2) {
+          revision = 'rev-2';
+          note = 'Updated by a colleague';
+          return {'code': 409, 'data': {'reason': 'ORDER_CHANGED_RELOAD_REQUIRED'}};
+        }
+        note = (args['p_customization'] as Map)['note'] as String;
+        revision = 'rev-3';
+        return {'code': 200};
+      },
+    );
+    final edit = find.byTooltip(productBuyerText('editAnswers')).first;
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final input = find.byType(EditableText).last;
+    await tester.enterText(input, 'Draft from this device');
+    final save = find.widgetWithText(FilledButton, CommonStrings.save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(2));
+    expect(requests[0], requests[1]);
+    expect(requests[0]['p_order_item'], 800);
+    expect(requests[0]['p_expected_revision'], 'rev-1');
+    expect(requests[0]['p_customization'], {'note': 'Draft from this device'});
+    expect(find.text('Draft from this device'), findsOneWidget);
+    await tester.tap(find.text('Load saved answers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Updated by a colleague'), findsOneWidget);
+    await tester.enterText(input, 'Final dedication');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(3));
+    expect(requests.last['p_expected_revision'], 'rev-2');
+    expect(requests.last['p_command_id'], isNot(requests.first['p_command_id']));
+    expect(find.text('Dedication: Final dedication'), findsWidgets);
+  });
 
   testWidgets(
     'absent name and additional questions do not create empty overview sections',

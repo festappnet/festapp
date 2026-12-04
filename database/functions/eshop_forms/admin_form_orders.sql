@@ -39,9 +39,12 @@ CREATE OR REPLACE FUNCTION public.preview_form_order_internal(p_form bigint,p_in
 RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE result jsonb; quote jsonb; facts jsonb; snap jsonb;
 BEGIN
- facts:=public.form_order_facts_internal(p_form);
+ -- Both entry points hold the catalog locks. Bind the administrative quote
+ -- to the current sale configuration, including blueprint-only products.
+ facts:=public.form_order_facts_internal(p_form)||jsonb_build_object(
+   'formRevision',public.get_customer_form_revision_internal(p_form,'sale'));
  BEGIN
-  result:=public.create_ticket_order_command_internal(public.form_order_input_internal(p_form,p_input),extensions.gen_random_uuid(),extensions.gen_random_uuid(),NULL);
+  result:=public.create_ticket_order_command_internal(public.form_order_input_internal(p_form,p_input),extensions.gen_random_uuid(),extensions.gen_random_uuid(),jsonb_build_object('form',p_form,'actor',auth.uid()));
   IF (result->>'code')::int=200 THEN quote:=public.form_order_quote_internal((result#>>'{data,order,id}')::bigint); END IF;
   RAISE SQLSTATE 'P0F90' USING MESSAGE='rollback administrative order quote';
  EXCEPTION WHEN SQLSTATE 'P0F90' THEN NULL; END;

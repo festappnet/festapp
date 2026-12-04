@@ -4029,6 +4029,11 @@
       "anon": true,
       "authenticated": true,
       "service_role": true
+    },
+    "public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4105,7 +4110,8 @@
     "database/functions/eshop_bank_sync/bank_sync_email_confirmation.sql",
     "database/functions/user_permissions/buyer_email.sql",
     "database/functions/buyer_email/commands.sql",
-    "database/functions/buyer_email/delivery.sql"
+    "database/functions/buyer_email/delivery.sql",
+    "database/functions/eshop_orders/product_buyer_answers.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

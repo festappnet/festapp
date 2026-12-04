@@ -40,6 +40,9 @@ import 'order_email_repair_dialog.dart';
 import 'order_history_dialog.dart';
 import 'transactions_dialog.dart';
 import 'products_dialog.dart';
+import 'order_product_buyer_answers_dialog.dart';
+import '../models/order_data_product_model.dart';
+import '../../forms/widgets_view/product_buyer_inputs.dart';
 import 'order_admission_dialog.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'waitlist_order_detail.dart';
@@ -432,6 +435,49 @@ class _OrderDetailViewState extends State<OrderDetailView>
         OrderDetailStrings.admissionReason(reason ?? 'ADMISSION_DATA_AMBIGUOUS', multiple: multiple);
   }
 
+  Widget _orderedProduct(Map<String, dynamic> ticket, Map<String, dynamic> snapshot) {
+    final product = OrderDataProductModel.fromJson(snapshot);
+    final ticketId = ticket['id'] as int;
+    final edit = c.busy || c.stale
+        ? null
+        : d.productBuyerEdit(ticketId, product.orderItemId);
+    final price = Text(money(snapshot['price']));
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(product.title ?? ''),
+      subtitle: product.buyerAnswers.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final answer in product.buyerAnswers)
+                  Text('${answer.label}: ${answer.displayValue}'),
+              ],
+            ),
+      trailing: edit == null
+          ? price
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                price,
+                IconButton(
+                  tooltip: productBuyerText('editAnswers'),
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => OrderProductBuyerAnswersDialog(
+                      controller: c,
+                      ticketId: ticketId,
+                      edit: edit,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
   Widget _orderedProducts(Map<String, dynamic> ticket) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -443,12 +489,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
       if (detailRows(ticket['snapshot']?['products']).isEmpty)
         Text(OrderDetailStrings.text('products_missing')),
       for (final product in detailRows(ticket['snapshot']?['products']))
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(product['title'] ?? ''),
-          trailing: Text(money(product['price'])),
-        ),
+        _orderedProduct(ticket, product),
       if (_canEditProducts(ticket)) _editProductsButton(ticket),
       if (_canChangeAdmission(ticket)) _admissionButton(ticket),
     ],
@@ -835,11 +876,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                     for (final product in detailRows(
                       ticket['snapshot']?['products'],
                     ))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(product['title'] ?? ''),
-                        trailing: Text(money(product['price'])),
-                      ),
+                      _orderedProduct(ticket, product),
                     if ((_issuesTickets || d.plans.isNotEmpty) &&
                         !d.places.any(
                           (p) =>

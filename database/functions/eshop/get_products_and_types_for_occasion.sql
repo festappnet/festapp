@@ -46,7 +46,7 @@ BEGIN
              'description', p.description,
              'short_title', p.data->>'short_title',
              'product_type', p.product_type,
-             'data', p.data,
+             'data', p.data,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',p.max_per_participant,'allows_quantity',public.product_allows_quantity_internal(p.id,p.product_type),
              'price', p.price,
              'price_changes', (SELECT COALESCE(json_agg(pc ORDER BY pc.change_time,pc.id),'[]'::json)
                FROM eshop.planned_changes pc WHERE pc.subject_id=p.id AND pc.change_type='products.price' AND NOT pc.applied),

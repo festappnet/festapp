@@ -19,7 +19,12 @@ final class LiveModel: ObservableObject {
         let product: String?
         let source: Source
         let hasTickets: Bool
+        let ordinal: Int
         var isPreview = false
+
+        var ordinalLabel: String {
+            "\(ordinal). " + (hasTickets ? "vstupenka" : "účastník")
+        }
 
         var headline: String {
             if isPreview { return "Náhled oslavy" }
@@ -162,14 +167,15 @@ final class LiveModel: ObservableObject {
         updateDemoCapacity()
         let product = rosterAlerts ? nil : products.first(where: { $0.id == productID })?.title
         enqueueCelebrations([Celebration(name: name, product: product, source: rosterAlerts ? .roster : .checkout,
-                                         hasTickets: demoHasTickets && !rosterAlerts)])
+                                         hasTickets: demoHasTickets && !rosterAlerts, ordinal: demoParticipants.count)])
     }
 
     func previewCelebration() {
         guard fullScreenCelebrations, celebration == nil else { return }
         let name = nameStyle.format(givenName: "Eliška", surname: "Nováková")
         enqueueCelebrations([Celebration(name: name, product: nil, source: .checkout,
-                                         hasTickets: hasTickets == true, isPreview: true)])
+                                         hasTickets: hasTickets == true,
+                                         ordinal: (checkoutCount ?? count ?? 24) + 1, isPreview: true)])
     }
 
     private func updateDemoCapacity() {
@@ -523,12 +529,12 @@ final class LiveModel: ObservableObject {
         let change = checkoutTracker.update(snapshot.selectionIDs.map { Participant(id: String($0), createdAt: "") })
         guard !rosterAlerts, !change.arrivals.isEmpty else { return catalogueCurrent }
         let arrivals = Set(change.arrivals.map(\.id))
-        let matching = snapshot.selections.filter { arrivals.contains(String($0.id)) }
         let activeProduct = requestedProduct?.id == productID ? requestedProduct : nil
-        enqueueCelebrations(matching.map { selection in
-            Celebration(name: style == nameStyle ? selection.displayName : nil,
-                        product: selection.selectedProduct ? activeProduct?.title : nil,
-                        source: .checkout, hasTickets: snapshot.hasTickets)
+        enqueueCelebrations(snapshot.selections.enumerated().compactMap { index, selection in
+            guard arrivals.contains(String(selection.id)) else { return nil }
+            return Celebration(name: style == nameStyle ? selection.displayName : nil,
+                               product: selection.selectedProduct ? activeProduct?.title : nil,
+                               source: .checkout, hasTickets: snapshot.hasTickets, ordinal: index + 1)
         })
         return catalogueCurrent
     }
@@ -620,8 +626,9 @@ final class LiveModel: ObservableObject {
     }
 
     private func announceRoster(_ change: SnapshotChange) {
-        enqueueCelebrations(change.arrivals.map {
-            Celebration(name: $0.name, product: nil, source: .roster, hasTickets: false)
+        enqueueCelebrations(change.arrivals.enumerated().map { index, participant in
+            Celebration(name: participant.name, product: nil, source: .roster,
+                        hasTickets: false, ordinal: change.count - index)
         })
     }
 

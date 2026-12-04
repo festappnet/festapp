@@ -27,7 +27,11 @@ export class FormValidator {
              // For Checkbox/Radio, we need to check group if required
              // But usually required applies to the GROUP. 
              // If individual checkbox is required (e.g. Terms), check checked.
-             if (target.type === 'checkbox' && isRequired) {
+             const multiple = target.closest('[data-product-multiple]');
+             if (isRequired && multiple) {
+                 nowValid = !!multiple.querySelector('input:checked');
+                 if (!nowValid) failureReason = FormStrings.fieldCannotBeEmpty;
+             } else if (target.type === 'checkbox' && isRequired) {
                  nowValid = target.checked;
                  if (!nowValid) failureReason = FormStrings.fieldCannotBeEmpty;
              } else if (target.type === 'radio' && isRequired) {
@@ -162,7 +166,7 @@ export class FormValidator {
                 // --- Manual Required Check (replacing native input.required) ---
                 if (el.dataset.required === 'true') {
                     let valid = true;
-                    if (el.type === 'radio') {
+                    if (el.type === 'radio' || el.closest('[data-product-multiple]')) {
                         // Check if ANY in group is checked (skip if already validated group via name)
                          const group = form.querySelectorAll(`input[name="${el.name}"]`);
                          valid = Array.from(group).some(i => i.checked);

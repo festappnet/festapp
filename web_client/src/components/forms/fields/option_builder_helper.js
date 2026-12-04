@@ -76,7 +76,7 @@ export class OptionBuilderHelper {
 
         // Full wrapper clickability
         wrapper.onclick = (e) => {
-            if (e.target !== input && e.target.tagName !== 'LABEL' && !e.target.closest('label')) {
+            if (e.target !== input && !e.target.closest('label, [data-product-customization]')) {
                 input.click();
             }
         };

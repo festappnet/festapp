@@ -1,5 +1,9 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_form_builder/flutter_form_builder.dart';
+import 'package:fstapp/components/forms/widgets_view/product_buyer_inputs.dart';
+import 'package:fstapp/widgets/standard_dialog.dart';
 import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/eshop/db_eshop.dart';
 import 'package:fstapp/components/eshop/orders_strings.dart';
@@ -13,15 +17,23 @@ bool isTicketAddon(ProductModel product) =>
     (product.productTypeId != null || product.productTypeString != null) &&
     product.productTypeString != ProductModel.spotType;
 
+typedef TicketProductAddition = ({
+  ProductModel product,
+  int quantity,
+  Map<String, Object> answers,
+});
+
 class SearchProductsScreen extends StatefulWidget {
   final int ticketId;
   final List<ProductModel> alreadySelected;
+  final Set<int> pendingProductIds;
   final Future<List<ProductModel>?> Function(int)? loadProducts;
   const SearchProductsScreen({
     super.key,
     required this.ticketId,
     required this.alreadySelected,
     this.loadProducts,
+    this.pendingProductIds = const {},
   });
 
   @override
@@ -32,6 +44,7 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
   List<ProductModel> _all = [], _filt = [];
   final Set<int> _sel = {};
   bool _loading = true;
+  bool _confirming = false;
   Timer? _debounce;
 
   @override
@@ -49,10 +62,19 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final list =
-        await (widget.loadProducts ?? DbEshop.getProductsForTicketAllAvailable)(widget.ticketId) ?? [];
+        await (widget.loadProducts ?? DbEshop.getProductsForTicketAllAvailable)(
+          widget.ticketId,
+        ) ??
+        [];
     if (!mounted) return;
-    _all = list.where((p) => isTicketAddon(p) &&
-        !widget.alreadySelected.any((item) => item.id == p.id)).toList();
+    _all = list
+        .where(
+          (p) =>
+              isTicketAddon(p) &&
+              !widget.pendingProductIds.contains(p.id) &&
+              _remaining(p) > 0,
+        )
+        .toList();
     _filt = _all;
     setState(() => _loading = false);
   }
@@ -63,12 +85,14 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
       final normalizedQuery = Utilities.removeDiacritics(q.toLowerCase());
       setState(() {
         _filt = _all.where((p) {
-          final normalizedTitle =
-              Utilities.removeDiacritics(p.title?.toLowerCase() ?? "");
+          final normalizedTitle = Utilities.removeDiacritics(
+            p.title?.toLowerCase() ?? "",
+          );
           final normalizedType = Utilities.removeDiacritics(
-              p.productTypeTitleString?.toLowerCase() ?? "");
-          final inPrice = p.price?.toString().contains(normalizedQuery) ??
-              false; // Price conversion is tricky for diacritics, keeping original logic here.
+            p.productTypeTitleString?.toLowerCase() ?? "",
+          );
+          final inPrice =
+              p.price?.toString().contains(normalizedQuery) ?? false; // Price conversion is tricky for diacritics, keeping original logic here.
 
           return normalizedTitle.contains(normalizedQuery) ||
               normalizedType.contains(normalizedQuery) ||
@@ -88,12 +112,78 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
     });
   }
 
-  void _confirm() {
+  int _remaining(ProductModel product) =>
+      (product.maxPerParticipant ?? 1) -
+      widget.alreadySelected.where((item) => item.id == product.id).length;
+
+  List<ProductBuyerField> _fields(ProductModel product) =>
+      product.buyerFields ?? const [];
+
+  String _scope(ProductModel product) => 'addon:${product.id}';
+
+  Future<void> _confirm() async {
     final picked = _all.where((p) => _sel.contains(p.id)).toList();
-    final newOnes = picked
-        .where((p) => !widget.alreadySelected.any((o) => o.id == p.id))
-        .toList();
-    Navigator.of(context).pop(newOnes);
+    if (picked.isEmpty || _confirming) return;
+    if (!picked.any((p) => _remaining(p) > 1 || _fields(p).isNotEmpty)) {
+      Navigator.of(context).pop(<TicketProductAddition>[
+        for (final product in picked)
+          (product: product, quantity: 1, answers: {}),
+      ]);
+      return;
+    }
+
+    setState(() => _confirming = true);
+    final form = GlobalKey<FormBuilderState>();
+    final additions = await showDialog<List<TicketProductAddition>>(
+      context: context,
+      builder: (context) => StandardDialog(
+        title: Text(CommonStrings.products),
+        content: SingleChildScrollView(
+          child: FormBuilder(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final product in picked) ...[
+                  Text(product.title ?? ''),
+                  ProductBuyerInputs(
+                    scope: _scope(product),
+                    fields: _fields(product),
+                    quantityLimit: _remaining(product),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                FilledButton(
+                  onPressed: () {
+                    if (form.currentState?.validate() != true) return;
+                    Navigator.of(context).pop(<TicketProductAddition>[
+                      for (final product in picked)
+                        (
+                          product: product,
+                          quantity: ProductBuyerInputs.readQuantity(
+                            form.currentState,
+                            _scope(product),
+                          ),
+                          answers: ProductBuyerInputs.readAnswers(
+                            form.currentState,
+                            _scope(product),
+                            _fields(product),
+                          ),
+                        ),
+                    ]);
+                  },
+                  child: Text(CommonStrings.confirm),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _confirming = false);
+    if (additions != null) Navigator.of(context).pop(additions);
   }
 
   @override
@@ -103,10 +193,12 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
         title: Text(CommonStrings.products),
         actions: [
           TextButton(
-            onPressed: _confirm,
-            child: Text(CommonStrings.confirm,
-                style: const TextStyle(color: Colors.white)),
-          )
+            onPressed: _sel.isEmpty || _confirming ? null : _confirm,
+            child: Text(
+              CommonStrings.confirm,
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
         ],
       ),
       body: Column(
@@ -118,8 +210,9 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
                 labelText: CommonStrings.search,
                 hintText: OrdersStrings.searchProductsHint,
                 prefixIcon: const Icon(Icons.search),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               onChanged: _search,
             ),
@@ -128,28 +221,30 @@ class _SearchProductsScreenState extends State<SearchProductsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _filt.isEmpty
-                    ? Center(child: Text(OrdersStrings.noProductsFound))
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        itemCount: _filt.length,
-                        separatorBuilder: (_, __) => const Divider(height: 0),
-                        itemBuilder: (_, i) {
-                          final p = _filt[i];
-                          return CheckboxListTile(
-                            controlAffinity: ListTileControlAffinity.leading,
-                            value: _sel.contains(p.id),
-                            onChanged: (_) => _toggle(p.id!),
-                            title: Text(p.title ?? ""),
-                            subtitle: Text(p.productTypeTitleString ?? ""),
-                            secondary: Text(
-                              Utilities.formatPrice(context, p.price ?? 0,
-                                  decimalDigits: 2),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          );
-                        },
-                      ),
+                ? Center(child: Text(OrdersStrings.noProductsFound))
+                : ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: _filt.length,
+                    separatorBuilder: (_, __) => const Divider(height: 0),
+                    itemBuilder: (_, i) {
+                      final p = _filt[i];
+                      return CheckboxListTile(
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _sel.contains(p.id),
+                        onChanged: (_) => _toggle(p.id!),
+                        title: Text(p.title ?? ""),
+                        subtitle: Text(p.productTypeTitleString ?? ""),
+                        secondary: Text(
+                          Utilities.formatPrice(
+                            context,
+                            p.price ?? 0,
+                            decimalDigits: 2,
+                          ),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

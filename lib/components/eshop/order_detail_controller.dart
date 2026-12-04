@@ -9,6 +9,8 @@ import 'order_commands.dart';
 import 'order_contact_controller.dart';
 import 'order_detail_strings.dart';
 
+enum ProductBuyerSave { saved, conflict, unavailable }
+
 typedef OrderResponseDraft = ({
   int fieldId,
   Object? expectedAnswer,
@@ -148,8 +150,38 @@ class OrderDetailController extends ChangeNotifier {
     }
   }
 
-  /// One user action, using the existing owners. A confirmed draft is cleaned
-  /// before readback; later failure leaves only the remaining work pending.
+  Future<ProductBuyerSave> saveProductBuyerAnswers({
+    required int ticketId,
+    required int itemId,
+    required String revision,
+    required String commandId,
+    required Map<String, Object> answers,
+  }) async {
+    if (!validContext || stale || busy || detail?.canWrite != true) return ProductBuyerSave.unavailable;
+    setBusy(true);
+    try {
+      final result = await _rpc('update_order_product_buyer_answers_client_sync_v1', {
+        'p_order': orderId,
+        'p_ticket': ticketId,
+        'p_order_item': itemId,
+        'p_expected_revision': revision,
+        'p_customization': answers,
+        'p_command_id': commandId,
+      });
+      if (result is Map && result['code'] == 200) {
+        await load();
+        return ProductBuyerSave.saved;
+      }
+      if (result is Map && result['code'] == 409 &&
+          result['data']?['reason'] == 'ORDER_CHANGED_RELOAD_REQUIRED') {
+        return await load() ? ProductBuyerSave.conflict : ProductBuyerSave.unavailable;
+      }
+      return ProductBuyerSave.unavailable;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   Future<void> saveDrafts() async {
     if (busy || stale || !validContext || detail == null) {
       throw StateError(OrderDetailStrings.text('responses_unavailable'));

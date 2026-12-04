@@ -110,6 +110,7 @@ class FormHolder {
         'cash_reservations',
         'no_payment_deadline',
         'form_pages_v1',
+        'product_buyer_fields_v1',
       ],
       if (formRevision != null) 'form_revision': formRevision,
     };
@@ -302,6 +303,8 @@ class FormHolder {
                     orderedCount: p.orderedCount,
                     isDynamicallyAvailable: p.isDynamicallyAvailable,
                     data: p.data,
+                    buyerFields: p.buyerFields ?? const [],
+                    maxPerParticipant: p.maxPerParticipant ?? 1,
                     type: FormMetadata.fieldTypeProductType,
                     description: p.description,
                   ))

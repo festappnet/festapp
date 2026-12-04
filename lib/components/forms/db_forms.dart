@@ -303,12 +303,13 @@ class DbForms {
             'cash_reservations',
             'no_payment_deadline',
             'form_pages_v1',
+            'product_buyer_fields_v1',
           ],
         },
       },
     );
 
-    if (response["code"] == 200 || response["code"] == 400) {
+    if (response["code"] == 200 || response["code"] == 400 || response["code"] == 426) {
       var form = FormBundle.fromJson(response["data"]);
       return form;
     }

@@ -262,10 +262,10 @@ export class FormDataLayer {
     // comparison. Only the aggregated public items are passed to measurement.
     lines(payload = {}, session) {
         const fields = [], tickets = [];
-        const choose = (target, value, selectionKey, fallback) => {
+        const choose = (target, value, selectionKey, fallback, quantity = 1) => {
             for (const id of Array.isArray(value) ? value : String(value ?? '').split(' | ')) {
                 const item = this.#product(id, fallback);
-                if (item) target.push({selectionKey, item});
+                if (item) for (let unit = 0; unit < quantity; unit++) target.push({selectionKey, item});
             }
         };
         for (const field of payload?.fields || []) {
@@ -280,7 +280,7 @@ export class FormDataLayer {
             // with the reserved seat's product last for each ticket.
             for (const field of ticket.fields || []) {
                 if (Object.prototype.hasOwnProperty.call(field,'product_type')) {
-                    choose(tickets,field.product_type,`ticket:${ticketKey}:${field._subFieldId ?? ''}`,state?._blueprintProduct);
+                    choose(tickets,field.product_type,`ticket:${ticketKey}:${field._subFieldId ?? ''}`,state?._blueprintProduct, field.quantity);
                 }
             }
             if (ticket.spot) {

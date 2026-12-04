@@ -28,7 +28,12 @@ BEGIN
   BEGIN
     v_result:=public.update_ticket_products_internal_v1(p_ticket,p_products);
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM NOT IN ('ADMISSION_CHANGE_REQUIRES_COMMAND','ADMISSION_DATA_AMBIGUOUS') THEN RAISE; END IF;
+    IF left(SQLERRM,1)='{' AND (SQLERRM::jsonb->>'errorCode') IN (
+      'PRODUCT_BUYER_ANSWER_REQUIRED','PRODUCT_BUYER_ANSWER_INVALID','PRODUCT_BUYER_CUSTOMIZATION_INVALID','PRODUCT_QUANTITY_INVALID') THEN
+      RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',400,SQLERRM::jsonb);
+    END IF;
+    IF SQLERRM NOT IN ('ADMISSION_CHANGE_REQUIRES_COMMAND','ADMISSION_DATA_AMBIGUOUS',
+      'ORDER_PRODUCT_UNIT_ID_REQUIRED','ORDER_PRODUCT_UNIT_MISMATCH','PRODUCT_QUANTITY_INVALID','ORDER_PRODUCT_QUANTITY_LIMIT') THEN RAISE; END IF;
     RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,jsonb_build_object('reason',SQLERRM));
   END;
   RETURN public.complete_private_inventory_mutation_v1(p_command_id,v_occasion,

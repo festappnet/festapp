@@ -90,6 +90,8 @@ BEGIN
  LOOP
   IF item.occasion IS DISTINCT FROM oc OR item.type_occasion IS DISTINCT FROM oc OR item.is_hidden
    OR item.price IS NULL OR item.price<0 OR (NOT item.seated AND NOT item.offered) THEN RAISE EXCEPTION 'BATCH_PRODUCT_UNAVAILABLE'; END IF;
+  IF EXISTS(SELECT 1 FROM eshop.products p WHERE p.id=item.product AND jsonb_array_length(p.buyer_fields)>0) THEN
+    RAISE EXCEPTION 'BATCH_PRODUCT_BUYER_FIELDS_UNSUPPORTED'; END IF;
   IF item.maximum>0 AND item.occupied+item.selected>item.maximum THEN RAISE EXCEPTION 'PRODUCT_CAPACITY_EXCEEDED'; END IF;
   IF currency IS NULL THEN currency:=item.currency_code;
   ELSIF currency IS DISTINCT FROM item.currency_code THEN RAISE EXCEPTION 'BATCH_CURRENCY_MISMATCH'; END IF;

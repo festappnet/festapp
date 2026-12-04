@@ -134,14 +134,32 @@ BEGIN
    'previousTotal',CASE WHEN h.price IS DISTINCT FROM h.previous_price AND h.previous_state IS NOT NULL THEN h.previous_price END,
    'total',h.price,'currency',h.currency_code,
    'itemsChanged',h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items,
-   'itemsBefore',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN h.previous_items END,
-   'itemsAfter',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN h.items END,
+   'itemsBefore',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN
+     (SELECT jsonb_agg(i-'_answerFields' ORDER BY n) FROM jsonb_array_elements(h.previous_items) WITH ORDINALITY a(i,n)) END,
+   'itemsAfter',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN
+     (SELECT jsonb_agg((i-'_answerFields')||CASE WHEN changes.labels IS NOT NULL
+       THEN jsonb_build_object('buyerAnswersChanged',true,'changedBuyerFieldLabels',changes.labels)
+       ELSE '{}'::jsonb END ORDER BY n)
+      FROM jsonb_array_elements(h.items) WITH ORDINALITY a(i,n)
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(field->'label' ORDER BY pos) labels
+        FROM jsonb_array_elements(h.previous_items) prev,
+          LATERAL jsonb_array_elements(i->'_answerFields') WITH ORDINALITY fields(field,pos)
+        WHERE prev->>'orderItemId'=i->>'orderItemId' AND field->'value' IS DISTINCT FROM (
+          SELECT old->'value' FROM jsonb_array_elements(prev->'_answerFields') old WHERE old->'id'=field->'id')
+      ) changes ON true) END,
    'detailsChanged',h.previous_state IS NOT NULL AND h.details IS DISTINCT FROM h.previous_details)
   FROM (SELECT snapshots.*,lag(state) OVER w previous_state,lag(price) OVER w previous_price,
    lag(items) OVER w previous_items,lag(details) OVER w previous_details FROM (
     SELECT h.id,h.created_at,h."order",h.state,h.price,coalesce(h.currency_code,o.currency_code) currency_code,o.order_symbol,
-     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p->'id','ticketId',t->'id','ticketSymbol',CASE WHEN NOT public.ticket_transfer_completed_internal(
-      CASE WHEN t->>'id' ~ '^[0-9]{1,18}$' THEN (t->>'id')::bigint END) THEN t->>'ticket_symbol' END,'title',p->>'title','price',p->'price') ORDER BY t->>'id',p->>'id'),'[]')
+     (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p->'id','orderItemId',p->'order_product_ticket_id','ticketId',t->'id',
+      '_answerFields',CASE WHEN p ? 'buyer_fields' AND t->>'id' ~ '^[0-9]{1,18}$'
+       AND NOT public.ticket_transfer_completed_internal((t->>'id')::bigint)
+       THEN (SELECT jsonb_agg(jsonb_build_object('id',field->'id','label',field->'label','value',(
+          SELECT answer->'value' FROM jsonb_array_elements(p->'buyer_answers') answer WHERE answer->'id'=field->'id')) ORDER BY pos)
+          FROM jsonb_array_elements(p->'buyer_fields') WITH ORDINALITY fields(field,pos))
+       ELSE '[]'::jsonb END,'ticketSymbol',CASE WHEN NOT public.ticket_transfer_completed_internal(
+      CASE WHEN t->>'id' ~ '^[0-9]{1,18}$' THEN (t->>'id')::bigint END) THEN t->>'ticket_symbol' END,'title',p->>'title','price',p->'price') ORDER BY t->>'id',p->>'id',p->>'order_product_ticket_id'),'[]')
       FROM jsonb_array_elements(coalesce(h.data->'tickets','[]')) t
       CROSS JOIN LATERAL jsonb_array_elements(coalesce(t->'products','[]')) p) items,
      jsonb_build_object('fields',coalesce(h.data->'fields',h.data#>'{input_data,fields}'),'tickets',
@@ -174,7 +192,8 @@ BEGIN
   'answers',public.customer_order_answers_internal(f.id,o.data,false),
   'ticketIds',(SELECT coalesce(jsonb_agg(t.id ORDER BY t.id),'[]') FROM public.get_order_tickets_internal(o.id) t),
   'items',CASE WHEN o.state='preparing_payment' THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object(
-   'ticketId',t->'id','id',p->'id','title',p->>'title','spotTitle',p->>'spot_title','spotGroupTitle',p->>'spot_group_title','spotGroupKind',p->>'spot_group_kind','placement',p->'placement','isStanding',coalesce((p->>'is_standing')::boolean,false),'standingAreaTitle',p->>'standing_area_title','price',p->'price','basePrice',p->'base_price','discountAmount',p->'discount_amount','currency',p->>'currency_code') ORDER BY (t->>'id')::bigint,
+   'ticketId',t->'id','id',p->'id','orderItemId',p->'order_product_ticket_id',
+   'buyerAnswers',CASE WHEN NOT public.ticket_transfer_completed_internal((t->>'id')::bigint) THEN p->'buyer_answers' END,'title',p->>'title','spotTitle',p->>'spot_title','spotGroupTitle',p->>'spot_group_title','spotGroupKind',p->>'spot_group_kind','placement',p->'placement','isStanding',coalesce((p->>'is_standing')::boolean,false),'standingAreaTitle',p->>'standing_area_title','price',p->'price','basePrice',p->'base_price','discountAmount',p->'discount_amount','currency',p->>'currency_code') ORDER BY (t->>'id')::bigint,
     (SELECT min(coalesce(ff."order",0)) FROM public.form_fields ff WHERE ff.form=f.id AND ff.product_type=product.product_type) NULLS LAST,
     coalesce(product."order",0),product.id),'[]')
    FROM jsonb_array_elements(public.order_tickets_with_seating_internal(o.id,o.data->'tickets')) t CROSS JOIN LATERAL jsonb_array_elements(coalesce(t->'products','[]')) p

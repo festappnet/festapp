@@ -15,6 +15,15 @@ export function renderOverviewProducts(host, items, currency, money, {originalPr
         const label = node(row, 'span', item.title || '');
         const seating = orderItemSeatingText(item);
         if (seating) node(label, 'span', seating, 'overview-product-seating');
+        for (const answer of item.buyerAnswers ?? []) {
+            node(label, 'span', `${answer.label}: ${answer.optionLabels?.join(', ') ?? answer.optionLabel ?? answer.value}`, 'overview-product-seating');
+        }
+        if (item.buyerAnswersChanged) {
+            node(label, 'span', LocalizationService.tr('ProductBuyerFields.detailsChanged'), 'overview-product-seating');
+            for (const fieldLabel of item.changedBuyerFieldLabels ?? []) {
+                node(label, 'span', fieldLabel, 'overview-product-seating');
+            }
+        }
         node(row, 'strong', money(originalPrices ? item.basePrice ?? item.price : item.price, item.currency || currency), 'overview-product-price');
     }
 }
@@ -57,9 +66,11 @@ export function renderOverviewAnswers(host, answers = [], key) {
 // (the last sent snapshot), so its current-order diff cannot be reused here.
 export function overviewItemChanges(before = [], after = []) {
     const remaining = [...before], pending = [];
-    const sameIdentity = (a, b) => String(a.ticketId ?? '') === String(b.ticketId ?? '') && String(a.id ?? '') === String(b.id ?? '');
+    const sameIdentity = (a, b) => a.orderItemId != null && b.orderItemId != null
+        ? String(a.orderItemId) === String(b.orderItemId)
+        : String(a.ticketId ?? '') === String(b.ticketId ?? '') && String(a.id ?? '') === String(b.id ?? '');
     for (const item of after) {
-        const index = remaining.findIndex(old => sameIdentity(old, item) && old.title === item.title && Number(old.price) === Number(item.price) && old.currency === item.currency);
+        const index = remaining.findIndex(old => sameIdentity(old, item) && !item.buyerAnswersChanged && old.title === item.title && Number(old.price) === Number(item.price) && old.currency === item.currency);
         if (index >= 0) remaining.splice(index, 1); else pending.push(item);
     }
     const changes = [];

@@ -2,6 +2,8 @@
   "baselineManifest": "supabase/baseline/manifest.json",
   "operationsManifest": "automation/canonical-operation-sources.json",
   "additionalSources": [
+    "eshop/product_buyer_fields.sql",
+    "eshop_orders/product_buyer_answers.sql",
     "abuse/ticket_resend.sql",
     "eshop_forms/website_consent_bindings.sql",
     "eshop_forms/meta_purchase_matching.sql",

@@ -1,3 +1,4 @@
+import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/discount_codes/discount_summary.dart';
 
@@ -105,6 +106,19 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
       );
     }
     final data = _data!;
+    final productChanges = <({Map event, Map item, List<String> labels})>[
+      for (final event
+          in (data.data['timeline'] as List? ?? const []).whereType<Map>())
+        for (final item
+            in (event['itemsAfter'] as List? ?? const []).whereType<Map>())
+          if (item['changedBuyerFieldLabels'] case final List labels
+              when labels.isNotEmpty)
+            (
+              event: event,
+              item: item,
+              labels: labels.whereType<String>().toList(),
+            ),
+    ];
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -169,6 +183,10 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
                           paragraph(
                             '${item['title'] ?? ''}: ${order['discount'] != null ? formatDiscountPrice(context, (item['basePrice'] ?? item['price']) as num, item['currency'] ?? order['currency']) : money(item['price'], item['currency'])}',
                           ),
+                          for (final answer in item['buyerAnswers'] ?? [])
+                            paragraph(
+                              '${answer['label']}: ${soldProductAnswerLabel(answer)}',
+                            ),
                           if (orderItemSeatingText(item)
                               case final String seating)
                             Text(
@@ -212,6 +230,27 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
                       ],
                     ),
                   ),
+                ),
+              if (productChanges.isNotEmpty)
+                ExpansionTile(
+                  title: Text(text('history')),
+                  children: [
+                    for (final change in productChanges)
+                      ListTile(
+                        title: Text(change.item['title'] as String? ?? ''),
+                        subtitle: Text(
+                          [
+                            'ProductBuyerFields.detailsChanged'.tr(),
+                            ...change.labels,
+                            if (DateTime.tryParse('${change.event['at']}')
+                                case final date?)
+                              DateFormat.yMMMd(context.locale.toLanguageTag())
+                                  .add_jm()
+                                  .format(date.toLocal()),
+                          ].join('\n'),
+                        ),
+                      ),
+                  ],
                 ),
               if (!widget.offerInPage)
                 OrganizationIdentityFooter(

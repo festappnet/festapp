@@ -74,7 +74,7 @@ BEGIN
     -- 6. Proceed with fetching all required details
 
     -- Fetch the order details as JSON
-    SELECT row_to_json(o)
+    SELECT public.redact_product_buyer_data_internal(to_jsonb(o))
       INTO order_json
     FROM eshop.orders o
     WHERE o.id = order_id;

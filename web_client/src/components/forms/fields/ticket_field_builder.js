@@ -8,6 +8,7 @@ import { FormHelper } from '../form_helper.js';
 // import { BlueprintSelector } from '../../blueprint/blueprint_selector.js';
 import { DbForms } from '../db_forms.js';
 import { formatPrice } from '../../../utils/formatters.js';
+import { addProductCustomization, syncProductCustomization } from '../product_customization.js';
 
 export class TicketFieldBuilder {
     static _uniqueIndexCounter = 0;
@@ -27,13 +28,22 @@ export class TicketFieldBuilder {
                          description: p.description,
                          price: p.price,
                          currency: p.currency,
-                         data: p.data
+                         data: p.data,
+                         buyer_fields: p.buyer_fields,
+                         max_per_participant: p.max_per_participant
                      }));
                  }
              }
              // Ensure label is visible
              delete scopedDef._hideLabel; 
          }
+    }
+
+    static _mountProductCustomizations(component, scopedDef, ticketId, fieldId, index) {
+        for (const input of component.querySelectorAll('input.form-check-input')) {
+            const product = (scopedDef.options ?? []).find(option => String(option.id) === input.value);
+            addProductCustomization(input.nextElementSibling, {product, fieldId, ticketId, index, input});
+        }
     }
 
     static create(field, formModel, session, onInteraction) {
@@ -115,6 +125,9 @@ export class TicketFieldBuilder {
                     input.dataset.subId = subDef.id;
                 });
                 
+                if (scopedDef.type === 'product_type' && formModel.registrationMode !== 'waitlist') {
+                    TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, 0);
+                }
                 container.appendChild(subComp);
             });
             
@@ -132,7 +145,10 @@ export class TicketFieldBuilder {
                      // sub-field default_value). Reconciling against an empty state would
                      // clobber them, so we bail out until a user interaction (or saved-form
                      // load) writes the first field entry.
-                     if (!ticketData || !ticketData.fields || ticketData.fields.length === 0) return;
+                     if (!ticketData?.fields?.length) {
+                         syncProductCustomization(container, ticketData, 0);
+                         return;
+                     }
 
                      const inputs = container.querySelectorAll('input, select, textarea');
                      inputs.forEach(input => {
@@ -193,6 +209,7 @@ export class TicketFieldBuilder {
                              }
                          }
                      });
+                     syncProductCustomization(container, ticketData, 0);
                 };
                 
                 // Initial Sync (to reflect defaults from addTicket)
@@ -307,6 +324,9 @@ export class TicketFieldBuilder {
                         const currency = product.currency_code || product.currencyCode || formModel.currencyCode;
                         summary.textContent = `${product.title} · ${formatPrice(product.price, currency)}`;
                         ticketItem.appendChild(summary);
+                        if (!subFields.some(sub => String(sub.id) === String(value._subFieldId))) {
+                            addProductCustomization(ticketItem, {product, fieldId: value._subFieldId, ticketId: field.id, index});
+                        }
                     }
                 }
                 
@@ -407,6 +427,7 @@ export class TicketFieldBuilder {
                                 
                                 displayContainer.appendChild(displayDiv);
                                 ticketItem.appendChild(displayContainer);
+                                addProductCustomization(displayContainer, {product, fieldId: 'spot', ticketId: field.id, index});
                                 
                                 return; 
                             }
@@ -429,6 +450,9 @@ export class TicketFieldBuilder {
                             }
                         });
             
+                        if (scopedDef.type === 'product_type' && formModel.registrationMode !== 'waitlist') {
+                            TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, index);
+                        }
                         ticketItem.appendChild(subComp);
                     });
                 }
@@ -446,7 +470,10 @@ export class TicketFieldBuilder {
                     // (radios/checkboxes pre-checked from sub-field default_value). Reconciling
                     // against empty state would clobber those defaults, so we bail out until a
                     // user interaction (or saved-form load) writes the first field entry.
-                    if (!ticketData.fields || ticketData.fields.length === 0) return;
+                    if (!ticketData.fields?.length) {
+                        syncProductCustomization(ticketItem, ticketData, index);
+                        return;
+                    }
 
                     // Iterate DOM Inputs (Source of UI Truth) -> Sync from State
                     inputs.forEach(input => {
@@ -511,6 +538,7 @@ export class TicketFieldBuilder {
                              }
                         }
                     });
+                    syncProductCustomization(ticketItem, ticketData, index);
                 };
 
                 listContainer.appendChild(ticketItem);
@@ -682,7 +710,8 @@ export class TicketFieldBuilder {
                              title: ticket.spotName || `Spot ${ticket.spot}`, // Fallback
                              // We might lack full product model here if not persisted in state fully.
                              // But basic ID is enough for remove.
-                             productModel: { price: ticket.spotPrice }
+                             productModel: session.spotModels.get(String(ticket.spot))?.productModel
+                             ?? { price: ticket.spotPrice }
                          };
                          container.selectedSeats.push(seatStub);
                      }
