@@ -167,6 +167,10 @@ BEGIN
  PERFORM assert_eq(response->>'code','200','original order token still sees its own order');
  PERFORM assert_true(NOT jsonb_path_exists(response,'$.**.changedBuyerFieldLabels') AND response::text NOT LIKE '%Opraveno%',
   'completed transfer hides the transferred unit and its change labels');
+ PERFORM assert_true(NOT has_function_privilege('anon','public.product_buyer_fields_valid_internal(jsonb)','execute')
+  AND has_function_privilege('authenticated','public.product_buyer_fields_valid_internal(jsonb)','execute')
+  AND has_function_privilege('service_role','public.product_buyer_fields_valid_internal(jsonb)','execute'),
+  'catalog validator allows catalog writers and excludes anonymous calls');
  PERFORM assert_true(NOT has_function_privilege('anon','public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)','execute'),'no anonymous write grant');
 END $$;
 

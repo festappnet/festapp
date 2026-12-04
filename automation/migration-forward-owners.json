@@ -1631,7 +1631,6 @@
     },
     {
       "migration": "20261204150000_product_buyer_fields.sql",
-      "active": true,
       "header": "-- Product buyer fields, per-participant quantities and purchased unit corrections. Existing function owners are preserved; new functions explicitly use postgres.",
       "sources": [
         "eshop/product_buyer_fields.sql",
@@ -1734,6 +1733,21 @@
         ],
         "others/duplicate_occasion.sql": [
           "duplicate_occasion_internal_v1"
+        ]
+      },
+      "checkSources": true,
+      "sha256": "bbf7a2bad8e3798586e4503c3b0c9102f92687e7fb53991cb3a83733adb67cde"
+    },
+    {
+      "migration": "20261204163000_product_buyer_validator_acl.sql",
+      "active": true,
+      "header": "-- Restrict the internal product catalog validator despite production default privileges.",
+      "sources": [
+        "eshop/product_buyer_fields.sql"
+      ],
+      "privilegeSelectors": {
+        "eshop/product_buyer_fields.sql": [
+          "public.product_buyer_fields_valid_internal(jsonb)"
         ]
       }
     }
