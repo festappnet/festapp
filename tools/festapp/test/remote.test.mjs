@@ -1244,7 +1244,7 @@ for (const modern of [true, false]) test(`private read pilot: two clients, ${mod
         t.after(() => client.close());
         const list = await client.listTools();
         const expected = ['festapp_access_inspect', 'festapp_context_inspect', 'festapp_ticket_layouts_inspect',
-            ...(clientId === 'chatgpt-fixture' ? ['festapp_orders_report', 'festapp_orders_list', 'festapp_orders_inspect'] : [])];
+            ...(clientId === 'chatgpt-fixture' ? ['festapp_orders_report', 'festapp_orders_list', 'festapp_orders_inspect', 'festapp_orders_product_units'] : [])];
         assert.deepEqual(list.tools.map(t => t.name).sort(), expected.sort());
         // Raw HTTP assertion is essential: older client schemas can strip extensions.
         const raw = await jsonRpc(f, tokens.access_token, 'tools/list', {}, version);
