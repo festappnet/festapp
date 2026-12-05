@@ -2765,6 +2765,7 @@
     "foodCreateHint": "Para crear una comida, rellena el título, un código único y la referencia de la actividad."
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "Activa «{}» en los ajustes del evento.",
     "appLanding": "Evento predeterminado de la app",
     "setAppLanding": "Establecer como evento predeterminado de la app",
     "clearAppLanding": "Quitar como evento predeterminado de la app",

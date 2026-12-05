@@ -2837,6 +2837,7 @@
     "foodCreateHint": "Pro vytvoření jídla vyplňte název, jedinečný kód a referenci na program."
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "V nastavení události zapněte volbu „{}“.",
     "appLanding": "Výchozí akce aplikace",
     "setAppLanding": "Nastavit jako výchozí akci aplikace",
     "clearAppLanding": "Odebrat jako výchozí akci aplikace",

@@ -26,6 +26,7 @@ class OccasionEditCard extends StatefulWidget {
   final bool isPresent;
   final bool isAppLanding;
   final VoidCallback? onSetAppLanding;
+  final String? appLandingUnavailableReason;
 
   const OccasionEditCard({
     super.key,
@@ -38,6 +39,7 @@ class OccasionEditCard extends StatefulWidget {
     this.isPresent = false,
     this.isAppLanding = false,
     this.onSetAppLanding,
+    this.appLandingUnavailableReason,
   });
 
   @override
@@ -120,6 +122,9 @@ class _OccasionEditCardState extends State<OccasionEditCard> {
     final theme = Theme.of(context);
     final isDarkMode = theme.brightness == Brightness.dark;
     final onSurfaceColor = theme.colorScheme.onSurface;
+    final landingUnavailableReason = widget.appLandingUnavailableReason;
+    final showLandingAction =
+        widget.onSetAppLanding != null || landingUnavailableReason != null;
 
     final cardColor =
         widget.backgroundColor ??
@@ -153,8 +158,7 @@ class _OccasionEditCardState extends State<OccasionEditCard> {
                     elevation: 0,
                     enabled:
                         !widget.isCopying &&
-                        (widget.onCreateCopy != null ||
-                            widget.onSetAppLanding != null),
+                        (widget.onCreateCopy != null || showLandingAction),
                     icon: widget.isCopying
                         ? SizedBox.square(
                             dimension: 18,
@@ -175,13 +179,29 @@ class _OccasionEditCardState extends State<OccasionEditCard> {
                       }
                     },
                     itemBuilder: (BuildContext context) => [
-                      if (widget.onSetAppLanding != null)
+                      if (showLandingAction)
                         PopupMenuItem(
                           value: 'app_landing',
-                          child: Text(
-                            widget.isAppLanding
-                                ? UnitStrings.clearAppLanding
-                                : UnitStrings.setAppLanding,
+                          enabled: widget.onSetAppLanding != null,
+                          child: Row(
+                            children: [
+                              const Icon(Icons.home_outlined, size: 20),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(widget.isAppLanding
+                                        ? UnitStrings.clearAppLanding
+                                        : UnitStrings.setAppLanding),
+                                    if (landingUnavailableReason != null)
+                                      Text(landingUnavailableReason,
+                                          style: theme.textTheme.bodySmall),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       if (widget.onCreateCopy != null)
