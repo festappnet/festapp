@@ -1562,11 +1562,13 @@
     },
     {
       "migration": "20261203123000_registration_products.sql",
-      "active": true,
+      "active": false,
       "header": "-- Read the scoped product catalogue and anonymous admitted tickets.\nSET LOCAL ROLE postgres;",
       "sources": [
         "eshop_orders/registration_products.sql"
-      ]
+      ],
+      "checkSources": true,
+      "sha256": "0004217c44940872862c6dfd6465259b502936bf4ff4b03fb4d015beddd24f22"
     },
     {
       "migration": "20261203143000_capacity_group_room_rules.sql",
@@ -1750,6 +1752,14 @@
           "public.product_buyer_fields_valid_internal(jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261205090000_festapp_live_registration_count.sql",
+      "active": true,
+      "header": "-- Count active applications by order for events without ticketing.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_orders/registration_products.sql"
+      ]
     }
   ]
 }

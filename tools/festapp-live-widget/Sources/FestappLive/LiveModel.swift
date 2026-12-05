@@ -42,14 +42,12 @@ final class LiveModel: ObservableObject {
     @Published var demoHasTickets = false {
         didSet { if status == .demo { hasTickets = demoHasTickets } }
     }
-    var visibleCount: Int? { checkoutCount ?? count }
-    var visibleLastUpdate: Date? { checkoutCount == nil ? lastUpdate : checkoutLastUpdate }
+    var visibleCount: Int? { checkoutCount }
+    var visibleLastUpdate: Date? { checkoutLastUpdate }
     var visibleCountTitle: String {
-        if checkoutCount != nil && hasTickets == true { return "Objednané vstupenky" }
-        if rosterRestricted && checkoutCount == nil { return "Seznam účastníků není zpřístupněn" }
-        return "Přihlášení účastníci"
+        if let hasTickets { return hasTickets ? "Objednané vstupenky" : "Přihlášky" }
+        return "Přihlášky nebo vstupenky"
     }
-    @Published private(set) var rosterRestricted = false
     @Published private(set) var forms: [RegistrationForm] = []
     @Published private(set) var capacityState = CapacityState.idle
     @Published private(set) var formID: Int64?
@@ -76,7 +74,6 @@ final class LiveModel: ObservableObject {
 
     var selectedForm: RegistrationForm? { forms.first { $0.id == formID } }
     var effectiveTarget: Int? { selectedForm?.capacity?.effectiveTarget(target) }
-    @Published private(set) var lastUpdate: Date?
     @Published private(set) var message: String?
     @Published private(set) var storageNotice: String?
     @Published private(set) var celebration: Celebration?
@@ -368,36 +365,35 @@ final class LiveModel: ObservableObject {
     private func fetchSnapshot(_ api: FestappAPI, occasion: FestappOccasion) async -> SnapshotResult? {
         var result = SnapshotResult.current
         var rosterChange: SnapshotChange?
-        do {
-            let style = nameStyle
-            let participants = try await api.participants(for: occasion.id, nameStyle: style)
-            try Task.checkCancellation()
-            rosterRestricted = false
-            status = .live
-            message = nil
-            rosterChange = apply(style == nameStyle ? participants : participants.map { Participant(id: $0.id, createdAt: $0.createdAt) })
-        } catch {
-            guard !Task.isCancelled else { return nil }
-            switch error as? FestappFailure {
-            case .expired:
-                accountExpired(error.localizedDescription)
-                return nil
-            case .permission:
-                rosterRestricted = true
-                tracker = SnapshotTracker()
-                count = nil
-                lastUpdate = nil
-                discardCelebrations(from: .roster)
+        if rosterAlerts {
+            do {
+                let style = nameStyle
+                let participants = try await api.participants(for: occasion.id, nameStyle: style)
+                try Task.checkCancellation()
                 status = .live
                 message = nil
-            case .rateLimited(let seconds):
-                result = .rateLimited(seconds)
-                status = .stale
-                message = error.localizedDescription
-            default:
-                result = .retry
-                status = .stale
-                message = error.localizedDescription
+                rosterChange = apply(style == nameStyle ? participants : participants.map { Participant(id: $0.id, createdAt: $0.createdAt) })
+            } catch {
+                guard !Task.isCancelled else { return nil }
+                switch error as? FestappFailure {
+                case .expired:
+                    accountExpired(error.localizedDescription)
+                    return nil
+                case .permission:
+                    tracker = SnapshotTracker()
+                    count = nil
+                    discardCelebrations(from: .roster)
+                    status = .live
+                    message = nil
+                case .rateLimited(let seconds):
+                    result = .rateLimited(seconds)
+                    status = .stale
+                    message = error.localizedDescription
+                default:
+                    result = .retry
+                    status = .stale
+                    message = error.localizedDescription
+                }
             }
         }
         await persist(api, eventID: occasion.id)
@@ -457,15 +453,16 @@ final class LiveModel: ObservableObject {
                 products = []
                 productStatus = "Objednávky a výběry produktů nejsou zpřístupněné."
                 productCatalogueAt = Date()
-                if (rosterAlerts || !checkoutWasRefreshed), let rosterChange { announceRoster(rosterChange) }
+                if !checkoutWasRefreshed { status = .stale; message = productStatus }
+                if rosterAlerts, let rosterChange { announceRoster(rosterChange) }
             case .rateLimited(let seconds):
                 productStatus = error.localizedDescription
                 result = .rateLimited(seconds)
-                if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
+                if !checkoutWasRefreshed { status = .stale; message = error.localizedDescription }
             default:
                 result = .retry
                 productStatus = "Objednávky se nepodařilo načíst. Widget načtení zopakuje."
-                if !checkoutWasRefreshed, checkoutCount != nil { status = .stale; message = error.localizedDescription }
+                if !checkoutWasRefreshed { status = .stale; message = error.localizedDescription }
             }
         }
         await persist(api, eventID: occasion.id)
@@ -521,6 +518,10 @@ final class LiveModel: ObservableObject {
             productStatus = "Sledovaný extra produkt už není dostupný."
         }
         try Task.checkCancellation()
+        if let hasTickets, hasTickets != snapshot.hasTickets {
+            checkoutTracker = SnapshotTracker()
+            discardCelebrations(from: .checkout)
+        }
         checkoutCount = snapshot.selectionIDs.count
         checkoutLastUpdate = Date()
         hasTickets = snapshot.hasTickets
@@ -621,7 +622,6 @@ final class LiveModel: ObservableObject {
     private func apply(_ participants: [Participant]) -> SnapshotChange {
         let change = tracker.update(participants)
         count = change.count
-        lastUpdate = Date()
         return change
     }
 
@@ -673,7 +673,6 @@ final class LiveModel: ObservableObject {
         pendingCelebrations = []
         tracker = SnapshotTracker()
         count = nil
-        rosterRestricted = false
         rosterAlerts = false
         checkoutTracker = SnapshotTracker()
         checkoutCount = nil
@@ -688,7 +687,6 @@ final class LiveModel: ObservableObject {
         productCatalogueAt = nil
         capacityState = .idle
         celebration = nil
-        lastUpdate = nil
         message = nil
         demoParticipants = []
         selectedOccasion = nil
