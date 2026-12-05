@@ -4,6 +4,8 @@ assets/icons/droidicon.png
 assets/icons/fstappicon.png
 android/app/src/main/res/mipmap-*/ic_launcher.png
 ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png
+web/android-chrome-192x192.png
+web/android-chrome-512x512.png
 web/apple-touch-icon.png
 web/favicon*.png
 web/favicon.ico
