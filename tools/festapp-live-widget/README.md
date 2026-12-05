@@ -8,6 +8,8 @@ V **Nastavení → Oslavy** zapněte celoobrazovkovou oslavu a v nabídce **Obra
 
 Při sdílení vyberte ve videohovoru celou stejnou obrazovku. Sdílení konkrétního okna zachytí jen obsah tohoto okna. Při zrcadlení macOS zobrazí stejný obraz na zrcadlených displejích. Když se vybraný displej odpojí, celoobrazovkové oslavy se pozastaví a po jeho opětovném připojení pokračují s dalšími přihlášeními.
 
+Hlavní počítadlo zobrazuje jednu položku za aktivní přihlášku nebo jednu položku za aktivní vstupenku podle nastavení akce. Volba seznamu účastníků řídí pouze oslavy.
+
 ## Připojení k akci
 
 1. Klikněte na **Propojit akci**. Widget otevře vstupenky.online v prohlížeči.

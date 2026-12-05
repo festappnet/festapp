@@ -89,8 +89,8 @@ private final class LiveAppDelegate: NSObject, NSApplicationDelegate {
         quit.target = NSApp
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
-        model.$count.combineLatest(model.$checkoutCount, model.$status).sink { [weak self] roster, checkout, state in
-            self?.statusItem.button?.title = (state == .live || state == .stale) ? (checkout ?? roster).map { " \($0)" } ?? "" : ""
+        model.$checkoutCount.combineLatest(model.$status).sink { [weak self] checkout, state in
+            self?.statusItem.button?.title = (state == .live || state == .stale) ? checkout.map { " \($0)" } ?? "" : ""
         }.store(in: &observers)
     }
 

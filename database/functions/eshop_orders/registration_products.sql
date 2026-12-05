@@ -51,26 +51,57 @@ BEGIN
         IF p_product IS NOT NULL AND NOT EXISTS (SELECT 1 FROM eshop.products WHERE id=p_product AND occasion=p_occasion) THEN
             RAISE insufficient_privilege USING MESSAGE='product unavailable';
         END IF;
-        WITH admitted AS MATERIALIZED (
-            SELECT t.id, bool_or(i.product=p_product) AS matched,
-                CASE WHEN min(o.form)=max(o.form) THEN min(o.form) END AS form
-            FROM eshop.order_product_ticket i
-            JOIN eshop.tickets t ON t.id=i.ticket
-            JOIN eshop.orders o ON o.id=i."order"
-            WHERE (p_registrations OR p_product IS NULL OR i.product=p_product)
-              AND t.occasion=p_occasion AND o.occasion=p_occasion
-              AND coalesce(t.state,'') NOT IN ('stock','storno','waitlisted')
-              AND coalesce(o.state,'') NOT IN ('stock','storno','waitlisted')
-              AND (p_after IS NULL OR t.id>p_after)
-            GROUP BY t.id ORDER BY t.id LIMIT p_limit+1
-        )
-        SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-            'id',a.id,'selectedProduct',CASE WHEN p_registrations THEN coalesce(a.matched,false) END,
-            'displayName',CASE WHEN p_name_style<>'hidden' THEN (
-                SELECT public.registration_ticket_display_name_internal(a.form,t.data,p_name_style)
-                FROM eshop.tickets t WHERE t.id=a.id
-            ) END
-        )) ORDER BY a.id),'[]') INTO page FROM admitted a;
+        IF p_registrations AND NOT has_tickets THEN
+            WITH admitted AS MATERIALIZED (
+                SELECT o.id,o.form
+                FROM eshop.orders o
+                WHERE o.occasion=p_occasion
+                  AND coalesce(o.state,'') NOT IN ('stock','storno','waitlisted')
+                  AND (p_after IS NULL OR o.id>p_after)
+                ORDER BY o.id LIMIT p_limit+1
+            ), active AS (
+                SELECT i."order" AS order_id,bool_or(i.product=p_product) AS matched,
+                    CASE WHEN p_name_style<>'hidden' THEN coalesce(
+                        min(t.id) FILTER (WHERE i.product=p_product),min(t.id)
+                    ) END AS name_ticket
+                FROM admitted a
+                JOIN eshop.order_product_ticket i ON i."order"=a.id
+                JOIN eshop.tickets t ON t.id=i.ticket
+                WHERE t.occasion=p_occasion AND coalesce(t.state,'') NOT IN ('stock','storno','waitlisted')
+                  AND (p_product IS NOT NULL OR p_name_style<>'hidden')
+                GROUP BY i."order"
+            )
+            SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                'id',a.id,'selectedProduct',coalesce(active.matched,false),
+                'displayName',CASE WHEN p_name_style<>'hidden' THEN (
+                    SELECT public.registration_ticket_display_name_internal(a.form,t.data,p_name_style)
+                    FROM eshop.tickets t WHERE t.id=active.name_ticket
+                ) END
+            )) ORDER BY a.id),'[]') INTO page
+            FROM admitted a
+            LEFT JOIN active ON active.order_id=a.id;
+        ELSE
+            WITH admitted AS MATERIALIZED (
+                SELECT t.id, bool_or(i.product=p_product) AS matched,
+                    CASE WHEN min(o.form)=max(o.form) THEN min(o.form) END AS form
+                FROM eshop.order_product_ticket i
+                JOIN eshop.tickets t ON t.id=i.ticket
+                JOIN eshop.orders o ON o.id=i."order"
+                WHERE (p_registrations OR p_product IS NULL OR i.product=p_product)
+                  AND t.occasion=p_occasion AND o.occasion=p_occasion
+                  AND coalesce(t.state,'') NOT IN ('stock','storno','waitlisted')
+                  AND coalesce(o.state,'') NOT IN ('stock','storno','waitlisted')
+                  AND (p_after IS NULL OR t.id>p_after)
+                GROUP BY t.id ORDER BY t.id LIMIT p_limit+1
+            )
+            SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                'id',a.id,'selectedProduct',CASE WHEN p_registrations THEN coalesce(a.matched,false) END,
+                'displayName',CASE WHEN p_name_style<>'hidden' THEN (
+                    SELECT public.registration_ticket_display_name_internal(a.form,t.data,p_name_style)
+                    FROM eshop.tickets t WHERE t.id=a.id
+                ) END
+            )) ORDER BY a.id),'[]') INTO page FROM admitted a;
+        END IF;
     END IF;
     IF jsonb_array_length(page)>p_limit THEN
         page:=page-p_limit;

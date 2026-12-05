@@ -99,7 +99,7 @@ struct LiveCard: View {
     VStack(alignment: .leading, spacing: 0) {
         Text(model.title)
             .font(.system(size: 16, weight: .semibold))
-            .lineLimit(1)
+            .lineLimit(2)
             .help(model.title)
             .accessibilityAddTraits(.isHeader)
         HStack(alignment: .firstTextBaseline, spacing: 10) {

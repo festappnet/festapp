@@ -4,7 +4,7 @@ import {fixture} from '../../../automation/authorization/benchmark.mjs';
 import {openDisposableDatabase} from './postgres.mjs';
 import {invokeOrderOperation} from '../src/operations/orders.mjs';
 
-test('registration products use scoped, distinct admitted tickets, including free and unpaid orders', {
+test('registration products count active applications by order and tickets by admission', {
     skip: !process.env.FESTAPP_MCP_TEST_DATABASE_URL,
 }, async t => {
     const db = await openDisposableDatabase(process.env.FESTAPP_MCP_TEST_DATABASE_URL);
@@ -32,8 +32,8 @@ test('registration products use scoped, distinct admitted tickets, including fre
     const withoutProduct = await addTicket('paid','paid',null);
     await addTicket('stock','ordered');
     await addTicket('storno','paid');
-    await addTicket('ordered','storno');
-    await addTicket('ordered','waitlisted');
+    const cancelledTicket = await addTicket('ordered','storno');
+    const waitingTicket = await addTicket('ordered','waitlisted');
     await db.query('insert into eshop.order_product_ticket("order",ticket,product) values($1,$2,$3)', [paid.order,paid.ticket,free]);
 
     const owner = {delegatedContext: async () => ({organizationId:f.org,unitId:f.unit})};
@@ -46,7 +46,7 @@ test('registration products use scoped, distinct admitted tickets, including fre
     }};
     const read = args => invokeOrderOperation(owner,client,'orders.registrationProducts',{occasionId:f.occasion,...args});
     let hasTickets = false;
-    const unfiltered = ({ticket}) => ({id:ticket,selectedProduct:false});
+    const application = ({order}) => ({id:order,selectedProduct:false});
     const page = (products,selections,nextCursor=null) => ({occasionId:f.occasion,hasTickets,products,selections,nextCursor});
     await db.query('SET LOCAL ROLE authenticated');
     assert.deepEqual(await read({limit:1}), page([{id:free,title:'Workshop'}],[],free));
@@ -54,8 +54,8 @@ test('registration products use scoped, distinct admitted tickets, including fre
     assert.deepEqual(await read({productId:free,limit:1}), page([],[{id:unpaid.ticket}],unpaid.ticket));
     assert.deepEqual(await read({productId:free,limit:1,after:unpaid.ticket}), page([],[{id:paid.ticket}]));
     assert.deepEqual(await read({productId:second}), page([],[legacy,sent].map(({ticket})=>({id:ticket}))));
-    assert.deepEqual(await read({registrations:true,limit:2}), page([],[unpaid,paid].map(unfiltered),paid.ticket));
-    assert.deepEqual(await read({registrations:true,after:paid.ticket}), page([],[legacy,sent,withoutProduct].map(unfiltered)));
+    assert.deepEqual(await read({registrations:true,limit:2}), page([],[unpaid,paid].map(application),paid.order));
+    assert.deepEqual(await read({registrations:true,after:paid.order}), page([],[legacy,sent,withoutProduct,cancelledTicket,waitingTicket].map(application)));
     await db.query('RESET ROLE');
     await db.query('update occasions set features=$2::jsonb where id=$1', [f.occasion,JSON.stringify([{code:'ticket',is_enabled:true}])]);
     hasTickets = true;
@@ -88,6 +88,13 @@ test('registration products use scoped, distinct admitted tickets, including fre
     assert.equal(byId(paidMatch,sibling).selectedProduct,true);
     assert.equal(byId(paidMatch,paid.ticket).selectedProduct,false);
     assert.deepEqual(await read({productId:free}), page([],[waiting,unpaid,paid].map(({ticket})=>({id:ticket}))));
+    await db.query('RESET ROLE');
+    await db.query("update occasions set features='[]' where id=$1", [f.occasion]);
+    await db.query('SET LOCAL ROLE authenticated');
+    const applications = (await read({registrations:true,productId:second,nameStyle:'givenName'})).selections;
+    assert.equal(applications.filter(row=>row.id===paid.order).length,1,'multiple tickets and products count as one application');
+    assert.deepEqual(byId(applications,paid.order),{id:paid.order,selectedProduct:true,displayName:'Jan'});
+    assert.deepEqual(byId(applications,cancelledTicket.order),application(cancelledTicket));
     await db.query('SAVEPOINT foreign_product');
     await assert.rejects(read({productId:foreign}), {code:'42501'});
     await db.query('ROLLBACK TO SAVEPOINT foreign_product');
