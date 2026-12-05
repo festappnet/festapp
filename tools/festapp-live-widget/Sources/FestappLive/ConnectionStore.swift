@@ -9,13 +9,21 @@ struct SavedConnection: Codable, Equatable {
 }
 
 struct ConnectionStore {
+    private static let currentService = "net.festapp.live-widget.delegated-connection.v2"
+    private static let legacyService = "net.festapp.live-widget.delegated-connection"
     let service: String
 
-    init(service: String = "net.festapp.live-widget.delegated-connection") {
-        self.service = service
+    init(service: String? = nil) {
+        self.service = service ?? Self.currentService
     }
 
     func read() throws -> SavedConnection? {
+        if let connection = try readItem() { return connection }
+        guard service == Self.currentService else { return nil }
+        return try ConnectionStore(service: Self.legacyService).readItem()
+    }
+
+    private func readItem() throws -> SavedConnection? {
         var attributes = query
         attributes[kSecMatchLimit] = kSecMatchLimitOne
         attributes[kSecReturnData] = true
