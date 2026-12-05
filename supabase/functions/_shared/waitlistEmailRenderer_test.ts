@@ -196,12 +196,19 @@ Deno.test("same-order capability substitution and foreign manage source fail clo
     () => renderWaitlistEmail(g.row, g.dependencies),
     /manage_binding_invalid/,
   );
-  const h = await fixture(true);
-  delete h.context.manageEnvelope;
-  await assert.rejects(
-    () => renderWaitlistEmail(h.row, h.dependencies),
-    /manage_source_missing/,
-  );
+});
+
+Deno.test("an offer remains actionable after confirmation data is cleaned up", async () => {
+  const { row, context, dependencies } = await fixture(true);
+  delete context.manageEnvelope;
+  delete context.manageContentHash;
+  delete context.manageTokenHash;
+
+  const result = await renderWaitlistEmail(row, dependencies);
+
+  assert.match(result.prepared.html, /offer_id=10000000-0000-4000-8000-000000000001&amp;token=bbbb/);
+  assert.doesNotMatch(result.prepared.html, /Spravovat čekání|order_id=101|href=""/);
+  assert.deepEqual(result.postAction, { waitlist_pending_count: 1 });
 });
 
 Deno.test("expired, cancelled and fully consumed delayed offers never render", async () => {

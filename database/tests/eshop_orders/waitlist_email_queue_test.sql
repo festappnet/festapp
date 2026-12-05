@@ -168,6 +168,18 @@ BEGIN
  PERFORM assert_eq((r->>'offeredCount')::integer,1,'rerender live remaining slots');
  PERFORM assert_eq((r->>'participantCount')::integer,1,'rerender current source people');
  PERFORM assert_eq((SELECT html FROM email_templates WHERE id=cid),'Occasion body'::text,'custom template untouched by lifecycle');
+ -- An offer can remain actionable after the occasion's recorded end. Its own
+ -- deadline controls whether it can be delivered, including for test events.
+ UPDATE public.occasions SET start_time=now()-interval '2 days',end_time=now()-interval '1 day'
+ WHERE id=(x->>'occasion')::bigint;
+ -- Model retention cleanup of the older confirmation.
+ UPDATE email_messages SET data=jsonb_build_object('command_id',data->'command_id'),prepared=NULL
+ WHERE order_id=source AND message_kind='waitlist_confirmation';
+ r:=public.get_waitlist_email_render_context_v1(source,(w->>'id')::uuid,'regression@example.invalid');
+ PERFORM assert_eq(r->>'tokenHash',encode(extensions.digest(token,'sha256'),'hex'),'offer keeps its own capability after confirmation cleanup');
+ PERFORM assert_jsonb_contains(r,'{"offeredCount":1,"manageEnvelope":null,"manageTokenHash":null}','offer remains renderable with no management link');
+ BEGIN PERFORM public.get_waitlist_email_render_context_v1(source,(w->>'id')::uuid,'other@example.invalid'); RAISE EXCEPTION 'wrong recipient render accepted after cleanup'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%waitlist_email_source_invalid%' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.get_waitlist_email_render_context_v1(source,NULL,'regression@example.invalid'); RAISE EXCEPTION 'missing confirmation source accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%waitlist_email_source_invalid%' THEN RAISE; END IF; END;
  -- An expiry/cancel between prepare and send also invalidates the source.
  lease:=gen_random_uuid();
  UPDATE email_messages SET workflow_state='preparing',lease_token=lease,lease_until=now()+interval '90 seconds' WHERE id=msg.id;
