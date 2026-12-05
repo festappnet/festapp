@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "4221a9034de1e747549bc08c19a1aa04aa850c43f8961c42993ff461170f85da",
+  "sourceDigest": "77c5fa32679a2105e3be860711349ec66c6cc9a89140aafdc4b44fcfc41e5196",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -11113,7 +11113,7 @@
     {
       "id": "orders.registrationProducts",
       "name": "festapp_orders_registration_products",
-      "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs and mark the tickets that selected productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue. With only occasionId and watch, read the current revision. Supply watch.revision to wait briefly for a change; an unchanged revision is a heartbeat.",
+      "description": "Festapp Live only. Read the occasion’s ticket terminology and product catalogue. Set registrations to true to list distinct active ticket IDs for ticketed events or active order IDs for application-based events, with matches for productId. With only productId, list matching tickets. Request nameStyle for an exact checkout holder name; hidden is the default. Includes free products and orders awaiting payment. Each page contains up to 100 rows in ascending ID order. Pass nextCursor as after to continue. With only occasionId and watch, read the current revision. Supply watch.revision to wait briefly for a change; an unchanged revision is a heartbeat.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read"
