@@ -1199,6 +1199,7 @@
     "saving": "Wird gespeichert…"
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "Aktivieren Sie „{}“ in den Veranstaltungseinstellungen.",
     "copyTargetUnit": "Zielorganisation",
     "copyTargetHint": "Wählen Sie die Organisation für die Kopie. E-Mail-Vorlagen werden ihr zugeordnet. Ein Bankkonto wird nur übernommen, wenn es dort verfügbar ist.",
     "addNewEvent": "Neue Veranstaltung hinzufügen",

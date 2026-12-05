@@ -101,13 +101,13 @@ void main() {
                           'occasion_title': 'Slunovrat 2026',
                         },
                         'occasions': [
-                          for (final id in [1, 2])
+                          for (final id in [1, 2, 3])
                             OccasionModel(
                                     id: id,
                                     title: 'Slunovrat ${2025 + id}',
                                     startTime: DateTime(2025 + id, 6, 18),
                                     endTime: DateTime(2025 + id, 6, 20),
-                                    isOpen: true,
+                                    isOpen: id != 3,
                                     isHidden: false,
                                     isPromoted: false)
                                 .toJson()
@@ -117,7 +117,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Aplikace se otevře akcí: Slunovrat 2026'), findsNothing);
     expect(find.byIcon(Icons.home), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.more_vert).first);
+    Finder menuFor(int id) => find.descendant(
+        of: find.byKey(ValueKey<int>(id)),
+        matching: find.byIcon(Icons.more_vert));
+    await tester.tap(menuFor(3));
+    await tester.pumpAndSettle();
+    final setLanding = find.text('Nastavit jako výchozí akci aplikace');
+    expect(setLanding, findsOneWidget);
+    expect(find.text('V nastavení události zapněte volbu „Veřejné“.'),
+        findsOneWidget);
+    await tester.tap(setLanding);
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    await tester.tap(menuFor(2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nastavit jako výchozí akci aplikace'));
     await tester.pumpAndSettle();
@@ -136,7 +150,7 @@ void main() {
       });
     }
     expect(find.text('Odebrat jako výchozí akci aplikace'), findsNothing);
-    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.tap(menuFor(2));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Odebrat jako výchozí akci aplikace'));
     await tester.pumpAndSettle();

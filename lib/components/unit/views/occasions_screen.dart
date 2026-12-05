@@ -6,6 +6,7 @@ import 'occasion_setup_draft_card.dart';
 import 'package:fstapp/components/occasion/occasion_creation_button.dart';
 import 'package:fstapp/components/occasion/past_occasion_years.dart';
 import 'package:fstapp/components/unit/app_landing.dart';
+import 'package:fstapp/components/occasion_settings/occasion_settings_strings.dart';
 import 'package:fstapp/components/occasion/demo/demo_occasions_section.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/app_config.dart';
@@ -140,6 +141,17 @@ class _OccasionsScreenState extends State<OccasionsScreen> {
   int _landingGeneration = 0;
 
   Future<void> _loadLanding() => _loadOccasions();
+
+  String? _landingUnavailableReason(OccasionModel occasion, bool isAppLanding) {
+    if (_landing?.enabled != true) return null;
+    if (AppConfig.forceOccasionLink != null) return UnitStrings.landingForced;
+    if (_landing?.canManage != true) return UnitStrings.landingAdminOnly;
+    if (!isAppLanding && occasion.isOpen != true) {
+      return UnitStrings.landingRequiresOpenOccasion(
+          OccasionSettingsStrings.public);
+    }
+    return null;
+  }
 
   Future<void> _setLanding(int? occasionId) async {
     final landing = _landing;
@@ -607,6 +619,10 @@ class _OccasionsScreenState extends State<OccasionsScreen> {
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final occasion = occasions[index];
+            final isAppLanding = _landing?.enabled == true &&
+                _landing?.occasionId == occasion.id;
+            final landingUnavailableReason =
+                _landingUnavailableReason(occasion, isAppLanding);
             final card = OccasionEditCard(
               occasion: occasion,
               onTap: () => _handleView(occasion),
@@ -615,17 +631,13 @@ class _OccasionsScreenState extends State<OccasionsScreen> {
                   ? () => _handleCreateCopy(occasion)
                   : null,
               isPresent: isPresent,
-              isAppLanding: _landing?.enabled == true &&
-                  _landing?.occasionId == occasion.id,
+              isAppLanding: isAppLanding,
               onSetAppLanding: _landing?.enabled == true &&
-                      _landing?.canManage == true &&
                       !_savingLanding &&
-                      AppConfig.forceOccasionLink == null &&
-                      (occasion.isOpen == true ||
-                          _landing?.occasionId == occasion.id)
-                  ? () => _setLanding(
-                      _landing?.occasionId == occasion.id ? null : occasion.id)
+                      landingUnavailableReason == null
+                  ? () => _setLanding(isAppLanding ? null : occasion.id)
                   : null,
+              appLandingUnavailableReason: landingUnavailableReason,
             );
             return KeyedSubtree(
               key: ValueKey<int>(occasion.id!),

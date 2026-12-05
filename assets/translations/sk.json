@@ -1432,6 +1432,7 @@
     "copied": "Skopírované"
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "V nastaveniach udalosti zapnite možnosť „{}“.",
     "copyTargetUnit": "Do organizácie",
     "copyTargetHint": "Vyberte organizáciu pre kópiu. E-mailové šablóny sa priradia cieľovej organizácii. Bankový účet sa prevezme iba, ak je v nej dostupný.",
     "addNewEvent": "Pridať novú udalosť",

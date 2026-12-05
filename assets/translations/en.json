@@ -2836,6 +2836,7 @@
     "foodCreateHint": "To create food, fill in the title, unique code, and the reference of the event."
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "Turn on “{}” in the event settings.",
     "appLanding": "Default app event",
     "setAppLanding": "Set as default app event",
     "clearAppLanding": "Remove as default app event",

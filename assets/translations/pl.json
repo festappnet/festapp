@@ -1201,6 +1201,7 @@
     "saving": "Zapisywanie…"
   },
   "Unit": {
+    "landingRequiresOpenOccasion": "Włącz opcję „{}” w ustawieniach wydarzenia.",
     "copyTargetUnit": "Organizacja docelowa",
     "copyTargetHint": "Wybierz organizację dla kopii. Szablony e-mail zostaną do niej przypisane. Konto bankowe zostanie zachowane tylko wtedy, gdy jest tam dostępne.",
     "addNewEvent": "Dodaj nowe wydarzenie",

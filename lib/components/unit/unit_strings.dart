@@ -20,6 +20,8 @@ class UnitStrings {
   static String get landingAdminOnly => 'Unit.landingAdminOnly'.tr();
   static String get landingLoadFailed => 'Unit.landingLoadFailed'.tr();
   static String get landingForced => 'Unit.landingForced'.tr();
+  static String landingRequiresOpenOccasion(String publicLabel) =>
+      'Unit.landingRequiresOpenOccasion'.tr(args: [publicLabel]);
 
   // Occasions screen
   static String get addNewEvent => 'Unit.addNewEvent'.tr(); // "Add New Event"
