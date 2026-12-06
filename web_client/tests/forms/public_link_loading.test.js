@@ -47,8 +47,12 @@ test('retired personal form URLs fail without resolving or loading customer data
 test('terminal offer loads on standalone order route without public form loading', async () => {
  window.history.replaceState(null,'','/order?waitlist=1&token='+'a'.repeat(64)+'&offer_id=00000000-0000-4000-8000-000000000001');
  DbForms.getFormByLink=async()=>{throw new Error('public loader must not run');};
- const page=host();page.waitlistCommands={read:async()=>({code:200,form:null,formLink:'current',pendingCount:0})};
+ const page=host();
+ let overviewRequests=0;
+ page.attachOverview=()=>{overviewRequests++;};
+ page.waitlistCommands={read:async()=>({code:200,form:null,formLink:'current',pendingCount:0,offerStatus:'expired'})};
  await page.init(null);assert.equal(window.location.pathname,'/order');assert.equal(page.currentLink,'current');
+ assert.equal(overviewRequests,0);
 });
 
 test('standalone order route loads only its capability, without a form slug', async () => {

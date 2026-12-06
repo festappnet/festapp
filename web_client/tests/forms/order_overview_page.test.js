@@ -20,6 +20,26 @@ test('admin offer preview does not request a customer token or show a failed ove
     assert.equal(calls, 0);
     assert.equal(page.host.querySelector('[role=alert]'), null);
 });
+test('a permanently unavailable supplementary overview leaves the offer usable', async t => {
+    const page = await setup(t);
+    const { WaitlistCommands } = await import('../../src/components/forms/waitlist_commands.js');
+    page.waitlistScope = { offerId: '62daa12a-4165-4867-b1ee-000f30ea3400', token: 'a'.repeat(64) };
+    page.host.append(document.createElement('form'));
+    page.waitlistCommands = new WaitlistCommands({ functions: { invoke: async () => ({
+        data: null, error: { context: { status: 410 } },
+    }) } });
+    await page.attachOverview();
+    assert.ok(page.host.querySelector('form'));
+    assert.equal(page.host.querySelector('.order-overview'), null);
+});
+test('a temporary supplementary overview failure remains retryable', async t => {
+    const page = await setup(t);
+    page.waitlistScope = { offerId: '62daa12a-4165-4867-b1ee-000f30ea3400', token: 'a'.repeat(64) };
+    page.waitlistCommands = { overviewAccess: async () => { throw new Error('NETWORK_ERROR'); } };
+    await page.attachOverview();
+    assert.ok(page.host.querySelector('.order-overview [role=alert]'));
+    assert.ok(page.host.querySelector('.order-overview button'));
+});
 test('overview exposes the existing site header and returns it when entering a form', async t => {
     const page = await setup(t);
     const header = document.getElementById('universal-header');

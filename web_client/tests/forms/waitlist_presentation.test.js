@@ -433,6 +433,7 @@ test('return from successful result refetches capacity and server registration m
     const page=new FormPage('host');page.currentLink='test';page.applyTheme=()=>{};const rendered=[];page.renderForm=model=>{rendered.push(model);page.host.textContent=model.registrationMode;};
     page.host.textContent='old regular form';page.showFullScreenResult(true,{},new FormModel({registrationMode:'regular',fields}));
     document.querySelector('.btn-back-to-form').click();
+    await Promise.resolve();
     assert.equal(requests,1);assert.equal(rendered.length,0);assert.doesNotMatch(page.host.textContent,/old regular/);
     finish(new FormModel({registrationMode:'waitlist',capacity:{limit:12,occupiedPeople:12,remainingPublic:0},fields}));await new Promise(resolve=>setTimeout(resolve,0));
     assert.equal(rendered[0].registrationMode,'waitlist');assert.equal(rendered[0].capacity.occupiedPeople,12);assert.equal(document.querySelector('.fullscreen-result-overlay'),null);

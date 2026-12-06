@@ -438,6 +438,34 @@ Deno.test("customer-order-access rejects unsafe methods and malformed scope with
   assertEquals(admin.status, 403);
 });
 
+Deno.test("customer-order-access distinguishes unavailable overview from invalid scope", async () => {
+  const handler = await loadHandler("customer-order-access");
+  const { supabaseAdmin } = await import("./supabaseUtil.ts");
+  const original = supabaseAdmin.rpc;
+  try {
+    for (const [message, status, errorCode] of [
+      ["OVERVIEW_REISSUE_REQUIRED", 410, "OVERVIEW_UNAVAILABLE"],
+      ["INVALID_CAPABILITY", 403, "INVALID_CAPABILITY"],
+    ] as const) {
+      supabaseAdmin.rpc = (() => Promise.resolve({
+        data: null, error: { message },
+      })) as unknown as typeof supabaseAdmin.rpc;
+      const response = await handler(new Request("https://edge-test.invalid", {
+        method: "POST",
+        body: JSON.stringify({
+          commandId: "cc000000-0000-0000-0000-000000000001",
+          offerId: "dd000000-0000-0000-0000-000000000001",
+          token: "a".repeat(64),
+        }),
+      }));
+      assertEquals(response.status, status);
+      assertEquals(await response.json(), { code: status, errorCode });
+    }
+  } finally {
+    supabaseAdmin.rpc = original;
+  }
+});
+
 Deno.test("customer ticket download rejects foreign tickets before details or PDF work", async () => {
  const handler=await loadHandler("download-ticket");
  const {supabaseAdmin}=await import('./supabaseUtil.ts');
