@@ -200,17 +200,24 @@ class DbOccasions {
     occasion.markTicketLayoutSaved();
   }
 
-  static Future<void> updateOccasion(OccasionModel occasionModel) async {
-    final OccasionModel saved;
-    saved = occasionModel.id == null
-        ? await _commands.create(occasionModel)
-        : await _commands.save(occasionModel);
+  static Future<void> createOccasion(OccasionModel occasion) async {
+    final saved = await _commands.create(occasion);
+    occasion.id = saved.id;
+    occasion.link = saved.link;
+    occasion.aggregateVersion = saved.aggregateVersion;
+    occasion.features = saved.features;
+    occasion.markTicketLayoutSaved();
+  }
 
-    occasionModel.id = saved.id;
-    occasionModel.link = saved.link;
-    occasionModel.aggregateVersion = saved.aggregateVersion;
-    occasionModel.features = saved.features;
-    occasionModel.markTicketLayoutSaved();
+  static Future<void> saveOccasionSettings(
+    OccasionModel occasion,
+    List<Map<String, dynamic>> featureChanges,
+  ) async {
+    final saved = await _commands.saveSettings(occasion, featureChanges);
+    occasion.link = saved.link;
+    occasion.aggregateVersion = saved.aggregateVersion;
+    // The feature forms hold references to the live draft objects.
+    occasion.markTicketLayoutSaved();
   }
 
   static final _duplicator = OccasionDuplicator(

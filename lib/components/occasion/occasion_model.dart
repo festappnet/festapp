@@ -178,12 +178,16 @@ class OccasionModel {
   }
 
   /// Settings metadata is a named patch; unrelated data belongs to its domain owner.
-  Map<String, dynamic> toSettingsSaveJson() {
+  Map<String, dynamic> toSettingsSaveJson(
+    List<Map<String, dynamic>> featureChanges,
+  ) {
     final result = toSaveJson()
+      ..remove(Tb.occasions.features)
       ..remove('data')
       ..remove('stats')
       ..remove('has_orders')
       ..remove('sale_forms');
+    if (featureChanges.isNotEmpty) result['feature_changes'] = featureChanges;
     result['settings'] = {
       for (final key in ['place_name', 'reply_to', 'timezone', 'image'])
         key: data?[key],

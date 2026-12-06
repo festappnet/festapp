@@ -308,7 +308,7 @@ class OccasionCreationHelper {
                                     saveError = null;
                                   });
                                   try {
-                                    await DbOccasions.updateOccasion(
+                                    await DbOccasions.createOccasion(
                                         newOccasion);
                                     if (context.mounted) {
                                       Navigator.of(context).pop(newOccasion);

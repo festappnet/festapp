@@ -1,5 +1,6 @@
 import '../ticket_layout/ticket_layout_service.dart';
 import 'occasion_features_controller.dart';
+import 'occasion_feature_draft.dart';
 import 'occasion_settings_layout.dart';
 import 'occasion_settings_io.dart';
 import 'occasion_timezone_field.dart';
@@ -83,6 +84,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
   bool _hasValidationErrors = false;
   final _timezoneExpansion = ExpansibleController();
   final _snapshot = EditorSnapshot();
+  final _featureDraft = OccasionFeatureDraft();
   final _draftRevision = ValueNotifier<int>(0);
   Object get _draft => [
     _title,
@@ -97,7 +99,11 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
     _isPromoted,
     occasion?.data?[Tb.occasions.data_image],
     _selectedTimezone,
-    occasion?.features.map((f) => f.toJson()).toList(),
+    if (occasion case final current?) ...[
+      _featureDraft.changes(current.features),
+      for (final ticket in current.features.whereType<TicketFeature>())
+        ticket.layoutChange,
+    ],
   ];
   void _draftChanged() {
     final generation = _generation;
@@ -188,7 +194,9 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
     if (mounted && occasionLink == identity) {
       setState(() {
         _generation++;
-        _featuresController = OccasionFeaturesController();
+        _featuresController = OccasionFeaturesController(
+          onHydrated: _featureDraft.hydrate,
+        );
         final previousLayout = _layoutController;
         _layoutController = OccasionSettingsLayoutController(
           initialChapter: widget.initialChapter,
@@ -199,12 +207,15 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
         );
         _hasValidationErrors = false;
         occasion = fetchedOccasion;
+        _featureDraft.load(fetchedOccasion.features);
         _initializeFormState();
+        _featureDraft.accept(fetchedOccasion.features);
         _snapshot.accept(_draft);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !identical(occasion, fetchedOccasion)) return;
           _formKey.currentState?.save();
           _featuresController.save();
+          _featureDraft.accept(fetchedOccasion.features);
           _snapshot.accept(_draft);
           if (widget.initialChapter != OccasionSettingsChapter.details) {
             _layoutController.reveal(widget.initialChapter);
@@ -248,11 +259,14 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
     }
 
     final defaultFeatures = FeatureService.getDefaultFeatures();
-    for (var defaultFeature in defaultFeatures) {
-      bool exists = occasion!.features.any(
+    for (final defaultFeature in defaultFeatures) {
+      final exists = occasion!.features.any(
         (f) => f.code == defaultFeature.code,
       );
       if (!exists) {
+        // A missing optional feature is off for this existing occasion.
+        // Show its settings without opting the occasion into it on save.
+        if (defaultFeature.canBeDisabled) defaultFeature.isEnabled = false;
         occasion!.features.add(defaultFeature);
       }
     }
@@ -360,7 +374,12 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
           occasion!.data![Tb.occasions.data_timezone] = _selectedTimezone;
 
           // 5. Persist the changes to the database.
-          await widget.io.updateOccasion(occasion!);
+          final featureChanges = _featureDraft.changes(occasion!.features);
+          await widget.io.saveSettings(occasion!, featureChanges);
+          _featureDraft.accept(
+            occasion!.features,
+            persistedChanges: featureChanges,
+          );
           if (mounted) {
             setState(() {
               _savedLink = occasion!.link;

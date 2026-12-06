@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fstapp/components/features/ticket_feature.dart';
+import 'package:fstapp/components/features/workshop_feature.dart';
+import 'package:fstapp/components/occasion_settings/occasion_feature_draft.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/occasion/occasion_commands.dart';
 import 'package:fstapp/components/occasion/occasion_model.dart';
@@ -19,13 +21,21 @@ void main() {
   test(
     'settings save excludes unrelated metadata and read-only projections',
     () {
-      final occasion = OccasionModel(
-        id: 7,
-        isOpen: true,
-        isHidden: false,
-        isPromoted: false,
-        aggregateVersion: 4,
-        data: {
+      final occasion = OccasionModel.fromJson({
+        'id': 7,
+        'is_open': true,
+        'is_hidden': false,
+        'is_promoted': false,
+        'aggregate_version': 4,
+        'features': [
+          {
+            'code': 'event_feedback',
+            'is_enabled': true,
+            'feedback_extension': {'source': 'previous editor'},
+          },
+          {'code': 'songbook', 'is_enabled': false},
+        ],
+        'data': {
           'reply_to': 'reply@example.invalid',
           'timezone': 'Europe/Prague',
           'image': 'https://img.festapp.net/images/owned.webp',
@@ -33,8 +43,17 @@ void main() {
           'client_sync_v1': true,
           'opaque_owner_data': true,
         },
+      });
+      final draft = OccasionFeatureDraft()..load(occasion.features);
+      draft.accept(occasion.features);
+      expect(
+        occasion.toSettingsSaveJson(draft.changes(occasion.features)),
+        isNot(contains('feature_changes')),
       );
-      final saved = occasion.toSettingsSaveJson();
+      occasion.features.last.isEnabled = true;
+      final saved = occasion.toSettingsSaveJson(
+        draft.changes(occasion.features),
+      );
       expect(saved.containsKey('data'), isFalse);
       expect(saved.containsKey('stats'), isFalse);
       expect(saved.containsKey('sale_forms'), isFalse);
@@ -44,10 +63,52 @@ void main() {
         'place_name': null,
         'image': 'https://img.festapp.net/images/owned.webp',
       });
+      expect(saved, isNot(contains('features')));
+      expect(saved['feature_changes'], [
+        {'code': 'songbook', 'is_enabled': true},
+      ]);
+      draft.accept(
+        occasion.features,
+        persistedChanges: draft.changes(occasion.features),
+      );
+      occasion.features.last.isEnabled = false;
+      expect(draft.changes(occasion.features), [
+        {'code': 'songbook', 'is_enabled': false},
+      ]);
       // Provisioning keeps its separate complete configuration.
       expect(occasion.toSaveJson()['data'], occasion.data);
     },
   );
+
+  test('feature draft isolates field removal and ticket layout changes', () {
+    final workshop = WorkshopsFeature(
+      code: 'workshops',
+      startTime: DateTime.utc(2030),
+    );
+    final ticket = TicketFeature(
+      code: 'ticket',
+      isEnabled: true,
+      walletAppearance: {'background_color': 'FFFFFF'},
+    );
+    final features = [workshop, ticket];
+    final draft = OccasionFeatureDraft()..load(features);
+    draft.accept(features);
+
+    workshop.startTime = null;
+    ticket.walletAppearance!['background_color'] = '000000';
+    ticket.layout = {'schemaVersion': 3};
+
+    expect(draft.changes(features), [
+      {
+        'code': 'workshops',
+        'clear_fields': ['start_time'],
+      },
+      {
+        'code': 'ticket',
+        'wallet_appearance': {'background_color': '000000'},
+      },
+    ]);
+  });
 
   test(
     'game command sends its original aggregate version and adopts snapshot',
@@ -146,7 +207,7 @@ void main() {
       }, maxAttempts: 1),
     );
 
-    final saved = await commands.save(
+    final saved = await commands.saveSettings(
       OccasionModel(
         id: 7,
         title: 'Fest',
@@ -155,8 +216,14 @@ void main() {
         isPromoted: false,
         aggregateVersion: 4,
       ),
+      [
+        {'code': 'ticket', 'can_scan_manually': true},
+      ],
     );
 
+    expect((parameters['p_config'] as Map)['feature_changes'], [
+      {'code': 'ticket', 'can_scan_manually': true},
+    ]);
     expect(functionName, 'save_occasion_client_sync_v1');
     expect(parameters['p_expected_version'], 4);
     expect(saved.aggregateVersion, 5);
@@ -191,7 +258,7 @@ void main() {
               'is_open': true,
               'is_hidden': false,
               'is_promoted': false,
-              'features': config!['features'],
+              'features': [ticket.toJson()],
               'aggregate_version': 2,
             },
           },
@@ -199,7 +266,7 @@ void main() {
         };
       }, maxAttempts: 1),
     );
-    final saved = await commands.save(
+    final saved = await commands.saveSettings(
       OccasionModel(
         id: 7,
         isOpen: true,
@@ -207,12 +274,11 @@ void main() {
         isPromoted: false,
         features: [ticket],
       ),
+      const [],
     );
     expect(config!['ticket_layout_change'], ticket.layoutChange);
-    expect(
-      (config!['features'] as List).first.containsKey('ticket_layout_change'),
-      isFalse,
-    );
+    expect(config!, isNot(contains('features')));
+    expect(config!, isNot(contains('feature_changes')));
     expect(
       saved.features.whereType<TicketFeature>().single.layoutChange,
       isNull,

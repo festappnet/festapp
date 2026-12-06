@@ -6,7 +6,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 abstract interface class OccasionCommands {
   Future<OccasionModel> create(OccasionModel occasion);
-  Future<OccasionModel> save(OccasionModel occasion);
+  Future<OccasionModel> saveSettings(
+    OccasionModel occasion,
+    List<Map<String, dynamic>> featureChanges,
+  );
   Future<OccasionModel> saveTicketLayout(
     int occasionId,
     int expectedVersion,
@@ -81,7 +84,10 @@ class SupabaseOccasionCommands implements OccasionCommands {
   }
 
   @override
-  Future<OccasionModel> save(OccasionModel occasion) async {
+  Future<OccasionModel> saveSettings(
+    OccasionModel occasion,
+    List<Map<String, dynamic>> featureChanges,
+  ) async {
     final id = occasion.id;
     if (id == null) {
       throw ArgumentError(
@@ -92,7 +98,7 @@ class SupabaseOccasionCommands implements OccasionCommands {
       await _transport.invoke('save_occasion_client_sync_v1', {
         'p_occasion': id,
         'p_expected_version': occasion.aggregateVersion,
-        'p_config': occasion.toSettingsSaveJson(),
+        'p_config': occasion.toSettingsSaveJson(featureChanges),
       }),
     );
     if (response.status == 'conflict') {

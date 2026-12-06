@@ -10,10 +10,23 @@ class OccasionFeatureErrors {
 
 /// Local public FormState registry. It owns no domain data or persistence.
 class OccasionFeaturesController {
+  OccasionFeaturesController({this.onHydrated});
+
+  final void Function(Feature)? onHydrated;
+  final _initialized = <String>{};
   final Map<String, (Feature, GlobalKey<FormState>)> _forms = {};
   void Function(String, BuildContext?)? onReveal;
   void register(Feature feature, GlobalKey<FormState> key) {
     _forms[feature.code] = (feature, key);
+    if (onHydrated == null || _initialized.contains(feature.code)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final form = key.currentState;
+      if (form == null || !identical(_forms[feature.code]?.$2, key)) return;
+      if (!_initialized.add(feature.code)) return;
+      // The form's initial values can normalize the model even before any edit.
+      form.save();
+      onHydrated!(feature);
+    });
   }
 
   void unregister(String code, GlobalKey<FormState> key) {

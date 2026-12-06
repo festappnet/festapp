@@ -60,7 +60,7 @@ GRANT EXECUTE ON FUNCTION public.get_configuration_settings(text,bigint,bigint,b
 
 CREATE OR REPLACE FUNCTION public.save_configuration_settings(p_entity_type text,p_entity_id bigint,p_organization bigint,p_unit bigint,p_expected_version bigint,p_command_id uuid,p_settings jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE result jsonb; allowed text[]; key text; aggregate_key text;
+DECLARE result jsonb; allowed text[]; key text; aggregate_key text; patch jsonb; feature_rules jsonb;
 BEGIN
  PERFORM public.check_configuration_scope_internal_v1(p_entity_type,p_entity_id,p_organization,p_unit,true);
  allowed:=CASE WHEN p_entity_type='occasion' THEN ARRAY['title','description','start_time','end_time','is_open','is_hidden','is_promoted','settings','feature_changes'] ELSE ARRAY['title','settings'] END;
@@ -75,6 +75,16 @@ BEGIN
   IF p_settings ? key THEN PERFORM public.validate_configuration_value_internal_v1(p_settings->key,'{"type":"datetime"}'); END IF;
  END LOOP;
  IF p_settings ? 'description' THEN PERFORM public.validate_configuration_value_internal_v1(p_settings->'description','{"type":"string","maxLength":500000}'); END IF;
+ -- Keep native fields and removal syntax out of the public authoring contract.
+ IF p_settings ? 'feature_changes' THEN
+  IF jsonb_typeof(p_settings->'feature_changes')<>'array' OR jsonb_array_length(p_settings->'feature_changes')>25 THEN
+   RAISE invalid_parameter_value USING MESSAGE='invalid feature settings intent'; END IF;
+  FOR patch IN SELECT * FROM jsonb_array_elements(p_settings->'feature_changes') LOOP
+   feature_rules:=public.configuration_settings_contract_internal_v1()#>ARRAY['features',patch->>'code'];
+   IF feature_rules IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='unsupported feature'; END IF;
+   PERFORM public.validate_configuration_value_internal_v1(patch-'code',jsonb_build_object('type','object','properties',feature_rules));
+  END LOOP;
+ END IF;
  IF p_entity_type='occasion' THEN
   result:=public.save_occasion_client_sync_v1(p_entity_id,p_command_id,p_expected_version,p_settings||jsonb_build_object('id',p_entity_id));
  ELSE result:=public.save_unit_client_sync_v1(p_entity_id,p_command_id,p_expected_version,p_settings||jsonb_build_object('id',p_entity_id)); END IF;
