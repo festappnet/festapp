@@ -1039,6 +1039,9 @@
     "allowAdminAssign": "Administratorzy mogą przypisywać istniejących uczestników"
   },
   "FeatureUser": {
+    "passwordResetRequestAccepted": "Jeśli z tym adresem jest powiązane konto, wyślemy Ci link do ustawienia nowego hasła.",
+    "resetLinkInvalid": "Ten link jest już nieważny. Poproś o nowy link.",
+    "resetLinkCheckFailed": "Nie udało się zweryfikować linku. Spróbuj ponownie.",
     "passkeySignIn": "Zaloguj się za pomocą klucza dostępu",
     "passkeyCancelled": "Weryfikacja klucza dostępu została anulowana lub wygasła.",
     "passkeyFailed": "Nie udało się zweryfikować klucza. Spróbuj ponownie.",

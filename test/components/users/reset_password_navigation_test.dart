@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:festapp_core/program.dart' as occasion_time;
+import 'package:fstapp/components/users/views/forgot_password_page.dart';
 import 'package:fstapp/components/users/views/reset_password_page.dart';
 import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
@@ -32,6 +33,10 @@ class ResetRouter extends RootStackRouter {
       ),
     ),
     RedirectRoute(path: '/obnova2025-copy-2fb6f7b9', redirectTo: destination),
+    AutoRoute(
+      path: '/forgotPassword',
+      page: PageInfo('Forgot', builder: (_) => const ForgotPasswordPage()),
+    ),
     AutoRoute(
       path: '/resetPassword',
       page: PageInfo(
@@ -102,10 +107,19 @@ void main() {
             ),
       );
       var changes = 0;
+      final requestedAddresses = <String>[];
+      final linkStatus = Completer<bool>();
       final fixture = (await tester.runAsync(
         () => RootSupabaseFixture.open((request) async {
           Object response = [];
-          if (request.url.path.endsWith('/set_user_password_token')) {
+          if (request.url.path.endsWith('/send-reset-password-link')) {
+            requestedAddresses.add(jsonDecode(request.body)['email'] as String);
+            response = {'accepted': true};
+          } else if (request.url.path.endsWith(
+            '/check_password_reset_token_v1',
+          )) {
+            response = await linkStatus.future;
+          } else if (request.url.path.endsWith('/set_user_password_token')) {
             changes++;
             response = {'code': 200, 'email': 'person@example.com'};
           } else if (request.url.path == '/auth/v1/token') {
@@ -122,6 +136,8 @@ void main() {
                 'created_at': '2026-01-01T00:00:00Z',
               },
             };
+          } else if (request.url.path.endsWith('/get_account_assurance_v1')) {
+            response = 'allowed';
           } else if (request.url.path == '/rest/v1/user_info') {
             response = [
               {'id': userId},
@@ -155,7 +171,32 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      unawaited(router.pushPath('/forgotPassword'));
+      await tester.pumpAndSettle();
+      final message = find.text(UserStrings.passwordResetRequestAccepted);
+      for (final address in ['first@example.test', 'corrected@example.test']) {
+        await tester.enterText(find.byType(TextFormField), address);
+        await tester.pump();
+        expect(message, findsNothing);
+        await tester.runAsync(() async {
+          await tester.tap(find.text(UserStrings.sendResetEmail));
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pumpAndSettle();
+        expect(message, findsOneWidget);
+      }
+      expect(requestedAddresses, [
+        'first@example.test',
+        'corrected@example.test',
+      ]);
+      await router.maybePop();
+      await tester.pumpAndSettle();
+
       unawaited(router.pushPath('/resetPassword'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(TextFormField), findsNothing);
+      linkStatus.complete(true);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'FixturePassword123!');
       await tester.runAsync(() async {

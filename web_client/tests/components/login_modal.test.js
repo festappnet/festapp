@@ -277,11 +277,54 @@ describe('LoginModal Conditional Registration', () => {
         modal.modal.close = () => {};
         const fill = () => { modal.authContainer.querySelector('#email').value = 'a@example.czz'; const password = modal.authContainer.querySelector('#password'); if (password) password.value = 'password123'; };
         fill(); await modal._handleLogin({ preventDefault() {} });
-        modal._setView('forgot'); fill(); await modal._handleReset({ preventDefault() {} });
+        modal._setView('forgot'); fill(); await modal._handleReset({ preventDefault() {}, currentTarget: modal.authContainer.querySelector('#forgot-form') });
         modal.showGoogleResult({ status: 'needs_account_proof' }); fill();
         await modal._advanceGoogle({ preventDefault() {} }, 'prove_existing');
         assert.equal(login, 1); assert.equal(reset, 1); assert.equal(proof, 1);
         assert.equal(modal.authContainer.querySelector('[data-email-suffix-warning]'), null);
+    });
+
+    it('lets a visitor correct the email after a neutral recovery confirmation', async t => {
+        const { AuthService } = await import('../../src/services/auth_service.js');
+        const request = t.mock.method(AuthService, 'resetPasswordForEmail', async () => ({ accepted: true }));
+        const modal = new LoginModal();
+        document.body.append(modal);
+        modal._setView('forgot');
+        const form = modal.authContainer.querySelector('#forgot-form');
+        const email = form.querySelector('#email');
+        const feedback = form.querySelector('[role=status]');
+        email.value = 'first@example.test';
+        form.dispatchEvent(new Event('submit', { cancelable: true }));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(feedback.textContent, CommonStrings.passwordResetRequestAccepted);
+        assert.equal(feedback.hidden, false);
+        assert.equal(form.querySelector('button[type=submit]').disabled, false);
+        email.value = 'corrected@example.test';
+        email.dispatchEvent(new Event('input'));
+        assert.equal(feedback.hidden, true);
+        form.dispatchEvent(new Event('submit', { cancelable: true }));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(request.mock.calls.map(call => call.arguments[0]), [
+            'first@example.test', 'corrected@example.test',
+        ]);
+    });
+
+    it('checks a recovery link before showing a password field and offers a fresh link', async t => {
+        const { AuthService } = await import('../../src/services/auth_service.js');
+        let resolveCheck;
+        t.mock.method(AuthService, 'checkPasswordResetLink', () => new Promise(resolve => {
+            resolveCheck = resolve;
+        }));
+        const modal = new LoginModal();
+        document.body.append(modal);
+        modal.resetToken = '00000000-0000-4000-8000-000000000002';
+        assert.equal(modal.authContainer.querySelector('#newPassword'), null);
+        resolveCheck(false);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(modal.authContainer.querySelector('#newPassword'), null);
+        assert.equal(modal.authContainer.querySelector('[role=alert]').textContent, CommonStrings.resetLinkInvalid);
+        modal.authContainer.querySelector('#reset-link-action').click();
+        assert.ok(modal.authContainer.querySelector('#forgot-form'));
     });
 
 });

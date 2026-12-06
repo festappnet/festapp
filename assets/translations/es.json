@@ -2140,6 +2140,9 @@
     "pregeneratedTicketsDescription": "Crea lotes de entradas para imprimirlas y venderlas manualmente."
   },
   "FeatureUser": {
+    "passwordResetRequestAccepted": "Si hay una cuenta asociada a esta dirección, te enviaremos un enlace para establecer una nueva contraseña.",
+    "resetLinkInvalid": "Este enlace ya no es válido. Solicita un enlace nuevo.",
+    "resetLinkCheckFailed": "No se pudo verificar el enlace. Inténtalo de nuevo.",
     "passkeySignIn": "Iniciar sesión con una llave de acceso",
     "passkeyCancelled": "La verificación con la llave de acceso se canceló o caducó.",
     "passkeyFailed": "No se pudo verificar la llave. Inténtalo de nuevo.",

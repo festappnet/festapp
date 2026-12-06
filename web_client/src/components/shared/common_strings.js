@@ -79,7 +79,7 @@ export class CommonStrings {
     static get iAm() { return LocalizationService.tr("FeatureUser.iAm"); }
     static get language() { return LocalizationService.tr("Common.languageSettings"); }
     static get resetPassword() { return LocalizationService.tr("FeatureUser.resetPassword"); }
-    static get enterEmail() { return LocalizationService.tr("FeatureUser.enterEmailReset"); }
+    static get existingAccountRecoveryHelp() { return LocalizationService.tr("FeatureUser.existingAccountRecoveryHelp"); }
     static get firstName() { return LocalizationService.tr("Common.name"); }
     static get lastName() { return LocalizationService.tr("PersonFields.surname"); }
     static get confirmPassword() { return LocalizationService.tr("FeatureUser.confirmPassword"); }
@@ -91,10 +91,14 @@ export class CommonStrings {
     static get passwordLength() { return LocalizationService.tr("FeatureUser.passwordMinLength"); }
     static get invalidEmail() { return LocalizationService.tr("FeatureUser.emailInvalid"); }
     static get checkEmail() { return LocalizationService.tr("FeatureUser.credentialsSent"); }
-    static get passwordResetSent() { return LocalizationService.tr("FeatureUser.passwordResetSent"); }
+    static get passwordResetRequestAccepted() { return LocalizationService.tr('FeatureUser.passwordResetRequestAccepted'); }
+    static get resetLinkInvalid() { return LocalizationService.tr('FeatureUser.resetLinkInvalid'); }
+    static get resetLinkCheckFailed() { return LocalizationService.tr('FeatureUser.resetLinkCheckFailed'); }
+    static get passwordChangedSignInRequired() { return LocalizationService.tr('FeatureUser.passwordChangedSignInRequired'); }
     static get loading() { return LocalizationService.tr("Common.loading"); }
     static get retry() { return LocalizationService.tr('Common.retry', {}, 'Try again'); }
     static get success() { return LocalizationService.tr("Common.success"); }
+    static get unexpectedError() { return LocalizationService.tr("Common.unexpectedError"); }
     static get error() { return LocalizationService.tr("Common.error"); }
     
     // New additions

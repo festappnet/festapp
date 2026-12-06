@@ -128,6 +128,10 @@ class UserStrings {
   static String get forgotPassword => 'FeatureUser.forgotPassword'.tr();
   static String get credentialsSent => 'FeatureUser.credentialsSent'.tr();
   static String get passwordResetSent => 'FeatureUser.passwordResetSent'.tr();
+  static String get passwordResetRequestAccepted =>
+      'FeatureUser.passwordResetRequestAccepted'.tr();
+  static String get resetLinkInvalid => 'FeatureUser.resetLinkInvalid'.tr();
+  static String get resetLinkCheckFailed => 'FeatureUser.resetLinkCheckFailed'.tr();
   static String get enterEmailReset => 'FeatureUser.enterEmailReset'.tr();
   static String get registrationFailed => 'FeatureUser.registrationFailed'.tr();
   static String Function(String email) get emailInUse =>

@@ -253,6 +253,14 @@ export class RouterService {
         const query = legacyRoute?.search || requested.search;
         let redirectPath = `${path}${query}`;
 
+        if (/^\/(?:resetPassword|reset-password)\/?$/.test(path)) {
+            await import('../components/users/login_modal.js');
+            const modal = document.createElement('login-modal');
+            modal.resetToken = new URLSearchParams(query).get('token');
+            document.body.appendChild(modal);
+            return true;
+        }
+
         // 2. Data-Driven Decision Logic (Mirrors Flutter AppRouter.getDefaultLink)
         if (AppConfig.isAppSupported && !isEmbed()) {
             // Need to fetch data to make a decision
@@ -338,32 +346,6 @@ export class RouterService {
              // 1. Handover Strategy:
              // If we are at /transfer in the Web Client, it means we need to perform the handover to Flutter.
              // (In Production, the server handles this, but in Localhost/SPA navigation, we handle it here).
-
-             // Special Case: Reset Password via Email Link
-             // Links look like: .../resetPassword?token=...
-             if (path.startsWith('/reset-password') || fullUrl.includes('reset-password') ||
-                 path.startsWith('/resetPassword') || fullUrl.includes('resetPassword')) {
-
-                 // Flutter Parity: Use Regex to extract exact token string as Flutter does.
-                 // Regex: token=(?<token>[^&]+)
-                 const tokenMatch = fullUrl.match(/token=([^&]+)/);
-
-                 if (tokenMatch && tokenMatch[1]) {
-                     // 1. Split hash if present (Flutter's regex captures it if not & terminated, but UUIDs don't have it)
-                     // 2. Trim whitespace just in case
-                     const rawToken = tokenMatch[1].split('#')[0].trim();
-
-
-                     const { LoginModal } = await import('../components/users/login_modal.js');
-
-                     const modal = document.createElement('login-modal');
-                     document.body.appendChild(modal);
-                     // Set directly
-                     modal.resetToken = rawToken;
-
-                     return true;
-                 }
-             }
 
              // The public program shares the same origin and stable Supabase
              // auth-storage namespace as Flutter. Sending it through the

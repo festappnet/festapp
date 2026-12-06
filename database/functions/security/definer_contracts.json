@@ -3642,6 +3642,18 @@
     "3952bfaac7dbce00ba051caabda179f281cfcad9818115ada03185d25d030841": {
       "signature": "public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)",
       "source": "database/functions/eshop_orders/product_buyer_answers.sql"
+    },
+    "1b75d7bc1a6975c0503dc9955d523097da25c7cade817598b116208351941c9c": {
+      "signature": "public.check_password_reset_token_v1(uuid,bigint)",
+      "source": "database/functions/users/set_user_password_token.sql"
+    },
+    "052cdb9843df0b37649bbb1435c71a22dcee7da9310f19670c206d5e40dbc666": {
+      "signature": "public.set_user_password_token(uuid,text,bigint)",
+      "source": "database/functions/users/set_user_password_token.sql"
+    },
+    "93a1455665cd3b97f3e1e2f7434d22e040d1cb7e20f577ba538d1f55b1585f21": {
+      "signature": "public.set_user_password_token(uuid,text)",
+      "source": "database/functions/users/set_user_password_token.sql"
     }
   }
 }

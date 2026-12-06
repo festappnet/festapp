@@ -1804,6 +1804,14 @@
           "public.save_configuration_settings(text,bigint,bigint,bigint,bigint,uuid,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261206143000_password_reset_link_validation.sql",
+      "active": true,
+      "header": "-- Add tenant-aware, read-only password reset link validation.\nSET LOCAL ROLE postgres;\nCREATE INDEX IF NOT EXISTS user_reset_token_token_idx ON public.user_reset_token(token);",
+      "sources": [
+        "users/set_user_password_token.sql"
+      ]
     }
   ]
 }

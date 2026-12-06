@@ -215,13 +215,28 @@ export class AuthService {
         if (!await RightsService.updateAppData()) throw new Error('account_context_unavailable');
     }
     
+    static async checkPasswordResetLink(token) {
+        const value = token?.trim();
+        if (!value || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) {
+            return false;
+        }
+        const { data, error } = await SupabaseService.getClient().rpc('check_password_reset_token_v1', {
+            p_token: value,
+            p_organization: AppConfig.organization,
+        });
+        if (error) throw error;
+        if (typeof data !== 'boolean') throw new Error('Unexpected password reset status');
+        return data;
+    }
+
     static async changePassword(token, password) {
         // static Future<dynamic> changePassword(String token, String pw) async {
         //   return await _supabase.rpc("set_user_password_token", params: { "token": token, "password": pw });
         // }
         const { data, error } = await SupabaseService.getClient().rpc('set_user_password_token', {
-            token: token,
-            password: password
+            token,
+            password,
+            p_organization: AppConfig.organization,
         });
 
         if (error) {
