@@ -41,6 +41,7 @@ Deno.serve(async request => {
       p_command_id: commandId, p_actor: null, p_reissue: false };
     const resolve = async (delivery: unknown = null) => {
       const { data, error } = await supabaseAdmin.rpc("resolve_customer_order_access_v1", { ...params, p_delivery: delivery });
+      if (error?.message === "OVERVIEW_REISSUE_REQUIRED") throw new Error("OVERVIEW_UNAVAILABLE");
       if (error || data?.code !== 200) throw new Error("INVALID_CAPABILITY");
       return data;
     };
@@ -48,5 +49,10 @@ Deno.serve(async request => {
     if (!context.source) context = await resolve(await prepareOrderOverviewSource(context));
     const url = await openOrderOverviewUrl(context, context.source);
     return respond({ code: 200, url });
-  } catch { return respond({ code: 403, errorCode: "INVALID_CAPABILITY" }, 403); }
+  } catch (error) {
+    if (error instanceof Error && error.message === "OVERVIEW_UNAVAILABLE") {
+      return respond({ code: 410, errorCode: "OVERVIEW_UNAVAILABLE" }, 410);
+    }
+    return respond({ code: 403, errorCode: "INVALID_CAPABILITY" }, 403);
+  }
 });

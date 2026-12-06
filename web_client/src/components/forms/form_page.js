@@ -250,8 +250,7 @@ export class FormPage extends Component {
                 link = bundle.form?.link || bundle.formLink || link;
                 this.currentLink = link;
                 if (!this.waitlistScope.offerId || !bundle.pendingCount) {
-                    this.renderWaitlistManagement(bundle);
-                    this.attachOverview();
+                    if (this.renderWaitlistManagement(bundle)) void this.attachOverview();
                     return;
                 }
                 formModel = new FormModel(bundle.form);
@@ -384,7 +383,12 @@ export class FormPage extends Component {
                 this.overviewScope = viewScope;
                 section._overviewEmbedBridge=this.embedBridge || null;
                 await loadOrderOverview(section, this.waitlistCommands, viewScope, null, true);
-            } catch {
+            } catch (failure) {
+                if (!section.isConnected) return;
+                if (failure?.message === 'OVERVIEW_UNAVAILABLE') {
+                    section.remove();
+                    return;
+                }
                 const error = document.createElement('p'); error.textContent = overviewText('failed'); error.setAttribute('role', 'alert');
                 const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = CommonStrings.refresh; retry.onclick = load;
                 section.replaceChildren(error, retry);
@@ -505,7 +509,10 @@ export class FormPage extends Component {
         const tone = bundle.form ? new FormModel(bundle.form).communicationTone : null;
         const terminal = ['declined', 'cancelled', 'expired', 'accepted'].includes(bundle.offerStatus) ? bundle.offerStatus
             : (bundle.tickets?.length && bundle.tickets.every(person => ['withdrawn', 'cancelled'].includes(person.lifecycle)) ? 'withdrawn' : null);
-        if (terminal) { this.renderWaitlistOutcome(terminal, bundle); return; }
+        if (terminal) {
+            this.renderWaitlistOutcome(terminal, bundle);
+            return false;
+        }
         this.host.replaceChildren();
         if (bundle.form) this.applyTheme(new FormModel(bundle.form));
         const content = document.createElement('section');
@@ -549,6 +556,7 @@ export class FormPage extends Component {
             button.onclick = () => this.resolveWaitlist('withdraw', [...selected]);
             content.appendChild(button);
         }
+        return true;
     }
 
     async resolveWaitlist(operation, ticketIds) {

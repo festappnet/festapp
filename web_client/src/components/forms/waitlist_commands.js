@@ -43,6 +43,7 @@ export class WaitlistCommands {
         const { data, error } = await this.clientFor(scope).functions.invoke('customer-order-access', {
             body: { ...scope, commandId: randomUuid() },
         });
+        if (error?.context?.status === 410) throw new Error('OVERVIEW_UNAVAILABLE');
         if (error || data?.code !== 200 || typeof data.url !== 'string') throw new Error('INVALID_CAPABILITY');
         return data.url;
     }

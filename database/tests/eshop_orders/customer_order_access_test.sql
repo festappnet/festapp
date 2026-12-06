@@ -6,11 +6,14 @@ CREATE FUNCTION pg_temp.fixture(cap integer DEFAULT 1) RETURNS jsonb LANGUAGE pl
 DECLARE org bigint; un bigint; oc bigint; f bigint; fk uuid; pt bigint; prod bigint; bank bigint; actor uuid; suffix text:=gen_random_uuid()::text;
 BEGIN
  INSERT INTO organizations(title) VALUES('Waitlist regression '||suffix) RETURNING id INTO org;
+ INSERT INTO eshop.payment_method_policy_scopes(organization_id,preferred_method) VALUES(org,'bank');
+ INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
  INSERT INTO units(title,organization) VALUES('Waitlist regression',org) RETURNING id INTO un;
  INSERT INTO occasions(title,unit,organization,link,start_time,end_time) VALUES('Waitlist regression',un,org,suffix,now(),now()+interval '1 day') RETURNING id INTO oc;
  INSERT INTO forms(occasion,link,participant_capacity,waitlist_enabled,waitlist_offer_duration_seconds) VALUES(oc,suffix,cap,cap IS NOT NULL,CASE WHEN cap IS NOT NULL THEN 3600 END) RETURNING id,key INTO f,fk;
  INSERT INTO eshop.bank_accounts(title,type,supported_currencies) VALUES('Regression bank','FIO',ARRAY['CZK']) RETURNING id INTO bank;
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account) VALUES(un,bank);
+ UPDATE public.forms SET bank_account=bank,data=coalesce(data,'{}')||'{"payments":{"bankEnabled":true}}'::jsonb WHERE id=f;
  INSERT INTO eshop.product_types(title,type,occasion) VALUES('spot','spot',oc) RETURNING id INTO pt;
  INSERT INTO eshop.products(title,product_type,price,currency_code,occasion) VALUES('Admission',pt,100,'CZK',oc) RETURNING id INTO prod;
  INSERT INTO form_fields(form,product_type,type) VALUES(f,pt,'product_type');
@@ -66,9 +69,13 @@ DECLARE x jsonb:=pg_temp.fixture(1); y jsonb:=pg_temp.fixture(1); r jsonb; oid b
  delivery jsonb:=jsonb_build_object('tokenHash',encode(extensions.digest(view_token,'sha256'),'hex'),'sealed',jsonb_build_object('ciphertext','synthetic'),'contentHash',repeat('f',64));
  next_delivery jsonb; viewer uuid; pid bigint; ids bigint[]; child bigint;
 BEGIN
- r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); regular:=(r#>>'{order,id}')::bigint;
+ r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x));
+ PERFORM assert_eq(r->>'code','200'::text,'first checkout fills capacity');
+ regular:=(r#>>'{order,id}')::bigint;
  oid:=(pg_temp.register(x,2,manage)->>'order')::bigint;
- r:=public.create_ticket_order_internal_v1(pg_temp.checkout(y)); other:=(pg_temp.register(y,1)->>'order')::bigint;
+ r:=public.create_ticket_order_internal_v1(pg_temp.checkout(y));
+ PERFORM assert_eq(r->>'code','200'::text,'second checkout fills capacity');
+ other:=(pg_temp.register(y,1)->>'order')::bigint;
  PERFORM public.update_order_and_tickets_to_storno_221(regular);
  w:=pg_temp.offer(x,oid,1,offer_token);
  PERFORM set_config('request.jwt.claim.sub','',true);
