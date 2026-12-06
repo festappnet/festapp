@@ -1213,6 +1213,9 @@
     "allowAdminAssign": "Administrátori môžu priraďovať existujúcich účastníkov"
   },
   "FeatureUser": {
+    "passwordResetRequestAccepted": "Ak k tejto adrese existuje účet, pošleme vám odkaz na nastavenie nového hesla.",
+    "resetLinkInvalid": "Odkaz už nie je platný. Vyžiadajte si nový odkaz.",
+    "resetLinkCheckFailed": "Odkaz sa nepodarilo overiť. Skúste to znova.",
     "passkeySignIn": "Prihlásiť sa pomocou passkey",
     "passkeyCancelled": "Overenie pomocou passkey bolo zrušené alebo vypršalo.",
     "passkeyFailed": "Kľúč sa nepodarilo overiť. Skúste to znova.",

@@ -1037,6 +1037,9 @@
     "allowAdminAssign": "Administratoren dürfen bestehende Teilnehmer zuweisen"
   },
   "FeatureUser": {
+    "passwordResetRequestAccepted": "Wenn zu dieser Adresse ein Konto existiert, senden wir Ihnen einen Link zum Festlegen eines neuen Passworts.",
+    "resetLinkInvalid": "Dieser Link ist nicht mehr gültig. Fordern Sie einen neuen Link an.",
+    "resetLinkCheckFailed": "Der Link konnte nicht überprüft werden. Versuchen Sie es erneut.",
     "passkeySignIn": "Mit einem Passkey anmelden",
     "passkeyCancelled": "Die Passkey-Prüfung wurde abgebrochen oder ist abgelaufen.",
     "passkeyFailed": "Der Schlüssel konnte nicht bestätigt werden. Versuchen Sie es erneut.",

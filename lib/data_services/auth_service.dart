@@ -663,10 +663,29 @@ class AuthService {
     }
   }
 
+  static Future<bool> checkPasswordResetLink(String? token) async {
+    final value = token?.trim();
+    final uuid = RegExp(
+      r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
+      caseSensitive: false,
+    );
+    if (value == null || !uuid.hasMatch(value)) return false;
+    final result = await _supabase.rpc(
+      'check_password_reset_token_v1',
+      params: {'p_token': value, 'p_organization': AppConfig.organization},
+    );
+    if (result is! bool) throw StateError('Unexpected password reset status');
+    return result;
+  }
+
   static Future<dynamic> changePassword(String token, String pw) async {
     return await _supabase.rpc(
-      "set_user_password_token",
-      params: {"token": token, "password": pw},
+      'set_user_password_token',
+      params: {
+        'token': token,
+        'password': pw,
+        'p_organization': AppConfig.organization,
+      },
     );
   }
 

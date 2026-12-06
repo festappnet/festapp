@@ -50,11 +50,30 @@ export class LoginModal extends HTMLElement {
     }
 
     set resetToken(token) {
-        this._resetToken = token;
-        // If token is set, automatically switch to reset_password view
-        if (token) {
-            this._setView('reset_password');
+        this._resetToken = token?.trim() ?? '';
+        this._resetLinkState = 'checking';
+        this._setView('reset_password');
+        void this._checkResetLink();
+    }
+
+    async _checkResetLink() {
+        const check = AuthService.checkPasswordResetLink(this._resetToken);
+        this._resetLinkCheck = check;
+        this._resetLinkState = 'checking';
+        this._updateContent();
+        let state;
+        try {
+            state = await check ? 'valid' : 'invalid';
+        } catch {
+            state = 'unavailable';
         }
+        if (this._resetLinkCheck !== check || this.currentView !== 'reset_password') return;
+        this._resetLinkState = state;
+        this._updateContent();
+    }
+
+    get _isMandatoryReset() {
+        return this.currentView === 'reset_password';
     }
 
     connectedCallback() {
@@ -114,7 +133,7 @@ export class LoginModal extends HTMLElement {
         const originalClose = this.modal.close.bind(this.modal);
         this.modal.close = () => {
             // Prevent closing if we are in the middle of a forced reset
-            if (this._resetToken || this.currentView === 'reset_password' || ((this._verification || this._passkeyPrompt) && this.isLoading)) {
+            if (this._isMandatoryReset || ((this._verification || this._passkeyPrompt) && this.isLoading)) {
                 return;
             }
             
@@ -148,9 +167,7 @@ export class LoginModal extends HTMLElement {
             
             // Re-add Close Button as innerHTML wipe removes it
             // Only show if closable (not mandatory reset)
-            const isMandatoryReset = this._resetToken || this.currentView === 'reset_password';
-            
-            if (!isMandatoryReset) {
+            if (!this._isMandatoryReset) {
                 const closeBtn = document.createElement('button');
                 closeBtn.className = 'modal-close-btn';
                 closeBtn.type = 'button';
@@ -283,6 +300,20 @@ export class LoginModal extends HTMLElement {
                 <div class="auth-switch-footer"><span>${CommonStrings.existingAccountPrompt}</span><button type="button" class="btn-link" data-auth-mode="login">${CommonStrings.signIn}</button></div>
             `;
         } else if (this.currentView === 'reset_password') {
+            if (this._resetLinkState !== 'valid') {
+                const checking = this._resetLinkState === 'checking';
+                const unavailable = this._resetLinkState === 'unavailable';
+                const message = checking ? CommonStrings.loading
+                    : unavailable ? CommonStrings.resetLinkCheckFailed : CommonStrings.resetLinkInvalid;
+                return `
+                    <h2>${CommonStrings.newPassword}</h2>
+                    <p role="${checking ? 'status' : 'alert'}">${message}</p>
+                    ${checking ? '' : `<button type="button" class="btn-primary" id="reset-link-action">
+                        ${unavailable ? CommonStrings.retry : CommonStrings.sendResetEmail}
+                    </button>
+                    <button type="button" class="btn-secondary" id="reset-link-sign-in">${CommonStrings.signIn}</button>`}
+                `;
+            }
             return `
                 <h2>${CommonStrings.newPassword}</h2>
                 <div style="font-weight: 500; font-size: 18px; text-align: center; margin-bottom: 24px;">
@@ -300,12 +331,13 @@ export class LoginModal extends HTMLElement {
         } else if (this.currentView === 'forgot') {
             return `
                 <h2>${CommonStrings.resetPassword}</h2>
-                <p>${CommonStrings.enterEmail}</p>
+                <p>${CommonStrings.existingAccountRecoveryHelp}</p>
                 <form id="forgot-form" novalidate>
                     ${validatedField('email', CommonStrings.email, 'email', true)}
                     <button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>
                         ${this.isLoading ? CommonStrings.loading : CommonStrings.sendResetEmail}
                     </button>
+                    <p id="reset-request-feedback" role="status" hidden></p>
                     <button type="button" class="btn-secondary" id="btn-back">${CommonStrings.back}</button>
                 </form>
             `;
@@ -378,13 +410,31 @@ export class LoginModal extends HTMLElement {
         }
         else if (this.currentView === 'forgot') {
             attach('#forgot-form', this._handleReset, 'submit');
+            attach('#email', () => {
+                this.authContainer.querySelector('#reset-request-feedback').hidden = true;
+            }, 'input');
             attach('#btn-back', (e) => { e.preventDefault(); this._setView(this.googleResult?.status === 'needs_account_proof' ? 'google_proof' : 'login'); });
         }
         else if (this.currentView === 'reset_password') {
-            attach('#reset-password-form', this._handleChangePassword, 'submit');
+            if (this._resetLinkState === 'valid') {
+                attach('#reset-password-form', this._handleChangePassword, 'submit');
+            } else if (this._resetLinkState !== 'checking') {
+                attach('#reset-link-sign-in', () => {
+                    this._resetToken = null;
+                    this._setView('login');
+                });
+                attach('#reset-link-action', () => {
+                    if (this._resetLinkState === 'unavailable') {
+                        void this._checkResetLink();
+                    } else {
+                        this._resetToken = null;
+                        this._setView('forgot');
+                    }
+                });
+            }
         }
     }
-    
+
     _initPasswordToggles() {
         if (!this.authContainer) return;
         this.authContainer.querySelectorAll('.toggle-password').forEach(btn => {
@@ -419,7 +469,7 @@ export class LoginModal extends HTMLElement {
             case 'login': return CommonStrings.signIn;
             case 'mfa': return CommonStrings.googleVerifyCode;
             case 'register': return CommonStrings.createAccount;
-            case 'forgot': return CommonStrings.send;
+            case 'forgot': return CommonStrings.sendResetEmail;
             case 'reset_password': return CommonStrings.changePassword;
             default: return CommonStrings.signIn;
         }
@@ -733,19 +783,22 @@ export class LoginModal extends HTMLElement {
 
     async _handleReset(e) {
         e.preventDefault();
-        if (!this._validateForm('forgot-form')) return;
+        if (this.isLoading || !this._validateForm('forgot-form')) return;
 
-        const emailInput = this.authContainer.querySelector('#email');
-        const email = emailInput ? emailInput.value : '';
+        const form = e.currentTarget;
+        const email = form.querySelector('#email').value.trim();
+        const feedback = form.querySelector('#reset-request-feedback');
+        feedback.hidden = true;
 
         this._setLoading(true);
         try {
             await AuthService.resetPasswordForEmail(email);
-            this._stickyToast = ToastHelper.showSuccess(`${CommonStrings.passwordResetSent} ${email}`, 0); // 0 = sticky
-            this._setView('login');
-        } catch (err) {
-            console.error("Reset Error:", err);
-            ToastHelper.showError(err.message || CommonStrings.error);
+            if (form.isConnected) {
+                feedback.textContent = CommonStrings.passwordResetRequestAccepted;
+                feedback.hidden = false;
+            }
+        } catch {
+            ToastHelper.showError(CommonStrings.unexpectedError);
         } finally {
             this._setLoading(false);
         }
@@ -753,57 +806,49 @@ export class LoginModal extends HTMLElement {
 
     async _handleChangePassword(e) {
         e.preventDefault();
-        if (!this._validateForm('reset-password-form')) return;
+        if (this.isLoading || this._resetLinkState !== 'valid'
+            || !this._validateForm('reset-password-form')) return;
 
-        const output = this.authContainer.querySelector('#newPassword');
-        const password = output ? output.value : '';
-        
-        if (!password || !this._resetToken) return;
-
+        const token = this._resetToken;
+        const password = this.authContainer.querySelector('#newPassword').value;
         this._setLoading(true);
         try {
-            // Service returns { code: 200, email: "..." } or error
-            const result = await AuthService.changePassword(this._resetToken, password);
+            const result = await AuthService.changePassword(token, password);
+            if (this._resetToken !== token || !this.isConnected) return;
 
-            if (result.code === 200) {
-                 this._resetToken = null;
-                 // Success -> Auto Login
-                 // Prefix logic from AppConfig
-                 // Flutter: AuthService.login(AppConfig.getUserPrefix(value["email"]), _passwordController.text);
-                 // Web: AppConfig.organization + result.email
-                 
-                 const email = result.email;
-                 // Ensure result.email is valid, otherwise fall back to something or trust it matches what we sent? 
-                 // Actually the rpc 'set_user_password_token' returns the user email in 'email' field on success.
-                 
-                 if (email) {
-                    const finalEmail = `${AppConfig.organization}+${email}`;
-                    const login = await AuthService.login(finalEmail, password);
-                    if (login?.verification) {
-                        this._showVerification(login.verification);
-                        return;
-                    }
-                 } else {
-                    console.warn("Change password success but no email returned for auto-login.");
-                 }
-
-                 ToastHelper.showSuccess(CommonStrings.passwordChanged);
-                 this.modal.close();
-                 RouterService.openExternalUrl('/', { inCurrentWindow: true });
-            } else if (result.code === 403 || result.code === 404) {
-                 console.error("Change Password RPC Failed with code:", result.code);
-                 throw new Error(CommonStrings.tokenInvalid);
-            } else {
-                 console.error("Change Password RPC Failed with message:", result.message);
-                 throw new Error(result.message || CommonStrings.error);
+            if (result.code === 403 || result.code === 404) {
+                this._resetLinkState = 'invalid';
+                this._updateContent();
+                return;
             }
-        } catch (err) {
-            console.error("Change Password Error:", err);
-            ToastHelper.showError(err.message || CommonStrings.error);
+            if (result.code !== 200 || !result.email) {
+                ToastHelper.showError(CommonStrings.error);
+                return;
+            }
+
+            // The token is spent even if the follow-up sign-in fails.
+            this._resetToken = null;
+            this._setView('login');
+            try {
+                const login = await AuthService.login(`${AppConfig.organization}+${result.email}`, password);
+                if (login?.verification) {
+                    this._showVerification(login.verification);
+                    return;
+                }
+            } catch {
+                ToastHelper.showSuccess(CommonStrings.passwordChangedSignInRequired);
+                return;
+            }
+            ToastHelper.showSuccess(CommonStrings.passwordChanged);
+            this.modal.close();
+            RouterService.openExternalUrl('/', { inCurrentWindow: true });
+        } catch {
+            ToastHelper.showError(CommonStrings.error);
         } finally {
             this._setLoading(false);
         }
     }
+
 }
 
 customElements.define('login-modal', LoginModal);

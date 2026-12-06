@@ -1,3 +1,5 @@
+import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/users/views/forgot_password_page.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/components/users/password_change_flow.dart';
@@ -31,6 +33,23 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   final _formKey = GlobalKey<FormState>();
   final _passwordController = TextEditingController();
   bool _isChangingPassword = false;
+  late Future<bool> _linkCheck;
+
+  @override
+  void initState() {
+    super.initState();
+    _linkCheck = AuthService.checkPasswordResetLink(widget.token);
+  }
+
+  @override
+  void didUpdateWidget(covariant ResetPasswordPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.token != oldWidget.token) {
+      _passwordController.clear();
+      _isChangingPassword = false;
+      _linkCheck = AuthService.checkPasswordResetLink(widget.token);
+    }
+  }
 
   @override
   void dispose() {
@@ -44,21 +63,26 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     TextInput.finishAutofillContext();
     setState(() => _isChangingPassword = true);
     final password = _passwordController.text;
+    final token = widget.token;
     final result = await completePasswordChange(
-      token: widget.token,
+      token: token,
       password: password,
       change: AuthService.changePassword,
       signIn: (email, newPassword) async {
         if (!mounted ||
+            widget.token != token ||
             !await signInWithAccountVerification(
               context,
-              () => AuthService.login(AppConfig.getUserPrefix(email), newPassword),
+              () => AuthService.login(
+                AppConfig.getUserPrefix(email),
+                newPassword,
+              ),
             )) {
           throw StateError('verification_not_completed');
         }
       },
     );
-    if (!mounted) return;
+    if (!mounted || widget.token != token) return;
     setState(() => _isChangingPassword = false);
 
     switch (result) {
@@ -66,7 +90,9 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         // Email entries can sit above an unrelated page in browser history.
         // Replace the spent token route with the canonical signed-in landing.
         await RouterService.pushReplacementFull(
-          context, AppRouter.getDefaultLink());
+          context,
+          AppRouter.getDefaultLink(),
+        );
         final visibleContext = RouterService.router.navigatorKey.currentContext;
         if (visibleContext != null) {
           await ToastHelper.Show(visibleContext, UserStrings.passwordChanged);
@@ -82,11 +108,8 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         await RouterService.navigate(context, LoginPage.ROUTE);
         break;
       case PasswordChangeResult.invalidToken:
-        await ToastHelper.Show(
-          context,
-          UserStrings.tokenInvalid,
-          severity: ToastSeverity.NotOk,
-        );
+        _passwordController.clear();
+        setState(() => _linkCheck = Future.value(false));
         break;
       case PasswordChangeResult.failed:
         await ToastHelper.Show(
@@ -119,50 +142,92 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: StylesConfig.appMaxWidth),
           child: SingleChildScrollView(
-              child: Form(
-            key: _formKey,
-            child: AutofillGroup(
-              child: Column(
-                children: <Widget>[
-                  Text(
-                    UserStrings.welcomeIn(name: AppConfig.appName),
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(
-                    height: 16,
-                  ),
-                  Text(
-                    UserStrings.createAPassword,
-                    style: const TextStyle(fontSize: 18),
-                  ),
-                  const SizedBox(
-                    height: 64,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 15),
-                    child: PasswordField(
-                        label: UserStrings.newPassword,
-                        controller: _passwordController,
-                        passwordType: AutofillHints.newPassword),
-                  ),
-                  const SizedBox(
-                    height: 16,
-                  ),
-                  ButtonsHelper.bigButton(
-                    context: context,
-                    onPressed: _isChangingPassword ? null : _changePassword,
-                    label: UserStrings.changePassword,
-                    color: ThemeConfig.seed1,
-                    textColor: Colors.white,
-                    isEnabled: !_isChangingPassword,
-                  ),
-                ],
-              ),
+            padding: const EdgeInsets.all(16),
+            child: FutureBuilder<bool>(
+              future: _linkCheck,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: CommonStrings.loading,
+                    ),
+                  );
+                }
+                if (snapshot.data == true) return _passwordForm(context);
+
+                return Column(
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        snapshot.hasError
+                            ? UserStrings.resetLinkCheckFailed
+                            : UserStrings.resetLinkInvalid,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: snapshot.hasError
+                          ? () => setState(() {
+                              _linkCheck = AuthService.checkPasswordResetLink(
+                                widget.token,
+                              );
+                            })
+                          : () => RouterService.navigate(
+                              context,
+                              ForgotPasswordPage.ROUTE,
+                            ),
+                      child: Text(
+                        snapshot.hasError
+                            ? CommonStrings.retry
+                            : UserStrings.sendResetEmail,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
-          )),
+          ),
         ),
       ),
     );
   }
+
+  Widget _passwordForm(BuildContext context) => Form(
+    key: _formKey,
+    child: AutofillGroup(
+      child: Column(
+        children: <Widget>[
+          Text(
+            UserStrings.welcomeIn(name: AppConfig.appName),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            UserStrings.createAPassword,
+            style: const TextStyle(fontSize: 18),
+          ),
+          const SizedBox(height: 64),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            child: PasswordField(
+              label: UserStrings.newPassword,
+              controller: _passwordController,
+              passwordType: AutofillHints.newPassword,
+            ),
+          ),
+          const SizedBox(height: 16),
+          ButtonsHelper.bigButton(
+            context: context,
+            onPressed: _isChangingPassword ? null : _changePassword,
+            label: UserStrings.changePassword,
+            color: ThemeConfig.seed1,
+            textColor: Colors.white,
+            isEnabled: !_isChangingPassword,
+          ),
+        ],
+      ),
+    ),
+  );
 }
