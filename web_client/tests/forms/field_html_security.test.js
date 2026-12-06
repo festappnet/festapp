@@ -99,7 +99,7 @@ test('single checkbox keeps literal title, star and working label association', 
 
 test('ticket seat name stays literal and its price remains visible', () => {
     const node = TicketFieldBuilder.create({ ...field, subFields: [{ id: 102, type: 'spot', title: 'Seat' }] },
-        { blueprint: {} }, { maxTickets: 2, state: { tickets: [{ spot: 3, spotName: attackTitle, spotPrice: 100 }] },
+        { blueprint: {} }, { maxTickets: 2, spotModels: new Map(), state: { tickets: [{ spot: 3, spotName: attackTitle, spotPrice: 100 }] },
             addEventListener() {}, removeEventListener() {} });
     assert.equal(node.querySelector('.form-control span').textContent, attackTitle);
     assert.equal(node.querySelector('.form-control img'), null);

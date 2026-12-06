@@ -20,7 +20,9 @@ if(run.status!==0)throw new Error(run.stderr);
 const data=(file,mime)=>`data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
 for(const page of fs.readdirSync(target,{recursive:true}).filter(file=>file.endsWith('index.html'))){
  const file=path.join(target,page);
- let html=fs.readFileSync(file,'utf8').replace(publicThemeHead,"<script>document.documentElement.style.colorScheme='light'</script>");
+ let html=fs.readFileSync(file,'utf8').replace(publicThemeHead,"<script>document.documentElement.style.colorScheme='light'</script>")
+  .replace('<form class="embed-generator" data-embed-generator novalidate>',
+    `<form class="embed-generator" data-embed-generator data-form-origin="${origin}" novalidate>`);
  html=html.replace(/<link rel="stylesheet" href="\/(?:napoveda|help)\/assets\/([^"]+)">/g,(_,name)=>{
   const css=fs.readFileSync(path.join(target,'assets',name),'utf8').replace(/url\("([^"/]+\.ttf)"\)/g,(_,font)=>`url("${data(path.join(target,'assets',font),'font/ttf')}")`);
   return `<style>${css}</style>`;

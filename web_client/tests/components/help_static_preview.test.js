@@ -19,7 +19,7 @@ for(const locale of ['cs','en']) test(`self-contained ${locale} preview binds th
  form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
  assert.deepEqual(errors,[]);
  assert.equal(form.querySelector('[data-embed-output]').hidden,false);
- const code=form.querySelector('textarea').value;
+ const code=form.querySelector('[data-embed-output] textarea').value;
  assert.match(code,/<iframe data-festapp-embed/);
  assert.ok(code.includes(`/form/example?embed=1`));
  assert.ok(code.includes(locale==='en'?'Order form':'Objednávkový formulář'));
