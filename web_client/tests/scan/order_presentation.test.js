@@ -6,7 +6,7 @@ test('single ticket shows purchaser once, its table and dinner, and escaped orde
  const html=ScanPage.prototype.resultHtml.call({storageAvailable:true,row:{locked:false}},c),dom=new JSDOM(html),doc=dom.window.document;
  try{
   assert.equal(doc.querySelector('h3').textContent,'Petra Svobodová');assert.equal(doc.querySelectorAll('.scan-purchaser').length,0);
-  assert.equal(doc.body.textContent.match(/Petra Svobodová/g).length,1);assert.match(doc.body.textContent,/table 28/);assert.match(doc.body.textContent,/28A/);
+  assert.equal(doc.body.textContent.match(/Petra Svobodová/g).length,1);assert.equal(doc.querySelector('.scan-seat strong').textContent,'28 · spot 28A');
   assert.equal(doc.querySelectorAll('.scan-products li').length,1);assert.match(doc.querySelector('.scan-products').textContent,/Večeře: Guláš/);
   assert.match(doc.body.textContent,/Společná poznámka <order>/);assert.match(doc.body.textContent,/Jednotlivá poznámka <ticket>/);
   assert.equal(doc.querySelector('order'),null);assert.equal(doc.querySelector('ticket'),null);

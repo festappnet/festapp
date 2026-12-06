@@ -50,8 +50,7 @@ describe('Ghost Listener Logic', () => {
              id: 'ticket',
              type: 'ticket',
              subFields: [
-                 { id: 'sub1', type: 'text', title: 'Name' },
-                 { id: 'dummy_spot', type: 'spot', title: 'Spot' } 
+                 { id: 'sub1', type: 'text', title: 'Name' }
              ]
          };
          
@@ -119,14 +118,7 @@ describe('Ghost Listener Logic', () => {
          // Checks
          assert.strictEqual(inputNew.value, 'GhostBuster', 'New input should update');
          
-         // PERMISSIVE ASSERTION FOR DEBUGGING
-         if (input1.value === 'GhostBuster') {
-             // console.error('FAILURE: Old Input UPDATED to GhostBuster!');
-         } else {
-             // console.log('SUCCESS: Old Input Value is safe:', input1.value);
-         }
-         
-         // assert.notStrictEqual(input1.value, 'GhostBuster', 'Ghost input should NOT receive updates');
+         assert.notStrictEqual(input1.value, 'GhostBuster', 'Detached input should not receive updates');
     });
 
 });
