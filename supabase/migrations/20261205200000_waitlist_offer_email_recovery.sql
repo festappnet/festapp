@@ -2,8 +2,6 @@
 SET LOCAL ROLE postgres;
 
 -- SOURCE: eshop_waitlist/email_render_context.sql
--- Private queue renderer boundary. Personal capabilities remain encrypted in
--- existing queue sources; the renderer receives only their hashes and envelopes.
 CREATE OR REPLACE FUNCTION public.get_waitlist_email_render_context_v1(
  p_order_id bigint,p_offer_id uuid DEFAULT NULL,p_recipient text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER

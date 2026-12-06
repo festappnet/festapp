@@ -1760,6 +1760,24 @@
       "sources": [
         "eshop_orders/registration_products.sql"
       ]
+    },
+    {
+      "migration": "20261205200000_waitlist_offer_email_recovery.sql",
+      "active": true,
+      "header": "-- Allow live offers to render after the older confirmation payload is scrubbed.\nSET LOCAL ROLE postgres;",
+      "sources": [
+        "eshop_waitlist/email_render_context.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/email_render_context.sql": [
+          "get_waitlist_email_render_context_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/email_render_context.sql": [
+          "public.get_waitlist_email_render_context_v1(bigint,uuid,text)"
+        ]
+      }
     }
   ]
 }
