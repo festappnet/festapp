@@ -47,9 +47,9 @@ export type WaitlistRenderContext = {
   toneSubstitutions?: Record<string, string>;
   allowedActions?: Array<{operation:string;enabled:boolean}>;
   overviewSource?: { sealed: Record<string, string>; contentHash: string; tokenHash: string };
-  manageEnvelope?: Record<string, string>;
-  manageContentHash?: string;
-  manageTokenHash?: string;
+  manageEnvelope?: Record<string, string> | null;
+  manageContentHash?: string | null;
+  manageTokenHash?: string | null;
 };
 
 export function waitlistExpiryText(expiresAt: string, timeZone: string): string {
@@ -161,11 +161,8 @@ export async function renderWaitlistEmail(
       Date.parse(context.expiresAt) !== Date.parse(source.expiresAt!)
     )
   ) throw new Error("waitlist_email_offer_context_invalid");
-  let manageSource = source;
-  if (offer) {
-    if (!context.manageEnvelope) {
-      throw new Error("waitlist_manage_source_missing");
-    }
+  let manageSource: WaitlistEmailSource | undefined = offer ? undefined : source;
+  if (offer && context.manageEnvelope) {
     manageSource = await d.open(context.manageEnvelope);
     if (
       ![1, 2].includes(manageSource.version) ||
@@ -184,7 +181,7 @@ export async function renderWaitlistEmail(
     ) throw new Error("waitlist_manage_binding_invalid");
   }
   const url = waitlistCapabilityUrl(context, source, row.data.offer_id);
-  const manageUrl = waitlistCapabilityUrl(context, manageSource);
+  const manageUrl = manageSource ? waitlistCapabilityUrl(context, manageSource) : "";
   let overviewUrl = "";
   if (source.version === 2 && context.overviewSource) {
     overviewUrl = await openOrderOverviewUrl(context, context.overviewSource);
@@ -204,7 +201,9 @@ export async function renderWaitlistEmail(
     waitlist_offer_instructions: context.toneSubstitutions![offer && context.participantCount === 1 && context.offeredCount === 1 ? "waitlist_offer_instructions_single" : "waitlist_offer_instructions"],
     participant_phrase: waitlistCountPhrase(offer ? context.participantCount! : source.participantCount, "person"),
     manage_waitlist_url: manageUrl,
-    manage_waitlist_button: waitlistActionLink(escapeEmailHtml(manageUrl), escapeEmailHtml(context.toneSubstitutions!.waitlist_manage_button_label)),
+    manage_waitlist_button: manageUrl
+      ? waitlistActionLink(escapeEmailHtml(manageUrl), escapeEmailHtml(context.toneSubstitutions!.waitlist_manage_button_label))
+      : "",
     ...(offer
       ? {
         offered_count: context.offeredCount!,

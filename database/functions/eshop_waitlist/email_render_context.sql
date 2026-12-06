@@ -33,14 +33,15 @@ BEGIN
  SELECT * INTO f FROM public.forms WHERE id=o.form;
  SELECT * INTO occ FROM public.occasions WHERE id=o.occasion;
  SELECT * INTO org FROM public.organizations WHERE id=occ.organization;
+ v_recipient:=coalesce(p_recipient,o.data->>'email');
  IF o.id IS NULL OR f.id IS NULL OR f.occasion<>occ.id OR o.state<>'waitlisted'
+ OR v_recipient IS NULL OR v_recipient IS DISTINCT FROM o.data->>'email'
  OR (p_offer_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM eshop.waitlist_offers
   WHERE id=p_offer_id AND order_id=o.id AND form_id=f.id AND expires_at>clock_timestamp()
   AND EXISTS(SELECT 1 FROM eshop.waitlist_offer_slots WHERE offer_id=p_offer_id AND outcome='pending'))) THEN
   RAISE EXCEPTION 'waitlist_email_source_invalid';
  END IF;
  v_timezone:=public.get_waitlist_form_timezone_internal(f.id);
- v_recipient:=coalesce(p_recipient,o.data->>'email');
  SELECT * INTO manage_message FROM public.email_messages m
  WHERE m.order_id=o.id AND m.message_kind='waitlist_confirmation'
  AND m.recipient=v_recipient
@@ -52,7 +53,9 @@ BEGIN
  WHERE order_id=o.id AND form_id=f.id AND organization_id=org.id AND revoked_at IS NULL
  AND CASE WHEN p_offer_id IS NULL THEN kind='manage'
   ELSE kind='offer' AND offer_id=p_offer_id AND expires_at>clock_timestamp() END;
- IF manage_message.id IS NULL OR manage_cap.token_hash IS NULL OR source_cap.token_hash IS NULL THEN
+ -- The offer's own capability authorizes its actions. The older confirmation
+ -- supplies an optional management link and may already have been scrubbed.
+ IF source_cap.token_hash IS NULL OR (p_offer_id IS NULL AND manage_message.id IS NULL) THEN
   RAISE EXCEPTION 'waitlist_email_source_invalid';
  END IF;
  RETURN jsonb_build_object('orderId',o.id,'orderSymbol',o.order_symbol,
@@ -65,8 +68,9 @@ BEGIN
   'communicationTone',public.get_effective_form_data(f.id)->>'communication_tone',
   'toneSubstitutions',public.get_waitlist_email_tone_substitutions_internal(f.id),
   'expiresAt',(SELECT expires_at FROM eshop.waitlist_offers WHERE id=p_offer_id),
-  'tokenHash',source_cap.token_hash,'manageTokenHash',manage_cap.token_hash,
-  'manageEnvelope',manage_message.data->'waitlistEnvelope',
+  'tokenHash',source_cap.token_hash,
+  'manageTokenHash',CASE WHEN manage_message.id IS NOT NULL THEN manage_cap.token_hash END,
+  'manageEnvelope',CASE WHEN manage_cap.token_hash IS NOT NULL THEN manage_message.data->'waitlistEnvelope' END,
   'overviewSource',(SELECT jsonb_build_object('sealed',s.sealed,'contentHash',s.content_hash,'tokenHash',s.token_hash) FROM eshop.order_overview_sources s JOIN eshop.waitlist_capabilities c USING(token_hash) WHERE c.order_id=o.id AND c.kind='order_view' AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp() ORDER BY s.created_at DESC LIMIT 1),
   'manageContentHash',manage_message.data->>'content_hash');
 END $$;
