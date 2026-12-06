@@ -11,12 +11,13 @@ import 'occasion_save_state.dart';
 
 /// External effects of the occasion editor. Defaults retain production owners.
 class OccasionSettingsIo {
-  final Future<void> Function(OccasionModel) updateOccasion;
+  final Future<void> Function(OccasionModel, List<Map<String, dynamic>>)
+  saveSettings;
   final Future<void> Function(BuildContext, String, String) refreshSaved;
   final Future<OccasionModel> Function(int) reloadOccasion;
   final Future<String> Function(Uint8List, int?) uploadImage;
   const OccasionSettingsIo({
-    this.updateOccasion = DbOccasions.updateOccasion,
+    this.saveSettings = DbOccasions.saveOccasionSettings,
     this.refreshSaved = _refreshSaved,
     this.reloadOccasion = _reloadOccasion,
     this.uploadImage = _uploadImage,

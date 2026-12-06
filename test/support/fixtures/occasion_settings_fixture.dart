@@ -28,6 +28,7 @@ import 'occasion_settings_ticket_data.dart';
 /// client is installed. Unsupported local operations fail before any transport.
 class OccasionSettingsFixture {
   int saves = 0, refreshes = 0, ticketSaves = 0, uploads = 0;
+  List<Map<String, dynamic>> featureChanges = [];
   OccasionModel saved = OccasionModel(
     id: 991,
     unit: 97,
@@ -82,8 +83,22 @@ class OccasionSettingsFixture {
   }
 
   late final io = OccasionSettingsIo(
-    updateOccasion: (occasion) async {
-      saved = OccasionModel.fromJson(jsonDecode(jsonEncode(occasion.toJson())));
+    saveSettings: (occasion, changes) async {
+      featureChanges = changes;
+      final stored = {
+        for (final feature in saved.features) feature.code: feature.toJson(),
+      };
+      for (final change in changes) {
+        final code = change['code'] as String;
+        final fields = stored.putIfAbsent(code, () => {'code': code});
+        for (final key in change['clear_fields'] as List? ?? const []) {
+          fields.remove(key);
+        }
+        fields.addAll({...change}..remove('clear_fields'));
+      }
+      saved = OccasionModel.fromJson(
+        jsonDecode(jsonEncode({...occasion.toJson(), 'features': stored.values.toList()})),
+      );
       saves++;
     },
     refreshSaved: (context, previous, next) async {

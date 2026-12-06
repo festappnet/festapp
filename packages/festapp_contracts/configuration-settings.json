@@ -544,6 +544,66 @@
       "room_rules_enabled": {
         "type": "boolean"
       }
+    },
+    "ticket": {
+      "delivery_mode": {
+        "type": "string",
+        "enum": [
+          "pdf_attachment",
+          "inline_qr",
+          "both"
+        ]
+      },
+      "wallet_enabled": {
+        "type": "boolean"
+      },
+      "pregenerated_tickets": {
+        "type": "boolean"
+      },
+      "wallet_appearance": {
+        "type": "object",
+        "properties": {
+          "background_color": {
+            "type": "string",
+            "nullable": true
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true
+          },
+          "hero_image": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      }
+    },
+    "form": {
+      "payment_deadline": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    },
+    "customer_self_service": {
+      "is_enabled": {
+        "type": "boolean"
+      }
+    },
+    "discount_codes": {
+      "is_enabled": {
+        "type": "boolean"
+      }
     }
   },
   "appOnly": [

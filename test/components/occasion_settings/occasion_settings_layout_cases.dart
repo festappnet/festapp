@@ -110,6 +110,66 @@ void main() {
 
   testWidgetsWithEnvironment(
     () => environment,
+    'viewing a disabled editor preserves the draft and a toggle can be saved and reverted',
+    (tester) async {
+      final rights = RightsContextFixture();
+      addTearDown(rights.dispose);
+      final fixture = OccasionSettingsFixture()..installRights();
+      final router = OccasionSettingsFixtureRouter(fixture);
+      addTearDown(router.dispose);
+      const target = '/ples-u-lipy/settings';
+      await environment.pumpWidget(
+        tester,
+        MaterialApp.router(
+          builder: DependencyMaterialBridge.builder,
+          routerConfig: router.config(
+            deepLinkBuilder: (_) => DeepLink.path(target),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      EditorActionBar actionBar() =>
+          tester.widget<EditorActionBar>(find.byType(EditorActionBar));
+      Future<void> open(String code) async {
+        await router.navigate(rootRouteForPath(router, '$target?feature=$code'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AppDialog), findsOneWidget);
+      }
+      Future<void> close() async {
+        tester.widget<AppDialog>(find.byType(AppDialog)).onClose!();
+        await tester.pumpAndSettle();
+      }
+
+      await open('map');
+      await close();
+      expect(actionBar().hasChanges, isFalse);
+      for (final enabled in [true, false]) {
+        await open('global_search');
+        final toggle = find.descendant(
+          of: find.byType(AppDialog),
+          matching: find.byType(SwitchListTile),
+        );
+        tester.widget<SwitchListTile>(toggle).onChanged!(enabled);
+        await tester.pumpAndSettle();
+        await close();
+        expect(actionBar().hasChanges, isTrue);
+        await actionBar().onSave();
+        await tester.pumpAndSettle();
+        expect(actionBar().hasChanges, isFalse);
+        expect(fixture.featureChanges, [
+          {'code': 'global_search', 'is_enabled': enabled},
+        ]);
+        expect(
+          fixture.saved.features.singleWhere((f) => f.code == 'global_search').isEnabled,
+          enabled,
+        );
+      }
+      expect(fixture.saves, 2);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
     'real page public save validates hidden enabled editor then writes exactly once',
     (tester) async {
       final rights = RightsContextFixture();
@@ -157,6 +217,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(fixture.saves, 1);
       expect(fixture.refreshes, 1);
+      expect(fixture.featureChanges, [
+        {'code': FeatureConstants.deposit, 'deposit_deadline_days': 7},
+      ]);
+      expect(
+        fixture.saved.features
+            .where((feature) => feature.isEnabled)
+            .map((feature) => feature.code),
+        unorderedEquals([
+          FeatureConstants.form,
+          FeatureConstants.ticket,
+          FeatureConstants.deposit,
+        ]),
+      );
       expect(
         fixture.saved.features
             .whereType<DepositFeature>()

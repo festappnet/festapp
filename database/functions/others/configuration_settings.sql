@@ -64,6 +64,7 @@ CREATE OR REPLACE FUNCTION public.apply_occasion_settings_intent_internal_v1(p_o
 RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE current_row public.occasions%ROWTYPE; result jsonb:=intent; f jsonb; old_f jsonb;
  features jsonb; patch jsonb; code text; k text; rule jsonb; supported boolean;
+ feature_rules jsonb; cleared text[];
  spec jsonb:=public.configuration_settings_contract_internal_v1();
 BEGIN
  SELECT * INTO STRICT current_row FROM public.occasions WHERE id=p_occasion;
@@ -83,19 +84,34 @@ BEGIN
   RAISE invalid_parameter_value USING MESSAGE='image must belong to the occasion or its organizer'; END IF;
  IF result ? 'data' THEN result:=jsonb_set(result,'{data}',jsonb_set(result->'data','{client_sync_v1}',COALESCE(current_row.data->'client_sync_v1','false'),true)); END IF;
  IF intent ? 'feature_changes' THEN
-  IF intent ? 'features' OR jsonb_typeof(intent->'feature_changes')<>'array' OR jsonb_array_length(intent->'feature_changes')>25 THEN
+  IF intent ? 'features' OR jsonb_typeof(intent->'feature_changes')<>'array' OR jsonb_array_length(intent->'feature_changes')>27 THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid feature settings intent'; END IF;
   features:=COALESCE(current_row.features,'[]');
   IF (SELECT count(*)<>count(DISTINCT x->>'code') FROM jsonb_array_elements(intent->'feature_changes') x) THEN
    RAISE invalid_parameter_value USING MESSAGE='duplicate feature'; END IF;
   FOR patch IN SELECT * FROM jsonb_array_elements(intent->'feature_changes') LOOP
    code:=patch->>'code';
-   IF NOT (spec->'features' ? code) THEN RAISE invalid_parameter_value USING MESSAGE='unsupported feature'; END IF;
-   PERFORM public.validate_configuration_value_internal_v1(patch-'code',jsonb_build_object('type','object','properties',spec->'features'->code));
+   feature_rules:=coalesce(spec#>ARRAY['features',code],'{}'::jsonb)
+                 ||coalesce(spec#>ARRAY['nativeFeatures',code],'{}'::jsonb);
+   IF feature_rules='{}'::jsonb THEN RAISE invalid_parameter_value USING MESSAGE='unsupported feature'; END IF;
+   PERFORM public.validate_configuration_value_internal_v1(
+     patch-ARRAY['code','clear_fields'],jsonb_build_object('type','object','properties',feature_rules));
+   IF patch ? 'clear_fields' THEN
+    PERFORM public.validate_configuration_value_internal_v1(
+      patch->'clear_fields','{"type":"array","maxItems":25,"items":{"type":"string","maxLength":64}}');
+   END IF;
+   SELECT ARRAY(SELECT jsonb_array_elements_text(coalesce(patch->'clear_fields','[]'::jsonb))) INTO cleared;
+   IF EXISTS(SELECT FROM unnest(cleared) field
+     WHERE field='is_enabled' OR NOT feature_rules ? field OR patch ? field) THEN
+    RAISE invalid_parameter_value USING MESSAGE='invalid feature settings removal'; END IF;
    SELECT value INTO old_f FROM jsonb_array_elements(features) WHERE value->>'code'=code;
-   f:=COALESCE(old_f,jsonb_build_object('code',code,'is_enabled',false))||patch;
-   SELECT COALESCE(jsonb_agg(value),'[]') INTO features FROM jsonb_array_elements(features) WHERE value->>'code'<>code;
-   features:=features||jsonb_build_array(f);
+   f:=(COALESCE(old_f,jsonb_build_object('code',code,'is_enabled',false))-cleared)||(patch-'clear_fields');
+   IF old_f IS NULL THEN
+    features:=features||jsonb_build_array(f);
+   ELSE
+    SELECT jsonb_agg(CASE WHEN item->>'code'=code THEN f ELSE item END ORDER BY position)
+    INTO features FROM jsonb_array_elements(features) WITH ORDINALITY AS current_features(item,position);
+   END IF;
   END LOOP;
   result:=(result-'feature_changes')||jsonb_build_object('features',features);
  ELSIF NOT (intent ? 'features') THEN
@@ -113,11 +129,16 @@ BEGIN
       RAISE invalid_parameter_value USING MESSAGE='MapLibre requires a bundle manifest'; END IF;
     END LOOP;
    END IF;
-   FOR k,rule IN SELECT * FROM jsonb_each(
-     (spec->'features'->code) || coalesce(spec#>ARRAY['nativeFeatures',code],'{}'::jsonb)
-   ) LOOP
-    IF f ? k THEN PERFORM public.validate_configuration_value_internal_v1(f->k,rule); END IF;
-   END LOOP;
+   -- Incremental writes already validated each edited field. Legacy snapshots
+   -- retain their existing shared validation, including room rules.
+   IF NOT intent ? 'feature_changes' THEN
+    FOR k,rule IN SELECT * FROM jsonb_each(
+      (spec->'features'->code) || CASE WHEN code='services'
+        THEN coalesce(spec#>ARRAY['nativeFeatures',code],'{}'::jsonb) ELSE '{}'::jsonb END
+    ) LOOP
+     IF f ? k THEN PERFORM public.validate_configuration_value_internal_v1(f->k,rule); END IF;
+    END LOOP;
+   END IF;
   END IF;
   IF code='program_notifications' AND COALESCE((f->>'is_enabled')::boolean,false) THEN RAISE invalid_parameter_value USING MESSAGE='program notifications delivery is not implemented'; END IF;
   IF NOT supported AND spec->'appOnly' ? code AND COALESCE((f->>'is_enabled')::boolean,false)

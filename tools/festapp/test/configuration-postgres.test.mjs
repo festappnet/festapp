@@ -32,6 +32,55 @@ test('occasion patch preserves opaque data, features and instants; read/receipt 
  const stale=await save(db,f,{title:'Stale'},0);assert.equal(stale.code,409);assert.equal(stale.data.configuration.title,'Later edit');
  await denied(db,'select save_configuration_settings($1,$2,$3,$4,$5,$6,$7)',['occasion',f.occasion,f.org,f.unit,0,command,{title:'Different intent'}],'22023');
 });
+test('Flutter feature deltas preserve independent fields and support native settings, removals and undo',options,async t=>{
+ const {db,f}=await setup(t);
+ const original=[
+  {code:'form',is_enabled:true,editor_extension:{keep:true}},
+  {code:'ticket',is_enabled:true,wallet_enabled:true,can_scan_manually:false},
+  {code:'deposit',is_enabled:true,deposit_mode:'real',deposit_deadline_days:7},
+ ];
+ await db.query('update occasions set features=$2 where id=$1',[f.occasion,JSON.stringify(original)]);
+ const saveNative=async(changes,version,command=randomUUID())=>(await db.query(
+  'select save_occasion_client_sync_v1($1,$2,$3,$4) value',
+  [f.occasion,command,version,{id:f.occasion,feature_changes:changes}],
+ )).rows[0].value;
+ const changes=[
+  {code:'form',payment_deadline:{mode:'none'}},
+  {code:'ticket',delivery_mode:'both',wallet_enabled:false,wallet_appearance:{background_color:'#112233'}},
+  {code:'deposit',deposit_mode:'virtual',clear_fields:['deposit_deadline_days']},
+  {code:'discount_codes',is_enabled:true},
+ ];
+ const command=randomUUID();
+ const saved=await saveNative(changes,0,command);
+ assert.equal(saved.code,200,JSON.stringify(saved));
+ assert.deepEqual(saved.data.occasion.features,[
+  {...original[0],payment_deadline:{mode:'none'}},
+  {...original[1],delivery_mode:'both',wallet_enabled:false,wallet_appearance:{background_color:'#112233'}},
+  {code:'deposit',is_enabled:true,deposit_mode:'virtual'},
+  {code:'discount_codes',is_enabled:true},
+ ]);
+ assert.deepEqual(await saveNative(changes,0,command),saved);
+ assert.equal((await saveNative([{code:'ticket',wallet_enabled:true}],0)).code,409);
+ const restored=await saveNative([
+  {code:'form',clear_fields:['payment_deadline']},
+  {code:'ticket',delivery_mode:'pdf_attachment',wallet_enabled:true,wallet_appearance:{}},
+  {code:'deposit',deposit_mode:'real',deposit_deadline_days:7},
+  {code:'discount_codes',is_enabled:false},
+ ],1);
+ assert.equal(restored.code,200,JSON.stringify(restored));
+ assert.deepEqual(restored.data.occasion.features[0],original[0]);
+ assert.deepEqual(restored.data.occasion.features[2],original[2]);
+ assert.equal(restored.data.occasion.features[3].is_enabled,false);
+ for(const change of [
+  {code:'form',clear_fields:['editor_extension']},
+  {code:'form',clear_fields:['is_enabled']},
+  {code:'ticket',layout:{}},
+  {code:'ticket',wallet_appearance:{background_color:'invalid'}},
+ ]) await denied(db,'select save_occasion_client_sync_v1($1,$2,2,$3)',
+  [f.occasion,randomUUID(),{id:f.occasion,feature_changes:[change]}],'22023');
+ await denied(db,'select save_configuration_settings($1,$2,$3,$4,2,$5,$6)',
+  ['occasion',f.occasion,f.org,f.unit,randomUUID(),{feature_changes:[{code:'ticket',wallet_enabled:false}]}],'22023');
+});
 test('shared occasion owner validates time, timezone, feature prerequisites and protected fields',options,async t=>{
  const {db,f}=await setup(t);
  for(const changes of [
