@@ -293,6 +293,97 @@ $$;
 REVOKE ALL ON FUNCTION public.get_bank_sync_email_queue_page_v1(bigint,integer,jsonb) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.get_bank_sync_email_queue_page_v1(bigint,integer,jsonb) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.bank_sync_store_email_transaction_internal(p_bank_account bigint,p_data jsonb)
+RETURNS bigint LANGUAGE sql SET search_path=public,extensions AS $$
+ INSERT INTO eshop.transactions(bank_account_id,amount,currency,date,vs,ks,ss,payer_reference,
+  message_for_recipient,counter_account,counter_account_name,bank_code,bank_name,user_identification,comment,ingest_source)
+ VALUES(p_bank_account,(p_data->>'amount_cents')::numeric/100,upper(trim(p_data->>'currency')),
+  (p_data->>'date')::timestamptz AT TIME ZONE 'UTC',nullif(p_data->>'raw_vs',''),p_data->>'ks',p_data->>'ss',
+  p_data->>'payer_reference',p_data->>'message',p_data->>'counter_account',p_data->>'sender_name',p_data->>'bank_code',
+  p_data->>'bank_name',p_data->>'user_identification',p_data->>'comment','banksync_email_confirmed') RETURNING id;
+$$;
+REVOKE ALL ON FUNCTION public.bank_sync_store_email_transaction_internal(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Caller holds the payment policy fence, delivery lock and connection lock.
+CREATE OR REPLACE FUNCTION public.bank_sync_auto_pair_email_internal(p_connection bigint,p_delivery text)
+RETURNS bigint LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE
+ v_connection eshop.bank_sync_connections;
+ v_inbox eshop.bank_sync_inbox;
+ v_data jsonb;
+ v_order eshop.orders;
+ v_payment eshop.payment_info;
+ v_occasion bigint;
+ v_payment_ids bigint[];
+ v_vs bigint;
+ v_amount numeric;
+ v_date timestamptz;
+ v_transaction_id bigint;
+BEGIN
+ SELECT * INTO v_connection FROM eshop.bank_sync_connections WHERE id=p_connection FOR UPDATE;
+ SELECT a.occasion_id INTO v_occasion FROM eshop.bank_sync_email_automation a
+ JOIN public.occasions o ON o.id=a.occasion_id
+ JOIN eshop.unit_bank_accounts u ON u.unit=o.unit AND u.bank_account=v_connection.bank_account_id
+ WHERE a.connection_id=p_connection;
+ IF v_occasion IS NULL OR v_connection.provider<>'RAIFFEISENBANK' OR v_connection.mode<>'email'
+   OR v_connection.state<>'connected' OR v_connection.legacy_blocked_at IS NULL
+   OR public.is_demo_occasion(v_occasion) OR public.is_demo_bank_account(v_connection.bank_account_id) THEN
+  RETURN NULL;
+ END IF;
+ SELECT * INTO v_inbox FROM eshop.bank_sync_inbox
+ WHERE instance_id=v_connection.instance_id AND consumer_app_id=v_connection.consumer_app_id
+   AND connection_id=p_connection AND delivery_id=p_delivery FOR UPDATE;
+ v_data:=v_inbox.payload->'data';
+ IF v_inbox.delivery_id IS NULL OR v_inbox.epoch IS DISTINCT FROM v_connection.epoch OR v_inbox.resolution IS NOT NULL
+   OR (v_inbox.outcome IS NOT NULL AND v_inbox.outcome<>'quarantined_identity')
+   OR v_connection.pairing_code IS NULL OR v_inbox.payload->>'pairing_code' IS DISTINCT FROM v_connection.pairing_code
+   OR v_data->>'source' IS DISTINCT FROM 'email' OR v_data->>'identity_kind' IS DISTINCT FROM 'observation'
+   OR v_data->>'identity_provenance' IS DISTINCT FROM 'authenticated_email_unverified_movement'
+   OR v_data->>'direction' IS DISTINCT FROM 'incoming' OR v_data->>'currency' IS DISTINCT FROM 'CZK'
+   OR (v_data->>'raw_vs' ~ '^[0-9]{1,10}$') IS DISTINCT FROM true THEN
+  RETURN NULL;
+ END IF;
+ v_vs:=(v_data->>'raw_vs')::bigint;
+ v_amount:=(v_data->>'amount_cents')::numeric/100;
+ v_date:=(v_data->>'date')::timestamptz;
+ IF v_vs=0 OR v_amount<=0 OR v_date IS NULL OR v_date>v_inbox.received_at
+   OR cardinality(public.bank_sync_email_duplicate_candidates_internal(p_connection,v_data,false))>0
+   OR EXISTS(SELECT FROM eshop.bank_sync_inbox i WHERE i.connection_id=p_connection
+     AND i.remote_transaction_id=v_inbox.remote_transaction_id AND i.resolution IS NOT NULL) THEN
+  RETURN NULL;
+ END IF;
+ SELECT array_agg(p.id ORDER BY p.id) INTO v_payment_ids FROM eshop.payment_info p
+ WHERE p.bank_account=v_connection.bank_account_id AND p.variable_symbol=v_vs AND p.currency_code='CZK';
+ IF cardinality(v_payment_ids) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+ SELECT * INTO v_order FROM eshop.orders WHERE payment_info=v_payment_ids[1] AND occasion=v_occasion;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ PERFORM public.lock_order_capacity_scope_internal(ARRAY[v_order.id]);
+ SELECT * INTO v_order FROM eshop.orders WHERE id=v_order.id;
+ SELECT * INTO v_payment FROM eshop.payment_info WHERE id=v_payment_ids[1] FOR UPDATE;
+ IF v_order.occasion IS DISTINCT FROM v_occasion OR v_order.payment_info IS DISTINCT FROM v_payment.id
+   OR v_order.state IS DISTINCT FROM 'ordered' OR v_date<date_trunc('minute',v_order.created_at)
+   OR v_payment.bank_account IS DISTINCT FROM v_connection.bank_account_id
+   OR v_payment.variable_symbol IS DISTINCT FROM v_vs OR v_payment.currency_code IS DISTINCT FROM 'CZK'
+   OR v_payment.payment_method IS DISTINCT FROM 'bank' OR v_payment.amount IS DISTINCT FROM v_amount
+   OR EXISTS(SELECT FROM public.bank_transaction_signals_internal(v_data->>'raw_vs',v_data->>'payer_reference',
+     v_data->>'message',v_data->>'user_identification',v_data->>'comment') s
+     WHERE s.kind='rf' AND s.value IS DISTINCT FROM v_payment.creditor_reference)
+   OR coalesce(v_payment.paid,0)<>0 OR coalesce(v_payment.returned,0)<>0
+   OR EXISTS(SELECT FROM eshop.transactions WHERE payment_info=v_payment.id) THEN
+  RETURN NULL;
+ END IF;
+ v_transaction_id:=public.bank_sync_store_email_transaction_internal(v_connection.bank_account_id,v_data);
+ PERFORM public.apply_transaction_pairing(v_transaction_id,v_payment.id,'automatic_email_reference','service',
+   jsonb_build_object('delivery_id',p_delivery));
+ UPDATE eshop.bank_sync_inbox SET resolved_at=now(),resolution=jsonb_build_object(
+   'action','confirmed','confirmation_mode','automatic','confirmed_at',now(),
+   'transaction_id',v_transaction_id,'payment_info_id',v_payment.id,'transaction_paired',true)
+ WHERE instance_id=v_inbox.instance_id AND consumer_app_id=v_inbox.consumer_app_id AND delivery_id=p_delivery;
+ RETURN v_transaction_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.bank_sync_auto_pair_email_internal(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.confirm_bank_sync_email_observation(
  p_bank_account_id bigint,p_delivery_id text,p_payment_info_id bigint,
  p_expected_body_sha256 text,p_checked_internet_banking boolean,p_not_duplicate boolean DEFAULT false,
@@ -358,12 +449,7 @@ BEGIN
  END IF;
  IF NOT EXISTS(SELECT FROM public.bank_sync_email_payable_targets_for_ids_internal(p_bank_account_id,v_data->>'currency',ARRAY[p_payment_info_id])
    WHERE payment_info_id=p_payment_info_id AND occasion_id=v_occasion) THEN RAISE EXCEPTION 'BANK_SYNC_TARGET_MISMATCH'; END IF;
- INSERT INTO eshop.transactions(bank_account_id,amount,currency,date,vs,ks,ss,payer_reference,
-  message_for_recipient,counter_account,counter_account_name,bank_code,bank_name,user_identification,comment,ingest_source)
- VALUES(v_connection.bank_account_id,(v_data->>'amount_cents')::numeric/100,upper(trim(v_data->>'currency')),
-  (v_data->>'date')::timestamptz AT TIME ZONE 'UTC',nullif(v_data->>'raw_vs',''),v_data->>'ks',v_data->>'ss',
-  v_data->>'payer_reference',v_data->>'message',v_data->>'counter_account',v_data->>'sender_name',v_data->>'bank_code',v_data->>'bank_name',v_data->>'user_identification',v_data->>'comment',
-  'banksync_email_confirmed') RETURNING id INTO v_transaction_id;
+ v_transaction_id:=public.bank_sync_store_email_transaction_internal(v_connection.bank_account_id,v_data);
  -- Acquire the same order/payment locks as pairing, then validate eligibility
  -- again. A concurrent confirmation cannot turn a paid order into an overpayment.
  PERFORM public.lock_order_capacity_scope_internal(ARRAY[v_order]);

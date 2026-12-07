@@ -763,3 +763,55 @@ BEGIN
  PERFORM assert_eq(receipt->>'outcome','paired','independent movement with a different VS keeps normal Fio matching');
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=separate_payment),100::numeric,'ordinary Fio receipt credits the referenced order');
 END $$;
+
+DO $$
+DECLARE
+ fixture jsonb := pg_temp.fixture(NULL);
+ event_id bigint := (fixture->>'occasion')::bigint;
+ form_id bigint := (fixture->>'form')::bigint;
+ account_id bigint;
+ connection_id bigint;
+ payment_id bigint;
+ order_id bigint;
+ notice jsonb;
+ receipt jsonb;
+ delivery text := '01K00000000000000000000AP1';
+BEGIN
+ SELECT bank_account INTO account_id FROM public.forms WHERE id=form_id;
+ INSERT INTO eshop.bank_sync_connections(instance_id,consumer_app_id,remote_bank_account_id,bank_account_id,
+  physical_account,provider,mode,state,pairing_code,manifest_sha256,legacy_blocked_at)
+ VALUES('email-automation','festapp','991',account_id,'1234/5500','RAIFFEISENBANK','email',
+  'connected','abcdef0123',repeat('a',64),now()) RETURNING id INTO connection_id;
+ INSERT INTO eshop.payment_info(bank_account,variable_symbol,amount,currency_code,payment_method)
+ VALUES(account_id,981245,400,'CZK','bank') RETURNING id INTO payment_id;
+ INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,form,state,data,price,currency_code,payment_info)
+ VALUES(public.next_order_sequence(event_id),public.generate_order_symbol(),event_id,form_id,'ordered',
+  '{"email":"automation@example.invalid"}',400,'CZK',payment_id) RETURNING id INTO order_id;
+
+ notice:=jsonb_build_object('event','transaction.received','event_version','2','delivery_id',delivery,
+  'pairing_code','abcdef0123','data',jsonb_build_object('id','991','bank_account_id','991',
+   'amount_cents',40000,'currency','CZK','date',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+   'direction','incoming','identity_kind','observation','source','email',
+   'identity_provenance','authenticated_email_unverified_movement','raw_vs','00981245','counter_account','123/2010'));
+ receipt:=public.ingest_bank_sync_transaction('email-automation','festapp',repeat('a',64),notice);
+ PERFORM assert_eq(receipt->>'outcome','quarantined_identity','account must opt in');
+ INSERT INTO eshop.bank_sync_email_automation VALUES(connection_id,event_id);
+ notice:=jsonb_set(jsonb_set(notice,'{delivery_id}','"01K00000000000000000000AP2"'),'{data,id}','"992"');
+ receipt:=public.ingest_bank_sync_transaction('email-automation','festapp',repeat('b',64),
+  jsonb_set(notice,'{data,amount_cents}','39999'));
+ PERFORM assert_eq(receipt->>'outcome','quarantined_identity','partial amount stays in review');
+ notice:=jsonb_set(jsonb_set(notice,'{delivery_id}','"01K00000000000000000000AP3"'),'{data,id}','"993"');
+ receipt:=public.ingest_bank_sync_transaction('email-automation','festapp',repeat('c',64),
+  jsonb_set(notice,'{pairing_code}','"0000000000"'));
+ PERFORM assert_eq(receipt->>'outcome','quarantined_identity','wrong recipient binding stays in review');
+ notice:=jsonb_set(jsonb_set(notice,'{delivery_id}','"01K00000000000000000000AP4"'),'{data,id}','"994"');
+ receipt:=public.ingest_bank_sync_transaction('email-automation','festapp',repeat('d',64),notice);
+ PERFORM assert_eq(receipt->>'outcome','paired','authenticated incoming email with exact full amount pairs');
+ PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=payment_id),400::numeric,'order has one exact credit');
+ PERFORM assert_eq(public.ingest_bank_sync_transaction('email-automation','festapp',repeat('d',64),notice),receipt,'same receipt on replay');
+ notice:=jsonb_set(jsonb_set(notice,'{delivery_id}','"01K00000000000000000000AP5"'),'{data,id}','"995"');
+ receipt:=public.ingest_bank_sync_transaction('email-automation','festapp',repeat('e',64),notice);
+ PERFORM assert_eq(receipt->>'outcome','quarantined_identity','second notice cannot create a second credit');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.transactions WHERE payment_info=payment_id),1::bigint,'exactly one ledger credit');
+END;
+$$;
