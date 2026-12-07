@@ -51,10 +51,10 @@ refresh performed no new production or bank readback.
 Receiving bank emails belongs to BankSync, not a Festapp SES/SNS parser.
 New intake requires authenticated sender evidence, exact server-owned receiving
 addresses and the encrypted spool/storage gates in the implementation record.
-Fio/Air Bank email identifiers without proven movement identity remain retained,
-quarantined observations. A fixture does not prove automatic payment completion.
-Require a real authorized bank email journey and identity evidence before
-claiming automatic email payment confirmation. EUR payment activation additionally
+Incoming email observations go to review by default. An explicitly enabled
+Raiffeisenbank account and event can pair an authenticated CZK notice when its
+structured VS and full amount match exactly one unpaid order and the notice
+passes duplicate checks. EUR payment activation additionally
 requires the [real-bank pilot](../operations/work-items/open/eur-payment-reference-rollout-2026-08-24.md).
 
 ## Local verification
