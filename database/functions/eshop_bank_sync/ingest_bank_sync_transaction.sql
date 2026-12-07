@@ -20,6 +20,8 @@ DECLARE
   v_refund jsonb;
   v_possible_duplicate_ids bigint[];
   v_skip_matching boolean:=false;
+  v_email_organization bigint;
+  v_email_transaction_id bigint;
 BEGIN
   PERFORM public.require_service_role();
   IF p_consumer_app_id IS DISTINCT FROM 'festapp' OR nullif(p_instance_id,'') IS NULL
@@ -41,7 +43,15 @@ BEGIN
     RAISE EXCEPTION 'BANK_SYNC_INVALID_DIRECTION';
   END IF;
 
-  -- Lock order: delivery advisory -> connection -> identity/ledger -> payment_info.
+  IF v_data->>'source'='email' AND v_amount>0 THEN
+    SELECT o.organization INTO v_email_organization
+    FROM eshop.bank_sync_connections c JOIN eshop.bank_sync_email_automation a ON a.connection_id=c.id
+    JOIN public.occasions o ON o.id=a.occasion_id
+    WHERE c.instance_id=p_instance_id AND c.consumer_app_id=p_consumer_app_id
+      AND c.remote_bank_account_id=v_data->>'bank_account_id';
+    IF FOUND THEN PERFORM public.payment_policy_fence_internal(v_email_organization); END IF;
+  END IF;
+  -- Lock order: policy fence -> delivery advisory -> connection -> ledger/order/payment.
   -- Legacy writers hold the same account row barrier before any ledger writes.
   PERFORM pg_advisory_xact_lock(hashtextextended(p_instance_id||':'||p_consumer_app_id||':'||v_delivery,0));
   SELECT * INTO v_inbox FROM eshop.bank_sync_inbox
@@ -66,7 +76,15 @@ BEGIN
     OR v_connection.provider<>'FIO' OR nullif(v_identity,'') IS NULL THEN
     v_outcome:='quarantined_identity';
     IF (v_data->>'source' ~ '(^|_)email$') AND v_amount>0 THEN
-      v_possible_duplicate_ids:=public.bank_sync_email_duplicate_candidates_internal(v_connection.id,v_data,false);
+      IF v_email_organization IS NOT NULL THEN
+        v_email_transaction_id:=public.bank_sync_auto_pair_email_internal(v_connection.id,v_delivery);
+      END IF;
+      IF v_email_transaction_id IS NULL THEN
+        v_possible_duplicate_ids:=public.bank_sync_email_duplicate_candidates_internal(v_connection.id,v_data,false);
+      ELSE
+        SELECT * INTO v_tx FROM eshop.transactions WHERE id=v_email_transaction_id;
+        v_outcome:='paired';
+      END IF;
     END IF;
   ELSE
     SELECT t.* INTO v_tx FROM eshop.bank_transaction_identities i

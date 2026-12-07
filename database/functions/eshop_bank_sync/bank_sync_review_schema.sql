@@ -1,4 +1,11 @@
 -- Internal ingestion evidence is separate from the bounded BankSync receipt.
+CREATE TABLE IF NOT EXISTS eshop.bank_sync_email_automation (
+ connection_id bigint PRIMARY KEY REFERENCES eshop.bank_sync_connections(id) ON DELETE CASCADE,
+ occasion_id bigint NOT NULL REFERENCES public.occasions(id) ON DELETE CASCADE
+);
+ALTER TABLE eshop.bank_sync_email_automation ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON eshop.bank_sync_email_automation FROM PUBLIC,anon,authenticated,service_role;
+
 ALTER TABLE eshop.bank_sync_inbox ADD COLUMN IF NOT EXISTS diagnostics jsonb;
 CREATE INDEX IF NOT EXISTS transactions_email_confirmed_review_idx
  ON eshop.transactions(bank_account_id,amount,date) WHERE ingest_source='banksync_email_confirmed';

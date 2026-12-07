@@ -1812,6 +1812,16 @@
       "sources": [
         "users/set_user_password_token.sql"
       ]
+    },
+    {
+      "migration": "20261207010000_bank_email_exact_pairing.sql",
+      "active": true,
+      "header": "-- Opt-in exact bank email pairing for a selected event.",
+      "sources": [
+        "eshop_bank_sync/bank_sync_review_schema.sql",
+        "eshop_bank_sync/bank_sync_email_confirmation.sql",
+        "eshop_bank_sync/ingest_bank_sync_transaction.sql"
+      ]
     }
   ]
 }

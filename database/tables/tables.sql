@@ -1365,6 +1365,13 @@ REVOKE ALL ON eshop.bank_sync_connections,eshop.bank_sync_account_aliases,eshop.
 -- Supported notification providers; existing connection identities remain unchanged.
 ALTER TABLE eshop.bank_sync_connections DROP CONSTRAINT IF EXISTS bank_sync_connections_provider_check;
 ALTER TABLE eshop.bank_sync_connections ADD CONSTRAINT bank_sync_connections_provider_check CHECK(provider IN ('FIO','AIRBANK','CSOB','MONETA','CREDITAS','RAIFFEISENBANK','UNICREDIT','CSAS'));
+CREATE TABLE IF NOT EXISTS eshop.bank_sync_email_automation (
+ connection_id bigint PRIMARY KEY REFERENCES eshop.bank_sync_connections(id) ON DELETE CASCADE,
+ occasion_id bigint NOT NULL REFERENCES public.occasions(id) ON DELETE CASCADE
+);
+ALTER TABLE eshop.bank_sync_email_automation ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON eshop.bank_sync_email_automation FROM PUBLIC,anon,authenticated,service_role;
+
 -- End BankSync canonical import authority and audit.
 
 CREATE UNIQUE INDEX IF NOT EXISTS planned_product_wave_target_unique ON eshop.planned_changes(wave_id,subject_id,change_type) WHERE wave_id IS NOT NULL AND NOT applied;
