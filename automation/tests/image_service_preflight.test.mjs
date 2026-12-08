@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { imageClientConfig, verifyImageClient, verifyWalletEmailArtwork } from '../verify_image_service.mjs';
+import { imageClientConfig, sharedWorkerClients, verifyImageClient, verifyWalletEmailArtwork } from '../verify_image_service.mjs';
 
 const client = imageClientConfig('WEB_LINK=https://slunovrat.festapp.net\nIMAGE_API_URL=https://image-api.festapp.net\nIMAGE_PROJECT_ID=slunovrat\nBACKEND_ACTIVATION_TENANT_ID=festivalslunovrat\n');
 const cors = {
@@ -9,6 +9,14 @@ const cors = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
 };
+
+test('a shared Worker release selects only its own client endpoints', () => {
+  const shared = { ...client, tenant: 'another-tenant', endpoint: 'https://image-api.festapp.net/invalid-path' };
+  const pilot = { ...client, tenant: 'pilot', endpoint: 'https://pilot.trycloudflare.com' };
+  const foreign = { ...client, tenant: 'foreign', endpoint: 'https://image-api.festapp.net.example.org' };
+  assert.deepEqual(sharedWorkerClients([client, pilot, shared, foreign]), [client, shared]);
+  assert.throws(() => sharedWorkerClients([pilot, foreign]), /No tenants configured/);
+});
 
 test('the production probe requires both preflight and a recognized project, without a real token', async () => {
   let calls = 0;
