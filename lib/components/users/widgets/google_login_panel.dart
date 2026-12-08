@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:fstapp/router_service.dart';
 import 'package:fstapp/components/users/views/forgot_password_page.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/users/user_strings.dart';
+import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/services/google_auth_service.dart';
 import 'package:fstapp/services/launch_url_service.dart';
 import 'account_verification_dialog.dart';
@@ -27,6 +30,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
   bool _consent = false;
   bool _showPassword = false;
   bool _securityKeyPending = false;
+  bool _passkeyDialogOpen = false;
   final _email = TextEditingController(),
       _password = TextEditingController(),
       _name = TextEditingController(),
@@ -45,6 +49,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       GoogleAuthService.finishPending();
     });
+    _schedulePasskeyVerification(GoogleAuthService.state.value);
   }
 
   void _changed() {
@@ -56,6 +61,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
       });
     }
     _suggestProfile(state);
+    _schedulePasskeyVerification(state);
     if (state.status == GoogleLoginStatus.authenticated &&
         !GoogleAuthService.navigationClaimed &&
         ModalRoute.of(context)?.isCurrent != false) {
@@ -63,6 +69,56 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
       _navigateAuthenticated();
     }
     setState(() {});
+  }
+
+  void _schedulePasskeyVerification(GoogleLoginState state) {
+    if (!state.requiresPasskey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(GoogleAuthService.state.value, state) &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        _showPasskeyVerification(state);
+      }
+    });
+  }
+
+  Future<void> _showPasskeyVerification(GoogleLoginState state) async {
+    if (_passkeyDialogOpen) return;
+    setState(() => _passkeyDialogOpen = true);
+    bool isActive() => mounted && identical(GoogleAuthService.state.value, state);
+    try {
+      final available = await AccountMfaSettingsService.passkeySignInAvailable();
+      if (!mounted || !identical(GoogleAuthService.state.value, state) ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      final authenticated = await showPasskeyVerification(
+        context,
+        autoStart: true,
+        title: UserStrings.passkeySignIn,
+        verify: available
+            ? (dialogContext) => signInWithAccountVerification(
+                dialogContext,
+                () => AuthService.loginWithPasskey(
+                  isActive: () => dialogContext.mounted && isActive(),
+                ),
+              )
+            : null,
+        openBrowser: () async {
+          final returnPath =
+              widget.returnPath ?? state.result['returnPath'] as String?;
+          final opened = await LaunchUrlService.openExternalUrl(
+            GoogleAuthService.passkeySignInUrl(returnPath).toString(),
+            inCurrentWindow: kIsWeb,
+          );
+          if (!opened) throw const AuthException('passkey_operation_unavailable');
+        },
+      );
+      if (isActive()) {
+        GoogleAuthService.finishPasskeyHandoff(state, authenticated);
+      }
+    } finally {
+      if (mounted) setState(() => _passkeyDialogOpen = false);
+    }
   }
 
   Future<void> _navigateAuthenticated() async {
@@ -129,8 +185,6 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
         'attempt_expired' => UserStrings.googleExpired,
         'account_proof_failed' => UserStrings.googleProofError,
         'mfa_required' => UserStrings.googleMfa,
-        'passkey_required' =>
-          UserStrings.accountSecurity('passkeyRequiredSignIn'),
         _ => UserStrings.googleError
       };
   @override
@@ -138,6 +192,18 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
     final state = GoogleAuthService.state.value;
     if (!_enabled && state.status == GoogleLoginStatus.idle) {
       return const SizedBox.shrink();
+    }
+    if (state.requiresPasskey) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: FilledButton(
+            onPressed:
+                _passkeyDialogOpen ? null : () => _showPasskeyVerification(state),
+            child: Text(UserStrings.accountSecurity('verifyWithPasskey')),
+          ),
+        ),
+      );
     }
     final busy = state.status == GoogleLoginStatus.openingGoogle ||
         state.status == GoogleLoginStatus.completing ||
@@ -173,15 +239,6 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                             padding: const EdgeInsets.only(bottom: 16),
                             child: Text(_error(state.error),
                                 textAlign: TextAlign.center))),
-                  if (state.error == 'passkey_required')
-                    TextButton(
-                      onPressed: () => LaunchUrlService.openExternalUrl(
-                        Uri.parse(AppConfig.webLink).resolve('/login').toString(),
-                        inCurrentWindow: kIsWeb,
-                      ),
-                      child: Text(UserStrings.accountSecurity(
-                          'passkeyRequiredOpenBrowser')),
-                    ),
                   if (_navigationFailed)
                     TextButton(
                         onPressed: () {

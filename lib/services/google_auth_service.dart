@@ -36,6 +36,8 @@ class GoogleLoginState {
   final Map<String, dynamic> result;
   final String? error;
   const GoogleLoginState(this.status, {this.result = const {}, this.error});
+
+  bool get requiresPasskey => error == 'passkey_required';
 }
 
 class GoogleAuthService {
@@ -327,6 +329,21 @@ class GoogleAuthService {
         result: {...state.value.result, 'status': 'needs_account_proof'});
   }
 
+  static void finishPasskeyHandoff(GoogleLoginState pending, bool authenticated) {
+    if (!identical(state.value, pending) || !pending.requiresPasskey) return;
+    state.value = authenticated
+        ? GoogleLoginState(GoogleLoginStatus.authenticated, result: pending.result)
+        : const GoogleLoginState(GoogleLoginStatus.idle);
+  }
+
+  static Uri passkeySignInUrl(String? returnPath) =>
+      Uri.parse(AppConfig.webLink).resolve('/login').replace(
+        queryParameters: {
+          'passkey': '1',
+          if (returnPath != null) 'redirect': safeReturnPath(returnPath),
+        },
+      );
+
   static String safeReturnPath(String value) {
     final invitationToken = AccessInvitationDestination.token(value);
     if (invitationToken != null) {
@@ -356,17 +373,24 @@ class GoogleAuthService {
       state.value.status == GoogleLoginStatus.needsAccountProof ||
       state.value.status == GoogleLoginStatus.needsProfile ||
       state.value.status == GoogleLoginStatus.needsMfa ||
+      state.value.requiresPasskey ||
       (state.value.status == GoogleLoginStatus.retryableError &&
           state.value.result.isNotEmpty);
   static void _error(Object error) {
     final code =
         error is AuthException ? error.message : 'auth_temporarily_unavailable';
-    if (code == 'passkey_required') _pending = null;
+    if (code == 'passkey_required') {
+      final returnPath = _pending?['returnPath'];
+      _pending = null;
+      state.value = GoogleLoginState(GoogleLoginStatus.retryableError,
+          result: {'returnPath': returnPath}, error: code);
+      return;
+    }
     state.value = GoogleLoginState(
         code == 'provider_cancelled'
             ? GoogleLoginStatus.cancelled
             : GoogleLoginStatus.retryableError,
-        result: code == 'passkey_required' ? const {} : state.value.result,
+        result: state.value.result,
         error: code);
   }
 }

@@ -40,6 +40,7 @@ test('unknown public paths render the catalogue without reloading', async t => {
         window.markFestappAppReady = () => { ready = true; };
         window.failFestappWebClientStartup = assert.fail;
         await runInNewContext(source, {
+            takePasskeySignInHandoff: () => null,
             window, document, console, UnitPage, RouterService, AppConfig,
             publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {}, resolveScannerRoute: () => null,
             GoogleAuthService: { takeCallback: () => null }, AuthService: { resumeVerification: async () => null },

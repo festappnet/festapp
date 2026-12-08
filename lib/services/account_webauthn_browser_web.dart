@@ -10,7 +10,8 @@ JSObject? get _publicKeyCredential =>
 bool get supportsWebAuthn =>
     web.window.isSecureContext &&
     !_publicKeyCredential.isUndefinedOrNull &&
-    web.window.navigator.has('credentials');
+    web.window.navigator.has('credentials') &&
+    web.window.navigator.credentials.has('get');
 
 bool get supportsWebAuthnCreation =>
     supportsWebAuthn && web.window.navigator.credentials.has('create');

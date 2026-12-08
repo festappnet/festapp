@@ -48,15 +48,32 @@ Future<bool> showAccountVerification(
     await AuthService.cancelAccountVerification(verification);
     return false;
   }
-  final verified = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => verification.passkeyRequired
-        ? _RequiredPasskeyDialog(
-            verification: verification,
-            canUsePasskey: canUsePasskey,
-          )
-        : AuthenticatorCodeForm(
+  final verified = verification.passkeyRequired
+      ? await showPasskeyVerification(
+          context,
+          verify: canUsePasskey
+              ? (dialogContext) => signInWithAccountVerification(
+                  dialogContext,
+                  () => AuthService.verifyRequiredPasskey(
+                    verification,
+                    isActive: () => dialogContext.mounted,
+                  ),
+                )
+              : null,
+          openBrowser: () async {
+            AuthService.requireCurrentVerification(verification);
+            final url = Uri.parse(AppConfig.webLink).resolve('/login').toString();
+            if (!await LaunchUrlService.openExternalUrl(
+              url, inCurrentWindow: kIsWeb,
+            )) {
+              throw const AuthException('passkey_operation_unavailable');
+            }
+          },
+        )
+      : await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AuthenticatorCodeForm(
             factors: verification.factors,
             securityKeys: verification.securityKeys,
             verify: (factorId, code) =>
@@ -65,20 +82,44 @@ Future<bool> showAccountVerification(
                 AuthService.verifyAccountWebAuthn(verification, factorId),
             onDismiss: (verified) => Navigator.of(dialogContext).pop(verified),
           ),
-  );
+        );
   if (verified == true) return true;
   await AuthService.cancelAccountVerification(verification);
   return false;
 }
 
+Future<bool> showPasskeyVerification(
+  BuildContext context, {
+  Future<bool> Function(BuildContext)? verify,
+  Future<void> Function()? openBrowser,
+  String? title,
+  bool autoStart = false,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _RequiredPasskeyDialog(
+        verify: verify,
+        openBrowser: !kIsWeb || AccountMfaSettingsService.supportsWebAuthnVerification
+            ? openBrowser
+            : null,
+        title: title ?? UserStrings.accountSecurity('passkeyVerificationTitle'),
+        autoStart: autoStart,
+      ),
+    ) == true;
+
 class _RequiredPasskeyDialog extends StatefulWidget {
   const _RequiredPasskeyDialog({
-    required this.verification,
-    required this.canUsePasskey,
+    required this.verify,
+    required this.openBrowser,
+    required this.title,
+    required this.autoStart,
   });
 
-  final PendingAccountVerification verification;
-  final bool canUsePasskey;
+  final Future<bool> Function(BuildContext)? verify;
+  final Future<void> Function()? openBrowser;
+  final String title;
+  final bool autoStart;
 
   @override
   State<_RequiredPasskeyDialog> createState() => _RequiredPasskeyDialogState();
@@ -88,6 +129,16 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
   bool _busy = false;
   bool _failed = false;
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoStart && widget.verify != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _continue();
+      });
+    }
+  }
+
   Future<void> _continue() async {
     if (_busy) return;
     setState(() {
@@ -95,19 +146,14 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
       _failed = false;
     });
     try {
-      AuthService.requireCurrentVerification(widget.verification);
-      if (widget.canUsePasskey) {
-        await AuthService.verifyRequiredPasskey(
-          widget.verification,
-          isActive: () => mounted,
-        );
+      final verify = widget.verify;
+      var verified = false;
+      if (verify == null) {
+        await widget.openBrowser?.call();
       } else {
-        final url = Uri.parse(AppConfig.webLink).resolve('/login').toString();
-        if (!await LaunchUrlService.openExternalUrl(url, inCurrentWindow: kIsWeb)) {
-          throw const AuthException('passkey_operation_unavailable');
-        }
+        verified = await verify(context);
       }
-      if (mounted) Navigator.of(context).pop(widget.canUsePasskey);
+      if (mounted) Navigator.of(context).pop(verified);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -120,12 +166,12 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
     canPop: !_busy,
     child: AlertDialog(
       shape: appDialogShape,
-      title: Text(UserStrings.accountSecurity('passkeyVerificationTitle')),
+      title: Text(widget.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(UserStrings.accountSecurity(widget.canUsePasskey
+          Text(UserStrings.accountSecurity(widget.verify != null
               ? 'passkeyRequiredSignIn'
               : 'passkeyRequiredBrowser')),
           if (_failed)
@@ -140,12 +186,13 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
           child: Text(CommonStrings.cancel),
         ),
-        FilledButton(
-          onPressed: _busy ? null : _continue,
-          child: Text(widget.canUsePasskey
-              ? UserStrings.accountSecurity('verifyWithPasskey')
-              : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
-        ),
+        if (widget.verify != null || widget.openBrowser != null)
+          FilledButton(
+            onPressed: _busy ? null : _continue,
+            child: Text(widget.verify != null
+                ? UserStrings.accountSecurity('verifyWithPasskey')
+                : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+          ),
       ],
     ),
   );

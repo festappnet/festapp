@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
+import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
 import 'package:fstapp/services/google_auth_service.dart';
 import 'package:fstapp/theme_config.dart';
@@ -42,6 +43,9 @@ void main() {
     ]) {
       expect(GoogleAuthService.safeReturnPath(path), '/');
     }
+    final passkey = GoogleAuthService.passkeySignInUrl('/udalost');
+    expect(passkey.path, '/login');
+    expect(passkey.queryParameters, {'passkey': '1', 'redirect': '/udalost'});
     expect(GoogleAuthService.safeReturnPath('/r48vetrkovice2026'),
         '/r48vetrkovice2026');
     expect(
@@ -96,6 +100,8 @@ void main() {
       'authenticated': const GoogleLoginState(GoogleLoginStatus.authenticated),
       'error': const GoogleLoginState(GoogleLoginStatus.retryableError,
           error: 'attempt_expired'),
+      'passkey-required': const GoogleLoginState(GoogleLoginStatus.retryableError,
+          error: 'passkey_required', result: {'returnPath': '/udalost'}),
       'cancelled': const GoogleLoginState(GoogleLoginStatus.cancelled,
           error: 'provider_cancelled'),
     };
@@ -170,6 +176,65 @@ void main() {
               expect(find.byType(OutlinedButton), findsOneWidget,
                   reason:
                       '$width $language $dark state=${GoogleAuthService.state.value.status}');
+            }
+            if (entry.key == 'passkey-required') {
+              await tester.pumpAndSettle();
+              final dialog = find.byType(AlertDialog);
+              expect(dialog, findsOneWidget);
+              expect(find.descendant(
+                of: dialog, matching: find.text(UserStrings.passkeySignIn),
+              ), findsOneWidget);
+              expect(find.text(UserStrings.googleContinue), findsNothing);
+              expect(
+                find.descendant(
+                  of: dialog,
+                  matching: find.widgetWithText(FilledButton,
+                    UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+                ),
+                findsOneWidget,
+              );
+              expect(GoogleAuthService.isContinuation, isTrue);
+              await tester.tap(find.descendant(
+                of: dialog, matching: find.byType(TextButton),
+              ));
+              await tester.pumpAndSettle();
+              expect(dialog, findsNothing);
+              expect(find.text(UserStrings.googleContinue), findsOneWidget);
+              expect(GoogleAuthService.isContinuation, isFalse);
+              if (width == 360 && language == 'cs' && !dark) {
+                var attempts = 0;
+                final verified = showPasskeyVerification(
+                  panelContext,
+                  autoStart: true,
+                  verify: (_) async {
+                    if (++attempts == 1) throw StateError('cancelled');
+                    return true;
+                  },
+                  openBrowser: () async => fail('Browser handoff was unexpected'),
+                );
+                await tester.pumpAndSettle();
+                expect(attempts, 1);
+                expect(find.text(UserStrings.accountSecurity('error')), findsOneWidget);
+                await tester.tap(find.descendant(
+                  of: dialog, matching: find.byType(FilledButton),
+                ));
+                await tester.pumpAndSettle();
+                expect(attempts, 2);
+                expect(await verified, isTrue);
+                expect(dialog, findsNothing);
+
+                final unsupported = showPasskeyVerification(
+                  panelContext,
+                  autoStart: true,
+                  title: UserStrings.passkeySignIn,
+                );
+                await tester.pumpAndSettle();
+                expect(find.text(UserStrings.accountSecurity('passkeyRequiredBrowser')), findsOneWidget);
+                expect(find.descendant(of: dialog, matching: find.byType(FilledButton)), findsNothing);
+                await tester.tap(find.descendant(of: dialog, matching: find.byType(TextButton)));
+                await tester.pumpAndSettle();
+                expect(await unsupported, isFalse);
+              }
             }
             if (entry.key == 'mfa') {
               final form = find.byType(AuthenticatorCodeForm);

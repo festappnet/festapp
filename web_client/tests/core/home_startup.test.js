@@ -22,6 +22,7 @@ for (const failed of [false, true]) test(`Google continuation owns one dialog af
     const noop = {init() {}};
     dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
     await runInNewContext(source, {
+        takePasskeySignInHandoff: () => null,
         window:dom.window, document:dom.window.document, console,
         publicCheckoutLocation, isEmbed:()=>false, applyEmbedContext() {}, resolveScannerRoute:()=>null,
         GoogleAuthService:{takeCallback:()=>({attempt:'fixture'}),complete:async()=>{
@@ -71,6 +72,7 @@ test('catalogue stays hidden while cards load, then startup reveals cards', asyn
         .replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = { init() {} };
     const startup = runInNewContext(source, {
+        takePasskeySignInHandoff: () => null,
         window, document, console, UnitPage,
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {},
         resolveScannerRoute: () => null,
@@ -118,6 +120,7 @@ for (const fails of [false, true]) test(`organizer startup preserves static cont
     let ready = 0;
     dom.window.markFestappAppReady = () => ready++;
     await runInNewContext(source, {
+        takePasskeySignInHandoff: () => null,
         window: dom.window, document: dom.window.document, console: { error() {} },
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {},
         resolveScannerRoute: () => null,
@@ -147,6 +150,7 @@ test('startup runs when the module arrives after DOMContentLoaded', async t => {
     const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8')
         .replace(/^import .*;\r?\n/gm, '');
     runInNewContext(source, {
+        takePasskeySignInHandoff: () => null,
         window: { ...dom.window, markFestappAppReady() { ready++; }, failFestappWebClientStartup: assert.fail },
         document: dom.window.document, console,
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {},
@@ -163,13 +167,24 @@ test('startup runs when the module arrives after DOMContentLoaded', async t => {
     assert.equal(ready, 1);
 });
 
-test('a restored first factor resumes verification at the current path before navigation', async t => {
+for (const handoff of [false, true]) test(
+    handoff ? 'a passkey handoff opens its own dialog before routing'
+        : 'a restored first factor resumes verification at the current path before navigation',
+    async t => {
     const dom = new JSDOM('<div id="app"></div>', { url: 'https://tickets.invalid/unit/14/edit' });
     t.after(() => dom.window.close());
+    if (handoff) dom.window.history.replaceState(null, '', '/login?passkey=1');
     const pending = { factors: [{ id: 'registered-factor' }] };
     let shown = false;
     class VerificationModal extends dom.window.HTMLElement {
+        async showPasskeySignIn(returnPath) {
+            assert.equal(handoff, true);
+            assert.equal(returnPath, '/unit/14/edit');
+            shown = true;
+        }
+
         _showVerification(challenge) {
+            assert.equal(handoff, false);
             assert.equal(challenge, pending);
             shown = true;
         }
@@ -180,10 +195,11 @@ test('a restored first factor resumes verification at the current path before na
     const noop = { init() {} };
     dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
     await runInNewContext(source, {
+        takePasskeySignInHandoff: () => handoff ? '/unit/14/edit' : null,
         window: dom.window, document: dom.window.document, console,
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {}, resolveScannerRoute: () => null,
         GoogleAuthService: { takeCallback: () => null },
-        AuthService: { resumeVerification: async () => pending },
+        AuthService: { resumeVerification: async () => handoff ? null : pending },
         LoginModal: VerificationModal, initializeCoreServices: async () => {},
         handleHelpAction: () => assert.fail('the pending session owns the sign-in flow'),
         handleOrganizerIntent: () => assert.fail('the pending session owns the sign-in flow'),
@@ -197,7 +213,7 @@ test('a restored first factor resumes verification at the current path before na
         UnitPage: class { init() {} async loadOccasions() {} },
     });
     assert.equal(shown, true);
-    assert.equal(dom.window.location.pathname, '/unit/14/edit');
+    assert.equal(dom.window.location.pathname, handoff ? '/login' : '/unit/14/edit');
 });
 
 for (const [path, deferred] of [
@@ -219,6 +235,7 @@ for (const [path, deferred] of [
         .replace(/^import .*;\r?\n/gm, '').replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = {init() {}};
     await runInNewContext(source, {
+        takePasskeySignInHandoff: () => null,
         window: dom.window, document: dom.window.document, console,
         publicCheckoutLocation, isEmbed: () => new URLSearchParams(dom.window.location.search).get('embed') === '1',
         applyEmbedContext() {}, resolveScannerRoute: () => null,
