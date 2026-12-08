@@ -10,6 +10,7 @@ import 'package:fstapp/theme_config.dart';
 
 import 'description_with_edit.dart';
 import 'form_fields_generator.dart';
+import 'product_buyer_fields_summary.dart';
 import 'ticket_editor_widgets.dart';
 import 'ticket_product_editor_row.dart';
 
@@ -145,76 +146,87 @@ class ProductTypeEditorWidgets {
                       opacity: productHidden ? kHiddenOpacity : 1.0,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2.0),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Radio or Checkbox based on selection type
-                            SizedBox(
-                              width: 48,
-                              child: isSelectMany
-                                  ? Checkbox(value: false, onChanged: null)
-                                  : Radio<String>(
-                                      value: product.id.toString(),
-                                      groupValue: null,
-                                      onChanged: null,
+                            Row(
+                              children: [
+                                // Radio or Checkbox based on selection type
+                                SizedBox(
+                                  width: 48,
+                                  child: isSelectMany
+                                      ? Checkbox(value: false, onChanged: null)
+                                      : Radio<String>(
+                                          value: product.id.toString(),
+                                          groupValue: null,
+                                          onChanged: null,
+                                        ),
+                                ),
+                                // Product title and description icon
+                                Expanded(
+                                  flex: 8,
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          product.title ?? '',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: rowStyle, // Apply style
+                                        ),
+                                      ),
+                                      if (!HtmlHelper.isHtmlEmptyOrNull(
+                                        product.description,
+                                      ))
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 8.0,
+                                            right: 4.0,
+                                          ),
+                                          child: DescriptionTooltip(
+                                            description: product.description!,
+                                            child: const Icon(
+                                              Icons.description,
+                                              size: 16,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                // Product price
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    Utilities.formatPrice(
+                                      context,
+                                      product.price ?? 0,
+                                      currencyCode: product.currencyCode,
                                     ),
-                            ),
-                            // Product title and description icon
-                            Expanded(
-                              flex: 8,
-                              child: Row(
-                                children: [
-                                  Flexible(
+                                    style: rowStyle, // Apply style
+                                  ),
+                                ),
+                                // Product capacity
+                                if (showCapacityColumn)
+                                  Expanded(
+                                    flex: 3,
                                     child: Text(
-                                      product.title ?? '',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      TicketEditorWidgets.formatOrderedCount(
+                                        product.orderedCount,
+                                        product.maximum,
+                                      ),
+                                      textAlign: TextAlign.center,
                                       style: rowStyle, // Apply style
                                     ),
                                   ),
-                                  if (!HtmlHelper.isHtmlEmptyOrNull(
-                                    product.description,
-                                  ))
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        left: 8.0,
-                                        right: 4.0,
-                                      ),
-                                      child: DescriptionTooltip(
-                                        description: product.description!,
-                                        child: const Icon(
-                                          Icons.description,
-                                          size: 16,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
+                              ],
                             ),
-                            // Product price
-                            Expanded(
-                              flex: 3,
-                              child: Text(
-                                Utilities.formatPrice(
-                                  context,
-                                  product.price ?? 0,
-                                  currencyCode: product.currencyCode,
-                                ),
-                                style: rowStyle, // Apply style
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 48,
                               ),
+                              child: ProductBuyerFieldsSummary(product: product),
                             ),
-                            // Product capacity
-                            if (showCapacityColumn)
-                              Expanded(
-                                flex: 3,
-                                child: Text(
-                                  TicketEditorWidgets.formatOrderedCount(
-                                    product.orderedCount,
-                                    product.maximum,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  style: rowStyle, // Apply style
-                                ),
-                              ),
                           ],
                         ),
                       ),

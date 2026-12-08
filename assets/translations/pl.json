@@ -1,5 +1,16 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Limit na uczestnika",
+    "limitUnits": {
+      "one": "{count} sztuka",
+      "few": "{count} sztuki",
+      "many": "{count} sztuk",
+      "other": "{count} sztuki"
+    },
+    "questions": "Pytania dla kupujących",
+    "addQuestion": "Dodaj pytanie",
+    "optional": "Odpowiedź opcjonalna",
+    "moveDown": "Przenieś niżej",
     "title": "Dane produktu",
     "addNote": "Dodaj pole na uwagi",
     "addChoice": "Dodaj wybór jednej opcji",

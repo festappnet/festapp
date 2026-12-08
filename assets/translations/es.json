@@ -1,5 +1,14 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Límite por asistente",
+    "limitUnits": {
+      "one": "{count} unidad",
+      "other": "{count} unidades"
+    },
+    "questions": "Preguntas para compradores",
+    "addQuestion": "Añadir pregunta",
+    "optional": "Respuesta opcional",
+    "moveDown": "Mover hacia abajo",
     "title": "Datos del producto",
     "addNote": "Añadir un campo de nota",
     "addChoice": "Añadir selección única",

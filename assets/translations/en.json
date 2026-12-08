@@ -1,5 +1,14 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Limit per attendee",
+    "limitUnits": {
+      "one": "{count} item",
+      "other": "{count} items"
+    },
+    "questions": "Questions for buyers",
+    "addQuestion": "Add question",
+    "optional": "Optional answer",
+    "moveDown": "Move down",
     "title": "Product details to collect",
     "addNote": "Add a note field",
     "addChoice": "Add single choice",

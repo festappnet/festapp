@@ -1,5 +1,15 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Limit na účastníka",
+    "limitUnits": {
+      "one": "{count} kus",
+      "few": "{count} kusy",
+      "other": "{count} kusov"
+    },
+    "questions": "Otázky pre kupujúcich",
+    "addQuestion": "Pridať otázku",
+    "optional": "Nepovinná odpoveď",
+    "moveDown": "Presunúť nižšie",
     "title": "Údaje k produktu",
     "addNote": "Pridať poznámku",
     "addChoice": "Pridať výber jednej možnosti",
