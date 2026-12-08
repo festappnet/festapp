@@ -2092,8 +2092,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.operator_order_snapshot_internal_v1(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='f9774bccde51c5401d2864db2ea23216'),'current SQL source parity: public.operator_order_snapshot_internal_v1(bigint,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.operator_order_summary_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='3e39f8846ab37c0c644077c42df6691b'),'current SQL source parity: public.operator_order_summary_internal_v1(bigint)');
--- supabase/migrations/20261204150000_product_buyer_fields.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_admin_placement_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='c9a7b5df3a9d9be0bb98da215c3ead20'),'current SQL source parity: public.order_admin_placement_internal(bigint)');
+-- supabase/migrations/20261208140000_waitlist_order_admin_detail.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_admin_placement_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5e2e95d278a45939e8023a343a02fa26'),'current SQL source parity: public.order_admin_placement_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_admin_places_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ad05ba8fb95993532de693e85bc49b8b'),'current SQL source parity: public.order_admin_places_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql

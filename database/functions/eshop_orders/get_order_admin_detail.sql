@@ -67,9 +67,12 @@ BEGIN
     AND EXISTS(SELECT 1 FROM jsonb_array_elements(o.data->'tickets') snap
      CROSS JOIN LATERAL jsonb_array_elements(snap->'products') p WHERE snap->>'id'=t.id::text
       AND p->>'order_product_ticket_id'=x.id::text AND p->>'id'=x.product::text AND jsonb_array_length(p->'buyer_fields')>0)) ORDER BY x.id),'[]') FROM eshop.order_product_ticket x WHERE x."order"=o.id AND x.ticket=t.id),
-  'admission',coalesce((SELECT jsonb_strip_nulls(jsonb_build_object('category',a.category,'reason',a.reason))
-    FROM public.seating_admissions_internal(tr) a WHERE a.order_id=o.id AND a.ticket_id=t.id),'{}')
-    || jsonb_strip_nulls(public.ticket_admission_integrity_internal(o.id,t.id)-'productIds'),
+  -- Waitlist entries have no admission to validate until they are accepted.
+  'admission',CASE WHEN t.state='waitlisted'
+    OR (o.state='waitlisted' AND t.state='storno' AND t.ticket_symbol IS NULL) THEN '{}'::jsonb
+    ELSE coalesce((SELECT jsonb_strip_nulls(jsonb_build_object('category',a.category,'reason',a.reason))
+      FROM public.seating_admissions_internal(tr) a WHERE a.order_id=o.id AND a.ticket_id=t.id),'{}')
+      || jsonb_strip_nulls(public.ticket_admission_integrity_internal(o.id,t.id)-'productIds') END,
   'canMoveAdmission',public.can_write_orders(o.occasion) IS TRUE AND public.order_admission_blocker_internal(o.id,t.id) IS NULL,
   'batch',(SELECT jsonb_build_object('id',i.batch_id,'title',b.title,'ordinal',i.ordinal) FROM eshop.ticket_batch_items i JOIN eshop.ticket_batches b ON b.id=i.batch_id WHERE i.ticket_id=t.id)
  ) ORDER BY t.id),'[]') INTO tickets FROM eshop.tickets t

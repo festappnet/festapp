@@ -117,5 +117,24 @@ BEGIN
  core:=public.get_order_admin_detail(oid,oc);
  PERFORM assert_eq(core#>>'{data,tickets,0,snapshot,products,0,title}','Purchased snapshot','cancelled ticket retains historical ordered products');
  PERFORM assert_eq(jsonb_array_length(core#>'{data,places}'),0,'released historical chair never highlighted');
+ PERFORM assert_eq(core#>>'{data,tickets,0,admission,reason}','ADMISSION_DATA_AMBIGUOUS','a missing sold admission stays visible');
+ RESET ROLE;
+
+ -- Waiting and withdrawn entries have only null-product anchors and no sold snapshot.
+ oid:=public.allocate_ticket_order_identity_internal((f->>'form')::bigint);
+ UPDATE eshop.orders SET state='waitlisted',price=NULL,payment_info=NULL,data='{}' WHERE id=oid;
+ INSERT INTO eshop.tickets(occasion,state,ticket_symbol,waitlist_queue_at)
+ VALUES(oc,'waitlisted',NULL,now()),(oc,'storno',NULL,now());
+ INSERT INTO eshop.order_product_ticket("order",ticket,product)
+ SELECT oid,id,NULL FROM eshop.tickets WHERE occasion=oc AND waitlist_queue_at=now();
+ SET LOCAL ROLE authenticated;
+ core:=public.get_order_admin_detail(oid,oc);
+ PERFORM assert_eq(core->>'code','200','organizer can read the waitlist order');
+ PERFORM assert_eq(jsonb_array_length(core#>'{data,tickets}'),2,'both waitlist entries remain visible');
+ PERFORM assert_true(NOT EXISTS (
+   SELECT 1 FROM jsonb_array_elements(core#>'{data,tickets}') entry
+   WHERE entry->'admission' IS DISTINCT FROM '{}'::jsonb
+      OR entry->'snapshot' IS DISTINCT FROM 'null'::jsonb
+ ),'waitlist entries have no admission diagnostics or product snapshots');
  RESET ROLE;
 END $$;

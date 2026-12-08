@@ -104,6 +104,8 @@ void main() {
     List<Map<String, dynamic>>? productsOverride,
     String? customerNote,
     String ticketState = 'ordered',
+    String? admissionReason,
+    bool hasTicketSnapshot = true,
     String orderState = 'ordered',
     Map<String, int>? waitlistCounts,
     bool dark = false,
@@ -187,22 +189,25 @@ void main() {
                       for (final product in soldProducts())
                         {'id': product['order_product_ticket_id'], 'canEditBuyerAnswers': true},
                     ],
-                  'snapshot': {
-                    'products':
-                        soldProducts?.call() ?? productsOverride ??
-                        [
-                          {
-                            'id': 501,
-                            'title': 'Historical supper',
-                            'price': 125,
-                          },
-                          {
-                            'id': 501,
-                            'title': 'Historical supper',
-                            'price': 275,
-                          },
-                        ],
-                  },
+                  if (admissionReason != null)
+                    'admission': {'reason': admissionReason},
+                  if (hasTicketSnapshot)
+                    'snapshot': {
+                      'products':
+                          soldProducts?.call() ?? productsOverride ??
+                          [
+                            {
+                              'id': 501,
+                              'title': 'Historical supper',
+                              'price': 125,
+                            },
+                            {
+                              'id': 501,
+                              'title': 'Historical supper',
+                              'price': 275,
+                            },
+                          ],
+                    },
                 },
             ],
             'places': placesOverride,
@@ -262,6 +267,33 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final tab in ['overview', 'tickets']) {
+    testWidgets('waiting application has no admission warnings on $tab', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        language: 'cs',
+        tab: tab,
+        ticketsEnabled: false,
+        maximum: 1,
+        orderState: 'waitlisted',
+        ticketState: 'waitlisted',
+        waitlistCounts: {'waiting': 1},
+        hasTicketSnapshot: false,
+        admissionReason: 'ADMISSION_DATA_AMBIGUOUS',
+      );
+
+      expect(find.text('Čeká na místo'), findsOneWidget);
+      expect(find.textContaining('Položka vstupného není jednoznačná'), findsNothing);
+      expect(find.text('Historický přehled produktů není dostupný.'), findsNothing);
+      if (tab == 'tickets') {
+        expect(find.text('Přihláška 100'), findsOneWidget);
+        expect(find.byType(ExpansionTile), findsNothing);
+      }
+    });
   }
 
   testWidgets('product correction retries the same command and refreshes a conflict', (tester) async {
