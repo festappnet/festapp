@@ -17,6 +17,13 @@ import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:http/http.dart' as http;
+import 'package:fstapp/components/_shared/editor_action_bar.dart';
+import 'package:fstapp/components/forms/db_forms.dart';
+import 'package:fstapp/components/forms/views/form_editor_content.dart';
+import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+import 'package:timezone/data/latest_all.dart' as timezones;
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fixtures/root_supabase_fixture.dart';
@@ -37,6 +44,97 @@ class _FormsRouter extends RootStackRouter {
 
 void main() {
   WidgetEnvironmentFixture.register();
+
+  testWidgets(
+    'a notified reopening saves only after confirmation and closing saves directly',
+    (tester) async {
+      timezones.initializeTimeZones();
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      RightsService.occasionLinkModelNotifier.value = OccasionLinkModel(
+        capabilities: {AuthorizationCapabilities.formsWrite: true},
+      );
+      addTearDown(() => RightsService.occasionLinkModelNotifier.value = null);
+      final form = FormEditorDraft(
+        link: 'ples',
+        isOpen: false,
+        data: {
+          'schedule': {'start_time': '2099-01-01T12:00:00Z'},
+          'sale_opening_notifications': {'enabled': true, 'collection_paused': true},
+        },
+      );
+      final savedOpenStates = <bool?>[];
+      final environment = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: (jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ) as Map).cast<String, dynamic>(),
+      );
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: FormEditorContent(
+            formLink: 'ples',
+            saveForm: (draft) async {
+              savedOpenStates.add(draft.definition.isOpen);
+              return draft;
+            },
+            loadBundle: (_) async => FormEditBundle(
+              form: form,
+              productTypes: [],
+              products: [],
+              availableBankAccounts: [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final availabilityToggle = find.byType(Switch).first;
+      await tester.ensureVisible(availabilityToggle);
+      await tester.tap(availabilityToggle);
+      await tester.pumpAndSettle();
+      expect(form.definition.isOpen, isTrue);
+      await tester.tap(find.text('Uložit'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Potvrdit otevření formuláře?'), findsOneWidget);
+      expect(savedOpenStates, isEmpty);
+      expect(
+        find.textContaining('systém začne odesílat e-maily'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Pokračovat v úpravách'));
+      await tester.pumpAndSettle();
+      expect(find.text('Potvrdit otevření formuláře?'), findsNothing);
+      expect(savedOpenStates, isEmpty);
+      expect(
+        tester.widget<EditorActionBar>(find.byType(EditorActionBar)).hasChanges,
+        isTrue,
+      );
+      await tester.tap(find.text('Uložit'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Potvrdit a uložit'));
+      await tester.pumpAndSettle();
+      expect(savedOpenStates, [true]);
+      expect(
+        tester.widget<EditorActionBar>(find.byType(EditorActionBar)).hasChanges,
+        isFalse,
+      );
+
+      await tester.ensureVisible(availabilityToggle);
+      await tester.tap(availabilityToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Uložit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Potvrdit otevření formuláře?'), findsNothing);
+      expect(savedOpenStates, [true, false]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'outline scrolls during a drag and drops at the current pointer',

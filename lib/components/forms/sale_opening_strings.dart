@@ -35,4 +35,8 @@ class SaleOpeningStrings {
   static String get error => 'SaleOpening.error'.tr();
   static String get paused => 'SaleOpening.paused'.tr();
   static String get endConfirm => 'SaleOpening.endConfirm'.tr();
+  static String get confirmOpeningTitle => 'SaleOpening.confirmOpeningTitle'.tr();
+  static String get confirmOpeningMessage =>
+      'SaleOpening.confirmOpeningMessage'.tr();
+  static String get confirmOpeningSave => 'SaleOpening.confirmOpeningSave'.tr();
 }

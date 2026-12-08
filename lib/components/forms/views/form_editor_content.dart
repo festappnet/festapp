@@ -20,6 +20,7 @@ import 'package:fstapp/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
+import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:fstapp/components/forms/form_html_content.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,6 +46,7 @@ const double kHiddenOpacity = 0.5;
 class FormEditorContent extends StatefulWidget {
   final String formLink;
   final Future<FormEditBundle?> Function(String)? loadBundle;
+  final Future<FormEditorDraft> Function(FormEditorDraft)? saveForm;
   final VoidCallback? onDataUpdated;
   final FormEditBundle? prototypeBundle;
   final ValueChanged<FormEditBundle>? onPrototypeSave;
@@ -55,6 +57,7 @@ class FormEditorContent extends StatefulWidget {
     required this.formLink,
     this.onDataUpdated,
     this.loadBundle,
+    this.saveForm,
   }) : prototypeBundle = null,
        onPrototypeSave = null,
        onPrototypeHydrated = null,
@@ -67,6 +70,7 @@ class FormEditorContent extends StatefulWidget {
     this.onPrototypeHydrated,
     this.embedded = false,
   })  : loadBundle = null,
+        saveForm = null,
         formLink = '',
         onDataUpdated = null,
         prototypeBundle = bundle;
@@ -110,6 +114,7 @@ class _FormEditorContentState extends State<FormEditorContent>
   );
 
   FormEditBundle? _bundle;
+  FormDefinition? _savedDefinition;
   bool _loadFailed = false;
   String? _formLink;
   final ScrollController _scrollController = ScrollController();
@@ -172,6 +177,7 @@ class _FormEditorContentState extends State<FormEditorContent>
     if (!mounted || link != _formLink) return;
     setState(() {
       _bundle = bundle;
+      _savedDefinition = bundle?.form.definition;
       _loadFailed = bundle == null;
       if (bundle != null) {
         _snapshot.accept(bundle.form.toEditedJson());
@@ -188,10 +194,47 @@ class _FormEditorContentState extends State<FormEditorContent>
     );
   }
 
+  bool _isEnablingOpeningEmails(FormDefinition draft) {
+    final saved = _savedDefinition;
+    if (saved == null || !draft.saleOpeningEnabled || draft.isOpen == false) {
+      return false;
+    }
+    final now = DateTime.now();
+    if (draft.endTimeUtc?.isBefore(now) == true) return false;
+    if (saved.isOpen == false || saved.endTimeUtc?.isBefore(now) == true) {
+      return true;
+    }
+    return draft.startTimeUtc?.isAfter(now) != true &&
+        saved.startTimeUtc?.isAfter(now) == true;
+  }
+
+  Future<bool> _confirmOpeningEmailNotice() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AppAlertDialog(
+          scrollable: true,
+          title: Text(SaleOpeningStrings.confirmOpeningTitle),
+          content: Text(SaleOpeningStrings.confirmOpeningMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(CommonStrings.keepEditing),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(SaleOpeningStrings.confirmOpeningSave),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
   Future<void> _performHtmlSave() async {
     // UPDATED: Check for bundle and use bundle.form
     if (_bundle == null) return;
-    final form = _bundle!.form;
+    final bundle = _bundle!;
+    final form = bundle.form;
+    final formLink = _formLink;
     if (!form.validPages) {
       ToastHelper.Show(
         context,
@@ -258,7 +301,21 @@ class _FormEditorContentState extends State<FormEditorContent>
         return;
       }
       await prepareFormHtml(form, _htmlSave);
-      final saved = await DbForms.updateForm(form);
+      if (!mounted || !identical(_bundle, bundle) || formLink != _formLink) {
+        return;
+      }
+      final definition = form.definition;
+      if (_isEnablingOpeningEmails(definition)) {
+        final confirmed = await _confirmOpeningEmailNotice();
+        if (!confirmed ||
+            !mounted ||
+            !identical(_bundle, bundle) ||
+            !identical(form.definition, definition) ||
+            formLink != _formLink) {
+          return;
+        }
+      }
+      final saved = await (widget.saveForm ?? DbForms.updateForm)(form);
       _htmlSave.markSaved();
       if (!mounted) return;
       final title = saved.definition.displayTitle;
@@ -269,6 +326,7 @@ class _FormEditorContentState extends State<FormEditorContent>
       );
       setState(() {
         _bundle = _bundle!.afterSave(saved);
+        _savedDefinition = saved.definition;
         _snapshot.accept(saved.toEditedJson());
         _acceptRenderedDraft(_bundle!);
       });
