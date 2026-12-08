@@ -24,9 +24,11 @@ with verified completed main-branch producer runs:
 
 Unpublished current candidates and unrelated evidence stay untouched. The original
 `festapp` Android application is excluded before producer/publication lookup and cleanup. Active/queued/waiting
-Android operations block cleanup, with a second check before deletion. A 200 MiB
-retained-storage budget fails visibly after safe cleanup; multiple pending large
-candidates need an explicit promotion/expiry decision rather than silent eviction.
+Android operations block cleanup, with a second check before deletion. The job
+fails if the managed Android candidates and raw builds still exceed 200 MiB after
+cleanup. Multiple pending large candidates need an explicit promotion or expiry
+decision. The job also reports total retained bytes and warns when the repository
+exceeds 200 MiB, including CI evidence in that total.
 No tenant branches, builds, Play releases or billing settings are changed.
 
 Inspect: `node automation/release/artifact_retention.mjs`.

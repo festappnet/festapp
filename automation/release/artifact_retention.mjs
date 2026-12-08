@@ -93,15 +93,17 @@ export function retentionPlan({artifacts, runs, publications = [], now = Date.no
   return remove;
 }
 
+function isManagedAndroidArtifact(artifact) {
+  const match = candidateName.exec(artifact.name) ?? rawName.exec(artifact.name);
+  return Boolean(match && match[1] !== 'festapp');
+}
+
 export async function cleanArtifacts({api, apply = false, now = Date.now()}) {
   if ((await api.activeRuns()).some(run => consumerPaths.has(run.path))) {
     return {skipped: 'Android build, revalidation or publication is active or queued'};
   }
   const artifacts = await api.artifacts();
-  const ids = [...new Set(artifacts.filter(a => {
-    const match = candidateName.exec(a.name) ?? rawName.exec(a.name);
-    return match && match[1] !== 'festapp';
-  })
+  const ids = [...new Set(artifacts.filter(isManagedAndroidArtifact)
     .map(a => a.workflow_run?.id).filter(Boolean))];
   // Resolve exact producer provenance before deleting anything. API failures fail closed.
   const runs = [];
@@ -115,10 +117,12 @@ export async function cleanArtifacts({api, apply = false, now = Date.now()}) {
     for (const artifact of remove) await api.remove(artifact.id);
   }
   const removedIds = new Set(remove.map(a => a.id));
+  const retained = artifacts.filter(a => !a.expired && !removedIds.has(a.id));
   return {apply, removed: remove.map(({id, name, size_in_bytes, reason, publication}) =>
     ({id, name, bytes: size_in_bytes, reason, ...(publication ? {publication} : {})})),
   bytes: remove.reduce((sum, a) => sum + a.size_in_bytes, 0),
-  retainedBytes: artifacts.filter(a => !a.expired && !removedIds.has(a.id))
+  retainedBytes: retained.reduce((sum, a) => sum + a.size_in_bytes, 0),
+  retainedAndroidBytes: retained.filter(isManagedAndroidArtifact)
     .reduce((sum, a) => sum + a.size_in_bytes, 0)};
 }
 
