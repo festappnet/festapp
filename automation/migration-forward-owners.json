@@ -1877,6 +1877,14 @@
           "resolve_existing_user_session_v1"
         ]
       }
+    },
+    {
+      "migration": "20261208120000_organization_gmail_account_merges.sql",
+      "active": true,
+      "header": "-- Authorize audited organization Gmail account merges.",
+      "sources": [
+        "organization/gmail_account_merges.sql"
+      ]
     }
   ]
 }

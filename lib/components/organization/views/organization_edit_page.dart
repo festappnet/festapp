@@ -12,6 +12,7 @@ import 'package:fstapp/services/toast_helper.dart';
 import 'package:fstapp/services/launch_url_service.dart';
 import 'package:fstapp/styles/styles_config.dart';
 import 'package:fstapp/components/organization/organization_admin_guard.dart';
+import 'organization_gmail_merge_dialog.dart';
 import 'package:fstapp/components/forms/logic/phone_country_codes.dart';
 import 'package:fstapp/components/dialogs/responsive_search_dialog.dart';
 
@@ -149,6 +150,19 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
           _isSaving = false;
         });
       }
+    }
+  }
+
+  Future<void> _mergeGmailAccounts(int organizationId) async {
+    final merged = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => OrganizationGmailMergeDialog(
+        organizationId: organizationId,
+      ),
+    );
+    if (mounted && merged == true) {
+      ToastHelper.Show(context, OrganizationGmailMergeDialog.success);
     }
   }
 
@@ -385,6 +399,13 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
                                     Theme.of(context).textTheme.headlineSmall),
                             const SizedBox(height: 8),
                             _buildPlatformsEditor(),
+                            const SizedBox(height: 24),
+                            OutlinedButton(
+                              onPressed: _organization == null || _isSaving
+                                  ? null
+                                  : () => _mergeGmailAccounts(orgId),
+                              child: Text(OrganizationGmailMergeDialog.title),
+                            ),
                             const SizedBox(height: 32),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.end,

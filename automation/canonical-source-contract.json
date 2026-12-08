@@ -44,7 +44,8 @@
     "people/access_invitations.sql",
     "users/reception_qr_login.sql",
     "users/preview_csv_sign_in_emails.sql",
-    "users/process_occasion_auto_import.sql"
+    "users/process_occasion_auto_import.sql",
+    "organization/gmail_account_merges.sql"
   ],
   "retainedSignatures": [
     "public.get_form_link_product_catalog_internal(text,boolean)",

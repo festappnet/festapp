@@ -4089,6 +4089,16 @@
       "anon": false,
       "authenticated": false,
       "service_role": false
+    },
+    "public.find_organization_gmail_accounts_v1(bigint,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4170,7 +4180,8 @@
     "database/functions/eshop_orders/product_buyer_answers.sql",
     "database/functions/users/set_user_password_token.sql",
     "database/functions/users/sign_in_email_policy.sql",
-    "database/functions/users/preview_csv_sign_in_emails.sql"
+    "database/functions/users/preview_csv_sign_in_emails.sql",
+    "database/functions/organization/gmail_account_merges.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

@@ -35,3 +35,16 @@ Deno.test("enrollment email localizes authenticator type and tolerates previousl
   assertEquals(legacy.prepared.subject, "Byl přidán způsob ověření");
   assertEquals(legacy.prepared.html.includes(base.recipient), false);
 });
+
+Deno.test("Gmail merge notice confirms the retained sign-in address", async () => {
+  const { prepared, postAction } = await renderQueuedEmail({
+    ...base,
+    code: "GMAIL_ACCOUNT_MERGED",
+    recipient: "ja.na@gmail.com",
+    data: { lang: "cs" },
+  });
+  assertEquals(prepared.to, "ja.na@gmail.com");
+  assertEquals(prepared.subject, "Vaše účty ve Festappu byly sloučeny");
+  assertStringIncludes(prepared.html, "Přihlašovací adresa: ja.na@gmail.com");
+  assertEquals(postAction.tracking_policy, "disabled");
+});
