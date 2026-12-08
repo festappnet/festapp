@@ -4992,6 +4992,15 @@
     "dashboard": "Otevřít Stripe Dashboard"
   },
   "AccountSecurity": {
+    "requirePasskey": "Vyžadovat passkey",
+    "allowOtherSignIn": "Povolit jiné způsoby přihlášení",
+    "passkeyRequiredOn": "Passkey je při přihlášení povinná.",
+    "passkeyRequiredOff": "Passkey je při přihlášení volitelná.",
+    "passkeyRequiredHint": "Po zapnutí se přihlásíte jen uloženou passkey na zařízení a v prohlížeči, které ji podporují. Připojené aplikace s vlastní přihlašovací relací mohou po změně ztratit přístup.",
+    "lastPasskeyRequired": "Chcete-li odebrat poslední passkey, nejdřív povolte jiné způsoby přihlášení.",
+    "passkeyRequiredSignIn": "Tento účet vyžaduje přihlášení pomocí passkey.",
+    "passkeyRequiredBrowser": "Přihlaste se pomocí uložené passkey v podporovaném prohlížeči.",
+    "passkeyRequiredOpenBrowser": "Otevřít přihlášení v prohlížeči",
     "recoveryTitle": "Obnova účtu",
     "recoveryHeld": "Přístup k účtu je během obnovy omezený. Další postup vám sdělí podpora.",
     "recoveryEnter": "Zadejte jednorázový kód od podpory.",
@@ -5054,7 +5063,7 @@
     "expires": "Platnost do {date}",
     "organizer": "Pořadatel #{id}: současné i budoucí akce",
     "organizerCreate": "Pořadatel #{id}: současné i budoucí akce a zakládání nových podle Vašich práv",
-    "occasion": "Jednotlivá akce #{id}",
+    "occasionUnavailable": "Název akce není dostupný",
     "loginHint": "Pro správu propojení se přihlaste ke svému účtu.",
     "revoked": "Přístup aplikace byl odebrán."
   },

@@ -5,7 +5,7 @@ import { BackendActivationService } from './backend_activation_service.js';
 import { APP_VERSION } from '../version.js';
 
 const restrictedAccountDecisions = new Set([
-    'account_recovery', 'factor_change_pending', 'invalid_session', 'mfa_required', 'proof_required',
+    'account_recovery', 'factor_change_pending', 'invalid_session', 'mfa_required', 'passkey_required', 'proof_required',
 ]);
 
 export class SupabaseService {

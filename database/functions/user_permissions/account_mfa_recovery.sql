@@ -203,6 +203,11 @@ BEGIN
   INSERT INTO public.account_mfa_recovery_completions
     (case_id, organization, notice_id, method, approvals, external_revocation_evidence)
   VALUES (p_case, v_hold.organization, v_hold.notice_id, v_method, v_approvals, p_external_revocation_evidence);
+  -- Only a completed recovery with a verified replacement factor may clear
+  -- the requirement when the operator has already removed all lost passkeys.
+  DELETE FROM public.account_passkey_requirements
+  WHERE user_id = v_hold.user_id
+    AND NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = v_hold.user_id);
   DELETE FROM public.account_mfa_recovery_holds WHERE case_id = p_case;
   RETURN true;
 END $$;

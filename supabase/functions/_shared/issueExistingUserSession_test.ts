@@ -83,3 +83,18 @@ Deno.test("MFA delegation upgrades only its independent session and verifies GoT
   await assertRejects(()=>issueExistingUserSession(target,admin,anon,{purpose:"delegation",completeMfa:async()=>upgraded as unknown as import("https://esm.sh/@supabase/supabase-js@2.58.0").Session}),Error,"mfa_required");
   assertEquals(calls.at(-1),"revoke:local");
 });
+
+Deno.test("passkey policy blocks OTP issuance at acquire and after verification", async () => {
+  for (const enableDuringMint of [false, true]) {
+    const { admin, anon, calls } = fixture();
+    const rpc = admin.rpc.bind(admin);
+    admin.rpc = (async (name: string, params: Record<string, unknown>) => {
+      const result = await rpc(name, params);
+      return { ...result, data: { ...result.data, requiresPasskey: !enableDuringMint || name.startsWith("check_") } };
+    }) as unknown as typeof admin.rpc;
+    await assertRejects(() => issueExistingUserSession(target, admin, anon), Error, "passkey_required");
+    assertEquals(calls.includes("generate:recovery"), enableDuringMint);
+    assertEquals(calls.includes("revoke:local"), enableDuringMint);
+    assertEquals(calls.at(-1), "release_existing_user_session_lease_v1");
+  }
+});

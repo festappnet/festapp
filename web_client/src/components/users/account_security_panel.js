@@ -22,6 +22,7 @@ export class AccountSecurityPanel {
         this.root.hidden = true;
         this.factors = [];
         this.passkeys = null;
+        this.passkeyRequired = null;
         this.methods = {};
     }
 
@@ -43,16 +44,18 @@ export class AccountSecurityPanel {
 
     async load(expected) {
         const session = await this.session(expected);
-        const [result, methods, passkeys] = await Promise.all([
+        const [result, methods, passkeys, policy] = await Promise.all([
             this.client.auth.getUser(session.access_token),
             PasskeyService.methods(session.access_token),
             PasskeyService.storedPasskeys({ token: session.access_token }),
+            this.client.rpc('get_account_passkey_required_v1'),
         ]);
         await this.session(session);
         if (result.error || result.data?.user?.id !== this.userId) throw new Error('invalid_session');
         this.factors = (result.data.user.factors ?? []).filter(factor => factor.status === 'verified');
         this.methods = methods;
         this.passkeys = passkeys;
+        this.passkeyRequired = !policy.error && typeof policy.data === 'boolean' ? policy.data : null;
         this.render();
     }
 
@@ -98,6 +101,19 @@ export class AccountSecurityPanel {
         if (this.passwordProof || result.requiresMfa !== false ||
             result.userId !== this.userId || result.organization !== this.organization) throw new Error('invalid_session');
         return this.client.auth.setSession(result.session);
+    }
+
+    async setPasskeyRequired(required, signal) {
+        const current = await this.session();
+        const { data: proof, error: proofError } = await this.passkeyProof(current, signal);
+        if (proofError || proof?.session?.user?.id !== this.userId) throw new Error('invalid_session');
+        const session = await this.session(proof.session);
+        signal.throwIfAborted();
+        const { data, error } = await this.client.rpc('set_account_passkey_required_v1', { p_required: required, p_user: this.userId });
+        await this.session(session);
+        if (error || data !== required) throw new Error('passkey_policy_failed');
+        this.passkeyRequired = data;
+        await this.load(session);
     }
 
     async enroll(method, signal) {
@@ -234,6 +250,10 @@ export class AccountSecurityPanel {
             if (!controller.signal.aborted) {
                 this.error = error.name === 'NotAllowedError' ? CommonStrings.passkeyCancelled : text('error');
                 if (error.message === 'invalid_session') this.enrollment = null;
+                if (error.message === 'last_passkey_required') {
+                    this.pendingPasskeyRemoval = null;
+                    this.error = text('lastPasskeyRequired');
+                }
                 if (error.message === 'confirm_disable_mfa') {
                     this.pendingRemove = null;
                     await this.load().catch(() => {});
@@ -368,6 +388,16 @@ export class AccountSecurityPanel {
         if (this.passkeys?.length || (this.passkeys && eligible('passkey'))) {
             add('h3', text('passkeys'));
             if (!this.passkeys.length) add('p', text('noPasskeys'));
+            const method = this.methods.passkey;
+            if (this.passkeys.length && this.passkeyRequired !== null) {
+                add('p', text(this.passkeyRequired ? 'passkeyRequiredOn' : 'passkeyRequiredOff')).setAttribute('role', 'status');
+                if (method?.offer && method.signIn && PasskeyService.credentialSupport()) {
+                    const required = !this.passkeyRequired;
+                    if (required) add('p', text('passkeyRequiredHint'));
+                    button(text(required ? 'requirePasskey' : 'allowOtherSignIn'),
+                        () => this.run(signal => this.setPasskeyRequired(required, signal)));
+                }
+            }
             const formatter = new Intl.DateTimeFormat(LocalizationService.currentLocale, { dateStyle: 'medium' });
             const date = (key, value, parent) => {
                 if (!value || !Number.isFinite(Date.parse(value))) return;
@@ -382,7 +412,7 @@ export class AccountSecurityPanel {
                     form(text('passkeyName'), 'name', (name, signal) =>
                         this.managePasskey('rename', passkey, signal, name.trim()), item);
                     button(CommonStrings.cancel, () => { this.editPasskey = null; this.render(); }, item);
-                } else if (this.pendingPasskeyRemoval?.id === passkey.id) {
+                } else if (this.pendingPasskeyRemoval?.id === passkey.id && (!this.passkeyRequired || this.passkeys.length > 1)) {
                     add('p', text('passkeyRemoveConfirm'), item);
                     button(text('remove'), () => this.run(signal => this.managePasskey('remove', passkey, signal)), item);
                     button(CommonStrings.cancel, () => { this.pendingPasskeyRemoval = null; this.render(); }, item);
@@ -390,9 +420,13 @@ export class AccountSecurityPanel {
                     button(CommonStrings.edit, () => {
                         this.pendingPasskeyRemoval = null; this.editPasskey = passkey; this.render();
                     }, item);
-                    button(text('remove'), () => {
-                        this.editPasskey = null; this.pendingPasskeyRemoval = passkey; this.render();
-                    }, item);
+                    if (this.passkeyRequired && this.passkeys.length === 1) {
+                        add('p', text('lastPasskeyRequired'), item);
+                    } else {
+                        button(text('remove'), () => {
+                            this.editPasskey = null; this.pendingPasskeyRemoval = passkey; this.render();
+                        }, item);
+                    }
                 }
             }
         }

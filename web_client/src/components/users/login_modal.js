@@ -244,6 +244,12 @@ export class LoginModal extends HTMLElement {
         if (this.currentView === 'google_completing') return `<h2>${CommonStrings.signIn}</h2><p role="status">${CommonStrings.googleCompleting}</p>`;
         if (this.currentView === 'account_recovery') return `<h2>${LocalizationService.tr('AccountSecurity.recoveryTitle')}</h2>`;
         if (this.currentView === 'mfa') {
+            if (this._verification?.passkeyRequired) {
+                const capable = PasskeyService.credentialSupport();
+                const hint = LocalizationService.tr(capable ? 'AccountSecurity.passkeyRequiredSignIn' : 'AccountSecurity.passkeyRequiredBrowser');
+                const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.passkeySignIn}</button>` : '';
+                return `<h2>${CommonStrings.signIn}</h2><p>${hint}</p>${action}`;
+            }
             const googleKey = this.googleResult?.mfaMethod === 'webauthn';
             const showCode = this._verification ? this._verification.factors.length > 0 : !googleKey;
             const keys = this._verification?.webauthn ?? [];
@@ -592,7 +598,7 @@ export class LoginModal extends HTMLElement {
             return;
         }
         this._setView('mfa');
-        this.authContainer.querySelector('#mfa-code, #webauthn-verify')?.focus();
+        this.authContainer.querySelector('#passkey-start, #mfa-code, #webauthn-verify')?.focus();
     }
 
     async _finishPasswordLogin() {
@@ -610,9 +616,12 @@ export class LoginModal extends HTMLElement {
     async _startPasskey() {
         if (this.isLoading) return;
         await this._runCredentialPrompt(async signal => {
-            const result = await AuthService.loginWithPasskey(signal);
+            const result = await AuthService.loginWithPasskey(signal, this._verification);
             if (result?.verification) this._showVerification(result.verification);
-            else await this._finishPasswordLogin();
+            else {
+                this._verification = null;
+                await this._finishPasswordLogin();
+            }
         });
     }
 
@@ -656,7 +665,7 @@ export class LoginModal extends HTMLElement {
             this._passkeyPrompt = null;
             this._setLoading(false);
             if (this.isConnected && this.currentView === 'mfa') {
-                this.authContainer.querySelector('#mfa-code, #webauthn-verify')?.focus();
+                this.authContainer.querySelector('#passkey-start, #mfa-code, #webauthn-verify')?.focus();
             }
         }
     }
@@ -688,6 +697,7 @@ export class LoginModal extends HTMLElement {
     _googleErrorText() {
         if (this.googleError === 'provider_cancelled') return CommonStrings.googleCancelled;
         if (this.googleError === 'attempt_expired') return CommonStrings.googleExpired;
+        if (this.googleError === 'passkey_required') return LocalizationService.tr('AccountSecurity.passkeyRequiredSignIn');
         if (this.googleError === 'account_proof_failed') return CommonStrings.googleProofError;
         return CommonStrings.googleError;
     }
@@ -734,7 +744,17 @@ export class LoginModal extends HTMLElement {
         this.authContainer.setAttribute('aria-busy', 'true');
         this.authContainer.querySelectorAll('button').forEach(button => { button.disabled = true; });
         try { this.showGoogleResult(await GoogleAuthService.advance(operation, payload)); }
-        catch (error) { this.googleError = error.message; this.isLoading = false; this._updateContent(); }
+        catch (error) {
+            this.googleError = error.message;
+            this.isLoading = false;
+            if (error.message === 'passkey_required') {
+                GoogleAuthService.cancel();
+                this.googleResult = null;
+                this._setView('login');
+            } else {
+                this._updateContent();
+            }
+        }
     }
 
     async _handleRegister(e) {

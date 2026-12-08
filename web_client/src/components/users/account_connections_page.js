@@ -23,12 +23,12 @@ export class AccountConnectionsPage {
         const generation = ++this.generation;
         this.security?.dispose(); this.security = null;
         this.state = 'loading'; this.appsState = 'loading'; this.googleState = 'loading';
-        this.connections = []; this.googleStatus = null; this.pendingRevoke = null;
+        this.connections = []; this.occasionTitles = new Map(); this.googleStatus = null; this.pendingRevoke = null;
         this.revoking = false; this.googleBusy = false; this.actionError = null; this.notice = null; this.googleActionFailed = false; this.render();
         if (!this.subscription) this.subscription = this.client.auth.onAuthStateChange?.((event, session) => {
             if (event === 'SIGNED_OUT') {
                 this.security?.dispose(); this.security = null;
-                this.generation++; this.user = null; this.connections = []; this.state = 'login'; this.render();
+                this.generation++; this.user = null; this.connections = []; this.occasionTitles.clear(); this.state = 'login'; this.render();
             } else if (event === 'SIGNED_IN' && this.user?.id !== session?.user?.id) {
                 queueMicrotask(() => { if (this.subscription) void this.init(); });
             }
@@ -76,13 +76,34 @@ export class AccountConnectionsPage {
                 c.access.units.some(u => !u || !Number.isSafeInteger(u.unitId) || u.unitId <= 0 || typeof u.canCreateOccasions !== 'boolean') ||
                 c.access.occasionIds.some(id => !Number.isSafeInteger(id) || id <= 0) ||
                 !Array.isArray(c.permissions) || c.permissions.some(p => !Object.hasOwn(MCP_PERMISSIONS, p)))) throw new Error();
-            this.connections = data.connections; this.appsState = 'ready';
+            const occasionTitles = await this.loadOccasionTitles(data.connections);
+            if (generation !== this.generation) return;
+            this.connections = data.connections; this.occasionTitles = occasionTitles; this.appsState = 'ready';
         } catch (error) {
             if (generation !== this.generation) return;
             this.connections = [];
+            this.occasionTitles.clear();
             this.appsState = error.message === 'connections_unavailable' ? 'unavailable' : 'error';
         }
         this.render();
+    }
+    async loadOccasionTitles(connections) {
+        const ids = new Set(connections.flatMap(connection => connection.access.occasionIds));
+        const titles = new Map();
+        if (!ids.size) return titles;
+        try {
+            const { data, error } = await this.client.rpc('get_operator_access_v1', {
+                p_organization: AppConfig.organization,
+            }).abortSignal(AbortSignal.timeout(5000));
+            if (!error && Array.isArray(data?.occasions)) {
+                for (const occasion of data.occasions) {
+                    if (ids.has(occasion?.id) && typeof occasion.title === 'string' && occasion.title.trim()) {
+                        titles.set(occasion.id, occasion.title.trim());
+                    }
+                }
+            }
+        } catch { /* The connection can still be revoked while event titles are unavailable. */ }
+        return titles;
     }
     async loadGoogle(generation = this.generation) {
         this.googleState = 'loading'; this.render();
@@ -171,7 +192,7 @@ export class AccountConnectionsPage {
                 add('p', this.text('expires', { date: new Intl.DateTimeFormat(LocalizationService.currentLocale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(c.expiresAt)) }), item);
                 const scope = add('ul', '', item);
                 for (const unit of c.access.units) add('li', this.text(unit.canCreateOccasions ? 'organizerCreate' : 'organizer', { id: unit.unitId }), scope);
-                for (const id of c.access.occasionIds) add('li', this.text('occasion', { id }), scope);
+                for (const id of c.access.occasionIds) add('li', this.occasionTitles.get(id) ?? this.text('occasionUnavailable'), scope);
                 if (c.permissions.length) {
                     const permissions = add('ul', '', item);
                     for (const p of c.permissions) add('li', LocalizationService.tr(`McpConnection.${MCP_PERMISSIONS[p].label}`), permissions);

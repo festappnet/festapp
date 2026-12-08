@@ -4989,6 +4989,15 @@
     "dashboard": "Open Stripe Dashboard"
   },
   "AccountSecurity": {
+    "requirePasskey": "Require a passkey",
+    "allowOtherSignIn": "Allow other sign-in methods",
+    "passkeyRequiredOn": "A passkey is required to sign in.",
+    "passkeyRequiredOff": "A passkey is optional when signing in.",
+    "passkeyRequiredHint": "Once enabled, you can sign in only with a saved passkey on a compatible device and browser. Connected apps that use their own sign-in sessions may lose access after this change.",
+    "lastPasskeyRequired": "Allow other sign-in methods before removing your last passkey.",
+    "passkeyRequiredSignIn": "This account requires a passkey to sign in.",
+    "passkeyRequiredBrowser": "Sign in with your saved passkey in a compatible browser.",
+    "passkeyRequiredOpenBrowser": "Open sign-in in browser",
     "recoveryTitle": "Account recovery",
     "recoveryHeld": "Your account is restricted during recovery. Contact support for the next step.",
     "recoveryEnter": "Enter the one-time code from support.",
@@ -5051,7 +5060,7 @@
     "expires": "Expires {date}",
     "organizer": "Organizer #{id}: current and future events",
     "organizerCreate": "Organizer #{id}: current and future events, including creating new events within your rights",
-    "occasion": "Individual event #{id}",
+    "occasionUnavailable": "Event name unavailable",
     "loginHint": "Sign in to your account to manage connections.",
     "revoked": "App access has been removed."
   },

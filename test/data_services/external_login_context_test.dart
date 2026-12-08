@@ -75,6 +75,7 @@ void main() {
       'user': user,
     };
     var requiresTotp = false;
+    var requiresPasskey = false;
     var securityProofRequired = false;
     var recoveryHeld = false;
     var passwordToken = token;
@@ -131,6 +132,7 @@ void main() {
         final params = jsonDecode(request.body) as Map;
         expect(params['p_organization'], AppConfig.organization);
         if (recoveryHeld) return reply('account_recovery');
+        if (requiresPasskey) return reply('passkey_required');
         if (params['p_account_security'] == true && securityProofRequired) {
           return reply('proof_required');
         }
@@ -226,6 +228,22 @@ void main() {
     expect((await OfflineDataService.getUserInfo())?.name, 'First account');
     expect(AuthService.privateCacheOwner, '${AppConfig.organization}/$userId');
 
+    requiresPasskey = true;
+    requests.clear();
+    try {
+      await AuthService.login(
+        AppConfig.getUserPrefix('person@example.invalid'),
+        'fixture-password',
+      );
+      fail('A required passkey cannot be replaced by an enrolled TOTP factor');
+    } on AccountVerificationRequired catch (pending) {
+      expect(pending.verification.passkeyRequired, isTrue);
+      expect(pending.verification.factors, isEmpty);
+      expect(requests, isNot(contains('/auth/v1/user')));
+      expect(AuthService.privateCacheOwner, isNull);
+    }
+
+    requiresPasskey = false;
     requiresTotp = true;
     requests.clear();
     try {

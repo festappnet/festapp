@@ -361,3 +361,36 @@ test('account settings preserves the setup code and binds TOTP verification to t
     assert.equal(panel.proof, null);
     panel.dispose();
 });
+
+test('required passkey sign-in never installs a credential for another account', async t => {
+    const { AppConfig } = await import('../../src/app_config.js');
+    const { AuthService } = await import('../../src/services/auth_service.js');
+    const { PasskeyService } = await import('../../src/services/passkey_service.js');
+    const { SupabaseService } = await import('../../src/services/supabase_service.js');
+    const first = { access_token: 'password', user: { id: 'owner' } };
+    const upgraded = { access_token: 'passkey', user: first.user };
+    let active = first;
+    let installed = 0;
+    const client = {
+        rpc: async () => ({ data: active === first ? 'passkey_required' : 'allowed' }),
+        auth: {
+            getSession: async () => ({ data: { session: active } }),
+            setSession: async () => { installed++; active = upgraded; return { data: { session: active, user: active.user } }; },
+        },
+        from: () => ({ select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: first.user }) }),
+    };
+    t.mock.method(SupabaseService, 'getClient', () => client);
+    t.mock.method(AuthService, '_onLoginSuccess', async () => {});
+    let resultUser = 'another-account';
+    t.mock.method(PasskeyService, 'signIn', async () => ({
+        userId: resultUser, organization: AppConfig.organization, session: { refresh_token: 'fresh' },
+    }));
+    const verification = await AuthService.resumeVerification();
+    assert.equal(verification.passkeyRequired, true);
+    await assert.rejects(AuthService.loginWithPasskey(undefined, verification), /passkey_account_mismatch/);
+    assert.equal(installed, 0);
+    resultUser = first.user.id;
+    await AuthService.loginWithPasskey(undefined, verification);
+    assert.equal(installed, 1);
+    assert.equal(active, upgraded);
+});

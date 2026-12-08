@@ -71,6 +71,7 @@ void main() {
       );
       addTearDown(sdk.dispose);
       var callbackOrigin = 'https://other.fixture.invalid';
+      var exchangedUserId = userId;
       String? challenge;
       final calls = <String>[];
       final code = 'a' * 43;
@@ -113,7 +114,7 @@ void main() {
             );
             result = {
               'organization': backend.organizationId,
-              'userId': userId,
+              'userId': exchangedUserId,
               'session': {
                 'access_token': accessToken,
                 'refresh_token': 'fixture-refresh',
@@ -169,6 +170,38 @@ void main() {
         'verify',
         'exchange',
       ]);
+
+      final pendingService = AccountMfaSettingsService(
+        backend,
+        sdk,
+        broker,
+        'fixture-web',
+        origin: 'https://app.fixture.invalid',
+      );
+      addTearDown(pendingService.dispose);
+      exchangedUserId = '00000000-0000-4000-8000-000000000002';
+      await expectLater(
+        pendingService.signInWithPasskey(
+          isActive: () => true,
+          replacingSession: session,
+        ),
+        throwsA(
+          isA<AuthException>().having(
+            (error) => error.message,
+            'message',
+            'invalid_session',
+          ),
+        ),
+      );
+      expect(sdk.auth.currentSession?.accessToken, accessToken);
+      expect(calls.sublist(calls.length - 3), ['options', 'verify', 'exchange']);
+
+      exchangedUserId = userId;
+      final verified = await pendingService.signInWithPasskey(
+        isActive: () => true,
+        replacingSession: session,
+      );
+      expect(verified.user.id, userId);
     },
   );
 

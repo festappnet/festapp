@@ -18,14 +18,15 @@ ALTER TABLE public.account_passkey_sign_in_attempts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.account_passkey_sign_in_attempts FROM PUBLIC, anon, authenticated, service_role;
 
 -- The broker asks PostgREST to verify the provider token and resolve the
--- subject. A passkey is a primary proof, so MFA-required is a valid outcome.
+-- subject. The verified token may still need the broker exchange before
+-- ordinary account access is allowed.
 CREATE OR REPLACE FUNCTION public.get_passkey_sign_in_actor_v1(p_organization bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = public, extensions AS $$
 DECLARE v_decision text;
 BEGIN
   v_decision := public.get_account_assurance_v1(p_organization);
-  IF p_organization IS NULL OR v_decision NOT IN ('allowed', 'mfa_required')
+  IF p_organization IS NULL OR v_decision NOT IN ('allowed', 'mfa_required', 'passkey_required')
     OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal1'
     OR auth.jwt()->'amr' @> '[{"method":"passkey"}]'::jsonb IS DISTINCT FROM true THEN
     RETURN NULL;

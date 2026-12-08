@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/account_mfa_settings_service.dart';
+import 'package:fstapp/services/launch_url_service.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -36,22 +39,116 @@ Future<bool> showAccountVerification(
     );
     return false;
   }
+  final canUsePasskey =
+      verification.passkeyRequired &&
+      await AccountMfaSettingsService.passkeySignInAvailable(
+        forCurrentSession: true,
+      );
+  if (!context.mounted) {
+    await AuthService.cancelAccountVerification(verification);
+    return false;
+  }
   final verified = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => AuthenticatorCodeForm(
-      factors: verification.factors,
-      securityKeys: verification.securityKeys,
-      verify: (factorId, code) =>
-          AuthService.verifyAccountLogin(verification, factorId!, code),
-      verifySecurityKey: (factorId) =>
-          AuthService.verifyAccountWebAuthn(verification, factorId),
-      onDismiss: (verified) => Navigator.of(dialogContext).pop(verified),
-    ),
+    builder: (dialogContext) => verification.passkeyRequired
+        ? _RequiredPasskeyDialog(
+            verification: verification,
+            canUsePasskey: canUsePasskey,
+          )
+        : AuthenticatorCodeForm(
+            factors: verification.factors,
+            securityKeys: verification.securityKeys,
+            verify: (factorId, code) =>
+                AuthService.verifyAccountLogin(verification, factorId!, code),
+            verifySecurityKey: (factorId) =>
+                AuthService.verifyAccountWebAuthn(verification, factorId),
+            onDismiss: (verified) => Navigator.of(dialogContext).pop(verified),
+          ),
   );
   if (verified == true) return true;
   await AuthService.cancelAccountVerification(verification);
   return false;
+}
+
+class _RequiredPasskeyDialog extends StatefulWidget {
+  const _RequiredPasskeyDialog({
+    required this.verification,
+    required this.canUsePasskey,
+  });
+
+  final PendingAccountVerification verification;
+  final bool canUsePasskey;
+
+  @override
+  State<_RequiredPasskeyDialog> createState() => _RequiredPasskeyDialogState();
+}
+
+class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _continue() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      AuthService.requireCurrentVerification(widget.verification);
+      if (widget.canUsePasskey) {
+        await AuthService.verifyRequiredPasskey(
+          widget.verification,
+          isActive: () => mounted,
+        );
+      } else {
+        final url = Uri.parse(AppConfig.webLink).resolve('/login').toString();
+        if (!await LaunchUrlService.openExternalUrl(url, inCurrentWindow: kIsWeb)) {
+          throw const AuthException('passkey_operation_unavailable');
+        }
+      }
+      if (mounted) Navigator.of(context).pop(widget.canUsePasskey);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: AlertDialog(
+      shape: appDialogShape,
+      title: Text(UserStrings.signIn),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(UserStrings.accountSecurity(widget.canUsePasskey
+              ? 'passkeyRequiredSignIn'
+              : 'passkeyRequiredBrowser')),
+          if (_failed)
+            Semantics(
+              liveRegion: true,
+              child: Text(UserStrings.accountSecurity('error')),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: Text(CommonStrings.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _continue,
+          child: Text(widget.canUsePasskey
+              ? UserStrings.passkeySignIn
+              : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+        ),
+      ],
+    ),
+  );
 }
 
 class _AccountRecoveryDialog extends StatefulWidget {
