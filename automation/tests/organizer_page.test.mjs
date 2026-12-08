@@ -43,7 +43,7 @@ test('tenant generator produces truthful standalone HTML and removes page/nav on
   const html = readFileSync(output, 'utf8');
   assert.ok(html.includes('Tickets &amp; events'));
   assert.ok(html.includes('href="https://vstupenky.online/"'));
-  const seo = JSON.parse(readFileSync(join(root, 'automation/release/organizers/content.json'), 'utf8')).publicProjection.seo;
+  const { seo, references } = JSON.parse(readFileSync(join(root, 'automation/release/organizers/content.json'), 'utf8')).publicProjection;
   const head = html.slice(0, html.indexOf('</head>'));
   assert.ok(head.includes(`<title>${seo.title}</title>`));
   assert.ok(head.includes(`name="description" content="${seo.description}"`));
@@ -128,8 +128,18 @@ test('tenant generator produces truthful standalone HTML and removes page/nav on
   assert.equal(createLinks.length, 2, 'hero and closing links carry the organizer intent');
   assert.ok(!html.includes('href="/events?create=1"'));
 
-  assert.equal((html.match(/<article class="reference-card">/g) ?? []).length, 4);
-  assert.equal((html.match(/<a class="reference-card" href=/g) ?? []).length, 1);
+  const cards = [...html.matchAll(/<(a|article) class="reference-card"[^>]*>.*?<\/\1>/gs)].map(match => match[0]);
+  assert.equal(cards.length, references.length);
+  for (const [index, reference] of references.entries()) {
+    const card = cards[index];
+    if (reference.publicUrl) {
+      assert.ok(card.startsWith(`<a class="reference-card" href="${reference.publicUrl}">`));
+    } else {
+      assert.ok(card.startsWith('<article class="reference-card">'));
+    }
+    assert.ok(card.includes(reference.dateLabel));
+    if (reference.image) assert.ok(card.includes(`src="${reference.image}"`));
+  }
   const footer = html.slice(html.indexOf('<footer'));
   for (const route of ['/rezervacni-system-s-planem-salu']) assert.ok(footer.includes(`href="${route}"`),'topic is discoverable from shared footer');
   const seatingSection = html.slice(html.indexOf('id="planek"'), html.indexOf('id="formular"'));
