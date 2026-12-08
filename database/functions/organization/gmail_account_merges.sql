@@ -150,6 +150,9 @@ BEGIN
   SELECT p_organization, retired.id, p_retained_user, retired.email, v_group.retained_email, auth.uid()
   FROM unnest(v_group.retired_users::uuid[], v_group.retired_emails::text[]) AS retired(id, email);
 
+  PERFORM public.consolidate_gmail_merge_memberships_internal_v1(p_organization, retired.id, p_retained_user)
+  FROM unnest(p_retired_users) AS retired(id);
+
   SELECT o.data->>'DEFAULT_LANGUAGE' INTO v_locale FROM public.organizations o WHERE o.id = p_organization;
   v_notice := public.enqueue_email(
     'custom', jsonb_build_object('organization', p_organization), v_group.retained_email,
