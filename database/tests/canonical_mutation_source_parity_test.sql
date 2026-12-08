@@ -1060,6 +1060,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.finalize_ticket_order_internal_v1(bigint,jsonb,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='a03b354a4c3d20b76519d44dc02e74ab'),'current SQL source parity: public.finalize_ticket_order_internal_v1(bigint,jsonb,boolean)');
 -- supabase/migrations/20261207010000_bank_email_exact_pairing.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.find_bank_sync_email_targets_v1(bigint,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='7b736c8e6d0c21667bb49a36ff941f2a'),'current SQL source parity: public.find_bank_sync_email_targets_v1(bigint,jsonb,text)');
+-- supabase/migrations/20261208120000_organization_gmail_account_merges.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.find_organization_gmail_accounts_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3e41bdaca807ef090c98544a3b3b04fd'),'current SQL source parity: public.find_organization_gmail_accounts_v1(bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.finish_apple_ticket_wallet(bigint,uuid,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='730af6daf02c193fe391ecaeb282ea17'),'current SQL source parity: public.finish_apple_ticket_wallet(bigint,uuid,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1852,6 +1854,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.merge_configuration_settings_internal_v1(jsonb,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='8d8aab1dd58090d4da6739f76e7d5981'),'current SQL source parity: public.merge_configuration_settings_internal_v1(jsonb,jsonb,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.merge_form_payments_internal(jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='e078e2ae24436ce40ed81de131af1ad6'),'current SQL source parity: public.merge_form_payments_internal(jsonb,jsonb)');
+-- supabase/migrations/20261208120000_organization_gmail_account_merges.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])') AND md5(btrim(prosrc,E' \n\r\t'))='fab1851df99f5aedb151d2bf5802aa5e'),'current SQL source parity: public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.merge_ticket_appearance_internal_v1(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='90f400969c6f3faa1c01cda12c36d96b'),'current SQL source parity: public.merge_ticket_appearance_internal_v1(bigint,jsonb,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql

@@ -2074,6 +2074,7 @@
     "seat-sign-in-email": {
       "filters": [
         "database/tests/auth/sign_in_email_policy_test.sql",
+        "database/tests/organization/gmail_account_merge_test.sql",
         "database/tests/auth/registration_db_test.sql",
         "database/tests/security/sign_in_codes_test.sql"
       ]
@@ -2588,6 +2589,7 @@
       "database/tests/order_item_terminology_test.sql",
       "database/tests/organization/admin_access_test.sql",
       "database/tests/organization/get_my_admin_organization_id_test.sql",
+      "database/tests/organization/gmail_account_merge_test.sql",
       "database/tests/organization/google_login_setting_test.sql",
       "database/tests/organization/notification_secrets_test.sql",
       "database/tests/organization/unit_app_landing_test.sql",
@@ -3195,6 +3197,7 @@
     "database/tests/order_item_terminology_test.sql",
     "database/tests/organization/admin_access_test.sql",
     "database/tests/organization/get_my_admin_organization_id_test.sql",
+    "database/tests/organization/gmail_account_merge_test.sql",
     "database/tests/organization/google_login_setting_test.sql",
     "database/tests/organization/notification_secrets_test.sql",
     "database/tests/organization/unit_app_landing_test.sql",

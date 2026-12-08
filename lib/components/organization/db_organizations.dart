@@ -1,9 +1,32 @@
+import 'package:fstapp/components/organization/organization_gmail_merge_group.dart';
 import 'package:fstapp/components/organization/organization_model.dart';
 import 'package:fstapp/services/app_logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DbOrganizations {
   static final _supabase = Supabase.instance.client;
+
+  static Future<OrganizationGmailMergeGroup?> findGmailMergeGroup(
+    int organizationId,
+    String email,
+  ) async {
+    final row = await _supabase.rpc(
+      'find_organization_gmail_accounts_v1',
+      params: {'p_organization': organizationId, 'p_email': email},
+    ).maybeSingle();
+    return row == null ? null : OrganizationGmailMergeGroup.fromJson(row);
+  }
+
+  static Future<void> mergeGmailAccounts(
+    int organizationId,
+    OrganizationGmailMergeGroup group,
+  ) async {
+    await _supabase.rpc<void>('merge_organization_gmail_accounts_v1', params: {
+      'p_organization': organizationId,
+      'p_retained_user': group.retainedUser,
+      'p_retired_users': group.retiredUsers,
+    });
+  }
 
   static Future<List<PlatformModel>> getAvailablePlatforms(
       {required int organizationId}) async {

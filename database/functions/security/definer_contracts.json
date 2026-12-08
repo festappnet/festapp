@@ -3674,6 +3674,14 @@
     "3055bf974be80aef79a415d4400cd5e6f83e118ab5741256a01c48b3a96cd465": {
       "signature": "public.preview_csv_sign_in_emails_v1(bigint,text[])",
       "source": "database/functions/users/preview_csv_sign_in_emails.sql"
+    },
+    "c1ec432d59a7f4f4a1b59a4c73d4f7234542c0d15fc57bbc35880dc14bf39f65": {
+      "signature": "public.find_organization_gmail_accounts_v1(bigint,text)",
+      "source": "database/functions/organization/gmail_account_merges.sql"
+    },
+    "6d0e4cf20edcc231cdbf478d4eec66fb8c81399651ed05204cd90cab825f0b8c": {
+      "signature": "public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])",
+      "source": "database/functions/organization/gmail_account_merges.sql"
     }
   }
 }

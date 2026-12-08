@@ -84,6 +84,16 @@ const factorChangeNoticeCopy: Record<string, [added: string, removed: string, me
   uk: ["Додано спосіб підтвердження", "Фактор перевірки видалено", "Якщо ви не вносили цю зміну, зверніться до підтримки Festapp."],
 };
 
+const gmailAccountMergedCopy: Record<string, [string, string, string]> = {
+  cs: ["Vaše účty ve Festappu byly sloučeny", "Přihlaste se pomocí hesla novějšího účtu.", "Přihlašovací adresa"],
+  sk: ["Vaše účty vo Festappe boli zlúčené", "Prihláste sa pomocou hesla novšieho účtu.", "Prihlasovacia adresa"],
+  en: ["Your Festapp accounts were merged", "Sign in with the password for your newer account.", "Sign-in address"],
+  de: ["Ihre Festapp-Konten wurden zusammengeführt", "Melden Sie sich mit dem Passwort Ihres neueren Kontos an.", "Anmeldeadresse"],
+  es: ["Tus cuentas de Festapp se han fusionado", "Inicia sesión con la contraseña de tu cuenta más reciente.", "Dirección de inicio de sesión"],
+  pl: ["Twoje konta w Festapp zostały połączone", "Zaloguj się hasłem do nowszego konta.", "Adres logowania"],
+  uk: ["Ваші облікові записи Festapp об’єднано", "Увійдіть за допомогою пароля від новішого облікового запису.", "Адреса для входу"],
+};
+
 const enrollmentNoticeCopy = {
   cs: ["K účtu byla přidána passkey", "Účet", "Platforma", "Metoda", "Ověřovací aplikace", "Bezpečnostní klíč"],
   sk: ["K účtu bol pridaný passkey", "Účet", "Platforma", "Metóda", "Overovacia aplikácia", "Bezpečnostný kľúč"],
@@ -168,6 +178,21 @@ export async function renderQueuedEmail(
       prepared: {
         from: `Festapp <${sender}>`, to: row.recipient, replyTo: sender,
         subject, html: `<h2>${escapeEmailHtml(subject)}</h2>${details?.html ?? ""}<p>${message}</p>`, attachments: [],
+      },
+      postAction: { tracking_policy: "disabled" },
+    };
+  }
+  if (row.message_kind === "custom" && row.code === "GMAIL_ACCOUNT_MERGED") {
+    const lang = String(row.data?.lang ?? "cs");
+    const [subject, message, addressLabel] = Object.hasOwn(gmailAccountMergedCopy, lang)
+      ? gmailAccountMergedCopy[lang] : gmailAccountMergedCopy.cs;
+    const sender = Deno.env.get("DEFAULT_EMAIL") ?? "";
+    return {
+      prepared: {
+        from: `Festapp <${sender}>`, to: row.recipient, replyTo: sender,
+        subject,
+        html: `<h2>${subject}</h2><p>${message}</p><p>${addressLabel}: ${escapeEmailHtml(row.recipient)}</p>`,
+        attachments: [],
       },
       postAction: { tracking_policy: "disabled" },
     };
