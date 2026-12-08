@@ -337,6 +337,7 @@ class TicketLayoutService {
   final String? setupDraftId;
   final int? setupUnitId, setupRevision;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? transport;
+  final Future<Uint8List> Function(String) _downloadImage;
   final Future<String?> Function(String) _readPreference;
   final Future<void> Function(String, String) _writePreference;
   TicketLayoutService({
@@ -344,9 +345,11 @@ class TicketLayoutService {
     this.setupDraftId,
     this.setupUnitId,
     this.setupRevision,
+    Future<Uint8List> Function(String)? downloadImage,
     Future<String?> Function(String)? readPreference,
     Future<void> Function(String, String)? writePreference,
-  })  : _readPreference = readPreference ?? ((key) => StorageHelper.get(key)),
+  })  : _downloadImage = downloadImage ?? DbImages.downloadImage,
+        _readPreference = readPreference ?? ((key) => StorageHelper.get(key)),
         _writePreference =
             writePreference ?? ((key, value) => StorageHelper.set(key, value));
 
@@ -356,6 +359,7 @@ class TicketLayoutService {
         setupUnitId: unitId,
         setupRevision: revision,
         transport: transport,
+        downloadImage: _downloadImage,
         readPreference: _readPreference,
         writePreference: _writePreference,
       );
@@ -365,6 +369,7 @@ class TicketLayoutService {
         setupDraftId: setupDraftId,
         setupUnitId: setupUnitId,
         setupRevision: setupRevision,
+        downloadImage: _downloadImage,
         readPreference: _readPreference,
         writePreference: _writePreference,
         transport: (body) => _request({
@@ -546,7 +551,8 @@ class TicketLayoutService {
     ui.Image? bg, logo;
     try {
       bg = await _image(j['backgroundUrl'], allowMissing: !readOnly);
-      logo = await _image(j['logoUrl']);
+      // Older events can still reference a logo that has been deleted.
+      logo = await _image(j['logoUrl'], allowMissing: !readOnly);
       if (identity != identityKey()) throw StateError('Ticket context changed');
       final scenarios = (j['scenarios'] as Map).map(
         (k, v) => MapEntry(k as String, (v as Map).cast<String, String?>()),
@@ -649,19 +655,21 @@ class TicketLayoutService {
   }
 
   Future<ui.Image?> _image(String? url, {bool allowMissing = false}) async {
-    try {
     if (url == null) return null;
-    final local = await TicketPreviewAssets.shared.image(url);
-    if(local != null) return local;
-    final bytes = await DbImages.downloadImage(url);
-    final codec = await ui.instantiateImageCodec(bytes);
     try {
-      return (await codec.getNextFrame()).image;
-    } finally {
-      codec.dispose();
-    }
-    } on ImageDownloadException catch(e) {
-      if(allowMissing && [404,410].contains(e.status)) return null;
+      final local = await TicketPreviewAssets.shared.image(url);
+      if (local != null) return local;
+      final bytes = await _downloadImage(url);
+      final codec = await ui.instantiateImageCodec(bytes);
+      try {
+        return (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+    } on ImageDownloadException catch (error) {
+      if (allowMissing && (error.status == 404 || error.status == 410)) {
+        return null;
+      }
       rethrow;
     }
   }
