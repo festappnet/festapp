@@ -1880,11 +1880,10 @@
     },
     {
       "migration": "20261208120000_organization_gmail_account_merges.sql",
-      "active": true,
-      "header": "-- Authorize audited organization Gmail account merges.",
       "sources": [
         "organization/gmail_account_merges.sql"
-      ]
+      ],
+      "sha256": "5c1aa1e4e8b00feeb093439e7c9cd63c026be860239a8126742cd549eb534db8"
     },
     {
       "migration": "20261208140000_waitlist_order_admin_detail.sql",
@@ -1896,6 +1895,25 @@
       "selectors": {
         "eshop_orders/get_order_admin_detail.sql": [
           "order_admin_placement_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261208143000_gmail_merge_preserve_memberships.sql",
+      "active": true,
+      "header": "-- Move membership and event history to the surviving Gmail account.",
+      "sources": [
+        "organization/gmail_merge_memberships.sql",
+        "organization/gmail_account_merges.sql"
+      ],
+      "selectors": {
+        "organization/gmail_account_merges.sql": [
+          "merge_organization_gmail_accounts_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "organization/gmail_account_merges.sql": [
+          "public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])"
         ]
       }
     }
