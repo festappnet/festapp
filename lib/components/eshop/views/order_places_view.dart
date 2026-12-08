@@ -3,6 +3,9 @@ import '../order_detail_strings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:venue_seat_picker/venue_seat_picker.dart';
 
+import '../../../services/locale_date_time.dart';
+import '../../inventory/models/inventory_pool_model.dart';
+import '../../inventory/views/inventory_strings.dart';
 import '../../blueprint/blueprint_layout_resources.dart';
 import '../../blueprint/blueprint_layout_adapter.dart';
 import '../../_shared/common_strings.dart';
@@ -336,44 +339,67 @@ class _OrderPlacesViewState extends State<OrderPlacesView>
             ),
           ),
         ],
-        for (final place in places)
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            selected: place['ticketId'] == widget.ticketId,
-            onTap: place['active'] == true ? () => showPlace(place) : null,
-            leading: Icon(
-              place['standing'] == true
-                  ? Icons.accessibility_new
-                  : Icons.event_seat_outlined,
-            ),
-            title: Text(
-              [
-                if (place['standing'] == true) OrderDetailStrings.text('stani'),
-                place['groupTitle'],
-                place['title'],
-              ].whereType<String>().join(' · '),
-            ),
-            subtitle: place['problem'] == null
-                ? null
-                : Text(OrderDetailStrings.text('assignment_problem')),
-            trailing: place['active'] == true
-                ? IconButton(
-                    tooltip: OrderDetailStrings.text('ukazat_misto'),
-                    onPressed:
-                        place['nodeId'] is String &&
-                            place['blueprintId'] is int &&
-                            widget.onOpenPlan != null
-                        ? () => widget.onOpenPlan!(
-                            place['blueprintId'] as int,
-                            {place['nodeId'] as String},
-                          )
-                        : null,
-                    icon: Icon(Icons.location_searching),
-                  )
-                : null,
-          ),
+        for (final place in places) _placeTile(context, place),
       ],
+    );
+  }
+
+  Widget _placeTile(BuildContext context, Map<String, dynamic> place) {
+    final capacity = place['capacity'];
+    final capacityType = switch (capacity?['type']) {
+      'accommodation' => InventoryPoolType.accommodation,
+      'food' => InventoryPoolType.food,
+      _ => InventoryPoolType.other,
+    };
+    final isStanding = place['standing'] == true;
+    final canLocate = place['active'] == true;
+    final problem = place['problem'];
+    final title = [
+      if (isStanding) OrderDetailStrings.text('stani'),
+      place['groupTitle'],
+      if (capacity?['blockDate'] case final String date)
+        LocaleDateTime.dateCell(
+          date,
+          Localizations.localeOf(context).toString(),
+        ),
+      place['title'],
+    ].whereType<String>().join(' · ');
+    final subtitle = switch (problem) {
+      null
+          when capacityType == InventoryPoolType.accommodation &&
+              capacity?['resourceAssigned'] == false =>
+        InventoryStrings.userStayUnassignedRoom,
+      null => null,
+      _ => OrderDetailStrings.text('assignment_problem'),
+    };
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      selected: place['ticketId'] == widget.ticketId,
+      onTap: canLocate ? () => showPlace(place) : null,
+      leading: Icon(
+        capacity != null
+            ? capacityType.icon
+            : isStanding
+            ? Icons.accessibility_new
+            : Icons.event_seat_outlined,
+      ),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: canLocate
+          ? IconButton(
+              tooltip: OrderDetailStrings.text('ukazat_misto'),
+              onPressed:
+                  place['nodeId'] is String &&
+                      place['blueprintId'] is int &&
+                      widget.onOpenPlan != null
+                  ? () => widget.onOpenPlan!(place['blueprintId'] as int, {
+                      place['nodeId'] as String,
+                    })
+                  : null,
+              icon: Icon(Icons.location_searching),
+            )
+          : null,
     );
   }
 }

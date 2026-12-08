@@ -92,7 +92,29 @@ void main() {
                       'plans': [
                         {'id': 5, 'title': 'Hall', 'layoutRevision': 2},
                       ],
-                      'places': places,
+                      'places': [
+                        ...places,
+                        {
+                          'ticketId': 2,
+                          'active': false,
+                          'groupTitle': 'Ubytování',
+                          'title': 'Pokoj 12 · Lůžko 2',
+                          'capacity': {
+                            'type': 'accommodation',
+                            'blockDate': '2026-12-12',
+                            'resourceAssigned': true,
+                          },
+                        },
+                        {
+                          'ticketId': 2,
+                          'active': false,
+                          'groupTitle': 'Ubytování · Neděle',
+                          'capacity': {
+                            'type': 'accommodation',
+                            'resourceAssigned': false,
+                          },
+                        },
+                      ],
                       'placementFingerprint': 'current',
                     }
                   : {
@@ -167,9 +189,23 @@ void main() {
         );
         await tester.pump();
         // Repeated selection during the same in-flight map load reuses that request.
-        final secondPlace = tester
-            .widgetList<ListTile>(find.byType(ListTile))
-            .last;
+        expect(
+          find.textContaining(
+            RegExp(r'^Ubytování · 12[./ ]+12[./ ]+2026 · Pokoj 12 · Lůžko 2$'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Nepřiřazená místnost'), findsOneWidget);
+        expect(find.text('Přiřazení nelze jednoznačně ověřit'), findsNothing);
+        expect(find.byIcon(Icons.hotel), findsNWidgets(2));
+        final capacityTile = tester.widget<ListTile>(
+          find.widgetWithText(ListTile, 'Ubytování · Neděle'),
+        );
+        expect(capacityTile.onTap, isNull);
+        expect(capacityTile.trailing, isNull);
+        final secondPlace = tester.widget<ListTile>(
+          find.widgetWithText(ListTile, 'Seat 2'),
+        );
         secondPlace.onTap!();
         secondPlace.onTap!();
         await tester.pump();

@@ -138,3 +138,73 @@ BEGIN
  ),'waitlist entries have no admission diagnostics or product snapshots');
  RESET ROLE;
 END $$;
+
+DO $$
+DECLARE
+ f jsonb := public.blueprint_test_fixture_internal();
+ occ bigint := (f->>'occasion')::bigint;
+ oid bigint;
+ ticket_id bigint;
+ item_id bigint;
+ product_type_id bigint;
+ product_id bigint;
+ pool_id bigint;
+ overnight_id bigint;
+ following_night_id bigint;
+ room_id bigint;
+ bed_id bigint;
+ booked_spot bigint;
+ meal_pool_id bigint;
+ meal_context_id bigint;
+ dining_room_id bigint;
+ places jsonb;
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub',f->>'actor',true);
+ oid := public.allocate_ticket_order_identity_internal((f->>'form')::bigint);
+ INSERT INTO eshop.product_types(occasion,title) VALUES(occ,'Ubytování') RETURNING id INTO product_type_id;
+ INSERT INTO eshop.products(occasion,product_type,title,price,currency_code)
+ VALUES(occ,product_type_id,'Dvě noci',100,'CZK') RETURNING id INTO product_id;
+ INSERT INTO eshop.tickets(occasion,state,ticket_symbol) VALUES(occ,'sent','DETAIL-STAY') RETURNING id INTO ticket_id;
+ INSERT INTO eshop.order_product_ticket("order",ticket,product) VALUES(oid,ticket_id,product_id) RETURNING id INTO item_id;
+ UPDATE eshop.orders SET state='sent',price=100,currency_code='CZK',
+  data=jsonb_build_object('tickets',jsonb_build_array(jsonb_build_object(
+   'id',ticket_id,'products',jsonb_build_array(jsonb_build_object('id',product_id,'title','Dvě noci','price',100)))))
+ WHERE id=oid;
+
+ INSERT INTO public.inventory_pools(occasion,title,type) VALUES(occ,'Penzion U lípy','accommodation') RETURNING id INTO pool_id;
+ INSERT INTO public.inventory_contexts(inventory_pool,title,block_date)
+ VALUES(pool_id,'Páteční noc','2026-12-11') RETURNING id INTO overnight_id;
+ INSERT INTO public.inventory_contexts(inventory_pool,block_date) VALUES(pool_id,'2026-12-12') RETURNING id INTO following_night_id;
+ INSERT INTO public.resources(inventory_pool,occasion,title) VALUES(pool_id,occ,'Pokoj 12') RETURNING id INTO room_id;
+ INSERT INTO public.resource_slots(resource,title) VALUES(room_id,'Lůžko 2') RETURNING id INTO bed_id;
+ INSERT INTO eshop.spots(occasion,inventory_context,resource_slot,order_product_ticket)
+ VALUES(occ,overnight_id,bed_id,item_id) RETURNING id INTO booked_spot;
+ INSERT INTO eshop.spots(occasion,inventory_context,order_product_ticket) VALUES(occ,following_night_id,item_id);
+ INSERT INTO eshop.spots(occasion,inventory_context,resource) VALUES(occ,overnight_id,room_id);
+ INSERT INTO public.inventory_pools(occasion,title,type) VALUES(occ,'Strava','food') RETURNING id INTO meal_pool_id;
+ INSERT INTO public.inventory_contexts(inventory_pool,title) VALUES(meal_pool_id,'Snídaně') RETURNING id INTO meal_context_id;
+ INSERT INTO public.resources(inventory_pool,occasion,title) VALUES(meal_pool_id,occ,'Jídelna') RETURNING id INTO dining_room_id;
+ INSERT INTO eshop.spots(occasion,inventory_context,resource,order_product_ticket)
+ VALUES(occ,meal_context_id,dining_room_id,item_id);
+
+ SET LOCAL ROLE authenticated;
+ places := public.get_order_admin_detail(oid,occ)#>'{data,places}';
+ PERFORM assert_eq(jsonb_array_length(places),3,'only capacity bookings linked to the order are shown');
+ PERFORM assert_eq(places#>>'{0,groupTitle}','Penzion U lípy · Páteční noc','capacity group and context are visible');
+ PERFORM assert_eq(places#>>'{0,title}','Pokoj 12 · Lůžko 2','slot resolves its assigned room without a separate resource link');
+ PERFORM assert_eq(places#>>'{0,active}','false','capacity cannot be highlighted on a floor plan');
+ PERFORM assert_true(places#>>'{0,problem}' IS NULL,'a capacity reservation needs no primary seat');
+ PERFORM assert_eq(places#>>'{1,capacity,blockDate}','2026-12-12','date-only capacity context keeps its date');
+ PERFORM assert_eq(places#>>'{1,capacity,resourceAssigned}','false','unassigned room remains distinguishable');
+ PERFORM assert_true(places#>>'{1,problem}' IS NULL,'unassigned capacity is valid');
+ PERFORM assert_eq(places#>>'{2,groupTitle}','Strava · Snídaně','meal capacity appears alongside the stay');
+ PERFORM assert_eq(places#>>'{2,title}','Jídelna','meal keeps its assigned dining room');
+ PERFORM assert_true(places#>>'{2,problem}' IS NULL,'meal needs no seat assignment');
+ RESET ROLE;
+
+ UPDATE eshop.spots SET resource_slot=NULL,resource=room_id WHERE id=booked_spot;
+ SET LOCAL ROLE authenticated;
+ places := public.get_order_admin_detail(oid,occ)#>'{data,places}';
+ PERFORM assert_eq(places#>>'{0,title}','Pokoj 12','room-only assignments are supported');
+ RESET ROLE;
+END $$;
