@@ -91,7 +91,8 @@ Future<bool> showAccountVerification(
 Future<bool> showPasskeyVerification(
   BuildContext context, {
   Future<bool> Function(BuildContext)? verify,
-  required Future<void> Function() openBrowser,
+  Future<void> Function()? openBrowser,
+  String? title,
   bool autoStart = false,
 }) async =>
     await showDialog<bool>(
@@ -99,7 +100,10 @@ Future<bool> showPasskeyVerification(
       barrierDismissible: false,
       builder: (_) => _RequiredPasskeyDialog(
         verify: verify,
-        openBrowser: openBrowser,
+        openBrowser: !kIsWeb || AccountMfaSettingsService.supportsWebAuthnVerification
+            ? openBrowser
+            : null,
+        title: title ?? UserStrings.accountSecurity('passkeyVerificationTitle'),
         autoStart: autoStart,
       ),
     ) == true;
@@ -108,11 +112,13 @@ class _RequiredPasskeyDialog extends StatefulWidget {
   const _RequiredPasskeyDialog({
     required this.verify,
     required this.openBrowser,
+    required this.title,
     required this.autoStart,
   });
 
   final Future<bool> Function(BuildContext)? verify;
-  final Future<void> Function() openBrowser;
+  final Future<void> Function()? openBrowser;
+  final String title;
   final bool autoStart;
 
   @override
@@ -143,7 +149,7 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
       final verify = widget.verify;
       var verified = false;
       if (verify == null) {
-        await widget.openBrowser();
+        await widget.openBrowser?.call();
       } else {
         verified = await verify(context);
       }
@@ -160,7 +166,7 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
     canPop: !_busy,
     child: AlertDialog(
       shape: appDialogShape,
-      title: Text(UserStrings.accountSecurity('passkeyVerificationTitle')),
+      title: Text(widget.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,12 +186,13 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
           child: Text(CommonStrings.cancel),
         ),
-        FilledButton(
-          onPressed: _busy ? null : _continue,
-          child: Text(widget.verify != null
-              ? UserStrings.accountSecurity('verifyWithPasskey')
-              : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
-        ),
+        if (widget.verify != null || widget.openBrowser != null)
+          FilledButton(
+            onPressed: _busy ? null : _continue,
+            child: Text(widget.verify != null
+                ? UserStrings.accountSecurity('verifyWithPasskey')
+                : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+          ),
       ],
     ),
   );

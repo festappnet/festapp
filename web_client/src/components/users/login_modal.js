@@ -252,12 +252,15 @@ export class LoginModal extends HTMLElement {
         if (this.currentView === 'account_recovery') return `<h2>${LocalizationService.tr('AccountSecurity.recoveryTitle')}</h2>`;
         if (this.currentView === 'mfa') {
             if (this._verification?.passkeyRequired || this._passkeyReturnPath !== undefined) {
-                const capable = this._verification?.passkeyRequired
-                    ? PasskeyService.credentialSupport() : this.passkeyEnabled;
+                const stepUp = this._verification?.passkeyRequired;
+                const capable = stepUp ? PasskeyService.credentialSupport() : this.passkeyEnabled;
+                const title = stepUp
+                    ? LocalizationService.tr('AccountSecurity.passkeyVerificationTitle')
+                    : CommonStrings.passkeySignIn;
                 const hint = LocalizationService.tr(capable ? 'AccountSecurity.passkeyRequiredSignIn' : 'AccountSecurity.passkeyRequiredBrowser');
                 const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" aria-describedby="passkey-hint" ${this.isLoading ? 'disabled' : ''}>${LocalizationService.tr('AccountSecurity.verifyWithPasskey')}</button>` : '';
                 return `<div class="passkey-verification">
-                    <h2>${LocalizationService.tr('AccountSecurity.passkeyVerificationTitle')}</h2>
+                    <h2>${title}</h2>
                     <p class="auth-subtitle" id="passkey-hint">${hint}</p>
                     <div class="passkey-feedback" aria-live="polite"></div>
                     ${action}

@@ -94,6 +94,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
       final authenticated = await showPasskeyVerification(
         context,
         autoStart: true,
+        title: UserStrings.passkeySignIn,
         verify: available
             ? (dialogContext) => signInWithAccountVerification(
                 dialogContext,

@@ -181,6 +181,9 @@ void main() {
               await tester.pumpAndSettle();
               final dialog = find.byType(AlertDialog);
               expect(dialog, findsOneWidget);
+              expect(find.descendant(
+                of: dialog, matching: find.text(UserStrings.passkeySignIn),
+              ), findsOneWidget);
               expect(find.text(UserStrings.googleContinue), findsNothing);
               expect(
                 find.descendant(
@@ -219,6 +222,18 @@ void main() {
                 expect(attempts, 2);
                 expect(await verified, isTrue);
                 expect(dialog, findsNothing);
+
+                final unsupported = showPasskeyVerification(
+                  panelContext,
+                  autoStart: true,
+                  title: UserStrings.passkeySignIn,
+                );
+                await tester.pumpAndSettle();
+                expect(find.text(UserStrings.accountSecurity('passkeyRequiredBrowser')), findsOneWidget);
+                expect(find.descendant(of: dialog, matching: find.byType(FilledButton)), findsNothing);
+                await tester.tap(find.descendant(of: dialog, matching: find.byType(TextButton)));
+                await tester.pumpAndSettle();
+                expect(await unsupported, isFalse);
               }
             }
             if (entry.key == 'mfa') {

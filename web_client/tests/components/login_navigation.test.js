@@ -97,6 +97,7 @@ test('sign-in restores administration only from the generic home entry', async t
         modal.showGoogleResult({ status: 'needs_passkey', returnPath: '/' });
         await new Promise(resolve => setImmediate(resolve));
         const button = modal.authContainer.querySelector('#passkey-start');
+        assert.equal(modal.authContainer.getAttribute('aria-label'), 'FeatureUser.passkeySignIn');
         assert.equal(attempts, 1);
         assert.equal(modal.authContainer.querySelector('#login-form'), null);
         assert.equal(modal.authContainer.querySelector('.passkey-feedback').textContent, 'FeatureUser.passkeyCancelled');
@@ -104,6 +105,21 @@ test('sign-in restores administration only from the generic home entry', async t
         await modal._startPasskey();
         assert.equal(attempts, 2);
         assert.deepEqual(navigations, ['remembered']);
+        modal.remove();
+    });
+
+    await t.test('unsupported environments show passkey instructions without starting authentication', async t => {
+        globalThis.window = dom.window;
+        const { PasskeyService } = await import('../../src/services/passkey_service.js');
+        t.mock.method(PasskeyService, 'capability', async () => false);
+        const passkey = t.mock.method(AuthService, 'loginWithPasskey', async () => {});
+        const modal = new LoginModal();
+        document.body.append(modal);
+        await modal.showPasskeySignIn('/event');
+        assert.equal(modal.authContainer.getAttribute('aria-label'), 'FeatureUser.passkeySignIn');
+        assert.equal(modal.authContainer.querySelector('#passkey-hint').textContent, 'AccountSecurity.passkeyRequiredBrowser');
+        assert.equal(modal.authContainer.querySelector('#passkey-start, #google-start, #login-form'), null);
+        assert.equal(passkey.mock.callCount(), 0);
         modal.remove();
     });
 
