@@ -68,12 +68,11 @@ test('Festapp Live signs in on the tenant and approves only the chosen event', a
     await f.page.init();
     assert.equal(f.container.querySelector('[data-select-all], [data-unit], [name="permissionMode"]'), null);
     assert.match(f.container.textContent, /pouze číst/);
-    const select = f.container.querySelector('select[name="occasion"]');
+    assert.equal(f.container.querySelector('input[type="search"]'), null);
     const approve = f.container.querySelector('[data-primary]');
     assert.equal(approve.disabled, true);
     for (const id of ['99', '100']) {
-        select.value = id;
-        select.dispatchEvent(new window.Event('change'));
+        f.container.querySelector(`input[name="occasion"][value="${id}"]`).click();
         assert.equal(approve.disabled, false);
         assert.deepEqual([...f.page.selected], [Number(id)]);
     }
@@ -82,6 +81,36 @@ test('Festapp Live signs in on the tenant and approves only the chosen event', a
         consentVersion: 2, selection: { type: 'selection', units: [], occasionIds: [100] }, permissions,
     });
     assert.equal(f.page.state, 'connected');
+});
+test('widget filters authorized events across organizer and title, preserving the explicit choice', async () => {
+    const details = {
+        selectionPolicy: 'single-occasion', units: [{ id: 2, title: 'Sokol Žďár' }],
+        occasions: [
+            { id: 1, title: 'Ples', unitId: 2 }, { id: 2, title: 'Ples', unitId: 3 },
+            { id: 3, title: 'Dětský den', unitId: 2 }, { id: 4, title: 'Slavnost', unitId: 2 },
+            { id: 5, title: 'Pouť', unitId: 3 }, { id: 6, title: 'Benefice $& <img src=x>' },
+        ],
+    };
+    const f = fixture({ invoke: () => ({ data: details }) });
+    await f.page.init();
+    const search = f.container.querySelector('input[type=search]');
+    const filter = value => { search.value = value; search.dispatchEvent(new window.Event('input')); };
+    const visible = () => [...f.container.querySelectorAll('.mcp-event-row:not([hidden])')].map(row => row.textContent);
+    filter('ZDAR ples');
+    assert.deepEqual(visible(), ['Ples #1']);
+    assert.equal(f.page.canApprove, false);
+    f.container.querySelector('input[name=occasion][value="1"]').click();
+    filter('no match');
+    assert.deepEqual(visible(), []);
+    assert.match(f.container.querySelector('[role=status]').textContent, /Ples #1 · Sokol Žďár/);
+    assert.deepEqual(f.page.access, { type: 'selection', units: [], occasionIds: [1] });
+    filter('poradatel #3');
+    assert.deepEqual(visible(), ['Ples #2', 'Pouť']);
+    filter('');
+    assert.equal(visible().length, 6);
+    f.container.querySelector('input[name=occasion][value="6"]').click();
+    assert.match(f.container.querySelector('[role=status]').textContent, /Benefice \$& <img src=x>/);
+    assert.equal(f.container.querySelector('img'), null);
 });
 test('empty events cannot be approved', async () => {
     const f = fixture({ occasions: [] }); await f.page.init();
