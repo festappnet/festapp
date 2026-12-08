@@ -30,6 +30,25 @@ it('keeps the independent AKH bucket and its existing content prefixes', async()
   expect(akhGet).toHaveBeenCalledWith('content/gallery/file.jpg');
   expect(get).not.toHaveBeenCalled();
 });
+it('serves the imported Velehrad logo only at its original public URL', async () => {
+  get.mockResolvedValue(object('original-logo', 'image/png'));
+  const response = await handlePublicServe(
+    new Request('https://a.img.festapp.net/editor/logo512512.png'),
+    env,
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('original-logo');
+  for (const url of [
+    'https://a.img.festapp.net/editor/other.png',
+    'https://img.festapp.net/editor/logo512512.png',
+    'https://a.img.festapp.net/imports/a/editor/logo512512.png',
+  ]) {
+    expect((await handlePublicServe(new Request(url), env)).status).toBe(404);
+  }
+  expect(get.mock.calls.map(([key]) => key)).toEqual([
+    'imports/a/editor/logo512512.png',
+  ]);
+});
 it('serves binary assets byte-for-byte with their MIME, even with image parameters',async()=>{
   get.mockResolvedValue(object('%PDF-original','application/pdf'));
   const response=await handlePublicServe(new Request('https://img.festapp.net/assets/storage/owner/hash?w=300&f=webp'),env);

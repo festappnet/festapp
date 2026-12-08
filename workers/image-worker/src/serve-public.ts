@@ -16,7 +16,12 @@ export async function handlePublicServe(
   }
   const project = resolveProjectByHostname(env, new URL(request.url).hostname);
   const logicalKey = new URL(request.url).pathname.slice(1);
-  if (!project.publicKeyPrefixes.some(prefix => logicalKey.startsWith(prefix))) {
+  // The AV 2025 logo was public before the R2 migration. Its original URL
+  // still points to the exact object that assetKey maps into the import.
+  const isImportedVelehradLogo =
+    project.id === 'a' && logicalKey === 'editor/logo512512.png';
+  if (!isImportedVelehradLogo &&
+      !project.publicKeyPrefixes.some(prefix => logicalKey.startsWith(prefix))) {
     return new Response('Not found', { status: 404 });
   }
   if (project.authContract !== "festapp") {
