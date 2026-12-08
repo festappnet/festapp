@@ -19,7 +19,12 @@ import { RouterService } from '../../services/router_service.js';
 
 const registrationEmailSyntax = input => isValidEmail(input.value);
 
-const LOGIN_MODAL_STYLES = SHARED_MODAL_STYLES + GOOGLE_AUTH_STYLES;
+const LOGIN_MODAL_STYLES = SHARED_MODAL_STYLES + GOOGLE_AUTH_STYLES + `
+.auth-container .passkey-verification h2 { margin-block-end: 12px; }
+.auth-container .passkey-verification p { margin: 0; text-align: start; }
+.auth-container .passkey-verification .passkey-feedback:not(:empty) { margin-block-start: 12px; }
+.auth-container .passkey-verification .btn-primary { margin-block-start: 20px; }
+`;
 
 export class LoginModal extends HTMLElement {
     constructor() {
@@ -247,8 +252,13 @@ export class LoginModal extends HTMLElement {
             if (this._verification?.passkeyRequired) {
                 const capable = PasskeyService.credentialSupport();
                 const hint = LocalizationService.tr(capable ? 'AccountSecurity.passkeyRequiredSignIn' : 'AccountSecurity.passkeyRequiredBrowser');
-                const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.passkeySignIn}</button>` : '';
-                return `<h2>${CommonStrings.signIn}</h2><p>${hint}</p>${action}`;
+                const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" aria-describedby="passkey-hint" ${this.isLoading ? 'disabled' : ''}>${LocalizationService.tr('AccountSecurity.verifyWithPasskey')}</button>` : '';
+                return `<div class="passkey-verification">
+                    <h2>${LocalizationService.tr('AccountSecurity.passkeyVerificationTitle')}</h2>
+                    <p class="auth-subtitle" id="passkey-hint">${hint}</p>
+                    <div class="passkey-feedback" aria-live="polite"></div>
+                    ${action}
+                </div>`;
             }
             const googleKey = this.googleResult?.mfaMethod === 'webauthn';
             const showCode = this._verification ? this._verification.factors.length > 0 : !googleKey;
@@ -571,7 +581,7 @@ export class LoginModal extends HTMLElement {
         try {
             const result = await AuthService.login(finalEmail, password);
             if (result?.verification) this._showVerification(result.verification);
-            else await this._finishPasswordLogin();
+            else await this._finishSignIn();
         } catch (err) {
             console.error("Login Error:", err);
             let msg = err.message || CommonStrings.error;
@@ -601,8 +611,7 @@ export class LoginModal extends HTMLElement {
         this.authContainer.querySelector('#passkey-start, #mfa-code, #webauthn-verify')?.focus();
     }
 
-    async _finishPasswordLogin() {
-        ToastHelper.showSuccess(CommonStrings.success);
+    async _finishSignIn() {
         this._passkeyPrompt = null;
         this.modal.close();
         // Generic organizer sign-in resumes administration; checkout stays in place.
@@ -620,7 +629,7 @@ export class LoginModal extends HTMLElement {
             if (result?.verification) this._showVerification(result.verification);
             else {
                 this._verification = null;
-                await this._finishPasswordLogin();
+                await this._finishSignIn();
             }
         });
     }
@@ -643,7 +652,7 @@ export class LoginModal extends HTMLElement {
         await this._runCredentialPrompt(async signal => {
             await AuthService.verifyWebAuthn(verification, factor, signal);
             this._verification = null;
-            await this._finishPasswordLogin();
+            await this._finishSignIn();
         });
     }
 
@@ -651,6 +660,8 @@ export class LoginModal extends HTMLElement {
         const controller = new AbortController();
         this._passkeyPrompt = controller;
         this._setLoading(true);
+        const feedback = this.authContainer?.querySelector('.passkey-feedback');
+        if (feedback) feedback.textContent = '';
         try {
             await run(controller.signal);
         } catch (error) {
@@ -659,8 +670,10 @@ export class LoginModal extends HTMLElement {
                 this._verification = null;
                 this._setView('login');
             }
-            ToastHelper.showError(error.name === 'NotAllowedError'
-                ? CommonStrings.passkeyCancelled : CommonStrings.passkeyFailed);
+            const message = error.name === 'NotAllowedError'
+                ? CommonStrings.passkeyCancelled : CommonStrings.passkeyFailed;
+            if (feedback && this._verification?.passkeyRequired) feedback.textContent = message;
+            else ToastHelper.showError(message);
         } finally {
             this._passkeyPrompt = null;
             this._setLoading(false);
@@ -682,7 +695,7 @@ export class LoginModal extends HTMLElement {
         try {
             await AuthService.verifyLogin(verification, factorId, input.value);
             this._verification = null;
-            await this._finishPasswordLogin();
+            await this._finishSignIn();
         } catch (error) {
             if (error.message === 'invalid_session') {
                 this._verification = null;

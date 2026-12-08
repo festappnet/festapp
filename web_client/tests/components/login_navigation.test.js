@@ -24,7 +24,7 @@ test('sign-in restores administration only from the generic home entry', async t
     RightsService.canSeeAdmin = () => admin;
     RouterService.navigateToAdmin = async () => navigations.push('remembered');
     AuthService.login = async () => {};
-    ToastHelper.showSuccess = () => {};
+    const showSuccess = t.mock.method(ToastHelper, 'showSuccess', () => {});
     for (const [path, isAdmin, expected] of [['/', true, 'remembered'], ['/', false, 'reload'], ['/form/tickets', true, 'reload']]) {
         await t.test(`email: ${path}, organizer=${isAdmin}`, async () => {
             navigations = [];
@@ -37,6 +37,7 @@ test('sign-in restores administration only from the generic home entry', async t
             modal.modal = { close() {} };
             await modal._handleLogin({ preventDefault() {} });
             assert.deepEqual(navigations, [expected]);
+            assert.equal(showSuccess.mock.callCount(), 0);
         });
     }
     for (const [path, isAdmin, expected] of [['/', true, 'remembered'], ['/', false, '/'], ['/unit/5/edit', true, '/unit/5/edit'], ['/form/tickets', true, '/form/tickets']]) {
@@ -48,6 +49,37 @@ test('sign-in restores administration only from the generic home entry', async t
             assert.deepEqual(navigations, [expected]);
         });
     }
+
+    await t.test('required passkey verification keeps retry in the dialog and continues without a toast', async t => {
+        globalThis.window = dom.window;
+        navigations = [];
+        admin = true;
+        const { PasskeyService } = await import('../../src/services/passkey_service.js');
+        t.mock.method(PasskeyService, 'credentialSupport', () => true);
+        const verification = { passkeyRequired: true };
+        let cancelled = true;
+        t.mock.method(AuthService, 'loginWithPasskey', async (_signal, pending) => {
+            assert.equal(pending, verification);
+            if (cancelled) throw new DOMException('Dismissed', 'NotAllowedError');
+        });
+        const modal = new LoginModal();
+        document.body.append(modal);
+        modal._showVerification(verification);
+        const button = modal.authContainer.querySelector('#passkey-start');
+        assert.equal(button.textContent, 'AccountSecurity.verifyWithPasskey');
+        assert.equal(modal.authContainer.getAttribute('aria-label'), 'AccountSecurity.passkeyVerificationTitle');
+        assert.equal(button.getAttribute('aria-describedby'), 'passkey-hint');
+        await modal._startPasskey();
+        const feedback = modal.authContainer.querySelector('[aria-live="polite"]');
+        assert.equal(feedback.textContent, 'FeatureUser.passkeyCancelled');
+        assert.equal(document.activeElement, button);
+        assert.deepEqual(navigations, []);
+        cancelled = false;
+        await modal._startPasskey();
+        assert.deepEqual(navigations, ['remembered']);
+        assert.equal(showSuccess.mock.callCount(), 0);
+        modal.remove();
+    });
 
     await t.test('Google security-key continuation submits an assertion instead of a code', async t => {
         const { PasskeyService } = await import('../../src/services/passkey_service.js');
