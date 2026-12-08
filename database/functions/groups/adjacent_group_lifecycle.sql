@@ -63,9 +63,14 @@ BEGIN
       UNION SELECT ug."user" FROM public.user_groups ug WHERE ug."group"=ANY(v_group_ids)
       UNION SELECT ou."user" FROM public.occasion_users ou JOIN public.user_info ui ON ui.id=ou."user" WHERE ou.occasion=p_occasion AND (ou."user"=ANY(ARRAY(SELECT (row->>'user_id')::uuid FROM jsonb_array_elements(p_rows) row WHERE NULLIF(row->>'user_id','') IS NOT NULL)) OR lower(btrim(ui.email_readonly))=ANY(ARRAY(SELECT lower(btrim(row#>>'{data,email}')) FROM jsonb_array_elements(p_rows) row)))
     ) impacted));
-  v_private_impacts:=public.remove_user_activity_internal_v1(p_occasion,ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(p_delete_user_ids)));
-  v_result:=public.import_occasion_users_from_csv_internal_v1(
-    p_occasion,p_rows,p_delete_user_ids);
+  BEGIN
+    v_private_impacts:=public.remove_user_activity_internal_v1(p_occasion,ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(p_delete_user_ids)));
+    v_result:=public.import_occasion_users_from_csv_internal_v1(p_occasion,p_rows,p_delete_user_ids);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'ACCOUNT_EMAIL_ALREADY_EXISTS' THEN RAISE; END IF;
+    RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,
+      jsonb_build_object('reasonCode','account_email_already_exists'));
+  END;
   IF COALESCE((v_result->>'code')::integer,500)<>200 THEN
     RAISE data_exception USING MESSAGE=COALESCE(v_result->>'message','profile import failed');
   END IF;

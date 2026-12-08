@@ -63,7 +63,24 @@ class CsvImportHelper {
       addOrUpdateUsers,
       existingUsers,
     );
-    var toBeCreated = getUsersToBeCreated(reconciledUsers, existingUsers);
+    final toBeCreated = getUsersToBeCreated(reconciledUsers, existingUsers);
+    if (toBeCreated.isNotEmpty) {
+      toBeCreated.sort((first, second) {
+        final firstDelivery = first[ImportHelper.deliveryEmailField] as String;
+        final secondDelivery = second[ImportHelper.deliveryEmailField] as String;
+        return _identityKey(firstDelivery, first)
+            .compareTo(_identityKey(secondDelivery, second));
+      });
+      final proposedEmails = await DbUsers.previewCsvSignInEmails(
+        toBeCreated
+            .map((user) => user[ImportHelper.deliveryEmailField] as String)
+            .toList(),
+      );
+      for (var index = 0; index < toBeCreated.length; index++) {
+        toBeCreated[index][Tb.occasion_users.data_email] =
+            proposedEmails[index];
+      }
+    }
     var toBeUpdated = getUsersToBeUpdated(reconciledUsers, existingUsers);
     var toBeDeleted = _getUsersToBeDeleted(
       deleteUsers,
@@ -89,7 +106,11 @@ class CsvImportHelper {
           updatedEmails.contains(email) ||
           user.containsKey(ImportHelper.groupColumn);
     });
-    final importRows = buildImportRows(acceptedUsers, existingUsers);
+    final importRows = buildImportRows(
+      acceptedUsers,
+      existingUsers,
+      useServerPreview: true,
+    );
     final deleteIds = deleteApproved
         ? toBeDeleted.map((user) => user.user!).toList()
         : <String>[];
@@ -109,12 +130,12 @@ class CsvImportHelper {
   @visibleForTesting
   static List<Map<String, dynamic>> buildImportRows(
     Iterable<Map<String, dynamic>> importedUsers,
-    List<OccasionUserModel> existingUsers,
-  ) {
-    final reconciledUsers = reconcileAccountEmails(
-      importedUsers,
-      existingUsers,
-    );
+    List<OccasionUserModel> existingUsers, {
+    bool useServerPreview = false,
+  }) {
+    final reconciledUsers = useServerPreview
+        ? importedUsers
+        : reconcileAccountEmails(importedUsers, existingUsers);
     final existingByEmail = _existingByEmail(existingUsers);
     return reconciledUsers.map((imported) {
       final email = _normalizedEmail(imported[Tb.occasion_users.data_email]);
@@ -126,6 +147,7 @@ class CsvImportHelper {
 
       return <String, dynamic>{
         payloadUserId: existing?.user,
+        if (useServerPreview && existing == null) 'expect_new': true,
         payloadDeliveryEmail: imported[ImportHelper.deliveryEmailField],
         payloadData: dataPatch,
         if (imported.containsKey(Tb.occasion_users.services))

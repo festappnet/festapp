@@ -47,7 +47,7 @@ Production packaging still rejects that directory if reintroduced.
 | `send-sign-in-code` | Resets password and sends sign-in code through the delivery resolver (`email_delivery`, otherwise `email_readonly`). Used by admins/editors to invite users. |
 | `process-email-queue` | The only SES sender; drains all message kinds through the global SQL gate. |
 | `auth-email-hook` | Verifies signed GoTrue callbacks and persists encrypted Auth email intents in the same queue. |
-| `send-reset-password-link` | Self-service "Forgot Password" flow. Looks up by `email_readonly` and uses the same delivery resolver. |
+| `send-reset-password-link` | Self-service "Forgot Password" flow. Resolves the tenant sign-in identity through SQL and uses the same delivery resolver. |
 | `send-ticket-order` | Creates/replaces an order through one receipted RPC; confirmation effects are queued transactionally. |
 | `send-tickets` | Enqueues PDF ticket email through the canonical global queue. |
 | `report-exchange-rates` | Verified-user, fixed CNB endpoint proxy; one-hour cache, dated indicative CZK rates, no event data or service-role path. |

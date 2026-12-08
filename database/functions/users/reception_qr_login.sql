@@ -25,7 +25,7 @@ CREATE OR REPLACE FUNCTION public.create_reception_user_v1(p_occasion bigint,p_c
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_actor uuid:=auth.uid(); v_org bigint; v_user uuid; v_hash text; v_existing public.reception_registrations%rowtype;
   v_name text:=btrim(p_profile->>'name'); v_surname text:=btrim(p_profile->>'surname'); v_email text:=lower(btrim(p_profile->>'email'));
-  v_sex text:=p_profile->>'sex'; v_matches jsonb; v_services jsonb:='{}'::jsonb; v_catalog jsonb;
+  v_identity jsonb; v_sex text:=p_profile->>'sex'; v_matches jsonb; v_services jsonb:='{}'::jsonb; v_catalog jsonb;
 BEGIN
   IF NOT public.get_can_use_reception(p_occasion) THEN RETURN jsonb_build_object('code',403,'message','reception_unavailable'); END IF;
   IF NOT public.reception_rate_limit_v1('create') THEN RETURN jsonb_build_object('code',429,'message','rate_limited'); END IF;
@@ -42,9 +42,12 @@ BEGIN
   END IF;
   SELECT o.organization,COALESCE(o.services,'{}'::jsonb) INTO v_org,v_catalog FROM public.occasions o WHERE o.id=p_occasion FOR SHARE;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('reception-email:'||v_org::text||':'||v_email,0));
-  SELECT ui.id INTO v_user
-  FROM public.user_info ui
-  WHERE ui.organization=v_org AND lower(btrim(ui.email_readonly))=v_email;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('user-sign-in-email:'||v_org::text,0));
+  v_identity:=public.lookup_sign_in_email_internal(v_org,v_email);
+  IF v_identity->>'status' NOT IN ('exact','absent') THEN
+    RETURN jsonb_build_object('code',409,'message','email_already_exists');
+  END IF;
+  v_user:=(v_identity->>'userId')::uuid;
   IF v_user IS NOT NULL THEN
     IF (public.can_manage_occasion_participants(p_occasion))
       AND EXISTS(SELECT 1 FROM public.occasion_users ou

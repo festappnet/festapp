@@ -19,6 +19,7 @@ DECLARE
   existing_user_id uuid;
   v_global_before jsonb;
   v_create_response jsonb;
+    v_identity jsonb;
 BEGIN
   -- Extract main fields from the input_data jsonb object
   v_user := (input_data->>'user')::uuid;
@@ -77,14 +78,13 @@ BEGIN
     -- Share the identity allocator lock; profile identity is authoritative.
     PERFORM pg_catalog.pg_advisory_xact_lock(
       pg_catalog.hashtextextended('user-sign-in-email:' || v_org::text, 0));
-    IF (SELECT count(*) FROM public.user_info WHERE organization=v_org AND lower(btrim(email_readonly))=v_email)>1 THEN
-      RETURN jsonb_build_object('code',409,'message','wrong_identity'); END IF;
-    SELECT id INTO existing_user_id FROM public.user_info
-    WHERE organization = v_org AND lower(btrim(email_readonly)) = v_email;
-    IF existing_user_id IS NULL THEN
-      -- A pre-profile auth account is resolved through the same canonical format.
-      SELECT id INTO existing_user_id FROM auth.users
-      WHERE email = public.format_auth_email(v_org, v_email);
+    v_identity := public.lookup_sign_in_email_internal(v_org,v_email);
+    existing_user_id := CASE v_identity->>'status'
+      WHEN 'exact' THEN (v_identity->>'userId')::uuid
+      WHEN 'reserved' THEN (v_identity->>'reservedAuthId')::uuid
+    END;
+    IF existing_user_id IS NULL AND v_identity->>'status' <> 'absent' THEN
+      RETURN jsonb_build_object('code',409,'message','wrong_identity');
     END IF;
 
     IF existing_user_id IS NOT NULL THEN

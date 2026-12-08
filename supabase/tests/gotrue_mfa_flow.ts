@@ -618,18 +618,21 @@ async function qualifySupportRecovery(ceremony?: Ceremony) {
     }), 'Post-recovery second factor');
     ensure(await decision(signedIn.access_token) === 'allowed', 'Only fresh MFA re-opens private access after recovery');
 
-    if (ceremony) await qualifyGoogleWebAuthn(targetEmail, targetPassword, targetId, ceremony);
+    if (ceremony) await qualifyGoogleAccountProof(targetEmail, targetPassword, targetId, { ceremony });
 }
 await qualifySupportRecovery();
 if (env('FESTAPP_MFA_BROWSER_PROOF') === '1') {
     await withCeremonyBrowser(base.replace(/^http:/, 'https:'), qualifySupportRecovery);
 }
 
-async function qualifyGoogleWebAuthn(email: string, password: string, user: string, ceremony: Ceremony) {
+async function qualifyGoogleAccountProof(email: string, password: string, user: string,
+    options: { ceremony: Ceremony } | { alias: string; totp: () => Promise<string> }) {
+    const ceremony = 'ceremony' in options ? options.ceremony : null;
+    const proofEmail = 'alias' in options ? options.alias : email.split('+')[1];
     const origin = base.replace(/^http:/, 'https:');
     const ingress = 'https://google-webauthn-ingress.fixture.invalid';
-    const strict = env('FESTAPP_LOCAL_STRICT_AUTH_URL');
-    const clientId = 'mfa-google-webauthn-' + crypto.randomUUID();
+    const strict = ceremony ? env('FESTAPP_LOCAL_STRICT_AUTH_URL') : null;
+    const clientId = 'mfa-google-proof-' + crypto.randomUUID();
     const attempt = crypto.randomUUID();
     const verifier = randomSecret(), bootstrap = randomSecret(), code = randomSecret();
     const challenge = await hash(verifier);
@@ -652,7 +655,7 @@ async function qualifyGoogleWebAuthn(email: string, password: string, user: stri
     await advance('bootstrap', await hash(bootstrap), { browserHash });
     await advance('provider', stateHash, {
         browserHash, issuer: 'https://accounts.google.com', subject: attempt,
-        email: email.split('+')[1], mailboxVerified: true, handoffHash: await hash(code),
+        email: proofEmail, mailboxVerified: true, handoffHash: await hash(code),
     });
     const config = {
         SUPABASE_URL: base, SUPABASE_ANON_KEY: anonKey, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
@@ -667,7 +670,7 @@ async function qualifyGoogleWebAuthn(email: string, password: string, user: stri
     let attemptedWrongOrigin = false;
     let forceWrongOrigin = false;
     globalThis.fetch = async (input, init) => {
-        if (typeof input !== 'string' || !input.startsWith(ingress + '/auth/v1/factors/')) {
+        if (!strict || typeof input !== 'string' || !input.startsWith(ingress + '/auth/v1/factors/')) {
             return await fixtureFetch(input, init);
         }
         const headers = new Headers(init?.headers);
@@ -690,9 +693,26 @@ async function qualifyGoogleWebAuthn(email: string, password: string, user: stri
     try {
         const claimed = await requireJson(await complete('claim', { code }), 'Google provider handoff');
         ensure(claimed.status === 'needs_account_proof' && !claimed.session, 'Google proof cannot issue a first-factor session');
+        if ('alias' in options) {
+            const wrong = await complete('prove_existing', {
+                continuation: claimed.continuation, email: proofEmail, password: 'wrong-password-fixture',
+            });
+            ensure(!wrong.ok && !(await wrong.json()).session, 'Wrong alias password cannot start Google MFA');
+        }
         const pending = await requireJson(await complete('prove_existing', {
-            continuation: claimed.continuation, email: email.split('+')[1], password, supportsWebAuthn: true,
-        }), 'Google WebAuthn challenge');
+            continuation: claimed.continuation, email: proofEmail, password, supportsWebAuthn: ceremony !== null,
+        }), 'Google account challenge');
+        if ('totp' in options) {
+            ensure(pending.status === 'needs_mfa' && !pending.session, 'Google alias must still require TOTP');
+            const completed = await requireJson(await complete('mfa_verify', {
+                continuation: pending.continuation, mfaCode: await options.totp(),
+            }), 'Google alias TOTP proof');
+            ensure(completed.status === 'authenticated' && completed.userId === user &&
+                (await facts(completed.session.access_token)).aal === 'aal2',
+                'Google alias must issue the existing UUID only after TOTP');
+            return;
+        }
+        ensure(ceremony, 'Synthetic WebAuthn ceremony required');
         ensure(pending.status === 'needs_mfa' && pending.mfaMethod === 'webauthn' && !pending.session,
             'The password proof must return only the security-key challenge');
         const verify = (mfaAssertion: unknown) => complete('mfa_verify', { continuation: pending.continuation, mfaAssertion });
@@ -1337,6 +1357,29 @@ async function qualifyGoogleHandoff() {
         await qualifyRegistrationHandoff(clientId, origin);
     }
 }
+if (Deno.env.get('FESTAPP_LOCAL_GMAIL_ALIAS_PROOF') === '1') {
+    const tag = crypto.randomUUID().replaceAll('-', '');
+    const accountEmail = `g.oogle${tag}@gmail.com`;
+    const authEmail = `${organization}+${accountEmail}`;
+    const aliasPassword = crypto.randomUUID();
+    const account = await admin.auth.admin.createUser({ email: authEmail, password: aliasPassword, email_confirm: true });
+    const target = account.data.user?.id;
+    ensure(target && /^[a-f0-9-]{36}$/.test(target), 'Create the disposable Google alias user');
+    await sql(`INSERT INTO public.user_info(id,organization,email_readonly) VALUES('${target}',${organization},'${accountEmail}');`);
+    const setup = client(anonKey);
+    ensure(!(await setup.auth.signInWithPassword({ email: authEmail, password: aliasPassword })).error,
+        'Prepare the disposable Google alias MFA factor');
+    const enrolled = await setup.auth.mfa.enroll({ factorType: 'totp' });
+    ensure(enrolled.data, 'Enroll the disposable Google alias TOTP factor');
+    const secret = enrolled.data.totp.secret;
+    const challenged = await setup.auth.mfa.challenge({ factorId: enrolled.data.id });
+    ensure(challenged.data, 'Challenge the disposable Google alias TOTP factor');
+    ensure(!(await setup.auth.mfa.verify({ factorId: enrolled.data.id, challengeId: challenged.data.id,
+        code: await codeFor(secret) })).error, 'Verify the disposable Google alias TOTP factor');
+    await qualifyGoogleAccountProof(authEmail, aliasPassword, target, {
+        alias: `google${tag}@gmail.com`, totp: () => codeFor(secret),
+    });
+}
 await qualifyGoogleHandoff();
 
 console.log(JSON.stringify({
@@ -1345,6 +1388,7 @@ console.log(JSON.stringify({
     delegatedSessionIndependent: true, refreshRetainsMfaTime: true, expiredStepUpRejected: true,
     recoveryHoldSurvivesLastFactorRemoval: true, supportRecoveryRevocation: true, privateImageGrantRevocation: true,
     atomicGoogleHandoff: true, exactMfaChannelPolicy: true,
+    ...(Deno.env.get('FESTAPP_LOCAL_GMAIL_ALIAS_PROOF') === '1' && { googleAliasPasswordAndTotp: true }),
     ...(webauthn && { brokeredRecoveryReplacement: true, brokeredWebAuthnRecoveryReplacement: true, supportRecoveryCompletion: true, atomicMfaRegistrationHandoff: true, brokeredTOTPEnrollment: true, brokeredWebAuthnEnrollment: true, brokeredPasskeyRegistration: true, brokeredPasskeySignIn: true, brokeredPasskeyPrimaryProof: true, brokeredFactorRemoval: true, passkeyManagement: true, webClientAgainstPinnedAuth: true, guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true, googleWebAuthnWithPinnedAuth: true, accountSettingsAgainstPinnedAuth: true, accountRecoveryAgainstPinnedAuth: true }),
     guardedRestGraphQlAndAppContext: true,
 }));

@@ -3654,6 +3654,18 @@
     "93a1455665cd3b97f3e1e2f7434d22e040d1cb7e20f577ba538d1f55b1585f21": {
       "signature": "public.set_user_password_token(uuid,text)",
       "source": "database/functions/users/set_user_password_token.sql"
+    },
+    "85f0c4e1655c1b1bf1fa3d4fcf36f0c7696d709cd5059aca0efa1498cdece2ad": {
+      "signature": "public.resolve_password_sign_in_alias_v1(bigint,text)",
+      "source": "database/functions/users/sign_in_email_policy.sql"
+    },
+    "70e27ee4c41eb602c2e433d668018c6b836c0ca965ea575d1896dd8ceef61d23": {
+      "signature": "public.resolve_password_reset_account_v1(bigint,text)",
+      "source": "database/functions/users/sign_in_email_policy.sql"
+    },
+    "3055bf974be80aef79a415d4400cd5e6f83e118ab5741256a01c48b3a96cd465": {
+      "signature": "public.preview_csv_sign_in_emails_v1(bigint,text[])",
+      "source": "database/functions/users/preview_csv_sign_in_emails.sql"
     }
   }
 }

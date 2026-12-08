@@ -9,7 +9,7 @@ REVOKE ALL ON FUNCTION public.access_invitation_valid_internal_v1(public.access_
 
 CREATE OR REPLACE FUNCTION public.get_access_invitation(p_token text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE invitation public.access_invitations; result jsonb;
+DECLARE invitation public.access_invitations; result jsonb; identity_match jsonb;
 BEGIN
  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN RETURN NULL; END IF;
  SELECT * INTO invitation FROM public.access_invitations WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex');
@@ -17,12 +17,17 @@ BEGIN
  IF invitation.revoked_at IS NOT NULL THEN RETURN jsonb_build_object('reasonCode','invitation_revoked'); END IF;
  IF invitation.expires_at<=now() THEN RETURN jsonb_build_object('reasonCode','invitation_expired'); END IF;
  IF NOT public.access_invitation_valid_internal_v1(invitation) THEN RETURN NULL; END IF;
+ IF invitation.recipient_user IS NULL THEN
+  identity_match:=public.lookup_sign_in_email_internal(invitation.organization,invitation.email);
+  IF identity_match->>'status' NOT IN ('exact','absent') THEN
+   RETURN jsonb_build_object('reasonCode','invitation_revoked'); END IF;
+ END IF;
  SELECT jsonb_build_object('email',invitation.email,'title',coalesce(o.title,u.title),'unitTitle',u.title,'organization',invitation.organization,
   'scope',jsonb_build_object('type',invitation.scope_type,'id',coalesce(invitation.occasion,invitation.unit)),
   'link',CASE WHEN invitation.scope_type='unit' THEN invitation.unit::text ELSE o.link END,
   'destination',CASE WHEN invitation.scope_type='unit' THEN '/unit/'||invitation.unit||'/edit' ELSE '/'||o.link||'/admin' END,
   'roles',invitation.offered_roles,'role',invitation.role,'accepted',invitation.accepted_at IS NOT NULL,
-  'existingAccount',EXISTS(SELECT 1 FROM public.user_info WHERE id=invitation.recipient_user OR invitation.recipient_user IS NULL AND organization=invitation.organization AND lower(btrim(email_readonly))=invitation.email))
+  'existingAccount',invitation.recipient_user IS NOT NULL OR coalesce(identity_match->>'status'='exact',false))
  INTO result FROM public.units u LEFT JOIN public.occasions o ON o.id=invitation.occasion WHERE u.id=invitation.unit;
  RETURN result;
 END $$;
@@ -32,20 +37,22 @@ GRANT EXECUTE ON FUNCTION public.get_access_invitation(text) TO anon,authenticat
 CREATE OR REPLACE FUNCTION public.accept_access_invitation(p_token text,p_password text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE invitation public.access_invitations; recipient uuid; fresh boolean:=false; roles jsonb; un bigint;
- before_row jsonb; ver bigint; commit_row public.client_commits; projection jsonb;
+ identity_match jsonb; before_row jsonb; ver bigint; commit_row public.client_commits; projection jsonb;
 BEGIN
  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN RAISE invalid_parameter_value USING MESSAGE='invalid_invitation'; END IF;
  SELECT unit INTO un FROM public.access_invitations WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex');
  IF un IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='invalid_invitation'; END IF;
  PERFORM public.lock_member_access_internal_v1(un);
  SELECT * INTO STRICT invitation FROM public.access_invitations WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex');
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('user-sign-in-email:'||invitation.organization::text,0));
  IF invitation.recipient_user IS NOT NULL THEN
   SELECT id INTO recipient FROM public.user_info WHERE id=invitation.recipient_user;
   IF recipient IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='invitation_revoked'; END IF;
  ELSE
-  IF (SELECT count(*) FROM public.user_info WHERE organization=invitation.organization AND lower(btrim(email_readonly))=invitation.email)>1 THEN
-   RAISE insufficient_privilege USING MESSAGE='wrong_identity'; END IF;
-  SELECT id INTO recipient FROM public.user_info WHERE organization=invitation.organization AND lower(btrim(email_readonly))=invitation.email;
+  identity_match:=public.lookup_sign_in_email_internal(invitation.organization,invitation.email);
+  IF identity_match->>'status' NOT IN ('exact','absent') THEN
+   RAISE invalid_parameter_value USING MESSAGE='invitation_revoked'; END IF;
+  recipient:=(identity_match->>'userId')::uuid;
  END IF;
  -- Legacy order/reception teardown owns its membership row before invalidating
  -- offers. Take that same row before the invitation row to avoid an inverted
@@ -70,9 +77,10 @@ BEGIN
   SELECT id INTO recipient FROM public.user_info WHERE id=invitation.recipient_user;
   IF recipient IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='invitation_revoked'; END IF;
  ELSE
-  IF (SELECT count(*) FROM public.user_info WHERE organization=invitation.organization AND lower(btrim(email_readonly))=invitation.email)>1 THEN
-   RAISE insufficient_privilege USING MESSAGE='wrong_identity'; END IF;
-  SELECT id INTO recipient FROM public.user_info WHERE organization=invitation.organization AND lower(btrim(email_readonly))=invitation.email;
+  identity_match:=public.lookup_sign_in_email_internal(invitation.organization,invitation.email);
+  IF identity_match->>'status' NOT IN ('exact','absent') THEN
+   RAISE invalid_parameter_value USING MESSAGE='invitation_revoked'; END IF;
+  recipient:=(identity_match->>'userId')::uuid;
  END IF;
  IF invitation.accepted_at IS NOT NULL THEN
   IF auth.uid() IS DISTINCT FROM invitation.accepted_by THEN RAISE insufficient_privilege USING MESSAGE='wrong_identity'; END IF;

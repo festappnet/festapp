@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {SignJWT} from 'jose';
+import {createClient} from '@supabase/supabase-js';
+import {SessionOwner} from '../src/auth/session.mjs';
 import {openDisposableDatabase} from './postgres.mjs';
 import {fixture} from '../../../automation/authorization/benchmark.mjs';
 const exec=promisify(execFile),connection=process.env.FESTAPP_MCP_TEST_DATABASE_URL;
@@ -93,17 +96,23 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     const secret=randomBytes(48).toString('base64url');
     const key=Buffer.from(secret),token=role=>new SignJWT({role,aud:'authenticated'}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('1h').sign(key);
     const serviceToken=await token('service_role');
-    let authPort,restPort,authIngress=false,strictAuthUrl='';
+    let authPort,restPort,authIngress=false,strictAuthUrl='',aliasClientRoute=false;
+    const activation=JSON.stringify({backend:'canonical',generation:1,schemaVersion:1,tenantId:'fixture'});
+    const browserProof=process.env.FESTAPP_MFA_BROWSER_PROOF==='1';
+    const aliasRateProof=process.env.FESTAPP_GMAIL_ALIAS_RATE_PROOF==='1';
+    const aliasProof=browserProof||process.env.FESTAPP_GMAIL_ALIAS_PROOF==='1';
     const proxy=createServer(async(req,res)=>{
         try {
-            const routes={'/auth/v1':authPort,'/rest/v1':restPort};
+            if(req.url==='/fixture-activation'&&aliasClientRoute){res.writeHead(200).end(activation);return;}
+            const routes={'/auth/v1':aliasClientRoute?new URL(strictAuthUrl).port:authPort,'/rest/v1':restPort};
             const prefix=Object.keys(routes).find(path=>req.url.startsWith(path+'/'));
             if(!prefix){res.writeHead(404).end();return;}
             const upstream='127.0.0.1:'+routes[prefix];
             const parts=[];for await(const part of req)parts.push(part);
-            const path=prefix==='/auth/v1'&&authIngress?req.url:req.url.slice(prefix.length);
+            const path=prefix==='/auth/v1'&&(authIngress||aliasClientRoute)?req.url:req.url.slice(prefix.length);
             const response=await fetch('http://'+upstream+path,{method:req.method,redirect:'manual',
-                headers:{...req.headers,host:upstream},...(parts.length?{body:Buffer.concat(parts)}:{})});
+                headers:{...req.headers,host:upstream,
+                    ...(aliasClientRoute?{'x-festapp-client-ip':'192.0.2.42'}:{})},...(parts.length?{body:Buffer.concat(parts)}:{})});
             res.writeHead(response.status,Object.fromEntries([...response.headers].filter(([k])=>!['content-encoding','content-length','transfer-encoding'].includes(k))));res.end(Buffer.from(await response.arrayBuffer()));
         }catch{res.writeHead(502).end();}
     });
@@ -114,7 +123,10 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         GOTRUE_DB_DATABASE_URL:database.href,GOTRUE_JWT_SECRET:secret,GOTRUE_JWT_ISSUER:origin,
         GOTRUE_JWT_AUD:'authenticated',GOTRUE_JWT_DEFAULT_GROUP_NAME:'authenticated',GOTRUE_JWT_EXP:'3600',
         GOTRUE_MAILER_AUTOCONFIRM:'true',GOTRUE_DISABLE_SIGNUP:'true',GOTRUE_JWT_ADMIN_ROLES:'service_role',
-        GOTRUE_RATE_LIMIT_EMAIL_SENT:'100',GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED:'true',
+        GOTRUE_RATE_LIMIT_EMAIL_SENT:'100',GOTRUE_RATE_LIMIT_HEADER:'X-Festapp-Client-IP',
+        GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED:'true',
+        ...(aliasRateProof?{GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED:'true',
+            GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI:'pg-functions://postgres/public/password_verification_attempt_v1'}:{}),
         GOTRUE_PASSKEY_ENABLED:'true',GOTRUE_WEBAUTHN_RP_ID:'localhost',
         GOTRUE_WEBAUTHN_RP_DISPLAY_NAME:'Festapp disposable test',GOTRUE_WEBAUTHN_RP_ORIGINS:[origin,origin.replace(/^http:/,'https:')].join(','),
         GOTRUE_MFA_WEB_AUTHN_ENROLL_ENABLED:'true',GOTRUE_MFA_WEB_AUTHN_VERIFY_ENABLED:'true',
@@ -133,8 +145,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     assert(healthy,'Owned GoTrue did not become healthy; private startup log: /tmp/'+name+'-startup.log');
     const health=await fetch('http://127.0.0.1:'+authPort+'/health').then(response=>response.json());
     assert.equal(health.version.replace(/^v/,''),'2.197.0');
-    const browserProof=process.env.FESTAPP_MFA_BROWSER_PROOF==='1';
-    if(browserProof){
+    if(aliasProof){
         const build=await mkdtemp(join(tmpdir(),'festapp-mfa-ingress-'));
         t.after(()=>rm(build,{recursive:true,force:true}));
         const binary=join(build,'auth-ingress');
@@ -160,12 +171,14 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         }
         const strictHost=await startIngress([]);
         strictAuthUrl='http://'+strictHost;
-        const host=await startIngress(['-qualify-provider']);
-        authPort=Number(host.split(':')[1]);
-        authIngress=true;
-        await exec('python3',['automation/hetzner-supabase/auth-ingress/check-caddy.py',strictHost.split(':')[1]],{
-            cwd:new URL('../../../',import.meta.url),
-        });
+        if(browserProof){
+            const host=await startIngress(['-qualify-provider']);
+            authPort=Number(host.split(':')[1]);
+            authIngress=true;
+            await exec('python3',['automation/hetzner-supabase/auth-ingress/check-caddy.py'],{
+                cwd:new URL('../../../',import.meta.url),
+            });
+        }
     }
     const restDatabase=new URL(database);
     const restLogin='festapp_mfa_rest_'+randomUUID().replaceAll('-','');
@@ -203,9 +216,137 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         await writeFile('/tmp/'+restName+'-startup.log',logs.stdout+logs.stderr,{mode:0o600});
     }
     assert(restReady,'Owned PostgREST did not become healthy; private startup log: /tmp/'+restName+'-startup.log');
+    if(aliasProof){
+        const dotted='sign.in.fixture@gmail.com',plain='signinfixture@gmail.com';
+        const user=(await db.query(
+            'SELECT public.create_user_in_organization_with_data_pure($1,$2,$3,$4) AS id',
+            [f.org,dotted,'012345',{}])).rows[0].id;
+        const login=async(email,password)=>await fetch(strictAuthUrl+'/auth/v1/token?grant_type=password',{
+            method:'POST',headers:{'Content-Type':'application/json','X-Festapp-Client-IP':'192.0.2.41'},
+            body:JSON.stringify({email:f.org+'+'+email,password}),
+        });
+        assert.equal((await login(plain,'012345')).status,400);
+        await db.query("INSERT INTO public.sign_in_email_domain_rules(organization,domain,rule,enabled) VALUES($1,'gmail.com','ignore_local_dots',true)",[f.org]);
+        for(const email of [dotted,plain]){
+            const response=await login(email,'012345');
+            assert.equal(response.status,200,'Pinned GoTrue password grant should succeed');
+            const value=await response.json();
+            assert.equal(value.user.id,user,'Both grants must select the same UUID');
+            assert.ok(value.access_token&&value.refresh_token,'GoTrue issued the original SDK token envelope');
+        }
+        if(process.env.FESTAPP_GMAIL_ALIAS_PROXY_PROOF==='1'){
+            const containerIp=async container=>(await exec('docker',['inspect','--format','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',container])).stdout.trim();
+            const check=spawn('python3',['automation/hetzner-supabase/auth-ingress/check-caddy.py','--native'],{
+                cwd:new URL('../../../',import.meta.url),stdio:['pipe','inherit','inherit'],
+            });
+            check.stdin.end(JSON.stringify({
+                authAddress:await containerIp(name),restAddress:await containerIp(restName),
+                emails:[dotted,plain].map(email=>f.org+'+'+email),password:'012345',user,
+                anon:await token('anon'),service:serviceToken,
+            }));
+            assert.equal((await once(check,'close'))[0],0,'Disposable native proxy route failed');
+        }
+        assert.equal((await login(plain,'wrong password')).status,400);
+        aliasClientRoute=true;
+        try{
+            const publicApiKey=await token('anon');
+            const cli=new SessionOwner({
+                backendOrigin:origin,publicApiKey,organizationId:f.org,binding:'alias-fixture',
+                tenantId:'fixture',generation:1,activationUrl:origin+'/fixture-activation',
+                activationSha256:createHash('sha256').update(activation).digest('hex'),
+            },{lockStrategy:action=>action(),store:{write:async()=>{}}});
+            for(const email of [dotted,plain]){
+                assert.equal((await cli.login(email,'012345')).userId,user,'CLI selected the original UUID');
+            }
+            const web=createClient(origin,publicApiKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+            for(const email of [dotted,plain]){
+                const result=await web.auth.signInWithPassword({email:f.org+'+'+email,password:'012345'});
+                assert.equal(result.error,null);
+                assert.equal(result.data.user.id,user,'Supabase JS selected the original UUID');
+            }
+            if(process.env.FESTAPP_GMAIL_ALIAS_DART_PROOF==='1'){
+                const root=new URL('../../../',import.meta.url);
+                const packages=fileURLToPath(new URL('.dart_tool/package_config.json',root));
+                await exec('fvm',['dart','--packages='+packages,'supabase/tests/gmail_alias_dart_client.dart'],{
+                    cwd:root,env:{...process.env,FESTAPP_ALIAS_TEST_FIXTURE:JSON.stringify({
+                        url:origin,key:publicApiKey,emails:[dotted,plain].map(email=>f.org+'+'+email),password:'012345',user,
+                    })},
+                });
+                t.diagnostic('Supabase Dart selected the same UUID for both spellings.');
+            }
+        }finally{
+            aliasClientRoute=false;
+        }
+        await db.query("SELECT set_config('request.jwt.claim.role','service_role',false)");
+        const second=await openDisposableDatabase(connection);
+        try{
+            await second.query("SELECT set_config('request.jwt.claim.role','service_role',false)");
+            const policy=await db.query("UPDATE public.organizations SET data=coalesce(data,'{}')||'{\"IS_REGISTRATION_ENABLED\":true}'::jsonb WHERE id=$1 RETURNING id",[f.org]);
+            assert.equal(policy.rowCount,1);
+            const register=(connection,email)=>connection.query(
+                'SELECT public.create_user_from_registration($1,$2,$3,$4) AS result',
+                [f.org,email,'test-registration-password',{}]);
+            const writes=await Promise.all([register(db,'parallel.test@gmail.com'),register(second,'paralleltest@gmail.com')]);
+            assert.deepEqual(writes.map(r=>r.rows[0].result.code).sort(),[200,409]);
+            const enqueueReset=(connection,email,token)=>connection.query(
+                `WITH target AS (SELECT public.resolve_password_reset_account_v1($1,$2) AS account)
+                 SELECT public.enqueue_account_email(
+                    'reset_token',jsonb_build_object('user_id',account->'userId','token',$3::uuid),
+                    jsonb_build_object('organization',$1::bigint),account->>'email','{"v":"1"}',
+                    repeat('a',64),'alias-reset:'||$2,'RESET_PASSWORD',now()+interval '1 hour') AS result
+                  FROM target`,[f.org,email,token]);
+            const tokens=[randomUUID(),randomUUID()];
+            const resets=await Promise.all([enqueueReset(db,dotted,tokens[0]),enqueueReset(second,plain,tokens[1])]);
+            const messages=resets.map(r=>r.rows[0].result);
+            assert.ok(messages[0].message_id);
+            assert.equal(messages[0].message_id,messages[1].message_id);
+            const first=messages[0].replayed?tokens[1]:tokens[0];
+            assert.equal((await db.query('SELECT public.check_password_reset_token_v1($1,$2) AS valid',[first,f.org])).rows[0].valid,true);
+            assert.equal((await db.query('SELECT public.set_user_password_token($1,$2,$3) AS result',[first,'replacement-password',f.org])).rows[0].result.code,200);
+            assert.equal((await login(plain,'replacement-password')).status,200);
+        }finally{
+            await second.end();
+            await db.query('RESET request.jwt.claim.role');
+        }
+        const mfaUser=(await db.query(
+            'SELECT public.create_user_in_organization_with_data_pure($1,$2,$3,$4) AS id',
+            [f.org,'m.fa.fixture@gmail.com','fixture-mfa-password',{}])).rows[0].id;
+        const mfaSetup=createClient(origin,await token('anon'),{
+            auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+        });
+        const setupLogin=await mfaSetup.auth.signInWithPassword({email:f.org+'+m.fa.fixture@gmail.com',password:'fixture-mfa-password'});
+        assert.equal(setupLogin.data.user?.id,mfaUser,'GoTrue prepares the MFA fixture');
+        const factor=await mfaSetup.auth.mfa.enroll({factorType:'totp'});
+        assert.ok(factor.data?.id,'GoTrue enrolls the fixture factor');
+        await db.query("UPDATE auth.mfa_factors SET status='verified' WHERE id=$1",[factor.data.id]);
+        const mfaLogin=await login('mfafixture@gmail.com','fixture-mfa-password');
+        assert.equal(mfaLogin.status,200);
+        const mfaSession=await mfaLogin.json();
+        assert.equal(mfaSession.user.id,mfaUser);
+        const assurance=await fetch(origin+'/rest/v1/rpc/get_account_assurance_v1',{
+            method:'POST',headers:{Authorization:'Bearer '+mfaSession.access_token,'Content-Type':'application/json'},
+            body:JSON.stringify({p_organization:f.org}),
+        });
+        assert.equal(await assurance.json(),'mfa_required','Alias grant preserves MFA requirement');
+        if(aliasRateProof){
+            const limited=(await db.query(
+                'SELECT public.create_user_in_organization_with_data_pure($1,$2,$3,$4) AS id',
+                [f.org,'rate.limited@gmail.com','fixture-rate-password',{}])).rows[0].id;
+            assert.ok(limited);
+            for(let attempt=0;attempt<10;attempt++){
+                const email=attempt%2?'ratelimited@gmail.com':'rate.limited@gmail.com';
+                assert.equal((await login(email,'fixture-rate-password')).status,200);
+            }
+            const refusal=await login('ratelimited@gmail.com','fixture-rate-password');
+            assert.ok(!refusal.ok,'GoTrue hook must share the same attempt budget across both addresses');
+            assert.match((await refusal.json()).msg??'',/Too many login attempts/i);
+            t.diagnostic('GoTrue UUID password hook denied the eleventh shared attempt.');
+        }
+        t.diagnostic('Pinned GoTrue and PostgREST qualified both spellings through CLI and Supabase JS, wrong password, concurrent registration and reset deduplication.');
+    }
     const env={PATH:process.env.PATH,HOME:process.env.HOME,FESTAPP_MCP_TEST_DATABASE_URL:connection,FESTAPP_LOCAL_AUTH_URL:origin,FESTAPP_LOCAL_AUTH_ANON:await token('anon'),
         FESTAPP_LOCAL_AUTH_SERVICE:serviceToken,FESTAPP_LOCAL_AUTH_ORGANIZATION:String(f.org),
-        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl};
+        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_GMAIL_ALIAS_PROOF:aliasProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl};
     const result=await new Promise(resolve=>{
         const child=spawn('deno',['run','--quiet','--check','--frozen','--lock=supabase/functions/deno.lock','--allow-env','--allow-read','--allow-net',
             browserProof?'--allow-run=psql,node':'--allow-run=psql','supabase/tests/gotrue_mfa_flow.ts'],{cwd:new URL('../../../',import.meta.url),env,stdio:['ignore','pipe','pipe']});
@@ -214,6 +355,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     if(result.code!==0)await writeFile('/tmp/'+name+'-flow.log',result.stderr,{mode:0o600});
     assert.equal(result.code,0,'Isolated MFA flow failed; private diagnostic: /tmp/'+name+'-flow.log');
     const report=JSON.parse(result.stdout);
+    if(aliasProof)assert.equal(report.googleAliasPasswordAndTotp,true);
     if(browserProof){
         assert.equal(report.brokeredWebAuthnRecoveryReplacement,true);
         assert.equal(report.brokeredPasskeyPrimaryProof,true);

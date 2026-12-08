@@ -573,3 +573,39 @@ BEGIN
     END;
     PERFORM assert_eq(v_rejected, true, 'unauthorized caller is rejected');
 END $$;
+
+DO $$
+DECLARE
+    ctx _csv_import_context%rowtype;
+    org bigint;
+    input text := 'csvpeople@gmail.com';
+    dotted text := 'csv.people@gmail.com';
+    assigned text[];
+    rows jsonb;
+    command uuid := gen_random_uuid();
+    result jsonb;
+BEGIN
+    SELECT * INTO ctx FROM _csv_import_context;
+    SELECT organization INTO org FROM public.occasions WHERE id=ctx.occasion;
+    INSERT INTO public.sign_in_email_domain_rules(organization,domain,rule,enabled)
+      VALUES(org,'gmail.com','ignore_local_dots',true);
+    PERFORM set_config('request.jwt.claim.sub', get_user_id('csv_manager')::text, true);
+    assigned := public.preview_csv_sign_in_emails_v1(ctx.occasion, ARRAY[input]);
+    PERFORM assert_eq(assigned[1],input,'initial CSV preview retains unclaimed base address');
+    PERFORM public.create_user_in_organization_with_data_pure(org,dotted,'fixture-password','{}');
+    rows := jsonb_build_array(jsonb_build_object('expect_new',true,'email_delivery',input,
+            'data',jsonb_build_object('email',assigned[1],'name','CSV','surname','Alias')));
+    result := public.import_profiles_client_sync_v1(ctx.occasion,command,rows,'[]');
+    PERFORM assert_eq(result->>'code','409','colliding preview requires a new preview');
+    assigned := public.preview_csv_sign_in_emails_v1(ctx.occasion,ARRAY[input,input]);
+    PERFORM assert_eq(assigned[1], 'csvpeople+1@gmail.com','first separate CSV identity');
+    PERFORM assert_eq(assigned[2], 'csvpeople+2@gmail.com','second separate CSV identity');
+    rows := jsonb_set(rows,'{0,data,email}',to_jsonb(assigned[1]));
+    command := gen_random_uuid();
+    result := public.import_profiles_client_sync_v1(ctx.occasion,command,rows,'[]');
+    PERFORM assert_eq(result->>'code','200','fresh CSV preview imports separate account');
+    PERFORM assert_eq(public.import_profiles_client_sync_v1(ctx.occasion,command,rows,'[]')::text,
+        result::text,'completed CSV command replays without reallocating');
+    PERFORM assert_eq((SELECT email_delivery FROM public.user_info WHERE organization=org
+        AND email_readonly=assigned[1]),input,'CSV retains original delivery address');
+END $$;
