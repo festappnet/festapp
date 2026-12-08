@@ -456,6 +456,8 @@ async function qualifySupportRecovery(ceremony?: Ceremony) {
         AND code = 'ACCOUNT_MFA_RECOVERY_STARTED' AND recipient = '${originalContact}'
         AND tracking_policy = 'disabled'`) === '1', 'Recovery must notify the original contact without tracking');
     ensure(await decision(jwt) === 'account_recovery', 'The durable hold must precede session revocation');
+    // Model an opted-in account after the operator has removed its last lost passkey.
+    await sql(`INSERT INTO public.account_passkey_requirements (user_id) VALUES ('${targetId}');`);
     ensure(await redeemFile() === false, 'Recovery must close already issued private file grants');
     await expectDenied(await issueFile(), 'account_recovery');
     const approve = (actor: string, proof: string) =>
@@ -600,6 +602,8 @@ async function qualifySupportRecovery(ceremony?: Ceremony) {
     });
     ensure(ownerOnlyFinish.error, 'A generic service credential cannot complete recovery');
     ensure(await finishRecovery() === 't' && await finishRecovery() === 't', 'Completion must be safely replayable');
+    ensure(await sql(`SELECT NOT EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = '${targetId}');`) === 't',
+        'A completed recovery with no remaining passkeys must let the replacement factor govern sign-in');
     ensure(await sql(`SELECT count(*) FROM public.account_mfa_recovery_completions
       WHERE case_id = '${caseId}' AND method = '${method}' AND jsonb_array_length(approvals) = 2`) === '1',
         'Completion must retain one support receipt after releasing the hold');
@@ -1095,6 +1099,60 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         }), 'WebAuthn after password sign-in');
         ensure(await decision(upgraded.access_token) === 'allowed',
             'Client context must only unlock after the second proof');
+
+        async function signInWithBrokeredPasskey() {
+            const options = await requireJson(await signIn('options', startFields), 'Passkey settings sign-in options');
+            const handoff = await requireJson(await signIn('verify', {
+                challengeId: options.challenge_id, credential: await ceremony('get', options.options),
+            }), 'Passkey settings proof');
+            const code = new URL(handoff.callback).searchParams.get('passkey_code');
+            return await requireJson(await signIn('exchange', { ...exchange, code }), 'Passkey settings exchange');
+        }
+        const settingsLogin = await signInWithBrokeredPasskey();
+        const settingsJwt = settingsLogin.session.access_token;
+        const passkeySetting = (jwt: string, required?: boolean, owner = user.data.user.id) => rest(
+            `rpc/${required === undefined ? 'get' : 'set'}_account_passkey_required_v1`, jwt,
+            { method: 'POST', body: required === undefined ? {} : { p_required: required, p_user: owner } },
+        );
+        ensure(await requireJson(await passkeySetting(settingsJwt), 'Default passkey policy') === false,
+            'Existing accounts default to optional passkey sign-in');
+        await expectDenied(await passkeySetting(upgraded.access_token, true), 'passkey_proof_required');
+        await expectDenied(await passkeySetting(settingsJwt, true, userId), 'passkey_proof_required');
+        const brokeredSessionId = JSON.parse(decodeClaimSet(settingsJwt)).session_id;
+        await sql(`UPDATE auth.mfa_amr_claims SET updated_at = updated_at - interval '6 minutes'
+            WHERE session_id = '${brokeredSessionId}' AND authentication_method = 'passkey';`);
+        await expectDenied(await passkeySetting(settingsJwt, true), 'passkey_proof_required');
+        await sql(`UPDATE auth.mfa_amr_claims SET updated_at = updated_at + interval '6 minutes'
+            WHERE session_id = '${brokeredSessionId}' AND authentication_method = 'passkey';`);
+        await setPasskeySignIn(false);
+        await expectDenied(await passkeySetting(settingsJwt, true), 'passkey_sign_in_unavailable');
+        await setPasskeySignIn(true);
+        ensure(await requireJson(await passkeySetting(settingsJwt, true), 'Enable passkey policy') === true &&
+            await requireJson(await passkeySetting(settingsJwt), 'Required passkey policy') === true,
+            'A fresh verified passkey can persist its own account requirement');
+        const rawPasskeyOptions = await requireJson(await direct('passkeys/authentication/options'),
+            'Provider-only options for a required passkey account');
+        const rawPasskey = await requireJson(await direct('passkeys/authentication/verify', {
+            body: { challenge_id: rawPasskeyOptions.challenge_id, credential: await ceremony('get', rawPasskeyOptions.options) },
+        }), 'Provider-only proof for a required passkey account');
+        for (const jwt of [await passwordSession(), upgraded.access_token, rawPasskey.access_token]) {
+            ensure(await decision(jwt) === 'passkey_required', 'Other proofs cannot satisfy the passkey requirement');
+            await expectDenied(await rest('user_info?id=eq.' + user.data.user.id, jwt), 'passkey_required');
+        }
+        await expectDenied(await passkeySetting(upgraded.access_token, false), 'passkey_required');
+        ensure(await decision(settingsJwt) === 'allowed' &&
+            await decision(settingsJwt, false, organization + 1) === 'invalid_session',
+            'The brokered passkey remains bound to its own account and tenant');
+        const lastRequiredKey = await managePasskey('remove', { id: passkeyList[0].id }, settingsJwt);
+        ensure(lastRequiredKey.status === 409 && (await lastRequiredKey.json()).code === 'last_passkey_required',
+            'An account requiring a passkey cannot remove its last credential');
+
+        const requiredLogin = await signInWithBrokeredPasskey();
+        ensure(requiredLogin.requiresMfa === false && await decision(requiredLogin.session.access_token) === 'allowed',
+            'An account requiring a passkey can complete a new brokered sign-in');
+        ensure(await requireJson(await passkeySetting(requiredLogin.session.access_token, false), 'Disable passkey policy') === false &&
+            await decision(upgraded.access_token) === 'allowed',
+            'A fresh passkey can restore the previous sign-in methods');
 
         const webClientId = organization + ':web:' + origin;
         const webChannel = await admin.from('external_login_clients').upsert({

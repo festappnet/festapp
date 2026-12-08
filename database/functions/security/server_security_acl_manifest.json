@@ -3750,6 +3750,16 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.get_account_passkey_required_v1()": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_account_passkey_required_v1(boolean,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.resolve_mfa_channel_policy_v1(text,bigint,text,text)": {
       "anon": false,
       "authenticated": false,
@@ -4147,6 +4157,7 @@
     "database/functions/user_permissions/account_mfa_registration_handoff.sql",
     "database/functions/user_permissions/account_mfa_factor_registration.sql",
     "database/functions/user_permissions/account_mfa_factor_removal.sql",
+    "database/functions/user_permissions/account_passkey_required.sql",
     "database/functions/user_permissions/account_passkey_registration.sql",
     "database/functions/user_permissions/account_passkey_sign_in.sql",
     "database/functions/user_permissions/account_mfa_recovery.sql",

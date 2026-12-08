@@ -27,6 +27,8 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
   const key=await generateKeyPair('RS256');
   const jwk={...await exportJWK(key.publicKey),kid:'fixture-key',alg:'RS256',use:'sig'};
   let idToken='', minted=false;
+  const passkeyActor = '00000000-0000-4000-8000-000000000001';
+  let requiresPasskey = false;
   const json=(data:unknown)=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
   const calls:string[]=[];
   globalThis.fetch=async(input,init)=>{
@@ -53,6 +55,10 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
       }
       return json(/^[0-9a-f]{64}$/.test(body.p_key_hash));
     }
+    if (url.pathname.endsWith('/resolve_existing_user_session_v1')) {
+      assertEquals(body.p_user, passkeyActor);
+      return json({ organization: client.organization, requiresPasskey });
+    }
     if(url.pathname.endsWith('/google_auth_transition_v1')){
       const p=body.p_payload;
       switch(body.p_operation){
@@ -63,7 +69,8 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
         case 'provider': attempt={...attempt,status:'provider_verified',issuer:p.issuer,subject:p.subject,email:p.email,mailbox_verified:p.mailboxVerified,handoff_hash:p.handoffHash};break;
         case 'claim':
           if(attempt.status!=='provider_verified'||attempt.handoff_hash!==body.p_secret_hash||attempt.challenge!==p.challenge)return new Response(JSON.stringify({message:'invalid_provider_proof'}),{status:400});
-          attempt={...attempt,status:'awaiting_account_proof',continuation_hash:p.continuationHash};break;
+          attempt={...attempt,status:'awaiting_account_proof',continuation_hash:p.continuationHash,
+            ...(requiresPasskey ? { target_user: passkeyActor } : {})};break;
         default: throw new Error('Unexpected operation');
       }
       return json(attempt);
@@ -114,6 +121,14 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     const replay=await post('complete',body);
     assertEquals(replay.status,400);
     assertEquals(calls.includes('/auth/v1/admin/generate_link'),false);
+
+    // A linked provider identity still cannot replace the account's required passkey.
+    requiresPasskey = true;
+    attempt = { ...attempt, status: 'provider_verified' };
+    const restricted = await post('complete', body);
+    assertEquals(restricted.status, 400);
+    assertEquals(await restricted.json(), { error: 'passkey_required' });
+    assertEquals(minted, false);
   } finally {
     globalThis.fetch=originalFetch;
     for(const[k,v]of Object.entries(previous)){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}

@@ -40,6 +40,7 @@ class PendingAccountVerification {
     this.recovery = false,
     this.canReplaceFactor = false,
     this.securityKeys = const [],
+    this.passkeyRequired = false,
   });
 
   final Session _session;
@@ -48,6 +49,7 @@ class PendingAccountVerification {
   final bool recovery;
   final bool canReplaceFactor;
   final List<Factor> securityKeys;
+  final bool passkeyRequired;
 }
 
 class AccountVerificationRequired implements Exception {
@@ -335,6 +337,14 @@ class AuthService {
     final organization = AppConfig.organization;
     final decision = await _accountDecision(session, organization);
     if (decision == 'allowed') return null;
+    if (decision == 'passkey_required') {
+      return PendingAccountVerification._(
+        session,
+        organization,
+        const [],
+        passkeyRequired: true,
+      );
+    }
     if (decision == 'account_recovery') {
       final actor = await _supabase.rpc(
         'get_mfa_recovery_registration_actor_v1',
@@ -371,6 +381,27 @@ class AuthService {
       List.unmodifiable(totp),
       securityKeys: List.unmodifiable(securityKeys),
     );
+  }
+
+  static Future<void> verifyRequiredPasskey(
+    PendingAccountVerification verification, {
+    required bool Function() isActive,
+  }) async {
+    requireCurrentVerification(verification);
+    if (!verification.passkeyRequired) {
+      throw const AuthException('invalid_session');
+    }
+    final service = AccountMfaSettingsService.open();
+    try {
+      final session = await service.signInWithPasskey(
+        isActive: isActive,
+        replacingSession: verification._session,
+      );
+      _requireCurrentSession(session, verification._organization);
+      await _finalizeLogin(session);
+    } finally {
+      service.dispose();
+    }
   }
 
   static Future<void> verifyAccountWebAuthn(

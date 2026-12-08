@@ -3,6 +3,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.58.0
 export type AccountAssuranceDecision =
   | "allowed"
   | "mfa_required"
+  | "passkey_required"
   | "proof_required"
   | "account_recovery"
   | "invalid_session"
@@ -20,6 +21,7 @@ export async function accountAssurance(
   switch (data) {
     case "allowed":
     case "mfa_required":
+    case "passkey_required":
     case "proof_required":
     case "account_recovery":
     case "invalid_session":

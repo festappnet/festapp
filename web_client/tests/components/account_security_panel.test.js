@@ -134,3 +134,45 @@ test('passkey enrollment displays the mailbox and respects excluded credentials 
     assert.equal(panel.notice, 'Přihlašovací metoda byla přidána.');
     assert.equal(verificationCalls, 2);
 });
+
+test('changing the passkey requirement re-verifies the current account and protects its last key', async t => {
+    LocalizationService.translations = JSON.parse(readFileSync(
+        new URL('../../../assets/translations/cs.json', import.meta.url), 'utf8'));
+    const user = { id: 'owner' };
+    let session = { access_token: 'before', user };
+    let required = false;
+    const calls = [];
+    const panel = new AccountSecurityPanel({
+        auth: {
+            getSession: async () => ({ data: { session } }),
+            setSession: async result => { session = result; return { data: { session } }; },
+        },
+        rpc: async (name, args) => {
+            assert.equal(name, 'set_account_passkey_required_v1');
+            calls.push([session.access_token, args]);
+            required = args.p_required;
+            return { data: required };
+        },
+    }, user.id);
+    panel.passkeys = [{ id: 'credential', friendly_name: 'Google Password Manager' }];
+    panel.passkeyRequired = required;
+    panel.methods = { passkey: { offer: true, signIn: true } };
+    t.mock.method(panel, 'load', async () => {});
+    t.mock.method(PasskeyService, 'credentialSupport', () => true);
+    let brokerUser = 'another-user';
+    t.mock.method(PasskeyService, 'signIn', async () => ({
+        userId: brokerUser, organization: panel.organization, requiresMfa: false,
+        session: { access_token: 'fresh-passkey', user },
+    }));
+    const signal = new AbortController().signal;
+    await assert.rejects(panel.setPasskeyRequired(true, signal), /invalid_session/);
+    assert.deepEqual(calls, []);
+    brokerUser = user.id;
+    await panel.setPasskeyRequired(true, signal);
+    assert.deepEqual(calls, [['fresh-passkey', { p_required: true, p_user: user.id }]]);
+    panel.render();
+    assert.match(panel.root.textContent, /Passkey je při přihlášení povinná/);
+    assert.ok(![...panel.root.querySelectorAll('button')].some(button => button.textContent === 'Odebrat'));
+    await panel.setPasskeyRequired(false, signal);
+    assert.equal(panel.passkeyRequired, false);
+});

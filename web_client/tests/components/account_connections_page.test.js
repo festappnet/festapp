@@ -41,11 +41,13 @@ test('refresh replaces the displayed connections with current server data', asyn
     assert.match(f.container.textContent, /Nemáte žádné aktivní propojení/);
     f.page.dispose();
 });
-function fixture({ authenticated = true, invoke, googleStatus = async () => ({ enabled: true, linked: true }) } = {}) {
+function fixture({ authenticated = true, invoke, googleStatus = async () => ({ enabled: true, linked: true }),
+    occasionAccess = async () => ({ data: { occasions: [{ id: 99, title: 'Slavnostní ples U Lípy' }] } }) } = {}) {
     const calls = [], googleCalls = []; let listener; let unsubscribed = false;
     const client = { auth: { getSession: async () => ({ data: { session: authenticated ? { user: { id: 'verified', email: 'person@example.test' } } : null } }),
         onAuthStateChange: callback => { listener = callback; return { data: { subscription: { unsubscribe() { unsubscribed = true; } } } }; } },
-        functions: { invoke: async (name, { body }) => { assert.equal(name, 'mcp-session-exchange'); calls.push(body); return invoke ? invoke(body) : { data: body.operation === 'connections.list' ? { connections: [connection] } : { connectionId: body.connectionId, revoked: true } }; } } };
+        functions: { invoke: async (name, { body }) => { assert.equal(name, 'mcp-session-exchange'); calls.push(body); return invoke ? invoke(body) : { data: body.operation === 'connections.list' ? { connections: [connection] } : { connectionId: body.connectionId, revoked: true } }; } },
+        rpc: (name, args) => ({ abortSignal: () => occasionAccess(name, args) }) };
     const container = document.getElementById('form-page-container');
     const page = new Page(container, { client, google: { identityStatus: googleStatus, start: async intent => { googleCalls.push(intent); } } });
     return { page, container, calls, googleCalls, emit: (event, session) => listener(event, session), unsubscribed: () => unsubscribed };
@@ -54,7 +56,7 @@ test('account page has independent identity and app sections; revoke requires ex
     const f = fixture(); await f.page.init();
     assert.match(f.container.textContent, /Způsoby přihlášení/); assert.match(f.container.textContent, /Připojené aplikace/);
     assert.equal(f.container.querySelector('img'), null);
-    assert.match(f.container.textContent, /Pořadatel #8/); assert.match(f.container.textContent, /Jednotlivá akce #99/);
+    assert.match(f.container.textContent, /Pořadatel #8/); assert.match(f.container.textContent, /Slavnostní ples U Lípy/);
     f.container.querySelector('[data-revoke]').click();
     assert.equal(f.calls.length, 1); assert.equal(document.activeElement.hasAttribute('data-confirm-revoke'), true);
     assert.match(f.container.textContent, /Již provedené změny/);
@@ -62,6 +64,33 @@ test('account page has independent identity and app sections; revoke requires ex
     assert.deepEqual(f.calls.at(-1), { operation: 'connections.revoke', connectionId: connection.id });
     assert.match(f.container.textContent, /Přístup aplikace byl odebrán/); assert.match(f.container.textContent, /Nemáte žádné aktivní/);
     assert.equal(f.container.querySelector('[data-google-action]').disabled, false); f.page.dispose();
+});
+test('event titles are plain text scoped to selected IDs and inaccessible events have no ID label', async () => {
+    const { AppConfig } = await import('../../src/app_config.js');
+    const mixed = { ...connection, access: { ...connection.access, occasionIds: [99, 123] } };
+    const title = '<img src=x onerror=alert(1)>';
+    let lookup;
+    const f = fixture({ invoke: async () => ({ data: { connections: [mixed] } }),
+        occasionAccess: async (...args) => {
+            lookup = args;
+            return { data: { occasions: [{ id: 99, title }, { id: 456, title: 'Jiný ples' }] } };
+        } });
+    await f.page.init();
+    assert.deepEqual(lookup, ['get_operator_access_v1', { p_organization: AppConfig.organization }]);
+    assert.deepEqual([...f.container.querySelector('.account-connection ul').children].slice(1).map(item => item.textContent),
+        [title, 'Název akce není dostupný']);
+    assert.equal(f.container.querySelector('img'), null);
+    f.page.dispose();
+});
+test('a failed title lookup preserves the ability to revoke the connection', async () => {
+    const f = fixture({ occasionAccess: async () => ({ error: { code: '503' } }) });
+    await f.page.init();
+    assert.match(f.container.textContent, /Název akce není dostupný/);
+    assert.doesNotMatch(f.container.textContent, /#99/);
+    f.container.querySelector('[data-revoke]').click();
+    await f.page.revoke(connection.id);
+    assert.equal(f.page.connections.length, 0);
+    f.page.dispose();
 });
 test('Google failure does not hide or disable app revocation', async () => {
     const f = fixture({ googleStatus: async () => { throw new Error('unavailable'); } }); await f.page.init();

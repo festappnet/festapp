@@ -3113,6 +3113,15 @@
     "dashboard": "Otwórz Stripe Dashboard"
   },
   "AccountSecurity": {
+    "requirePasskey": "Wymagaj klucza dostępu",
+    "allowOtherSignIn": "Zezwól na inne metody logowania",
+    "passkeyRequiredOn": "Klucz dostępu jest wymagany do zalogowania.",
+    "passkeyRequiredOff": "Klucz dostępu jest opcjonalny podczas logowania.",
+    "passkeyRequiredHint": "Po włączeniu zalogujesz się tylko zapisanym kluczem dostępu na zgodnym urządzeniu i w zgodnej przeglądarce. Po tej zmianie połączone aplikacje z własnymi sesjami logowania mogą utracić dostęp.",
+    "lastPasskeyRequired": "Zezwól na inne metody logowania przed usunięciem ostatniego klucza dostępu.",
+    "passkeyRequiredSignIn": "To konto wymaga klucza dostępu do zalogowania.",
+    "passkeyRequiredBrowser": "Zaloguj się zapisanym kluczem dostępu w zgodnej przeglądarce.",
+    "passkeyRequiredOpenBrowser": "Otwórz logowanie w przeglądarce",
     "recoveryTitle": "Odzyskiwanie konta",
     "recoveryHeld": "Dostęp do konta jest ograniczony na czas odzyskiwania. Skontaktuj się z pomocą techniczną, aby ustalić kolejny krok.",
     "recoveryEnter": "Wpisz jednorazowy kod od pomocy technicznej.",
@@ -3171,7 +3180,7 @@
     "expires": "Ważne do {date}",
     "organizer": "Organizator #{id}: obecne i przyszłe wydarzenia",
     "organizerCreate": "Organizator #{id}: obecne i przyszłe wydarzenia oraz tworzenie nowych zgodnie z Twoimi uprawnieniami",
-    "occasion": "Pojedyncze wydarzenie #{id}",
+    "occasionUnavailable": "Nazwa wydarzenia jest niedostępna",
     "loginHint": "Zaloguj się na konto, aby zarządzać połączeniami.",
     "revoked": "Dostęp aplikacji został odebrany.",
     "appsUnavailable": "Zarządzanie połączeniami aplikacji nie jest tutaj dostępne."

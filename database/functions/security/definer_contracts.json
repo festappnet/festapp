@@ -3511,6 +3511,14 @@
       "signature": "public.get_account_assurance_v1(bigint,boolean)",
       "source": "database/functions/user_permissions/session_assurance.sql"
     },
+    "38b3ab131a03e57a69fe1313390e0082ba9e02b0b7ba1f7b7da0e2f9ba62ac44": {
+      "signature": "public.get_account_passkey_required_v1()",
+      "source": "database/functions/user_permissions/account_passkey_required.sql"
+    },
+    "638bfa0e3f93413002d2e94d8e30ac617ee2f8dd49421b3d46c7d3ee4f702043": {
+      "signature": "public.set_account_passkey_required_v1(boolean,uuid)",
+      "source": "database/functions/user_permissions/account_passkey_required.sql"
+    },
     "78730b7e250589180b2857b37d7f630d5d776284d010e37e84818687c37a61f6": {
       "signature": "public.resolve_mfa_channel_policy_v1(text,bigint,text,text)",
       "source": "database/functions/user_permissions/account_mfa_channel_policy.sql"
