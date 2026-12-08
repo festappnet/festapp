@@ -1,4 +1,4 @@
-import { helpActionFromWebPath, helpActionWebPath } from './help_action_routes.js';
+import { helpActionFromPath, helpActionFromWebPath, helpActionWebPath } from './help_action_routes.js';
 import { AppConfig } from '../app_config.js';
 import { SupabaseService } from './supabase_service.js';
 import { AuthService } from './auth_service.js';
@@ -13,6 +13,24 @@ export function safeAuthReturnPath(value) {
     if (typeof value === 'string' && /^\/settings\/mcp-connect\?request=[A-Za-z0-9_-]{43}$/.test(value)) return value;
     return typeof value === 'string' && /^\/(?!\/)[A-Za-z0-9/_-]*$/.test(value) && !value.includes('..') ? value : '/';
 }
+export function passkeySignInDestination(value) {
+    if (value === '/organizer-action/create') return '/login?create=1';
+    const help = helpActionFromPath(value);
+    if (help) return helpActionWebPath(help);
+    if (typeof value === 'string' && /^\/team-invitation\?token=[0-9a-f]{64}$/.test(value)) return value;
+    const target = safeAuthReturnPath(value);
+    return /^\/(?:app\/)?(?:login|signup)\/?$/.test(target) ? '/' : target;
+}
+
+export function takePasskeySignInHandoff(browser = window) {
+    const { pathname, search } = browser.location;
+    const params = new URLSearchParams(search);
+    if (!/^\/login\/?$/.test(pathname) ||
+        params.getAll('passkey').length !== 1 || params.get('passkey') !== '1') return null;
+    browser.history.replaceState(browser.history.state, '', '/');
+    return passkeySignInDestination(params.get('redirect'));
+}
+
 const key = 'festapp-google-attempt-v1';
 const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 export class GoogleAuthService {
@@ -83,22 +101,28 @@ export class GoogleAuthService {
         if (callback.error) throw new Error(callback.error === 'provider_cancelled' ? 'provider_cancelled' : 'invalid_provider_proof');
         if (!pending || pending.expires <= Date.now() || pending.attempt !== callback.attempt) throw new Error('attempt_expired');
         this._pending = pending; // continuation exists only in memory
-        const result = await this.request('complete', { ...pending, operation: 'claim', code: callback.code });
-        if (this._pending !== pending) throw new Error('attempt_expired');
-        return await this._accept(result);
+        return this._completeRequest(pending, { operation: 'claim', code: callback.code });
     }
     static async advance(operation, payload = {}, signal) {
         if (!this._pending || this._pending.expires <= Date.now()) throw new Error('attempt_expired');
         if (this._completing) return this._completing;
-        const pending = this._pending;
-        signal?.throwIfAborted();
-        this._completing = this.request('complete', { ...pending, operation, ...payload })
-            .then(result => {
-                signal?.throwIfAborted();
-                if (this._pending !== pending) throw new Error('attempt_expired');
-                return this._accept(result);
-            }).finally(() => { this._completing = null; });
+        this._completing = this._completeRequest(this._pending, { operation, ...payload }, signal)
+            .finally(() => { this._completing = null; });
         return this._completing;
+    }
+    static async _completeRequest(pending, payload, signal) {
+        signal?.throwIfAborted();
+        try {
+            const result = await this.request('complete', { ...pending, ...payload });
+            signal?.throwIfAborted();
+            if (this._pending !== pending) throw new Error('attempt_expired');
+            return await this._accept(result);
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (error.message !== 'passkey_required' || this._pending !== pending) throw error;
+            this._pending = null;
+            return { status: 'needs_passkey', returnPath: pending.returnPath };
+        }
     }
     static async _accept(result) {
         if (result.status === 'unlinked') {

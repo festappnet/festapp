@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
+import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
 import 'package:fstapp/services/google_auth_service.dart';
 import 'package:fstapp/theme_config.dart';
@@ -42,6 +43,9 @@ void main() {
     ]) {
       expect(GoogleAuthService.safeReturnPath(path), '/');
     }
+    final passkey = GoogleAuthService.passkeySignInUrl('/udalost');
+    expect(passkey.path, '/login');
+    expect(passkey.queryParameters, {'passkey': '1', 'redirect': '/udalost'});
     expect(GoogleAuthService.safeReturnPath('/r48vetrkovice2026'),
         '/r48vetrkovice2026');
     expect(
@@ -96,6 +100,8 @@ void main() {
       'authenticated': const GoogleLoginState(GoogleLoginStatus.authenticated),
       'error': const GoogleLoginState(GoogleLoginStatus.retryableError,
           error: 'attempt_expired'),
+      'passkey-required': const GoogleLoginState(GoogleLoginStatus.retryableError,
+          error: 'passkey_required', result: {'returnPath': '/udalost'}),
       'cancelled': const GoogleLoginState(GoogleLoginStatus.cancelled,
           error: 'provider_cancelled'),
     };
@@ -170,6 +176,19 @@ void main() {
               expect(find.byType(OutlinedButton), findsOneWidget,
                   reason:
                       '$width $language $dark state=${GoogleAuthService.state.value.status}');
+            }
+            if (entry.key == 'passkey-required') {
+              expect(find.text(UserStrings.googleContinue), findsNothing);
+              expect(
+                find.widgetWithText(FilledButton,
+                  UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+                findsOneWidget,
+              );
+              expect(GoogleAuthService.isContinuation, isTrue);
+              await tester.tap(find.byType(TextButton));
+              await tester.pumpAndSettle();
+              expect(find.text(UserStrings.googleContinue), findsOneWidget);
+              expect(GoogleAuthService.isContinuation, isFalse);
             }
             if (entry.key == 'mfa') {
               final form = find.byType(AuthenticatorCodeForm);

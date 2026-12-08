@@ -27,6 +27,8 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
   bool _consent = false;
   bool _showPassword = false;
   bool _securityKeyPending = false;
+  GoogleLoginState? _passkeyHandoff;
+  bool _openingPasskey = false;
   final _email = TextEditingController(),
       _password = TextEditingController(),
       _name = TextEditingController(),
@@ -44,6 +46,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       GoogleAuthService.finishPending();
+      if (mounted) _schedulePasskeyHandoff(GoogleAuthService.state.value);
     });
   }
 
@@ -56,6 +59,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
       });
     }
     _suggestProfile(state);
+    _schedulePasskeyHandoff(state);
     if (state.status == GoogleLoginStatus.authenticated &&
         !GoogleAuthService.navigationClaimed &&
         ModalRoute.of(context)?.isCurrent != false) {
@@ -63,6 +67,37 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
       _navigateAuthenticated();
     }
     setState(() {});
+  }
+
+  void _schedulePasskeyHandoff(GoogleLoginState state) {
+    if (!kIsWeb ||
+        !AppConfig.isWebclientSupported ||
+        !state.requiresPasskey ||
+        identical(_passkeyHandoff, state)) {
+      return;
+    }
+    _passkeyHandoff = state;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(GoogleAuthService.state.value, state) &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        _openPasskeySignIn(state);
+      }
+    });
+  }
+
+  Future<void> _openPasskeySignIn(GoogleLoginState state) async {
+    if (_openingPasskey) return;
+    setState(() => _openingPasskey = true);
+    try {
+      final returnPath =
+          widget.returnPath ?? state.result['returnPath'] as String?;
+      await LaunchUrlService.openExternalUrl(
+        GoogleAuthService.passkeySignInUrl(returnPath).toString(),
+        inCurrentWindow: kIsWeb,
+      );
+    } finally {
+      if (mounted) setState(() => _openingPasskey = false);
+    }
   }
 
   Future<void> _navigateAuthenticated() async {
@@ -129,8 +164,6 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
         'attempt_expired' => UserStrings.googleExpired,
         'account_proof_failed' => UserStrings.googleProofError,
         'mfa_required' => UserStrings.googleMfa,
-        'passkey_required' =>
-          UserStrings.accountSecurity('passkeyRequiredSignIn'),
         _ => UserStrings.googleError
       };
   @override
@@ -138,6 +171,30 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
     final state = GoogleAuthService.state.value;
     if (!_enabled && state.status == GoogleLoginStatus.idle) {
       return const SizedBox.shrink();
+    }
+    if (state.requiresPasskey) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Text(UserStrings.accountSecurity('passkeyRequiredSignIn'),
+                textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed:
+                  _openingPasskey ? null : () => _openPasskeySignIn(state),
+              child: Text(
+                  UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+            ),
+            TextButton(
+              onPressed: _openingPasskey
+                  ? null
+                  : GoogleAuthService.cancelPasskeyHandoff,
+              child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+            ),
+          ],
+        ),
+      );
     }
     final busy = state.status == GoogleLoginStatus.openingGoogle ||
         state.status == GoogleLoginStatus.completing ||
@@ -173,15 +230,6 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                             padding: const EdgeInsets.only(bottom: 16),
                             child: Text(_error(state.error),
                                 textAlign: TextAlign.center))),
-                  if (state.error == 'passkey_required')
-                    TextButton(
-                      onPressed: () => LaunchUrlService.openExternalUrl(
-                        Uri.parse(AppConfig.webLink).resolve('/login').toString(),
-                        inCurrentWindow: kIsWeb,
-                      ),
-                      child: Text(UserStrings.accountSecurity(
-                          'passkeyRequiredOpenBrowser')),
-                    ),
                   if (_navigationFailed)
                     TextButton(
                         onPressed: () {

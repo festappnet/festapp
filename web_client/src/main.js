@@ -3,7 +3,7 @@ import { isEmbed, applyEmbedContext } from './services/embed_context.js';
 import './embed.css';
 import { handleHelpAction } from './startup/help_action.js';
 import { handleOrganizerIntent } from './startup/organizer_intent.js';
-import { GoogleAuthService } from './services/google_auth_service.js';
+import { GoogleAuthService, takePasskeySignInHandoff } from './services/google_auth_service.js';
 import { LoginModal } from './components/users/login_modal.js';
 import { AuthService } from './services/auth_service.js';
 applyEmbedContext();
@@ -90,10 +90,12 @@ class Main {
                 catch (error) { modal.googleError = error.message; modal._setView('login'); }
             } else if (!isEmbed() && !publicCheckout) {
                 const pending = await AuthService.resumeVerification().catch(() => null);
-                if (pending) {
+                const passkeyHandoff = takePasskeySignInHandoff();
+                if (pending || passkeyHandoff !== null) {
                     const modal = new LoginModal();
                     document.body.appendChild(modal);
-                    modal._showVerification(pending);
+                    if (pending) modal._showVerification(pending);
+                    else void modal.showPasskeySignIn(passkeyHandoff);
                     resumedVerification = true;
                 }
             }

@@ -81,10 +81,37 @@ test('sign-in restores administration only from the generic home entry', async t
         modal.remove();
     });
 
+    await t.test('Google passkey requirement opens verification immediately and keeps retry in place', async t => {
+        globalThis.window = dom.window;
+        navigations = [];
+        const { PasskeyService } = await import('../../src/services/passkey_service.js');
+        t.mock.method(PasskeyService, 'capability', async () => true);
+        let attempts = 0;
+        t.mock.method(AuthService, 'loginWithPasskey', async (_signal, pending) => {
+            assert.equal(pending, undefined);
+            attempts++;
+            if (attempts === 1) throw new DOMException('Dismissed', 'NotAllowedError');
+        });
+        const modal = new LoginModal();
+        document.body.append(modal);
+        modal.showGoogleResult({ status: 'needs_passkey', returnPath: '/' });
+        await new Promise(resolve => setImmediate(resolve));
+        const button = modal.authContainer.querySelector('#passkey-start');
+        assert.equal(attempts, 1);
+        assert.equal(modal.authContainer.querySelector('#login-form'), null);
+        assert.equal(modal.authContainer.querySelector('.passkey-feedback').textContent, 'FeatureUser.passkeyCancelled');
+        assert.equal(document.activeElement, button);
+        await modal._startPasskey();
+        assert.equal(attempts, 2);
+        assert.deepEqual(navigations, ['remembered']);
+        modal.remove();
+    });
+
     await t.test('Google security-key continuation submits an assertion instead of a code', async t => {
         const { PasskeyService } = await import('../../src/services/passkey_service.js');
         const { GoogleAuthService } = await import('../../src/services/google_auth_service.js');
         const modal = new LoginModal();
+        document.body.append(modal);
         modal.currentView = 'mfa';
         const options = { challenge: 'fixture' };
         const assertion = { id: 'fixture-credential' };
@@ -106,6 +133,7 @@ test('sign-in restores administration only from the generic home entry', async t
         const show = t.mock.method(modal, 'showGoogleResult', result => assert.equal(result, completed));
         await modal._advanceWebAuthn();
         assert.equal(show.mock.callCount(), 1);
+        modal.remove();
     });
 
     await t.test('a held account can enroll a replacement without completing login', async t => {

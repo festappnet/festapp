@@ -37,6 +37,39 @@ test('claim has one flight, consumes tab verifier and keeps continuation only in
   assert.equal(first,second);await first;assert.equal(requests,1);assert.equal(sessionStorage.length,0);assert.equal(Service._pending.continuation,'rotating-secret');
  }finally{Service.request=request;Service.cancel();}
 });
+test('a Google claim requiring passkey discards its proof and retains its destination', async t => {
+  const finalize = t.mock.method(AuthService, 'completeExternalLogin', async () => {});
+  t.mock.method(Service, 'request', async () => { throw new Error('passkey_required'); });
+  sessionStorage.setItem('festapp-google-attempt-v1', JSON.stringify({
+    attempt: 'fixture', verifier: 'fixture-verifier', expires: Date.now() + 600000, returnPath: '/event',
+  }));
+  assert.deepEqual(await Service.complete({ attempt: 'fixture', code: 'handoff' }), {
+    status: 'needs_passkey', returnPath: '/event',
+  });
+  assert.equal(finalize.mock.callCount(), 0);
+  assert.equal(sessionStorage.length, 0);
+  await assert.rejects(Service.advance('prove_existing'), /attempt_expired/);
+});
+
+test('the Flutter passkey handoff is one-shot and only forwards first-party destinations', async () => {
+  const { takePasskeySignInHandoff } = await import('../../src/services/google_auth_service.js');
+  for (const [redirect, expected] of [
+    ['/event', '/event'],
+    ['/organizer-action/create', '/login?create=1'],
+    ['/help-action/tickets', '/events?help=tickets'],
+    ['//elsewhere.invalid', '/'],
+    ['/form/test?token=private', '/'],
+  ]) {
+    history.replaceState(null, '', '/login?passkey=1&redirect=' + encodeURIComponent(redirect));
+    assert.equal(takePasskeySignInHandoff(), expected);
+    assert.equal(window.location.pathname, '/');
+    assert.equal(takePasskeySignInHandoff(), null);
+  }
+  history.replaceState(null, '', '/form/test?passkey=1');
+  assert.equal(takePasskeySignInHandoff(), null);
+  assert.equal(window.location.search, '?passkey=1');
+});
+
 test('expired and cross-attempt callbacks cannot call the broker',async()=>{
  const request=Service.request;Service.request=async()=>{throw Error('must not invoke');};
  try{
