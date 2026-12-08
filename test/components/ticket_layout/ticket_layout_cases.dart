@@ -338,6 +338,56 @@ void main() {
     },
   );
 
+  test('editor resolves a missing logo while saved preview stays strict', () async {
+    const logoUrl = 'https://a.img.festapp.net/editor/missing-logo.png';
+    final template = document();
+    var status = 404;
+    final images = ImageControlClient(
+      endpoint: 'https://image-api.festapp.net',
+      projectId: 'default',
+      httpClient: MockClient((request) async {
+        expect(request.url.toString(), logoUrl);
+        return http.Response('', status);
+      }),
+    );
+    final service = TicketLayoutService(
+      downloadImage: images.download,
+      transport: (_) async => {
+        'resourceProtocol': 3,
+        'template': template.toJson(),
+        'preset': template.toJson(),
+        'fontIds': [legacyTicketFontIds[template.font]],
+        'scenarios': fixture['scenarios'],
+        'catalog': [],
+        'logoUrl': logoUrl,
+      },
+    );
+
+    for (final missingStatus in [404, 410]) {
+      status = missingStatus;
+      final preview = await service.resolve(7, 'wide', null, null);
+      addTearDown(preview.dispose);
+      expect(preview.logo, isNull);
+      expect(preview.qrSize, greaterThan(0));
+    }
+
+    status = 404;
+    await expectLater(
+      service.resolve(7, 'wide', null, null, readOnly: true),
+      throwsA(
+        isA<ImageDownloadException>().having((e) => e.status, 'status', 404),
+      ),
+    );
+
+    status = 500;
+    await expectLater(
+      service.resolve(7, 'wide', null, null),
+      throwsA(
+        isA<ImageDownloadException>().having((e) => e.status, 'status', 500),
+      ),
+    );
+  });
+
   test('draft ticket preview context scopes resolve and PDF but not catalog or saved previews', () async {
     final calls = <Map<String, dynamic>>[];
     final service =

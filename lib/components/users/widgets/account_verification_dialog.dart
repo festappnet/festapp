@@ -120,7 +120,7 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
     canPop: !_busy,
     child: AlertDialog(
       shape: appDialogShape,
-      title: Text(UserStrings.signIn),
+      title: Text(UserStrings.accountSecurity('passkeyVerificationTitle')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,7 +143,7 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
         FilledButton(
           onPressed: _busy ? null : _continue,
           child: Text(widget.canUsePasskey
-              ? UserStrings.passkeySignIn
+              ? UserStrings.accountSecurity('verifyWithPasskey')
               : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
         ),
       ],
