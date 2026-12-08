@@ -1,3 +1,4 @@
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
 import 'package:fstapp/services/decimal_input.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
@@ -8,6 +9,8 @@ import 'package:fstapp/components/eshop/orders_strings.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/html/html_helper.dart';
+import 'product_buyer_fields_editor.dart';
+import 'product_buyer_fields_summary.dart';
 import 'product_detail_editor_dialog.dart';
 import 'ticket_editor_widgets.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -207,10 +210,25 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
     );
   }
 
+  Future<void> _editBuyerFields() async {
+    final saved = await ProductBuyerFieldsEditor.show(context, widget.product);
+    if (!mounted || saved == null) return;
+    _refresh(() {
+      widget.replaceProduct(widget.product.copyWith(
+        buyerFields: saved.buyerFields,
+        maxPerParticipant: saved.maxPerParticipant,
+      ));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasDeposit = FeatureService.isFeatureEnabled(
       FeatureConstants.deposit,
+    );
+    final orderedCount = TicketEditorWidgets.formatOrderedCount(
+      widget.product.orderedCount,
+      widget.product.maximum,
     );
     final title = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -236,13 +254,22 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
           children: [
             const Icon(Icons.stacked_bar_chart, size: 16),
             const SizedBox(width: 4),
-            SelectableText(
-              TicketEditorWidgets.formatOrderedCount(
-                widget.product.orderedCount,
-                widget.product.maximum,
+            Flexible(
+              child: SelectableText(
+                '${OrdersStrings.gridOrdered}: $orderedCount',
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 8),
+        ProductBuyerFieldsSummary(product: widget.product),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: _editBuyerFields,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            label: Text('ProductBuyerFields.title'.tr()),
+          ),
         ),
       ],
     );

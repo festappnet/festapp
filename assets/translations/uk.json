@@ -1,5 +1,16 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Ліміт на учасника",
+    "limitUnits": {
+      "one": "{count} одиниця",
+      "few": "{count} одиниці",
+      "many": "{count} одиниць",
+      "other": "{count} одиниці"
+    },
+    "questions": "Запитання для покупців",
+    "addQuestion": "Додати запитання",
+    "optional": "Необов’язкова відповідь",
+    "moveDown": "Перемістити вниз",
     "title": "Дані про товар",
     "addNote": "Додати поле для примітки",
     "addChoice": "Додати вибір одного варіанта",

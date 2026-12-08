@@ -11,6 +11,7 @@ import 'package:fstapp/components/forms/views/form_editor_outline.dart';
 import 'package:fstapp/components/forms/views/form_page.dart';
 import 'package:fstapp/components/forms/widgets_editor/form_fields_navigation_controller.dart';
 import 'package:fstapp/components/forms/widgets_editor/product_buyer_fields_editor.dart';
+import 'package:fstapp/components/forms/widgets_editor/product_type_editor.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
@@ -129,7 +130,96 @@ void main() {
   );
 
 
+  testWidgets(
+    'read-only product preview shows buyer questions without edit controls',
+    (tester) async {
+      final field = FormFieldDraft(
+        type: 'product_type',
+        productType: ProductTypeModel(
+          title: 'Trička',
+          products: [
+            ProductModel(
+              id: 10,
+              title: 'Tričko',
+              price: 300,
+              currencyCode: 'CZK',
+              maxPerParticipant: 6,
+              allowsQuantity: true,
+              buyerFields: [
+                ProductBuyerField(
+                  id: 'size',
+                  type: ProductBuyerFieldType.select,
+                  label: 'Velikost',
+                  required: true,
+                  options: const [
+                    ProductBuyerChoice(id: 's', label: 'S'),
+                    ProductBuyerChoice(id: 'm', label: 'M'),
+                  ],
+                ),
+                ProductBuyerField(
+                  id: 'note',
+                  type: ProductBuyerFieldType.text,
+                  label: 'Věnování',
+                  required: false,
+                ),
+              ],
+            ),
+            ProductModel(
+              id: 11,
+              title: 'Vstupné',
+              price: 250,
+              currencyCode: 'CZK',
+              maxPerParticipant: 6,
+              allowsQuantity: false,
+            ),
+          ],
+        ),
+      );
+      final environment = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: (jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ) as Map).cast<String, dynamic>(),
+      );
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 320,
+                child: Builder(
+                  builder: (context) =>
+                      ProductTypeEditorWidgets.buildProductTypeReadOnly(
+                        context,
+                        field,
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Velikost · Povinná odpověď', findRichText: true), findsOne);
+      expect(find.text('S, M'), findsOne);
+      expect(find.text('Maximum kusů na účastníka: 6'), findsOne);
+      expect(find.text('Maximum kusů na účastníka: 1'), findsOne);
+      expect(find.text('Věnování', findRichText: true), findsOne);
+      expect(find.text('Údaje k produktu'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('product editor opts in to quantity and retains existing question IDs', (tester) async {
+    tester.view.physicalSize = const Size(360, 560);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final product = ProductModel(
       title: 'Festivalové tričko',
       allowsQuantity: true,
@@ -162,23 +252,34 @@ void main() {
     }
 
     await tapText('Upravit tričko');
-    await tapText('Povolit nákup více kusů');
     final limit = find.byType(DropdownButtonFormField<int>);
-    expect(tester.state<FormFieldState<int>>(limit).value, 2);
-    await tester.ensureVisible(limit);
+    expect(tester.state<FormFieldState<int>>(limit).value, 1);
+    expect(find.text('1 kus'), findsOneWidget);
+    expect(find.text('Limit na účastníka'), findsOneWidget);
+    expect(find.text('Vzkaz'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
     await tester.tap(limit);
     await tester.pumpAndSettle();
-    await tapText('5');
-    await tapText('Povolit nákup více kusů');
-    expect(limit, findsNothing);
-    await tapText('Povolit nákup více kusů');
+    expect(find.text('2 kusy'), findsOneWidget);
+    await tapText('5 kusů');
     expect(tester.state<FormFieldState<int>>(limit).value, 5);
-    await tapText('Přidat výběr více možností');
+    expect(find.text('5 kusů'), findsOneWidget);
+
+    await tapText('Přidat otázku');
+    await tapText('Výběr více možností');
     final fields = find.byType(TextFormField);
-    await tester.ensureVisible(fields.at(1));
-    await tester.enterText(fields.at(1), 'Doplňky');
-    await tester.ensureVisible(fields.at(2));
-    await tester.enterText(fields.at(2), 'Visačka');
+    expect(fields, findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ListTile, 'Název otázky'));
+    await tester.pumpAndSettle();
+    expect(fields, findsNothing);
+    await tapText('Uložit');
+    expect(saved, isNull);
+    expect(fields, findsNWidgets(2));
+
+    await tester.ensureVisible(fields.first);
+    await tester.enterText(fields.first, 'Doplňky');
+    await tester.ensureVisible(fields.last);
+    await tester.enterText(fields.last, 'Visačka');
     await tapText('Uložit');
 
     expect(saved?.maxPerParticipant, 5);

@@ -1,5 +1,14 @@
 {
   "ProductBuyerFields": {
+    "limitPerAttendee": "Limit pro Person",
+    "limitUnits": {
+      "one": "{count} Stück",
+      "other": "{count} Stück"
+    },
+    "questions": "Fragen für Käufer",
+    "addQuestion": "Frage hinzufügen",
+    "optional": "Optionale Antwort",
+    "moveDown": "Nach unten verschieben",
     "title": "Angaben zum Produkt",
     "addNote": "Notizfeld hinzufügen",
     "addChoice": "Einfachauswahl hinzufügen",

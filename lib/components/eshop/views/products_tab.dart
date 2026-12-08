@@ -59,6 +59,9 @@ class _ProductsTabState extends State<ProductsTab>
 
   bool get _dirty => _controller?.hasUnsavedChanges ?? false;
 
+  bool get _canConfigureBuyerFields =>
+      !RightsService.isDemoReadOnly && RightsService.canUpdateOrders();
+
   @override
   void initState() {
     super.initState();
@@ -155,11 +158,11 @@ class _ProductsTabState extends State<ProductsTab>
   }
 
   Future<void> _openBuyerFields(ProductModel product) async {
-    if (_dirty || _dialogOpen || !RightsService.canUpdateOrders()) return;
+    if (_dirty || _dialogOpen || !_canConfigureBuyerFields) return;
     _dialogOpen = true;
     try {
       final draft = await ProductBuyerFieldsEditor.show(context, product);
-      if (draft == null || !mounted || !RightsService.canUpdateOrders()) return;
+      if (draft == null || !mounted || !_canConfigureBuyerFields) return;
       await ExceptionHandler.guard(context, futureFunction: () =>
           DbEshop.commands.saveProduct({
             'id': product.id,
@@ -407,23 +410,31 @@ class _ProductsTabState extends State<ProductsTab>
       ),
     );
 
-    newController.columns.add(TrinaColumn(
-      title: 'ProductBuyerFields.title'.tr(),
-      field: EshopColumnIds.PRODUCT_MODEL_REFERENCE,
-      type: TrinaColumnType.text(),
-      readOnly: true,
-      enableSorting: false,
-      enableFilterMenuItem: false,
-      renderer: (cell) {
-        final record = cell.cell.value as ProductGridRecord;
-        return TextButton(
-          onPressed: RightsService.canUpdateOrders() && !_dirty
-              ? () => _openBuyerFields(record.product)
-              : null,
-          child: Text('ProductBuyerFields.title'.tr()),
-        );
-      },
-    ));
+    if (_canConfigureBuyerFields) {
+      final productTitleIndex = newController.columns.indexWhere(
+        (column) => column.field == EshopColumnIds.PRODUCT_TITLE,
+      );
+      newController.columns.insert(
+        productTitleIndex + 1,
+        TrinaColumn(
+          title: 'ProductBuyerFields.title'.tr(),
+          field: EshopColumnIds.PRODUCT_MODEL_REFERENCE,
+          type: TrinaColumnType.text(),
+          readOnly: true,
+          enableSorting: false,
+          enableFilterMenuItem: false,
+          renderer: (cell) {
+            final record = cell.cell.value as ProductGridRecord;
+            return TextButton(
+              onPressed: _canConfigureBuyerFields && !_dirty
+                  ? () => _openBuyerFields(record.product)
+                  : null,
+              child: Text('ProductBuyerFields.title'.tr()),
+            );
+          },
+        ),
+      );
+    }
 
     newController.reloadGeneration.addListener(_explicitReloaded);
 
