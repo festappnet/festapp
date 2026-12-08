@@ -5,21 +5,6 @@
     "contact": "info@vstupenky.online",
     "references": [
       {
-        "id": "skautsky-ples-2027-01-16",
-        "name": "Skautský ples 2027 (Baška)",
-        "publicUrl": "https://vstupenky.online/form/5tc4bfvv",
-        "sourceType": "public_event_listing",
-        "sourceUrl": "https://vstupenky.online/events",
-        "quote": null,
-        "author": null,
-        "metric": null,
-        "image": "/organizers-media/skautsky-ples-2027-01-16.jpg",
-        "dateLabel": "16. januára 2027",
-        "date": "2027-01-16",
-        "sourceImage": "https://img.festapp.net/images/1072653/1794851568688-bmv7my-1794851568426.jpg",
-        "verifiedAt": "2026-12-08"
-      },
-      {
         "id": "farni-ples-2027",
         "name": "Farní ples 2027",
         "publicUrl": "https://vstupenky.online/form/farni-ples-2027",
@@ -77,6 +62,21 @@
         "dateLabel": "29. januára 2027",
         "date": "2027-01-29",
         "sourceImage": "https://img.festapp.net/images/1072648/1795028112490-gw184l-1795028112068.jpg",
+        "verifiedAt": "2026-12-08"
+      },
+      {
+        "id": "country-bal-vetrkovice-2026",
+        "name": "Country bál Větřkovice 2026",
+        "sourceType": "public_event_listing",
+        "sourceUrl": "https://vstupenky.online/events",
+        "quote": null,
+        "author": null,
+        "metric": null,
+        "image": "/organizers-media/country-bal-vetrkovice-2026.jpg",
+        "dateLabel": "14. novembra 2026",
+        "date": "2026-11-14",
+        "statusLabel": "Archív",
+        "sourceImage": "https://img.festapp.net/images/32316/1772094968899-r0cg0z-1772094968608.jpg",
         "verifiedAt": "2026-12-08"
       }
     ],
