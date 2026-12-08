@@ -178,17 +178,48 @@ void main() {
                       '$width $language $dark state=${GoogleAuthService.state.value.status}');
             }
             if (entry.key == 'passkey-required') {
+              await tester.pumpAndSettle();
+              final dialog = find.byType(AlertDialog);
+              expect(dialog, findsOneWidget);
               expect(find.text(UserStrings.googleContinue), findsNothing);
               expect(
-                find.widgetWithText(FilledButton,
-                  UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+                find.descendant(
+                  of: dialog,
+                  matching: find.widgetWithText(FilledButton,
+                    UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+                ),
                 findsOneWidget,
               );
               expect(GoogleAuthService.isContinuation, isTrue);
-              await tester.tap(find.byType(TextButton));
+              await tester.tap(find.descendant(
+                of: dialog, matching: find.byType(TextButton),
+              ));
               await tester.pumpAndSettle();
+              expect(dialog, findsNothing);
               expect(find.text(UserStrings.googleContinue), findsOneWidget);
               expect(GoogleAuthService.isContinuation, isFalse);
+              if (width == 360 && language == 'cs' && !dark) {
+                var attempts = 0;
+                final verified = showPasskeyVerification(
+                  panelContext,
+                  autoStart: true,
+                  verify: (_) async {
+                    if (++attempts == 1) throw StateError('cancelled');
+                    return true;
+                  },
+                  openBrowser: () async => fail('Browser handoff was unexpected'),
+                );
+                await tester.pumpAndSettle();
+                expect(attempts, 1);
+                expect(find.text(UserStrings.accountSecurity('error')), findsOneWidget);
+                await tester.tap(find.descendant(
+                  of: dialog, matching: find.byType(FilledButton),
+                ));
+                await tester.pumpAndSettle();
+                expect(attempts, 2);
+                expect(await verified, isTrue);
+                expect(dialog, findsNothing);
+              }
             }
             if (entry.key == 'mfa') {
               final form = find.byType(AuthenticatorCodeForm);

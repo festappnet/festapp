@@ -329,10 +329,11 @@ class GoogleAuthService {
         result: {...state.value.result, 'status': 'needs_account_proof'});
   }
 
-  static void cancelPasskeyHandoff() {
-    if (state.value.requiresPasskey) {
-      state.value = const GoogleLoginState(GoogleLoginStatus.idle);
-    }
+  static void finishPasskeyHandoff(GoogleLoginState pending, bool authenticated) {
+    if (!identical(state.value, pending) || !pending.requiresPasskey) return;
+    state.value = authenticated
+        ? GoogleLoginState(GoogleLoginStatus.authenticated, result: pending.result)
+        : const GoogleLoginState(GoogleLoginStatus.idle);
   }
 
   static Uri passkeySignInUrl(String? returnPath) =>
