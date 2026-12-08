@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "beb2f6df4239257a1e2c3a0232ec22c4a92b43c6eabe8f422c653dfd586eae3d",
+  "sourceDigest": "06f5dd5a804efeb17f8e9a358d3c93fb50c6f85e058942ac894226d750846371",
   "permissions": [
     {
       "scope": "festapp:information:read",
