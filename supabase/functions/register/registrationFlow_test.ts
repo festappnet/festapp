@@ -69,3 +69,22 @@ Deno.test("registration rejects success without an auditable user id", async () 
   });
   assertEquals(sent, []);
 });
+
+Deno.test("registration retries send the user to sign-in without delivering again", async () => {
+  const result = await finishRegistration({
+    creationResult: { data: { code: 200, id: "original-user" }, error: null },
+    replayed: true,
+    userEmail: "fixture@gmail.com",
+    organizationId: 1,
+    appName: "Festapp",
+    code: "111111",
+    platformLinksHtml: "",
+    defaultEmail: "sender@example.invalid",
+  }, () => {
+    throw new Error("A repeated registration must not deliver again");
+  });
+  assertEquals(result, {
+    status: 200,
+    body: { code: 409, email: "fixture@gmail.com" },
+  });
+});

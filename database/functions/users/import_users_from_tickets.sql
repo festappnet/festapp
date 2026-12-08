@@ -35,6 +35,7 @@ DECLARE
     storno_record RECORD;
     deleted_user_info RECORD;
     update_report_info RECORD;
+    v_identity jsonb;
 BEGIN
     -- 1. Get the organization_id from the occasion
     SELECT organization INTO v_organization_id FROM public.occasions WHERE id = p_occasion_id;
@@ -211,9 +212,12 @@ UPDATE public.user_info
         -- ========================================================
         ELSE
             -- 1. Check if user exists globally by email
-            SELECT id INTO v_user_id
-            FROM public.user_info
-            WHERE email_readonly = user_email AND organization = v_organization_id;
+            PERFORM pg_catalog.pg_advisory_xact_lock(
+                pg_catalog.hashtextextended('user-sign-in-email:' || v_organization_id::text, 0)
+            );
+            v_identity := public.lookup_sign_in_email_internal(v_organization_id,user_email);
+            v_user_id := CASE WHEN v_identity->>'status' = 'exact'
+                THEN (v_identity->>'userId')::uuid END;
 
             IF v_user_id IS NOT NULL THEN
                 -- USER EXISTS GLOBALLY
@@ -277,19 +281,20 @@ UPDATE public.user_info
                 END IF;
             ELSE
                 -- NEW USER CREATION
-                user_data := jsonb_build_object('name', user_name, 'surname', user_surname, 'email', user_email, 'sex', user_sex);
+                new_email := public.allocate_user_sign_in_email(v_organization_id, user_email);
+                user_data := jsonb_build_object('name', user_name, 'surname', user_surname, 'email', new_email, 'sex', user_sex);
 --                IF v_text1 IS NOT NULL THEN user_data := user_data || jsonb_build_object('text1', v_text1); END IF;
 --                IF v_text2 IS NOT NULL THEN user_data := user_data || jsonb_build_object('text2', v_text2); END IF;
 --                IF v_birthDate IS NOT NULL THEN user_data := user_data || jsonb_build_object('birthDate', v_birthDate); END IF;
 
                 v_user_id := create_user_in_organization_with_data_pure(
-                    v_organization_id, user_email, user_email,
+                    v_organization_id, new_email, user_email,
                     gen_random_uuid()::text, user_data
                 );
                 PERFORM public.add_user_to_occasion_internal_v1(p_occasion_id, v_user_id);
                 UPDATE public.occasion_users SET ticket = ticket_record.ticket_id WHERE "user" = v_user_id AND occasion = p_occasion_id;
 
-                inserted_users := array_append(inserted_users, jsonb_build_object('id', v_user_id, 'email', user_email, 'name', user_name, 'surname', user_surname));
+                inserted_users := array_append(inserted_users, jsonb_build_object('id', v_user_id, 'email', new_email, 'name', user_name, 'surname', user_surname));
             END IF;
         END IF;
     END LOOP;

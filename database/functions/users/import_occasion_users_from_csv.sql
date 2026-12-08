@@ -26,6 +26,7 @@ DECLARE
     v_updated integer := 0;
     v_deleted integer := 0;
     v_global_before jsonb;
+    v_identity jsonb;
 BEGIN
     SELECT o.unit, u.organization
       INTO v_unit_id, v_organization_id
@@ -139,53 +140,37 @@ BEGIN
         v_is_occasion_member := false;
 
         IF v_user_id IS NULL THEN
-            -- Resolve against the occasion first. This makes a retry or a
-            -- stale client safe: add_user_to_occasion must never replace an
-            -- existing occasion row with profile data.
-            SELECT ou."user"
-              INTO v_user_id
-              FROM public.occasion_users ou
-              JOIN public.user_info ui ON ui.id = ou."user"
-             WHERE ou.occasion = p_occasion_id
-               AND lower(btrim(COALESCE(ui.email_readonly,
-                                        ou.data->>'email'))) = v_email
-             ORDER BY ou.created_at
-             LIMIT 1;
-
-            v_is_occasion_member := v_user_id IS NOT NULL;
-
-            -- A CSV create may also refer to an organization user who simply
-            -- is not on this occasion yet. Reuse that identity before creating
-            -- a new Auth user.
-            IF v_user_id IS NULL THEN
-                SELECT ui.id
-                  INTO v_user_id
-                 FROM public.user_info ui
-                 WHERE ui.organization = v_organization_id
-                   AND lower(btrim(ui.email_readonly)) = v_email
-                 ORDER BY ui.created_at
-                 LIMIT 1;
-            END IF;
-
-            IF v_user_id IS NULL AND EXISTS (
-                SELECT 1 FROM public.user_info ui
-                 WHERE ui.organization = v_organization_id
-                   AND lower(btrim(ui.email_readonly)) = v_email
-            ) THEN
-                -- The client assigns deterministic +N account emails for a
-                -- CSV batch. Reassigning one here would make a later retry
-                -- point at a different person. Without a stable external ID,
-                -- reject the stale/colliding input instead of guessing identity.
+            IF v_row->'expect_new' = 'true'::jsonb AND
+               public.lookup_sign_in_email_internal(v_organization_id,v_email)->>'status' <> 'absent' THEN
                 RAISE EXCEPTION 'ACCOUNT_EMAIL_ALREADY_EXISTS';
             END IF;
-
-            IF v_user_id IS NULL THEN
-                SELECT au.id
+            IF v_row->'expect_new' IS DISTINCT FROM 'true'::jsonb THEN
+                -- Resolve against the occasion first. This makes a retry or a
+                -- stale client safe: add_user_to_occasion must never replace an
+                -- existing occasion row with profile data.
+                SELECT ou."user"
                   INTO v_user_id
-                  FROM auth.users au
-                 WHERE lower(au.email) = lower(v_organization_id::text || '+' || v_email)
-                 ORDER BY au.created_at
+                  FROM public.occasion_users ou
+                  JOIN public.user_info ui ON ui.id = ou."user"
+                 WHERE ou.occasion = p_occasion_id
+                   AND lower(btrim(COALESCE(ui.email_readonly,
+                                            ou.data->>'email'))) = v_email
+                 ORDER BY ou.created_at
                  LIMIT 1;
+
+                v_is_occasion_member := v_user_id IS NOT NULL;
+
+                IF v_user_id IS NULL THEN
+                    v_identity := public.lookup_sign_in_email_internal(v_organization_id,v_email);
+                    v_user_id := CASE v_identity->>'status'
+                        WHEN 'exact' THEN (v_identity->>'userId')::uuid
+                        WHEN 'reserved' THEN (v_identity->>'reservedAuthId')::uuid
+                    END;
+                    IF v_user_id IS NULL AND v_identity->>'status' <> 'absent' THEN
+                        RAISE EXCEPTION 'ACCOUNT_EMAIL_ALREADY_EXISTS';
+                    END IF;
+                END IF;
+
             END IF;
 
             IF v_user_id IS NULL THEN

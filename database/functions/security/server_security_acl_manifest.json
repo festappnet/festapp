@@ -4049,6 +4049,36 @@
       "anon": true,
       "authenticated": true,
       "service_role": true
+    },
+    "public.resolve_password_sign_in_alias_v1(bigint,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.resolve_password_reset_account_v1(bigint,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.preview_csv_sign_in_emails_v1(bigint,text[])": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.lookup_sign_in_email_internal(bigint,text,text[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.sign_in_email_dot_key_internal(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.allocate_user_sign_in_email(bigint,text,text[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4127,7 +4157,9 @@
     "database/functions/buyer_email/commands.sql",
     "database/functions/buyer_email/delivery.sql",
     "database/functions/eshop_orders/product_buyer_answers.sql",
-    "database/functions/users/set_user_password_token.sql"
+    "database/functions/users/set_user_password_token.sql",
+    "database/functions/users/sign_in_email_policy.sql",
+    "database/functions/users/preview_csv_sign_in_emails.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

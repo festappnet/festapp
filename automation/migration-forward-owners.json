@@ -1822,6 +1822,31 @@
         "eshop_bank_sync/bank_sync_email_confirmation.sql",
         "eshop_bank_sync/ingest_bank_sync_transaction.sql"
       ]
+    },
+    {
+      "migration": "20261208110000_sign_in_email_rule_key.sql",
+      "sha256": "ed8d57c5335050258eba87802afeeff07e386aa814345160e40c97d9a904a6e2"
+    },
+    {
+      "migration": "20261208110100_sign_in_email_consumers.sql",
+      "sha256": "6efba8cacb490063ebdd625b6916794bbd2052d048dcd3caa6b8315f9a3ccfee",
+      "sources": [
+        "users/sign_in_email_policy.sql",
+        "users/allocate_user_sign_in_email.sql",
+        "users/create_user_in_organization_with_data_pure.sql",
+        "users/create_user_from_registration.sql",
+        "users/sign_in_codes.sql",
+        "users/google_auth.sql",
+        "users/update_user.sql",
+        "users/import_occasion_users_from_csv.sql",
+        "groups/adjacent_group_lifecycle.sql",
+        "users/import_users_from_tickets.sql",
+        "people/access_management.sql",
+        "people/access_invitations.sql",
+        "users/reception_qr_login.sql",
+        "users/preview_csv_sign_in_emails.sql",
+        "users/process_occasion_auto_import.sql"
+      ]
     }
   ]
 }

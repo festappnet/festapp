@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -31,6 +33,25 @@ func (store *channelStore) protectPublicAuth(next http.Handler) http.Handler {
 		switch {
 		case r.Method == http.MethodOptions:
 			// The pinned Auth service owns ordinary cross-origin preflights.
+		case subpath == "/token" && r.Method == http.MethodPost:
+			store.passwordGrant(w, r, next)
+			return
+		case subpath == "/signup" || subpath == "/magiclink":
+			authError(w, http.StatusForbidden, "account_management_route_required")
+			return
+		case subpath == "/otp" && r.Method == http.MethodPost:
+			fields, ok := authJSONObject(w, r)
+			if !ok {
+				return
+			}
+			if string(fields["create_user"]) != "false" {
+				authError(w, http.StatusForbidden, "account_management_route_required")
+				return
+			}
+		case subpath == "/verify":
+			if !allowPublicVerification(w, r) {
+				return
+			}
 		case subpath == "/factors" || strings.HasPrefix(subpath, "/factors/"):
 			if len(parts) != 4 || r.Method != http.MethodPost || !uuidText.MatchString(parts[2]) ||
 				(parts[3] != "challenge" && parts[3] != "verify") {
@@ -50,10 +71,48 @@ func (store *channelStore) protectPublicAuth(next http.Handler) http.Handler {
 			authError(w, http.StatusForbidden, "account_management_route_required")
 			return
 		case subpath == "/user" && r.Method == http.MethodPut:
+			fields, ok := authJSONObject(w, r)
+			if !ok {
+				return
+			}
+			for key := range fields {
+				if strings.EqualFold(key, "email") {
+					authError(w, http.StatusForbidden, "account_management_route_required")
+					return
+				}
+			}
 			if !store.allowAuthOperation(w, r, "can_update_public_auth_account_v1", map[string]string{}) {
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func allowPublicVerification(w http.ResponseWriter, r *http.Request) bool {
+	var verificationType string
+	switch r.Method {
+	case http.MethodGet:
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || len(query["type"]) > 1 {
+			authError(w, http.StatusBadRequest, "invalid_auth_query")
+			return false
+		}
+		verificationType = query.Get("type")
+	case http.MethodPost:
+		fields, ok := authJSONObject(w, r)
+		if !ok {
+			return false
+		}
+		for key, value := range fields {
+			if strings.EqualFold(key, "type") {
+				_ = json.Unmarshal(value, &verificationType)
+			}
+		}
+	}
+	if verificationType == "email_change" {
+		authError(w, http.StatusForbidden, "account_management_route_required")
+		return false
+	}
+	return true
 }

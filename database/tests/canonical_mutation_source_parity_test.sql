@@ -14,8 +14,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.abuse_policy_bundle_v1(text[],bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='298af2c60e17b660062b699e3bd54a27'),'current SQL source parity: public.abuse_policy_bundle_v1(text[],bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.abuse_recipient_key_v1(text)') AND md5(btrim(prosrc,E' \n\r\t'))='28a0665b9595c2094715e64abbe70e14'),'current SQL source parity: public.abuse_recipient_key_v1(text)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.accept_access_invitation(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='0060e640ee045015d4ffd6b600ec76a1'),'current SQL source parity: public.accept_access_invitation(text,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.accept_access_invitation(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='946d2282bf0cc7e7309cbb33b1b514b5'),'current SQL source parity: public.accept_access_invitation(text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.accept_occasion_team_invitation(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='0ab1f6823fbdc0b4a0f98a088c6dd0ef'),'current SQL source parity: public.accept_occasion_team_invitation(text,text)');
 -- supabase/migrations/20261203180000_multipage_forms.sql
@@ -72,6 +72,10 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.advance_ticketing_authoring_version_internal_v1(text,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='628ddf9ee3114dcebfce6704900892a9'),'current SQL source parity: public.advance_ticketing_authoring_version_internal_v1(text,bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.allocate_ticket_order_identity_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='b93add199b7119b6ad0cb6e67ce970f4'),'current SQL source parity: public.allocate_ticket_order_identity_internal(bigint)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.allocate_user_sign_in_email(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='2e1bd5fde898e0c131c99b2a1e99be22'),'current SQL source parity: public.allocate_user_sign_in_email(bigint,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.allocate_user_sign_in_email(bigint,text,text[])') AND md5(btrim(prosrc,E' \n\r\t'))='66b29e5279478633e25c8c478fba1aca'),'current SQL source parity: public.allocate_user_sign_in_email(bigint,text,text[])');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.allow_apple_wallet_request(text)') AND md5(btrim(prosrc,E' \n\r\t'))='8ba1697a7754eb3e99ff8061ba38f386'),'current SQL source parity: public.allow_apple_wallet_request(text)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -666,6 +670,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.consume_password_reset_rate_limit_v1(text,integer,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='b720cd23076e43186dde36b77f2c39ab'),'current SQL source parity: public.consume_password_reset_rate_limit_v1(text,integer,integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.consume_selected_activity_draft_internal_v1(bigint,uuid,bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='2275fa14ace3e8b11ea30685ba8c5d6e'),'current SQL source parity: public.consume_selected_activity_draft_internal_v1(bigint,uuid,bigint,jsonb,jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.consume_sign_in_code_v1(text,bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='b009ab713d45c7eea9d0ab487877184a'),'current SQL source parity: public.consume_sign_in_code_v1(text,bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.context_private_access_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='a187283398f1802a1b79b46963ff98b6'),'current SQL source parity: public.context_private_access_rule(boolean,boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -720,8 +726,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_occasion_user_client_sync_v1(bigint,uuid,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='97c2a33449eb10270821219a200b9f6e'),'current SQL source parity: public.create_occasion_user_client_sync_v1(bigint,uuid,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_product_price_wave(text,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='f32ed308403b3fdf164ceda370dc11a9'),'current SQL source parity: public.create_product_price_wave(text,timestamp with time zone)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_reception_user_v1(bigint,uuid,jsonb,bigint,text,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='e5ad3ff1299f25500f514b58d1ca0102'),'current SQL source parity: public.create_reception_user_v1(bigint,uuid,jsonb,bigint,text,boolean)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_reception_user_v1(bigint,uuid,jsonb,bigint,text,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='d58aa3455107ced7162738a76f9d8729'),'current SQL source parity: public.create_reception_user_v1(bigint,uuid,jsonb,bigint,text,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_service_item(bigint,text,text,text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='c65aa9e9d47d78aa622e0faa6b029aef'),'current SQL source parity: public.create_service_item(bigint,text,text,text,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -742,6 +748,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_ticket_order_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='9cd28b950810992c5aa925131fb14a80'),'current SQL source parity: public.create_ticket_order_internal_v1(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_unit_and_assign_manager(text)') AND md5(btrim(prosrc,E' \n\r\t'))='3468b899890d6bf4de70f05036115270'),'current SQL source parity: public.create_unit_and_assign_manager(text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_from_registration(bigint,text,text,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='7a9fb50c626f714f75abc0ddeb1163a7'),'current SQL source parity: public.create_user_from_registration(bigint,text,text,jsonb,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_in_organization_with_data_pure(bigint,text,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='60b5eae43c8e3b4ec2dd94748e4a48c3'),'current SQL source parity: public.create_user_in_organization_with_data_pure(bigint,text,text,jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_in_organization_with_data_pure(bigint,text,text,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='8f26b9e6722e6121e1ac54146e7b046e'),'current SQL source parity: public.create_user_in_organization_with_data_pure(bigint,text,text,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.current_activity_graph_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='d0583e00959d3db738d339078e980dca'),'current SQL source parity: public.current_activity_graph_internal_v1(bigint)');
 -- supabase/migrations/20261202140000_buyer_email.sql
@@ -1134,8 +1146,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.game_update_settings_internal_v1(bigint,timestamp with time zone,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='2510844dc7c450cb1fe624ba999f43bf'),'current SQL source parity: public.game_update_settings_internal_v1(bigint,timestamp with time zone,timestamp with time zone)');
 -- supabase/migrations/20261202120000_retire_unused_private_functions.sql
  PERFORM assert_true(to_regprocedure('public.generate_variable_symbol(bigint)') IS NULL,'retired SQL identity remains absent: public.generate_variable_symbol(bigint)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_access_invitation(text)') AND md5(btrim(prosrc,E' \n\r\t'))='d7e7ac81ef7d59bc1f1a1c09fe03eafc'),'current SQL source parity: public.get_access_invitation(text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_access_invitation(text)') AND md5(btrim(prosrc,E' \n\r\t'))='299242b9f6eaf04564fbf699d32fb1e9'),'current SQL source parity: public.get_access_invitation(text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_activities_for_edit(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='677df098e2e153e4c2bb9b1e8e77fb20'),'current SQL source parity: public.get_activities_for_edit(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1365,6 +1377,8 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_my_admin_bank_accounts()') AND md5(btrim(prosrc,E' \n\r\t'))='94d94ace2052b986acf62b165af727b1'),'current SQL source parity: public.get_my_admin_bank_accounts()');
 -- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_my_recent_reception_registrations_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='b307423701f146eccf098d3c8b428360'),'current SQL source parity: public.get_my_recent_reception_registrations_v1(bigint)');
+-- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_news_with_versions_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='d727eed5a71b41c1a5e0be7658b1f348'),'current SQL source parity: public.get_news_with_versions_v1(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_next_email_due()') AND md5(btrim(prosrc,E' \n\r\t'))='ed8580d939f1b92b8509759fe46382be'),'current SQL source parity: public.get_next_email_due()');
@@ -1489,6 +1503,10 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_public_client_sync_component_core_v1(text,text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='51ed041445e470707a4929741ee88eae'),'current SQL source parity: public.get_public_client_sync_component_core_v1(text,text,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_reception_occasion_users_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='461764147b4b5ce5723d4372c8975167'),'current SQL source parity: public.get_reception_occasion_users_v1(bigint,text)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_reception_registration_options_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ca230b4a8515c78f1b559773ff6c5850'),'current SQL source parity: public.get_reception_registration_options_v1(bigint)');
+-- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_recoverable_bank_sync_operations()') AND md5(btrim(prosrc,E' \n\r\t'))='beea75ab9e7cbeabf48769e4b84670f2'),'current SQL source parity: public.get_recoverable_bank_sync_operations()');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_recoverable_payment_refunds()') AND md5(btrim(prosrc,E' \n\r\t'))='fb0aafb98b2026a055de535e3563820a'),'current SQL source parity: public.get_recoverable_payment_refunds()');
@@ -1608,6 +1626,10 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_waitlist_ticket_display_name_internal(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='1fda800a8936f517a65a5165b76df2c0'),'current SQL source parity: public.get_waitlist_ticket_display_name_internal(bigint,jsonb,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_rate_limit_v1(text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='7ec2550368783cd6773cae4b2b559128'),'current SQL source parity: public.google_auth_rate_limit_v1(text,integer)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_resolve_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3edd9aa329f156466abd6daefbc5e617'),'current SQL source parity: public.google_auth_resolve_account_v1(bigint,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_transition_v1(text,uuid,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='49b01ddaa64035caa62e10848d2619e1'),'current SQL source parity: public.google_auth_transition_v1(text,uuid,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.gopay_payment_provider_internal(text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='5bd1d3ba33a6157cd27717eb6b8463b8'),'current SQL source parity: public.gopay_payment_provider_internal(text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1634,16 +1656,16 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.hold_ticket_batch_spots_internal(bigint,bigint[],uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='b257e78f20f0b5725054b4d0f63456bd'),'current SQL source parity: public.hold_ticket_batch_spots_internal(bigint,bigint[],uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_occasion_users_from_csv(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='95a5b4617c9cff9668dcd4ce1413979f'),'current SQL source parity: public.import_occasion_users_from_csv(bigint,jsonb,jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_occasion_users_from_csv_apply_v1(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='34bd7a41c870d07b3745b602511fa013'),'current SQL source parity: public.import_occasion_users_from_csv_apply_v1(bigint,jsonb,jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_occasion_users_from_csv_apply_v1(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f4c858b3f86edb23d5970710e4a40215'),'current SQL source parity: public.import_occasion_users_from_csv_apply_v1(bigint,jsonb,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_occasion_users_from_csv_internal_v1(bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='3ad72e27d2a30ec232df3e8e71ac0790'),'current SQL source parity: public.import_occasion_users_from_csv_internal_v1(bigint,jsonb,jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_profiles_client_sync_v1(bigint,uuid,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='5f4da1c0dd34a5627f418a4f901e8ef2'),'current SQL source parity: public.import_profiles_client_sync_v1(bigint,uuid,jsonb,jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_profiles_client_sync_v1(bigint,uuid,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='d3841f3ebff09acbc9a0312d4a3cf3f7'),'current SQL source parity: public.import_profiles_client_sync_v1(bigint,uuid,jsonb,jsonb)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.import_profiles_companion_internal_v1(bigint,uuid,jsonb,jsonb)') IS NULL,'retired SQL identity remains absent: public.import_profiles_companion_internal_v1(bigint,uuid,jsonb,jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_ticket_profiles_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ee4a2f1149d8a3ef06e9255efadc9b67'),'current SQL source parity: public.import_ticket_profiles_internal_v1(bigint)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_ticket_profiles_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='0fd6e140032ded4dd110bcd6ea763f04'),'current SQL source parity: public.import_ticket_profiles_internal_v1(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.import_user_group_assignments(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f19bc9de8bc62eb30c1894997d3e55fe'),'current SQL source parity: public.import_user_group_assignments(bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1679,6 +1701,8 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.invalidate_email_quota(text)') AND md5(btrim(prosrc,E' \n\r\t'))='762b95cff0f7323e9b03c5bd2975cd29'),'current SQL source parity: public.invalidate_email_quota(text)');
 -- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.invalidate_external_login_for_user_v1(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='29e665a9cb10a886c87c54704a8da111'),'current SQL source parity: public.invalidate_external_login_for_user_v1(uuid)');
+-- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.invalidate_member_access_invitations_internal_v1(bigint,bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='88b9c75599639983eac9aa2eb48758b2'),'current SQL source parity: public.invalidate_member_access_invitations_internal_v1(bigint,bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.inventory_copy_target_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='604bd24712dc418a35616de6d38e0578'),'current SQL source parity: public.inventory_copy_target_rule(boolean,boolean)');
@@ -1690,6 +1714,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.is_demo_occasion(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='a1bf87b4f5ae6fd7bd7f76b793a66d55'),'current SQL source parity: public.is_demo_occasion(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.is_demo_unit(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='becab0b049100d41758d6e52be3bc4e2'),'current SQL source parity: public.is_demo_unit(bigint)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.issue_reception_login_qr_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='e5fc6916bd19192aa9951dff1af1878e'),'current SQL source parity: public.issue_reception_login_qr_v1(bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.issue_stripe_capability_internal(bigint,text,timestamp with time zone,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='e32c5599e173e11c0a8b885a0208577d'),'current SQL source parity: public.issue_stripe_capability_internal(bigint,text,timestamp with time zone,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1754,6 +1780,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.lookup_scanner_ticket(uuid,text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='c33c28a593610a0b03d2ce0fb5d92ef0'),'current SQL source parity: public.lookup_scanner_ticket(uuid,text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.lookup_scanner_ticket_by_id(uuid,text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='0ef22fbb47c4e027cea09fc44a529ccf'),'current SQL source parity: public.lookup_scanner_ticket_by_id(uuid,text,bigint)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.lookup_sign_in_email_internal(bigint,text,text[])') AND md5(btrim(prosrc,E' \n\r\t'))='b4890b14cc6e0bbd99ba6266ccb2a24c'),'current SQL source parity: public.lookup_sign_in_email_internal(bigint,text,text[])');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.maintain_notification_center(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='821c0049d957d691b994463e6bfbbd1f'),'current SQL source parity: public.maintain_notification_center(integer)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1780,8 +1808,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_inventory(bigint,bigint,bigint,text,jsonb,uuid,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='e97ce5fe3a9877dd17eb7e867e005288'),'current SQL source parity: public.manage_inventory(bigint,bigint,bigint,text,jsonb,uuid,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_inventory_assignments(bigint,bigint,bigint,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='e6f86de7c91fd0ff058bbd5a3be3d47b'),'current SQL source parity: public.manage_inventory_assignments(bigint,bigint,bigint,jsonb,uuid)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_member_access(uuid,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='23a00cb461396ef6147a31f8c32ba8e3'),'current SQL source parity: public.manage_member_access(uuid,jsonb,uuid)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_member_access(uuid,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='08ae23e9178a1bca8e4f54150fcf55de'),'current SQL source parity: public.manage_member_access(uuid,jsonb,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_occasion_public_link(bigint,bigint,bigint,uuid,bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='d33fe5fdefd5a228a9cf272e91344903'),'current SQL source parity: public.manage_occasion_public_link(bigint,bigint,bigint,uuid,bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1809,13 +1837,17 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.mark_notification_center_view_item_read(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f0f72581ce7f08b8d068d40b807d6a61'),'current SQL source parity: public.mark_notification_center_view_item_read(bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.mark_reception_auth_revoked_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='84ab675d3c9a3336b7f0ae0aa6ef9420'),'current SQL source parity: public.mark_reception_auth_revoked_v1(bigint,uuid)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.mark_reception_login_qr_used_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='b7485f5a955da689e4ef2975abac4e1d'),'current SQL source parity: public.mark_reception_login_qr_used_v1(bigint,text)');
+-- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.mark_replacement_invoice_dispatch(bigint,uuid,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='3b7491098c11730d38452924014ce8a6'),'current SQL source parity: public.mark_replacement_invoice_dispatch(bigint,uuid,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.match_bank_transaction(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5a2552a506a944baeae385664f8940cb'),'current SQL source parity: public.match_bank_transaction(bigint)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.materialize_ticket_products_internal_v1(bigint,bigint,bigint,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='c9bb4f2b1805f60dd27a077a40ab905d'),'current SQL source parity: public.materialize_ticket_products_internal_v1(bigint,bigint,bigint,jsonb,uuid)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.member_access_preview_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='4582e32fdb8b50e111453badea1f59e2'),'current SQL source parity: public.member_access_preview_internal_v1(jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.member_access_preview_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='956cfeaff99d51851d9b6a3360ef4157'),'current SQL source parity: public.member_access_preview_internal_v1(jsonb)');
 -- supabase/migrations/20261203143000_capacity_group_room_rules.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.merge_configuration_settings_internal_v1(jsonb,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='8d8aab1dd58090d4da6739f76e7d5981'),'current SQL source parity: public.merge_configuration_settings_internal_v1(jsonb,jsonb,text)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2176,6 +2208,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.preview_blueprint_swap(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='6bc2f649ca6af0580e24d40a9a2a44ed'),'current SQL source parity: public.preview_blueprint_swap(bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.preview_blueprint_ticket_cancellation(bigint,bigint,bigint,bigint,bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='4bc04afa7720cc11551b226ad2777443'),'current SQL source parity: public.preview_blueprint_ticket_cancellation(bigint,bigint,bigint,bigint,bigint[])');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.preview_csv_sign_in_emails_v1(bigint,text[])') AND md5(btrim(prosrc,E' \n\r\t'))='0f3780e190c459f45ff1dbd05d7bf0fb'),'current SQL source parity: public.preview_csv_sign_in_emails_v1(bigint,text[])');
 -- supabase/migrations/20261203090000_ticket_transfer_domain.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.preview_customer_order_change_internal(bigint,text,jsonb,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='6d7be203e1c82a28b251b5ee5f0c5560'),'current SQL source parity: public.preview_customer_order_change_internal(bigint,text,jsonb,boolean)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
@@ -2194,6 +2228,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.preview_ticket_seat_assignment(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='89201c11e942eba6af7d421abd013230'),'current SQL source parity: public.preview_ticket_seat_assignment(bigint,jsonb)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.preview_ticket_seat_assignment(uuid,jsonb)') IS NULL,'retired SQL identity remains absent: public.preview_ticket_seat_assignment(uuid,jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.process_occasion_auto_import(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2f5a7561484cb78fc59ff719852ce912'),'current SQL source parity: public.process_occasion_auto_import(bigint)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.product_allows_quantity_internal(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='be85b3f623f95f4b43ec74aaa9ac3035'),'current SQL source parity: public.product_allows_quantity_internal(bigint,bigint)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
@@ -2272,6 +2308,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.recalculate_order_payment_status(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='a774f159a8a9dc3768ced509bc5c619a'),'current SQL source parity: public.recalculate_order_payment_status(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.reception_enabled(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='0844ea35e4e7bfad821b8f09f81e8fbb'),'current SQL source parity: public.reception_enabled(jsonb)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.reception_rate_limit_v1(text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='7001a7675e7e02a94bb9da3933e923ce'),'current SQL source parity: public.reception_rate_limit_v1(text,integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.reception_use_rule(boolean,boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='99350a72fb204f5160cb72714b85882c'),'current SQL source parity: public.reception_use_rule(boolean,boolean,boolean,boolean)');
 -- supabase/migrations/20261202140000_buyer_email.sql
@@ -2392,10 +2430,18 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_communication_tone(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='86e26310a358844320357cff33e21429'),'current SQL source parity: public.resolve_communication_tone(text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_counseling_slot_delete_occasion_internal_v1(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='53ac5e357b22849b76fe3c2285d1638a'),'current SQL source parity: public.resolve_counseling_slot_delete_occasion_internal_v1(bigint,bigint)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_password_reset_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='bc64996969d0115352222c58c2a3355a'),'current SQL source parity: public.resolve_password_reset_account_v1(bigint,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_password_sign_in_alias_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='a61d3da9f9d1fd91a5c672729dd0deed'),'current SQL source parity: public.resolve_password_sign_in_alias_v1(bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_payment_method_policy_internal(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ef4c96efebde3d567329aa0be898e43f'),'current SQL source parity: public.resolve_payment_method_policy_internal(bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_reception_login_qr_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='4bf31aa184b2f7434b28de2cef323183'),'current SQL source parity: public.resolve_reception_login_qr_v1(bigint,text)');
+-- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_scanner_conflict(uuid,text)') AND md5(btrim(prosrc,E' \n\r\t'))='4ada6a94c956e33f0e7798f30dab87db'),'current SQL source parity: public.resolve_scanner_conflict(uuid,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_sign_in_password_target_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f141a47c937cc53612eec167a62f4f90'),'current SQL source parity: public.resolve_sign_in_password_target_internal(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_ticket_wallet(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='34989c8b357adaebc4234b562464e41f'),'current SQL source parity: public.resolve_ticket_wallet(text,text)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2414,6 +2460,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.revoke_meta_purchase_consent(text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='edaa24e04c022c419f596d46ed79fca2'),'current SQL source parity: public.revoke_meta_purchase_consent(text,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.revoke_meta_purchase_consent(text,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f05121e0d102cbe8146c275e7444cab4'),'current SQL source parity: public.revoke_meta_purchase_consent(text,bigint,jsonb)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.revoke_reception_login_qr_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='d835e8ff3541e0ab12f1cc5d59201181'),'current SQL source parity: public.revoke_reception_login_qr_v1(bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.sale_opening_has_tickets_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='89eaf53e7ca8e1c6c963f70df8fd4cdd'),'current SQL source parity: public.sale_opening_has_tickets_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2604,6 +2652,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.set_ticket_seat_assignments(bigint,jsonb,text,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='74c25ad6bda39a68a238aecf7e11f1a2'),'current SQL source parity: public.set_ticket_seat_assignments(bigint,jsonb,text,uuid)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.set_ticket_seat_assignments(uuid,jsonb,text,uuid)') IS NULL,'retired SQL identity remains absent: public.set_ticket_seat_assignments(uuid,jsonb,text,uuid)');
+-- supabase/migrations/20261208110000_sign_in_email_rule_key.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.sign_in_email_dot_key_internal(text)') AND md5(btrim(prosrc,E' \n\r\t'))='5e09f744b46d8754fd69a5e0b24b4d29'),'current SQL source parity: public.sign_in_email_dot_key_internal(text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.sign_user_out_of_event(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='4b2552f80042c2b72db7ab8bb83b8315'),'current SQL source parity: public.sign_user_out_of_event(bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2620,6 +2670,8 @@ DO $$ BEGIN
  PERFORM assert_true(to_regprocedure('public.start_seating_configuration(bigint,bigint,uuid)') IS NULL,'retired SQL identity remains absent: public.start_seating_configuration(bigint,bigint,uuid)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.start_seating_configuration_internal(bigint,bigint)') IS NULL,'retired SQL identity remains absent: public.start_seating_configuration_internal(bigint,bigint)');
+-- supabase/baseline/20261201150000_schema.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.store_sign_in_code_v1(uuid,text,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='d3d666c6325f3a3fa512b4214f747885'),'current SQL source parity: public.store_sign_in_code_v1(uuid,text,timestamp with time zone)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.storno_order_client_sync_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='1e61bae49563c562651d1ce5d9488d7d'),'current SQL source parity: public.storno_order_client_sync_v1(bigint,uuid)');
 -- absent from the effective release
@@ -2836,8 +2888,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_user(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='c7dfa8e66c80616d8d04f4d972ffb9b4'),'current SQL source parity: public.update_user(jsonb)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.update_user(uuid,bigint,jsonb)') IS NULL,'retired SQL identity remains absent: public.update_user(uuid,bigint,jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_user_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='a2b6948157fe17e8ad084a376f086731'),'current SQL source parity: public.update_user_internal_v1(jsonb)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_user_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='ce78a6bcb56eb4c6660511249e440598'),'current SQL source parity: public.update_user_internal_v1(jsonb)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.upsert_event_user(integer,uuid)') IS NULL,'retired SQL identity remains absent: public.upsert_event_user(integer,uuid)');
 -- supabase/baseline/20261201150000_schema.sql

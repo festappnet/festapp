@@ -30,9 +30,9 @@ DECLARE v_code public.sign_in_codes; v_user uuid; v_email text;
 BEGIN
  PERFORM public.require_service_role();
  IF p_code IS NULL OR p_code !~ '^[0-9]{6}$' THEN RETURN NULL; END IF;
- SELECT ui.id,au.email INTO v_user,v_email FROM public.user_info ui JOIN auth.users au ON au.id=ui.id
- WHERE ui.organization=p_organization AND lower(ui.email_readonly)=lower(trim(p_email));
- IF v_user IS NULL THEN RETURN NULL; END IF;
+ v_user := (public.lookup_sign_in_email_internal(p_organization,p_email)->>'userId')::uuid;
+ v_email := public.resolve_existing_user_session_v1(v_user)->>'authEmail';
+ IF v_email IS NULL THEN RETURN NULL; END IF;
  SELECT * INTO v_code FROM public.sign_in_codes WHERE user_id=v_user FOR UPDATE;
  IF NOT FOUND OR v_code.expires_at<=now() OR v_code.consumed_at IS NOT NULL OR v_code.attempts>=5 THEN RETURN NULL; END IF;
  -- Return rather than raise: failed attempts must commit.

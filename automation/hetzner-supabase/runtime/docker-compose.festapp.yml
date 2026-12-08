@@ -77,6 +77,7 @@ services:
     logging: *logging
   auth:
     environment:
+      GOTRUE_DISABLE_SIGNUP: "true"
       GOTRUE_RATE_LIMIT_HEADER: X-Festapp-Client-IP
       GOTRUE_PASSKEY_ENABLED: ${FESTAPP_PASSKEY_ENABLED:-false}
       GOTRUE_WEBAUTHN_RP_ID: ${FESTAPP_PASSKEY_RP_ID:-}

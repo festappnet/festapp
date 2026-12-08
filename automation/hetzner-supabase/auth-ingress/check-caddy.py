@@ -57,10 +57,11 @@ def check_routes(container):
     assert upstreams(admin['routes']) == ['127.0.0.1:8000']
 
 
-def probe(container, port, path, method='GET', host='127.0.0.1'):
-    post = ['--post-data='] if method == 'POST' else []
+def probe(container, port, path, method='GET', host='127.0.0.1', body='', headers=()):
+    post = ['--post-data=' + body, '--header', 'Content-Type: application/json'] if method == 'POST' else []
     return docker('exec', container, 'wget', '-S', '-T', '2', '-O', '-',
-                  '--header', f'Host: {host}:{port}', *post,
+                  '--header', f'Host: {host}:{port}',
+                  '--header', 'X-Festapp-Client-IP: 192.0.2.111', *headers, *post,
                   f'http://127.0.0.1:{port}{path}', capture_output=True)
 
 
@@ -91,7 +92,69 @@ def check_live(container):
             port, method, path, result.stdout[:300], result.stderr[:600])
 
 
+    for route in ('/auth/v1/token', '/auth/v1/token/'):
+        response = probe(container, PUBLIC_PORT, route + '?grant_type=password', 'POST',
+                         body='{"email":"7+sample@gmail.com","password":"fixture-password"}')
+        assert 'HTTP/1.1 200' in response.stderr, (route, response.stderr[:500])
+        assert json.loads(response.stdout) == {
+            'user': {'id': '3701bf94-2c2e-4892-a0dc-5f133013df4c'},
+            'source': '127.0.0.1',
+        }
+    denied = probe(container, PUBLIC_PORT, '/auth/v1/signup', 'POST', body='{}')
+    assert 'HTTP/1.1 403' in denied.stderr
+
+
+def check_native(container, auth_address, rest_address, fixture, envoy_image):
+    """Run the pinned Envoy in the same private namespace as Caddy and the broker."""
+    from ipaddress import IPv4Address
+
+    services = {
+        'auth': (str(IPv4Address(auth_address)), 9999),
+        'rest': (str(IPv4Address(rest_address)), 3000),
+    }
+    clusters = [{
+        'name': name, 'type': 'STATIC', 'connect_timeout': '1s',
+        'load_assignment': {'cluster_name': name, 'endpoints': [{'lb_endpoints': [
+            {'endpoint': {'address': {'socket_address': {'address': address, 'port_value': port}}}}
+        ]}]}
+    } for name, (address, port) in services.items()]
+    filters = [{'name': 'envoy.filters.http.router', 'typed_config': {
+        '@type': 'type.googleapis.com/envoy.extensions.filters.http.router.v3.Router'}}]
+    manager = {
+        '@type': 'type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager',
+        'stat_prefix': 'auth-fixture', 'http_filters': filters, 'route_config': {
+            'name': 'auth-fixture', 'virtual_hosts': [{'name': 'auth-fixture', 'domains': ['*'],
+                'routes': [{'match': {'prefix': f'/{name}/v1/'},
+                            'route': {'cluster': name, 'prefix_rewrite': '/'}} for name in services]}],
+        },
+    }
+    envoy_config = {'static_resources': {'clusters': clusters, 'listeners': [{
+        'name': 'loopback', 'address': {'socket_address': {'address': '127.0.0.1', 'port_value': 8000}},
+        'filter_chains': [{'filters': [{'name': 'envoy.filters.network.http_connection_manager', 'typed_config': manager}]}],
+    }]}}
+    envoy = container + '-envoy'
+    try:
+        docker('run', '-d', '--name', envoy, '--network', 'container:' + container, envoy_image,
+               '--concurrency', '1', '--config-yaml', json.dumps(envoy_config), capture_output=True, check=True)
+        headers = ('--header', 'apikey: ' + fixture['anon'])
+        deadline = monotonic() + 15
+        while monotonic() < deadline:
+            if probe(container, PUBLIC_PORT, '/auth/v1/health', headers=headers).returncode == 0:
+                break
+            sleep(0.15)
+        else:
+            raise RuntimeError('Pinned Envoy and GoTrue did not become ready through the public Auth route')
+        for email in fixture['emails']:
+            response = probe(container, PUBLIC_PORT, '/auth/v1/token?grant_type=password', 'POST',
+                             body=json.dumps({'email': email, 'password': fixture['password']}), headers=headers)
+            assert response.returncode == 0, 'Native password grant failed through Caddy, Auth ingress and Envoy'
+            assert json.loads(response.stdout)['user']['id'] == fixture['user']
+    finally:
+        docker('rm', '-fv', envoy, capture_output=True)
+
+
 def main():
+    fixture = json.load(sys.stdin) if sys.argv[1:] == ['--native'] else None
     compose = (BASE.parent / 'runtime' / 'docker-compose.festapp.yml').read_text()
     assert re.search(r'^\s+image: (caddy:\S+@sha256:[0-9a-f]{64})$', compose, re.M)[1] == PRODUCTION_CADDY, (
         'Requalify the matching release when the production Caddy pin changes')
@@ -101,7 +164,7 @@ def main():
     container = f'festapp-mfa-caddy-{uuid4()}'
     with TemporaryDirectory(prefix='festapp-mfa-caddy-') as directory:
         probe_dir = Path(directory)
-        (probe_dir / 'Caddyfile').write_text(candidate + '''
+        (probe_dir / 'Caddyfile').write_text(candidate + ('' if fixture else '''
 http://:8000 {
     bind 127.0.0.1
     @protected {
@@ -109,13 +172,23 @@ http://:8000 {
         header Authorization "Basic disposable-fixture"
     }
     respond @protected "protected-admin-fixture" 200
+    @policy {
+        path /rest/v1/rpc/resolve_password_sign_in_alias_v1
+        header Authorization "Bearer disposable-fixture"
+    }
+    respond @policy `{"userId":"3701bf94-2c2e-4892-a0dc-5f133013df4c","authEmail":"7+sam.ple@gmail.com"}` 200
+    @password {
+        path /auth/v1/token /auth/v1/token/
+        query grant_type=password
+    }
+    respond @password `{"user":{"id":"3701bf94-2c2e-4892-a0dc-5f133013df4c"},"source":"{http.request.header.X-Festapp-Client-IP}"}` 200
     respond "upstream-fixture" 200
 }
-''')
+'''))
         subprocess.run(['go', 'build', '-mod=readonly', '-o', probe_dir / 'auth-ingress', '.'], cwd=BASE,
                        env={**os.environ, 'GOOS': 'linux', 'GOARCH': goarch, 'CGO_ENABLED': '0'}, check=True, timeout=120)
         try:
-            docker('create', '--name', container, '--network', 'none',
+            docker('create', '--name', container, '--network', 'bridge' if fixture else 'none',
                    '-e', f'FESTAPP_SUPABASE_SITE_ADDRESSES=http://127.0.0.1:{PUBLIC_PORT}',
                    '-e', 'FESTAPP_SUPABASE_ADMIN_HOSTNAME=localhost',
                    '-e', 'FESTAPP_SUPABASE_ADMIN_BASIC_AUTH=disposable-fixture',
@@ -125,17 +198,25 @@ http://:8000 {
                 docker('cp', str(probe_dir / name), f'{container}:/tmp/{name}', capture_output=True, check=True)
             docker('start', container, capture_output=True, check=True)
             check_routes(container)
-            docker('exec', '-d', '-e', 'FESTAPP_AUTH_POLICY_SERVICE_TOKEN=disposable-fixture',
+            docker('exec', '-d', '-e', 'FESTAPP_AUTH_POLICY_SERVICE_TOKEN',
                    container, '/tmp/auth-ingress', '-listen', f'127.0.0.1:{BROKER_PORT}',
-                   '-upstream', 'http://127.0.0.1:8000', '-policy-origin', 'http://127.0.0.1:8000', check=True)
-            check_live(container)
+                   '-upstream', 'http://127.0.0.1:8000', '-policy-origin', 'http://127.0.0.1:8000', check=True,
+                   env={**os.environ, 'FESTAPP_AUTH_POLICY_SERVICE_TOKEN': fixture['service'] if fixture else 'disposable-fixture'})
+            if fixture:
+                envoy_image = re.search(r'image: (envoyproxy/envoy:\S+@sha256:[0-9a-f]{64})', compose)[1]
+                check_native(container, fixture['authAddress'], fixture['restAddress'], fixture, envoy_image)
+            else:
+                check_live(container)
         except subprocess.CalledProcessError as error:
             logs = docker('logs', container, capture_output=True)
             print(error.stderr or '', logs.stderr, file=sys.stderr)
             raise
         finally:
             docker('rm', '-fv', container, capture_output=True)
-    print('Pinned Caddy and strict Auth broker verified public denial, forwarded Auth and API routes, and protected administration.')
+    if fixture:
+        print('Caddy, Auth ingress and pinned Envoy returned real GoTrue sessions for both spellings.')
+    else:
+        print('Pinned Caddy and strict Auth broker verified public denial, forwarded Auth and API routes, and protected administration.')
 
 
 if __name__ == '__main__':

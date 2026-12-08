@@ -66,13 +66,15 @@ GRANT ALL ON public.external_login_rate_limits TO service_role;
 
 CREATE OR REPLACE FUNCTION public.google_auth_resolve_account_v1(p_organization bigint,p_raw_email text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_users uuid[];
+DECLARE v_match jsonb; v_quota text;
 BEGIN
   PERFORM public.require_service_role();
-  SELECT array_agg(id) INTO v_users FROM public.user_info
-  WHERE organization=p_organization AND lower(btrim(email_readonly))=lower(btrim(p_raw_email));
-  IF cardinality(v_users) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
-  RETURN public.resolve_existing_user_session_v1(v_users[1]);
+  v_match := public.lookup_sign_in_email_internal(p_organization,p_raw_email);
+  v_quota := 'proof:' || p_organization::text || ':' || (v_match->>'quotaEmail');
+  IF NOT public.consume_auth_abuse_v1('google.proof',encode(extensions.digest(v_quota,'sha256'),'hex')) THEN
+    RAISE EXCEPTION 'rate_limited';
+  END IF;
+  RETURN public.resolve_sign_in_password_target_internal(v_match);
 END $$;
 
 -- Each transition takes an attempt row lock. Payload is trusted server data:
@@ -116,7 +118,7 @@ BEGIN
     ELSE
       IF a.intent='unlink' THEN RAISE EXCEPTION 'account_proof_failed'; END IF;
       SELECT (data->>'IS_REGISTRATION_ENABLED')::boolean IS TRUE INTO v_signup FROM public.organizations WHERE id=a.organization;
-      IF EXISTS(SELECT 1 FROM public.user_info WHERE organization=a.organization AND lower(btrim(email_readonly))=a.email) OR v_signup IS DISTINCT FROM true THEN v_status := 'awaiting_account_proof';
+      IF public.lookup_sign_in_email_internal(a.organization,a.email)->>'status' <> 'absent' OR v_signup IS DISTINCT FROM true THEN v_status := 'awaiting_account_proof';
       ELSE v_status := 'awaiting_profile'; END IF;
     END IF;
     UPDATE public.external_login_attempts SET status=v_status,target_user=v_user,handoff_hash=NULL,continuation_hash=p_payload->>'continuationHash'
@@ -160,11 +162,10 @@ BEGIN
         SELECT (data->>'IS_REGISTRATION_ENABLED')::boolean IS TRUE INTO v_signup FROM public.organizations WHERE id=a.organization FOR SHARE;
         IF v_signup IS DISTINCT FROM true THEN RAISE EXCEPTION 'registration_disabled'; END IF;
         IF NOT a.mailbox_verified THEN RAISE EXCEPTION 'mailbox_proof_required'; END IF;
-        IF EXISTS(SELECT 1 FROM public.user_info WHERE organization=a.organization AND lower(btrim(email_readonly))=a.email) THEN
+        IF public.lookup_sign_in_email_internal(a.organization,a.email)->>'status' <> 'absent' THEN
           UPDATE public.external_login_attempts SET status='awaiting_account_proof',continuation_hash=p_payload->>'continuationHash' WHERE id=a.id RETURNING * INTO a;
           RETURN to_jsonb(a)||jsonb_build_object('redirectUri',c.redirect_uri,'origin',c.origin);
         END IF;
-        IF EXISTS(SELECT 1 FROM auth.users WHERE email=public.format_auth_email(a.organization,a.email)) THEN RAISE EXCEPTION 'account_identity_inconsistent'; END IF;
         IF coalesce(p_payload#>>'{profile,name}','')='' OR coalesce(p_payload#>>'{profile,surname}','')=''
           OR p_payload->>'consent' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'profile_required'; END IF;
         v_user := public.create_user_in_organization_with_data_pure(a.organization,a.email,p_payload->>'password',p_payload->'profile');

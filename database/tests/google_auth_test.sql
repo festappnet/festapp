@@ -15,8 +15,8 @@ BEGIN
   PERFORM assert_eq(public.format_auth_email(1,'jan+1@example.com'),'1+jan+1@example.com','alias preserved');
   PERFORM assert_true(NOT has_function_privilege('anon','public.google_auth_transition_v1(text,uuid,text,jsonb)','EXECUTE'),'no anon trusted identity writes');
   PERFORM assert_true(NOT has_function_privilege('authenticated','public.acquire_existing_user_session_lease_v1(uuid,uuid)','EXECUTE'),'no authenticated mint');
-  usr:=public.create_user_in_organization_with_data_pure(org,'person@example.com','original-password','{}');
-  other_usr:=public.create_user_in_organization_with_data_pure(other_org,'person@example.com','other-password','{}');
+  usr:=public.create_user_in_organization_with_data_pure(org,'p.er.son@gmail.com','original-password','{}');
+  other_usr:=public.create_user_in_organization_with_data_pure(other_org,'p.er.son@gmail.com','other-password','{}');
   PERFORM assert_true(usr<>other_usr,'same email different tenant UUID');
   PERFORM assert_true(public.acquire_existing_user_session_lease_v1(usr,owner) IS NOT NULL,'first lease');
   PERFORM assert_true(public.acquire_existing_user_session_lease_v1(usr,second_owner) IS NULL,'concurrent lease refused');
@@ -28,7 +28,10 @@ BEGIN
   caught:=false;
   BEGIN PERFORM public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','wrong','issuer','https://accounts.google.com','subject','sub-proof')); EXCEPTION WHEN OTHERS THEN caught:=true; END;
   PERFORM assert_true(caught,'wrong browser rejected');
-  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','sub-proof','email','person@example.com','mailboxVerified',true,'handoffHash',handoff));
+  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','sub-proof','email','person@gmail.com','mailboxVerified',true,'handoffHash',handoff));
+  -- A provider handoff created under exact-only behavior must use current policy when claimed.
+  INSERT INTO public.sign_in_email_domain_rules(organization,domain,rule,enabled)
+    VALUES(org,'gmail.com','ignore_local_dots',true);
   r:=public.google_auth_transition_v1('claim',a,handoff,jsonb_build_object('challenge',challenge,'continuationHash',cont));
   PERFORM assert_eq(r->>'status','awaiting_account_proof','email match requires password proof');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.external_login_identities WHERE user_id=usr),'no automatic linking');
@@ -50,7 +53,7 @@ BEGIN
   a:=gen_random_uuid(); state:=repeat('x',43); handoff:=repeat('y',43);
   r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('intent','unlink','clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));
   r:=public.google_auth_transition_v1('bootstrap',a,bootstrap,jsonb_build_object('browserHash','cookie-proof'));
-  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','sub-proof','email','person@example.com','mailboxVerified',true,'handoffHash',handoff));
+  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','sub-proof','email','person@gmail.com','mailboxVerified',true,'handoffHash',handoff));
   r:=public.google_auth_transition_v1('claim',a,handoff,jsonb_build_object('challenge',challenge,'continuationHash',cont));
   PERFORM assert_eq(r->>'status','awaiting_account_proof','disconnect requires fresh proof');
   caught:=false;
@@ -64,7 +67,7 @@ BEGIN
   a:=gen_random_uuid(); state:=repeat('M',43); handoff:=repeat('N',43);
   r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));
   r:=public.google_auth_transition_v1('bootstrap',a,bootstrap,jsonb_build_object('browserHash','cookie-proof'));
-  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','mfa-sub','email','person@example.com','mailboxVerified',true,'handoffHash',handoff));
+  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','mfa-sub','email','person@gmail.com','mailboxVerified',true,'handoffHash',handoff));
   r:=public.google_auth_transition_v1('claim',a,handoff,jsonb_build_object('challenge',challenge,'continuationHash',cont));
   r:=public.google_auth_transition_v1('mfa_begin',a,cont,jsonb_build_object('challenge',challenge,'continuationHash',fresh,'provenUser',usr,'sessionEncrypted','cipher-only'));
   PERFORM assert_eq(r->>'status','awaiting_mfa','MFA has no ready identity');
@@ -73,6 +76,19 @@ BEGIN
   PERFORM assert_true(caught,'MFA cannot be skipped');
   r:=public.google_auth_transition_v1('mfa_proven',a,fresh,jsonb_build_object('challenge',challenge,'provenUser',usr));
   PERFORM assert_true(r->>'mfa_session_encrypted' IS NULL,'MFA proof clears encrypted session');
+  -- If policy changes after claim, the registration transaction must recheck.
+  a:=gen_random_uuid(); state:=repeat('F',43); handoff:=repeat('G',43);
+  UPDATE public.sign_in_email_domain_rules SET enabled=false WHERE organization=org;
+  r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));
+  r:=public.google_auth_transition_v1('bootstrap',a,bootstrap,jsonb_build_object('browserHash','cookie-proof'));
+  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','different-proof','email','pe.rson@gmail.com','mailboxVerified',true,'handoffHash',handoff));
+  r:=public.google_auth_transition_v1('claim',a,handoff,jsonb_build_object('challenge',challenge,'continuationHash',cont));
+  PERFORM assert_eq(r->>'status','awaiting_profile','claim with exact-only policy');
+  UPDATE public.sign_in_email_domain_rules SET enabled=true WHERE organization=org;
+  r:=public.google_auth_transition_v1('register',a,cont,jsonb_build_object('challenge',challenge,'continuationHash',fresh,'profile',jsonb_build_object('name','Alias','surname','Fixture'),'consent',true,'password','random-unshared'));
+  PERFORM assert_eq(r->>'status','awaiting_account_proof','registration rechecks current alias policy');
+  PERFORM assert_true(NOT EXISTS(SELECT FROM public.user_info WHERE organization=org AND email_readonly='pe.rson@gmail.com'),'no second profile');
+
   -- New account initialization is one transaction with strict registration policy.
   a:=gen_random_uuid(); state:=repeat('u',43); handoff:=repeat('v',43);
   r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));

@@ -18,6 +18,7 @@ export type RegistrationEmail = {
 };
 
 type RegistrationInput = {
+  replayed?: boolean;
   creationResult: RegistrationCreationResult;
   userEmail: string;
   organizationId: number;
@@ -38,6 +39,11 @@ export async function finishRegistration(
 ): Promise<RegistrationResponse> {
   if (input.creationResult.error) {
     return { body: { error: "User creation failed" }, status: 500 };
+  }
+
+  // The original email stays queued; another submission goes to sign-in.
+  if (input.replayed) {
+    return { body: { email: input.userEmail, code: 409 }, status: 200 };
   }
 
   const creation = input.creationResult.data;
