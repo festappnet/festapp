@@ -1296,18 +1296,18 @@ packages:
     dependency: "direct main"
     description:
       name: maplibre
-      sha256: "3508feeacae9a4e01ac5b23d2750f93e14321d99fb30838404aa490f0ddd1079"
+      sha256: "2a60a3fbf263b8e7bca1a1d23e52b131a31e3e1c1bc9dfa0d05652c229ab7413"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0"
+    version: "0.4.1"
   maplibre_native:
     dependency: transitive
     description:
       name: maplibre_native
-      sha256: "5178073f1a096032a7ab3e26a5504181c3a0ff80ec3ac7c5ebd47fbf7ceb776e"
+      sha256: "6c72c7e73dff4f86dbcac6888ac7e9436b26d4fd0fecf91b9dba03eb1cfadb19"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0"
+    version: "0.4.1"
   maplibre_native_ffi:
     dependency: transitive
     description:
@@ -1320,18 +1320,18 @@ packages:
     dependency: transitive
     description:
       name: maplibre_platform_interface
-      sha256: fe306727e7f917d5ab2b3c6a7c87d17164ee0541aac87a39bce5c6fa25933bd7
+      sha256: faedea645ca9f16ea675cf702f7e65c8a80e68e605415b7c13387e632a9b7c04
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0"
+    version: "0.4.1"
   maplibre_web:
     dependency: transitive
     description:
       name: maplibre_web
-      sha256: "04abbd58fc397b3d04811edf63b60391edccc6cc01fa18b5d7674bf88b11e9d0"
+      sha256: "25bb02cbcdd1f2b8927cc5fa6cf5d4907b477531e74943ee2c5c165ca05deb31"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0"
+    version: "0.4.1"
   markdown:
     dependency: transitive
     description:
