@@ -427,7 +427,52 @@ class _OrderDetailViewState extends State<OrderDetailView>
     return '$entries · ${OrderDetailStrings.count('places_count', seats)}';
   }
 
+  String? _waitlistEntryStatus(Map<String, dynamic> ticket) {
+    if (ticket['state'] == 'waitlisted') {
+      return OrderDetailStrings.text('ceka_na_misto');
+    }
+    if (d.model.isWaitlisted &&
+        ticket['state'] == 'storno' &&
+        ticket['ticket_symbol'] == null) {
+      return OrderModel.stateToLocale(OrderModel.withdrawnState);
+    }
+    return null;
+  }
+
+  String _entryTitle(Map<String, dynamic> ticket) {
+    final label = OrderDetailStrings.text(
+      _usesTicketTerminology ? 'ticket' : 'application',
+    );
+    return ticket['ticket_symbol']?.toString() ?? '$label ${ticket['id']}';
+  }
+
+  Widget _waitlistEntryTile(Map<String, dynamic> ticket, String status) =>
+      _ticketPresentation(
+        ticket,
+        ListTile(
+          leading: Icon(
+            _usesTicketTerminology
+                ? Icons.confirmation_number_outlined
+                : Icons.person_outline,
+          ),
+          title: Text(
+            _entryTitle(ticket),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          subtitle: Text(status),
+        ),
+      );
+
+  Widget? _waitlistEntryTileWithoutNotes(Map<String, dynamic> ticket) {
+    final status = _waitlistEntryStatus(ticket);
+    if (status == null || ticket['note'] != null || ticket['note_hidden'] != null) {
+      return null;
+    }
+    return _waitlistEntryTile(ticket, status);
+  }
+
   String? _admissionMessage(Map<String, dynamic> ticket) {
+    if (_waitlistEntryStatus(ticket) != null) return null;
     final admission = ticket['admission'];
     final multiple = (admission?['spotCount'] as int? ?? 0) > 1;
     final reason = admission?['reason'] as String?;
@@ -516,7 +561,12 @@ class _OrderDetailViewState extends State<OrderDetailView>
         const SizedBox(height: 10),
         if (d.tickets.isEmpty) Text(OrderDetailStrings.text('contents_empty')),
         for (final ticket in d.tickets)
-          if (_singleApplication)
+          if (_waitlistEntryStatus(ticket) case final status?)
+            if (_singleApplication)
+              Text(status)
+            else
+              _waitlistEntryTile(ticket, status)
+          else if (_singleApplication)
             _orderedProducts(ticket)
           else
             _ticketPresentation(
@@ -538,8 +588,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                       : Icons.assignment_outlined,
                 ),
                 title: Text(
-                  ticket['ticket_symbol']?.toString() ??
-                      '${OrderDetailStrings.text(_usesTicketTerminology ? 'ticket' : 'application')} ${ticket['id']}',
+                  _entryTitle(ticket),
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 children: [_orderedProducts(ticket)],
@@ -801,7 +850,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
       ))
         KeyedSubtree(
           key: PageStorageKey(('order-ticket', c.orderId, ticket['id'])),
-          child: _ticketPresentation(
+          child: _waitlistEntryTileWithoutNotes(ticket) ?? _ticketPresentation(
             ticket,
             ExpansionTile(
               key: _ticketKeys.putIfAbsent(
@@ -842,27 +891,20 @@ class _OrderDetailViewState extends State<OrderDetailView>
                     : null,
               ),
               title: Text(
-                [
-                  ticket['ticket_symbol'] ??
-                      '${OrderDetailStrings.text(_usesTicketTerminology ? 'ticket' : 'application')} ${ticket['id']}',
-                ].where((s) => s.isNotEmpty).join(' · '),
+                _entryTitle(ticket),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               subtitle: Text(
                 [
-                  ticket['state'] == 'used'
-                      ? OrderDetailStrings.text('pouzita')
-                      : ticket['state'] == 'storno'
-                      ? d.model.isWaitlisted && ticket['ticket_symbol'] == null
-                            ? OrderModel.stateToLocale(OrderModel.withdrawnState)
-                            : OrderDetailStrings.text('zrusena')
-                      : ticket['state'] == 'waitlisted'
-                      ? OrderDetailStrings.text('ceka_na_misto')
-                      : OrderDetailStrings.text(
+                  _waitlistEntryStatus(ticket) ??
+                      OrderDetailStrings.text(switch (ticket['state']) {
+                        'used' => 'pouzita',
+                        'storno' => 'zrusena',
+                        _ =>
                           _usesTicketTerminology
                               ? 'dosud_nepouzita'
                               : 'application_active',
-                        ),
+                      }),
                   if (ticket['batch'] != null)
                     OrderDetailStrings.text('tistena_davka'),
                   _admissionMessage(ticket),
@@ -877,17 +919,14 @@ class _OrderDetailViewState extends State<OrderDetailView>
                       ticket['snapshot']?['products'],
                     ))
                       _orderedProduct(ticket, product),
-                    if ((_issuesTickets || d.plans.isNotEmpty) &&
+                    if (_waitlistEntryStatus(ticket) == null &&
+                        (_issuesTickets || d.plans.isNotEmpty) &&
                         !d.places.any(
                           (p) =>
                               p['ticketId'] == ticket['id'] &&
                               (p['active'] == true || p['problem'] != null),
                         ))
-                      Text(
-                        ticket['state'] == 'waitlisted'
-                            ? OrderDetailStrings.text('place_pending')
-                            : OrderDetailStrings.text('place_none'),
-                      ),
+                      Text(OrderDetailStrings.text('place_none')),
                     if (ticket['note'] != null)
                       SelectableText('${ticket['note']}'),
                     if (ticket['note_hidden'] != null)
