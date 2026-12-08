@@ -74,7 +74,7 @@ BEGIN
   IF NOT public.consume_auth_abuse_v1('google.proof',encode(extensions.digest(v_quota,'sha256'),'hex')) THEN
     RAISE EXCEPTION 'rate_limited';
   END IF;
-  RETURN public.resolve_existing_user_session_v1((v_match->>'userId')::uuid);
+  RETURN public.resolve_sign_in_password_target_internal(v_match);
 END $$;
 
 -- Each transition takes an attempt row lock. Payload is trusted server data:

@@ -38,6 +38,13 @@ BEGIN
     PERFORM assert_eq(match->>'quotaEmail','a.li.as@gmail.com','existing reset limit key');
     PERFORM assert_eq(public.resolve_password_reset_account_v1(org,'m.is.sing@gmail.com')->>'quotaEmail','missing@gmail.com','absent reset shares key');
     PERFORM assert_eq(public.google_auth_resolve_account_v1(org,'alias@gmail.com')->>'userId',base_user::text,'Google proof subject');
+    UPDATE auth.users SET encrypted_password=extensions.crypt('1',extensions.gen_salt('bf')) WHERE id=base_user;
+    PERFORM assert_true(public.resolve_password_sign_in_alias_v1(org,'alias@gmail.com') IS NULL,'legacy shared password cannot be used with an alias');
+    PERFORM assert_true(public.google_auth_resolve_account_v1(org,'alias@gmail.com') IS NULL,'Google alias proof cannot use a shared password');
+    PERFORM assert_eq(public.google_auth_resolve_account_v1(org,'a.li.as@gmail.com')->>'userId',base_user::text,'legacy exact proof remains available');
+    PERFORM assert_eq(public.resolve_password_reset_account_v1(org,'alias@gmail.com')->>'userId',base_user::text,'reset still resolves the legacy account');
+    UPDATE auth.users SET encrypted_password=extensions.crypt('replacement-password',extensions.gen_salt('bf')) WHERE id=base_user;
+    PERFORM assert_eq(public.resolve_password_sign_in_alias_v1(org,'alias@gmail.com')->>'userId',base_user::text,'changing the shared password restores alias login');
     PERFORM assert_true(public.consume_sign_in_code_v1('alias@gmail.com',org,'654321') IS NULL,'a password is not a stored invitation code');
     PERFORM public.store_sign_in_code_v1(base_user,'123456',now()+interval '5 minutes');
     PERFORM assert_true(public.consume_sign_in_code_v1('alias@gmail.com',org,'111111') IS NULL,'wrong code');

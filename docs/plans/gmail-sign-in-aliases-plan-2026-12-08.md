@@ -257,8 +257,10 @@ zdroje včetně příslušných ACL a source parity kontraktů.
   Přesný opakovaný požadavek ani alias nevytvoří nový účet nebo e-mail.
   Klient dostane stávající aplikační kód 409 a přejde k přihlášení.
 - Automatický import ponechává novým účtům, které mohou používat Gmail aliasy,
-  náhodné heslo vytvořené importérem. Před aktivací ověřit, že historické
-  účty s univerzálním heslem do aliasového přihlášení nepřibydou.
+  náhodné heslo vytvořené importérem. U historických účtů s univerzálním heslem
+  brána a Google zachovají přesné přihlášení. Přihlášení heslem přes alias
+  se zpřístupní po změně hesla. Obnova a samostatný přihlašovací kód fungují
+  i u těchto účtů.
 
 ## Ověření a zapnutí
 

@@ -1627,7 +1627,7 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_rate_limit_v1(text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='7ec2550368783cd6773cae4b2b559128'),'current SQL source parity: public.google_auth_rate_limit_v1(text,integer)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_resolve_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='828c2709e956cb9185da6eb2a20515da'),'current SQL source parity: public.google_auth_resolve_account_v1(bigint,text)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_resolve_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3edd9aa329f156466abd6daefbc5e617'),'current SQL source parity: public.google_auth_resolve_account_v1(bigint,text)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_transition_v1(text,uuid,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='49b01ddaa64035caa62e10848d2619e1'),'current SQL source parity: public.google_auth_transition_v1(text,uuid,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2433,13 +2433,15 @@ DO $$ BEGIN
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_password_reset_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='bc64996969d0115352222c58c2a3355a'),'current SQL source parity: public.resolve_password_reset_account_v1(bigint,text)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_password_sign_in_alias_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='32afdf1e1a22f2352677d0671c929c3b'),'current SQL source parity: public.resolve_password_sign_in_alias_v1(bigint,text)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_password_sign_in_alias_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='a61d3da9f9d1fd91a5c672729dd0deed'),'current SQL source parity: public.resolve_password_sign_in_alias_v1(bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_payment_method_policy_internal(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ef4c96efebde3d567329aa0be898e43f'),'current SQL source parity: public.resolve_payment_method_policy_internal(bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_reception_login_qr_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='4bf31aa184b2f7434b28de2cef323183'),'current SQL source parity: public.resolve_reception_login_qr_v1(bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_scanner_conflict(uuid,text)') AND md5(btrim(prosrc,E' \n\r\t'))='4ada6a94c956e33f0e7798f30dab87db'),'current SQL source parity: public.resolve_scanner_conflict(uuid,text)');
+-- supabase/migrations/20261208110100_sign_in_email_consumers.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_sign_in_password_target_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='f141a47c937cc53612eec167a62f4f90'),'current SQL source parity: public.resolve_sign_in_password_target_internal(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.resolve_ticket_wallet(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='34989c8b357adaebc4234b562464e41f'),'current SQL source parity: public.resolve_ticket_wallet(text,text)');
 -- supabase/baseline/20261201150000_schema.sql

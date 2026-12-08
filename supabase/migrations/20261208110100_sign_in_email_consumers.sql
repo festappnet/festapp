@@ -112,6 +112,26 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.lookup_sign_in_email_internal(bigint, text, text[]) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Legacy auto-import used the same known password for unrelated users.
+-- An exact password login still uses GoTrue. A successful reset removes this
+-- restriction without a new account flag or storing any submitted password.
+CREATE OR REPLACE FUNCTION public.resolve_sign_in_password_target_internal(p_match jsonb)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, public, extensions AS $$
+DECLARE v_user uuid := (p_match->>'userId')::uuid;
+BEGIN
+    IF p_match->>'status' = 'alias' AND EXISTS (
+        SELECT FROM auth.users WHERE id = v_user
+          AND CASE WHEN left(encrypted_password, 7) = '$2a$06$'
+            THEN encrypted_password = extensions.crypt('1', encrypted_password)
+            ELSE false END
+    ) THEN
+        RETURN NULL;
+    END IF;
+    RETURN public.resolve_existing_user_session_v1(v_user);
+END
+$$;
+REVOKE ALL ON FUNCTION public.resolve_sign_in_password_target_internal(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.resolve_password_sign_in_alias_v1(p_organization bigint, p_email text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE v_match jsonb;
@@ -119,7 +139,7 @@ BEGIN
     PERFORM public.require_service_role();
     v_match := public.lookup_sign_in_email_internal(p_organization, p_email);
     IF v_match->>'status' = 'alias' THEN
-        RETURN public.resolve_existing_user_session_v1((v_match->>'userId')::uuid);
+        RETURN public.resolve_sign_in_password_target_internal(v_match);
     END IF;
     RETURN NULL;
 END
@@ -380,7 +400,7 @@ BEGIN
   IF NOT public.consume_auth_abuse_v1('google.proof',encode(extensions.digest(v_quota,'sha256'),'hex')) THEN
     RAISE EXCEPTION 'rate_limited';
   END IF;
-  RETURN public.resolve_existing_user_session_v1((v_match->>'userId')::uuid);
+  RETURN public.resolve_sign_in_password_target_internal(v_match);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.google_auth_transition_v1(p_operation text,p_attempt uuid,p_secret_hash text,p_payload jsonb DEFAULT '{}')
