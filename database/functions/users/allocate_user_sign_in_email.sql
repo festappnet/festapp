@@ -1,6 +1,7 @@
 CREATE OR REPLACE FUNCTION public.allocate_user_sign_in_email(
     p_organization bigint,
-    p_delivery_email text
+    p_delivery_email text,
+    p_pending text[]
 )
 RETURNS text
 LANGUAGE plpgsql
@@ -30,16 +31,22 @@ BEGIN
     LOOP
         v_candidate := CASE WHEN v_suffix = 0 THEN v_delivery_email
             ELSE v_local_part || '+' || v_suffix::text || '@' || v_domain_part END;
-        EXIT WHEN NOT EXISTS (
-            SELECT 1 FROM public.user_info ui
-             WHERE ui.organization = p_organization
-               AND lower(btrim(ui.email_readonly)) = v_candidate
-        );
+        EXIT WHEN public.lookup_sign_in_email_internal(p_organization, v_candidate,p_pending)->>'status' = 'absent';
+        IF octet_length(p_organization::text || '+' || v_candidate) > 254 THEN
+            RAISE EXCEPTION 'INVALID_USER_EMAIL';
+        END IF;
         v_suffix := v_suffix + 1;
     END LOOP;
 
     RETURN v_candidate;
 END;
+$$;
+
+REVOKE ALL ON FUNCTION public.allocate_user_sign_in_email(bigint,text,text[]) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.allocate_user_sign_in_email(p_organization bigint,p_delivery_email text)
+RETURNS text LANGUAGE sql SET search_path = public, extensions AS $$
+    SELECT public.allocate_user_sign_in_email(p_organization,p_delivery_email,'{}');
 $$;
 
 REVOKE ALL ON FUNCTION public.allocate_user_sign_in_email(bigint, text) FROM PUBLIC;

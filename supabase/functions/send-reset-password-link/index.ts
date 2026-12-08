@@ -84,19 +84,33 @@ Deno.serve(async (req) => {
   const sourceAddress = trustedHeader
     ? req.headers.get(trustedHeader) ?? "unknown"
     : "unknown";
+  let userId: string;
+  let storedEmail: string;
   try {
     const sourceAllowed = await consumeLimit(
       `source:${sourceAddress}`,
       "reset.source",
     );
     if (!sourceAllowed) return json(origin);
+    const { data: target, error } = await supabaseAdmin.rpc(
+      "resolve_password_reset_account_v1",
+      { p_organization: organizationId, p_email: userEmail },
+    );
+    if (error || typeof target?.quotaEmail !== "string") {
+      throw new Error("account_lookup_unavailable");
+    }
     const accountAllowed = await consumeLimit(
-      `account:${organizationId}:${userEmail}`,
+      `account:${organizationId}:${target.quotaEmail}`,
       "reset.account",
     );
-    if (!accountAllowed) return json(origin);
-  } catch (error) {
-    console.error("Password reset rate limiter unavailable", error);
+    if (
+      !accountAllowed || typeof target.userId !== "string" ||
+      typeof target.email !== "string"
+    ) return json(origin);
+    userId = target.userId;
+    storedEmail = target.email;
+  } catch {
+    console.error("Password reset account policy unavailable");
     return json(origin, 503);
   }
 
@@ -132,18 +146,6 @@ Deno.serve(async (req) => {
   // Generate platform links HTML
   const platformLinksHtml = translatePlatformLinks(platforms, defaultLang);
 
-  const userData = await supabaseAdmin
-    .from("user_info")
-    .select("id,email_readonly")
-    .eq("organization", organizationId)
-    .ilike("email_readonly", userEmail)
-    .maybeSingle();
-
-  if (userData.data == null) {
-    return json(origin);
-  }
-
-  const userId = userData.data.id;
   const { data: deliveryEmail, error: deliveryEmailError } = await supabaseAdmin
     .rpc("get_user_delivery_email", { p_user: userId });
   if (deliveryEmailError || !deliveryEmail) {
@@ -161,7 +163,7 @@ Deno.serve(async (req) => {
 
   // Prepare substitutions
   const subs = {
-    email: userData.data.email_readonly,
+    email: storedEmail,
     resetLink,
     platformLinks: platformLinksHtml,
     appName: appName,

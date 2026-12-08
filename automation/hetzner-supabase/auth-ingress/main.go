@@ -194,7 +194,12 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(listener.Addr().String())
-	var proxy http.Handler = httputil.NewSingleHostReverseProxy(target)
+	reverseProxy := httputil.NewSingleHostReverseProxy(target)
+	reverseProxy.ModifyResponse = verifyPasswordAliasResponse
+	reverseProxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+		authError(w, http.StatusBadGateway, "auth_temporarily_unavailable")
+	}
+	var proxy http.Handler = reverseProxy
 	if *direct {
 		proxy = http.StripPrefix(publicAuthPrefix, proxy)
 	}

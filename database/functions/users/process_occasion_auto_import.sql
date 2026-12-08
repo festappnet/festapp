@@ -5,6 +5,7 @@ SET search_path = public, extensions
 AS $$
 DECLARE
     v_occasion_features JSONB;
+    v_organization bigint;
     v_is_auto_import_enabled BOOLEAN := false;
     v_import_res JSONB;
     v_inserted_user JSONB;
@@ -12,7 +13,7 @@ DECLARE
     v_processed_count INT := 0;
 BEGIN
     -- 1. Check if feature is enabled for this occasion
-    SELECT features INTO v_occasion_features
+    SELECT features, organization INTO v_occasion_features, v_organization
     FROM public.occasions
     WHERE id = p_occasion_id;
 
@@ -38,7 +39,15 @@ BEGIN
                 v_target_user_id := (v_inserted_user->>'id')::UUID;
 
                 IF v_target_user_id IS NOT NULL THEN
-                    -- Reset password to '1'
+                    -- Alias-enabled accounts keep the importer's random password.
+                    IF public.lookup_sign_in_email_internal(
+                        v_organization, v_inserted_user->>'email'
+                    )->>'ruleEnabled' = 'true' THEN
+                        v_processed_count := v_processed_count + 1;
+                        CONTINUE;
+                    END IF;
+
+                    -- Preserve the existing dedicated sign-in flow for other accounts.
                     UPDATE auth.users
                     SET encrypted_password = crypt('1', gen_salt('bf'))
                     WHERE id = v_target_user_id;

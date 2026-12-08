@@ -30,7 +30,21 @@
     "eshop_transactions/get_transactions_for_order.sql",
     "eshop_transactions/get_transactions_for_order_all_available.sql",
     "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql",
-    "authoring/recover_bank_reorder.sql"
+    "authoring/recover_bank_reorder.sql",
+    "users/sign_in_email_policy.sql",
+    "users/allocate_user_sign_in_email.sql",
+    "users/create_user_in_organization_with_data_pure.sql",
+    "users/create_user_from_registration.sql",
+    "users/sign_in_codes.sql",
+    "users/google_auth.sql",
+    "users/update_user.sql",
+    "users/import_occasion_users_from_csv.sql",
+    "users/import_users_from_tickets.sql",
+    "people/access_management.sql",
+    "people/access_invitations.sql",
+    "users/reception_qr_login.sql",
+    "users/preview_csv_sign_in_emails.sql",
+    "users/process_occasion_auto_import.sql"
   ],
   "retainedSignatures": [
     "public.get_form_link_product_catalog_internal(text,boolean)",

@@ -454,16 +454,12 @@ export async function handleGoogleAuth(
           typeof body.password !== "string" || !body.password ||
           body.password.length > 1024
         ) throw new Error("account_proof_failed");
-        await rate(
-          admin,
-          `proof:${client.organization}:${body.email.toLowerCase().trim()}`,
-          "proof",
-        );
-        const { data: target } = await admin.rpc(
+        const { data: target, error } = await admin.rpc(
           "google_auth_resolve_account_v1",
           { p_organization: client.organization, p_raw_email: body.email },
         );
-        if (!target) throw new Error("account_proof_failed");
+        if (error?.message === "rate_limited") throw new Error("rate_limited");
+        if (error || !target) throw new Error("account_proof_failed");
         const proofClient = makeAnon();
         const proof = await proofClient.auth.signInWithPassword({
           email: target.authEmail,

@@ -22,7 +22,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extension
 DECLARE scope text:=p_request#>>'{scope,type}'; target_id bigint:=(p_request#>>'{scope,id}')::bigint;
  un bigint; org bigint; oc bigint; usr uuid:=(p_request->>'userId')::uuid; mail text; member jsonb; ver bigint:=0;
  op text:=p_request->>'operation'; communication text:=coalesce(p_request->>'communication','none');
- title text; destination text; conf jsonb; draft public.occasion_setup_drafts; existing_invitation public.access_invitations; roles jsonb:=coalesce(p_request->'roles','{}');
+ identity_match jsonb; title text; destination text; conf jsonb; draft public.occasion_setup_drafts; existing_invitation public.access_invitations; roles jsonb:=coalesce(p_request->'roles','{}');
 BEGIN
  IF NOT (public.can_manage_member_access(scope,target_id) OR communication='invite_to_accept' AND
   public.can_offer_member_access_as_actor_internal_v1(auth.uid(),scope,target_id,roles)) THEN RAISE insufficient_privilege USING MESSAGE='scope_denied'; END IF;
@@ -47,9 +47,10 @@ BEGIN
   mail:=lower(btrim(coalesce(p_request->>'email',p_request#>>'{changes,data,email}',p_request#>>'{changes,email}')));
   IF mail IS NULL OR length(mail)>254 OR mail !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid_email'; END IF;
-  IF (SELECT count(*) FROM public.user_info WHERE organization=org AND lower(btrim(email_readonly))=mail)>1 THEN
+  identity_match:=public.lookup_sign_in_email_internal(org,mail);
+  IF identity_match->>'status' NOT IN ('exact','absent') THEN
    RAISE invalid_parameter_value USING MESSAGE='wrong_identity'; END IF;
-  SELECT id INTO usr FROM public.user_info WHERE organization=org AND lower(btrim(email_readonly))=mail;
+  usr:=(identity_match->>'userId')::uuid;
  END IF;
  IF scope='unit' THEN SELECT to_jsonb(m) INTO member FROM public.unit_users m WHERE unit=un AND "user"=usr;
  ELSE SELECT to_jsonb(m) INTO member FROM public.occasion_users m WHERE occasion=oc AND "user"=usr; END IF;
@@ -145,6 +146,7 @@ BEGIN
  preview:=public.member_access_preview_internal_v1(p_request);
  un:=(preview->>'unit')::bigint; oc:=(preview->>'occasion')::bigint; org:=(preview->>'organization')::bigint;
  PERFORM public.lock_member_access_internal_v1(un);
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('user-sign-in-email:'||org::text,0));
  preview:=public.member_access_preview_internal_v1(p_request);
  hash:=encode(extensions.digest(p_request::text,'sha256'),'hex');
  INSERT INTO public.client_mutation_receipts(command_id,command_name,unit,occasion,actor_id,request_sha256)

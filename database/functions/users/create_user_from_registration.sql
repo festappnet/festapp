@@ -27,7 +27,12 @@ BEGIN
     END IF;
 
     -- Call the PURE function to create the user
-    new_user_id := create_user_in_organization_with_data_pure(org, email, password, data);
+    BEGIN
+        new_user_id := public.create_user_in_organization_with_data_pure(org, email, password, data);
+    EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM <> 'SIGN_IN_EMAIL_ALREADY_EXISTS' THEN RAISE; END IF;
+        RETURN jsonb_build_object('code', 409, 'email', lower(btrim(email)));
+    END;
 
     PERFORM public.initialize_registration_unit_v1(new_user_id, org, email, unit_title);
 

@@ -402,6 +402,23 @@ class DbUsers {
   static Future<void> addUserToUnit(String id, int unit) =>
       _unitCommands.ensureMembership(unit, id);
 
+  static Future<List<String>> previewCsvSignInEmails(
+    List<String> emails,
+  ) async {
+    final data = await _supabase.rpc(
+      'preview_csv_sign_in_emails_v1',
+      params: {
+        'p_occasion': RightsService.currentOccasionId()!,
+        'p_emails': emails,
+      },
+    );
+    final result = List<String>.from(data as List);
+    if (result.length != emails.length) {
+      throw StateError('Invalid CSV email preview');
+    }
+    return result;
+  }
+
   static Future<void> importOccasionUsersFromCsv(
       List<Map<String, dynamic>> rows, List<String> deleteUserIds) async {
     final result = await _profileCommands.importProfiles(

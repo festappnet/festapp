@@ -3,7 +3,7 @@ DO $$
 DECLARE org bigint; usr uuid:=gen_random_uuid(); r jsonb; pw text; i integer;
 BEGIN
  INSERT INTO public.organizations(title) VALUES('Code security') RETURNING id INTO org;
- INSERT INTO auth.users(id,email,encrypted_password) VALUES(usr,'code-security@test.invalid',extensions.crypt('existing-password',extensions.gen_salt('bf')));
+ INSERT INTO auth.users(id,email,encrypted_password) VALUES(usr,public.format_auth_email(org,'code-security@test.invalid'),extensions.crypt('existing-password',extensions.gen_salt('bf')));
  INSERT INTO public.user_info(id,organization,email_readonly) VALUES(usr,org,'code-security@test.invalid');
  SELECT encrypted_password INTO pw FROM auth.users WHERE id=usr;
  PERFORM set_config('request.jwt.claim.role','service_role',true);

@@ -59,23 +59,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    const userData = await supabaseAdmin
-      .from("user_info")
-      .select()
-      .eq("email_readonly", userEmail)
-      .eq("organization", organizationId)
-      .maybeSingle();
-
-    if (userData.data != null) {
-      return new Response(
-        JSON.stringify({ email: userEmail, code: 409 }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-          status: 200,
-        },
-      );
-    }
-
     const defaultLang = orgConfig.DEFAULT_LANGUAGE || "en";
     const userLang = reqData.lang || defaultLang || "cs";
     const unitTitle = userLang === "cs" ? "Moje akce" : "My events";
@@ -114,6 +97,7 @@ Deno.serve(async (req) => {
     try {
       const result = await finishRegistration({
         creationResult: createResult,
+        replayed: queued.replayed === true,
         userEmail,
         organizationId,
         appName,

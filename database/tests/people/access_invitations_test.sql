@@ -104,4 +104,33 @@ BEGIN
  EXCEPTION WHEN invalid_parameter_value THEN NULL;
  END;
  ASSERT NOT EXISTS(SELECT 1 FROM public.access_email_preparations WHERE access_email_preparations.actor=(SELECT ui.id FROM public.user_info ui WHERE ui.organization=org AND ui.email_readonly='actor@example.invalid')),'successful commands must consume preparations';
+ -- A pending address-only invitation cannot silently pick an alias after enabling it.
+ recipient:=public.create_user_in_organization_with_data_pure(org,'in.vi.tee@gmail.com','unchanged-password','{}');
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ token:=encode(extensions.gen_random_bytes(32),'hex');
+ request:=jsonb_build_object('scope',jsonb_build_object('type','occasion','id',oc),'operation','send_invitation',
+  'communication','invite_to_accept','email','invitee@gmail.com','roles',jsonb_build_object('is_editor',true));
+ result:=pg_temp.execute_access(gen_random_uuid(),request,token);
+ ASSERT public.get_access_invitation(token)->>'existingAccount'='false','old offer has no pinned account';
+ INSERT INTO public.sign_in_email_domain_rules(organization,domain,rule,enabled)
+  VALUES(org,'gmail.com','ignore_local_dots',true);
+ ASSERT public.get_access_invitation(token)->>'reasonCode'='invitation_revoked','old offer requires replacement';
+ PERFORM set_config('request.jwt.claim.sub',recipient::text,true);
+ BEGIN
+  PERFORM public.accept_access_invitation(token);
+  RAISE EXCEPTION 'address-only invitation silently accepted an alias';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='invitation_revoked';
+ END;
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ BEGIN
+  PERFORM public.preview_member_access(gen_random_uuid(),request);
+  RAISE EXCEPTION 'preview silently selected alias';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='wrong_identity';
+ END;
+ token:=encode(extensions.gen_random_bytes(32),'hex');
+ result:=pg_temp.execute_access(gen_random_uuid(),(request-'email')||jsonb_build_object('userId',recipient),token);
+ PERFORM set_config('request.jwt.claim.sub',recipient::text,true);
+ ASSERT public.accept_access_invitation(token)->>'accepted'='true','administrator can explicitly bind the existing account';
 END $$;

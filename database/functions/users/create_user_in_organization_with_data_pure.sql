@@ -31,21 +31,17 @@ BEGIN
         RAISE EXCEPTION 'INVALID_USER_EMAIL';
     END IF;
 
+    -- Add organization prefix to the email for auth tables
+    email := public.format_auth_email(org, original_email);
+
     -- All application writers serialize identity creation per organization.
     PERFORM pg_catalog.pg_advisory_xact_lock(
         pg_catalog.hashtextextended('user-sign-in-email:' || org::text, 0)
     );
 
-    IF EXISTS (
-        SELECT 1 FROM public.user_info ui
-         WHERE ui.organization = org
-           AND lower(btrim(ui.email_readonly)) = original_email
-    ) THEN
+    IF public.lookup_sign_in_email_internal(org, original_email)->>'status' <> 'absent' THEN
         RAISE EXCEPTION 'SIGN_IN_EMAIL_ALREADY_EXISTS';
     END IF;
-
-    -- Add organization prefix to the email for auth tables
-    email := public.format_auth_email(org, original_email);
 
     -- Trim all values in the data JSONB object and build a new trimmed_data JSONB object
     FOR _key, _value IN

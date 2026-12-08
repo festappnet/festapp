@@ -1202,7 +1202,7 @@
       ]
     },
     "seat-google-auth": {
-      "script": "export GOOGLE_AUTH_DATABASE_URL=\"$DATABASE_URL\"\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-net --allow-read --allow-run=psql supabase/functions/_shared/googleAuthFlow_test.ts\n",
+      "script": "export GOOGLE_AUTH_DATABASE_URL=\"$DATABASE_URL\"\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env --allow-net --allow-read --allow-run=psql supabase/functions/_shared/googleAuthFlow_test.ts\nnode web_client/scripts/run_db_tests.js --group seat-sign-in-email\n",
       "after": [
         "seat-runtime-contract"
       ],
@@ -2071,6 +2071,13 @@
         "database/tests/buyer_email/authority_test.sql"
       ]
     },
+    "seat-sign-in-email": {
+      "filters": [
+        "database/tests/auth/sign_in_email_policy_test.sql",
+        "database/tests/auth/registration_db_test.sql",
+        "database/tests/security/sign_in_codes_test.sql"
+      ]
+    },
     "seat-measurement-access": {
       "filters": [
         "database/tests/people/",
@@ -2246,6 +2253,7 @@
       "database/tests/app_config/get_app_config_test.sql",
       "database/tests/app_config_unit_tenant_scope_test.sql",
       "database/tests/auth/registration_db_test.sql",
+      "database/tests/auth/sign_in_email_policy_test.sql",
       "database/tests/authorize_image_deletion_test.sql",
       "database/tests/bank_account_creator_is_admin_test.sql",
       "database/tests/bank_account_sync_test.sql",
@@ -2836,6 +2844,7 @@
     "database/tests/app_config/get_app_config_test.sql",
     "database/tests/app_config_unit_tenant_scope_test.sql",
     "database/tests/auth/registration_db_test.sql",
+    "database/tests/auth/sign_in_email_policy_test.sql",
     "database/tests/authorize_image_deletion_test.sql",
     "database/tests/bank_account_creator_is_admin_test.sql",
     "database/tests/bank_account_sync_test.sql",

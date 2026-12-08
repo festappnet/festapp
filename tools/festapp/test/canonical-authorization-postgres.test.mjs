@@ -666,6 +666,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       .map(name=>['eshop',name]));
     forwardPrivateTables.push(['public','access_invitations']);
     const reviewedPrivateSources={
+      'users/sign_in_email_policy.sql':['public.sign_in_email_domain_rules','public.sign_in_email_rule_domains'],
       "user_permissions/session_assurance.sql":["public.account_mfa_recovery_holds","public.account_passkey_primary_proofs"],
       "user_permissions/account_mfa_channel_policy.sql":["public.account_mfa_channel_methods"],
       "user_permissions/account_mfa_registration_handoff.sql":["public.account_mfa_registration_handoffs"],
