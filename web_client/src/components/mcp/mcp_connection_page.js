@@ -1,6 +1,7 @@
 import { CONNECTION_DURATION_DAYS, DEFAULT_CONNECTION_DURATION_DAYS, CONNECTION_IDLE_SECONDS, DAY_SECONDS, consentDeadline } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
 import { MCP_PERMISSIONS, MCP_CONSENT_MODES, permissionsForConsent, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { ACCOUNT_CONNECTIONS_PATH } from '../users/account_connections_links.js';
+import { renderSingleOccasionPicker } from './single_occasion_picker.js';
 import { CommonStrings } from '../shared/common_strings.js';
 import { AppConfig } from '../../app_config.js';
 import { connectionPageStyles } from '../users/connection_page_styles.js';
@@ -341,25 +342,15 @@ export class McpConnectionPage {
             const fieldset = add('fieldset', '');
             fieldset.disabled = this.busy;
             if (this.singleOccasion) {
-                const label = add('label', this.text('chooseSingleOccasion'), fieldset);
-                const select = add('select', '', label);
-                select.name = 'occasion';
-                select.required = true;
-                const placeholder = add('option', this.text('chooseSingleOccasion'), select);
-                placeholder.value = '';
-                placeholder.disabled = true;
-                const compare = new Intl.Collator(undefined, { sensitivity: 'base' }).compare;
-                const titles = new Map();
-                for (const { title } of this.details.occasions) titles.set(title, (titles.get(title) || 0) + 1);
-                for (const { id, title } of [...this.details.occasions].sort((a, b) => compare(a.title, b.title) || a.id - b.id)) {
-                    const option = add('option', titles.get(title) > 1 ? `${title} #${id}` : title, select);
-                    option.value = String(id);
-                }
-                select.value = String([...this.selected][0] ?? '');
-                select.addEventListener('change', () => {
-                    this.selected = new Set(select.value ? [Number(select.value)] : []);
-                    const approve = root.querySelector('button[data-primary]');
-                    if (approve) approve.disabled = this.busy || !this.canApprove;
+                renderSingleOccasionPicker({
+                    fieldset, add, text: (key, args) => this.text(key, args),
+                    occasions: this.details.occasions, units: this.details.units,
+                    selectedId: [...this.selected][0], query: this.occasionQuery || '',
+                    onSearch: value => { this.occasionQuery = value; },
+                    onSelect: id => {
+                        this.selected = new Set([id]);
+                        root.querySelector('button[data-primary]').disabled = this.busy || !this.canApprove;
+                    },
                 });
             } else {
                 add('legend', this.text('choose'), fieldset);
@@ -591,9 +582,18 @@ export class McpConnectionPage {
 .mcp-settings label{margin-top:0}
 .mcp-connection label.mcp-choice{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;padding:10px 0;cursor:pointer}
 .mcp-connection input[type=checkbox],.mcp-connection input[type=radio]{width:22px;height:22px;margin:0;flex-shrink:0;accent-color:var(--primary-color,#4465a6)}
-.mcp-connection select,.mcp-connection input[type=text],.mcp-connection input[type=password]{display:block;width:100%;min-width:0;min-height:48px;padding:10px 12px;font:inherit;font-weight:400;line-height:1.4;color:var(--text-color,#20242b);background:var(--card-bg,#fff);border:1px solid var(--connection-control-line);border-radius:8px;caret-color:var(--connection-link);color-scheme:light}
+.mcp-connection select,.mcp-connection input[type=search],.mcp-connection input[type=text],.mcp-connection input[type=password]{display:block;width:100%;min-width:0;min-height:48px;padding:10px 12px;font:inherit;font-weight:400;line-height:1.4;color:var(--text-color,#20242b);background:var(--card-bg,#fff);border:1px solid var(--connection-control-line);border-radius:8px;caret-color:var(--connection-link);color-scheme:light}
+.mcp-event-list{border:1px solid var(--connection-line);border-radius:8px;max-block-size:min(24rem,54vh);overflow:auto;scrollbar-color:var(--connection-control-line) transparent}
+#mcp-event-search{margin-block:0 12px}
+.mcp-event-group h3{margin:0;padding:9px 14px;background:color-mix(in srgb,var(--text-color,#20242b) 6%,var(--card-bg,#fff));font-size:.875rem}
+.mcp-event-group label.mcp-event-row{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;padding:10px 14px;cursor:pointer}
+.mcp-event-group label.mcp-event-row[hidden]{display:none}
+.mcp-event-row:hover{background:color-mix(in srgb,currentColor 5%,transparent)}
+.mcp-event-row:has(:checked){background:color-mix(in srgb,var(--connection-link) 10%,transparent);font-weight:600}
+.mcp-event-status{font-size:.875rem;line-height:1.5}
+.mcp-event-status:not(:empty){margin-top:10px}
 .mcp-connection select:disabled,.mcp-connection input:disabled{cursor:not-allowed}
-body.dark-mode .mcp-connection select,body.dark-mode .mcp-connection input[type=text],body.dark-mode .mcp-connection input[type=password]{color-scheme:dark}
+body.dark-mode .mcp-connection select,body.dark-mode .mcp-connection input[type=search],body.dark-mode .mcp-connection input[type=text],body.dark-mode .mcp-connection input[type=password]{color-scheme:dark}
 @media(max-width:600px){.mcp-settings{grid-template-columns:minmax(0,1fr);gap:20px}.mcp-actions{flex-direction:column}.mcp-actions button{width:100%}.mcp-organizer-header{align-items:flex-start}.mcp-organizer-header .mcp-organizer-toggle{margin-inline-start:34px}.mcp-organizer-occasions{margin-inline-start:0;padding-inline-start:12px}}
 .mcp-connection a{display:block;margin-top:20px}
 `;

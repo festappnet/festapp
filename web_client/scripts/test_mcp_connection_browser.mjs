@@ -58,6 +58,28 @@ try {
     }
     for (const width of [320, 1280]) {
         await page.setViewportSize({width,height:900});
+        await page.goto(fixtureUrl+'?widget=1');
+        await page.waitForFunction('window.consentFixture?.ready === true');
+        const search = page.locator('#mcp-event-search');
+        await search.fill('oddil jarni');
+        assert.equal(await evaluate('document.querySelectorAll(".mcp-event-row:not([hidden])").length'),1);
+        assert.equal(await evaluate('document.querySelector("[data-primary]").disabled'),true);
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Space');
+        assert.deepEqual(await evaluate('consentFixture.read().selected'),[99]);
+        await search.fill('xxx');
+        assert.ok(await evaluate('document.querySelector(".mcp-event-status").textContent.includes("Jarní slavnost #99")'));
+        assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
+        await search.fill('divadlo vanocni');
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Space');
+        assert.deepEqual(await evaluate('consentFixture.read().selected'),[104]);
+        await page.getByRole('button',{name:'Povolit a propojit'}).click();
+        await page.waitForFunction('consentFixture.read().state === "connected"');
+        assert.deepEqual(await evaluate('consentFixture.read().operations[1].access.selection'),{type:'selection',units:[],occasionIds:[104]});
+    }
+    for (const width of [320, 1280]) {
+        await page.setViewportSize({width,height:900});
         await page.goto(fixtureUrl+'?mfa=1');
         await page.waitForFunction('window.consentFixture?.ready === true && consentFixture.read().state === "mfaLogin"');
         const input = page.locator('input[autocomplete="one-time-code"]');

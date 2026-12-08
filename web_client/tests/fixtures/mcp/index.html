@@ -5,12 +5,23 @@ LocalizationService.translations = await (await fetch('/assets/translations/cs.j
 const operations = [];
 const params = new URL(location.href).searchParams;
 const many = params.has('many');
+const widgetDetails = {
+    client: 'Festapp Live', selectionPolicy: 'single-occasion', applicationType: 'native',
+    requestedPermissions: ['festapp:people:read','festapp:forms:read','festapp:orders:read'],
+    units: [{id:3,title:'Skautský oddíl'},{id:4,title:'Kulturní spolek'},{id:5,title:'Městské divadlo'}],
+    occasions: [
+        {id:99,title:'Jarní slavnost',unitId:3},{id:100,title:'Letní tábor',unitId:3},
+        {id:101,title:'Jarní slavnost',unitId:4},{id:102,title:'Ples přátel kultury',unitId:4},
+        {id:103,title:'Noc divadel',unitId:5},{id:104,title:'Vánoční koncert',unitId:5},
+        {id:105,title:'Den otevřených dveří',unitId:5},
+    ],
+};
 const mfa = params.has('mfa');
 let assurance = 'aal1', verified = 0, credentialsPresent = false;
 const client = { auth: { getSession: async () => ({data:{session:{user:{email:'1+synthetic@example.test', factors:mfa?[{id:'test-factor',status:'verified',factor_type:'totp'}]:[]}}}}), mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:assurance}}),challengeAndVerify:async()=>{verified++; assurance='aal2'; return {};}} }, functions:{invoke:async(name,{body})=>{
     credentialsPresent ||= /refresh.?token/i.test(JSON.stringify(body));
     operations.push({operation:body.operation,access:body.access});
-    return {data:body.operation==='details'?{client:'Codex',applicationType:'native',canRequestCreate:true,requestedPermissions:['festapp:orders:read','festapp:orders:write','festapp:payments:write','festapp:tickets:send'],units:[{id:3,title:'Skautský oddíl',canCreateOccasions:true},{id:4,title:'Kulturní spolek',canCreateOccasions:true},...(many?[{id:5,title:'Další pořadatel s dlouhým názvem',canCreateOccasions:true}]:[])],occasions:[{id:99,title:'První akce',unitId:3},{id:100,title:'Druhá akce',unitId:4}]}:body.operation==='status'?{status:'connected'}:{issuer:'https://mcp.vstupenky.online',resumeUrl:'https://mcp.vstupenky.online/connect/fixture/finish?resume='+'S'.repeat(43)}};
+    return {data:body.operation==='details'?(params.has('widget')?widgetDetails:{client:'Codex',applicationType:'native',canRequestCreate:true,requestedPermissions:['festapp:orders:read','festapp:orders:write','festapp:payments:write','festapp:tickets:send'],units:[{id:3,title:'Skautský oddíl',canCreateOccasions:true},{id:4,title:'Kulturní spolek',canCreateOccasions:true},...(many?[{id:5,title:'Další pořadatel s dlouhým názvem',canCreateOccasions:true}]:[])],occasions:[{id:99,title:'První akce',unitId:3},{id:100,title:'Druhá akce',unitId:4}]}):body.operation==='status'?{status:'connected'}:{issuer:'https://mcp.vstupenky.online',resumeUrl:'https://mcp.vstupenky.online/connect/fixture/finish?resume='+'S'.repeat(43)}};
 }}};
 const popup = {opener:{},location:{replace(){}},close(){this.closed=true;}};
 const page = new McpConnectionPage(document.getElementById('consent'),{client,browser:{location:{href:location.origin+'/settings/mcp-connect?request='+'R'.repeat(43)},open(){return popup;},close(){}}});
