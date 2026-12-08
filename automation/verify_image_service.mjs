@@ -20,6 +20,12 @@ export function imageClientConfig(source) {
   return { tenant: value('BACKEND_ACTIVATION_TENANT_ID'), origin, endpoint, project };
 }
 
+export function sharedWorkerClients(clients) {
+  const shared = clients.filter(client => new URL(client.endpoint).origin === 'https://image-api.festapp.net');
+  if (!shared.length) throw new Error('No tenants configured for the shared image Worker');
+  return shared;
+}
+
 export async function verifyImageClient(client, request = fetch) {
   const preflight = await request(`${client.endpoint}/upload`, {
     method: 'OPTIONS',
@@ -78,8 +84,9 @@ export async function verifyWalletEmailArtwork(request = fetch) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const sharedWorkerOnly = args[0] === '--shared-worker-tenants';
   let sources;
-  if (args.length === 1 && args[0] === '--all-tenants') {
+  if (args.length === 1 && (args[0] === '--all-tenants' || sharedWorkerOnly)) {
     const tenants = JSON.parse(fs.readFileSync(path.join(root, 'automation/tenant-overlays/tenant-overlay.schema.json'), 'utf8'))
       .properties.tenantId.enum;
     sources = tenants.map(tenant => execFileSync('git', ['show', `origin/prod/${tenant}:automation/project.conf`], {
@@ -88,9 +95,11 @@ async function main() {
   } else if (args.length === 0 || (args.length === 2 && args[0] === '--config')) {
     sources = [fs.readFileSync(args[1] ?? path.join(root, 'automation/project.conf'), 'utf8')];
   } else {
-    throw new Error('Usage: verify_image_service.mjs [--config PATH | --all-tenants]');
+    throw new Error('Usage: verify_image_service.mjs [--config PATH | --all-tenants | --shared-worker-tenants]');
   }
-  const results = await Promise.allSettled(sources.map(source => verifyImageClient(imageClientConfig(source))));
+  const clients = sources.map(imageClientConfig);
+  const selectedClients = sharedWorkerOnly ? sharedWorkerClients(clients) : clients;
+  const results = await Promise.allSettled(selectedClients.map(client => verifyImageClient(client)));
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new Error(failures.map(result => result.reason.message).join('\n'));
   await verifyWalletEmailArtwork();

@@ -27,4 +27,4 @@ if [[ "$FESTAPP_IMAGE_DEPLOY_AUTHORITY" != "approved" ]]; then
 fi
 
 pnpm exec wrangler deploy
-node ../../automation/verify_image_service.mjs --all-tenants
+node ../../automation/verify_image_service.mjs --shared-worker-tenants
