@@ -33,6 +33,10 @@ export async function issueExistingUserSession(
   try {
     const lease = await admin.rpc("acquire_existing_user_session_lease_v1", params);
     acquired = !lease.error && matches(lease.data);
+    if (acquired && lease.data.requiresPasskey && options.purpose !== "revoke") {
+      safelyFinished = true;
+      throw new SessionIssuanceError("passkey_required");
+    }
     if (acquired && lease.data.requiresMfa && options.purpose !== "revoke" && !(options.purpose === "delegation" && options.completeMfa)) { safelyFinished = true; throw new SessionIssuanceError("mfa_required"); }
     if (!acquired || Date.now() - started > 20_000) throw new SessionIssuanceError();
     if (options.validateContext && !await options.validateContext()) {
@@ -59,12 +63,20 @@ export async function issueExistingUserSession(
     }
     const live = await admin.rpc("check_existing_user_session_lease_v1", params);
     if (live.error || !matches(live.data) || Date.now() - started > 20_000 || (options.validateContext && !await options.validateContext())) throw new SessionIssuanceError();
+    if (live.data.requiresPasskey && options.purpose !== "revoke") {
+      safelyFinished = true;
+      throw new SessionIssuanceError("passkey_required");
+    }
     // Revocation callers hold the lease until their global signout completes.
     if (options.useSession) await options.useSession(session);
     // Including callbacks and revocation HTTP responses in the same deadline
     // prevents a delayed response from returning a mint after lease expiry.
     const finalLease = await admin.rpc("check_existing_user_session_lease_v1", params);
     if (finalLease.error || !matches(finalLease.data) || (finalLease.data.requiresMfa && options.purpose !== "revoke" && !strongSession)) throw new SessionIssuanceError();
+    if (finalLease.data.requiresPasskey && options.purpose !== "revoke") {
+      safelyFinished = true;
+      throw new SessionIssuanceError("passkey_required");
+    }
     if (options.validateContext && !await options.validateContext()) throw new SessionIssuanceError();
     if (Date.now() - started > 20_000) throw new SessionIssuanceError();
     safelyFinished = true;

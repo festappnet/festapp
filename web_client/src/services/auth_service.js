@@ -42,6 +42,7 @@ export class AuthService {
             if (organization !== AppConfig.organization || !await this._matchesSession(client, session)) throw new Error('invalid_session');
             return { session, recovery: true, organization, canReplace: actor.data?.decision === 'allowed' };
         }
+        if (data === 'passkey_required') return { session, passkeyRequired: true, organization };
         if (data !== 'mfa_required' && data !== 'proof_required') throw new Error('invalid_session');
         const factors = await client.auth.mfa.listFactors();
         if (factors.error) throw new Error('assurance_unavailable');
@@ -245,16 +246,20 @@ export class AuthService {
         return data; // Returns { code: 200, email: "..." } or error code
     }
 
-    static async loginWithPasskey(signal) {
+    static async loginWithPasskey(signal, verification) {
         const client = SupabaseService.getClient();
-        const requireAnonymous = async () => {
+        const requireExpectedSession = async () => {
             signal?.throwIfAborted();
             const { data, error } = await client.auth.getSession();
-            if (error || data?.session) throw new Error('invalid_session');
+            if (error || (verification
+                ? !verification.passkeyRequired || verification.organization !== AppConfig.organization ||
+                    data?.session?.access_token !== verification.session.access_token
+                : data?.session)) throw new Error('invalid_session');
         };
-        await requireAnonymous();
+        await requireExpectedSession();
         const result = await PasskeyService.signIn(signal);
-        await requireAnonymous();
+        await requireExpectedSession();
+        if (verification && result.userId !== verification.session.user.id) throw new Error('passkey_account_mismatch');
         return this._installExternalLogin(result, true);
     }
 
@@ -275,7 +280,7 @@ export class AuthService {
                 if (allowVerification) return {
                     verification: { ...verification, passkeyUser: result.passkeyUser, organization: result.organization },
                 };
-                throw new Error('mfa_required');
+                throw new Error(verification.passkeyRequired ? 'passkey_required' : 'mfa_required');
             }
             const profile = await client.from('user_info').select('id').eq('id', result.userId).eq('organization', AppConfig.organization).maybeSingle();
             if (profile.error || !profile.data) throw new Error('account_identity_inconsistent');

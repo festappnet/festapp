@@ -95,7 +95,9 @@ class AccountMfaSettingsService {
   }
 
   void _requireRequestScope(Session? session, bool anonymous) {
-    if (!anonymous) {
+    // Passkey exchanges use an anonymous transport even when the caller
+    // must keep its pending local session unchanged.
+    if (!anonymous || session != null) {
       _session(session);
     } else if (_disposed ||
         _actor != null ||
@@ -122,8 +124,9 @@ class AccountMfaSettingsService {
       ..followRedirects = false
       ..headers.addAll({
         if (!kIsWeb) 'Origin': _origin,
-        if (session != null) 'Authorization': 'Bearer ${session.accessToken}',
-        if (session != null) 'apikey': _anonKey,
+        if (!anonymous && session != null)
+          'Authorization': 'Bearer ${session.accessToken}',
+        if (!anonymous && session != null) 'apikey': _anonKey,
         if (data != null) 'Content-Type': 'application/json',
       });
     if (data != null) request.body = jsonEncode(data);
@@ -177,11 +180,15 @@ class AccountMfaSettingsService {
     return (registrationMethods: registrationMethods, factors: factors);
   }
 
-  static Future<bool> passkeySignInAvailable() async {
+  static Future<bool> passkeySignInAvailable({
+    bool forCurrentSession = false,
+  }) async {
     if (!supportsWebAuthnVerification) return false;
     final service = open();
     try {
-      final channel = await service._channel(anonymous: true);
+      final channel = forCurrentSession
+          ? await service._channel(session: service._session())
+          : await service._channel(anonymous: true);
       return channel['methods']?['passkey']?['offer'] == true &&
           channel['methods']?['passkey']?['signIn'] == true;
     } catch (_) {
@@ -191,8 +198,15 @@ class AccountMfaSettingsService {
     }
   }
 
-  Future<Session> signInWithPasskey({required bool Function() isActive}) async {
-    if (!supportsWebAuthnVerification || !isActive()) {
+  Future<Session> signInWithPasskey({
+    required bool Function() isActive,
+    Session? replacingSession,
+  }) async {
+    bool canInstall() =>
+        isActive() &&
+        AppConfig.organization == _organization &&
+        _client.auth.currentSession?.accessToken == replacingSession?.accessToken;
+    if (!supportsWebAuthnVerification || !canInstall()) {
       throw const AuthException('passkey_operation_unavailable');
     }
     final proof = _pkce();
@@ -201,6 +215,7 @@ class AccountMfaSettingsService {
       '$signIn/options',
       provider: true,
       anonymous: true,
+      session: replacingSession,
       data: {
         'clientId': _clientId,
         'organization': _organization,
@@ -208,23 +223,25 @@ class AccountMfaSettingsService {
         'codeChallenge': proof.challenge,
       },
     );
-    if (!isActive()) throw const AuthException('invalid_session');
+    if (!canInstall()) throw const AuthException('invalid_session');
     final credential = await takeWebAuthnAssertion(
       Map<String, Object?>.from(options['options'] as Map),
     );
-    if (!isActive()) throw const AuthException('invalid_session');
+    if (!canInstall()) throw const AuthException('invalid_session');
     final verification = await _request(
       '$signIn/verify',
       provider: true,
       anonymous: true,
+      session: replacingSession,
       data: {'challengeId': options['challenge_id'], 'credential': credential},
     );
     final code = _handoffCode(verification, 'passkey_code');
-    if (!isActive()) throw const AuthException('invalid_session');
+    if (!canInstall()) throw const AuthException('invalid_session');
     final result = await _request(
       '$signIn/exchange',
       provider: true,
       anonymous: true,
+      session: replacingSession,
       data: {
         'clientId': _clientId,
         'organization': _organization,
@@ -234,9 +251,10 @@ class AccountMfaSettingsService {
     );
     final userId = result['userId'];
     final tokens = result['session'];
-    if (!isActive() ||
+    if (!canInstall() ||
         result['organization'] != _organization ||
         userId is! String ||
+        (replacingSession != null && userId != replacingSession.user.id) ||
         tokens is! Map) {
       throw const AuthException('invalid_session');
     }

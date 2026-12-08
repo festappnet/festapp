@@ -23,6 +23,7 @@ const responseHeaders = {
 };
 const publicErrors = new Set([
   "mfa_required",
+  "passkey_required",
   "provider_cancelled",
   "attempt_expired",
   "invalid_provider_proof",
@@ -444,6 +445,11 @@ export async function handleGoogleAuth(
     const payload = { challenge, continuationHash: await hash(continuation) };
     if (body.operation === "claim") {
       a = await transition(admin, "claim", stored.id, secret, payload);
+      if (a.target_user) {
+        const { data: target, error } = await admin.rpc("resolve_existing_user_session_v1", { p_user: a.target_user });
+        if (error || target?.organization !== a.organization) throw new Error("account_identity_inconsistent");
+        if (target.requiresPasskey) throw new Error("passkey_required");
+      }
     } else {
       if (stored.continuation_hash !== secret) {
         throw new Error("invalid_provider_proof");
@@ -467,6 +473,10 @@ export async function handleGoogleAuth(
         });
         if (proof.error || proof.data.user?.id !== target.userId) {
           throw new Error("account_proof_failed");
+        }
+        if (target.requiresPasskey) {
+          await proofClient.auth.signOut({ scope: "local" });
+          throw new Error("passkey_required");
         }
         const factors = proof.data.user.factors?.filter((f) =>
           f.status === "verified"
@@ -596,6 +606,7 @@ export async function handleGoogleAuth(
         try {
           const policy = await proofClient.rpc("get_account_assurance_v1", { p_organization: stored.organization });
           const legacyWithoutAssurance = proof.method !== "webauthn" && policy.error?.code === "PGRST202";
+          if (policy.data === "passkey_required") throw new Error("passkey_required");
           if (!legacyWithoutAssurance && (policy.error || policy.data !== "allowed")) {
             throw new Error("account_proof_failed");
           }

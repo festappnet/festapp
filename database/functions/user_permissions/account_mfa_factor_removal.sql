@@ -82,11 +82,15 @@ BEGIN
   IF EXISTS (SELECT FROM public.account_mfa_factor_removals WHERE user_id = p_user) THEN
     RETURN jsonb_build_object('state', 'busy');
   END IF;
-  IF NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user AND id <> p_credential)
-    AND (p_password_proven IS DISTINCT FROM true OR NOT EXISTS (
+  IF NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user AND id <> p_credential) THEN
+    IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user) THEN
+      RETURN jsonb_build_object('state', 'last_passkey_required');
+    END IF;
+    IF p_password_proven IS DISTINCT FROM true OR NOT EXISTS (
       SELECT FROM auth.mfa_amr_claims WHERE session_id = p_session AND authentication_method = 'password'
         AND updated_at >= clock_timestamp() - interval '5 minutes'
-    )) THEN RETURN jsonb_build_object('state', 'password_required'); END IF;
+    ) THEN RETURN jsonb_build_object('state', 'password_required'); END IF;
+  END IF;
 
   v_recipient := public.get_user_delivery_email(p_user);
   IF v_recipient IS NULL THEN RETURN jsonb_build_object('state', 'refused'); END IF;

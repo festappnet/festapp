@@ -291,7 +291,13 @@ class GoogleAuthService {
   static Future<void> _accept(Map<String, dynamic> result) async {
     if (result['status'] == 'authenticated' || result['status'] == 'unlinked') {
       if (result['status'] == 'authenticated') {
-        await AuthService.completeExternalLogin(result);
+        try {
+          await AuthService.completeExternalLogin(result);
+        } on AccountVerificationRequired catch (error) {
+          if (!error.verification.passkeyRequired) rethrow;
+          await AuthService.cancelAccountVerification(error.verification);
+          throw const AuthException('passkey_required');
+        }
       }
       final returnPath = _pending?['returnPath'];
       _pending = null;
@@ -355,11 +361,12 @@ class GoogleAuthService {
   static void _error(Object error) {
     final code =
         error is AuthException ? error.message : 'auth_temporarily_unavailable';
+    if (code == 'passkey_required') _pending = null;
     state.value = GoogleLoginState(
         code == 'provider_cancelled'
             ? GoogleLoginStatus.cancelled
             : GoogleLoginStatus.retryableError,
-        result: state.value.result,
+        result: code == 'passkey_required' ? const {} : state.value.result,
         error: code);
   }
 }

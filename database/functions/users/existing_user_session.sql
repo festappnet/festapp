@@ -35,7 +35,10 @@ BEGIN
     OR v_auth.email IS DISTINCT FROM public.format_auth_email(v_profile.organization,v_profile.email_readonly) THEN
     RETURN NULL;
   END IF;
-  RETURN jsonb_build_object('userId',v_auth.id,'authEmail',v_auth.email,'organization',v_profile.organization,'requiresMfa',EXISTS(SELECT 1 FROM auth.mfa_factors WHERE user_id=p_user AND status='verified'));
+  RETURN jsonb_build_object('userId', v_auth.id, 'authEmail', v_auth.email,
+    'organization', v_profile.organization,
+    'requiresMfa', EXISTS (SELECT FROM auth.mfa_factors WHERE user_id = p_user AND status = 'verified'),
+    'requiresPasskey', EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user));
 END $$;
 
 CREATE OR REPLACE FUNCTION public.acquire_existing_user_session_lease_v1(p_user uuid,p_owner uuid)

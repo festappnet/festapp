@@ -46,6 +46,9 @@ func (store *channelStore) removeCredential(w http.ResponseWriter, r *http.Reque
 	case "confirm_disable":
 		authError(w, http.StatusConflict, "confirm_disable_mfa")
 		return
+	case "last_passkey_required":
+		authError(w, http.StatusConflict, "last_passkey_required")
+		return
 	case "password_required":
 		authError(w, http.StatusConflict, "password_proof_required")
 		return

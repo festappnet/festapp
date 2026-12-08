@@ -34,6 +34,7 @@ DECLARE
   v_method text;
   v_proof_at bigint;
   v_brokered_passkey boolean := false;
+  v_passkey_required boolean;
 BEGIN
   IF p_account_security IS NULL
     OR v_jwt->>'role' IS DISTINCT FROM 'authenticated'
@@ -67,7 +68,10 @@ BEGIN
     RETURN 'account_recovery';
   END IF;
 
-  IF (v_aal = 'aal1' OR p_account_security)
+  v_passkey_required := EXISTS (
+    SELECT FROM public.account_passkey_requirements WHERE user_id = v_session.user_id
+  );
+  IF (v_passkey_required OR v_aal = 'aal1' OR p_account_security)
     AND v_amr @> '[{"method":"passkey"}]'::jsonb THEN
     SELECT EXISTS (
       SELECT FROM public.account_passkey_primary_proofs proof
@@ -78,9 +82,11 @@ BEGIN
 
   -- The broker checks signed WebAuthn user verification and completes a bound
   -- exchange before recording this proof. GoTrue still labels this session AAL1.
-  IF v_brokered_passkey AND v_aal = 'aal1' AND v_session.aal::text = 'aal1'
-    AND v_session.oauth_client_id IS NULL THEN
+  IF v_brokered_passkey AND (v_passkey_required OR v_aal = 'aal1')
+    AND v_session.aal::text = v_aal AND v_session.oauth_client_id IS NULL THEN
     v_method := 'passkey';
+  ELSIF v_passkey_required THEN
+    RETURN 'passkey_required';
   ELSIF NOT EXISTS (
     SELECT FROM auth.mfa_factors f WHERE f.user_id = v_session.user_id
       AND f.status = 'verified' AND f.factor_type IN ('totp','phone','webauthn')
@@ -127,7 +133,7 @@ BEGIN
     AND CASE WHEN claim->>'timestamp' ~ '^[0-9]{1,12}$'
       THEN (claim->>'timestamp')::bigint BETWEEN 1 AND v_epoch END;
   IF v_proof_at IS NULL THEN
-    RETURN 'proof_required';
+    RETURN CASE WHEN v_passkey_required THEN 'passkey_required' ELSE 'proof_required' END;
   END IF;
   IF p_account_security AND (v_epoch - v_proof_at > 300 OR v_session.oauth_client_id IS NOT NULL) THEN
     RETURN 'proof_required';

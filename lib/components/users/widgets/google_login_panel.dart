@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fstapp/router_service.dart';
@@ -128,6 +129,8 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
         'attempt_expired' => UserStrings.googleExpired,
         'account_proof_failed' => UserStrings.googleProofError,
         'mfa_required' => UserStrings.googleMfa,
+        'passkey_required' =>
+          UserStrings.accountSecurity('passkeyRequiredSignIn'),
         _ => UserStrings.googleError
       };
   @override
@@ -170,6 +173,15 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                             padding: const EdgeInsets.only(bottom: 16),
                             child: Text(_error(state.error),
                                 textAlign: TextAlign.center))),
+                  if (state.error == 'passkey_required')
+                    TextButton(
+                      onPressed: () => LaunchUrlService.openExternalUrl(
+                        Uri.parse(AppConfig.webLink).resolve('/login').toString(),
+                        inCurrentWindow: kIsWeb,
+                      ),
+                      child: Text(UserStrings.accountSecurity(
+                          'passkeyRequiredOpenBrowser')),
+                    ),
                   if (_navigationFailed)
                     TextButton(
                         onPressed: () {
