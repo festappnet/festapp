@@ -176,8 +176,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.bank_sync_email_authorized_connection_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='204ccc41a8c4bf8320ffefe3b9b66309'),'current SQL source parity: public.bank_sync_email_authorized_connection_internal(bigint)');
 -- supabase/migrations/20261207010000_bank_email_exact_pairing.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.bank_sync_email_candidates_internal(bigint,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='5b7611719ceceb0707aad8a7b7ab0796'),'current SQL source parity: public.bank_sync_email_candidates_internal(bigint,jsonb,text)');
--- supabase/migrations/20261207010000_bank_email_exact_pairing.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.bank_sync_email_duplicate_candidates_internal(bigint,jsonb,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='23d704903275c3c0da4956db50ace450'),'current SQL source parity: public.bank_sync_email_duplicate_candidates_internal(bigint,jsonb,boolean)');
+-- supabase/migrations/20261209163000_bank_sync_distinct_email_payments.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.bank_sync_email_duplicate_candidates_internal(bigint,jsonb,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='30f5b0fc85e14a9fb36acc51a4e166b3'),'current SQL source parity: public.bank_sync_email_duplicate_candidates_internal(bigint,jsonb,boolean)');
 -- supabase/migrations/20261207010000_bank_email_exact_pairing.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.bank_sync_email_lookup_signals_internal(text)') AND md5(btrim(prosrc,E' \n\r\t'))='0a473756dca8cc567234b2485efa977a'),'current SQL source parity: public.bank_sync_email_lookup_signals_internal(text)');
 -- supabase/migrations/20261207010000_bank_email_exact_pairing.sql
