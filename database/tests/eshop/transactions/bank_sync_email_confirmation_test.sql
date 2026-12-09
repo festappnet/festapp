@@ -764,6 +764,44 @@ BEGIN
  PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=separate_payment),100::numeric,'ordinary Fio receipt credits the referenced order');
 END $$;
 
+
+DO $$
+DECLARE
+ fixture jsonb := pg_temp.email_case();
+ bank_id bigint := (fixture->>'bank')::bigint;
+ connection_id bigint := (fixture->>'connection')::bigint;
+ first_payment bigint := (fixture->>'payment')::bigint;
+ event_id bigint := (fixture->>'occasion')::bigint;
+ second_payment bigint;
+ notice jsonb := fixture->'event';
+ second_notice jsonb;
+ receipt jsonb;
+ first_tx bigint;
+ second_tx bigint;
+BEGIN
+ UPDATE eshop.bank_sync_connections SET provider='RAIFFEISENBANK' WHERE id=connection_id;
+ INSERT INTO eshop.payment_info(bank_account,variable_symbol,amount,currency_code,payment_method)
+ VALUES(bank_id,2002,100,'CZK','bank') RETURNING id INTO second_payment;
+ INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,data,price,currency_code,payment_info)
+ VALUES(public.next_order_sequence(event_id),public.generate_order_symbol(),event_id,'ordered','{}',100,'CZK',second_payment);
+
+ receipt:=public.confirm_bank_sync_email_observation(bank_id,notice->>'delivery_id',first_payment,repeat('a',64),true);
+ first_tx:=(receipt->>'transaction_id')::bigint;
+ second_notice:=notice||jsonb_build_object('delivery_id','01K00000000000000000000RB1',
+  'data',(notice->'data')||jsonb_build_object('id',(bank_id+100000)::text,'identity_provenance','authenticated_email_unverified_movement'));
+ receipt:=public.ingest_bank_sync_transaction('email-regression-'||bank_id,'festapp',repeat('b',64),second_notice);
+ PERFORM assert_eq(receipt->>'outcome','quarantined_identity','distinct email enters the bank confirmation queue');
+ PERFORM assert_eq(public.ingest_bank_sync_transaction('email-regression-'||bank_id,'festapp',repeat('b',64),second_notice),
+  receipt,'same delivery reuses its receipt');
+ receipt:=public.confirm_bank_sync_email_observation(bank_id,second_notice->>'delivery_id',second_payment,repeat('b',64),true);
+ PERFORM assert_eq(receipt->>'action','confirmed','identical Raiffeisenbank notices with different IDs confirm independently');
+ second_tx:=(receipt->>'transaction_id')::bigint;
+ PERFORM assert_true(first_tx<>second_tx,'second confirmation creates a separate ledger entry');
+ PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=second_payment),100::numeric,'second order receives its own payment');
+ PERFORM assert_eq((public.confirm_bank_sync_email_observation(bank_id,second_notice->>'delivery_id',
+  second_payment,repeat('b',64),true)->>'transaction_id')::bigint,second_tx,'same email confirmation reuses its ledger entry');
+END $$;
+
 DO $$
 DECLARE
  fixture jsonb := pg_temp.fixture(NULL);
