@@ -554,6 +554,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                       field.definition = field.definition.copyWith(
                         type: newType,
                       );
+                      field.ensureSelectionOption();
                       if ((field.definition.title?.isEmpty ?? true)) {
                         field.definition = field.definition.copyWith(
                           title: FormHelper.fieldTypeToLocale(newType),

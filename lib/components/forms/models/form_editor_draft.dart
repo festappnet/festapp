@@ -250,6 +250,9 @@ class FormEditorDraft {
     _applyRootOrder(roots);
   }
 
+  Iterable<FormFieldDraft> get fieldsWithInvalidSelectionOptions =>
+      relatedFields.where((field) => field.hasInvalidSelectionOptions);
+
   bool get validPages {
     final pages = definition.pages;
     final ids = pages.map((page) => page.id).toSet();

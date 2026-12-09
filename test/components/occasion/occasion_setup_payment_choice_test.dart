@@ -183,6 +183,88 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('review blocks an empty selection and opens its form editor', (
+    tester,
+  ) async {
+    useWideViewport(tester);
+    final draft = draftAt('review', 5);
+    draft.data.addAll({
+      'ticketFlowVersion': 4,
+      'isPromoted': false,
+      'listPubliclyOnPublish': false,
+    });
+    final fields = draft.data['formDraft']['fields'] as List;
+    fields.add(<String, Object>{
+      'type': 'select_one',
+      'title': 'GDPR',
+      'data': {'options': []},
+    });
+    saved = null;
+    final requestCount = backend.requests.length;
+    await pumpDraft(tester, draft);
+    final issue = find.widgetWithText(
+      ListTile,
+      FormStrings.selectionOptionsRequired,
+    );
+    expect(
+      find.descendant(of: issue, matching: find.text('GDPR')),
+      findsOneWidget,
+    );
+    final shell = tester.widget<OccasionSetupStoryShell>(
+      find.byType(OccasionSetupStoryShell),
+    );
+    expect((shell.primaryAction as FilledButton).onPressed, isNull);
+
+    await tester.ensureVisible(issue);
+    await tester.tap(issue);
+    await tester.pumpAndSettle();
+    expect(saved?['storyQuestion'], 'form');
+
+    final fieldTitle = find.text('GDPR', findRichText: true);
+    await tester.ensureVisible(fieldTitle);
+    await tester.tap(fieldTitle);
+    await tester.pumpAndSettle();
+    final option = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText == FormStrings.enterOptionValue &&
+          widget.controller?.text == '',
+    );
+    final firstOption = find.descendant(
+      of: find.byType(TextFormField),
+      matching: option,
+    );
+    expect(firstOption, findsOneWidget);
+    final optionRow = find.ancestor(
+      of: firstOption,
+      matching: find.byType(Row),
+    ).first;
+    final deleteOption = find.descendant(
+      of: optionRow,
+      matching: find.widgetWithIcon(IconButton, Icons.delete),
+    );
+    expect(tester.widget<IconButton>(deleteOption).onPressed, isNull);
+    await tester.ensureVisible(firstOption);
+    await tester.enterText(firstOption, 'Vlastní možnost pořadatele');
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    final savedFields = saved?['formDraft']['fields'] as List;
+    final savedField = savedFields.singleWhere(
+      (field) => field['title'] == 'GDPR',
+    );
+    expect(savedField['data']['options'], [
+      {'value': 'Vlastní možnost pořadatele'},
+    ]);
+    expect(
+      backend.requests.skip(requestCount).where(
+        (request) =>
+            request.url.pathSegments.last == 'finalize_occasion_setup_draft',
+      ),
+      isEmpty,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'new product edits survive saving and reopening the wizard draft',
     (tester) async {

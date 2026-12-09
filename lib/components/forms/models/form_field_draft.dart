@@ -42,11 +42,15 @@ class FormFieldDraft {
             productTypeId: productTypeId,
             data: data,
             productType: productType),
-        options = List.of(options ?? const []);
+        options = List.of(options ?? const []) {
+    ensureSelectionOption();
+  }
 
   FormFieldDraft.fromDefinition(FormFieldDefinition value)
       : definition = value.copyWith(options: const <FormOptionDefinition>[]),
-        options = value.options.map(FormOptionDraft.fromDefinition).toList();
+        options = value.options.map(FormOptionDraft.fromDefinition).toList() {
+    ensureSelectionOption();
+  }
   factory FormFieldDraft.fromJson(Map<String, dynamic> json) =>
       FormFieldDraft.fromDefinition(FormFieldDefinition.fromJson(json));
   bool get isPrimaryProductGroup =>
@@ -59,10 +63,19 @@ class FormFieldDraft {
         (entry) => entry.key != index && entry.value.isHidden != true,
       );
 
+  bool get isSelectionField =>
+      definition.type == FormMetadata.fieldTypeSelectOne ||
+      definition.type == FormMetadata.fieldTypeSelectMany;
+
   bool get hasInvalidSelectionOptions =>
-      (definition.type == FormMetadata.fieldTypeSelectOne ||
-          definition.type == FormMetadata.fieldTypeSelectMany) &&
+      isSelectionField &&
       (options.isEmpty || options.any((option) => option.title.trim().isEmpty));
+
+  void ensureSelectionOption() {
+    if (isSelectionField && options.isEmpty) {
+      options.add(FormOptionDraft('', '', type: definition.type!));
+    }
+  }
 
   FormFieldDefinition freeze() => definition.copyWith(
       options: options.map((option) => option.freeze()).toList());

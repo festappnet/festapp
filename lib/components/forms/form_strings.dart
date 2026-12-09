@@ -412,7 +412,7 @@ class FormStrings {
   static String deletionReason(String? reason) =>
       'FormsFeature.deleteBlocked.${reason ?? 'unknown'}'.tr();
 
-  static String saveError(Object error) {
+  static String saveError(Object error, {String? fallback}) {
     final message = error.toString();
     if (message.contains('INVALID_FORM_PAGE_MEMBERSHIP')) {
       return page('membership');
@@ -456,7 +456,7 @@ class FormStrings {
         );
       }
     }
-    return message.replaceFirst('Exception: ', '');
+    return fallback ?? message.replaceFirst('Exception: ', '');
   }
 
   static String get moreFonts => 'FeatureFormSettings.moreFonts'.tr();
