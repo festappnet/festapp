@@ -983,7 +983,7 @@
     "deleteSaveFailed": "No se ha guardado el formulario. {} Tus cambios siguen en el editor.",
     "defaultProductSelected": "Opción predeterminada para los clientes. Haz clic para quitarla como predeterminada.",
     "setDefaultProduct": "Haz clic para que este producto sea la opción predeterminada para los clientes.",
-    "selectionOptionsRequired": "Añade al menos una opción que no esté vacía o elimina este campo.",
+    "selectionOptionsRequired": "Completa o elimina las opciones vacías. Deja al menos una opción completada en el campo.",
     "saveConflict": "El formulario ha cambiado mientras lo editaba. Sus cambios siguen en el editor.",
     "savePaymentRequired": "Configure al menos un método de pago disponible en los ajustes del formulario antes de abrir la venta.",
     "previousSaveConfirmed": "Se ha confirmado el guardado anterior. Recarga el formulario antes de hacer más cambios.",

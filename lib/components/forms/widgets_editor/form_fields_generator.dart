@@ -20,8 +20,7 @@ import '../../_shared/editor_scroll.dart';
 import 'description_with_edit.dart';
 import 'sex_editor.dart';
 import 'ticket_editor_widgets.dart';
-import 'select_one_editor.dart';
-import 'select_many_editor.dart';
+import 'selection_options_editor.dart';
 import 'id_document_editor.dart';
 import '../form_strings.dart';
 
@@ -767,23 +766,15 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                 field,
               );
       case FormMetadata.fieldTypeSelectOne:
-        return isEditable
-            ? SelectOneEditor.buildSelectOneEditor(
-                context,
-                field,
-                form.definition.occasionId,
-                onChanged: () => _refresh(() {}),
-              )
-            : SelectOneEditor.buildSelectOneReadOnly(context, field);
       case FormMetadata.fieldTypeSelectMany:
         return isEditable
-            ? SelectManyEditor.buildSelectManyEditor(
-                context,
-                field,
-                form.definition.occasionId,
+            ? SelectionOptionsEditor(
+                key: ObjectKey(field),
+                field: field,
+                occasionId: form.definition.occasionId,
                 onChanged: () => _refresh(() {}),
               )
-            : SelectManyEditor.buildSelectManyReadOnly(context, field);
+            : SelectionOptionsEditor.preview(context, field);
       case FormMetadata.fieldTypeSex:
         return SexEditor.buildSexFieldReadOnly(context, field);
       case FormMetadata.fieldTypeBirthDate:

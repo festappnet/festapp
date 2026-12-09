@@ -102,7 +102,6 @@ class OccasionCreationHelper {
         .copyWith(minute: 0, second: 0, millisecond: 0, microsecond: 0);
     String? linkError;
     String? rejectedLink;
-    bool isFormValid = true;
     String? titleError;
     String? dateError;
     bool isSaving = false;
@@ -127,7 +126,6 @@ class OccasionCreationHelper {
           : endDate!.isBefore(startDate!)
               ? OccasionSetupStrings.story('endBeforeStart')
               : null;
-      isFormValid = titleError == null && linkError == null && dateError == null;
     }
 
     var useSetup = false;
@@ -140,6 +138,9 @@ class OccasionCreationHelper {
           builder: (context, mouseIsConnected) {
             return StatefulBuilder(
               builder: (BuildContext context, StateSetter setState) {
+                final isFormValid =
+                    titleError == null && linkError == null && dateError == null;
+
                 void handleTitleChange(String value) {
                   setState(() {
                     title = value;
@@ -201,17 +202,6 @@ class OccasionCreationHelper {
                                 setState(() {
                                   startDate = pickedStart;
                                   saveError = null;
-                                  if (pickedStart != null &&
-                                      endDate != null &&
-                                      pickedStart.isAfter(endDate!)) {
-                                    endDate = DateTime(
-                                      pickedStart.year,
-                                      pickedStart.month,
-                                      pickedStart.day,
-                                      endDate!.hour,
-                                      endDate!.minute,
-                                    );
-                                  }
                                   validateForm();
                                 });
                               },
@@ -219,17 +209,6 @@ class OccasionCreationHelper {
                                 setState(() {
                                   endDate = pickedEnd;
                                   saveError = null;
-                                  if (pickedEnd != null &&
-                                      startDate != null &&
-                                      pickedEnd.isBefore(startDate!)) {
-                                    startDate = DateTime(
-                                      pickedEnd.year,
-                                      pickedEnd.month,
-                                      pickedEnd.day,
-                                      startDate!.hour,
-                                      startDate!.minute,
-                                    );
-                                  }
                                   validateForm();
                                 });
                               },
@@ -340,7 +319,6 @@ class OccasionCreationHelper {
                                         rejectedLink = link;
                                         linkError =
                                             FormStrings.validationLinkInUse;
-                                        isFormValid = false;
                                       } else {
                                         saveError =
                                             ExceptionHandler.toFriendlyMessage(

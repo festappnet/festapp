@@ -230,15 +230,14 @@ void main() {
           widget.decoration?.hintText == FormStrings.enterOptionValue &&
           widget.controller?.text == '',
     );
-    final firstOption = find.descendant(
-      of: find.byType(TextFormField),
-      matching: option,
-    );
-    expect(firstOption, findsOneWidget);
     final optionRow = find.ancestor(
-      of: firstOption,
-      matching: find.byType(Row),
-    ).first;
+      of: option,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Row && widget.key is ObjectKey,
+      ),
+    );
+    final firstOption = find.descendant(of: optionRow, matching: option);
+    expect(firstOption, findsOneWidget);
     final deleteOption = find.descendant(
       of: optionRow,
       matching: find.widgetWithIcon(IconButton, Icons.delete),
