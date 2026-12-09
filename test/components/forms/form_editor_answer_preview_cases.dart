@@ -1,3 +1,4 @@
+import 'package:festapp_core/forms.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 
 import '../../support/fixtures/localization_log_fixture.dart';
@@ -8,6 +9,7 @@ import 'package:fstapp/components/forms/db_forms.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/widgets_editor/form_fields_generator.dart';
+import 'package:fstapp/components/forms/widgets_editor/selection_options_editor.dart';
 
 void main() {
   // This suite intentionally uses untranslated key fallback (no catalog).
@@ -15,6 +17,75 @@ void main() {
     final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
     addTearDown(logs.dispose);
   });
+  for (final type in [
+    FormMetadata.fieldTypeSelectOne,
+    FormMetadata.fieldTypeSelectMany,
+  ]) {
+    testWidgets('$type option edits notify once and preserve defaults', (
+      tester,
+    ) async {
+      final field = FormFieldDraft.fromJson({
+        'type': type,
+        'data': {
+          'options': [
+            {'value': 'First'},
+            {'value': 'Second'},
+          ],
+        },
+      });
+      var editorChanges = 0;
+      var formChanges = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: Form(
+              onChanged: () => formChanges++,
+              child: SelectionOptionsEditor(
+                field: field,
+                occasionId: null,
+                onChanged: () => editorChanges++,
+              ),
+            ),
+          ),
+        ),
+      );
+      final first = find.byKey(ObjectKey(field.options.first));
+      final defaultControl = find.descendant(
+        of: first,
+        matching: type == FormMetadata.fieldTypeSelectOne
+            ? find.byType(Radio<String>)
+            : find.byType(Checkbox),
+      );
+      await tester.tap(defaultControl);
+      await tester.pump();
+      editorChanges = 0;
+      await tester.enterText(
+        find.descendant(of: first, matching: find.byType(TextField)),
+        'Updated',
+      );
+      await tester.pump();
+      expect(editorChanges, 1);
+      expect(formChanges, 0);
+      expect(
+        DefaultValueHelper.read(field.definition.data),
+        type == FormMetadata.fieldTypeSelectOne ? 'Updated' : ['Updated'],
+      );
+
+      await tester.tap(
+        find.descendant(
+          of: first,
+          matching: find.widgetWithIcon(IconButton, Icons.delete),
+        ),
+      );
+      await tester.pump();
+      expect(field.options.single.title, 'Second');
+      expect(DefaultValueHelper.read(field.definition.data), isNull);
+      final delete = find.widgetWithIcon(IconButton, Icons.delete);
+      expect(tester.widget<IconButton>(delete).onPressed, isNull);
+    });
+  }
+
   for (final type in ['ticket', 'text']) {
     testWidgets('hidden $type retains the correct editor visibility', (
       tester,

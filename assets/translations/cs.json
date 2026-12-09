@@ -1045,7 +1045,7 @@
     "deleteSaveFailed": "Formulář nebyl uložen. {} Rozpracované změny zůstaly v editoru.",
     "defaultProductSelected": "Výchozí volba pro zákazníka. Kliknutím předvolení zrušíte.",
     "setDefaultProduct": "Kliknutím nastavíte produkt jako výchozí volbu pro zákazníka.",
-    "selectionOptionsRequired": "Přidejte alespoň jednu neprázdnou možnost nebo pole odstraňte.",
+    "selectionOptionsRequired": "Vyplňte nebo odstraňte prázdné možnosti. V poli musí zůstat alespoň jedna vyplněná možnost.",
     "saveConflict": "Formulář se mezitím změnil. Vaše úpravy zůstaly v editoru.",
     "savePaymentRequired": "Před otevřením prodeje nastavte alespoň jeden dostupný způsob platby v Nastavení formuláře.",
     "previousSaveConfirmed": "Předchozí uložení bylo potvrzeno. Načtěte formulář znovu před dalšími úpravami.",
