@@ -22,7 +22,6 @@ import 'package:fstapp/services/time_helper.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/components/forms/views/form_public_link.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
-import 'package:fstapp/theme_config.dart';
 import 'package:fstapp/widgets/mouse_detector.dart';
 import 'package:fstapp/widgets/time_data_range_picker.dart';
 
@@ -104,6 +103,8 @@ class OccasionCreationHelper {
     String? linkError;
     String? rejectedLink;
     bool isFormValid = true;
+    String? titleError;
+    String? dateError;
     bool isSaving = false;
     String? saveError;
 
@@ -118,12 +119,15 @@ class OccasionCreationHelper {
       linkError = link == rejectedLink
           ? FormStrings.validationLinkInUse
           : _validateLink(link ?? "");
-      isFormValid = title != null &&
-          title!.trim().isNotEmpty &&
-          linkError == null &&
-          startDate != null &&
-          endDate != null &&
-          !endDate!.isBefore(startDate!);
+      titleError = (title ?? '').trim().isEmpty
+          ? OccasionSetupStrings.ui('enter_an_event_name')
+          : null;
+      dateError = startDate == null || endDate == null
+          ? OccasionSetupStrings.ui('the_event_start_and_end_are_invalid')
+          : endDate!.isBefore(startDate!)
+              ? OccasionSetupStrings.story('endBeforeStart')
+              : null;
+      isFormValid = titleError == null && linkError == null && dateError == null;
     }
 
     var useSetup = false;
@@ -175,12 +179,7 @@ class OccasionCreationHelper {
                               controller: titleController,
                               decoration: InputDecoration(
                                 labelText: AdministrationStrings.titleLabel,
-                                labelStyle: TextStyle(
-                                  color:
-                                      (title == null || title!.trim().isEmpty)
-                                          ? ThemeConfig.redColor(context)
-                                          : null,
-                                ),
+                                errorText: titleError,
                               ),
                               onChanged: handleTitleChange,
                             ),
@@ -190,11 +189,6 @@ class OccasionCreationHelper {
                                 controller: linkController,
                                 decoration: InputDecoration(
                                   labelText: AdministrationStrings.linkLabel,
-                                  labelStyle: TextStyle(
-                                    color: linkError != null
-                                        ? ThemeConfig.redColor(context)
-                                        : null,
-                                  ),
                                   errorText: linkError,
                                 ),
                                 onChanged: handleLinkChange,
@@ -206,6 +200,7 @@ class OccasionCreationHelper {
                               onStartChanged: (pickedStart) {
                                 setState(() {
                                   startDate = pickedStart;
+                                  saveError = null;
                                   if (pickedStart != null &&
                                       endDate != null &&
                                       pickedStart.isAfter(endDate!)) {
@@ -223,6 +218,7 @@ class OccasionCreationHelper {
                               onEndChanged: (pickedEnd) {
                                 setState(() {
                                   endDate = pickedEnd;
+                                  saveError = null;
                                   if (pickedEnd != null &&
                                       startDate != null &&
                                       pickedEnd.isBefore(startDate!)) {
@@ -240,6 +236,27 @@ class OccasionCreationHelper {
                               minDate: DateTime(2000),
                               maxDate: DateTime(2101),
                             ),
+                            if (dateError != null)
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      dateError!,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             const SizedBox(height: 16),
                             if (AppConfig.isAppSupported)
                               ValueListenableBuilder<String>(

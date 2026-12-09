@@ -11,7 +11,8 @@ import 'description_tooltip.dart';
 class SelectManyEditor {
   static Widget buildSelectManyReadOnly(
       BuildContext context, FormFieldDraft field) {
-    final options = field.options;
+    final options =
+        field.options.where((option) => option.title.trim().isNotEmpty);
     if (options.isEmpty) {
       return Text(
         FormStrings.noOptions,
@@ -67,26 +68,29 @@ class SelectManyEditor {
           const SizedBox(height: 8),
           Column(
             children: field.options.map((FormOptionDraft formOption) {
-              final optionController =
-                  TextEditingController(text: formOption.title);
+              final isBlank = formOption.title.trim().isEmpty;
               return Row(
+                key: ObjectKey(formOption),
                 children: [
                   Checkbox(
                     value: defaults.contains(formOption.title),
-                    onChanged: (val) {
-                      field.definition = field.definition.copyWith(
-                          data: DefaultValueHelper.toggleInList(
-                              field.definition.data,
-                              formOption.title,
-                              val ?? false));
-                      setLocal(() {});
-                    },
+                    onChanged: isBlank
+                        ? null
+                        : (val) {
+                            field.definition = field.definition.copyWith(
+                                data: DefaultValueHelper.toggleInList(
+                                    field.definition.data,
+                                    formOption.title,
+                                    val ?? false));
+                            setLocal(() {});
+                          },
                   ),
                   Expanded(
                     child: TextFormField(
-                      controller: optionController,
+                      initialValue: formOption.title,
                       decoration: InputDecoration(
                         border: const UnderlineInputBorder(),
+                        hintText: FormStrings.enterOptionValue,
                         suffixIcon: formOption.description != null &&
                                 formOption.description!.trim().isNotEmpty
                             ? DescriptionTooltip(
@@ -101,6 +105,7 @@ class SelectManyEditor {
                         field.definition = field.definition.copyWith(
                             data: DefaultValueHelper.rename(
                                 field.definition.data, oldTitle, value));
+                        setLocal(() {});
                       },
                     ),
                   ),
@@ -132,14 +137,16 @@ class SelectManyEditor {
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete),
-                    onPressed: () {
-                      final removedTitle = formOption.title;
-                      field.options.remove(formOption);
-                      field.definition = field.definition.copyWith(
-                          data: DefaultValueHelper.remove(
-                              field.definition.data, removedTitle));
-                      setLocal(() {});
-                    },
+                    onPressed: field.options.length == 1
+                        ? null
+                        : () {
+                            final removedTitle = formOption.title;
+                            field.options.remove(formOption);
+                            field.definition = field.definition.copyWith(
+                                data: DefaultValueHelper.remove(
+                                    field.definition.data, removedTitle));
+                            setLocal(() {});
+                          },
                   ),
                 ],
               );
@@ -161,7 +168,7 @@ class SelectManyEditor {
               IconButton(
                 icon: const Icon(Icons.add),
                 onPressed: () {
-                  if (optionsController.text.isNotEmpty) {
+                  if (optionsController.text.trim().isNotEmpty) {
                     final newOption = FormOptionDraft(
                       optionsController.text,
                       optionsController.text,

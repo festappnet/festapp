@@ -11,7 +11,8 @@ import 'description_tooltip.dart';
 class SelectOneEditor {
   static Widget buildSelectOneReadOnly(
       BuildContext context, FormFieldDraft field) {
-    final options = field.options;
+    final options =
+        field.options.where((option) => option.title.trim().isNotEmpty);
     if (options.isEmpty) {
       return Text(
         FormStrings.noOptions,
@@ -73,25 +74,28 @@ class SelectOneEditor {
           const SizedBox(height: 8),
           Column(
             children: field.options.map((FormOptionDraft formOption) {
-              final optionController =
-                  TextEditingController(text: formOption.title);
+              final isBlank = formOption.title.trim().isEmpty;
               return Row(
+                key: ObjectKey(formOption),
                 children: [
                   Radio<String>(
                     value: formOption.title,
                     groupValue: currentDefault,
-                    onChanged: (value) {
-                      field.definition = field.definition.copyWith(
-                          data: DefaultValueHelper.write(
-                              field.definition.data, value));
-                      setLocal(() {});
-                    },
+                    onChanged: isBlank
+                        ? null
+                        : (value) {
+                            field.definition = field.definition.copyWith(
+                                data: DefaultValueHelper.write(
+                                    field.definition.data, value));
+                            setLocal(() {});
+                          },
                   ),
                   Expanded(
                     child: TextFormField(
-                      controller: optionController,
+                      initialValue: formOption.title,
                       decoration: InputDecoration(
                         border: const UnderlineInputBorder(),
+                        hintText: FormStrings.enterOptionValue,
                         suffixIcon: formOption.description != null &&
                                 formOption.description!.trim().isNotEmpty
                             ? DescriptionTooltip(
@@ -106,6 +110,7 @@ class SelectOneEditor {
                         field.definition = field.definition.copyWith(
                             data: DefaultValueHelper.rename(
                                 field.definition.data, oldTitle, value));
+                        setLocal(() {});
                       },
                     ),
                   ),
@@ -137,14 +142,16 @@ class SelectOneEditor {
                   ),
                   IconButton(
                     icon: const Icon(Icons.delete),
-                    onPressed: () {
-                      final removedTitle = formOption.title;
-                      field.options.remove(formOption);
-                      field.definition = field.definition.copyWith(
-                          data: DefaultValueHelper.remove(
-                              field.definition.data, removedTitle));
-                      setLocal(() {});
-                    },
+                    onPressed: field.options.length == 1
+                        ? null
+                        : () {
+                            final removedTitle = formOption.title;
+                            field.options.remove(formOption);
+                            field.definition = field.definition.copyWith(
+                                data: DefaultValueHelper.remove(
+                                    field.definition.data, removedTitle));
+                            setLocal(() {});
+                          },
                   ),
                 ],
               );
@@ -180,7 +187,7 @@ class SelectOneEditor {
               IconButton(
                 icon: const Icon(Icons.add),
                 onPressed: () {
-                  if (optionsController.text.isNotEmpty) {
+                  if (optionsController.text.trim().isNotEmpty) {
                     final newOption = FormOptionDraft(
                       optionsController.text,
                       optionsController.text,

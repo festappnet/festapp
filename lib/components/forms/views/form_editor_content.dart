@@ -243,7 +243,7 @@ class _FormEditorContentState extends State<FormEditorContent>
       );
       return;
     }
-    if (form.relatedFields.any((field) => field.hasInvalidSelectionOptions)) {
+    if (form.fieldsWithInvalidSelectionOptions.isNotEmpty) {
       ToastHelper.Show(
         context,
         FormStrings.selectionOptionsRequired,

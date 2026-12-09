@@ -89,6 +89,18 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), ' ');
+    await tester.pump();
+    expect(find.text('Chybí název události.'), findsOneWidget);
+    expect(
+      tester
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'Vytvořit'),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(requests, isEmpty);
     await tester.enterText(fields.at(0), 'QA Kolize události');
     await tester.enterText(fields.at(1), 'qa-formulare');
     await tester.tap(find.text('Vytvořit'));

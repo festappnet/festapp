@@ -99,11 +99,12 @@ import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/services/exception_handler.dart';
 
 class _ReviewIssue {
-  const _ReviewIssue(this.step, this.message, {this.question});
+  const _ReviewIssue(this.step, this.message, {this.question, this.fieldLabel});
 
   final int step;
   final String message;
   final String? question;
+  final String? fieldLabel;
 }
 
 class OccasionSetupPage extends StatefulWidget {
@@ -893,7 +894,10 @@ class _OccasionSetupPageState extends State<OccasionSetupPage> {
         setState(
           () => _finalizeError = eventCreated
               ? OccasionTeamInvitationStrings.text('sendFailed')
-              : OccasionSetupStrings.finalizeFailed,
+              : FormStrings.saveError(
+                  error,
+                  fallback: OccasionSetupStrings.finalizeFailed,
+                ),
         );
     } finally {
       if (mounted) setState(() => _finalizing = false);
@@ -1642,6 +1646,19 @@ class _OccasionSetupPageState extends State<OccasionSetupPage> {
         );
       } else {
         final form = draftFormBundle(Map<String, dynamic>.from(formData));
+        for (final field in form.form.fieldsWithInvalidSelectionOptions) {
+          final title = field.definition.title?.trim();
+          issues.add(
+            _ReviewIssue(
+              3,
+              FormStrings.selectionOptionsRequired,
+              question: 'form',
+              fieldLabel: title == null || title.isEmpty
+                  ? FormHelper.fieldTypeToLocale(field.definition.type ?? '')
+                  : title,
+            ),
+          );
+        }
         if ((form.form.definition.title ?? '').trim().isEmpty ||
             !isValidPublicSlug(
               form.form.definition.link ?? '',
@@ -1859,7 +1876,10 @@ class _OccasionSetupPageState extends State<OccasionSetupPage> {
                         textColor: Theme.of(context).colorScheme.onErrorContainer,
                         iconColor: Theme.of(context).colorScheme.onErrorContainer,
                         leading: const Icon(Icons.error_outline),
-                        title: Text(issue.message),
+                        title: Text(issue.fieldLabel ?? issue.message),
+                        subtitle: issue.fieldLabel == null
+                            ? null
+                            : Text(issue.message),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () {
                           final question = issue.question;

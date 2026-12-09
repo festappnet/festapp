@@ -48,6 +48,16 @@ test('dry run is read only; apply removes exactly planned IDs and reports remain
   assert.equal(applied.retainedBytes, 300);
 });
 
+test('CI evidence counts toward total storage without consuming the Android budget', async () => {
+  const f = fixture();
+  f.artifacts[5].name = 'ci-server-policy-1';
+  f.artifacts[5].size_in_bytes = 235 * 1024 * 1024;
+  f.artifacts.push({...f.artifacts[1], id: 7, expired: true});
+  const result = await cleanArtifacts(f);
+  assert.equal(result.retainedBytes, 235 * 1024 * 1024 + 200);
+  assert.equal(result.retainedAndroidBytes, 200);
+});
+
 test('active consumers, consumers starting during planning and API errors prevent deletion', async () => {
   const f = fixture();
   const active = [{path: '.github/workflows/android-production.yml'}];
