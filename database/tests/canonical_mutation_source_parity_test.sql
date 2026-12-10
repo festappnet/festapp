@@ -996,8 +996,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.emit_order_webhook_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='87ff0c8d4685080d4dd6df666655e6b2'),'current SQL source parity: public.emit_order_webhook_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamp with time zone,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='8eceee95fcee1dcc6d236de151aa49a8'),'current SQL source parity: public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamp with time zone,boolean,boolean)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_account_email(text,jsonb,jsonb,text,jsonb,text,text,text,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='53fd7ddd70fb377d4a8edb8488d62d42'),'current SQL source parity: public.enqueue_account_email(text,jsonb,jsonb,text,jsonb,text,text,text,timestamp with time zone)');
+-- supabase/migrations/20261210115000_password_reset_delivery_validity.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_account_email(text,jsonb,jsonb,text,jsonb,text,text,text,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='400f93d239ed6cb8aaca87c2be9205c0'),'current SQL source parity: public.enqueue_account_email(text,jsonb,jsonb,text,jsonb,text,text,text,timestamp with time zone)');
 -- supabase/migrations/20261202140000_buyer_email.sql
  PERFORM assert_true(to_regprocedure('public.enqueue_custom_email_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)') IS NULL,'retired SQL identity remains absent: public.enqueue_custom_email_for_actor_v1(uuid,text,jsonb,text,jsonb,text,text,text,timestamp with time zone)');
 -- supabase/baseline/20261201150000_schema.sql
