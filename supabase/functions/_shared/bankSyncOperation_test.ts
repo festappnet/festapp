@@ -30,6 +30,8 @@ for (
     "inactive",
     "account-mismatch",
     "throttled",
+    "busy",
+    "bootstrapped",
     "transient",
     "digest-mismatch",
   ] as const
@@ -89,12 +91,27 @@ for (
           bankChecks++;
           assertEquals(stored, "new-fixture-token");
           assertEquals(ingestEnabled, true);
+          if (!enabled) {
+            return respond({ error: "bank_connection_paused" }, 500);
+          }
           return scenario === "inactive"
             ? respond({ error: "fio_token_invalid_or_inactive" }, 422)
             : scenario === "account-mismatch"
             ? respond({ error: "fio_receiving_account_mismatch" }, 422)
             : scenario === "throttled"
             ? respond({ error: "api_fetch_throttled" }, 429)
+            : scenario === "busy"
+            ? respond({
+              deferred: true,
+              api_backfill_done: false,
+              api_last_success_at: "2026-10-03T12:00:00Z",
+            })
+            : scenario === "bootstrapped"
+            ? respond({
+              deferred: true,
+              api_backfill_done: true,
+              api_last_success_at: "2026-10-04T12:00:00Z",
+            })
             : scenario === "transient"
             ? respond({ error: "fio_api_transient_failure" }, 503)
             : respond({ api_last_success_at: "2026-10-04T12:00:00Z" });
@@ -125,33 +142,22 @@ for (
             ?.body.p_mode,
           "api",
         );
+        const pending = scenario === "throttled" || scenario === "busy";
+        const error = scenario === "inactive"
+          ? "fio_token_invalid_or_inactive"
+          : scenario === "account-mismatch"
+          ? "fio_receiving_account_mismatch"
+          : scenario === "transient"
+          ? "fio_temporarily_unavailable"
+          : undefined;
+        assertEquals(result.state, error ? "degraded" : "connected");
+        assertEquals(result.sync_pending, pending ? true : undefined);
+        assertEquals(result.verification_error, error);
+        const pull = calls.find((c) => c.name === "record_bank_sync_pull");
+        assertEquals(pull?.body.p_error, pending ? undefined : error ?? null);
         assertEquals(
-          result.state,
-          scenario === "valid" ? "connected" : "degraded",
-        );
-        assertEquals(
-          result.verification_error,
-          scenario === "inactive"
-            ? "fio_token_invalid_or_inactive"
-            : scenario === "account-mismatch"
-            ? "fio_receiving_account_mismatch"
-            : scenario === "valid"
-            ? undefined
-            : scenario === "transient"
-            ? "fio_temporarily_unavailable"
-            : "bank_sync_retry_required",
-        );
-        assertEquals(
-          calls.find((c) => c.name === "record_bank_sync_pull")?.body.p_error,
-          scenario === "inactive"
-            ? "fio_token_invalid_or_inactive"
-            : scenario === "account-mismatch"
-            ? "fio_receiving_account_mismatch"
-            : scenario === "valid"
-            ? null
-            : scenario === "transient"
-            ? "fio_temporarily_unavailable"
-            : "bank_sync_retry_required",
+          pull?.body.p_success_at,
+          pending ? undefined : error ? null : "2026-10-04T12:00:00Z",
         );
         assertEquals(calls.at(-1)?.body.p_state, "completed");
       }
