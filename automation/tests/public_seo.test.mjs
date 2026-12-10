@@ -134,7 +134,7 @@ test('confirmed missing forms, unknown slugs and missing assets return 404; vali
     assert.equal(response.status, 404, path);
     assert.ok((await response.text()).includes('noindex'));
   }
-  for (const path of ['/unit/3/edit/orders', '/signup', '/resetPassword']) {
+  for (const path of ['/unit/3/edit/orders', '/signup']) {
     const response = await worker.fetch(request(path), env);
     assert.equal(response.status, 200, path);
     assert.equal(await response.text(), 'flutter app');

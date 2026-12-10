@@ -244,6 +244,10 @@ done
 [[ "$FORM_FONT_SCALE" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
     echo "Error: FORM_FONT_SCALE must be numeric"; exit 1;
 }
+if [ -n "${THEME_LIGHT_BACKGROUND:-}" ] && [[ ! "$THEME_LIGHT_BACKGROUND" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
+    echo "Error: THEME_LIGHT_BACKGROUND must use #RRGGBB format"
+    exit 1
+fi
 for budget_key in PWA_CORE_CACHE_BUDGET_BYTES PWA_KNOWN_CACHE_BUDGET_BYTES; do
     if ! [[ "${!budget_key}" =~ ^[1-9][0-9]*$ ]]; then
         echo "Error: $budget_key must be a positive integer"; exit 1
@@ -975,7 +979,9 @@ if [ -f "$FLUTTER_THEME" ]; then
         VAL="0xFF${THEME_SEED_4:1}"
         sed_inplace "s|static Color seed4 = const Color(.*);|static Color seed4 = const Color($VAL);|g" "$FLUTTER_THEME"
     fi
-    echo "✔ Updated lib/theme_config.dart seed colors"
+    FLUTTER_LIGHT_BACKGROUND="${THEME_LIGHT_BACKGROUND:-#e3e2d3}"
+    sed_inplace "s|static Color lllBackground = Color(.*);|static Color lllBackground = Color(0xFF${FLUTTER_LIGHT_BACKGROUND:1});|" "$FLUTTER_THEME"
+    echo "✔ Updated lib/theme_config.dart colors"
 else
     echo "Warning: $FLUTTER_THEME not found."
 fi
@@ -994,6 +1000,9 @@ if [ -f "$WEB_THEME" ]; then
     if [ ! -z "$THEME_SEED_3" ]; then
         sed_inplace "s|--seed-3: .*;|--seed-3: $THEME_SEED_3;|g" "$WEB_THEME"
     fi
+
+    WEB_LIGHT_BACKGROUND="${THEME_LIGHT_BACKGROUND:-#ebf1f6}"
+    sed_inplace "s|--light-background-color: [^;]*;|--light-background-color: $WEB_LIGHT_BACKGROUND;|" "$WEB_THEME"
 
     if [ ! -z "$FORM_FONT_SCALE" ]; then
         sed_inplace "s|--font-scale: .*;|--font-scale: $FORM_FONT_SCALE;|g" "$WEB_THEME"

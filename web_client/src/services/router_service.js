@@ -13,6 +13,10 @@ export class RouterService {
 
     static FORM_PATH_PREFIX = '/form/';
 
+    static isPasswordResetPath(path) {
+        return /^\/(?:resetPassword|reset-password)\/?$/.test(path);
+    }
+
     static hasPersonalOrderLink() {
         return window.location.pathname === '/order';
     }
@@ -138,9 +142,7 @@ export class RouterService {
 
     static flutterRoutes = [
         '/team-invitation',
-        '/reset-password',
         '/forgot-password',
-        '/resetPassword',
         '/forgotPassword',
         '/signup',
         '/settings',
@@ -253,8 +255,9 @@ export class RouterService {
         const query = legacyRoute?.search || requested.search;
         let redirectPath = `${path}${query}`;
 
-        if (/^\/(?:resetPassword|reset-password)\/?$/.test(path)) {
-            await import('../components/users/login_modal.js');
+        if (RouterService.isPasswordResetPath(path)) {
+            const { SupabaseService } = await import('./supabase_service.js');
+            await Promise.all([SupabaseService.initialize(), import('../components/users/login_modal.js')]);
             const modal = document.createElement('login-modal');
             modal.resetToken = new URLSearchParams(query).get('token');
             document.body.appendChild(modal);

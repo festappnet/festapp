@@ -309,6 +309,34 @@ describe('LoginModal Conditional Registration', () => {
         ]);
     });
 
+    it('submits the password manager value from the native recovery form', async t => {
+        const { AuthService } = await import('../../src/services/auth_service.js');
+        const { RouterService } = await import('../../src/services/router_service.js');
+        const { GoogleAuthService } = await import('../../src/services/google_auth_service.js');
+        t.mock.method(GoogleAuthService, 'cancel', () => {});
+        const token = '00000000-0000-4000-8000-000000000002';
+        t.mock.method(AuthService, 'checkPasswordResetLink', async () => true);
+        const change = t.mock.method(AuthService, 'changePassword', async () => ({ code: 200, email: 'account@example.test' }));
+        t.mock.method(AuthService, 'login', async () => ({}));
+        const { ToastHelper } = await import('../../src/components/ui/toast.js');
+        t.mock.method(ToastHelper, 'showSuccess', () => null);
+        const navigate = t.mock.method(RouterService, 'openExternalUrl', () => {});
+        const modal = new LoginModal();
+        document.body.append(modal);
+        modal.resetToken = token;
+        await new Promise(resolve => setImmediate(resolve));
+
+        const form = modal.authContainer.querySelector('#reset-password-form');
+        const password = form.querySelector('input[type="password"][autocomplete="new-password"]');
+        assert.equal(password.form, form);
+        password.value = 'Synthetic-password-123!';
+        form.dispatchEvent(new Event('submit', { cancelable: true }));
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert.deepEqual(change.mock.calls.map(call => call.arguments), [[token, 'Synthetic-password-123!']]);
+        assert.deepEqual(navigate.mock.calls.map(call => call.arguments), [['/', { inCurrentWindow: true }]]);
+    });
+
     it('checks a recovery link before showing a password field and offers a fresh link', async t => {
         const { AuthService } = await import('../../src/services/auth_service.js');
         let resolveCheck;
