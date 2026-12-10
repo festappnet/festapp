@@ -203,6 +203,9 @@ assert_not_file() {
 
 echo
 echo "--- generated Flutter SDK adapters ---"
+assert_contains "$TMP_ROOT/lib/theme_config.dart" 'static Color lllBackground = Color(0xFFf7fbff);'
+assert_contains "$TMP_ROOT/web_client/src/theme_config.css" '    --light-background-color: #f7fbff;'
+
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const int maxTicketsPerOrder = 7;'
 assert_contains "$TMP_ROOT/web_client/src/app_config.js" 'static maxTicketsPerOrder = 7;'
 
@@ -606,9 +609,6 @@ done
     test ! -d "$TMP_ROOT/inherited-help/napoveda"
     test ! -d "$TMP_ROOT/inherited-help/help"
 )
-
-assert_contains "$TMP_ROOT/lib/theme_config.dart" 'static Color lllBackground = Color(0xFFf7fbff);'
-assert_contains "$TMP_ROOT/web_client/src/theme_config.css" '    --light-background-color: #f7fbff;'
 
 # 4. Verify the seed Color() change happens in upper-case as the script writes
 #    it. We assert lowercase is NOT present because BSD sed and GNU sed differ
