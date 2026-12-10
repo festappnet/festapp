@@ -90,6 +90,24 @@ test('policy wrapping preserves redirect status, activation CORS and OAuth cache
   assert.equal(oauth.headers.get('referrer-policy'), 'no-referrer');
 });
 
+test('password reset links serve the browser password form without caching the token', async () => {
+  for (const pathname of ['/resetPassword', '/resetPassword/', '/reset-password', '/reset-password/']) {
+    const requestedAssets = [];
+    const assets = { ASSETS: { fetch: async request => {
+      const url = new URL(request.url);
+      requestedAssets.push(url.pathname + url.search);
+      return new Response(url.pathname, {headers: {'content-type': 'text/html'}});
+    }}};
+    const response = await worker.fetch(new Request(origin + pathname + '?token=fixture'), assets);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), '/webclient');
+    assert.deepEqual(requestedAssets, ['/webclient']);
+    assert.equal(response.headers.get('cache-control'), 'no-store, no-transform');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
+  }
+});
+
 test('organization administration deep links serve Flutter without an occasion lookup', async t => {
   let lookups = 0;
   t.mock.method(globalThis, 'fetch', async () => {

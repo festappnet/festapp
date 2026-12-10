@@ -135,7 +135,7 @@ const PUBLIC_WEB_ANALYTICS = null; // stamped from the public hostname registry
 const WEB_CLIENT_EXACT = new Set(["/", "/events"]);
 
 // Flutter SPA routes (admin / handover).
-const FLUTTER_PREFIXES = ["/team-invitation", "/login-qr", "/admin", "/bank-accounts", "/transfer", "/organizationEdit", "/unit", "/signup", "/settings", "/install", "/scan", "/check", "/map-editor", "/resetPassword", "/forgotPassword", "/reset-password", "/forgot-password"];
+const FLUTTER_PREFIXES = ["/team-invitation", "/login-qr", "/admin", "/bank-accounts", "/transfer", "/organizationEdit", "/unit", "/signup", "/settings", "/install", "/scan", "/check", "/map-editor", "/forgotPassword", "/forgot-password"];
 
 // auth_bridge.html alias — RouterService still posts to /auth_bridge.html.
 const AUTH_BRIDGE_PATHS = new Set(["/auth_bridge", "/auth_bridge.html"]);
@@ -554,15 +554,16 @@ async function routeRequest(request, env) {
     if (path.startsWith("/form/")) return handlePublicPage(request, env, path, 'form');
     if (/^\/[^/]+\/event\/?$/.test(path) && IS_APP_SUPPORTED) return handlePublicPage(request, env, path, 'event');
 
-    // OAuth handoffs and account management must reach the correct adapter and never enter HTML caches.
+    // Account links must reach the correct adapter and never enter HTML caches.
     const paymentPrivateRoute = /^\/(?:app\/)?(?:stripe\/(?:connect\/callback|pay|return)|payments\/[a-z][a-z0-9_-]{0,31}\/(?:pay|return))$/.test(path);
     const walletPrivateRoute = path === "/wallet" || path === "/wallet/";
-    if (path === "/login" || path === "/login/" || walletPrivateRoute || paymentPrivateRoute || path === "/google-auth" || path === "/app/google-auth" || path === "/settings/mcp-connect" || path === "/settings/connections") {
+    const passwordResetRoute = /^\/(?:resetPassword|reset-password)\/?$/.test(path);
+    if (path === "/login" || path === "/login/" || walletPrivateRoute || passwordResetRoute || paymentPrivateRoute || path === "/google-auth" || path === "/app/google-auth" || path === "/settings/mcp-connect" || path === "/settings/connections") {
       const entry = paymentPrivateRoute || path === "/app/google-auth" ? FLUTTER_ENTRY : WEB_CLIENT_INDEX;
       // The browser retains callback parameters; the static asset fetch needs none.
       const assetUrl = new URL(request.url);
       assetUrl.search = "";
-      const res = await serveAsset(env, paymentPrivateRoute || walletPrivateRoute ? new Request(assetUrl) : request, entry);
+      const res = await serveAsset(env, paymentPrivateRoute || walletPrivateRoute || passwordResetRoute ? new Request(assetUrl) : request, entry);
       const response = htmlResponse(res.body, res.headers, 200, entry === FLUTTER_ENTRY ? "flutter" : "webclient");
       response.headers.set("cache-control", "no-store");
       response.headers.set("referrer-policy", /^(?:\/app)?\/payments\/gopay\/pay$/.test(path) ? "origin" : "no-referrer");

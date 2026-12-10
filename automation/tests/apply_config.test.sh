@@ -203,6 +203,9 @@ assert_not_file() {
 
 echo
 echo "--- generated Flutter SDK adapters ---"
+assert_contains "$TMP_ROOT/lib/theme_config.dart" 'static Color lllBackground = Color(0xFFf7fbff);'
+assert_contains "$TMP_ROOT/web_client/src/theme_config.css" '    --light-background-color: #f7fbff;'
+
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const int maxTicketsPerOrder = 7;'
 assert_contains "$TMP_ROOT/web_client/src/app_config.js" 'static maxTicketsPerOrder = 7;'
 

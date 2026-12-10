@@ -29,7 +29,8 @@
     /* Light Theme (Default) */
     --primary-color: var(--seed-3); 
     --accent-color: var(--seed-2);
-    --background-color: #ebf1f6; /* lllBackground: seed2 sat 0.10 light 0.92 */
+    --light-background-color: #ebf1f6;
+    --background-color: var(--light-background-color);
     --surface-color: #ffffff;
     --text-color: #000000;
     --card-bg: #ffffff;

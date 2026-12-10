@@ -221,6 +221,10 @@ try {
       networkCalls++;
       if (url === 'https://app.test/') return new Response('<html>live organizers</html>');
       if (url.includes('/organizers-media/') || url.includes('/web-assets/landing-')) return new Response('streamed marketing');
+      if (['/resetPassword', '/reset-password'].includes(new URL(url, 'https://app.test').pathname.replace(/\/$/, ''))) {
+        assert.equal(options?.cache, 'no-store');
+        return new Response('online password reset');
+      }
       if (url.includes('/settings/connections')) {
         assert.equal(options?.cache, 'no-store');
         return new Response('online connections');
@@ -763,9 +767,19 @@ try {
   assert.equal(await (await dispatchFetch(management)).text(), 'online connections');
   assert.equal(cachedPuts.some(url => url.includes('/settings/connections')), false);
 
+  for (const pathname of ['/resetPassword', '/resetPassword/', '/reset-password', '/reset-password/']) {
+    const reset = new Request('https://app.test' + pathname + '?token=fixture');
+    Object.defineProperty(reset, 'mode', {value: 'navigate'});
+    networkAvailable = false;
+    await assert.rejects(dispatchFetch(reset), /offline/, 'password reset must be online');
+    networkAvailable = true;
+    assert.equal(await (await dispatchFetch(reset)).text(), 'online password reset');
+    assert.equal(cachedPuts.some(url => url.includes(pathname)), false);
+  }
+
   // Online account documents can outlive the worker that controls the tab.
   // Their immutable imports must follow the network document, not the old shell.
-  for (const pathname of ['/settings/connections', '/settings/mcp-connect', '/google-auth', '/wallet']) {
+  for (const pathname of ['/settings/connections', '/settings/mcp-connect', '/google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
     const client = {
       id: 'online-account-client', url: 'https://app.test' + pathname,
       postMessage: () => {},

@@ -609,7 +609,8 @@ async function recoverCurrentExecutable(request, cache, allowNewerBootstrap) {
 
 function isOnlineAccountDocument(pathname) {
   return ['/google-auth', '/app/google-auth', '/settings/mcp-connect',
-    '/settings/connections', '/wallet', '/wallet/'].includes(pathname);
+    '/settings/connections', '/wallet', '/wallet/', '/resetPassword', '/resetPassword/',
+    '/reset-password', '/reset-password/'].includes(pathname);
 }
 
 self.addEventListener('fetch', (event) => {
@@ -709,7 +710,7 @@ self.addEventListener('fetch', (event) => {
     }
   }
 
-  // Google handoffs are online proofs. Never cache them or substitute a
+  // Account handoffs are online proofs. Never cache them or substitute a
   // different platform's shell, even when an older shell is available offline.
   if (isOnlineAccountDocument(url.pathname) ||
       new RegExp('^/(?:app/)?payments/[a-z][a-z0-9_-]{0,31}/(?:pay|return)$').test(url.pathname) ||
