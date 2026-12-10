@@ -126,6 +126,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.enqueue_account_email(p_operation text,p_domain jsonb,p_context jsonb,p_recipient text,p_sealed jsonb,p_content_hash text,p_dedupe text,p_code text,p_expires timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_context jsonb:=p_context; v_kind text; v_result jsonb; v_domain_result jsonb; v_user uuid:=(p_domain->>'user_id')::uuid; v_source jsonb:='{}'; v_message uuid;
+ v_reset_created_at timestamptz;
 BEGIN
  PERFORM public.require_service_role();
  PERFORM pg_advisory_xact_lock(hashtextextended('email-account:'||(p_context->>'organization')||':'||coalesce(v_user::text,p_dedupe)||':'||p_operation,0));
@@ -133,17 +134,30 @@ BEGIN
  SELECT message_id INTO v_message FROM public.email_messages WHERE organization=(p_context->>'organization')::bigint AND dedupe_key=p_dedupe;
  IF v_message IS NOT NULL THEN RETURN jsonb_build_object('message_id',v_message,'replayed',true,'domain',
   CASE WHEN p_operation='register' THEN (SELECT jsonb_build_object('code',200,'id',recipient_user) FROM public.email_messages WHERE message_id=v_message) ELSE NULL END); END IF;
- -- Older clients have no stable request ID. Join any unresolved proof instead of rotating it on a timeout retry.
+ -- Keep a usable proof while its message can still arrive. A distinct reset
+ -- request can create a new link once delivery completes or the proof expires.
  IF p_operation IN ('reset_token','deletion_confirm') AND v_user IS NOT NULL THEN
-  SELECT message_id INTO v_message FROM public.email_messages WHERE organization=(p_context->>'organization')::bigint AND recipient_user=v_user
-   AND message_kind=CASE WHEN p_operation='reset_token' THEN 'reset_password' ELSE 'deletion_confirm' END
-   AND (workflow_state IN ('pending','preparing','sending','retry_wait','unknown') OR (p_operation='reset_token' AND workflow_state='accepted')) AND expires_at>now() ORDER BY id DESC LIMIT 1;
+  SELECT m.message_id INTO v_message FROM public.email_messages m
+  WHERE m.organization=(p_context->>'organization')::bigint AND m.recipient_user=v_user
+   AND m.message_kind=CASE WHEN p_operation='reset_token' THEN 'reset_password' ELSE 'deletion_confirm' END
+   AND m.expires_at>statement_timestamp()
+   AND (m.workflow_state IN ('pending','preparing','sending','retry_wait','unknown')
+    OR (p_operation='reset_token' AND m.workflow_state='accepted' AND m.delivered_at IS NULL AND m.bounced_at IS NULL))
+   AND (p_operation<>'reset_token' OR EXISTS (
+    SELECT 1 FROM public.user_reset_token proof WHERE proof."user"=v_user
+     AND public.password_reset_target_internal_v1(proof.token,m.organization)=v_user
+     AND encode(extensions.digest(proof.token::text,'sha256'),'hex')=m.post_action->>'reset_hash'
+   ))
+  ORDER BY m.id DESC LIMIT 1;
   IF v_message IS NOT NULL THEN RETURN jsonb_build_object('message_id',v_message,'replayed',true);END IF;
  END IF;
  IF p_operation='reset_token' THEN
   v_kind:='reset_password';
   IF NOT EXISTS(SELECT 1 FROM public.user_info WHERE id=v_user AND organization=(p_context->>'organization')::bigint) THEN RAISE EXCEPTION 'email_account_scope_mismatch'; END IF;
-  INSERT INTO public.user_reset_token("user",token,created_at) VALUES(v_user,(p_domain->>'token')::uuid,now()) ON CONFLICT("user") DO UPDATE SET token=excluded.token,created_at=excluded.created_at;
+  v_reset_created_at:=statement_timestamp();
+  p_expires:=least(p_expires,v_reset_created_at+interval '30 minutes');
+  INSERT INTO public.user_reset_token("user",token,created_at) VALUES(v_user,(p_domain->>'token')::uuid,v_reset_created_at)
+  ON CONFLICT("user") DO UPDATE SET token=excluded.token,created_at=excluded.created_at;
   v_source:=jsonb_build_object('reset_hash',encode(extensions.digest(p_domain->>'token','sha256'),'hex'));
  ELSIF p_operation='register' THEN
   v_kind:='registration';
