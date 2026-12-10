@@ -110,6 +110,7 @@ class BankAccountDetailPage extends StatefulWidget {
 class _BankAccountDetailPageState extends State<BankAccountDetailPage> {
   BankAccountModel? _account;
   bool _failed = false;
+  bool _closing = false;
   int _generation = 0;
   int? _unitId;
   @override
@@ -161,11 +162,17 @@ class _BankAccountDetailPageState extends State<BankAccountDetailPage> {
     }
   }
 
-  void _back() {
-    RetainedDraftGuard.instance.leaveOwner(
-      context,
-      () => context.router.replaceAll([UnitBankAccountsListRoute()]),
-    );
+  Future<void> _back() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await RetainedDraftGuard.instance.leaveOwner(
+        context,
+        () => context.router.replaceAll([UnitBankAccountsListRoute()]),
+      );
+    } finally {
+      _closing = false;
+    }
   }
 
   @override

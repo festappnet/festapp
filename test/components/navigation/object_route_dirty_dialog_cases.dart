@@ -58,8 +58,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(router.currentUrl, '/unit/5/edit/bank-accounts/9/general');
       expect(find.text('Unsaved title'), findsOneWidget);
-      await tester.tapAt(const Offset(10, 10));
+      final close = find.byTooltip(CommonStrings.close).hitTestable();
+      expect(close, findsOneWidget);
+      final closePosition = tester.getCenter(close);
+      await tester.tapAt(closePosition);
+      await tester.tapAt(closePosition);
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, CommonStrings.ok));
       await tester.pumpAndSettle();
       expect(router.currentUrl, '/unit/5/edit/bank-accounts');

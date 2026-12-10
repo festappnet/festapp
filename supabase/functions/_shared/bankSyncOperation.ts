@@ -118,31 +118,46 @@ export async function runBankSyncOperation(
         }
         // A replacement token also resumes a previously expired/suspended account.
         await remote(`${path}/ingest-state`, "PUT", { enabled: true });
-        let verificationError: string | null = null;
-        try {
-          const pull = await remote(`${path}/fio-sync`, "POST", {});
-          await rpc("record_bank_sync_pull", {
-            p_id: context.connection_id,
-            p_observation_id: observationId,
-            p_success_at: pull.api_last_success_at,
-            p_error: null,
-          });
-        } catch (error) {
-          // Storage is already proven. Cooldown, an in-flight poll or bank downtime
-          // must not turn a saved token into a reported storage failure.
-          verificationError = bankSyncErrorCode(error);
-          await rpc("record_bank_sync_pull", {
-            p_id: context.connection_id,
-            p_observation_id: observationId,
-            p_success_at: null,
-            p_error: verificationError,
-          });
-        }
-        // Authorization can happen later in Fio; the same stored token is retried.
+        // Fio recovery requires polling enabled before it can bootstrap a new
+        // credential from a bounded statement and establish its own cursor.
         await remote(`${path}/fio-token`, "PUT", {
           fetch_enabled: true,
           ingest_mode: "api",
         });
+        let verificationError: string | null = null;
+        let syncPending = false;
+        try {
+          const pull = await remote(`${path}/fio-sync`, "POST", {});
+          // A completed periods import can defer cursor initialization. Its
+          // statement already verified the token and the receiving account.
+          syncPending = pull.deferred === true &&
+            (pull.api_backfill_done !== true || !pull.api_last_success_at);
+          if (!syncPending) {
+            await rpc("record_bank_sync_pull", {
+              p_id: context.connection_id,
+              p_observation_id: observationId,
+              p_success_at: pull.api_last_success_at,
+              p_error: null,
+            });
+          }
+        } catch (error) {
+          if (
+            error instanceof BankSyncRemoteError &&
+            error.retryAfterSeconds !== null
+          ) {
+            syncPending = true;
+          } else {
+            // The token is stored and polling will retry, including when
+            // authorization happens later in Fio.
+            verificationError = bankSyncErrorCode(error);
+            await rpc("record_bank_sync_pull", {
+              p_id: context.connection_id,
+              p_observation_id: observationId,
+              p_success_at: null,
+              p_error: verificationError,
+            });
+          }
+        }
         await rpc("update_bank_sync_connection_metadata", {
           p_id: context.connection_id,
           p_observation_id: observationId,
@@ -154,6 +169,7 @@ export async function runBankSyncOperation(
         result = {
           state: verificationError ? "degraded" : "connected",
           token_saved: true,
+          ...(syncPending ? { sync_pending: true } : {}),
           ...(verificationError
             ? { verification_error: verificationError }
             : {}),
