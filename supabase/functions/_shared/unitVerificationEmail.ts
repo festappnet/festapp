@@ -15,3 +15,25 @@ export function unitVerificationEmail(recipient: string, data: Record<string, un
     attachments: [],
   };
 }
+
+export function unitVerificationApprovedEmail(
+  recipient: string,
+  data: Record<string, unknown>,
+  sender: string,
+): PreparedEmail {
+  const english = data.lang === "en";
+  const subject = english ? "Organizer verification approved" : "Ověření pořadatele schváleno";
+  const message = english
+    ? "We verified the organizer’s details."
+    : "Údaje pořadatele jsme ověřili.";
+  const platform = english ? "Platform" : "Platforma";
+  const legalName = english ? "Legal name" : "Právní název";
+  const registration = english ? "Registration number" : "IČO / registrační číslo";
+
+  return {
+    from: `Festapp <${sender}>`, to: recipient, replyTo: sender,
+    subject,
+    html: `<h2>${subject}</h2><p>${message}</p><p>${platform}: ${escape(data.app_name)}</p><p>${legalName}: ${escape(data.legal_name)}</p><p>${registration}: ${escape(data.registration_number)}</p>`,
+    attachments: [],
+  };
+}

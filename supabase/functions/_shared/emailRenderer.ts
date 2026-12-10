@@ -10,7 +10,10 @@ import { providerPaymentSubstitutions } from "./orderEmailPresentation.ts";
 import { paymentRegistry } from "./payments/runtime.ts";
 import { renderSaleOpeningEmail } from "./saleOpeningEmail.ts";
 import { escapeEmailHtml, overviewRequiredLinks } from "./emailActionLink.ts";
-import { unitVerificationEmail } from "./unitVerificationEmail.ts";
+import {
+  unitVerificationApprovedEmail,
+  unitVerificationEmail,
+} from "./unitVerificationEmail.ts";
 import {
   orderEmailOverviewContext,
   overviewEmailSubstitutions,
@@ -208,10 +211,15 @@ export async function renderQueuedEmail(
     };
   }
   if (
-    row.message_kind === "custom" && row.code === "UNIT_VERIFICATION_REQUEST"
+    row.message_kind === "custom" &&
+    (row.code === "UNIT_VERIFICATION_REQUEST" ||
+      row.code === "UNIT_VERIFICATION_APPROVED")
   ) {
+    const render = row.code === "UNIT_VERIFICATION_APPROVED"
+      ? unitVerificationApprovedEmail
+      : unitVerificationEmail;
     return {
-      prepared: unitVerificationEmail(
+      prepared: render(
         row.recipient,
         row.data,
         Deno.env.get("DEFAULT_EMAIL") ?? "",

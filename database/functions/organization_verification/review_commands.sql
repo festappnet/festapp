@@ -23,7 +23,13 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.review_unit_verification(p_unit bigint,p_expected_revision bigint,p_decision text,p_feedback text DEFAULT NULL,p_note text DEFAULT NULL,p_source text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE p public.unit_legal_profiles; org bigint; errors jsonb:='{}';
+DECLARE
+ p public.unit_legal_profiles;
+ org bigint;
+ errors jsonb:='{}';
+ recipient record;
+ payload jsonb;
+ queued jsonb;
 BEGIN
  SELECT organization INTO org FROM public.units WHERE id=p_unit FOR UPDATE;
  IF auth.uid() IS NULL OR org IS NULL OR NOT coalesce(public.check_is_admin_of_organization(org),false) OR public.is_demo_unit(p_unit) THEN
@@ -47,9 +53,29 @@ BEGIN
  status=CASE p_decision WHEN 'approve' THEN 'verified' WHEN 'reject' THEN 'rejected' ELSE 'revoked' END,
  reviewed_at=statement_timestamp(),reviewed_by=auth.uid(),reviewed_organization_id=org,
  feedback_to_applicant=nullif(btrim(p_feedback),''),review_note=nullif(btrim(p_note),''),review_source=nullif(btrim(p_source),'')
- WHERE unit_id=p_unit;
+ WHERE unit_id=p_unit RETURNING * INTO p;
  INSERT INTO public.unit_legal_profile_audit(unit_id,organization_id,revision,actor_id,action,snapshot)
- SELECT p_unit,org,revision,auth.uid(),p_decision,to_jsonb(t) FROM public.unit_legal_profiles t WHERE unit_id=p_unit;
+ SELECT p_unit,org,p.revision,auth.uid(),p_decision,to_jsonb(p);
+ IF p_decision='approve' AND EXISTS (
+  SELECT 1 FROM public.organizations
+  WHERE id=org AND data->'UNIT_VERIFICATION_APPROVAL_EMAIL'='true'::jsonb
+ ) THEN
+  SELECT jsonb_build_object('app_name',title,'lang',data->>'DEFAULT_LANGUAGE',
+    'legal_name',p.legal_name,'registration_number',p.registration_number)
+   INTO payload FROM public.organizations WHERE id=org;
+  FOR recipient IN
+   SELECT DISTINCT ON (address) id,address
+   FROM (SELECT id,public.get_user_delivery_email(id) AS address,sort_order
+     FROM (VALUES (p.reviewed_by,1),(p.submitted_by,2)) AS recipients(id,sort_order)) AS resolved
+   WHERE public.email_address_is_valid(address)
+   ORDER BY address,sort_order
+  LOOP
+   queued:=public.enqueue_email('custom',jsonb_build_object('organization',org,'unit',p_unit,'recipient_user',recipient.id),
+    recipient.address,payload,'unit-verification-approved:'||p_unit||':'||p.revision||':'||recipient.id,
+    'UNIT_VERIFICATION_APPROVED',now(),now()+interval '30 days',NULL,p.revision);
+   UPDATE public.email_messages SET tracking_policy='disabled' WHERE message_id=(queued->>'message_id')::uuid;
+  END LOOP;
+ END IF;
  RETURN jsonb_build_object('code',200,'outcome','applied','profile',public.get_unit_legal_profile(p_unit)->'profile');
 END $$;
 REVOKE ALL ON FUNCTION public.get_unit_verification_queue(bigint,text,jsonb,integer),public.review_unit_verification(bigint,bigint,text,text,text,text) FROM PUBLIC,anon;
