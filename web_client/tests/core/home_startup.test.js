@@ -42,6 +42,32 @@ for (const failed of [false, true]) test(`Google continuation owns one dialog af
     assert.deepEqual(views,['google_completing',failed?'login':'needs_profile']);
 });
 
+test('password reset opens before unrelated verification can resume', async t => {
+    const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8')
+        .replace(/^import .*;\r?\n/gm, '')
+        .replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
+    for (const pathname of ['/resetPassword', '/reset-password/']) {
+        const dom = new JSDOM('', {url: 'https://tickets.invalid' + pathname + '?token=fixture'});
+        t.after(() => dom.window.close());
+        const calls = [];
+        dom.window.markFestappAppReady = () => calls.push('ready');
+        dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
+        await runInNewContext(source, {
+            window: dom.window, document: dom.window.document, console,
+            isEmbed: () => false, applyEmbedContext() {},
+            GoogleAuthService: {takeCallback: () => null},
+            ThemeService: {init() {}},
+            LocalizationService: {init: async () => calls.push('localized')},
+            RouterService: {
+                handleInitialLoad: async () => calls.push('reset'),
+                initPopStateListener: () => calls.push('history'),
+            },
+            AuthService: {resumeVerification: async () => assert.fail('unrelated verification')},
+        });
+        assert.deepEqual(calls, ['localized', 'reset', 'history', 'ready']);
+    }
+});
+
 test('catalogue stays hidden while cards load, then startup reveals cards', async t => {
     const dom = new JSDOM('<div id="web-client-startup"></div><div id="app" style="display:none"><div id="events-grid"><ul><li>SEO event</li></ul></div></div>', { url: 'https://tickets.invalid/' });
     for (const key of ['window', 'document', 'HTMLElement', 'customElements', 'Event', 'CustomEvent', 'DOMParser']) {

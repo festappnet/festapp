@@ -49,7 +49,7 @@ class Main {
             }
             // Vite also preloads the chunk's CSS. Failure leaves routing's normal retry.
             if (/^\/form\/[^/]+\/?$/.test(window.location.pathname)) RouterService.preloadForm().catch(() => {});
-            if (window.location.pathname === '/wallet' || RouterService.isPasswordResetPath(window.location.pathname)) {
+            if (window.location.pathname === '/wallet' || /^\/(?:resetPassword|reset-password)\/?$/.test(window.location.pathname)) {
                 await LocalizationService.init();
                 await RouterService.handleInitialLoad();
                 RouterService.initPopStateListener();

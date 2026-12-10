@@ -13,10 +13,6 @@ export class RouterService {
 
     static FORM_PATH_PREFIX = '/form/';
 
-    static isPasswordResetPath(path) {
-        return /^\/(?:resetPassword|reset-password)\/?$/.test(path);
-    }
-
     static hasPersonalOrderLink() {
         return window.location.pathname === '/order';
     }
@@ -255,7 +251,7 @@ export class RouterService {
         const query = legacyRoute?.search || requested.search;
         let redirectPath = `${path}${query}`;
 
-        if (RouterService.isPasswordResetPath(path)) {
+        if (/^\/(?:resetPassword|reset-password)\/?$/.test(path)) {
             const { SupabaseService } = await import('./supabase_service.js');
             await Promise.all([SupabaseService.initialize(), import('../components/users/login_modal.js')]);
             const modal = document.createElement('login-modal');
