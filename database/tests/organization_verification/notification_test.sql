@@ -43,3 +43,74 @@ BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM assert_false(public.email_intent_valid(m),'superseded request is not delivered');
 END $$;
+
+DO $$
+DECLARE
+ x jsonb:=pg_temp.legal_fixture();
+ un bigint:=(x->>'unit')::bigint;
+ org bigint:=(x->>'organization')::bigint;
+ applicant uuid:=(x->>'manager')::uuid;
+ reviewer uuid:=(x->>'admin')::uuid;
+ another_admin uuid:=(x->>'editor')::uuid;
+ sent_to_applicant public.email_messages;
+ sent_to_reviewer public.email_messages;
+BEGIN
+ UPDATE public.organizations SET data=data||'{"UNIT_VERIFICATION_APPROVAL_EMAIL":true}' WHERE id=org;
+ INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,another_admin,true);
+ PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
+ PERFORM public.submit_unit_verification(un,1);
+ PERFORM set_config('request.jwt.claim.sub',reviewer::text,true);
+ PERFORM assert_eq(public.review_unit_verification(un,2,'approve',NULL,'PRIVATE NOTE','PRIVATE SOURCE')->>'code','200'::text,'review approved');
+ PERFORM assert_eq(public.review_unit_verification(un,2,'approve',NULL,NULL,'source')->>'code','409'::text,'stale review retry conflicts');
+ PERFORM assert_eq((SELECT array_agg(recipient_user ORDER BY recipient_user) FROM public.email_messages
+  WHERE unit=un AND code='UNIT_VERIFICATION_APPROVED'),
+  ARRAY(SELECT unnest(ARRAY[applicant,reviewer]) ORDER BY 1),'only applicant and approving admin get one email each');
+ SELECT * INTO STRICT sent_to_applicant FROM public.email_messages
+  WHERE unit=un AND code='UNIT_VERIFICATION_APPROVED' AND recipient_user=applicant;
+ SELECT * INTO STRICT sent_to_reviewer FROM public.email_messages
+  WHERE unit=un AND code='UNIT_VERIFICATION_APPROVED' AND recipient_user=reviewer;
+ PERFORM assert_eq(sent_to_applicant.recipient,public.get_user_delivery_email(applicant),'deliver to the submitting account');
+ PERFORM assert_eq(sent_to_reviewer.recipient,public.get_user_delivery_email(reviewer),'deliver to the reviewing account');
+ PERFORM assert_eq(sent_to_applicant.source_version,3::bigint,'confirmation tied to the approved revision');
+ PERFORM assert_eq(sent_to_applicant.tracking_policy,'disabled'::text,'approval confirmation has no tracking');
+ PERFORM assert_eq(sent_to_reviewer.tracking_policy,'disabled'::text,'reviewer confirmation has no tracking');
+ PERFORM assert_false(sent_to_applicant.data::text LIKE '%PRIVATE%','approval never includes internal evidence or notes');
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM assert_true(public.email_intent_valid(sent_to_applicant),'approval for the applicant is deliverable');
+ PERFORM assert_true(public.email_intent_valid(sent_to_reviewer),'approval for the approving admin is deliverable');
+ UPDATE public.organizations SET data=data-'UNIT_VERIFICATION_APPROVAL_EMAIL' WHERE id=org;
+ PERFORM assert_false(public.email_intent_valid(sent_to_applicant),'disabling tenant notifications also disables queued confirmations');
+ UPDATE public.organizations SET data=data||'{"UNIT_VERIFICATION_APPROVAL_EMAIL":true}' WHERE id=org;
+ UPDATE public.organization_users SET is_admin=false WHERE organization=org AND "user"=reviewer;
+ PERFORM assert_false(public.email_intent_valid(sent_to_reviewer),'removed admin cannot receive approval email');
+ UPDATE public.organization_users SET is_admin=true WHERE organization=org AND "user"=reviewer;
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ PERFORM public.review_unit_verification(un,3,'revoke','Approval withdrawn');
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM assert_false(public.email_intent_valid(sent_to_applicant),'revoked approval is not deliverable');
+ PERFORM assert_false(public.email_intent_valid(sent_to_reviewer),'revoked approval is not deliverable to reviewer');
+END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.legal_fixture(); un bigint:=(x->>'unit')::bigint; org bigint:=(x->>'organization')::bigint;
+BEGIN
+ UPDATE public.organizations SET data=data||'{"UNIT_VERIFICATION_APPROVAL_EMAIL":true}' WHERE id=org;
+ INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,(x->>'manager')::uuid,true);
+ PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
+ PERFORM public.submit_unit_verification(un,1);
+ PERFORM public.review_unit_verification(un,2,'approve',NULL,NULL,'source');
+ PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE unit=un AND code='UNIT_VERIFICATION_APPROVED'),
+  1::bigint,'an applicant who approves their own request receives one email');
+END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.legal_fixture(); un bigint:=(x->>'unit')::bigint;
+BEGIN
+ PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
+ PERFORM public.submit_unit_verification(un,1);
+ PERFORM set_config('request.jwt.claim.sub',x->>'admin',true);
+ PERFORM assert_eq(public.review_unit_verification(un,2,'approve',NULL,NULL,'source')->>'code','200'::text,
+  'non-opted-in tenant can still approve');
+ PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE unit=un AND code='UNIT_VERIFICATION_APPROVED'),
+  0::bigint,'tenant without opt-in never queues approval emails');
+END $$;

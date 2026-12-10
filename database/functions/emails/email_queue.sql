@@ -146,6 +146,20 @@ BEGIN
     AND p.revision=p_message.source_version
     AND public.get_user_delivery_email(ou."user")=p_message.recipient);
  END IF;
+ IF p_message.message_kind='custom' AND p_message.code='UNIT_VERIFICATION_APPROVED' THEN
+  RETURN EXISTS(SELECT 1 FROM public.unit_legal_profiles p JOIN public.units u ON u.id=p.unit_id
+   JOIN public.organizations o ON o.id=u.organization
+   WHERE p.unit_id=p_message.unit AND u.organization=p_message.organization AND NOT public.is_demo_unit(u.id)
+    AND o.data->'UNIT_VERIFICATION_APPROVAL_EMAIL'='true'::jsonb
+    AND p.status='verified' AND p.reviewed_organization_id=u.organization AND p.revision=p_message.source_version
+    AND public.get_user_delivery_email(p_message.recipient_user)=p_message.recipient
+    AND ((p.reviewed_by=p_message.recipient_user AND EXISTS(
+     SELECT 1 FROM public.organization_users ou
+     WHERE ou.organization=u.organization AND ou."user"=p_message.recipient_user AND ou.is_admin))
+    OR (p.submitted_by=p_message.recipient_user AND EXISTS(
+     SELECT 1 FROM public.unit_users uu
+     WHERE uu.unit=u.id AND uu."user"=p_message.recipient_user AND uu.is_manager))));
+ END IF;
  IF p_message.message_kind='custom' AND p_message.code='ORDER_OVERVIEW' THEN RETURN false; END IF;
  IF p_message.message_kind='sale_opening_confirmation' THEN RETURN false; END IF;
  IF p_message.message_kind='sale_opening_opened' THEN
