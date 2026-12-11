@@ -50,7 +50,7 @@ export async function invokeSeatOrderOperation(owner,client,operation,args,conte
   if(data?.code===409)return seatOrderDataSchemas[operation].parse({...data,mode:'rejected',occasionId:args.occasionId,blueprintId:args.blueprintId});
   check(data?.code===200&&data.occasionId===args.occasionId&&data.blueprintId===args.blueprintId&&data.actorId===context.userId);
   const preview=seatOrderDataSchemas[operation].parse(data);
-  if(owner.orderDataReadRestricted) preview.conflicts=preview.conflicts.map(conflict=>({
+  if(owner.protectPersonalData) preview.conflicts=preview.conflicts.map(conflict=>({
    ...conflict,customer:{email:null,name:null,surname:null},
    tickets:conflict.tickets.map(ticket=>({...ticket,ticketSymbol:null})),
   }));

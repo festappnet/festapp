@@ -6,7 +6,7 @@ import { digest } from '../src/context/profile.mjs';
 import { createRateLimiter } from '../src/remote/rate-limit.mjs';
 import {canonicalPreview} from './render-fixture.mjs';
 import {receipt as layoutReceipt} from './layout-fixture.mjs';
-import {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_ORDER_DATA_SCOPES,MCP_PERMISSIONS} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_PERSONAL_DATA_SCOPES,MCP_PERMISSIONS} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { PROTOCOL_VERSION_META_KEY, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY } from '@modelcontextprotocol/server';
 import {invokeFormOperation} from '../src/operations/forms.mjs';
 import test from 'node:test';
@@ -28,7 +28,7 @@ import { Operations } from '../src/operations/catalog.mjs';
 import { verifyConsent } from '../src/remote/consent.mjs';
 import { verifySelection } from '../src/operations/access.mjs';
 
-const ordinaryMcpScopes = MCP_SCOPES.filter(scope => !MCP_ORDER_DATA_SCOPES.includes(scope));
+const ordinaryMcpScopes = MCP_SCOPES.filter(scope => !MCP_PERSONAL_DATA_SCOPES.includes(scope));
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const secrets = { cookieKeys: ['a'.repeat(48), 'b'.repeat(48)], jwks: { keys: [{
     ...privateKey.export({ format: 'jwk' }), kid: 'fixture', use: 'sig', alg: 'RS256',
@@ -1392,7 +1392,9 @@ test('Festapp Live requires the tenant consent broker', async t => {
 test('Festapp Live native consent allows the selected occasion roster, capacity and product selections until revoked', async t => {
     const registration = JSON.parse(await readFile(new URL('../../festapp-live-widget/issuer-client.json', import.meta.url), 'utf8'));
     assert.deepEqual(registration.resources, ['https://mcp.vstupenky.online/mcp']);
-    const scopes = [READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read'];
+    const personal = ['festapp:order-contacts:read', 'festapp:participant-data:read'];
+    const ordinary = [READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read'];
+    const scopes = [...ordinary, ...personal];
     assert.deepEqual(registration.allowedScopes.toSorted(), scopes.toSorted());
 
     const participant = { userId: actor, name: 'Alex', surname: 'Novák', aggregateVersion: 1 };
@@ -1443,7 +1445,7 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     });
     const selection = { type: 'selection', units: [], occasionIds: [7] };
     const tokens = await connectTenant(f, {
-        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes, selection,
+        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes, selection, sensitivePermissions: personal,
         async beforePrepare(broker) {
             const details = await broker('details', { accessToken: supabaseToken });
             assert.equal((await details.json()).selectionPolicy, 'single-occasion');
@@ -1475,6 +1477,20 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const forms = await client.callTool({ name: 'festapp_forms_list', arguments: { occasionId: 7 } });
     assert.deepEqual(forms.structuredContent.data, { occasionId: 7, forms: [form], nextCursor: null });
 
+    const declined = await connectTenant(f, {
+        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes: ordinary,
+        requestScopes: scopes, selection, connection: { mode: 'new', name: 'No personal data' },
+    });
+    const readDeclined = async (name, args) => (await (await jsonRpc(f, declined.access_token, 'tools/call',
+        { name, arguments: args })).json()).result.structuredContent.data;
+    const restrictedRoster = await readDeclined('festapp_profiles_list', { occasionId: 7 });
+    assert.deepEqual(restrictedRoster.items, [{ ...participant, name: null, surname: null }]);
+    const restrictedRegistrations = await readDeclined('festapp_orders_registration_products', {
+        occasionId: 7, registrations: true, productId: 9, nameStyle: 'fullName',
+    });
+    assert(restrictedRegistrations.selections.every(item => !item.displayName));
+    const declinedGrant = f.storage.values('Delegation').find(grant => !grant.permissions.includes(personal[0]));
+    f.storage.revoke(declinedGrant.id);
     const products = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7 } });
     assert.deepEqual(products.structuredContent.data.products, [{ id: 9, title: 'Bezplatný workshop' }]);
     const registrations = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7, registrations: true } });
@@ -1543,7 +1559,7 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const [grant] = connections;
     assert.equal(grant.client, 'Festapp Live');
     assert.deepEqual(grant.access, { type: 'selection', units: [], occasionIds: [7] });
-    assert.deepEqual(grant.permissions.toSorted(), ['festapp:forms:read', 'festapp:orders:read', 'festapp:people:read']);
+    assert.deepEqual(grant.permissions.toSorted(), [...ordinary.filter(scope => scope !== READ_SCOPE), ...personal].toSorted());
     const stored = f.storage.get('Delegation', grant.id);
     f.storage.putUntil('Delegation', grant.id, { ...stored, access: { type: 'occasions', occasionIds: [7, 8] } }, stored.expiresAt);
     assert.equal((await jsonRpc(f, tokens.access_token, 'tools/list', {})).status, 401);

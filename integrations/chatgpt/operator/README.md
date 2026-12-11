@@ -91,6 +91,12 @@ Seznam i detail objednávek vrací provozní údaje. Vyhledávání používá
 přesný kód objednávky. Nástroje `festapp_orders_contacts` a
 `festapp_orders_responses` vrátí jen vyžádané kontaktní položky nebo
 odpovědi, pokud jejich samostatný souhlas platí pro tuto akci.
+Souhlasy k profilům účastníků a textu zpětné vazby jsou samostatné a platí
+pro vybrané akce. Bez nich připojení nabízí provozní výpisy a omezené exporty.
+Předávání kontaktů a odpovědí webhookem na externí adresu má vlastní souhlas.
+U staršího webhooku je před obnovením doručování potřeba schválit nový přístup
+a ověřit cílovou adresu.
+
 Starší připojení si zachová běžné operace. K práci s osobními údaji je
 potřeba nový souhlas. Interní poznámky zůstávají v administraci Festappu.
 Před zápisem potvrďte konkrétní změnu, její cíl a důsledky. Týká se to zejména

@@ -34,7 +34,9 @@ public struct WidgetAuthorization: Sendable {
     static let readScopes = ["festapp:ticket-layouts:read", "festapp:people:read"]
     static let formsScope = "festapp:forms:read"
     static let productScope = "festapp:orders:read"
-    static let scopes = ["openid", "offline_access"] + readScopes + [formsScope, productScope]
+    static let scopes = ["openid", "offline_access"] + readScopes + [
+        formsScope, productScope, "festapp:order-contacts:read", "festapp:participant-data:read",
+    ]
 
     public let state: String
     let verifier: String

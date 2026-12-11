@@ -20,7 +20,7 @@ final class FestappAPITests: XCTestCase {
         XCTAssertEqual(params["redirect_uri"], redirect.absoluteString)
         XCTAssertEqual(params["code_challenge"], digest)
         XCTAssertEqual(params["code_challenge_method"], "S256")
-        XCTAssertEqual(params["scope"], "openid offline_access festapp:ticket-layouts:read festapp:people:read festapp:forms:read festapp:orders:read")
+        XCTAssertEqual(params["scope"], "openid offline_access festapp:ticket-layouts:read festapp:people:read festapp:forms:read festapp:orders:read festapp:order-contacts:read festapp:participant-data:read")
         XCTAssertNotEqual(attempt.state, attempt.verifier)
         XCTAssertNil(attempt.parseCallback(target: "/callback?state=wrong&iss=https://mcp.vstupenky.online&code=ok"))
         XCTAssertNil(attempt.parseCallback(target: "/callback?state=\(attempt.state)&iss=https://elsewhere.invalid&code=ok"))

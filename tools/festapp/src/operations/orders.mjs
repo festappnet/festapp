@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ORDER_CONTACTS_SCOPE } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { publicOrderPage, publicOrderSearch } from './public-orders.mjs';
 import { orderReportSchema } from './order-report-schema.mjs';
 import { z } from 'zod';
@@ -113,21 +114,23 @@ export async function invokeOrderOperation(owner, client, operation, args) {
     let rpc, parameters;
     if (operation === 'orders.report') { rpc = 'get_operator_order_report_v1'; parameters = base; }
     else if (operation === 'orders.registrationProducts') {
+        const nameStyle = owner.protectPersonalData && !owner.hasPersonalDataPermission?.(ORDER_CONTACTS_SCOPE)
+            ? 'hidden' : args.nameStyle ?? 'hidden';
         rpc = 'get_operator_registration_products_v1';
-        parameters = { ...base, p_product: args.productId ?? null, p_registrations: args.registrations ?? false, p_name_style: args.nameStyle ?? 'hidden', p_after: args.after ?? null, p_limit: args.limit ?? 100 };
+        parameters = { ...base, p_product: args.productId ?? null, p_registrations: args.registrations ?? false, p_name_style: nameStyle, p_after: args.after ?? null, p_limit: args.limit ?? 100 };
     } else if (privateOrderReads.has(operation)) {
-        check(owner.orderDataReadRestricted && !owner.orderSummaryOnly, 'FORBIDDEN');
+        check(owner.protectPersonalData && !owner.orderSummaryOnly, 'FORBIDDEN');
         const kind = privateOrderReads.get(operation);
         rpc = 'get_operator_mcp_order_data_v1';
         parameters = { ...base, p_order: args.orderId, p_kind: kind,
             p_fields: args.fields ?? args.fieldIds.map(String) };
     } else if (['orders.list', 'orders.inspect', 'orders.productUnits'].includes(operation)) {
         if (operation === 'orders.productUnits') check(!owner.orderSummaryOnly, 'FORBIDDEN');
-        const symbolSearch = owner.orderSummaryOnly || owner.orderDataReadRestricted;
+        const symbolSearch = owner.orderSummaryOnly || owner.protectPersonalData;
         if (symbolSearch && args.search !== undefined)
             check(publicOrderSearch.safeParse(args.search).success, 'INVALID_INPUT');
         rpc = owner.orderSummaryOnly ? 'get_operator_order_summaries_v1' :
-            owner.orderDataReadRestricted ? 'get_operator_mcp_orders_v1' : 'get_operator_orders_v1';
+            owner.protectPersonalData ? 'get_operator_mcp_orders_v1' : 'get_operator_orders_v1';
         parameters = { ...base, p_order: args.orderId ?? null, p_limit: args.limit ?? 25,
             p_before: args.before ?? null, p_state: args.state ?? null,
             [symbolSearch ? 'p_symbol' : 'p_search']: args.search ?? null };
@@ -161,7 +164,7 @@ export async function invokeOrderOperation(owner, client, operation, args) {
         let schema = orderDataSchemas[operation];
         if (['orders.list', 'orders.inspect'].includes(operation)) {
             if (owner.orderSummaryOnly) schema = publicOrderPage;
-            else if (owner.orderDataReadRestricted) {
+            else if (owner.protectPersonalData) {
                 schema = operationalOrderPage;
                 data = { ...data, orders: data.orders.map(row => ({ ...row, customer: withheldCustomer })) };
             }

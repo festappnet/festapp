@@ -437,7 +437,7 @@ test('all delegated operations use one catalog, validation and executor through 
     const {Client,StreamableHTTPClientTransport}=await import('@modelcontextprotocol/client');
     const {publicCatalog,jsonSchema,operationIds}=await import('../src/remote/api-contract.mjs');
     const {operationExamples}=await import('../scripts/api-examples.mjs');
-    const {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_ORDER_DATA_SCOPES}=await import('../../../packages/festapp_contracts/mcp-permissions.mjs');
+    const {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_PERSONAL_DATA_SCOPES,delegatedScopesForOperation}=await import('../../../packages/festapp_contracts/mcp-permissions.mjs');
     const {reply,actor}=await import('./fixture.mjs');
     const {publicKey,privateKey}=await generateKeyPair('ES256'),jwk=await exportJWK(publicKey);
     const sign=async(htu,ath)=>new SignJWT({htm:'POST',htu,iat:Math.floor(Date.now()/1000),jti:randomUUID(),...(ath?{ath}:{})}).setProtectedHeader({alg:'ES256',typ:'dpop+jwt',jwk}).sign(privateKey);
@@ -460,7 +460,7 @@ test('all delegated operations use one catalog, validation and executor through 
     await sdk.connect(new StreamableHTTPClientTransport(new URL(f.config.resource),{requestInit:{headers:{authorization:'Bearer '+mcp.tokens.access_token}}}));
     const tools=new Set((await sdk.listTools()).tools.map(tool=>tool.name));
     for(const descriptor of publicCatalog()){
-        if (scopesForOperation(descriptor.id).some(scope => MCP_ORDER_DATA_SCOPES.includes(scope))) {
+        if (delegatedScopesForOperation(descriptor.id).some(scope => MCP_PERSONAL_DATA_SCOPES.includes(scope))) {
             assert(!tools.has(descriptor.name));
             continue;
         }
@@ -674,4 +674,36 @@ test('API buyer data checks independent explicit consent and preserves the legac
     const allowed = await apiRequest(f, approved.tokens, 'orders.contacts', { ...args, fields: ['email'] });
     assert.equal(allowed.status, 200);
     assert.deepEqual((await allowed.json()).data.values, { email });
+});
+
+test('participant and feedback exports require the matching personal data permission', async t => {
+    const personal = ['festapp:participant-data:read', 'festapp:feedback-personal-data:read'];
+    const scopes = [READ_SCOPE, 'festapp:people:read', 'festapp:export-people:read',
+        'festapp:feedback:read', 'festapp:export-feedback:read', ...personal];
+    const exports = [];
+    const f = await setup(t, {
+        apiPolicy: { allowedScopes: scopes, allowedOperations: ['exports.people', 'exports.feedback', 'feedback.list'] },
+        fetchImpl: (url, init) => {
+            if (url.pathname.endsWith('/get_authoring_export_page')) {
+                const args = JSON.parse(init.body);
+                exports.push(args.p_columns);
+                return reply({ columns: args.p_columns, rows: [], nextCursor: null });
+            }
+            if (url.pathname.endsWith('/get_authoring_history')) return reply({ code: 200, data: [{
+                event_id: 7, feedback_id: 21, event_title: 'Fixture', rating: 'good', is_anonymous: false,
+                note: 'PRIVATE-FEEDBACK', user_name: 'PRIVATE-PARTICIPANT',
+            }] });
+        },
+    });
+    const ordinary = await connect(f, { scope: scopes.join(' ') });
+    const restricted = await apiRequest(f, ordinary.tokens, 'feedback.list', { occasionId: 7 });
+    assert.equal(restricted.status, 200);
+    assert(!JSON.stringify(await restricted.json()).includes('PRIVATE-'));
+    assert.equal((await apiRequest(f, ordinary.tokens, 'exports.people', { occasionId: 7, columns: ['email'] })).status, 422);
+    assert.equal((await apiRequest(f, ordinary.tokens, 'exports.people', { occasionId: 7 })).status, 200);
+    assert.deepEqual(exports, [['userId', 'role', 'isVolunteer', 'isApproved']]);
+    const approved = await connect(f, { scope: scopes.join(' '), consentFields: { sensitivePermission: personal[0] } });
+    assert.equal((await apiRequest(f, approved.tokens, 'exports.people', { occasionId: 7, columns: ['email'] })).status, 200);
+    assert.equal((await apiRequest(f, approved.tokens, 'exports.feedback', { occasionId: 7, columns: ['note'] })).status, 422);
+    assert.deepEqual(exports.at(-1), ['email']);
 });

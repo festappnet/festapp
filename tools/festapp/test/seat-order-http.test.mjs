@@ -47,7 +47,7 @@ test('delegated seat replacement preview withholds previous buyer contacts and t
   conflicts:[{orderId:19,selectedTicketCount:1,stateAfter:null,customer:{email:marker,name:marker,surname:marker},
    tickets:[{ticketId:41,selectedSpotIds:[3],ticketSymbol:marker,ticketAmount:'100.00',products:[]}]}]};
  const client={rpc:async()=>({data})};
- const owner={orderDataReadRestricted:true,delegatedContext:async()=>({organizationId:1,unitId:4})};
+ const owner={protectPersonalData:true,delegatedContext:async()=>({organizationId:1,unitId:4})};
  const result=await invokeSeatOrderOperation(owner,client,'seats.preview_order',{occasionId:1,blueprintId:2,spotIds:[3]},{userId:actor});
  assert(!JSON.stringify(result).includes(marker));
  assert.deepEqual(result.conflicts[0].customer,{email:null,name:null,surname:null});

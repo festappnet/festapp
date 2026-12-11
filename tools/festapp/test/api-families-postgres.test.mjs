@@ -74,8 +74,14 @@ test('HTTP SQL: organizer and occasion settings, public link, profiles and group
  const state=await s.invoke('groups.inspect',{groupId:created.groupId});
  assert.equal(state.participants.length,2);
  const profile=await s.invoke('profiles.inspect',{userId:p.userId});
- await s.command('profiles.save',{userId:p.userId,expectedVersion:profile.aggregateVersion,changes:{name:'Updated participant'}});
- assert.equal((await s.invoke('profiles.inspect',{userId:p.userId})).name,'Updated participant');
+ const savedPerson=await s.command('profiles.save',{userId:p.userId,expectedVersion:profile.aggregateVersion,changes:{name:'Updated participant'}});
+ assert.equal(savedPerson.profile,null);
+ const limitedProfile=await s.invoke('profiles.inspect',{userId:p.userId});
+ assert.equal(limitedProfile.name,null);
+ assert.deepEqual(limitedProfile.profile,{});
+ await s.db.query('RESET ROLE');
+ assert.equal((await s.db.query('select name from public.user_info where id=$1',[p.userId])).rows[0].name,'Updated participant');
+ await s.db.query('SET LOCAL ROLE authenticated');
 });
 
 test('HTTP SQL: bank writes require DPoP/PAR and fresh MFA while SQL retains its two-role rule',options,async t=>{

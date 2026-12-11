@@ -41,10 +41,15 @@ The global sidecar and other tenant releases are outside this rollout.
   Reuse the restricted waitlist and history projections for delegated reads.
   Seat replacement previews retain the IDs and amounts needed for confirmation
   and withhold the previous buyer and scannable ticket symbols.
-  Participant data, named Festapp Live registrations and webhook delivery have
-  their own separate paths. Order webhooks can intentionally deliver buyer data
-  to an authorized receiver. Keep their published contracts and authorization
-  separate from model-facing order reads.
+  Participant profiles and exports and identifiable feedback have independent
+  event-only opt-ins. Profile write responses carry receipts and references.
+  Organizer membership, audit, bank membership and legal reads use limited
+  projections. Festapp Live counts remain available with names withheld until
+  consent. Webhook delivery has its own outbound opt-in, rechecked before
+  claiming and sending, including retry. Older webhook grants cannot send until
+  authorized again. Preserve immutable event bodies and review active receivers
+  before rollout. Document reconnection and controlled recreation for receivers
+  using old subscriptions.
 - Keep the order status for a customer-facing assistant as a narrow use case.
   The trusted support channel must verify identity and order ownership before
   supplying a scoped order reference. General mailbox ingestion, new outbound

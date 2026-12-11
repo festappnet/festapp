@@ -121,9 +121,9 @@ test('worker sends a validated payment body unchanged and blocks extra customer 
  const {webhookBinding}=await import('../src/operations/webhooks.mjs');
  const grant={id:eventId,clientId:'client',userId:'user',resource:'resource',profileBinding:'binding',lifecycle:'legacy',expiresAt:Date.now()+3600000};
  const record={id:eventId,grantId:eventId,occasionId:8,state:'active',version:1,url:'https://receiver.example/hook',eventTypes:[WEBHOOK_TYPES.orderPaymentReceived],expiresAt:grant.expiresAt,secrets:[{key:'unused-by-fake-sender'}]};
- let body,sent=0,authorized=0,completed=0;
- const client={rpc:async(name,{p_action})=>({data:p_action==='claim_typed'?{id:eventId,eventId,body,version:1,lease:eventId,attempt:1,firstAttemptAt:new Date().toISOString()}:p_action==='authorize'?(authorized++,{authorized:true}):(completed++,{completed:true})})};
- const owner={current:()=>grant,profile:{organizationId:3},authorizeOperation:async()=>{},requireOperation:()=>{},delegatedContext:async()=>({organizationId:3,unitId:4}),authorized:async fn=>fn(client)};
+ let body,sent=0,authorized=0,completed=0,allow=true,withdrawDuringAuthorization=false;
+ const client={rpc:async(name,{p_action})=>({data:p_action==='claim_typed'?{id:eventId,eventId,body,version:1,lease:eventId,attempt:1,firstAttemptAt:new Date().toISOString()}:p_action==='authorize'?(authorized++,allow=allow&&!withdrawDuringAuthorization,{authorized:true}):(completed++,{completed:true})})};
+ const owner={current:()=>grant,profile:{organizationId:3},authorizeOperation:async()=>{},requireOperation:()=>{if(!allow)throw new Error('Consent removed');},delegatedContext:async()=>({organizationId:3,unitId:4}),authorized:async fn=>fn(client)};
  record.binding=webhookBinding(owner);
  const storage={values:()=>[record],get:type=>type==='Delegation'?grant:record,runSessionExclusive:async(key,fn)=>fn()};
  const worker=createWebhookWorker({storage,ownerForGrant:()=>owner,send:async request=>{

@@ -15,7 +15,9 @@
     "festapp:ticket-layouts:read",
     "festapp:people:read",
     "festapp:forms:read",
-    "festapp:orders:read"
+    "festapp:orders:read",
+    "festapp:order-contacts:read",
+    "festapp:participant-data:read"
   ],
   "allowedOperations": [
     "access.inspect",

@@ -1,5 +1,5 @@
 import { CONNECTION_DURATION_DAYS, DEFAULT_CONNECTION_DURATION_DAYS, CONNECTION_IDLE_SECONDS, DAY_SECONDS, consentDeadline } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
-import { MCP_PERMISSIONS, MCP_CONSENT_MODES, MCP_ORDER_DATA_SCOPES, permissionsForConsent, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { MCP_PERMISSIONS, MCP_CONSENT_MODES, MCP_PERSONAL_DATA_SCOPES, permissionsForConsent, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { ACCOUNT_CONNECTIONS_PATH } from '../users/account_connections_links.js';
 import { renderSingleOccasionPicker } from './single_occasion_picker.js';
 import { CommonStrings } from '../shared/common_strings.js';
@@ -75,7 +75,8 @@ export class McpConnectionPage {
     }
 
     get selectedSensitivePermissions() {
-        return this.permissionMode === 'basic' || this.selectedUnits.size ? [] : [...this.sensitivePermissions];
+        return this.permissionMode === 'basic' || this.selectedUnits.size ? [] :
+            [...this.sensitivePermissions].filter(scope => this.permissionMode !== 'read-only' || scope.endsWith(':read'));
     }
 
     get canRequestCreate() { return this.permissionMode === 'requested' && this.details?.canRequestCreate === true; }
@@ -268,7 +269,11 @@ export class McpConnectionPage {
                 hint.className = 'mcp-field-hint';
                 mode.setAttribute('aria-describedby', hint.id);
                 mode.addEventListener('change', () => {
-                    this.permissionMode = mode.value; this.render();
+                    this.permissionMode = mode.value;
+                    for (const scope of this.sensitivePermissions)
+                        if (this.permissionMode === 'basic' || (this.permissionMode === 'read-only' && !scope.endsWith(':read')))
+                            this.sensitivePermissions.delete(scope);
+                    this.render();
                     this.container.querySelector('[name="permissionMode"]')?.focus();
                 });
             }
@@ -455,16 +460,17 @@ export class McpConnectionPage {
                     }
                 }
             }
-            if (MCP_ORDER_DATA_SCOPES.some(scope => this.details.requestedPermissions?.includes(scope)))
-                add('p', this.text('orderDataEventOnly'));
-            for (const scope of MCP_ORDER_DATA_SCOPES.filter(scope => this.details.requestedPermissions?.includes(scope))) {
+            if (MCP_PERSONAL_DATA_SCOPES.some(scope => this.details.requestedPermissions?.includes(scope)))
+                add('p', this.text('personalDataEventOnly'));
+            for (const scope of MCP_PERSONAL_DATA_SCOPES.filter(scope => this.details.requestedPermissions?.includes(scope))) {
                 const label = add('label', '');
                 label.className = 'mcp-choice';
                 const input = add('input', '', label);
                 input.type = 'checkbox';
                 input.dataset.sensitivePermission = scope;
                 input.checked = this.selectedSensitivePermissions.includes(scope);
-                input.disabled = this.busy || this.permissionMode === 'basic' || this.selectedUnits.size > 0;
+                input.disabled = this.busy || this.permissionMode === 'basic' || this.selectedUnits.size > 0 ||
+                    (this.permissionMode === 'read-only' && !scope.endsWith(':read'));
                 add('span', this.text(MCP_PERMISSIONS[scope].label), label);
                 input.addEventListener('change', () => {
                     if (input.checked) this.sensitivePermissions.add(scope);

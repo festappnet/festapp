@@ -20,7 +20,6 @@ export function webhookDispatchOwner(config,storage,grant,{fetchImpl}={}){
         exp:Math.floor(Math.min(connectionDeadline(grant),Date.now()+300000)/1000),
         ...(grant.proofProfile==='dpop'?{jkt:'internal-consent-continuation'}:{}),
     },{fetchImpl,transport:'api',expectedResource:grant.resource});
-    owner.requireOperation('webhooks.create');
     return owner;
 }
 export function createWebhookWorker({config,storage,fetchImpl,audit=()=>{},send=createWebhookSender(),ownerForGrant}){
@@ -35,13 +34,13 @@ export function createWebhookWorker({config,storage,fetchImpl,audit=()=>{},send=
         try{
             owner=ownerFor(grant);
             check(webhookBinding(owner)===record.binding,'FORBIDDEN');
-            await owner.authorizeOperation('webhooks.create',{occasionId:record.occasionId});
             if(record.pendingCommand){
                 const intent=storage.get('WebhookCommand',record.binding+':'+record.pendingCommand);
                 if(intent?.phase==='pending'&&owner.permitsOperation(intent.operation))
                     await new Operations(owner).invoke(intent.operation,intent.args);
                 return;
             }
+            await owner.authorizeOperation('webhooks.create',{occasionId:record.occasionId});
             await owner.authorized(async client=>storage.runSessionExclusive('webhook-subscription:'+record.binding+':'+record.id,async()=>{
                 const latest=storage.get('WebhookSubscription',record.binding+':'+record.id);
                 if(!latest||latest.pendingCommand||latest.version!==record.version||latest.url!==record.url)return;

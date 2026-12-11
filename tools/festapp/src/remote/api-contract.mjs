@@ -4,7 +4,7 @@ import { operationAuthentication } from '../auth/operation-policy.mjs';
 import { API_SUMMARY_OPERATIONS } from './client-policy.mjs';
 import { z } from 'zod';
 import { catalogProjection, schemaProjection } from '../operations/contract-projection.mjs';
-import { DELEGATED_OPERATIONS, MCP_ORDER_DATA_SCOPES, scopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { DELEGATED_OPERATIONS, MCP_PERSONAL_DATA_SCOPES, scopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 export const API_COST_BUDGET = Object.freeze({documentPerOrgPerMinute:24,documentPerClientOrgPerMinute:16,concurrentDocuments:2,concurrentPerOrg:1});
 export const API_JSON_LIMITS = Object.freeze({ bytes: 49152, depth: 32, nodes: 8192 });
 // The Festapp Live client reads its product projection exclusively over MCP.
@@ -14,7 +14,7 @@ export function publicCatalog(dataProfile = 'operator') {
     if (catalogs.has(dataProfile)) return catalogs.get(dataProfile);
     const summary = dataProfile === 'order-summary';
     const ids = summary ? operationIds.filter(id =>
-        !scopesForOperation(id).some(scope => MCP_ORDER_DATA_SCOPES.includes(scope))) : operationIds;
+        !scopesForOperation(id).some(scope => MCP_PERSONAL_DATA_SCOPES.includes(scope))) : operationIds;
     const catalog = Object.freeze(catalogProjection(ids, summary));
     catalogs.set(dataProfile, catalog);
     return catalog;

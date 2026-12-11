@@ -26,8 +26,8 @@ import { digest } from '../context/profile.mjs';
 import { operatorAccess, verifySelection, canCreateWithAccess } from '../operations/access.mjs';
 import { contextConfig, remoteContexts, canonicalRemote, READ_SCOPE, CREATE_SCOPE, MCP_SCOPES, verifyPermissions, clientAllowsScopes } from './config.mjs';
 import { DOMAIN_SCOPES, LIVE_WIDGET_CLIENT_ID, clientPolicy, clientAllowsSelection, allowsMetadataFetch, allowsMetadataClient } from './client-policy.mjs';
-import { orderDataSelectionAllowed } from './consent.mjs';
-import { DEFAULT_DOMAIN_SCOPES, MCP_CONSENT_MODES, MCP_ORDER_DATA_SCOPES, permissionsForConsent } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { personalDataSelectionAllowed } from './consent.mjs';
+import { DEFAULT_DOMAIN_SCOPES, MCP_CONSENT_MODES, MCP_PERSONAL_DATA_SCOPES, permissionsForConsent } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { boundOwner, connectionBinding, connectionContext } from './delegation.mjs';
 import { loginForm, consentForm, contextChoiceForm, contextManagementPage, publicDocument, serviceDocumentation, connectionsPage, page, oauthFailure } from './views.mjs';
 import { makeStatus, validateMakePage, makeDocumentation } from './make-transport.mjs';
@@ -304,7 +304,7 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
             verifySelection(selection, await availableAccess(consentOwner, backend), canRequestCreate(d)));
         check(clientAllowsSelection(d.params.client_id, access), 'FORBIDDEN');
         const permissions = verifyPermissions(f.permissions, String(d.params.scope ?? '').split(' '));
-        check(orderDataSelectionAllowed(access, permissions), 'FORBIDDEN');
+        check(personalDataSelectionAllowed(access, permissions), 'FORBIDDEN');
         const scopes = [READ_SCOPE, ...(canCreateWithAccess(access) ? [CREATE_SCOPE] : []), ...permissions].join(' ');
         check(clientAllowsScopes(config, d.params.client_id, scopes.split(' ')), 'FORBIDDEN');
         const choice = verifyConnectionChoice(f.connection, storage, f.userId, d.params.client_id, selectedConfig.profile.binding, {resource:endpoint.resource,legacyResource:config.resource});
@@ -420,8 +420,8 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
             : req.body.permission === undefined ? [] : [req.body.permission].flat(), String(d.params.scope ?? '').split(' '));
         const sensitive = !req.body.unit && req.body.consentVersion === '3' && req.body.sensitivePermission !== undefined
             ? [req.body.sensitivePermission].flat() : [];
-        check(sensitive.length <= MCP_ORDER_DATA_SCOPES.length && sensitive.every(scope =>
-            MCP_ORDER_DATA_SCOPES.includes(scope) && requestedPermissions.includes(scope)), 'FORBIDDEN');
+        check(sensitive.length <= MCP_PERSONAL_DATA_SCOPES.length && sensitive.every(scope =>
+            MCP_PERSONAL_DATA_SCOPES.includes(scope) && requestedPermissions.includes(scope)), 'FORBIDDEN');
         const permissions = permissionsForConsent(requestedPermissions, permissionMode, sensitive);
         const selection = req.body.unit ? { type: 'unit', unitId: Number(req.body.unit), canCreateOccasions: permissionMode === 'requested' && (req.body.consentVersion === '3'
             ? canRequestCreate(d) && f.available?.units.some(u => u.id === Number(req.body.unit) && u.canCreateOccasions) === true

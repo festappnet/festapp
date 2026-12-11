@@ -1,9 +1,10 @@
+import { MCP_PERMISSIONS, MCP_PERSONAL_DATA_SCOPES, delegatedScopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { grantEndpoint, clientForResource, resourceEndpoint } from './endpoints.mjs';
 import { contextConfig } from './config.mjs';
 import { clientPolicy, clientAllowsSelection, LIVE_WIDGET_CLIENT_ID } from './client-policy.mjs';
 import { MAKE_CLIENT_ID, MAKE_READ_OPERATIONS } from './make-contract.mjs';
 import { authorizeApiAuthentication } from '../auth/operation-policy.mjs';
-import { orderDataSelectionAllowed } from './consent.mjs';
+import { personalDataSelectionAllowed } from './consent.mjs';
 import { connectionActive } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
 import { rejectLegacyLock } from '../auth/process-lock.mjs';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { digest } from '../context/profile.mjs';
 import { check, OperationError } from '../errors.mjs';
 import { authChallenge } from '../mcp/protocol.mjs';
 import { operatorAccess, accessSelection, canCreateWithAccess } from '../operations/access.mjs';
-import { DELEGATED_OPERATIONS, READ_SCOPE, CREATE_SCOPE, scopesForOperation, clientAllowsScopes } from './config.mjs';
+import { DELEGATED_OPERATIONS, READ_SCOPE, CREATE_SCOPE, clientAllowsScopes } from './config.mjs';
 
 export function boundOwner(config, storage, binding, options = {}) {
     return new SessionOwner(Object.freeze({ ...config.profile, binding }), {
@@ -31,7 +32,7 @@ export class DelegatedOwner {
         this.token = token;
         this.expectedResource = options.expectedResource ?? config.resource;
         this.transport = options.transport ?? 'mcp';
-        this.orderDataReadRestricted = true;
+        this.protectPersonalData = true;
         this.orderSummaryOnly = clientPolicy(config, token.clientId)?.dataProfile === 'order-summary';
         const grant = this.current();
         this.config = contextConfig(config, grant.profileBinding);
@@ -43,13 +44,20 @@ export class DelegatedOwner {
         this.allowedOperations = DELEGATED_OPERATIONS.filter(id => this.permitsOperation(id, grant));
         this.securitySchemes = [{ type: 'oauth2', scopes: [READ_SCOPE] }];
     }
+    hasPersonalDataPermission(scope, grant = this.current()) {
+        if (!MCP_PERSONAL_DATA_SCOPES.includes(scope)) return false;
+        const scopes = [scope, ...MCP_PERMISSIONS[scope].requires];
+        return personalDataSelectionAllowed(grant.access, scopes) &&
+            clientAllowsScopes(this.config, this.token.clientId, scopes) &&
+            scopes.every(required => grant.permissions?.includes(required) && this.token.scope?.split(' ').includes(required));
+    }
     operationDenial(id, grant) {
         const current = grant ?? this.current();
         const scopes = this.registeredOperationScopes(id);
         if (!scopes) return 'FORBIDDEN';
         if (current.operationAllowlist && !current.operationAllowlist.includes(id))
             return 'INSUFFICIENT_SCOPE';
-        if (!orderDataSelectionAllowed(current.access, scopes)) return 'INSUFFICIENT_SCOPE';
+        if (!personalDataSelectionAllowed(current.access, scopes)) return 'INSUFFICIENT_SCOPE';
         const tokenScopes = this.token.scope?.split(' ') ?? [];
         return scopes.every(scope => tokenScopes.includes(scope) && (scope === READ_SCOPE ||
             (scope === CREATE_SCOPE ? canCreateWithAccess(current.access) : current.permissions?.includes(scope))))
@@ -63,7 +71,7 @@ export class DelegatedOwner {
         if (denial) throw new OperationError(denial);
     }
     securitySchemesFor(id) {
-        const scopes = scopesForOperation(id);
+        const scopes = this.registeredOperationScopes(id);
         check(scopes, 'FORBIDDEN');
         return [{ type: 'oauth2', scopes }];
     }
@@ -77,8 +85,8 @@ export class DelegatedOwner {
         if (this.transport === 'legacy-make' &&
             (client.id !== MAKE_CLIENT_ID || !this.orderSummaryOnly || !MAKE_READ_OPERATIONS.includes(id))) return null;
         if (client.allowedOperations && !client.allowedOperations.includes(id)) return null;
-        const scopes = scopesForOperation(id);
-        return clientAllowsScopes(this.config, this.token.clientId, scopes) ? scopes : null;
+        const scopes = delegatedScopesForOperation(id);
+        return scopes && clientAllowsScopes(this.config, this.token.clientId, scopes) ? scopes : null;
     }
     challengeFor(code, id) {
         if (['AUTHENTICATION_REQUIRED', 'MFA_REQUIRED'].includes(code))
