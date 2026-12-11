@@ -170,7 +170,7 @@ def main():
       rows=subprocess.check_output(['docker','exec','-i',name,'psql','-X','-U','postgres','-d','isolated_restore','-qAtv','ON_ERROR_STOP=1'],input=(here/'current_asset_fields.sql').read_bytes(),stderr=log)
       from r2_archive import application_references
       for row in rows.splitlines():references+=application_references(json.loads(row),hosts)
-     r2_consistency=verify_archive(work/'r2-images.tar',references)
+     r2_consistency=verify_archive(work/'r2-images.tar',references,runtime_path=work/'runtime.tar')
     application=None
     if a.service_smoke:
      assert canonical_assets or consistency['consistent'],'inconsistent Storage prevents application recovery proof'

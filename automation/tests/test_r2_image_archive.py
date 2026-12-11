@@ -49,6 +49,60 @@ class R2ArchiveTest(unittest.TestCase):
     self.assertEqual(archive.extractfile('festapp-images/images/same.png').read(),b'new')
     self.assertEqual(archive.extractfile('festapp-images/imports/a/images/same.png').read(),b'old')
 
+ def test_builtin_ticket_artwork_resolves_from_the_verified_runtime_snapshot(self):
+  root=v.TICKET_PRESET_ROOT
+  silk=root+'silk-ivory-v1.jpg'
+  sports=root+'sports-arena-v3.png'
+  palette=root+'palette-885268-885268-sports_arena-v2.png'
+  legacy_palette=palette.replace('-v2.png','-v1.png')
+  invalid_palette=palette.replace('sports_arena','unregistered')
+  ordinary=root+'customer-image.png'
+  asset_root=Path(__file__).resolve().parents[2]/'supabase/functions/_shared/ticket-assets'
+  files={
+   'ticketGallery.ts':b'fixture renderer',
+   'ticketThemePalette.js':b'fixture palette renderer',
+   'ticket-assets/preview-manifest.json':(asset_root/'preview-manifest.json').read_bytes(),
+   'ticket-assets/backgrounds/silk-ivory-v1.jpg':(asset_root/'backgrounds/silk-ivory-v1.jpg').read_bytes(),
+   'ticket-assets/backgrounds/sports-arena-v3.png':(asset_root/'backgrounds/sports-arena-v3.png').read_bytes(),
+  }
+  stream=io.BytesIO()
+  m.write_archive({bucket:[] for bucket in m.ASSET_BUCKETS},None,stream,asset_format=True)
+
+  def write_runtime(destination,entries):
+   with tarfile.open(destination,'w') as archive:
+    for name,payload in entries.items():
+     member=tarfile.TarInfo(v.TICKET_BUNDLE+name)
+     member.size=len(payload)
+     archive.addfile(member,io.BytesIO(payload))
+
+  with tempfile.TemporaryDirectory() as temp:
+   path=Path(temp)/'r2.tar';path.write_bytes(stream.getvalue())
+   runtime=Path(temp)/'runtime.tar';write_runtime(runtime,files)
+   result=v.verify_archive(path,iter([silk,sports,palette,legacy_palette]),runtime_path=runtime)
+   self.assertTrue(result['consistent'])
+   self.assertEqual(result['database_r2_references_checked'],0)
+   self.assertEqual(result['database_bundled_references_checked'],4)
+   self.assertEqual(result['missing_database_bundled_references'],0)
+
+   for reference in (ordinary,invalid_palette,{'bucket':'festapp-images','key':'ticket-presets/v1/silk-ivory-v1.jpg'}):
+    with self.subTest(reference=reference):
+     result=v.verify_archive(path,[silk,reference],runtime_path=runtime)
+     self.assertFalse(result['consistent'])
+     self.assertEqual(result['missing_database_r2_references'],1)
+
+   for missing_file in ('ticket-assets/backgrounds/sports-arena-v3.png','ticketThemePalette.js'):
+    with self.subTest(missing_file=missing_file):
+     write_runtime(runtime,{key:data for key,data in files.items() if key!=missing_file})
+     result=v.verify_archive(path,[palette],runtime_path=runtime)
+     self.assertFalse(result['consistent'])
+     self.assertEqual(result['missing_database_bundled_references'],1)
+
+   artwork='ticket-assets/backgrounds/sports-arena-v3.png'
+   write_runtime(runtime,{**files,artwork:b'x'*len(files[artwork])})
+   result=v.verify_archive(path,[palette],runtime_path=runtime)
+   self.assertFalse(result['consistent'])
+   self.assertEqual(result['mismatched_database_bundled_references'],1)
+
  def test_old_format_remains_an_explicit_historical_reader(self):
   inventories={bucket:[] for bucket in m.BUCKETS}
   inventories['festapp-images-a']=[{'Path':'images/old.png','Size':3}]

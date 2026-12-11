@@ -27,6 +27,13 @@ host/path SQL filter would miss such references and cannot establish a zero
 result. Queued mutable emails remain current; immutable audit/replay and
 completed delivery records remain the explicit historical boundary.
 
+The drill reports built-in ticket artwork separately from R2 objects. Exact
+preset identifiers use the preview manifest from the selected runtime archive.
+Palette identifiers resolve to their base artwork in that same manifest.
+The verifier checks the archived renderer files and each referenced artwork's
+size and SHA-256. Unknown identifiers and canonical R2 records still go through
+the R2 archive checks.
+
 The private downloader also requires
 `backup_manifest.py` beside it. Preserve the original independent kit and its
 identity when preparing a new source version.
