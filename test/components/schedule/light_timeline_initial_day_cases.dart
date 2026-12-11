@@ -93,6 +93,8 @@ void main() {
   testWidgets(
       'day header matches Material 2 dimensions without an added divider',
       (tester) async {
+    TimeHelper.currentTime = DateTime(2026, 12, 11, 12);
+    addTearDown(() => TimeHelper.currentTime = null);
     final events =
         List.generate(3, (index) => _eventOn(DateTime(2026, 12, 12 + index)));
     for (final brightness in Brightness.values) {
