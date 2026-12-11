@@ -34,6 +34,8 @@ Public sender routes and existing payload/response contracts remain adapters. Ol
 
 The confirmation must be accepted (or explicitly cancelled/expired) before dependent order messages can send. A dead/unknown confirmation blocks successors until operator resolution. Do not cancel an uncertain parent solely to force its children through. Product edits invalidate the old version; the existing sent-order behavior remains, and an explicit resend renders the new version.
 
+Follow the [production host access runbook](../../docs/operations/supabase-self-hosted/production-host-access.md) for named administration and SSH access migration.
+
 ## Release checks and original deployment evidence
 
 1. Resolve the requested tenant's `project.conf` and live activation document. Match activation generation, organization, SSH host, active runtime database and `current_database()` using the persisted `festapp-backend-agent` connection. Do not use former cloud credentials as an alternative. On 2026-10-04 all 11 active tenant activation documents matched canonical generation 1 and their configured organizations. The protected host and runtime database matched festapp-supabase-rehearsal-01 / festapp_rehearsal_20260909220601.

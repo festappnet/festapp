@@ -149,6 +149,8 @@ registry tables, and its own G4 authority. A group/activity artifact or the old
 `--legacy-writer-gate-confirmed` boolean cannot authorize it. Rollouts of additional
 tenants remain separately authorized even when shared ACL evidence covers them.
 
+Follow the [production host access runbook](../operations/supabase-self-hosted/production-host-access.md) for named administration and SSH access migration.
+
 The mutation executor uses the existing `festapp-backend-agent` SSH identity and
 project-owned proxy, validates hostname and active runtime database against
 protected non-secret assertions, and checks `current_database()` before the
