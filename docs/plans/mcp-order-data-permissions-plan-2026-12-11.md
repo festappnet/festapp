@@ -6,8 +6,9 @@ repository's exact-source release gates for production.
 ## Outcome
 
 Existing order grants retain reports, order status and capabilities needed to
-operate on an order. Contact details and selected registration answers require
-separate, unchecked-by-default permissions. The production rollout concerns
+operate on an order. Contact details, selected registration answers, participant profiles,
+identifiable feedback and outbound webhook delivery require separate,
+unchecked-by-default permissions. The production rollout concerns
 the regional vstupenky.online MCP and its associated API and consent surfaces.
 The global sidecar and other tenant releases are outside this rollout.
 
@@ -74,10 +75,11 @@ MCP's incremental least privilege and OWASP's explicit response projections.
 3. Run affected local CI mirror lanes and publish from refreshed upstream.
    Wait for exact-main required checks. Apply the additive SQL migration before
    activating the compatible regional service artifact. Roll out the regional
-   web consent UI before enabling the two new scopes in eligible regional
-   operator client configuration. Existing clients can authorize ordinary
-   operations without learning these scopes through discovery. Preserve protected client state and
-   old grants. Inspect production with authorized synthetic fixtures and confirm
+   web consent UI before enabling eligible regional operator client scopes.
+   Inventory active webhook receivers and coordinate reauthorization before the
+   regional runtime starts enforcing outbound consent. Existing clients can
+   authorize ordinary operations without learning these scopes through discovery.
+   Preserve protected client state and old grants. Inspect production with authorized synthetic fixtures and confirm
    public summaries, default operator reads, and explicitly granted reads.
    Capture source SHA, image/version, grant checks and rollback points. Keep the
    additive migration during an app rollback. Treat an old binary as capable of
