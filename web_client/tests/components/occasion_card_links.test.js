@@ -40,6 +40,10 @@ test('settings render the public card with canonical feature parsing, safe draft
         assert.equal(preview.innerHTML, publicCard.innerHTML);
         assert.equal(preview.querySelector('.oc-title').textContent, title);
         assert.equal(preview.querySelector('.oc-price-badge').textContent, '4500\u00a0Kč + 170\u00a0€');
+        assert.equal(preview.querySelector('.oc-title').parentElement.className, 'oc-header');
+        assert.equal(preview.querySelector('.oc-footer').firstElementChild.className, 'oc-price-badge');
+        assert.ok(preview.querySelector('.oc-footer').lastElementChild.classList.contains('oc-arrow'));
+        assert.equal(preview.querySelector('.oc-arrow').getAttribute('aria-hidden'), 'true');
         assert.equal(preview.querySelectorAll('img').length, 1);
         assert.equal(container.children.length, 1);
     }
@@ -78,6 +82,9 @@ test('cards expose real links, retain plain-click dialogs and allow modified cli
     assert.equal(card.tagName, 'A');
     assert.equal(card.getAttribute('href'), '/form/registration');
     assert.ok(card.textContent.includes('Camp registration'));
+    assert.equal(card.querySelector('.oc-price-badge'), null);
+    assert.equal(card.querySelector('.oc-footer').firstElementChild.className, 'oc-title');
+    assert.ok(card.querySelector('.oc-footer').lastElementChild.classList.contains('oc-arrow'));
     const click = new window.MouseEvent('click', { button: 0, cancelable: true });
     await card.onclick(click);
     assert.equal(click.defaultPrevented, true);
