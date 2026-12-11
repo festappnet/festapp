@@ -1,5 +1,6 @@
 import 'package:festapp_core/forms.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:fstapp/widgets/warning_panel.dart';
 
 import '../../features/form_feature.dart';
 import '../form_payment_timing.dart';
@@ -10,29 +11,28 @@ class ImmediatePaymentReminderNotice extends StatelessWidget {
   const ImmediatePaymentReminderNotice({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Semantics(
-        liveRegion: true,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.tertiaryContainer,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              FormStrings.immediatePaymentReminder,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: colors.onTertiaryContainer),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Semantics(
+      liveRegion: true,
+      child: WarningPanel(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.warning_amber_rounded,
+              size: 20,
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.amber.shade200
+                  : Colors.brown.shade800,
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(FormStrings.immediatePaymentReminder)),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class PaymentTimingOverview extends StatefulWidget {
