@@ -1,0 +1,3 @@
+# Implement payment settings inheritance
+
+Read [the implementation plan](form-payment-settings-inheritance-plan-2026-12-11.md) and the repository rules. Implement the occasion and form editor links, effective values and advisory warning while retaining the existing save and authorization boundaries. Update the plan if current source invalidates an assumption. Run the affected CI mirror lanes, merge through the protected main workflow, and release only the vstupenky.online tenant after the canonical SHA and drift gates pass. Verify the live deployment. The authorized release concerns the web client and requires no production data edits.

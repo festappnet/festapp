@@ -1,3 +1,4 @@
+import 'package:fstapp/components/forms/form_payment_timing.dart';
 import 'package:fstapp/components/forms/payment_method_strings.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
@@ -27,6 +28,66 @@ late WidgetEnvironmentFixture _environment;
 
 late ValueNotifier<({int accountId, int revision})> _bankChanges;
 void main() {
+  group('effective payment timing', () {
+    const day = FormPaymentTiming.secondsPerDay;
+    final occasion = FormFeature(
+      code: 'form',
+      isEnabled: true,
+      deadlineDurationSeconds: 3 * day,
+      reminderIntervalSeconds: day,
+    );
+
+    FormPaymentTiming timing({
+      String? deadlineMode,
+      int? deadline,
+      int? lead,
+      bool? enabled,
+      bool cash = false,
+      bool bank = true,
+    }) => FormPaymentTiming.saved(
+      FormDefinition(
+        deadlineDurationSeconds: deadline,
+        data: {
+          'payments': {'bankEnabled': bank, 'cashEnabled': cash},
+          if (deadlineMode != null) 'payment_deadline': {'mode': deadlineMode},
+          if (lead != null) FormDefinition.metaReminderIntervalSeconds: lead,
+          if (enabled != null) FormDefinition.metaIsReminderEnabled: enabled,
+        },
+      ),
+      occasion,
+    );
+
+    test(
+      'custom one-day deadline and inherited reminder are due at checkout',
+      () {
+        final result = timing(deadlineMode: 'custom', deadline: day);
+        expect(result.deadlineSeconds, day);
+        expect(result.deadlineInherited, isFalse);
+        expect(result.reminderSeconds, day);
+        expect(result.reminderLeadInherited, isTrue);
+        expect(result.reminderIsImmediate, isTrue);
+        expect(timing().deadlineSeconds, 3 * day);
+        expect(timing().reminderIsImmediate, isFalse);
+      },
+    );
+
+    test('lead, deadline and reminder opt-in are independent', () {
+      expect(
+        timing(deadline: day, lead: day ~/ 2).reminderIsImmediate,
+        isFalse,
+      );
+      expect(timing(deadline: day, lead: 2 * day).reminderIsImmediate, isTrue);
+      expect(timing(deadline: day, lead: 0).reminderSeconds, 0);
+      expect(
+        timing(deadline: day, enabled: false).reminderIsImmediate,
+        isFalse,
+      );
+      expect(timing(deadline: 0).reminderIsImmediate, isTrue);
+      expect(timing(deadlineMode: 'none').reminderIsImmediate, isFalse);
+      expect(timing(deadline: day, cash: true).reminderIsImmediate, isFalse);
+      expect(timing(deadline: day, bank: false).reminderIsImmediate, isFalse);
+    });
+  });
   test('disabled bank projection omits recipient writes and preserves its stored identity', () {
     final draft =
         FormEditorDraft(
@@ -401,9 +462,14 @@ void main() {
           find.text(FormStrings.measurementReady),
           reasons.isEmpty && formOn ? findsOneWidget : findsNothing,
         );
-        expect(find.text(FormStrings.measurementBrowserChannel), findsOneWidget);
-        expect(find.text(FormStrings.measurementMetaCapiHelp),
-          name == 'no destination' ? findsOneWidget : findsNothing);
+        expect(
+          find.text(FormStrings.measurementBrowserChannel),
+          findsOneWidget,
+        );
+        expect(
+          find.text(FormStrings.measurementMetaCapiHelp),
+          name == 'no destination' ? findsOneWidget : findsNothing,
+        );
         if (name == 'platform block editor') {
           expect(
             find.text(FormStrings.measurementPlatformBlocked),
@@ -466,18 +532,21 @@ void main() {
           ),
         );
         addTearDown(() => RightsService.occasionLinkModelNotifier.value = null);
-        final form = FormEditorDraft(
-          link: 'test',
-          title: 'Original',
-          data: {
-            if (override != null) FormDefinition.metaIsReminderEnabled: override,
-          },
-        )..paymentMethodPolicy = {
-          'unitId': 1,
-          'methods': {
-            'cash': {'policyEnabled': true},
-          },
-        };
+        final form =
+            FormEditorDraft(
+                link: 'test',
+                title: 'Original',
+                data: {
+                  if (override != null)
+                    FormDefinition.metaIsReminderEnabled: override,
+                },
+              )
+              ..paymentMethodPolicy = {
+                'unitId': 1,
+                'methods': {
+                  'cash': {'policyEnabled': true},
+                },
+              };
         var saves = 0;
         await _environment.pumpWidget(
           tester,

@@ -1,10 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
+import 'package:festapp_core/forms.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+
+import '../features/form_feature.dart';
+import '../forms/db_forms.dart';
 import '../_shared/common_strings.dart';
 import '../_shared/editor_draft_scope.dart';
 import '../_shared/editor_scroll.dart';
@@ -13,6 +19,8 @@ import '../features/feature_metadata.dart';
 import '../features/feature_service.dart';
 import '../features/feature_settings_editor.dart';
 import '../features/ticket_feature.dart';
+import '../navigation/navigation_paths.dart';
+import '../navigation/retained_draft_guard.dart';
 import '../navigation/route_visibility.dart';
 import '../ticket_layout/ticket_layout_service.dart';
 import 'occasion_feature_navigation.dart';
@@ -29,6 +37,8 @@ class OccasionFeaturesSection extends StatefulWidget {
   final TicketLayoutService? ticketLayoutService;
   final OccasionFeaturesController controller;
   final VoidCallback? onReveal;
+  final Future<List<FormDefinition>> Function(int, String)
+  loadPaymentTimingForms;
   const OccasionFeaturesSection({
     super.key,
     required this.features,
@@ -36,6 +46,7 @@ class OccasionFeaturesSection extends StatefulWidget {
     required this.occasionId,
     required this.controller,
     this.onReveal,
+    this.loadPaymentTimingForms = DbForms.getPaymentTimingForms,
     this.onSaveTicket,
     this.ticketLayoutService,
   });
@@ -50,7 +61,16 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   // Extension-based editors may construct controllers in their builders. Keep
   // their widget instance stable while a host moves, filters or changes rows.
   final Map<String, Widget> _editors = {};
-  Widget _editor(Feature feature) {
+  Widget _editor(Feature feature, bool visible) {
+    final occasion = RightsService.currentOccasion();
+    final link = occasion?.link;
+    final showTiming =
+        feature is FormFeature &&
+        visible &&
+        _root != null &&
+        occasion?.id == widget.occasionId &&
+        link != null &&
+        RightsService.hasCapability(AuthorizationCapabilities.formsCatalogRead);
     Widget build() => buildFeatureSettingsEditor(
       context,
       feature,
@@ -58,11 +78,39 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       readOnly: !widget.isEditingEnabled,
       ticketLayoutService: widget.ticketLayoutService,
       onSaveTicket: widget.onSaveTicket,
+      loadTimingForms: showTiming
+          ? () => widget.loadPaymentTimingForms(widget.occasionId, link)
+          : null,
+      openTimingForm: showTiming ? _openFormSettings : null,
     );
-    // TicketSettings owns its own state and needs updated layout/service input.
-    return feature is TicketFeature
+    // Ticket and form editors receive current dialog inputs without replacing their state.
+    return feature is TicketFeature || feature is FormFeature
         ? build()
         : _editors.putIfAbsent(feature.code, build);
+  }
+
+  Future<void> _openFormSettings(String link) async {
+    final root = _root!;
+    final current = root.urlState.uri;
+    final target = Uri(
+      pathSegments: [
+        '',
+        ...current.pathSegments.take(current.pathSegments.length - 1),
+        NavigationPaths.forms,
+        link,
+        NavigationPaths.settings,
+      ],
+    );
+    if (!await RetainedDraftGuard.instance.confirmPath(root, target) ||
+        !mounted) {
+      return;
+    }
+    final matches = root.matcher.matchUri(target, includePrefixMatches: false);
+    if (matches == null) return;
+    final closed = _dialogDone;
+    await _closeDialog();
+    await closed;
+    if (mounted) await root.navigateAll(matches);
   }
 
   final Map<String, FocusNode> _buttons = {};
@@ -386,7 +434,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
             excluding: !widget.isEditingEnabled,
             child: AbsorbPointer(
               absorbing: !widget.isEditingEnabled,
-              child: _editor(feature),
+              child: _editor(feature, visible),
             ),
           ),
         ],

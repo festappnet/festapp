@@ -212,6 +212,38 @@ class DbForms {
     return List<FormBundle>.from(response.map((f) => FormBundle.fromJson(f)));
   }
 
+  static Future<List<FormDefinition>> getPaymentTimingForms(
+    int occasionId,
+    String occasionLink,
+  ) async {
+    final catalog = await getAllFormsByOccasionLink(occasionLink);
+    final forms = catalog
+        .map((entry) => entry.definition)
+        .where(
+          (form) =>
+              form.occasionId == occasionId && form.link?.isNotEmpty == true,
+        );
+    final result = <FormDefinition>[];
+    for (final batch in forms.slices(4)) {
+      final definitions = await Future.wait(
+        batch.map((form) async {
+          final mode = (form.data?['payment_deadline'] as Map?)?['mode'];
+          if (mode == 'inherit' || mode == 'none') return form;
+          // The catalog does not project the deadline column for custom and legacy forms.
+          final detail = (await getFormForEdit(form.link!))?.form.definition;
+          if (detail == null ||
+              detail.id != form.id ||
+              detail.occasionId != occasionId) {
+            throw StateError('Form payment timing could not be loaded');
+          }
+          return detail;
+        }),
+      );
+      result.addAll(definitions);
+    }
+    return result;
+  }
+
   static Future<({List<FormBundle> forms, String canonical})> getFormsForRoute(
     String occasionLink,
     String formLink,
