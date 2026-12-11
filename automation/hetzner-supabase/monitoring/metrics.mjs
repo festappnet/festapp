@@ -47,5 +47,6 @@ export function runtimeFailure(current, previous, now = Date.now()) {
   }
   if (!Number.isInteger(current.longTransactions)) return 'runtime_collection_unavailable';
   if (current.longTransactions > 0) return 'database_long_transaction';
+  if (current.rebootRequired === true) return 'host_reboot_required';
   return null;
 }
