@@ -4,6 +4,10 @@ x-logging: &logging
     max-size: "20m"
     max-file: "3"
 
+x-runtime-images:
+  edge: &edge_runtime
+    image: supabase/edge-runtime:v1.77.9@sha256:37da62f867b8d7e636e9d62c65497ecaa9f05bfa37bc70c2dc9ccb06461ff982
+
 services:
   caddy:
     image: caddy:2.11.4@sha256:1172d4213087d3fc30bafc7ff2c2896180eb0c41ff7f75f315568fb36cabdcba
@@ -110,8 +114,22 @@ services:
   functions:
     mem_limit: 2147483648
     command: !override [start, --user-worker-request-idle-timeout, "150000", --main-service, /home/deno/functions/main]
-    image: supabase/edge-runtime:v1.77.9@sha256:37da62f867b8d7e636e9d62c65497ecaa9f05bfa37bc70c2dc9ccb06461ff982
+    <<: *edge_runtime
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    depends_on:
+      functions-cache-init:
+        condition: service_completed_successfully
+    volumes: !override
+      - ./volumes/functions:/home/deno/functions:ro,z
+      - deno-cache-unprivileged:/var/cache/deno
     environment:
+      HOME: /tmp
+      DENO_DIR: /var/cache/deno
       DENO_TLS_CA_STORE: system,mozilla
       FESTAPP_MCP_TENANTS_JSON: ${FESTAPP_MCP_TENANTS_JSON:-[]}
       FESTAPP_TRUSTED_IP_HEADER: X-Festapp-Client-IP
@@ -147,6 +165,20 @@ services:
       TICKET_FONT_SERVICE_SECRET: ${TICKET_FONT_SERVICE_SECRET:?configure the dedicated Worker font capability}
       ASSET_CLEANUP_SERVICE_SECRET: ${ASSET_CLEANUP_SERVICE_SECRET:?configure the dedicated account asset cleanup capability}
     logging: *logging
+  functions-cache-init:
+    <<: *edge_runtime
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["chown 65534:65534 /var/cache/deno"]
+    volumes:
+      - deno-cache-unprivileged:/var/cache/deno
+    logging: *logging
   db:
     image: supabase/postgres:17.12.0.000@sha256:6c056e9a0f81d423c1a81fdf4e6587c16efd3f63960897371dab8ae2694a4714
     logging: *logging
@@ -158,6 +190,7 @@ services:
 volumes:
   caddy-data:
   caddy-config:
+  deno-cache-unprivileged:
 
 secrets:
   admin_tunnel_token:
