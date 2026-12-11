@@ -71,6 +71,17 @@ services:
     logging: *logging
   api-gw:
     image: envoyproxy/envoy:v1.39.6@sha256:eebc293321d015af3ce65cb2424d0a7aaab417a7101f2a4e57d514b7826789ba
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The upstream entrypoint renders /etc/envoy/lds.yaml. The individual
+    # configuration and template bind mounts in this directory stay read-only.
+    tmpfs:
+      - /etc/envoy:rw,noexec,nosuid,nodev,size=2m,uid=65534,gid=65534,mode=0755
+      - /tmp:rw,noexec,nosuid,nodev,size=8m,uid=65534,gid=65534,mode=0700
     ports: !override
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8443:8443"
