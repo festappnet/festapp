@@ -4,9 +4,12 @@ import 'package:fstapp/app_router.gr.dart';
 
 const occasionFeatureParameter = 'feature';
 
-Future<void> openOccasionFeatureSettings(BuildContext context, String code) =>
-    context.tabsRouter.navigate(
-      const SettingsSectionRoute().copyWith(
-        queryParams: {occasionFeatureParameter: code},
-      ),
-    );
+Future<void> openOccasionFeatureSettings(
+  BuildContext context,
+  String code, {
+  TabsRouter? tabsRouter,
+}) => (tabsRouter ?? context.tabsRouter).navigate(
+  const SettingsSectionRoute().copyWith(
+    queryParams: {occasionFeatureParameter: code},
+  ),
+);

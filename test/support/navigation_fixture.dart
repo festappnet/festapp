@@ -34,6 +34,7 @@ class Access extends ChangeNotifier implements AdministrationAccess {
 class FixtureRouter extends RootStackRouter {
   final Access access;
   WidgetBuilder? formsListBuilder;
+  WidgetBuilder? formSettingsBuilder;
   WidgetBuilder? ordersCurrentBuilder;
   WidgetBuilder? ordersHistoryBuilder;
   WidgetBuilder? settingsBuilder;
@@ -180,13 +181,19 @@ class FixtureRouter extends RootStackRouter {
                           page(
                               FormDetailRoute.name,
                               ':formLink',
-                              (context) => const RoutedTabScaffold(tabs: [
-                                    RoutedTabDefinition(
+                              (context) => RoutedTabScaffold(tabs: [
+                                    const RoutedTabDefinition(
                                         slug: 'editor',
                                         route: FormEditorRoute(),
                                         label: 'Editor',
                                         icon: Icons.edit),
-                                    RoutedTabDefinition(
+                                    if (formSettingsBuilder != null)
+                                      const RoutedTabDefinition(
+                                          slug: 'settings',
+                                          route: FormSettingsRoute(),
+                                          label: 'Form Settings',
+                                          icon: Icons.settings),
+                                    const RoutedTabDefinition(
                                         slug: 'responses',
                                         route: FormResponsesRoute(),
                                         label: 'Responses',
@@ -206,6 +213,9 @@ class FixtureRouter extends RootStackRouter {
                                         child: const Material(
                                             child: TextField(
                                                 key: Key('draft-field'))))),
+                                if (formSettingsBuilder != null)
+                                  page(FormSettingsRoute.name, 'settings',
+                                      formSettingsBuilder!),
                                 page(
                                     FormResponsesRoute.name,
                                     'responses',

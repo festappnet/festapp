@@ -1,3 +1,5 @@
+import 'package:festapp_core/forms.dart';
+
 import '../ticket_layout/ticket_layout_service.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +37,8 @@ Widget buildFeatureSettingsEditor(
   Future<void> Function(TicketFeature)? onSaveTicket,
   TicketLayoutService? ticketLayoutService,
   bool readOnly = false,
+  Future<List<FormDefinition>> Function()? loadTimingForms,
+  ValueChanged<String>? openTimingForm,
 }) {
   if (feature.code == FeatureConstants.customerSelfService) {
     // Rules belong to individual forms, not the occasion feature draft.
@@ -54,7 +58,12 @@ Widget buildFeatureSettingsEditor(
   if (feature is ContractFeature) return feature.buildSettingsEditor(context);
   if (feature is CounselingFeature) return feature.buildSettingsEditor(context);
   if (feature is DepositFeature) return feature.buildSettingsEditor(context);
-  if (feature is FormFeature) return feature.buildSettingsEditor(context);
+  if (feature is FormFeature) {
+    return feature.buildSettingsEditor(
+      loadTimingForms: loadTimingForms,
+      openForm: openTimingForm,
+    );
+  }
   if (feature is ImportFeature) return feature.buildSettingsEditor(context);
   if (feature is MapFeature) return feature.buildSettingsEditor(context);
   if (feature is ScheduleFeature) return feature.buildSettingsEditor(context);

@@ -1,3 +1,13 @@
+import 'package:fstapp/services/time_helper.dart';
+import 'package:fstapp/components/forms/db_forms.dart';
+import 'package:fstapp/components/forms/models/form_editor_draft.dart';
+import 'package:fstapp/components/forms/views/form_settings_content.dart';
+import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/components/occasion/occasion_model.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
+
+import '../../support/fixtures/rights_context_fixture.dart';
+
 import 'dart:ui' show SemanticsAction;
 
 import 'package:auto_route/auto_route.dart';
@@ -27,13 +37,124 @@ import '../../support/navigation_fixture.dart';
 void main() {
   WidgetEnvironmentFixture.register();
   late WidgetEnvironmentFixture environment;
-  setUpAll(
-    () => environment = WidgetEnvironmentFixture(
+  setUpAll(() async {
+    environment = WidgetEnvironmentFixture(
       locale: const Locale('cs'),
       translations: jsonDecode(
         File('assets/translations/cs.json').readAsStringSync(),
       ),
-    ),
+    );
+    await TimeHelper.initializeTimeZone();
+  });
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'payment timing links round trip between the retained event and form editors',
+    (tester) async {
+      const base = '/occasion-a/reservations';
+      final feature = FormFeature(
+        code: FeatureConstants.form,
+        isEnabled: true,
+        deadlineDurationSeconds: 3 * 86400,
+        reminderIntervalSeconds: 86400,
+      );
+      final rights = RightsContextFixture(
+        context: OccasionLinkModel(
+          code: 200,
+          occasion: OccasionModel(
+            id: 991,
+            link: 'occasion-a',
+            isOpen: true,
+            isHidden: false,
+            isPromoted: false,
+            features: [feature],
+          ),
+          capabilities: {
+            AuthorizationCapabilities.formsCatalogRead: true,
+            AuthorizationCapabilities.formsWrite: true,
+            AuthorizationCapabilities.navigationOccasionSettings: true,
+          },
+        ),
+      );
+      addTearDown(rights.dispose);
+      final changes = ValueNotifier((accountId: 0, revision: 0));
+      addTearDown(changes.dispose);
+      final draft = FormEditorDraft(
+        id: 192,
+        occasionId: 991,
+        link: 'vecerni-ples',
+        title: 'Večerní ples',
+        deadlineDurationSeconds: 86400,
+        data: {
+          'payments': {'bankEnabled': true},
+          'payment_deadline': {'mode': 'custom'},
+        },
+      );
+      final router = FixtureRouter(Access())
+        ..settingsBuilder = ((_) => Scaffold(
+          body: SingleChildScrollView(
+            child: OccasionFeaturesSection(
+              features: [feature],
+              isEditingEnabled: true,
+              occasionId: 991,
+              controller: OccasionFeaturesController(),
+              loadPaymentTimingForms: (id, link) async {
+                expect(id, 991);
+                expect(link, 'occasion-a');
+                return [draft.definition];
+              },
+            ),
+          ),
+        ))
+        ..formSettingsBuilder = (context) => FormSettingsContent(
+          formLink: context.routeData.inheritedPathParams.getString('formLink'),
+          bankConnectionChanges: changes,
+          loadBundle: (link) async {
+            expect(link, 'vecerni-ples');
+            return FormEditBundle(
+              form: draft,
+              productTypes: [],
+              products: [],
+              availableBankAccounts: [],
+            );
+          },
+        );
+      addTearDown(router.dispose);
+      await environment.pumpWidget(
+        tester,
+        MaterialApp.router(
+          builder: DependencyMaterialBridge.builder,
+          routerConfig: router.config(
+            deepLinkBuilder: (_) =>
+                DeepLink.path('$base/settings?feature=form'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(FormStrings.immediatePaymentReminder), findsOneWidget);
+      final form = find.widgetWithText(ListTile, 'Večerní ples');
+      await tester.ensureVisible(form);
+      await tester.tap(form);
+      await tester.pumpAndSettle();
+      expect(
+        router.urlState.uri.toString(),
+        '$base/forms/vecerni-ples/settings',
+      );
+      expect(find.byType(AppDialog), findsNothing);
+      expect(find.text(FormStrings.immediatePaymentReminder), findsOneWidget);
+      final emailSettings = find.text(FormStrings.customerEmails);
+      await tester.ensureVisible(emailSettings);
+      await tester.tap(emailSettings);
+      await tester.pumpAndSettle();
+      final back = find.text(FormStrings.openOccasionPaymentDefaults);
+      await tester.ensureVisible(back);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(router.urlState.uri.toString(), '$base/settings?feature=form');
+      expect(find.widgetWithText(ListTile, 'Večerní ples'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
   );
 
   testWidgetsWithEnvironment(
