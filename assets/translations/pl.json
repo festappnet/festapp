@@ -1236,7 +1236,8 @@
     "addToSchedule": "Dodaj do programu",
     "home": "Dom",
     "more": "Więcej",
-    "news": "Wiadomości"
+    "news": "Wiadomości",
+    "prayers": "Modlitwy"
   },
   "FeatureSchedule": {
     "eventTypeCodeAlreadyUsed": "Inny typ wydarzenia używa już tego kodu. Wpisz unikalny kod.",

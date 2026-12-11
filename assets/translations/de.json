@@ -1232,7 +1232,8 @@
     "addToSchedule": "Zum Zeitplan hinzufügen",
     "home": "Startseite",
     "more": "Mehr",
-    "news": "Nachrichten"
+    "news": "Nachrichten",
+    "prayers": "Gebete"
   },
   "FeatureSchedule": {
     "eventTypeCodeAlreadyUsed": "Ein anderer Veranstaltungstyp verwendet diesen Code bereits. Geben Sie einen eindeutigen Code ein.",

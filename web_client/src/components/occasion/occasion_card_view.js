@@ -75,10 +75,14 @@ export function createOccasionCardView(occasion, { isPresent = false, isPast = f
     infoRow.appendChild(infoDiv);
 
     const formFeature = FeatureService.getFeatureDetails(FeatureConstants.form, occasion.features);
-    if (formFeature && formFeature.formExternalPrice) {
+    const price = formFeature?.external_price ?? formFeature?.formExternalPrice;
+    if (price) {
          const badge = document.createElement('div');
          badge.className = 'oc-price-badge';
-         badge.textContent = formFeature.formExternalPrice;
+         badge.textContent = String(price).replace(
+             /(\p{Nd})[ \t]+(?=(?:Kč|CZK|EUR|\p{Sc})(?!\p{L}))/gu,
+             '$1\u00a0',
+         );
          infoRow.appendChild(badge);
     }
 

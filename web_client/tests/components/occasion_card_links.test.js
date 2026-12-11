@@ -30,7 +30,7 @@ test('settings render the public card with canonical feature parsing, safe draft
     const container = document.createElement('div');
     for (const [locale, title] of [['cs', 'Skautský ples'], ['en', '<img src=x onerror=alert(1)>']]) {
         const raw = { ...occasion, title, data: { image: 'https://img.festapp.net/images/ball.webp' },
-            features: [{ code: 'form', is_enabled: true, external_price: '350 Kč' }] };
+            features: [{ code: 'form', is_enabled: true, external_price: '4500 Kč + 170 €' }] };
         renderOccasionCardPreview(container, { occasion: raw, locale });
         const publicCard = createOccasionCardView(OccasionModel.fromJson(raw), { locale });
         const preview = container.firstElementChild;
@@ -39,6 +39,7 @@ test('settings render the public card with canonical feature parsing, safe draft
         assert.equal(preview.onclick, null);
         assert.equal(preview.innerHTML, publicCard.innerHTML);
         assert.equal(preview.querySelector('.oc-title').textContent, title);
+        assert.equal(preview.querySelector('.oc-price-badge').textContent, '4500\u00a0Kč + 170\u00a0€');
         assert.equal(preview.querySelectorAll('img').length, 1);
         assert.equal(container.children.length, 1);
     }

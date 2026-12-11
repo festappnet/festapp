@@ -18,6 +18,7 @@ import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/information/game/game_page.dart';
 import 'package:fstapp/components/information/information_strings.dart';
+import 'package:fstapp/components/occasion/occasion_home_strings.dart';
 import 'package:fstapp/components/information/song/song_page.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/services/js/js_stub.dart';
@@ -48,8 +49,6 @@ class _InfoPageState extends State<InfoPage> {
   List<GlobalKey> _itemKeys = [];
   final Set<int> _expandedInformationIds = {};
   bool _hasInitializedExpansion = false;
-
-  String title = InformationStrings.information;
 
   @override
   void initState() {
@@ -93,7 +92,9 @@ class _InfoPageState extends State<InfoPage> {
       backgroundColor: ThemeConfig.infoPageColor(context),
       appBar: AppBar(
         title: Text(
-          title,
+          OccasionHomeStrings.usesPrayersSection
+              ? OccasionHomeStrings.prayers
+              : InformationStrings.information,
           style: TextStyle(color: ThemeConfig.appBarColorNegative()),
         ),
         leading: PopButton(),
