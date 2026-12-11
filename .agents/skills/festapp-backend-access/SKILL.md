@@ -36,9 +36,10 @@ into public artifacts. Stop on a mismatch rather than trying another backend.
 The local SSH alias and known-host identity are in `~/.ssh/config` and
 `~/.ssh/known_hosts`; do not overwrite other entries or disable host-key checks.
 Its ProxyCommand runs this skill's `scripts/proxy.py`. The proxy reads Keychain
-service `festapp-backend-ssh`, account `festapp-workstation`, and supplies service
-credentials to cloudflared through child environment variables, not command
-arguments or logs. It refuses missing, invalid or expired credentials.
+service `festapp-backend-ssh`, account `festapp-workstation`, through the macOS
+Security framework. It verifies that user interaction is disabled before reading.
+It supplies service credentials to cloudflared through child environment
+variables and refuses missing, invalid, expired or UI-protected credentials.
 
 There is no public direct SSH rule and no retained Hetzner administration token.
 The temporary bootstrap token was revoked and removed from Keychain. Do not
