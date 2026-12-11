@@ -77,7 +77,7 @@ podporuje.
    získáte z kořene repozitáře.
 
    ```sh
-   node --input-type=module -e "import { DOMAIN_SCOPES } from './packages/festapp_contracts/mcp-permissions.mjs'; console.log(DOMAIN_SCOPES.join(' '))"
+   node -p "require('./integrations/chatgpt/operator/client-registration.json').allowedScopes.join(' ')"
    ```
 
 4. Pro ověření celé nabídky autorizujte vybraného syntetického pořadatele
