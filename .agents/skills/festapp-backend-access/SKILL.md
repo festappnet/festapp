@@ -1,14 +1,19 @@
 ---
 name: festapp-backend-access
-description: Use the persisted, protected SSH tunnel to the canonical self-hosted Festapp Supabase backend for authorized diagnostics, SQL migrations, Edge Functions or backend configuration. Avoid repeated human Cloudflare MFA, direct public SSH and former cloud projects.
+description: Use the persisted, protected SSH tunnel to the canonical self-hosted Festapp Supabase backend for authorized diagnostics, SQL migrations, Edge Functions or backend configuration. Use the approved access path for the operation and resolve the live backend from activation.
 ---
 
 # Festapp backend access
 
-Use `ssh festapp-backend-agent` first. The workstation's SSH alias uses a dedicated
-Cloudflare Access Service Auth application plus its existing SSH private key.
-The machine service token is scoped to that one SSH application, expires after
-one year and lives only in macOS Keychain. Studio keeps human MFA unchanged.
+Use current monitoring and backup evidence for routine health checks. Use the
+named human SSH account for server administration, with Cloudflare Access and
+a personal SSH key. Elevate through `sudo` for the individual operation.
+Use the [production host access runbook](../../../docs/operations/supabase-self-hosted/production-host-access.md)
+to verify the connection and use the independent recovery console.
+
+During the migration, the existing `festapp-backend-agent` alias remains
+available for existing callers. Treat it as privileged access and follow the
+runbook before retiring it.
 
 ## Resolve and verify the target
 
@@ -21,17 +26,17 @@ Read the private connection's non-secret target assertions:
 
 ```sh
 python3 <this-skill-directory>/scripts/target.py
-ssh festapp-backend-agent hostname -s
+ssh <approved-named-ssh-target> hostname -s
 ```
 
-On this workstation the skill directory is
-`~/.codex/skills/festapp-backend-access`. Target assertions must match the SSH
+Use the skill directory in the canonical Festapp checkout. Target assertions
+must match the SSH
 hostname, active `FESTAPP_RUNTIME_DATABASE` in `/opt/festapp-supabase/docker/.env`,
 `current_database()` and requested tenant organization before querying data or
 writing. Do not print the runtime .env, credentials or private connection data
 into public artifacts. Stop on a mismatch rather than trying another backend.
 
-## Persisted machine authentication
+## Existing machine authentication during migration
 
 The local SSH alias and known-host identity are in `~/.ssh/config` and
 `~/.ssh/known_hosts`; do not overwrite other entries or disable host-key checks.
@@ -44,7 +49,7 @@ variables and refuses missing, invalid, expired or UI-protected credentials.
 There is no public direct SSH rule and no retained Hetzner administration token.
 The temporary bootstrap token was revoked and removed from Keychain. Do not
 recreate it, expose port 22, grant a machine token access to Studio, export
-credentials or open a human browser login while the persisted alias works.
+credentials or reuse the machine token for the named administrator.
 
 The connection is privileged server administration using the existing SSH key;
 it is **not** a restricted SQL role. An authenticated machine does not authorize

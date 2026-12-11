@@ -31,6 +31,8 @@ Install supported JavaScript dependencies with pnpm 11.24.0:
 pnpm --dir automation/image-migration install --frozen-lockfile
 ```
 
+Follow the [production host access runbook](../../docs/operations/supabase-self-hosted/production-host-access.md) for named administration and SSH access migration.
+
 Protected values stay outside tracked files. Read current tenant activation and
 backend identity through the backend-access procedure before any authorized live
 operation. Keep inventories, receipts, object bytes and credentials private; do

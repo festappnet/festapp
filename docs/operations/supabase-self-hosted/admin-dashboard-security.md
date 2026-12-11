@@ -31,6 +31,8 @@ activation gates below as the required proof for those properties.
   database role, so durable SQL changes belong in reviewed repository
   migrations; dashboard SQL is an emergency/diagnostic path.
 
+Follow the [production host access runbook](production-host-access.md) for named administration and SSH access migration.
+
 ## Command-line SQL fallback
 
 `automation/hetzner-supabase/runtime/access-sql.py` uses the same protected
