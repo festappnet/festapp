@@ -41,14 +41,19 @@ def main():
     a = p.parse_args()
     os.umask(0o077)
     a.output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    identity = subprocess.check_output(['ssh', '-o', 'ConnectTimeout=20', 'festapp-backend-agent', 'hostname -s'], text=True).strip()
+    executable = Path(os.environ.get(
+        'FESTAPP_ADMIN_SSH', Path.home() / '.config/festapp/bin/named-admin-ssh'
+    ))
+    if not executable.is_absolute():
+        raise ValueError('FESTAPP_ADMIN_SSH must be an absolute executable path')
+    identity = subprocess.check_output([executable, 'hostname -s'], text=True).strip()
     assert identity == HOST, 'backend_host_mismatch'
-    database = subprocess.check_output(['ssh', 'festapp-backend-agent', "sed -n 's/^FESTAPP_RUNTIME_DATABASE=//p' /opt/festapp-supabase/docker/.env"], text=True).strip()
+    database = subprocess.check_output([executable, "sed -n 's/^FESTAPP_RUNTIME_DATABASE=//p' /opt/festapp-supabase/docker/.env"], text=True).strip()
     assert database == DATABASE, 'backend_database_mismatch'
     sql=(HERE/'inventory.sql').read_text()
     (a.output/'inventory.sql').write_text(sql)
-    capture(['ssh', 'festapp-backend-agent', f'docker exec -i supabase-db psql -X -qAt -U postgres -d {DATABASE}'], sql, a.output/'database.ndjson')
-    capture(['ssh', 'festapp-backend-agent', 'python3 -'], DISK_SCRIPT, a.output/'disk.ndjson')
+    capture([executable, f'docker exec -i supabase-db psql -X -qAt -U postgres -d {DATABASE}'], sql, a.output/'database.ndjson')
+    capture([executable, 'python3 -'], DISK_SCRIPT, a.output/'disk.ndjson')
     receipt = {name: hashlib.sha256((a.output/name).read_bytes()).hexdigest() for name in ('database.ndjson','disk.ndjson','inventory.sql')}
     (a.output/'capture.json').write_text(json.dumps({'version':1,'read_only':True,'sha256':receipt}, indent=2)+'\n')
     print(json.dumps({'read_only_inventory_captured':True,'sha256':receipt}))

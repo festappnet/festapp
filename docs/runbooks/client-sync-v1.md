@@ -151,8 +151,8 @@ tenants remain separately authorized even when shared ACL evidence covers them.
 
 Follow the [production host access runbook](../operations/supabase-self-hosted/production-host-access.md) for named administration and SSH access migration.
 
-The mutation executor uses the existing `festapp-backend-agent` SSH identity and
-project-owned proxy, validates hostname and active runtime database against
+The mutation executor uses the workstation’s named backend administration
+transport, validates hostname and active runtime database against
 protected non-secret assertions, and checks `current_database()` before the
 occasion guard. Read queries use `BEGIN READ ONLY` and return JSON rows before
 rollback. Studio at `supabase.festapp.net` is not the live API origin; the canonical

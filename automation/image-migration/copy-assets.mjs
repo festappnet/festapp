@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { copyVerifiedAsset } from './lib/verified-copy.js';
 import { remoteR2Transport } from './lib/remote-r2.js';
+import { backendAdminExecutable } from '../lib/backend_admin_transport.mjs';
 
 const { values } = parseArgs({ options: {
   manifest:{type:'string'}, 'r2-inventory':{type:'string'}, 'r2-config':{type:'string'}, 'wrangler-remote':{type:'boolean'}, receipts:{type:'string'}, validate:{type:'boolean'},
@@ -91,7 +92,7 @@ if (values.validate) {
           if(object.ContentType!==contentType)throw new Error('source_mime_changed');
           return {stream:object.Body,done:Promise.resolve()};
         }
-        const child=spawn('ssh',['-o','ConnectTimeout=20','festapp-backend-agent','python3 -c '+quote(sourceProgram)],{stdio:['pipe','pipe','ignore']});
+        const child=spawn(backendAdminExecutable(),['python3 -c '+quote(sourceProgram)],{stdio:['pipe','pipe','ignore']});
         const done=new Promise((resolve,reject)=>{child.on('error',()=>reject(new Error('source_transport_failed')));child.on('close',code=>code===0?resolve():reject(new Error('source_read_failed')));});
         child.stdin.on('error',()=>{});
         child.stdin.end(JSON.stringify({path:item.source.path,size:item.source.size}));
