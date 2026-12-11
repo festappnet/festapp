@@ -107,7 +107,6 @@
     "festapp:waitlist:accept",
     "festapp:waitlist:read",
     "festapp:waitlist:write",
-    "festapp:webhook-buyer-data:send",
     "festapp:webhooks:read",
     "festapp:webhooks:write"
   ]

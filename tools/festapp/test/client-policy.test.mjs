@@ -13,7 +13,7 @@ import { parseRemoteConfig, READ_SCOPE } from '../src/remote/config.mjs';
 import { canonicalBackendProfileSha256 } from '../../../automation/lib/backend_activation_manifest.mjs';
 import { DOMAIN_SCOPES, clientPolicy, clientAllowsScopes, validRedirect, allowsMetadataClient } from '../src/remote/client-policy.mjs';
 import { inspectorConfiguration } from '../src/remote/inspector.mjs';
-import { DELEGATED_OPERATIONS, DEFAULT_DOMAIN_SCOPES, MCP_PERSONAL_DATA_SCOPES, MCP_PERMISSIONS, MCP_SCOPES, READ_OPERATIONS, scopesForOperation, permissionsForConsent, validPermissions } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { DELEGATED_OPERATIONS, DEFAULT_DOMAIN_SCOPES, MCP_PERSONAL_DATA_SCOPES, WEBHOOK_BUYER_DATA_SCOPE, MCP_PERMISSIONS, MCP_SCOPES, READ_OPERATIONS, scopesForOperation, permissionsForConsent, validPermissions } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { Operations } from '../src/operations/catalog.mjs';
 
 function configuration(extra = {}) {
@@ -189,7 +189,8 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     assert.deepEqual(registered.resources, [config.resource]);
     assert.deepEqual(registered.redirectUris, ['https://chatgpt.com/connector_platform_oauth_redirect']);
     assert.equal(registered.tokenEndpointAuthMethod, 'none');
-    assert.deepEqual(registered.allowedScopes, [...DOMAIN_SCOPES].sort());
+    assert.deepEqual(registered.allowedScopes, DOMAIN_SCOPES.filter(scope => scope !== WEBHOOK_BUYER_DATA_SCOPE).sort());
+    assert(!clientAllowsScopes(config, operator.id, [WEBHOOK_BUYER_DATA_SCOPE]));
     assert.equal(registered.allowedOperations, undefined);
     for (const id of DELEGATED_OPERATIONS) {
         const scopes = scopesForOperation(id);

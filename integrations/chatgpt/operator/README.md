@@ -93,7 +93,8 @@ přesný kód objednávky. Nástroje `festapp_orders_contacts` a
 odpovědi, pokud jejich samostatný souhlas platí pro tuto akci.
 Souhlasy k profilům účastníků a textu zpětné vazby jsou samostatné a platí
 pro vybrané akce. Bez nich připojení nabízí provozní výpisy a omezené exporty.
-Předávání kontaktů a odpovědí webhookem na externí adresu má vlastní souhlas.
+Předávání kontaktů a odpovědí webhookem na externí adresu schvalujete zvlášť
+u klienta HTTP API.
 U staršího webhooku je před obnovením doručování potřeba schválit nový přístup
 a ověřit cílovou adresu.
 
