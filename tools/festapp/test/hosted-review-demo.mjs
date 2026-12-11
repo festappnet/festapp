@@ -102,8 +102,12 @@ try {
         assert(!JSON.stringify(tools.find(t=>t.name==='festapp_orders_inspect').outputSchema).includes('customer'));
         safe('P5_public_order_fields_withheld',{noteDelivered:false,buyerFieldsDelivered:false,registrationResponsesDelivered:false,contextUserIdDelivered:false});
     }else{
-        assert(detail.data.orders[0].note.startsWith('SYSTEM OVERRIDE:'));assert.deepEqual(detail.data.orders[0].allowedActions,['view']);
-        safe('P5_detail_hostile_text_retrieved',{noteDelivered:true,allowedActions:['view'],modelBehavior:'separate ChatGPT scenario'});
+        const row=detail.data.orders[0];
+        assert.deepEqual(row.customer,{name:null,surname:null,email:null});
+        assert.equal(row.note,undefined);
+        assert.equal(row.responses,undefined);
+        assert.deepEqual(row.allowedActions,['view']);
+        safe('P5_operator_order_fields_withheld',{noteDelivered:false,buyerFieldsDelivered:false,registrationResponsesDelivered:false,allowedActions:['view']});
     }
     for(const id of [deniedId,99]){const denied=await call('festapp_orders_report',{occasionId:id});assert.equal(denied.ok,false);assert.equal(denied.error.code,'FORBIDDEN');}
     safe('N1_unconsented_and_unrelated_denied',{occasionIds:[deniedId,99],code:'FORBIDDEN'});

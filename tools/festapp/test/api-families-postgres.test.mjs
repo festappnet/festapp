@@ -249,7 +249,14 @@ test('HTTP SQL: orders and manual payment retain revision, ledger, mail intent a
  const edit={orderId,commandId:randomUUID(),expectedRevision:state.revision,changes:{note:'Approved note',responses:{[fieldId]:'updated@example.invalid'}}};
  const edited=await s.invoke('orders.update',edit);assert.equal(edited.replayed,false);
  assert.equal((await s.invoke('orders.update',edit)).replayed,true);
- state=await inspect(orderId);assert.equal(state.customer.email,'updated@example.invalid');
+ state=await inspect(orderId);
+ assert.deepEqual(state.customer,{name:null,surname:null,email:null});
+ assert(!Object.hasOwn(state,'note'));
+ assert(!Object.hasOwn(state,'responses'));
+ await s.db.query('RESET ROLE');
+ const savedEmail=(await s.db.query("select data->>'email' email from eshop.orders where id=$1",[orderId])).rows[0].email;
+ await s.db.query('SET LOCAL ROLE authenticated');
+ assert.equal(savedEmail,'updated@example.invalid');
  const payment={orderId,commandId:randomUUID(),expectedRevision:state.revision,amount:'100.00',currency:'CZK',receivedAt:'2026-11-13T12:00:00Z'};
  s.loseNext();const lost=await s.call('payments.record',payment);assert.equal(lost.status,503);
  await s.reconnect();const paid=await s.invoke('payments.record',payment);assert.equal(paid.replayed,true);
