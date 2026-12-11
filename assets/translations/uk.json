@@ -976,7 +976,8 @@
     "addToSchedule": "Додати до розкладу",
     "home": "Домівка",
     "more": "Більше",
-    "news": "Новини"
+    "news": "Новини",
+    "prayers": "Молитви"
   },
   "FeatureSchedule": {
     "eventTypeCodeAlreadyUsed": "Інший тип події вже використовує цей код. Введіть унікальний код.",

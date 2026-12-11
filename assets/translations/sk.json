@@ -1466,7 +1466,8 @@
     "addToSchedule": "Pridať do programu",
     "home": "Domov",
     "more": "Viac",
-    "news": "Novinky"
+    "news": "Novinky",
+    "prayers": "Modlitby"
   },
   "FeatureSchedule": {
     "eventTypeCodeAlreadyUsed": "Tento kód už používa iný typ udalosti. Zadajte jedinečný kód.",
