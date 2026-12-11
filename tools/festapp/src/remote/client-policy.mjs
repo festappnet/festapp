@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { DOMAIN_SCOPES, READ_SCOPE, MCP_SCOPES, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { DOMAIN_SCOPES, READ_SCOPE, MCP_SCOPES, MCP_ORDER_DATA_SCOPES, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 
 export const LIVE_WIDGET_CLIENT_ID = 'festapp-live-widget';
 const liveWidgetScopes = new Set([READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read']);
@@ -66,7 +66,10 @@ export function clientPolicy(config, clientId) {
 export function clientAllowsScopes(config, clientId, scopes) {
     const client = clientPolicy(config, clientId);
     return Boolean(client && scopes?.every(s => ['openid', 'offline_access'].includes(s) ||
-        (DOMAIN_SCOPES.includes(s) && (!client.allowedScopes || client.allowedScopes.includes(s)))));
+        (DOMAIN_SCOPES.includes(s) &&
+            (!MCP_ORDER_DATA_SCOPES.includes(s) || (client.dataProfile === 'operator' &&
+                config.clients.some(registered => registered.id === clientId) && client.allowedScopes?.includes(s))) &&
+            (!client.allowedScopes || client.allowedScopes.includes(s)))));
 }
 
 export function allowsMetadataFetch(config, clientId) {

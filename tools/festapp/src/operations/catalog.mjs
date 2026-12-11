@@ -25,7 +25,7 @@ import { inventoryAuthoringDescriptors, inventoryAuthoringDataSchemas, invokeInv
 import { inventoryDescriptors, inventoryDataSchemas, invokeInventoryOperation } from './inventory.mjs';
 import { productScheduleDescriptors, productScheduleDataSchemas, invokeProductScheduleOperation } from './product-schedules.mjs';
 import { productDescriptors, productDataSchemas, invokeProductOperation } from './products.mjs';
-import { orderDataSchemas, orderDescriptors, invokeOrderOperation } from './orders.mjs';
+import { operationalOrderPage, orderDataSchemas, orderDescriptors, invokeOrderOperation } from './orders.mjs';
 import { publicOrderPage, publicOrderSearch } from './public-orders.mjs';
 import { publicReadSummary } from './public-read.mjs';
 import { operatorAccess, accessProjection } from './access.mjs';
@@ -275,10 +275,19 @@ export class Operations {
                             : 'Read one order identifier, stored state, ticket count and amounts for one selected occasion. Buyer names, emails, registration answers, internal notes and personal ticket content are withheld. This connection cannot change orders or send tickets.',
                         input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
                         output: resultSchema(descriptor.id, publicOrderPage) };
+                if (this.owner.orderDataReadRestricted && ['orders.list', 'orders.inspect'].includes(descriptor.id))
+                    return { ...descriptor,
+                        description: descriptor.id === 'orders.list'
+                            ? 'List orders for one selected occasion. Search only by the exact 10-character order symbol. Returns operational status, amounts and ticket counts.'
+                            : 'Read one order’s operational details, revision and permitted actions. Use the separate permitted tools for buyer contacts or selected registration answers.',
+                        input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
+                        output: resultSchema(descriptor.id, operationalOrderPage) };
                 if (this.owner.orderSummaryOnly && descriptor.id === 'context.inspect')
                     return { ...descriptor, description: descriptor.description + ' Does not return the connected user identifier.',
                         output: resultSchema(descriptor.id, dataSchemas[descriptor.id].omit({ userId: true })) };
-                const summary = this.owner.orderSummaryOnly && publicReadSummary(descriptor.id);
+                const summary = (this.owner.orderSummaryOnly ||
+                    (this.owner.orderDataReadRestricted && ['history.orders', 'waitlist.detail'].includes(descriptor.id))) &&
+                    publicReadSummary(descriptor.id);
                 if (summary)
                     return { ...descriptor, description: summary.description, output: resultSchema(descriptor.id, summary.data) };
                 const projected = this.owner.orderSummaryOnly ? publicExportDescriptor(descriptor) : descriptor;
@@ -555,7 +564,9 @@ export class Operations {
                 const output = schema.safeParse(data);
                 if (!output.success) outputDiagnostic(id, output.error);
                 check(output.success);
-                const summary = this.owner.orderSummaryOnly && publicReadSummary(id);
+                const summary = (this.owner.orderSummaryOnly ||
+                    (this.owner.orderDataReadRestricted && ['history.orders', 'waitlist.detail'].includes(id))) &&
+                    publicReadSummary(id);
                 if (summary) data = summary.data.parse(data);
                 if (this.owner.orderSummaryOnly && id === 'context.inspect') {
                     const { userId, ...publicContext } = data;

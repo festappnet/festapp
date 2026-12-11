@@ -3,6 +3,7 @@ import { contextConfig } from './config.mjs';
 import { clientPolicy, clientAllowsSelection, LIVE_WIDGET_CLIENT_ID } from './client-policy.mjs';
 import { MAKE_CLIENT_ID, MAKE_READ_OPERATIONS } from './make-contract.mjs';
 import { authorizeApiAuthentication } from '../auth/operation-policy.mjs';
+import { orderDataSelectionAllowed } from './consent.mjs';
 import { connectionActive } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
 import { rejectLegacyLock } from '../auth/process-lock.mjs';
 import { join } from 'node:path';
@@ -30,6 +31,7 @@ export class DelegatedOwner {
         this.token = token;
         this.expectedResource = options.expectedResource ?? config.resource;
         this.transport = options.transport ?? 'mcp';
+        this.orderDataReadRestricted = true;
         this.orderSummaryOnly = clientPolicy(config, token.clientId)?.dataProfile === 'order-summary';
         const grant = this.current();
         this.config = contextConfig(config, grant.profileBinding);
@@ -47,6 +49,7 @@ export class DelegatedOwner {
         if (!scopes) return 'FORBIDDEN';
         if (current.operationAllowlist && !current.operationAllowlist.includes(id))
             return 'INSUFFICIENT_SCOPE';
+        if (!orderDataSelectionAllowed(current.access, scopes)) return 'INSUFFICIENT_SCOPE';
         const tokenScopes = this.token.scope?.split(' ') ?? [];
         return scopes.every(scope => tokenScopes.includes(scope) && (scope === READ_SCOPE ||
             (scope === CREATE_SCOPE ? canCreateWithAccess(current.access) : current.permissions?.includes(scope))))

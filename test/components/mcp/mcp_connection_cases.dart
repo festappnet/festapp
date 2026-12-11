@@ -315,6 +315,7 @@ void main() {
       'consentVersion': 2,
       'selection': {'type': 'unit', 'unitId': 3, 'canCreateOccasions': true},
       'permissions': ['festapp:forms:read', 'festapp:forms:write'],
+      'sensitivePermissions': <String>[],
     });
     expect(callback.closed, true);
   });  testWidgets(

@@ -75,6 +75,8 @@ export const MCP_PERMISSIONS = Object.freeze({
     'festapp:waitlist:read': {label:'waitlistRead',operations:['waitlist.detail'],requires:['festapp:orders:read']},
     'festapp:waitlist:write': {label:'waitlistWrite',operations:['waitlist.proposal','waitlist.send','waitlist.cancel','waitlist.decline','waitlist.withdraw'],requires:['festapp:waitlist:read','festapp:orders:read']},
     'festapp:orders:read': { label: 'ordersRead', operations: ['orders.report', 'orders.list', 'orders.inspect', 'orders.productUnits', 'orders.registrationProducts'], requires: [] },
+    'festapp:order-contacts:read': { label: 'orderContactsRead', operations: ['orders.contacts'], requires: ['festapp:orders:read'] },
+    'festapp:order-responses:read': { label: 'orderResponsesRead', operations: ['orders.responses'], requires: ['festapp:orders:read'] },
     'festapp:orders:write': { label: 'ordersWrite', operations: ['orders.update', 'orders.cancel'], requires: ['festapp:orders:read'] },
     'festapp:payments:write': { label: 'paymentsWrite', operations: ['orders.mark_paid', 'payments.record'], requires: ['festapp:orders:read'] },
     'festapp:tickets:send': { label: 'ticketsSend', operations: ['orders.send_tickets'], requires: ['festapp:orders:read'] },
@@ -119,9 +121,14 @@ export function validPermissions(permissions) {
 
 // Consent presets narrow the client's request. Account authorization remains
 // owned by the shared domain operations; presets never add a permission.
+export const MCP_ORDER_DATA_SCOPES = Object.freeze(['festapp:order-contacts:read', 'festapp:order-responses:read']);
+export const DEFAULT_DOMAIN_SCOPES = Object.freeze(DOMAIN_SCOPES.filter(scope => !MCP_ORDER_DATA_SCOPES.includes(scope)));
 export const MCP_CONSENT_MODES = Object.freeze(['requested', 'read-only', 'basic']);
-export function permissionsForConsent(requested, mode = 'requested') {
-    if (!MCP_CONSENT_MODES.includes(mode) || !validPermissions(requested))
+export function permissionsForConsent(requested, mode = 'requested', sensitive = []) {
+    if (!MCP_CONSENT_MODES.includes(mode) || !validPermissions(requested) ||
+        !Array.isArray(sensitive) || sensitive.some(scope => !MCP_ORDER_DATA_SCOPES.includes(scope) || !requested.includes(scope)))
         throw new Error('INVALID_CONSENT_MODE');
-    return requested.filter(scope => mode === 'requested' || (mode === 'read-only' && scope.endsWith(':read')));
+    return requested.filter(scope =>
+        (mode === 'requested' || (mode === 'read-only' && scope.endsWith(':read'))) &&
+        (!MCP_ORDER_DATA_SCOPES.includes(scope) || sensitive.includes(scope)));
 }

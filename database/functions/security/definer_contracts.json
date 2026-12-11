@@ -2351,6 +2351,14 @@
       "signature": "public.get_operator_order_summaries_v1(bigint,bigint,bigint,integer,bigint,text,text,bigint)",
       "source": "database/functions/eshop_orders/operator_orders.sql"
     },
+    "d8557db6ba2aa2e5589fc5ff0809e19c0a308d94a8ec8baa1915eb38f144d7da": {
+      "signature": "public.get_operator_mcp_orders_v1(bigint,bigint,bigint,integer,bigint,text,text,bigint)",
+      "source": "database/functions/eshop_orders/mcp_order_privacy.sql"
+    },
+    "15f30922f6141f56e3f60e7e9479f045cb53ad8e44e84e42119a27ae5e435265": {
+      "signature": "public.get_operator_mcp_order_data_v1(bigint,bigint,bigint,bigint,text,text[])",
+      "source": "database/functions/eshop_orders/mcp_order_privacy.sql"
+    },
     "258878e85f87bfe5fcbb1c59fa0f0a23faf3da445e80ba0b6c1289582bb796cf": {
       "signature": "public.stage_wix_billing_delivery(uuid,jsonb)",
       "source": "database/functions/wix_billing/delivery.sql"

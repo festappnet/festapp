@@ -1,5 +1,5 @@
 import { CONNECTION_DURATION_DAYS, DEFAULT_CONNECTION_DURATION_DAYS, CONNECTION_IDLE_SECONDS, DAY_SECONDS, consentDeadline } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
-import { MCP_PERMISSIONS, MCP_CONSENT_MODES, permissionsForConsent, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { MCP_PERMISSIONS, MCP_CONSENT_MODES, MCP_ORDER_DATA_SCOPES, permissionsForConsent, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { ACCOUNT_CONNECTIONS_PATH } from '../users/account_connections_links.js';
 import { renderSingleOccasionPicker } from './single_occasion_picker.js';
 import { CommonStrings } from '../shared/common_strings.js';
@@ -50,6 +50,7 @@ export class McpConnectionPage {
         this.state = 'loading';
         this.closeUnavailable = false;
         this.permissionMode = 'requested';
+        this.sensitivePermissions = new Set();
     }
 
     text(key, args = {}) { return LocalizationService.tr(`McpConnection.${key}`, args); }
@@ -58,7 +59,7 @@ export class McpConnectionPage {
         const { data, error } = await this.client.functions.invoke('mcp-session-exchange', {
             headers: new URL(this.browser.location.href).searchParams.has('issuer')
                 ? { 'X-Festapp-Mcp-Issuer': new URL(this.browser.location.href).searchParams.get('issuer') } : {},
-            body: { request: this.request, operation, ...(mfa ? { mfa } : {}), ...(operation === 'approve' ? { access: this.connection || Array.isArray(this.details?.requestedPermissions) ? { consentVersion: 2, selection: this.access, permissions: permissionsForConsent(this.details?.requestedPermissions ?? [], this.permissionMode), ...(this.details?.api ? {apiReview:{...this.details.api,version:1}} : {}), ...(this.connection ? { connection: this.connection } : {}) } : this.access } : {}) },
+            body: { request: this.request, operation, ...(mfa ? { mfa } : {}), ...(operation === 'approve' ? { access: this.connection || Array.isArray(this.details?.requestedPermissions) ? { consentVersion: 2, selection: this.access, permissions: permissionsForConsent(this.details?.requestedPermissions ?? [], this.permissionMode, this.selectedSensitivePermissions), sensitivePermissions: this.selectedSensitivePermissions, ...(this.details?.api ? {apiReview:{...this.details.api,version:1}} : {}), ...(this.connection ? { connection: this.connection } : {}) } : this.access } : {}) },
         });
         if (error || data?.error || !data) throw new Error('Connection failed');
         return data;
@@ -71,6 +72,10 @@ export class McpConnectionPage {
         if (!this.selectedUnits.size) return { type: 'occasions', occasionIds: [...this.selected] };
         return { type: 'selection', units: [...this.selectedUnits].map(([unitId, canCreateOccasions]) =>
             ({ unitId, canCreateOccasions: canCreateOccasions && this.canRequestCreate })), occasionIds: [...this.selected] };
+    }
+
+    get selectedSensitivePermissions() {
+        return this.permissionMode === 'basic' || this.selectedUnits.size ? [] : [...this.sensitivePermissions];
     }
 
     get canRequestCreate() { return this.permissionMode === 'requested' && this.details?.canRequestCreate === true; }
@@ -120,6 +125,7 @@ export class McpConnectionPage {
                 const details = await this.call('details');
                 if (generation !== this.generation) return;
                 this.details = details;
+                this.sensitivePermissions.clear();
                 if (this.singleOccasion) {
                     this.selectedUnits.clear();
                     this.permissionMode = 'requested';
@@ -400,6 +406,7 @@ export class McpConnectionPage {
                         if (whole) this.selectedUnits.delete(id);
                         else {
                             this.selectedUnits.set(id, creates);
+                            this.sensitivePermissions.clear();
                             group.occasions.forEach(o => this.selected.delete(o.id));
                         }
                         this.render();
@@ -448,6 +455,24 @@ export class McpConnectionPage {
                     }
                 }
             }
+            if (MCP_ORDER_DATA_SCOPES.some(scope => this.details.requestedPermissions?.includes(scope)))
+                add('p', this.text('orderDataEventOnly'));
+            for (const scope of MCP_ORDER_DATA_SCOPES.filter(scope => this.details.requestedPermissions?.includes(scope))) {
+                const label = add('label', '');
+                label.className = 'mcp-choice';
+                const input = add('input', '', label);
+                input.type = 'checkbox';
+                input.dataset.sensitivePermission = scope;
+                input.checked = this.selectedSensitivePermissions.includes(scope);
+                input.disabled = this.busy || this.permissionMode === 'basic' || this.selectedUnits.size > 0;
+                add('span', this.text(MCP_PERMISSIONS[scope].label), label);
+                input.addEventListener('change', () => {
+                    if (input.checked) this.sensitivePermissions.add(scope);
+                    else this.sensitivePermissions.delete(scope);
+                    this.render();
+                    this.container.querySelector(`[data-sensitive-permission="${scope}"]`)?.focus();
+                });
+            }
             const summary = add('section', '');
             summary.className = 'mcp-access-summary';
             add('h2', this.text('accessSummary'), summary);
@@ -455,7 +480,7 @@ export class McpConnectionPage {
             if (this.singleOccasion) {
                 add('p', this.text('singleOccasionReadOnly'), summary);
             } else {
-                const effectivePermissions = permissionsForConsent(this.details.requestedPermissions ?? [], this.permissionMode);
+                const effectivePermissions = permissionsForConsent(this.details.requestedPermissions ?? [], this.permissionMode, this.selectedSensitivePermissions);
                 if (effectivePermissions.length) {
                     const list = add('ul', '', summary);
                     for (const scope of effectivePermissions) add('li', this.text(MCP_PERMISSIONS[scope].label), list);
