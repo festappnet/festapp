@@ -960,7 +960,7 @@
     "remindersOn": "Ein",
     "occasionPaymentDefaultsTitle": "Standardeinstellungen der Veranstaltung",
     "openOccasionPaymentDefaults": "Standardeinstellungen der Veranstaltung öffnen",
-    "immediatePaymentReminder": "Die Erinnerung wird unmittelbar nach der Bestellung zum Versand eingeplant. Verkürzen Sie den Vorlauf, damit die Erinnerung später erfolgt.",
+    "immediatePaymentReminder": "Die Erinnerung wird direkt nach der Bestellung gesendet.",
     "noBankPaymentTiming": "Zahlungsfristen und Erinnerungen gelten für Banküberweisungen.",
     "retryPaymentTiming": "Formulareinstellungen erneut laden",
     "inheritedReminderTiming": "Erinnerungsvorlauf {} T. (Veranstaltung)",

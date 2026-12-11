@@ -718,7 +718,7 @@
     "remindersOn": "Activados",
     "occasionPaymentDefaultsTitle": "Valores predeterminados del evento",
     "openOccasionPaymentDefaults": "Abrir los valores predeterminados del evento",
-    "immediatePaymentReminder": "El recordatorio se pondrá en cola al realizar el pedido. Reduce la antelación para enviarlo más tarde.",
+    "immediatePaymentReminder": "El recordatorio se envía en cuanto se realiza el pedido.",
     "noBankPaymentTiming": "Los plazos y recordatorios se aplican a las transferencias bancarias.",
     "retryPaymentTiming": "Reintentar la carga de los ajustes de formularios",
     "inheritedReminderTiming": "Antelación del recordatorio {} d (del evento)",

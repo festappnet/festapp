@@ -1,4 +1,5 @@
 import 'package:fstapp/components/eshop/order_item_strings.dart';
+import 'package:fstapp/widgets/warning_panel.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:festapp_core/eshop.dart';
 import '../orders_strings.dart';
@@ -107,13 +108,7 @@ class ProductChangesPreview extends StatelessWidget {
                     fontStyle: FontStyle.italic,
                     color: theme.textTheme.bodySmall?.color))
           else
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade200)),
+            WarningPanel(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

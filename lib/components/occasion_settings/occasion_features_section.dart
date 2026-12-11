@@ -273,48 +273,57 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
                 if (!didPop) _closeDialog();
               },
               child: AppDialog(
+                key: const ValueKey('occasion-feature-dialog'),
                 onClose: _closeDialog,
                 insetPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 24,
+                  horizontal: 12,
+                  vertical: 16,
                 ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: 1050,
-                    maxHeight: MediaQuery.sizeOf(dialogContext).height - 48,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-                        child: AppDialogHeader(
-                          title: Text(FeatureMetadata.getTitle(feature.code)),
-                          onClose: _closeDialog,
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      Flexible(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: _dialogAttached
-                              ? _host(feature, true)
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: FilledButton(
-                            onPressed: _closeDialog,
-                            child: Text(CommonStrings.close),
+                constraints: const BoxConstraints(maxWidth: 680),
+                clipBehavior: Clip.antiAlias,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final padding = constraints.maxWidth < 480 ? 16.0 : 24.0;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsetsDirectional.fromSTEB(
+                            padding,
+                            8,
+                            8,
+                            8,
+                          ),
+                          child: AppDialogHeader(
+                            title: Semantics(
+                              header: true,
+                              child: Text(
+                                FeatureMetadata.getTitle(feature.code),
+                                textAlign: TextAlign.start,
+                              ),
+                            ),
+                            onClose: _closeDialog,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                        const Divider(height: 1),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            key: const ValueKey('occasion-feature-dialog-body'),
+                            padding: EdgeInsets.fromLTRB(
+                              padding,
+                              16,
+                              padding,
+                              24,
+                            ),
+                            child: _dialogAttached
+                                ? _host(feature, true)
+                                : const SizedBox.shrink(),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -417,19 +426,21 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              feature.isEnabled
-                  ? OccasionSettingsStrings.enabled
-                  : OccasionSettingsStrings.disabled,
+          if (feature.canBeDisabled || !feature.isEnabled) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                feature.isEnabled
+                    ? OccasionSettingsStrings.enabled
+                    : OccasionSettingsStrings.disabled,
+              ),
+              value: feature.isEnabled,
+              onChanged: widget.isEditingEnabled && feature.canBeDisabled
+                  ? (value) => _toggle(feature, value)
+                  : null,
             ),
-            value: feature.isEnabled,
-            onChanged: widget.isEditingEnabled && feature.canBeDisabled
-                ? (value) => _toggle(feature, value)
-                : null,
-          ),
-          const Divider(height: 24),
+            const Divider(height: 24),
+          ],
           ExcludeFocus(
             excluding: !widget.isEditingEnabled,
             child: AbsorbPointer(
