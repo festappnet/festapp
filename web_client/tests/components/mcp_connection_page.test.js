@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
-import { MCP_SCOPES } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { MCP_SCOPES, MCP_PERSONAL_DATA_SCOPES } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 let dom, Page, resumeUrl;
 const request = 'R'.repeat(43);
 const issuer = 'https://mcp.vstupenky.online';
@@ -78,7 +78,7 @@ test('Festapp Live signs in on the tenant and approves only the chosen event', a
     }
     await f.page.finish('approve');
     assert.deepEqual(f.calls[1].access, {
-        consentVersion: 2, selection: { type: 'selection', units: [], occasionIds: [100] }, permissions,
+        consentVersion: 2, selection: { type: 'selection', units: [], occasionIds: [100] }, permissions, sensitivePermissions: [],
     });
     assert.equal(f.page.state, 'connected');
 });
@@ -264,7 +264,7 @@ test('general consent uses current user rights without a functional checklist',a
  assert.match(f.container.textContent,/aktuálními.*právy/);
  assert.doesNotMatch(f.container.textContent,/Vyberte povolené funkce|festapp:/);
  f.container.querySelector('[data-occasion="99"]').click();await f.page.finish('approve');
- assert.deepEqual(f.calls.at(-1).access,{consentVersion:2,selection:{type:'occasions',occasionIds:[99]},permissions:MCP_SCOPES});
+ assert.deepEqual(f.calls.at(-1).access,{consentVersion:2,selection:{type:'occasions',occasionIds:[99]},permissions:MCP_SCOPES.filter(scope=>!MCP_PERSONAL_DATA_SCOPES.includes(scope)),sensitivePermissions:[]});
 });
 test('basic consent narrows a full request and removes organizer creation without changing selected resources', async () => {
  const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Glama',units:[{id:4,title:'Pořadatel',canCreateOccasions:true}],occasions:[{id:99,title:'Ples',unitId:4}],canRequestCreate:true,requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
@@ -276,7 +276,7 @@ test('basic consent narrows a full request and removes organizer creation withou
  assert.equal(f.page.access.units[0].canCreateOccasions,false);
  assert.equal(f.page.canApprove,true);
  await f.page.finish('approve');
- assert.deepEqual(f.calls.at(-1).access,{consentVersion:2,selection:{type:'selection',units:[{unitId:4,canCreateOccasions:false}],occasionIds:[]},permissions:[]});
+ assert.deepEqual(f.calls.at(-1).access,{consentVersion:2,selection:{type:'selection',units:[{unitId:4,canCreateOccasions:false}],occasionIds:[]},permissions:[],sensitivePermissions:[]});
 });
 test('read-only consent excludes writes while retaining requested reads and their dependencies', async () => {
  const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Inspector',occasions:[{id:99,title:'Ples'}],requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
@@ -284,7 +284,7 @@ test('read-only consent excludes writes while retaining requested reads and thei
  const mode=f.container.querySelector('[name="permissionMode"]');
  mode.value='read-only';mode.dispatchEvent(new dom.window.Event('change'));
  await f.page.finish('approve');
- assert.deepEqual(f.calls.at(-1).access.permissions,MCP_SCOPES.filter(scope=>scope.endsWith(':read')));
+ assert.deepEqual(f.calls.at(-1).access.permissions,MCP_SCOPES.filter(scope=>scope.endsWith(':read')&&!MCP_PERSONAL_DATA_SCOPES.includes(scope)));
  assert.doesNotMatch(f.container.textContent,/festapp:/);
 });
 test('organizer selection includes its available creation rights without another toggle',async()=>{
@@ -570,4 +570,54 @@ test('completed script-opened window closes without a misleading failure message
     assert.equal(f.browser.closed, true);
     assert.equal(f.page.closeUnavailable, false);
     assert.doesNotMatch(f.container.textContent, /Prohlížeč toto okno nezavřel/);
+});
+
+ test('personal order data is unchecked and each scope requires explicit selection', async () => {
+ const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Inspector',occasions:[{id:99,title:'Ples'}],requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
+ await f.page.init();
+ const inputs=[...f.container.querySelectorAll('[data-sensitive-permission]')];
+ assert.equal(inputs.length,MCP_PERSONAL_DATA_SCOPES.length);assert(inputs.every(input=>!input.checked));
+ inputs[0].click();
+ f.container.querySelector('[data-occasion="99"]').click();
+ await f.page.finish('approve');
+ assert.deepEqual(f.calls.at(-1).access.sensitivePermissions,[MCP_PERSONAL_DATA_SCOPES[0]]);
+ assert(f.calls.at(-1).access.permissions.includes(MCP_PERSONAL_DATA_SCOPES[0]));
+ assert(!f.calls.at(-1).access.permissions.includes(MCP_PERSONAL_DATA_SCOPES[1]));
+ });
+ test('basic consent disables personal order data and sends no sensitive permissions', async () => {
+ const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Inspector',occasions:[{id:99,title:'Ples'}],requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
+ await f.page.init();f.container.querySelector('[data-sensitive-permission]').click();
+ f.container.querySelector('[data-occasion="99"]').click();
+ const mode=f.container.querySelector('[name="permissionMode"]');mode.value='basic';mode.dispatchEvent(new dom.window.Event('change'));
+ assert([...f.container.querySelectorAll('[data-sensitive-permission]')].every(input=>input.disabled&&!input.checked));
+ await f.page.finish('approve');assert.deepEqual(f.calls.at(-1).access.sensitivePermissions,[]);assert.deepEqual(f.calls.at(-1).access.permissions,[]);
+ });
+
+test('whole organizer and mixed selections clear and disable personal order permissions', async () => {
+ const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Inspector',units:[{id:4,title:'Pořadatel'}],occasions:[{id:99,title:'Ples',unitId:4},{id:100,title:'Koncert'}],requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
+ await f.page.init();f.container.querySelector('[data-sensitive-permission]').click();
+ f.container.querySelector('[data-occasion="100"]').click();
+ f.container.querySelector('[data-unit="4"]').click();
+ assert.equal(f.page.sensitivePermissions.size,0);
+ assert([...f.container.querySelectorAll('[data-sensitive-permission]')].every(input=>input.disabled&&!input.checked));
+ await f.page.call('approve');
+ const access=f.calls.at(-1).access;
+ assert.equal(access.selection.units.length,1);assert.deepEqual(access.selection.occasionIds,[100]);
+ assert.deepEqual(access.sensitivePermissions,[]);assert(access.permissions.every(scope=>!MCP_PERSONAL_DATA_SCOPES.includes(scope)));
+ f.container.querySelector('[data-unit="4"]').click();
+ assert([...f.container.querySelectorAll('[data-sensitive-permission]')].every(input=>!input.disabled&&!input.checked));
+});
+
+test('read-only consent clears outbound personal-data permission while retaining explicit personal reads', async () => {
+ const f=fixture({invoke:body=>({data:body.operation==='details'?{client:'Inspector',occasions:[{id:99,title:'Ples'}],requestedPermissions:MCP_SCOPES}:{resumeUrl:resume,issuer}})});
+ await f.page.init();
+ const outbound='festapp:webhook-buyer-data:send', participant='festapp:participant-data:read';
+ f.container.querySelector(`[data-sensitive-permission="${outbound}"]`).click();
+ f.container.querySelector(`[data-sensitive-permission="${participant}"]`).click();
+ f.container.querySelector('[data-occasion="99"]').click();
+ const mode=f.container.querySelector('[name="permissionMode"]');mode.value='read-only';mode.dispatchEvent(new dom.window.Event('change'));
+ const input=f.container.querySelector(`[data-sensitive-permission="${outbound}"]`);assert(input.disabled&&!input.checked);
+ assert(!f.page.sensitivePermissions.has(outbound));
+ await f.page.call('approve');assert.deepEqual(f.calls.at(-1).access.sensitivePermissions,[participant]);
+ assert(!f.calls.at(-1).access.permissions.includes(outbound));
 });

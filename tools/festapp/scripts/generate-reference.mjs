@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {catalogProjection,schemaProjection} from '../src/operations/contract-projection.mjs';
-import {DELEGATED_OPERATIONS, MCP_PERMISSIONS, scopesForOperation} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import {DELEGATED_OPERATIONS, MCP_PERMISSIONS, delegatedScopesForOperation} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import {clientAllowsScopes} from '../src/remote/config.mjs';
 import {MCP_REFERENCE_LOCALES, referenceSourceDigest} from '../../../automation/release/help/mcp_reference.mjs';
 
@@ -12,7 +12,7 @@ const policy = read('integrations/chatgpt/client-policy.json');
 const ids = DELEGATED_OPERATIONS;
 const catalog = catalogProjection;
 const schema = value => schemaProjection(value, 'input');
-const tool = d => ({id:d.id,name:d.name,description:d.description,scopes:scopesForOperation(d.id),
+const tool = d => ({id:d.id,name:d.name,description:d.description,scopes:delegatedScopesForOperation(d.id),
   readOnly:d.domainReadOnly,destructive:d.destructive ?? false,idempotent:d.idempotent ?? d.domainReadOnly,
   requiresLayoutWriteContract:d.requiresLayoutWriteContract ?? false,inputSchema:schema(d.input)});
 const descriptors = catalog(ids);
@@ -26,7 +26,7 @@ const result = {
     return [locale,translations[locale][p.label]];
   })),operations:p.operations,requires:p.requires})),
   tools:descriptors.map(tool).sort((a,b)=>a.id.localeCompare(b.id,'en')),
-  publicChatgpt:{...policy,tools:catalog(ids.filter(id=>(!policy.allowedOperations||policy.allowedOperations.includes(id))&&clientAllowsScopes({clients:[policy]},policy.id,scopesForOperation(id))),policy.dataProfile==='order-summary').map(tool)},
+  publicChatgpt:{...policy,tools:catalog(ids.filter(id=>(!policy.allowedOperations||policy.allowedOperations.includes(id))&&clientAllowsScopes({clients:[policy]},policy.id,delegatedScopesForOperation(id))),policy.dataProfile==='order-summary').map(tool)},
 };
 const text=JSON.stringify(result,null,2)+'\n';
 const target=path.join(root,'automation/release/help/mcp-reference.json');

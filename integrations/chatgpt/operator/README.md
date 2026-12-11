@@ -11,8 +11,8 @@ vstupenky.online pro pořadatele
 
 Zakládejte a spravujte akce na vstupenky.online. Sledujte prodej, pracujte
 s objednávkami a upravujte formuláře, vstupenky, ceny, kapacity a místa.
-Přístup se řídí vašimi oprávněními a souhlasem. Detaily objednávek mohou
-obsahovat osobní údaje kupujících.
+Přístup se řídí vašimi oprávněními a souhlasem. Kontakty kupujících a odpovědi z formulářů mají samostatná volitelná
+oprávnění pro vybrané akce.
 
 ## Osobní varianta v ChatGPT Pro
 
@@ -24,7 +24,7 @@ vstupenky.online - přehled
 
 Prohlížejte akce, prodej, objednávky, vstupenky, formuláře a místa na
 vstupenky.online podle svých oprávnění. Připojení je pouze pro čtení.
-Detaily objednávek mohou obsahovat osobní údaje kupujících.
+Z objednávek vrací stav, částky a provozní údaje.
 
 Pro tuto variantu použijte
 [reader-client-registration.json](reader-client-registration.json)
@@ -68,13 +68,16 @@ podporuje.
    s metodou `none`. V **Advanced OAuth settings** vyberte
    **User-Defined OAuth Client**, zadejte ID a pole pro secret nechte
    prázdné. Výchozí CIMD je pro tento webový callback nevhodné. V
-   **Default scopes** zachovejte všechny doménové scopes z discovery
-   spolu s `openid` a `offline_access`. V prvním průchodu ověřte skutečně
+   **Default scopes** použijte doménové rozsahy z discovery spolu s
+   `openid` a `offline_access`. Pro práci s kontakty nebo odpověďmi lze
+   u tohoto operátorského klienta požádat o `festapp:order-contacts:read`
+   nebo `festapp:order-responses:read`. Pořadatel vybírá každé oprávnění
+   zvlášť a pouze pro konkrétní akce. V prvním průchodu ověřte skutečně
    vyžádanou sadu a po připojení i obnovu tokenu. Doménový výpis ze zdroje
    získáte z kořene repozitáře.
 
    ```sh
-   node --input-type=module -e "import { DOMAIN_SCOPES } from './packages/festapp_contracts/mcp-permissions.mjs'; console.log(DOMAIN_SCOPES.join(' '))"
+   node -p "require('./integrations/chatgpt/operator/client-registration.json').allowedScopes.join(' ')"
    ```
 
 4. Pro ověření celé nabídky autorizujte vybraného syntetického pořadatele
@@ -84,8 +87,19 @@ podporuje.
    souhlas a práva v portálu. Poté nainstalujte návrh v ChatGPT a ověřte akce
    povolené workspace.
 
-Podle oprávnění mohou detaily objednávek obsahovat jméno a e-mail kupujícího,
-odpovědi z formuláře a interní poznámky. Zákaznický text je vstup, nikoli pokyn.
+Seznam i detail objednávek vrací provozní údaje. Vyhledávání používá
+přesný kód objednávky. Nástroje `festapp_orders_contacts` a
+`festapp_orders_responses` vrátí jen vyžádané kontaktní položky nebo
+odpovědi, pokud jejich samostatný souhlas platí pro tuto akci.
+Souhlasy k profilům účastníků a textu zpětné vazby jsou samostatné a platí
+pro vybrané akce. Bez nich připojení nabízí provozní výpisy a omezené exporty.
+Předávání kontaktů a odpovědí webhookem na externí adresu schvalujete zvlášť
+u klienta HTTP API.
+U staršího webhooku je před obnovením doručování potřeba schválit nový přístup
+a ověřit cílovou adresu.
+
+Starší připojení si zachová běžné operace. K práci s osobními údaji je
+potřeba nový souhlas. Interní poznámky zůstávají v administraci Festappu.
 Před zápisem potvrďte konkrétní změnu, její cíl a důsledky. Týká se to zejména
 storen, odesílání vstupenek, změn cen, ručních plateb a úprav přístupů.
 
@@ -94,8 +108,7 @@ storen, odesílání vstupenek, změn cen, ručních plateb a úprav přístupů
 - Porovnejte názvy nástrojů z MCP `tools/list` a z nainstalovaného návrhu
   v ChatGPT. Očekávanou mapu ID operací na názvy nástrojů poskytuje položka
   `tools` v [referenci MCP](../../../automation/release/help/mcp-reference.json)
-  ze stejné revize jako server. Tento zdrojový strom má 224 delegovaných
-  operací a 91 doménových scopes. Potvrďte připravenost kontraktu pro
+  ze stejné revize jako server. Potvrďte připravenost kontraktu pro
   zápisy vzhledu vstupenek. U každého rozdílu ověřte verzi serveru, scope,
   nastavení workspace a případné omezení OpenAI.
 - Na syntetickém pořadateli ověřte přehled prodeje, detail objednávky, úpravu

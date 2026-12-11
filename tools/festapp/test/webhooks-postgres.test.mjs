@@ -9,10 +9,11 @@ import { setup as apiSetup, connect, apiRequest } from './api-fixture.mjs';
 import { profile, reply } from './fixture.mjs';
 import { webhookDescriptors, webhookBinding } from '../src/operations/webhooks.mjs';
 import { createWebhookWorker, webhookDispatchOwner } from '../src/remote/webhook-worker.mjs';
+import { WEBHOOK_BUYER_DATA_SCOPE } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { WEBHOOK_TYPES } from '../src/remote/webhook-protocol.mjs';
 import { READ_SCOPE } from '../src/remote/config.mjs';
 import { webhookReceiver } from './webhook-tls-fixture.mjs';
-const scopes=[READ_SCOPE,'festapp:orders:read','festapp:webhooks:read','festapp:webhooks:write'];
+const scopes=[READ_SCOPE,'festapp:orders:read','festapp:webhooks:read','festapp:webhooks:write',WEBHOOK_BUYER_DATA_SCOPE];
 
 test('webhook migration installs when application database pg_cron is disabled',options,async t=>{
  const db=await openDisposableDatabase(connection,{administrative:true});
@@ -52,7 +53,7 @@ async function setup(t){
    }catch(error){await db.query('ROLLBACK TO SAVEPOINT rpc');await db.query('RELEASE SAVEPOINT rpc');errors.push({name,code:error.code,message:error.message});return reply({code:error.code,message:error.message},error.code==='42501'?403:400);}
   }});
  await db.query('SET LOCAL ROLE authenticated');
- const {tokens}=await connect(remote,{scope:scopes.join(' '),occasionIds:[String(f.occasion)]});
+ const {tokens}=await connect(remote,{scope:scopes.join(' '),occasionIds:[String(f.occasion)],consentFields:{sensitivePermission:WEBHOOK_BUYER_DATA_SCOPE}});
  async function call(operation,args,status=200){const r=await apiRequest(remote,tokens,'webhooks.'+operation,{occasionId:f.occasion,...args});const body=await r.json();assert.equal(r.status,status,JSON.stringify({body,errors}));return body;}
  return{...s,remote,tokens,call,errors,drop:()=>{drop=true;}};
 }
@@ -90,6 +91,12 @@ test('real API/OAuth -> anonymous checkout -> durable SQL -> signed TLS, retry, 
  assert.equal((await db.query('select count(*) n from integration_webhook_deliveries where subscription=$1',[sid])).rows[0].n,'1');
  await db.query('SET LOCAL ROLE authenticated');
  const audit=[];const worker=createWebhookWorker({config:remote.config,storage:remote.storage,fetchImpl:remote.owner.fetch,send:sink.send,audit:x=>audit.push(x)});t.after(()=>worker.close());
+ const grant=remote.storage.values('Delegation')[0];
+ remote.storage.putUntil('Delegation',grant.id,{...grant,permissions:grant.permissions.filter(scope=>scope!==WEBHOOK_BUYER_DATA_SCOPE)},grant.expiresAt);
+ await worker.drain();
+ assert.equal(sink.receipts.length,0,'A previously active webhook cannot disclose without the separate approval');
+ assert.equal(audit.at(-1)?.event,'webhook_blocked');
+ remote.storage.putUntil('Delegation',grant.id,grant,grant.expiresAt);
  sink.status(503);await worker.drain();assert.equal(sink.receipts.length,1,JSON.stringify({audit,errors:s.errors}));sink.verify(sink.receipts[0],created.signingSecret);
  const snapshot=sink.receipts[0].body,ev=JSON.parse(snapshot);assert.equal(ev.data.orderId,orderId);assert.equal(ev.data.customer.email,customerEmail);assert.equal(ev.data.customer.phone,'+420777123456');assert(!snapshot.includes('ticket_symbol'));assert(!snapshot.includes('private_token'));assert(!snapshot.includes('never-in-public-event'));assert.equal(ev.data.responses[0][String(emailField.id)],customerEmail);assert.equal(ev.data.tickets[0].responses[0][String(ticketField)],'Bezlepková strava');
  await db.query('RESET ROLE');

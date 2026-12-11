@@ -15,6 +15,8 @@ test('order MCP executor uses real SQL owners for scoped reads, edits, products,
  const f=await fixture(db,1);await enableFixtureBankPayments(db,f,{cash:true});
  const form=Number((await db.query("insert into forms(occasion,title,link,key,data) values($1,'Order MCP form',gen_random_uuid()::text,gen_random_uuid(),'{}') returning id",[f.occasion])).rows[0].id);
  const field=Number((await db.query("insert into form_fields(form,title,type) values($1,'Email','email') returning id",[form])).rows[0].id);
+ const commentField=Number((await db.query("insert into form_fields(form,title,type) values($1,'Preference','text') returning id",[form])).rows[0].id);
+ const documentField=Number((await db.query("insert into form_fields(form,title,type) values($1,'Document','id_document') returning id",[form])).rows[0].id);
  const bank=Number((await db.query("insert into eshop.bank_accounts(title,type,supported_currencies) values('Order fixture bank','FIO',ARRAY['CZK']) returning id")).rows[0].id);
  await db.query('insert into eshop.unit_bank_accounts(unit,bank_account) values($1,$2)',[f.unit,bank]);
  const productType=Number((await db.query("insert into eshop.product_types(occasion,title,type) values($1,'Admission','entry') returning id",[f.occasion])).rows[0].id);
@@ -23,7 +25,7 @@ test('order MCP executor uses real SQL owners for scoped reads, edits, products,
  async function createOrder(state='ordered'){
   await db.query('RESET ROLE');
   const pi=Number((await db.query("insert into eshop.payment_info(amount,paid,returned,currency_code,variable_symbol,payment_method,bank_account) values(200,0,0,'CZK',12345,'bank',$1) returning id",[bank])).rows[0].id);
-  const id=Number((await db.query("insert into eshop.orders(occasion,form,payment_info,state,price,currency_code,order_sequence,order_symbol,data) values($1,$2,$3,$4,200,'CZK',next_order_sequence($1),generate_order_symbol(),$5) returning id",[f.occasion,form,pi,state,{email:'buyer@example.invalid',name:'Test buyer',fields:[{[field]:'buyer@example.invalid'}],tickets:[]}])).rows[0].id);
+  const id=Number((await db.query("insert into eshop.orders(occasion,form,payment_info,state,price,currency_code,order_sequence,order_symbol,data) values($1,$2,$3,$4,200,'CZK',next_order_sequence($1),generate_order_symbol(),$5) returning id",[f.occasion,form,pi,state,{email:'buyer@example.invalid',name:'ABCDEFGHIJ',fields:[{[field]:'buyer@example.invalid'},{[commentField]:'PRIVATE_ORDER_ANSWER'},{[documentField]:'PRIVATE_DOCUMENT'}],tickets:[]}])).rows[0].id);
   const tickets=[];
   for(let i=0;i<2;i++){
    const ticket=Number((await db.query("insert into eshop.tickets(occasion,state,ticket_symbol) values($1,$2,gen_random_uuid()::text) returning id",[f.occasion,state])).rows[0].id);tickets.push(ticket);
@@ -34,8 +36,27 @@ test('order MCP executor uses real SQL owners for scoped reads, edits, products,
  }
  const a=await createOrder();const b=await createOrder();
  for(const signature of ['operator_order_revision_internal_v1(bigint)','operator_order_snapshot_internal_v1(bigint,boolean)','get_order_allowed_actions_internal_v1(bigint,jsonb)','check_operator_order_scope_internal_v1(bigint,bigint,bigint,boolean)']) assert.equal((await db.query("select has_function_privilege('authenticated',$1,'EXECUTE') allowed",['public.'+signature])).rows[0].allowed,false);
- const publicFns=['get_operator_order_report_v1(bigint,bigint,bigint)','get_operator_orders_v1(bigint,bigint,bigint,integer,bigint,text,text,bigint)','manage_operator_order_v1(bigint,bigint,bigint,bigint,uuid,text,text,jsonb)'];
+ const publicFns=['get_operator_mcp_orders_v1(bigint,bigint,bigint,integer,bigint,text,text,bigint)','get_operator_mcp_order_data_v1(bigint,bigint,bigint,bigint,text,text[])','get_operator_order_report_v1(bigint,bigint,bigint)','get_operator_orders_v1(bigint,bigint,bigint,integer,bigint,text,text,bigint)','manage_operator_order_v1(bigint,bigint,bigint,bigint,uuid,text,text,jsonb)'];
  for(const signature of publicFns) assert.deepEqual((await db.query("select has_function_privilege('authenticated',$1,'EXECUTE') allowed,has_function_privilege('anon',$1,'EXECUTE') anon,has_function_privilege('service_role',$1,'EXECUTE') service",['public.'+signature])).rows[0],{allowed:true,anon:false,service:false});
+ const safeRead=async(symbol,orderId,limit=25,before=null)=>(await db.query(
+  'select get_operator_mcp_orders_v1($1,$2,$3,$4,$5,NULL,$6,$7) value',[f.occasion,f.org,f.unit,limit,before,symbol,orderId])).rows[0].value;
+ const safeDetail=(await safeRead(null,a.id)).orders[0];
+ assert.equal(safeDetail.revision.length,64);
+ assert(safeDetail.allowedActions.includes('view'));
+ assert.equal(safeDetail.tickets.length,2);
+ for(const key of ['customer','note','responses','formFields']) assert(!Object.hasOwn(safeDetail,key));
+ assert(!JSON.stringify(safeDetail).includes('PRIVATE_'));
+ assert.deepEqual((await safeRead('ABCDEFGHIJ',null)).orders,[]);
+ assert.deepEqual((await safeRead(safeDetail.symbol,null)).orders.map(o=>o.id),[a.id]);
+ const safePage=await safeRead(null,null,1);
+ assert.equal(safePage.orders[0].id,b.id);
+ assert.equal(safePage.nextCursor,b.id);
+ assert.equal((await safeRead(null,null,1,b.id)).orders[0].id,a.id);
+ const privateRead=async(kind,fields)=>(await db.query(
+  'select get_operator_mcp_order_data_v1($1,$2,$3,$4,$5,$6) value',[f.occasion,f.org,f.unit,a.id,kind,fields])).rows[0].value;
+ assert.deepEqual((await privateRead('contacts',['email'])).values,{email:'buyer@example.invalid'});
+ assert.deepEqual((await privateRead('responses',[field,commentField,documentField].map(String))).values,
+  {[commentField]:'PRIVATE_ORDER_ANSWER'});
  // The SQL adapter exercises the same executor and decoder as the remote tools.
  let loseNextResponse=false;
  const client={rpc:async(name,args)=>{

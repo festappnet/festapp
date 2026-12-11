@@ -39,3 +39,8 @@ Pro kontrolu nativního okna, návratu z prohlížeče, Klíčenky a ukázkovýc
 ```sh
 "$HOME/Applications/Festapp Live.app/Contents/MacOS/FestappLive" --smoke-test "$(mktemp -d)"
 ```
+
+Po nasazení ochrany osobních údajů požádá widget odděleně o jména kupujících
+a údaje účastníků. Když je pořadatel nepovolí, nové registrace a počty lze
+sledovat bez zobrazování jmen. Před publikací nové verze widgetu ověřte, že
+regionální issuer používá aktualizovanou registraci klienta.

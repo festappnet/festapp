@@ -437,7 +437,7 @@ test('all delegated operations use one catalog, validation and executor through 
     const {Client,StreamableHTTPClientTransport}=await import('@modelcontextprotocol/client');
     const {publicCatalog,jsonSchema,operationIds}=await import('../src/remote/api-contract.mjs');
     const {operationExamples}=await import('../scripts/api-examples.mjs');
-    const {DOMAIN_SCOPES}=await import('../../../packages/festapp_contracts/mcp-permissions.mjs');
+    const {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_PERSONAL_DATA_SCOPES,delegatedScopesForOperation}=await import('../../../packages/festapp_contracts/mcp-permissions.mjs');
     const {reply,actor}=await import('./fixture.mjs');
     const {publicKey,privateKey}=await generateKeyPair('ES256'),jwk=await exportJWK(publicKey);
     const sign=async(htu,ath)=>new SignJWT({htm:'POST',htu,iat:Math.floor(Date.now()/1000),jti:randomUUID(),...(ath?{ath}:{})}).setProtectedHeader({alg:'ES256',typ:'dpop+jwt',jwk}).sign(privateKey);
@@ -453,13 +453,17 @@ test('all delegated operations use one catalog, validation and executor through 
             if(url.pathname.startsWith('/rest/v1/rpc/')||url.pathname.startsWith('/functions/v1/'))return reply({code:'42501'},403);
         }});
     f.tokenProof=()=>sign(f.issuer+'/token');
-    const api=await connect(f,{usePar:true,unitId:3,create:true,scope:DOMAIN_SCOPES.join(' ')});
+    const api=await connect(f,{usePar:true,unitId:3,create:true,scope:DEFAULT_DOMAIN_SCOPES.join(' ')});
     delete f.tokenProof;f.clearBrowserCookies();
-    const mcp=await connect(f,{clientId:'chatgpt-fixture',resources:[f.config.resource],unitId:3,create:true,scope:DOMAIN_SCOPES.join(' ')});
+    const mcp=await connect(f,{clientId:'chatgpt-fixture',resources:[f.config.resource],unitId:3,create:true,scope:DEFAULT_DOMAIN_SCOPES.join(' ')});
     const sdk=new Client({name:'shared-executor-parity',version:'1'});t.after(()=>sdk.close());
     await sdk.connect(new StreamableHTTPClientTransport(new URL(f.config.resource),{requestInit:{headers:{authorization:'Bearer '+mcp.tokens.access_token}}}));
     const tools=new Set((await sdk.listTools()).tools.map(tool=>tool.name));
     for(const descriptor of publicCatalog()){
+        if (delegatedScopesForOperation(descriptor.id).some(scope => MCP_PERSONAL_DATA_SCOPES.includes(scope))) {
+            assert(!tools.has(descriptor.name));
+            continue;
+        }
         assert(tools.has(descriptor.name),descriptor.id+' missing from MCP');
         const {request}=operationExamples(descriptor,jsonSchema(descriptor.input),jsonSchema(descriptor.output,'output'));
         if(Object.hasOwn(request,'occasionId'))request.occasionId=7;
@@ -637,4 +641,69 @@ test('HTTP API and hosted MCP share authorization decisions for denied operation
             assert.equal(rpc.headers.get('www-authenticate'), null);
         }
     });
+});
+
+test('API buyer data checks independent explicit consent and preserves the legacy order envelope', async t => {
+    const contacts = 'festapp:order-contacts:read';
+    const orders = 'festapp:orders:read';
+    const scopes = [READ_SCOPE, orders, contacts];
+    const email = 'protected-buyer@example.invalid';
+    const args = { occasionId: 7, orderId: 51 };
+    const f = await setup(t, {
+        apiPolicy: { allowedScopes: scopes, allowedOperations: ['orders.inspect', 'orders.contacts'] },
+        fetchImpl: url => {
+            if (url.pathname.endsWith('/get_operator_mcp_orders_v1')) return reply({
+                occasionId: 7, nextCursor: null,
+                orders: [{ occasionId: 7, id: 51, symbol: 'ABC1234567', state: 'ordered',
+                    createdAt: null, updatedAt: null, revision: 'a'.repeat(64),
+                    ticketCount: 2, price: '50.00', currency: 'CZK', payment: null, allowedActions: ['view'] }],
+            });
+            if (url.pathname.endsWith('/get_operator_mcp_order_data_v1'))
+                return reply({ ...args, values: { email } });
+        },
+    });
+    const ordinary = await connect(f, { scope: scopes.join(' ') });
+    const denied = await apiRequest(f, ordinary.tokens, 'orders.contacts', { ...args, fields: ['email'] });
+    assert.equal(denied.status, 403);
+    const approved = await connect(f, { scope: scopes.join(' '), consentFields: { sensitivePermission: contacts } });
+    const detail = await apiRequest(f, approved.tokens, 'orders.inspect', args);
+    assert.equal(detail.status, 200);
+    const row = (await detail.json()).data.orders[0];
+    assert.deepEqual(row.customer, { name: null, surname: null, email: null });
+    assert(!Object.hasOwn(row, 'responses'));
+    const allowed = await apiRequest(f, approved.tokens, 'orders.contacts', { ...args, fields: ['email'] });
+    assert.equal(allowed.status, 200);
+    assert.deepEqual((await allowed.json()).data.values, { email });
+});
+
+test('participant and feedback exports require the matching personal data permission', async t => {
+    const personal = ['festapp:participant-data:read', 'festapp:feedback-personal-data:read'];
+    const scopes = [READ_SCOPE, 'festapp:people:read', 'festapp:export-people:read',
+        'festapp:feedback:read', 'festapp:export-feedback:read', ...personal];
+    const exports = [];
+    const f = await setup(t, {
+        apiPolicy: { allowedScopes: scopes, allowedOperations: ['exports.people', 'exports.feedback', 'feedback.list'] },
+        fetchImpl: (url, init) => {
+            if (url.pathname.endsWith('/get_authoring_export_page')) {
+                const args = JSON.parse(init.body);
+                exports.push(args.p_columns);
+                return reply({ columns: args.p_columns, rows: [], nextCursor: null });
+            }
+            if (url.pathname.endsWith('/get_authoring_history')) return reply({ code: 200, data: [{
+                event_id: 7, feedback_id: 21, event_title: 'Fixture', rating: 'good', is_anonymous: false,
+                note: 'PRIVATE-FEEDBACK', user_name: 'PRIVATE-PARTICIPANT',
+            }] });
+        },
+    });
+    const ordinary = await connect(f, { scope: scopes.join(' ') });
+    const restricted = await apiRequest(f, ordinary.tokens, 'feedback.list', { occasionId: 7 });
+    assert.equal(restricted.status, 200);
+    assert(!JSON.stringify(await restricted.json()).includes('PRIVATE-'));
+    assert.equal((await apiRequest(f, ordinary.tokens, 'exports.people', { occasionId: 7, columns: ['email'] })).status, 422);
+    assert.equal((await apiRequest(f, ordinary.tokens, 'exports.people', { occasionId: 7 })).status, 200);
+    assert.deepEqual(exports, [['userId', 'role', 'isVolunteer', 'isApproved']]);
+    const approved = await connect(f, { scope: scopes.join(' '), consentFields: { sensitivePermission: personal[0] } });
+    assert.equal((await apiRequest(f, approved.tokens, 'exports.people', { occasionId: 7, columns: ['email'] })).status, 200);
+    assert.equal((await apiRequest(f, approved.tokens, 'exports.feedback', { occasionId: 7, columns: ['note'] })).status, 422);
+    assert.deepEqual(exports.at(-1), ['email']);
 });

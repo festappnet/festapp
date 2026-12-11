@@ -38,3 +38,18 @@ test('actual MCP SDK publishes the confirmed order schema and invokes the same H
  const tool=listing.tools.find(tool=>tool.name==='festapp_seats_create_order');assert.equal(tool.inputSchema.additionalProperties,false);assert(tool.inputSchema.required.includes('actorId'));assert.equal(tool.annotations.destructiveHint,true);assert.equal(tool.annotations.idempotentHint,true);
  const result=await sdk.callTool({name:tool.name,arguments:args});assert(!result.isError);assert.equal(result.structuredContent.ok,true);assert.equal(result.structuredContent.data.orderId,7);assert.equal(writes,1);assert.equal(operations.writeReady,false,'seat operations do not activate or bypass the PDF writer family');
 });
+
+test('delegated seat replacement preview withholds previous buyer contacts and ticket codes', async()=>{
+ const marker='PRIVATE_PREVIOUS_BUYER';
+ const data={code:200,mode:'requirements',actorId:actor,occasionId:1,blueprintId:2,
+  requestedSpotIds:[3],spotIds:[3],affectedSpotIds:[3],seatSubtotal:'100.00',currencyCode:'CZK',
+  formKey:actor,requiredFields:[],phonePrefixes:[],items:[],
+  conflicts:[{orderId:19,selectedTicketCount:1,stateAfter:null,customer:{email:marker,name:marker,surname:marker},
+   tickets:[{ticketId:41,selectedSpotIds:[3],ticketSymbol:marker,ticketAmount:'100.00',products:[]}]}]};
+ const client={rpc:async()=>({data})};
+ const owner={protectPersonalData:true,delegatedContext:async()=>({organizationId:1,unitId:4})};
+ const result=await invokeSeatOrderOperation(owner,client,'seats.preview_order',{occasionId:1,blueprintId:2,spotIds:[3]},{userId:actor});
+ assert(!JSON.stringify(result).includes(marker));
+ assert.deepEqual(result.conflicts[0].customer,{email:null,name:null,surname:null});
+ assert.deepEqual([result.conflicts[0].orderId,result.conflicts[0].tickets[0].ticketId],[19,41]);
+});

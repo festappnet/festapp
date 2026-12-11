@@ -13,7 +13,7 @@ import { parseRemoteConfig, READ_SCOPE } from '../src/remote/config.mjs';
 import { canonicalBackendProfileSha256 } from '../../../automation/lib/backend_activation_manifest.mjs';
 import { DOMAIN_SCOPES, clientPolicy, clientAllowsScopes, validRedirect, allowsMetadataClient } from '../src/remote/client-policy.mjs';
 import { inspectorConfiguration } from '../src/remote/inspector.mjs';
-import { DELEGATED_OPERATIONS, MCP_PERMISSIONS, MCP_SCOPES, READ_OPERATIONS, scopesForOperation, permissionsForConsent, validPermissions } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { DELEGATED_OPERATIONS, DEFAULT_DOMAIN_SCOPES, MCP_PERSONAL_DATA_SCOPES, WEBHOOK_BUYER_DATA_SCOPE, MCP_PERMISSIONS, MCP_SCOPES, READ_OPERATIONS, scopesForOperation, permissionsForConsent, validPermissions } from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { Operations } from '../src/operations/catalog.mjs';
 
 function configuration(extra = {}) {
@@ -89,7 +89,8 @@ test('trusted metadata accepts only IP callbacks and keeps public-native scope c
 });
 
 test('consent presets only narrow requested functions and classify every read as domain read-only', () => {
-    assert.deepEqual(permissionsForConsent(MCP_SCOPES), MCP_SCOPES);
+    assert.deepEqual(permissionsForConsent(MCP_SCOPES), MCP_SCOPES.filter(scope => !MCP_PERSONAL_DATA_SCOPES.includes(scope)));
+    assert.deepEqual(permissionsForConsent(MCP_SCOPES, 'requested', MCP_PERSONAL_DATA_SCOPES), MCP_SCOPES);
     assert.deepEqual(permissionsForConsent(MCP_SCOPES, 'basic'), []);
     const reads = permissionsForConsent(MCP_SCOPES, 'read-only');
     assert(reads.length > 0 && reads.length < MCP_SCOPES.length);
@@ -117,7 +118,7 @@ test('Inspector setup CLI emits only public configuration and never edits its in
         [fileURLToPath(new URL('../src/remote/main.mjs', import.meta.url)), 'client', 'inspector', path, '--origin', 'http://127.0.0.1:6274'], { cwd: root });
     const output = JSON.parse(stdout);
     assert.equal(output.registration.id, 'festapp-inspector');
-    assert.equal(output.inspector.mcpServers.festapp.oauth.scopes.split(' ').length, DOMAIN_SCOPES.length);
+    assert.equal(output.inspector.mcpServers.festapp.oauth.scopes.split(' ').length, DEFAULT_DOMAIN_SCOPES.length);
     assert(!stdout.includes('fixture-public'));
     assert.equal(await readFile(path, 'utf8'), input);
 });
@@ -131,10 +132,14 @@ test('general Inspector configuration exposes every registered operation without
     assert.equal(setup.registration.allowedScopes, undefined);
     assert.equal(setup.inspector.mcpServers.festapp.url, config.resource);
     const scopes = setup.inspector.mcpServers.festapp.oauth.scopes.split(' ');
-    assert.deepEqual(new Set(scopes), new Set(DOMAIN_SCOPES));
+    assert.deepEqual(new Set(scopes), new Set(DEFAULT_DOMAIN_SCOPES));
     const general = { ...config, clients: [...config.clients, setup.registration] };
     const ids = [...READ_OPERATIONS, 'occasions.create', ...Object.values(MCP_PERMISSIONS).flatMap(p => p.operations)];
-    assert(ids.every(id => clientAllowsScopes(general, setup.registration.id, scopesForOperation(id))));
+    assert(ids.every(id => {
+        const required = scopesForOperation(id);
+        return clientAllowsScopes(general, setup.registration.id, required) ===
+            !required.some(scope => MCP_PERSONAL_DATA_SCOPES.includes(scope));
+    }));
     const operations = new Operations({ root: '/catalog-only', allowedOperations: ids });
     operations.setWriteReady(true);
     const catalog = operations.catalog;
@@ -184,7 +189,8 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     assert.deepEqual(registered.resources, [config.resource]);
     assert.deepEqual(registered.redirectUris, ['https://chatgpt.com/connector_platform_oauth_redirect']);
     assert.equal(registered.tokenEndpointAuthMethod, 'none');
-    assert.equal(registered.allowedScopes, undefined);
+    assert.deepEqual(registered.allowedScopes, DOMAIN_SCOPES.filter(scope => scope !== WEBHOOK_BUYER_DATA_SCOPE).sort());
+    assert(!clientAllowsScopes(config, operator.id, [WEBHOOK_BUYER_DATA_SCOPE]));
     assert.equal(registered.allowedOperations, undefined);
     for (const id of DELEGATED_OPERATIONS) {
         const scopes = scopesForOperation(id);
@@ -200,7 +206,8 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     const catalog = new Operations({ root: '/catalog-only', allowedOperations: DELEGATED_OPERATIONS });
     catalog.setWriteReady(true);
     const reads = catalog.catalog.filter(tool =>
-        tool.id !== 'orders.registrationProducts' && tool.domainReadOnly && scopesForOperation(tool.id).every(scope => scope.endsWith(':read')));
+        tool.id !== 'orders.registrationProducts' && tool.domainReadOnly &&
+        scopesForOperation(tool.id).every(scope => scope.endsWith(':read') && !MCP_PERSONAL_DATA_SCOPES.includes(scope)));
     assert.deepEqual(privateReader.allowedOperations, reads.map(tool => tool.id).sort());
     assert.deepEqual(privateReader.allowedScopes, [...new Set(reads.flatMap(tool => scopesForOperation(tool.id)))].sort());
     assert(privateReader.allowedOperations.includes('orders.report'));
@@ -254,7 +261,8 @@ test('native metadata policy supports the full catalog, explicit ceilings and st
     const id = 'https://desktop.fixture.test/client.json';
     const metadata = { allowedOrigins: ['https://desktop.fixture.test'], dataProfile: 'operator' };
     const config = configuration({ clientMetadataDocuments: metadata });
-    assert(clientAllowsScopes(config, id, DOMAIN_SCOPES));
+    assert(clientAllowsScopes(config, id, DEFAULT_DOMAIN_SCOPES));
+    assert(!clientAllowsScopes(config, id, MCP_PERSONAL_DATA_SCOPES));
     assert.equal(clientPolicy(config, id).applicationType, 'native');
     for (const candidate of ['https://other.fixture.test/client.json', 'https://desktop.fixture.test/',
         'https://user@desktop.fixture.test/client.json', 'https://desktop.fixture.test/client.json#fragment',

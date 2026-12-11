@@ -1,3 +1,4 @@
+import { FEEDBACK_DATA_SCOPE, PARTICIPANT_DATA_SCOPE } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import {z} from 'zod';
 import columnsContract from '../../../../packages/festapp_contracts/export-columns.json' with {type:'json'};
 import {check,upstream,OperationError} from '../errors.mjs';
@@ -18,6 +19,16 @@ const publicExportColumns = Object.freeze({
     places: ['id', 'title', 'type', 'aggregateVersion'],
     feedback: ['feedback_id', 'event_title', 'rating', 'is_anonymous'],
 });
+
+const personalExportScopes = new Map([
+    ['exports.people', PARTICIPANT_DATA_SCOPE],
+    ['exports.feedback', FEEDBACK_DATA_SCOPE],
+]);
+
+export function restrictedExport(owner, operation) {
+    const scope = personalExportScopes.get(operation);
+    return owner.orderSummaryOnly || Boolean(owner.protectPersonalData && scope && !owner.hasPersonalDataPermission?.(scope));
+}
 
 export function publicExportDescriptor(descriptor) {
     if (!descriptor.id.startsWith('exports.')) return descriptor;
@@ -64,7 +75,7 @@ export function csvPage(columns,rows,separator=','){
 }
 function datasetFor(operation){return operation==='reports.export'?'report':operation.slice('exports.'.length);}
 export async function authorizeExportArtifact(owner,client,scope){
- if (owner.orderSummaryOnly) requirePublicExportColumns(scope.operation, scope.args.columns);
+ if (restrictedExport(owner, scope.operation)) requirePublicExportColumns(scope.operation, scope.args.columns);
  const bound=await owner.delegatedContext(client,scope.args.occasionId);
  const {data,error}=await client.rpc('authorize_authoring_export',{p_occasion:scope.args.occasionId,p_organization:bound.organizationId,p_unit:bound.unitId,p_dataset:datasetFor(scope.operation),p_columns:scope.args.columns??[]});upstream(error);check(data===true,'FORBIDDEN');
 }
@@ -81,7 +92,7 @@ export async function invokeReportingOperation(owner,client,operation,args,conte
  const bound=args.includeUnit?await owner.delegatedUnitContext(client,args.unitId):await owner.delegatedContext(client,args.occasionId);
  const base={p_occasion:args.occasionId,p_organization:bound.organizationId,p_unit:bound.unitId};
  if(operation.startsWith('exports.')){
-  if (owner.orderSummaryOnly) requirePublicExportColumns(operation, args.columns);
+  if (restrictedExport(owner, operation)) requirePublicExportColumns(operation, args.columns);
   const {data,error}=await client.rpc('get_authoring_export_page',{...base,p_dataset:datasetFor(operation),p_columns:args.columns,p_after:args.after??null,p_limit:args.limit});upstream(error);
   check(Array.isArray(data?.rows)&&data.rows.length<=args.limit&&JSON.stringify(data.columns)===JSON.stringify(args.columns));
   return reportingDataSchemas[operation].parse({file:artifact(owner,artifacts,context,operation,args,Buffer.from(csvPage(args.columns,data.rows,args.separator)),'csv','text/csv'),rowCount:data.rows.length,columns:data.columns,nextCursor:data.nextCursor});

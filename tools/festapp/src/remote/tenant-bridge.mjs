@@ -1,3 +1,4 @@
+import { MCP_PERSONAL_DATA_SCOPES } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { contextConfig, remoteContexts } from './config.mjs';
 import { clientPolicy, clientAllowsSelection, LIVE_WIDGET_CLIENT_ID } from './client-policy.mjs';
 import { connectionActive, connectionIssuable } from '../../../../packages/festapp_contracts/mcp-connection.mjs';
@@ -80,6 +81,7 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
             ...(flow.api ? {api:flow.api} : {}), maxConsentDays:client.maxConsentDays ?? 365,
             ...(config.regionalPortal ? { regionalPortal: config.regionalPortal } : {}),
             connections: activeConnections(storage, proof.userId, flow.clientId, config.profile.binding, {resource:flow.api?.resource ?? serviceConfig.resource,legacyResource:serviceConfig.resource}), tenantOrigin: config.tenantOrigin, applicationType: client.applicationType, ...proof.available, canRequestCreate: flow.canRequestCreate === true, requestedPermissions: flow.requestedPermissions ?? [],
+            requestedPersonalDataPermissions: (flow.requestedPermissions ?? []).filter(scope => MCP_PERSONAL_DATA_SCOPES.includes(scope)),
             requestedPermissionLabels: Object.fromEntries((flow.requestedPermissions ?? []).map(scope => [scope, MCP_PERMISSIONS[scope].label])), expiresAt: flow.expiresAt });
         let access = req.body.access;
         if(flow.api){

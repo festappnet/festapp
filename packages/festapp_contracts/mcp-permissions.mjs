@@ -1,9 +1,15 @@
 /** Functional delegation contract shared by issuer and tenant consent UI.
  * Adding a scope never expands an already issued grant or token. */
+export const PARTICIPANT_DATA_SCOPE = 'festapp:participant-data:read';
+export const FEEDBACK_DATA_SCOPE = 'festapp:feedback-personal-data:read';
+export const WEBHOOK_BUYER_DATA_SCOPE = 'festapp:webhook-buyer-data:send';
+export const ORDER_CONTACTS_SCOPE = 'festapp:order-contacts:read';
 export const MCP_PERMISSIONS = Object.freeze({
     'festapp:information:read': {label:'informationRead',operations:['information.list','information.inspect','songs.list','songs.inspect'],requires:[]},
     'festapp:information:write': {label:'informationWrite',operations:['information.save','songs.save'],requires:['festapp:information:read']},
     'festapp:webhooks:read': {label:'webhooksRead',operations:['webhooks.list','webhooks.deliveries'],requires:['festapp:orders:read']},
+    [WEBHOOK_BUYER_DATA_SCOPE]: {label:'webhookBuyerDataSend',operations:[],requires:['festapp:webhooks:write'],
+        personalData:true, requiredBy:['webhooks.create','webhooks.update','webhooks.redeliver']},
     'festapp:webhooks:write': {label:'webhooksWrite',operations:['webhooks.create','webhooks.update','webhooks.delete','webhooks.test','webhooks.redeliver','webhooks.rotate_secret'],requires:['festapp:webhooks:read']},
     'festapp:history:delete': {label:'historyDelete',operations:['history.delete'],requires:['festapp:order-history:read']},
     'festapp:orders:delete': {label:'ordersDelete',operations:['orders.deletion.inspect','orders.delete'],requires:['festapp:orders:read']},
@@ -24,6 +30,7 @@ export const MCP_PERMISSIONS = Object.freeze({
     'festapp:refund-decisions:write': {label:'refundDecisionsWrite',operations:['cards.refund.decide'],requires:['festapp:refund-decisions:read']},
     'festapp:history:read': {label:'historyRead',operations:['history.commits','history.commit','history.activity'],requires:[]},
     'festapp:order-history:read': {label:'orderHistoryRead',operations:['history.orders','history.email'],requires:['festapp:orders:read']},
+    [FEEDBACK_DATA_SCOPE]: {label:'feedbackPersonalRead',operations:[],requires:['festapp:feedback:read'],personalData:true},
     'festapp:feedback:read': {label:'feedbackRead',operations:['feedback.list'],requires:[]},
     'festapp:report-exports:read': {label:'reportExportsRead',operations:['reports.export'],requires:['festapp:orders:read']},
     'festapp:export-people:read': {label:'peopleExportsRead',operations:['exports.people'],requires:['festapp:people:read']},
@@ -49,6 +56,7 @@ export const MCP_PERMISSIONS = Object.freeze({
     'festapp:blueprints:write': {label:'blueprintsWrite',operations:['blueprints.save','blueprints.prepare_text'],requires:['festapp:blueprints:read']},
     'festapp:ticket-artwork:preview': {label:'ticketArtworkPreview',operations:['ticket_layouts.preview'],requires:[]},
     'festapp:ticket-artwork:write': {label:'ticketArtworkWrite',operations:['ticket_layouts.save','ticket_layouts.pending','ticket_layouts.resume'],requires:['festapp:ticket-artwork:preview']},
+    [PARTICIPANT_DATA_SCOPE]: {label:'participantDataRead',operations:[],requires:['festapp:people:read'],personalData:true},
     'festapp:people:read': {label:'peopleRead',operations:['profiles.list','profiles.inspect'],requires:[]},
     'festapp:people:write': {label:'peopleWrite',operations:['profiles.create','profiles.save','profiles.delete','profiles.import','profiles.importTickets'],requires:['festapp:people:read']},
     'festapp:people:roles': {label:'peopleRoles',operations:['profiles.roles'],requires:['festapp:people:read']},
@@ -75,6 +83,8 @@ export const MCP_PERMISSIONS = Object.freeze({
     'festapp:waitlist:read': {label:'waitlistRead',operations:['waitlist.detail'],requires:['festapp:orders:read']},
     'festapp:waitlist:write': {label:'waitlistWrite',operations:['waitlist.proposal','waitlist.send','waitlist.cancel','waitlist.decline','waitlist.withdraw'],requires:['festapp:waitlist:read','festapp:orders:read']},
     'festapp:orders:read': { label: 'ordersRead', operations: ['orders.report', 'orders.list', 'orders.inspect', 'orders.productUnits', 'orders.registrationProducts'], requires: [] },
+    [ORDER_CONTACTS_SCOPE]: { label: 'orderContactsRead', operations: ['orders.contacts'], requires: ['festapp:orders:read'], personalData: true },
+    'festapp:order-responses:read': { label: 'orderResponsesRead', operations: ['orders.responses'], requires: ['festapp:orders:read'], personalData: true },
     'festapp:orders:write': { label: 'ordersWrite', operations: ['orders.update', 'orders.cancel'], requires: ['festapp:orders:read'] },
     'festapp:payments:write': { label: 'paymentsWrite', operations: ['orders.mark_paid', 'payments.record'], requires: ['festapp:orders:read'] },
     'festapp:tickets:send': { label: 'ticketsSend', operations: ['orders.send_tickets'], requires: ['festapp:orders:read'] },
@@ -119,9 +129,21 @@ export function validPermissions(permissions) {
 
 // Consent presets narrow the client's request. Account authorization remains
 // owned by the shared domain operations; presets never add a permission.
+export const MCP_PERSONAL_DATA_SCOPES = Object.freeze(MCP_SCOPES.filter(scope => MCP_PERMISSIONS[scope].personalData));
+// Keep the released HTTP v1 operation signatures stable. Runtime and MCP
+// discovery additionally enforce explicitly approved disclosure permissions.
+export function delegatedScopesForOperation(operation) {
+    const scopes = scopesForOperation(operation);
+    return scopes && [...scopes, ...MCP_PERSONAL_DATA_SCOPES.filter(scope =>
+        MCP_PERMISSIONS[scope].requiredBy?.includes(operation))];
+}
+export const DEFAULT_DOMAIN_SCOPES = Object.freeze(DOMAIN_SCOPES.filter(scope => !MCP_PERSONAL_DATA_SCOPES.includes(scope)));
 export const MCP_CONSENT_MODES = Object.freeze(['requested', 'read-only', 'basic']);
-export function permissionsForConsent(requested, mode = 'requested') {
-    if (!MCP_CONSENT_MODES.includes(mode) || !validPermissions(requested))
+export function permissionsForConsent(requested, mode = 'requested', sensitive = []) {
+    if (!MCP_CONSENT_MODES.includes(mode) || !validPermissions(requested) ||
+        !Array.isArray(sensitive) || sensitive.some(scope => !MCP_PERSONAL_DATA_SCOPES.includes(scope) || !requested.includes(scope)))
         throw new Error('INVALID_CONSENT_MODE');
-    return requested.filter(scope => mode === 'requested' || (mode === 'read-only' && scope.endsWith(':read')));
+    return requested.filter(scope =>
+        (mode === 'requested' || (mode === 'read-only' && scope.endsWith(':read'))) &&
+        (!MCP_PERSONAL_DATA_SCOPES.includes(scope) || sensitive.includes(scope)));
 }

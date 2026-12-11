@@ -44,6 +44,21 @@ class McpConnectionPage extends StatefulWidget {
 class _McpConnectionPageState extends State<McpConnectionPage> {
   Map<String, dynamic>? _details;
   final _selected = <int>{};
+  static const _personalDataLabels = {
+    'festapp:order-contacts:read': 'orderContactsRead',
+    'festapp:order-responses:read': 'orderResponsesRead',
+    'festapp:participant-data:read': 'participantDataRead',
+    'festapp:feedback-personal-data:read': 'feedbackPersonalRead',
+    'festapp:webhook-buyer-data:send': 'webhookBuyerDataSend',
+  };
+  Set<String> get _personalDataScopes =>
+      _details?['requestedPersonalDataPermissions'] is List
+          ? Set<String>.from(_details!['requestedPersonalDataPermissions'] as List)
+          : _personalDataLabels.keys.toSet();
+  String _personalDataLabel(String scope) =>
+      (_details?['requestedPermissionLabels'] as Map?)?[scope] as String? ??
+      _personalDataLabels[scope] ?? scope;
+  final _sensitivePermissions = <String>{};
   bool _wholeUnit = false;
   int? _unitId;
   bool _loading = false;
@@ -95,7 +110,9 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
                       'selection': _selection,
                       'permissions': List<String>.from(
                         _details!['requestedPermissions'] as List,
-                      ),
+                      ).where((scope) => !_personalDataScopes.contains(scope) ||
+                          (!_wholeUnit && _sensitivePermissions.contains(scope))).toList(),
+                      'sensitivePermissions': _wholeUnit ? <String>[] : _sensitivePermissions.toList(),
                     }
                   : _selection)
             : {},
@@ -157,7 +174,12 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
       if (requested.any((scope) => labels[scope] is! String)) {
         throw const FormatException('Missing canonical permission labels');
       }
-      if (mounted) setState(() => _details = details);
+      if (mounted) {
+        setState(() {
+          _details = details;
+          _sensitivePermissions.clear();
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     } finally {
@@ -341,10 +363,26 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
                           Text(_email),
                           const SizedBox(height: 16),
                           Text(text('sameRights')),
+                          if ((_details?['requestedPermissions'] as List? ?? []).any(_personalDataScopes.contains))
+                            Text(text('personalDataEventOnly')),
                           for (final scope
                               in (_details?['requestedPermissions'] as List? ??
                                   []))
-                            Padding(
+                            if (_personalDataScopes.contains(scope))
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(text(_personalDataLabel(scope as String))),
+                                value: !_wholeUnit && _sensitivePermissions.contains(scope),
+                                onChanged: _busy || _wholeUnit ? null : (value) => setState(() {
+                                  if (value == true) {
+                                    _sensitivePermissions.add(scope as String);
+                                  } else {
+                                    _sensitivePermissions.remove(scope);
+                                  }
+                                }),
+                              )
+                            else
+                              Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Text(
                                 text(
@@ -365,6 +403,7 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
                                   ? null
                                   : (value) => setState(() {
                                       _wholeUnit = value;
+                                      if (value) _sensitivePermissions.clear();
                                       _unitId ??= units.first['id'] as int;
                                     }),
                             ),

@@ -1,3 +1,4 @@
+import { FEEDBACK_DATA_SCOPE } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import {commandBoundary, outputDiagnostic} from './command-boundary.mjs';
 import { imageUploadOperation, imageUploadDescriptor, imageDataSchemas, uploadOccasionImage } from './images.mjs';
 import {informationDescriptors,informationDataSchemas,invokeInformationOperation} from './information.mjs';
@@ -6,7 +7,7 @@ import { inventoryAssignmentDescriptors, inventoryAssignmentDataSchemas, invokeI
 import {lifecycleDescriptors,lifecycleDataSchemas,invokeLifecycleOperation} from './lifecycle.mjs';
 import {agendaDescriptors,agendaDataSchemas,invokeAgendaOperation} from './agenda.mjs';
 import {financeDescriptors,financeDataSchemas,invokeFinanceOperation} from './finance.mjs';
-import {reportingDescriptors,reportingDataSchemas,invokeReportingOperation,authorizeExportArtifact,publicExportDescriptor} from './reporting.mjs';
+import {reportingDescriptors,reportingDataSchemas,invokeReportingOperation,authorizeExportArtifact,publicExportDescriptor,restrictedExport} from './reporting.mjs';
 import {programDescriptors,programDataSchemas,invokeProgramOperation} from './program.mjs';
 import {scannerDescriptors,scannerDataSchemas,invokeScannerOperation} from './scanner.mjs';
 import {blueprintDescriptors,blueprintDataSchemas,invokeBlueprintOperation} from './blueprints.mjs';
@@ -25,7 +26,7 @@ import { inventoryAuthoringDescriptors, inventoryAuthoringDataSchemas, invokeInv
 import { inventoryDescriptors, inventoryDataSchemas, invokeInventoryOperation } from './inventory.mjs';
 import { productScheduleDescriptors, productScheduleDataSchemas, invokeProductScheduleOperation } from './product-schedules.mjs';
 import { productDescriptors, productDataSchemas, invokeProductOperation } from './products.mjs';
-import { orderDataSchemas, orderDescriptors, invokeOrderOperation } from './orders.mjs';
+import { operationalOrderPage, orderDataSchemas, orderDescriptors, invokeOrderOperation } from './orders.mjs';
 import { publicOrderPage, publicOrderSearch } from './public-orders.mjs';
 import { publicReadSummary } from './public-read.mjs';
 import { operatorAccess, accessProjection } from './access.mjs';
@@ -34,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { digest } from '../context/profile.mjs';
 import { check, safeError, upstream } from '../errors.mjs';
-import { scopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { delegatedScopesForOperation } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { rasterizePdf, PreviewArtifacts } from './preview.mjs';
 import {
     layoutSaveInput,
@@ -171,6 +172,17 @@ const resultSchema = (id, schema = dataSchemas[id]) =>
         meta: metaSchema,
     });
 const delegatedDescriptors = [...webhookDescriptors, ...lifecycleDescriptors, ...agendaDescriptors, ...financeDescriptors, ...reportingDescriptors, ...programDescriptors, imageUploadDescriptor, ...scannerDescriptors, ...blueprintDescriptors, ...peopleDescriptors, ...configurationDescriptors, ...measurementSetupDescriptors, ...informationDescriptors, ...formDescriptors, ...formSalesDescriptors, ...emailTemplateDescriptors, ...orderDescriptors, ...productDescriptors, ...productScheduleDescriptors, ...inventoryDescriptors, ...inventoryAuthoringDescriptors, ...inventoryAssignmentDescriptors, ...seatDescriptors, ...seatHoldDescriptors, ...seatSwapDescriptors, ...seatOrderDescriptors, ...seatCancellationDescriptors];
+const operationalReads = new Set([
+    'history.orders', 'history.commits', 'history.commit', 'waitlist.detail', 'banks.users',
+]);
+
+function restrictedRead(owner, id) {
+    if (owner.orderSummaryOnly || (owner.protectPersonalData &&
+        (operationalReads.has(id) || (id === 'feedback.list' && !owner.hasPersonalDataPermission?.(FEEDBACK_DATA_SCOPE)))))
+        return publicReadSummary(id);
+    return undefined;
+}
+
 const descriptors = [
     ...delegatedDescriptors.map(d => ({ ...d, requiresDelegatedAccess: true })),
     { id: 'access.inspect', title: 'Discover accessible occasions', name: 'festapp_access_inspect', description: 'List currently accessible organizers and occasions within this connection. Permissions are checked live; organizer access includes future occasions. If an event name matches more than one occasion, ask the user to choose before reading any report or orders; do not choose or aggregate without an explicit request.', input: z.strictObject({}), domainReadOnly: true },
@@ -275,13 +287,20 @@ export class Operations {
                             : 'Read one order identifier, stored state, ticket count and amounts for one selected occasion. Buyer names, emails, registration answers, internal notes and personal ticket content are withheld. This connection cannot change orders or send tickets.',
                         input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
                         output: resultSchema(descriptor.id, publicOrderPage) };
+                if (this.owner.protectPersonalData && ['orders.list', 'orders.inspect'].includes(descriptor.id))
+                    return { ...descriptor,
+                        description: descriptor.id === 'orders.list'
+                            ? 'List orders for one selected occasion. Search only by the exact 10-character order symbol. Returns operational status, amounts and ticket counts.'
+                            : 'Read one order’s operational details, revision and permitted actions. Use the separate permitted tools for buyer contacts or selected registration answers.',
+                        input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
+                        output: resultSchema(descriptor.id, operationalOrderPage) };
                 if (this.owner.orderSummaryOnly && descriptor.id === 'context.inspect')
                     return { ...descriptor, description: descriptor.description + ' Does not return the connected user identifier.',
                         output: resultSchema(descriptor.id, dataSchemas[descriptor.id].omit({ userId: true })) };
-                const summary = this.owner.orderSummaryOnly && publicReadSummary(descriptor.id);
+                const summary = restrictedRead(this.owner, descriptor.id);
                 if (summary)
                     return { ...descriptor, description: summary.description, output: resultSchema(descriptor.id, summary.data) };
-                const projected = this.owner.orderSummaryOnly ? publicExportDescriptor(descriptor) : descriptor;
+                const projected = restrictedExport(this.owner, descriptor.id) ? publicExportDescriptor(descriptor) : descriptor;
                 return { ...projected, output: resultSchema(projected.id) };
             });
     }
@@ -377,7 +396,7 @@ export class Operations {
                     };
                     if (args.query) {
                         const terms = args.query.toLowerCase().split(/\s+/u);
-                        const matches = descriptors.filter(d => scopesForOperation(d.id) && terms.every(term =>
+                        const matches = descriptors.filter(d => delegatedScopesForOperation(d.id) && terms.every(term =>
                             `${d.id} ${d.name} ${d.description}`.toLowerCase().includes(term)));
                         const enabled = new Map(this.catalog.map(d => [d.id, d]));
                         data.capabilitySearch = {
@@ -386,7 +405,7 @@ export class Operations {
                             matches: matches.slice(0, args.limit).map(d => ({
                                 operation: d.id, tool: d.name, description: enabled.get(d.id)?.description ?? d.description,
                                 serverSupported: true, toolEnabled: enabled.has(d.id),
-                                requiredScopes: scopesForOperation(d.id),
+                                requiredScopes: delegatedScopesForOperation(d.id),
                             })),
                         };
                     }
@@ -555,7 +574,7 @@ export class Operations {
                 const output = schema.safeParse(data);
                 if (!output.success) outputDiagnostic(id, output.error);
                 check(output.success);
-                const summary = this.owner.orderSummaryOnly && publicReadSummary(id);
+                const summary = restrictedRead(this.owner, id);
                 if (summary) data = summary.data.parse(data);
                 if (this.owner.orderSummaryOnly && id === 'context.inspect') {
                     const { userId, ...publicContext } = data;

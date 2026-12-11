@@ -1,8 +1,8 @@
 import { isIP } from 'node:net';
-import { DOMAIN_SCOPES, READ_SCOPE, MCP_SCOPES, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { DOMAIN_SCOPES, READ_SCOPE, MCP_SCOPES, MCP_PERSONAL_DATA_SCOPES, ORDER_CONTACTS_SCOPE, PARTICIPANT_DATA_SCOPE, WEBHOOK_BUYER_DATA_SCOPE, validPermissions } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 
 export const LIVE_WIDGET_CLIENT_ID = 'festapp-live-widget';
-const liveWidgetScopes = new Set([READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read']);
+const liveWidgetScopes = new Set([READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read', ORDER_CONTACTS_SCOPE, PARTICIPANT_DATA_SCOPE]);
 const liveWidgetOperations = new Set(['access.inspect', 'profiles.list', 'forms.list', 'orders.registrationProducts']);
 
 // The widget's connection identifies exactly one event, including on refresh.
@@ -66,7 +66,11 @@ export function clientPolicy(config, clientId) {
 export function clientAllowsScopes(config, clientId, scopes) {
     const client = clientPolicy(config, clientId);
     return Boolean(client && scopes?.every(s => ['openid', 'offline_access'].includes(s) ||
-        (DOMAIN_SCOPES.includes(s) && (!client.allowedScopes || client.allowedScopes.includes(s)))));
+        (DOMAIN_SCOPES.includes(s) &&
+            (s !== WEBHOOK_BUYER_DATA_SCOPE || client.transports?.includes('api')) &&
+            (!MCP_PERSONAL_DATA_SCOPES.includes(s) || (client.dataProfile === 'operator' &&
+                config.clients.some(registered => registered.id === clientId) && client.allowedScopes?.includes(s))) &&
+            (!client.allowedScopes || client.allowedScopes.includes(s)))));
 }
 
 export function allowsMetadataFetch(config, clientId) {

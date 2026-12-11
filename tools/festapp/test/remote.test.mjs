@@ -6,7 +6,7 @@ import { digest } from '../src/context/profile.mjs';
 import { createRateLimiter } from '../src/remote/rate-limit.mjs';
 import {canonicalPreview} from './render-fixture.mjs';
 import {receipt as layoutReceipt} from './layout-fixture.mjs';
-import {DOMAIN_SCOPES,MCP_PERMISSIONS} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
+import {DEFAULT_DOMAIN_SCOPES,DOMAIN_SCOPES,MCP_PERSONAL_DATA_SCOPES,MCP_PERMISSIONS} from '../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { PROTOCOL_VERSION_META_KEY, CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY } from '@modelcontextprotocol/server';
 import {invokeFormOperation} from '../src/operations/forms.mjs';
 import test from 'node:test';
@@ -28,6 +28,7 @@ import { Operations } from '../src/operations/catalog.mjs';
 import { verifyConsent } from '../src/remote/consent.mjs';
 import { verifySelection } from '../src/operations/access.mjs';
 
+const ordinaryMcpScopes = MCP_SCOPES.filter(scope => !MCP_PERSONAL_DATA_SCOPES.includes(scope));
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const secrets = { cookieKeys: ['a'.repeat(48), 'b'.repeat(48)], jwks: { keys: [{
     ...privateKey.export({ format: 'jwk' }), kid: 'fixture', use: 'sig', alg: 'RS256',
@@ -399,7 +400,7 @@ for (const { name, repeatResource, registration } of [
     const callbackUri = registration ? 'http://localhost:51789/callback' : f.issuer + '/callback';
     const verifier = 'v'.repeat(43);
     const query = new URLSearchParams({ client_id: clientId, response_type: 'code',
-        redirect_uri: callbackUri, resource: f.config.resource, scope: [READ_SCOPE, CREATE_SCOPE, ...MCP_SCOPES].join(' '),
+        redirect_uri: callbackUri, resource: f.config.resource, scope: DEFAULT_DOMAIN_SCOPES.join(' '),
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
     if (repeatResource) query.append('resource', f.config.resource);
     let r = await f.browser('/auth?' + query);
@@ -425,7 +426,7 @@ for (const { name, repeatResource, registration } of [
     // Merely displaying consent never mints or adopts a backend refresh session.
     assert.equal(f.calls.filter(c => c.url.pathname === '/auth/v1/token').length, 0);
     assert.equal(f.storage.values('Delegation').length, 0);
-    r = await broker('prepare', { accessToken: supabaseToken, access: { consentVersion: 2, selection: { type: 'selection', units: [{ unitId: 3, canCreateOccasions: true }], occasionIds: [] }, permissions: MCP_SCOPES } });
+    r = await broker('prepare', { accessToken: supabaseToken, access: { consentVersion: 2, selection: { type: 'selection', units: [{ unitId: 3, canCreateOccasions: true }], occasionIds: [] }, permissions: ordinaryMcpScopes } });
     const prepared = await r.json();
     assert.equal(prepared.userId, actor);
     assert.deepEqual(await (await broker('status', { accessToken: supabaseToken })).json(), { status: 'pending' });
@@ -455,7 +456,7 @@ for (const { name, repeatResource, registration } of [
     const tokens = await r.json();
     assert(tokens.access_token);
     assert(tokens.scope.split(' ').includes(CREATE_SCOPE));
-    assert(MCP_SCOPES.every(scope => tokens.scope.split(' ').includes(scope)));
+    assert(ordinaryMcpScopes.every(scope => tokens.scope.split(' ').includes(scope)));
     const refreshed = await fetch(f.issuer + '/token', { method: 'POST', body: new URLSearchParams({
         grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId,
         resource: f.config.resource, scope: `${tokens.scope} offline_access`,
@@ -464,7 +465,7 @@ for (const { name, repeatResource, registration } of [
     assert.deepEqual(await refreshed.json(), { error: 'invalid_scope',
         error_description: 'refresh token missing requested scope', scope: 'offline_access' });
 
-    assert.deepEqual(f.storage.values('Delegation')[0].permissions, MCP_SCOPES);
+    assert.deepEqual(f.storage.values('Delegation')[0].permissions, ordinaryMcpScopes);
     assert.deepEqual(await (await broker('status', { accessToken: supabaseToken })).json(), { status: 'pending' });
     assert.equal(f.storage.values('Delegation').length, 1);
     assert.deepEqual(f.storage.values('Delegation')[0].access, { type: 'selection', units: [{ unitId: 3, canCreateOccasions: true }], occasionIds: [] });
@@ -502,7 +503,7 @@ for (const { name, repeatResource, registration } of [
     const listed = await (await manage('list')).json();
     assert.deepEqual(listed.connections.map(c => c.id), [own.id]);
     assert.equal(listed.connections[0].client, registration?.name ?? 'ChatGPT fixture');
-    assert.deepEqual(listed.connections[0].permissions, MCP_SCOPES);
+    assert.deepEqual(listed.connections[0].permissions, ordinaryMcpScopes);
     assert.doesNotMatch(JSON.stringify(listed), /refresh_token|accessToken|profileBinding|binding|userId/);
     assert.equal((await manage('revoke', { connectionId: 'foreign-grant' })).status, 403);
     assert.equal((await manage('revoke', { connectionId: 'foreign-profile' })).status, 403);
@@ -973,7 +974,7 @@ test('configuration scopes and whole-unit selection stay separate from occasion-
  token.scope=READ_SCOPE+' festapp:unit-settings:read';assert(!owner().allowedOperations.includes('units.settings.save'));
 });
 
-async function connectTenant(f, { beforePrepare, clientId = 'chatgpt-fixture', scopes = [READ_SCOPE, 'festapp:orders:read'], selection = { type: 'occasions', occasionIds: [7] }, requestScopes = scopes, connection, legacy = false, pending = false, prepareStatus = 200, contextIndex = 0, proofToken = supabaseToken, sessionRefresh = 'independent-fixture-refresh', callbackUri = f.config.clients.find(c => c.id === clientId).redirectUris[0] } = {}) {
+async function connectTenant(f, { beforePrepare, clientId = 'chatgpt-fixture', scopes = [READ_SCOPE, 'festapp:orders:read'], selection = { type: 'occasions', occasionIds: [7] }, requestScopes = scopes, connection, legacy = false, pending = false, prepareStatus = 200, contextIndex = 0, proofToken = supabaseToken, sessionRefresh = 'independent-fixture-refresh', callbackUri = f.config.clients.find(c => c.id === clientId).redirectUris[0], sensitivePermissions } = {}) {
     const verifier = randomBytes(32).toString('base64url');
     let r = await f.browser('/auth?' + new URLSearchParams({ client_id: clientId, response_type: 'code',
         redirect_uri: callbackUri, resource: f.config.resource, scope: ['openid', 'offline_access', ...requestScopes].join(' '),
@@ -996,7 +997,8 @@ async function connectTenant(f, { beforePrepare, clientId = 'chatgpt-fixture', s
             organizationId: selected.profile.organizationId, tenantOrigin: selected.tenantOrigin, ...extra }) });
     if (beforePrepare) await beforePrepare(broker);
     r = await broker('prepare', { accessToken: proofToken, access: legacy ? { type: 'occasions', occasionIds: [7] } : { consentVersion: 2,
-        selection, permissions: scopes.filter(s => MCP_SCOPES.includes(s)), ...(connection ? { connection } : {}) } });
+        selection, permissions: scopes.filter(s => MCP_SCOPES.includes(s)), ...(connection ? { connection } : {}),
+        ...(sensitivePermissions ? { sensitivePermissions } : {}) } });
     assert.equal(r.status, prepareStatus);
     if (prepareStatus !== 200) return;
     const { lease, userId } = await r.json();
@@ -1202,12 +1204,14 @@ for (const version of ['2026-07-28', '2025-11-25']) test(`public ChatGPT order p
 function pilotBackend(url, init) {
     if (url.pathname.endsWith('/get_operator_order_report_v1')) return reply({ occasionId: 7,
         report: { schema_version: 1, valid: { tickets: { total: 51 }, orders: { total: 51 }, amount: { CZK: '5100.00' } } }, waitingTickets: 0 });
-    if (url.pathname.endsWith('/get_operator_orders_v1')) {
+    if (url.pathname.endsWith('/get_operator_mcp_orders_v1') || url.pathname.endsWith('/get_operator_orders_v1')) {
         const p = JSON.parse(init.body);
         const orders = Array.from({ length: 51 }, (_, i) => orderRow(51 - i)).filter(o =>
             (!p.p_before || o.id < p.p_before) && (!p.p_order || o.id === p.p_order) &&
-            (!p.p_state || o.state === p.p_state) && (!p.p_search || o.symbol.includes(p.p_search)));
-        const page = orders.slice(0, p.p_limit);
+            (!p.p_state || o.state === p.p_state) && (!p.p_symbol || o.symbol === p.p_symbol) &&
+            (!p.p_search || o.symbol.includes(p.p_search)));
+        const page = orders.slice(0, p.p_limit).map(({ note, ...safe }) =>
+            url.pathname.endsWith('/get_operator_mcp_orders_v1') ? safe : { ...safe, note });
         return reply({ occasionId: 7, orders: page, nextCursor: orders.length > page.length ? page.at(-1).id : null });
     }
 }
@@ -1217,6 +1221,64 @@ const jsonRpc = (f, token, method, params = {}, version = '2026-07-28', signal) 
         accept: 'application/json, text/event-stream', 'mcp-protocol-version': version,
         ...(version === '2026-07-28' ? { 'mcp-method': method, ...(params.name ? { 'mcp-name': params.name } : {}) } : {}) },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, ...(version === '2026-07-28' ? { _meta: { [PROTOCOL_VERSION_META_KEY]: version, [CLIENT_CAPABILITIES_META_KEY]: {}, [CLIENT_INFO_META_KEY]: { name: 'portable-no-vendor-metadata', version: '1' } } } : {}) } }),
+});
+
+test('buyer contacts need an explicit selection on one event and never upgrade ordinary reads', async t => {
+    const orders = 'festapp:orders:read';
+    const contacts = 'festapp:order-contacts:read';
+    const responses = 'festapp:order-responses:read';
+    const scopes = [READ_SCOPE, orders, contacts, responses];
+    const marker = 'private-test-buyer@example.invalid';
+    const requests = [];
+    const f = await setup(t, { tenant: true, registeredClient: {
+        id: 'chatgpt-fixture', name: 'Private fixture', dataProfile: 'operator',
+        redirectUris: ['https://client.fixture.test/callback'], allowedScopes: scopes,
+    }, fetchImpl: (url, init) => {
+        if (!url.pathname.endsWith('/get_operator_mcp_order_data_v1')) return pilotBackend(url, init);
+        const args = JSON.parse(init.body);
+        requests.push(args);
+        return reply({ occasionId: 7, orderId: 51, values: args.p_kind === 'contacts' ?
+            { email: marker } : { 14: 'PRIVATE-FORM-ANSWER' } });
+    } });
+    for (const route of ['oauth-authorization-server', 'openid-configuration', 'oauth-protected-resource']) {
+        const discovery = await (await fetch(f.issuer + '/.well-known/' + route)).json();
+        assert(!discovery.scopes_supported.includes(contacts), route);
+        assert(discovery.scopes_supported.includes(orders), route);
+    }
+    const old = await connectTenant(f, { scopes });
+    assert(!old.scope.includes(contacts));
+    const args = { occasionId: 7, orderId: 51, fields: ['email'] };
+    const contact = token => jsonRpc(f, token, 'tools/call', { name: 'festapp_orders_contacts', arguments: args });
+    assert.equal((await contact(old.access_token)).status, 403);
+    assert.deepEqual(requests, []);
+    const explicit = await connectTenant(f, { scopes: [READ_SCOPE, orders, contacts], requestScopes: scopes, sensitivePermissions: [contacts] });
+    assert(!explicit.scope.includes(responses));
+    const exposed = await contact(explicit.access_token);
+    assert.equal(exposed.status, 200);
+    assert.match(await exposed.text(), /private-test-buyer@example\.invalid/);
+    assert.deepEqual(requests.map(request => request.p_fields), [['email']]);
+    const answer = { name: 'festapp_orders_responses', arguments: { occasionId: 7, orderId: 51, fieldIds: [14] } };
+    assert.equal((await jsonRpc(f, explicit.access_token, 'tools/call', answer)).status, 403);
+    const answerGrant = await connectTenant(f, { scopes: [READ_SCOPE, orders, responses], requestScopes: scopes, sensitivePermissions: [responses] });
+    assert.equal((await contact(answerGrant.access_token)).status, 403);
+    assert.match(await (await jsonRpc(f, answerGrant.access_token, 'tools/call', answer)).text(), /PRIVATE-FORM-ANSWER/);
+    const wrongEvent = await jsonRpc(f, explicit.access_token, 'tools/call', {
+        name: 'festapp_orders_contacts', arguments: { ...args, occasionId: 8 },
+    });
+    assert(!JSON.stringify(await wrongEvent.json()).includes(marker));
+    assert.deepEqual(requests.map(request => request.p_fields), [['email'], ['14']]);
+    const ordinary = await jsonRpc(f, explicit.access_token, 'tools/call', {
+        name: 'festapp_orders_inspect', arguments: { occasionId: 7, orderId: 51 },
+    });
+    const ordinaryText = await ordinary.text();
+    assert.match(ordinaryText, /"customer":\{"name":null,"surname":null,"email":null\}/);
+    assert(!ordinaryText.includes(marker));
+    assert(!ordinaryText.includes('untrusted fixture text'));
+    await connectTenant(f, { scopes, sensitivePermissions: [contacts], prepareStatus: 403,
+        selection: { type: 'selection', units: [{ unitId: 3, canCreateOccasions: false }], occasionIds: [7] } });
+    const grant = f.storage.values('Delegation').find(record => record.permissions?.includes(contacts));
+    f.storage.revoke(grant.id);
+    assert.equal((await contact(explicit.access_token)).status, 401);
 });
 
 test('hosted operation lookup is complete, transitive and unknown operations fail closed', async () => {
@@ -1269,7 +1331,7 @@ for (const modern of [true, false]) test(`private read pilot: two clients, ${mod
             const tasks = [['festapp_orders_report', { occasionId: 7 }], ['festapp_orders_list', { occasionId: 7, limit: 50 }],
                 ['festapp_orders_list', { occasionId: 7, limit: 50, before: 2 }],
                 ['festapp_orders_list', { occasionId: 7, state: 'ordered' }],
-                ['festapp_orders_list', { occasionId: 7, search: 'missing' }], ['festapp_orders_inspect', { occasionId: 7, orderId: 1 }]];
+                ['festapp_orders_list', { occasionId: 7, search: 'ZZZZZZZZZZ' }], ['festapp_orders_inspect', { occasionId: 7, orderId: 1 }]];
             for (const [name, args] of tasks) {
                 const samples = [];
                 // Warm once, then measure this same fixture, never live latency.
@@ -1330,7 +1392,9 @@ test('Festapp Live requires the tenant consent broker', async t => {
 test('Festapp Live native consent allows the selected occasion roster, capacity and product selections until revoked', async t => {
     const registration = JSON.parse(await readFile(new URL('../../festapp-live-widget/issuer-client.json', import.meta.url), 'utf8'));
     assert.deepEqual(registration.resources, ['https://mcp.vstupenky.online/mcp']);
-    const scopes = [READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read'];
+    const personal = ['festapp:order-contacts:read', 'festapp:participant-data:read'];
+    const ordinary = [READ_SCOPE, 'festapp:people:read', 'festapp:forms:read', 'festapp:orders:read'];
+    const scopes = [...ordinary, ...personal];
     assert.deepEqual(registration.allowedScopes.toSorted(), scopes.toSorted());
 
     const participant = { userId: actor, name: 'Alex', surname: 'Novák', aggregateVersion: 1 };
@@ -1381,7 +1445,7 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     });
     const selection = { type: 'selection', units: [], occasionIds: [7] };
     const tokens = await connectTenant(f, {
-        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes, selection,
+        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes, selection, sensitivePermissions: personal,
         async beforePrepare(broker) {
             const details = await broker('details', { accessToken: supabaseToken });
             assert.equal((await details.json()).selectionPolicy, 'single-occasion');
@@ -1413,6 +1477,20 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const forms = await client.callTool({ name: 'festapp_forms_list', arguments: { occasionId: 7 } });
     assert.deepEqual(forms.structuredContent.data, { occasionId: 7, forms: [form], nextCursor: null });
 
+    const declined = await connectTenant(f, {
+        clientId: registration.id, callbackUri: 'http://127.0.0.1:51789/callback', scopes: ordinary,
+        requestScopes: scopes, selection, connection: { mode: 'new', name: 'No personal data' },
+    });
+    const readDeclined = async (name, args) => (await (await jsonRpc(f, declined.access_token, 'tools/call',
+        { name, arguments: args })).json()).result.structuredContent.data;
+    const restrictedRoster = await readDeclined('festapp_profiles_list', { occasionId: 7 });
+    assert.deepEqual(restrictedRoster.items, [{ ...participant, name: null, surname: null }]);
+    const restrictedRegistrations = await readDeclined('festapp_orders_registration_products', {
+        occasionId: 7, registrations: true, productId: 9, nameStyle: 'fullName',
+    });
+    assert(restrictedRegistrations.selections.every(item => !item.displayName));
+    const declinedGrant = f.storage.values('Delegation').find(grant => !grant.permissions.includes(personal[0]));
+    f.storage.revoke(declinedGrant.id);
     const products = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7 } });
     assert.deepEqual(products.structuredContent.data.products, [{ id: 9, title: 'Bezplatný workshop' }]);
     const registrations = await client.callTool({ name: 'festapp_orders_registration_products', arguments: { occasionId: 7, registrations: true } });
@@ -1481,7 +1559,7 @@ test('Festapp Live native consent allows the selected occasion roster, capacity 
     const [grant] = connections;
     assert.equal(grant.client, 'Festapp Live');
     assert.deepEqual(grant.access, { type: 'selection', units: [], occasionIds: [7] });
-    assert.deepEqual(grant.permissions.toSorted(), ['festapp:forms:read', 'festapp:orders:read', 'festapp:people:read']);
+    assert.deepEqual(grant.permissions.toSorted(), [...ordinary.filter(scope => scope !== READ_SCOPE), ...personal].toSorted());
     const stored = f.storage.get('Delegation', grant.id);
     f.storage.putUntil('Delegation', grant.id, { ...stored, access: { type: 'occasions', occasionIds: [7, 8] } }, stored.expiresAt);
     assert.equal((await jsonRpc(f, tokens.access_token, 'tools/list', {})).status, 401);
@@ -1540,7 +1618,7 @@ test(`during-call ${failure} uses the shared safe serializer without escalation 
     const f = await setup(t, { tenant: true, pilot: true, fetchImpl: (url, init) => {
         if (failing && url.pathname === '/auth/v1/token' && failure === 'AUTHENTICATION_REQUIRED') return reply({ code: 'refresh_token_not_found' }, 400);
         if (failing && url.pathname === '/rest/v1/rpc/get_account_assurance_v1' && failure === 'MFA_REQUIRED') return reply('mfa_required');
-        if (failing && url.pathname.endsWith('/get_operator_orders_v1')) {
+        if (failing && url.pathname.endsWith('/get_operator_mcp_orders_v1')) {
             if (failure === 'TIMEOUT') throw new DOMException('synthetic timeout', 'TimeoutError');
             return reply({ code: failure === 'FORBIDDEN' ? '42501' : 'limited' }, failure === 'FORBIDDEN' ? 403 : 429);
         }
@@ -2126,9 +2204,9 @@ for (const mode of ['basic', 'read-only']) test(`full hosted-client scope reques
         metadataFetch: () => { throw new Error('Untrusted metadata fetch'); },
     });
     const { tokens } = await connect(f, { clientId: id, callbackUri, unitId: 3, create: true,
-        scope: DOMAIN_SCOPES.join(' '), ...(mode === 'basic' ? { protocolScopes: [] } : {}), consentFields: { permissionMode: mode } });
+        scope: DEFAULT_DOMAIN_SCOPES.join(' '), ...(mode === 'basic' ? { protocolScopes: [] } : {}), consentFields: { permissionMode: mode } });
     assert.equal(typeof tokens.scope, 'string');
-    const expected = [READ_SCOPE, ...(mode === 'read-only' ? MCP_SCOPES.filter(scope => scope.endsWith(':read')) : [])];
+    const expected = [READ_SCOPE, ...(mode === 'read-only' ? ordinaryMcpScopes.filter(scope => scope.endsWith(':read')) : [])];
     assert.deepEqual(tokens.scope.split(' ').filter(scope => DOMAIN_SCOPES.includes(scope)).sort(), expected.sort());
     assert.equal(f.storage.values('Delegation')[0].access.canCreateOccasions, false);
     const response = await jsonRpc(f, tokens.access_token, 'tools/list');
@@ -2268,9 +2346,9 @@ test('general metadata clients can consent to the complete operation catalog', a
     const f = await setup(t, { clientMetadataDocuments: { allowedOrigins: ['https://desktop.fixture.test'], dataProfile: 'operator' },
         metadataFetch: async () => reply(nativeMetadata()) });
     const { tokens } = await connect(f, { clientId: nativeMetadataId,
-        callbackUri: 'http://127.0.0.1:51789/oauth/callback', scope: DOMAIN_SCOPES.join(' '), unitId: 3 });
+        callbackUri: 'http://127.0.0.1:51789/oauth/callback', scope: DEFAULT_DOMAIN_SCOPES.join(' '), unitId: 3 });
     const grant = f.storage.values('Delegation')[0];
-    assert.deepEqual(new Set(grant.permissions), new Set(MCP_SCOPES));
+    assert.deepEqual(new Set(grant.permissions), new Set(ordinaryMcpScopes));
     assert.equal(grant.access.canCreateOccasions, true);
     const client = new Client({ name: 'complete-general-client', version: '1' });
     t.after(() => client.close());
@@ -2290,11 +2368,11 @@ test('standalone full-function consent accepts all 100 supported occasion select
         ? reply({ units: [{ id: 3, title: 'Testovací pořadatel', canCreateOccasions: true }],
             occasions: occasionIds.map((id, i) => ({ id, title: 'Testovací akce ' + i, unitId: 3, capabilities: { 'ticket_layouts.read': true } })) }) : undefined });
     const { tokens } = await connect(f, { clientId: 'codex-fixture', callbackUri: 'http://127.0.0.1:51789/callback',
-        scope: DOMAIN_SCOPES.join(' '), occasionIds });
+        scope: DEFAULT_DOMAIN_SCOPES.join(' '), occasionIds });
     assert(tokens.access_token);
     const grant = f.storage.values('Delegation')[0];
     assert.deepEqual(grant.access.occasionIds, occasionIds);
-    assert.deepEqual(new Set(grant.permissions), new Set(MCP_SCOPES));
+    assert.deepEqual(new Set(grant.permissions), new Set(ordinaryMcpScopes));
     assert(!tokens.scope.split(' ').includes(CREATE_SCOPE));
 });
 

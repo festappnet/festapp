@@ -26,7 +26,8 @@ import { digest } from '../context/profile.mjs';
 import { operatorAccess, verifySelection, canCreateWithAccess } from '../operations/access.mjs';
 import { contextConfig, remoteContexts, canonicalRemote, READ_SCOPE, CREATE_SCOPE, MCP_SCOPES, verifyPermissions, clientAllowsScopes } from './config.mjs';
 import { DOMAIN_SCOPES, LIVE_WIDGET_CLIENT_ID, clientPolicy, clientAllowsSelection, allowsMetadataFetch, allowsMetadataClient } from './client-policy.mjs';
-import { MCP_CONSENT_MODES, permissionsForConsent } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
+import { personalDataSelectionAllowed } from './consent.mjs';
+import { DEFAULT_DOMAIN_SCOPES, MCP_CONSENT_MODES, MCP_PERSONAL_DATA_SCOPES, permissionsForConsent } from '../../../../packages/festapp_contracts/mcp-permissions.mjs';
 import { boundOwner, connectionBinding, connectionContext } from './delegation.mjs';
 import { loginForm, consentForm, contextChoiceForm, contextManagementPage, publicDocument, serviceDocumentation, connectionsPage, page, oauthFailure } from './views.mjs';
 import { makeStatus, validateMakePage, makeDocumentation } from './make-transport.mjs';
@@ -231,7 +232,7 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
     // A calendar deadline must never disable the connector during its review.
     if (legacyMake) app.get('/make/v1', (_req, res) => res.json(makeDocumentation(config,
         new Operations({ root: storage.root, orderSummaryOnly: true, allowedOperations: MAKE_READ_OPERATIONS }).catalog)));
-    const metadata = { resource_documentation: config.issuer + '/docs', resource_name: config.regionalPortal?.name ?? 'Festapp', resource: config.resource, authorization_servers: [config.issuer], scopes_supported: DOMAIN_SCOPES };
+    const metadata = { resource_documentation: config.issuer + '/docs', resource_name: config.regionalPortal?.name ?? 'Festapp', resource: config.resource, authorization_servers: [config.issuer], scopes_supported: DEFAULT_DOMAIN_SCOPES };
     for (const route of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'])
         app.get(route, (_req, res) => res.set('Access-Control-Allow-Origin', '*').json(metadata));
     app.get('/auth', (req, _res, next) => {
@@ -255,9 +256,14 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
         next();
     });
     // OAuth metadata can be discovered without assuming OIDC URL conventions.
-    app.get('/.well-known/oauth-authorization-server', (req, res) => {
+    app.get(['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration'], (req, res) => {
         req.url = '/.well-known/openid-configuration';
         return provider.callback()(req, res);
+    });
+    provider.use(async (ctx, next) => {
+        await next();
+        if (ctx.path === '/.well-known/openid-configuration' && ctx.body?.scopes_supported)
+            ctx.body.scopes_supported = ['openid', 'offline_access', ...DEFAULT_DOMAIN_SCOPES];
     });
     const csrfCheck = (req, record) => check(req.headers.origin === config.issuer &&
         typeof req.body?.csrf === 'string' && req.body.csrf === record.csrf, 'FORBIDDEN');
@@ -298,6 +304,7 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
             verifySelection(selection, await availableAccess(consentOwner, backend), canRequestCreate(d)));
         check(clientAllowsSelection(d.params.client_id, access), 'FORBIDDEN');
         const permissions = verifyPermissions(f.permissions, String(d.params.scope ?? '').split(' '));
+        check(personalDataSelectionAllowed(access, permissions), 'FORBIDDEN');
         const scopes = [READ_SCOPE, ...(canCreateWithAccess(access) ? [CREATE_SCOPE] : []), ...permissions].join(' ');
         check(clientAllowsScopes(config, d.params.client_id, scopes.split(' ')), 'FORBIDDEN');
         const choice = verifyConnectionChoice(f.connection, storage, f.userId, d.params.client_id, selectedConfig.profile.binding, {resource:endpoint.resource,legacyResource:config.resource});
@@ -411,7 +418,11 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
         check(MCP_CONSENT_MODES.includes(permissionMode), 'FORBIDDEN');
         const requestedPermissions = verifyPermissions(req.body.consentVersion === '3' ? f.permissions ?? []
             : req.body.permission === undefined ? [] : [req.body.permission].flat(), String(d.params.scope ?? '').split(' '));
-        const permissions = permissionsForConsent(requestedPermissions, permissionMode);
+        const sensitive = !req.body.unit && req.body.consentVersion === '3' && req.body.sensitivePermission !== undefined
+            ? [req.body.sensitivePermission].flat() : [];
+        check(sensitive.length <= MCP_PERSONAL_DATA_SCOPES.length && sensitive.every(scope =>
+            MCP_PERSONAL_DATA_SCOPES.includes(scope) && requestedPermissions.includes(scope)), 'FORBIDDEN');
+        const permissions = permissionsForConsent(requestedPermissions, permissionMode, sensitive);
         const selection = req.body.unit ? { type: 'unit', unitId: Number(req.body.unit), canCreateOccasions: permissionMode === 'requested' && (req.body.consentVersion === '3'
             ? canRequestCreate(d) && f.available?.units.some(u => u.id === Number(req.body.unit) && u.canCreateOccasions) === true
             : req.body.create === '1') }
