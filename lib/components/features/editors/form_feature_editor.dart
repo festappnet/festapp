@@ -48,7 +48,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
   }
 
   late final TextEditingController _externalLinkController;
-  late final TextEditingController _externalPriceController;
   late final TextEditingController _reserveButtonController;
   late final TextEditingController _deadlineController;
   late final TextEditingController _reminderController;
@@ -59,9 +58,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
     // Initialize controllers with values from the model.
     _externalLinkController = TextEditingController(
       text: widget.formFeature.formExternalLink,
-    );
-    _externalPriceController = TextEditingController(
-      text: widget.formFeature.formExternalPrice,
     );
     _reserveButtonController = TextEditingController(
       text: widget.formFeature.reserveButtonTitle,
@@ -87,7 +83,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
   void dispose() {
     // Dispose all controllers to prevent memory leaks.
     _externalLinkController.dispose();
-    _externalPriceController.dispose();
     _reserveButtonController.dispose();
     _deadlineController.dispose();
     _reminderController.dispose();
@@ -270,7 +265,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
                   _reminderController.clear();
                 } else {
                   _externalLinkController.clear();
-                  _externalPriceController.clear();
                 }
               }),
             ),
@@ -282,15 +276,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
                   helper: FormStrings.helperReservationLink,
                 ),
                 onSaved: (value) => feature.formExternalLink = value,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _externalPriceController,
-                decoration: _fieldDecoration(
-                  FormStrings.labelPrice,
-                  helper: FormStrings.helperPrice,
-                ),
-                onSaved: (value) => feature.formExternalPrice = value,
               ),
               const SizedBox(height: 12),
             ],

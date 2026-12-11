@@ -629,6 +629,8 @@
     "offline": "Ukladanie a odoslanie žiadosti vyžaduje internetové pripojenie."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Cena na karte podujatia",
+    "cardPriceLabelHelp": "Mení iba text na karte. Prázdne pole skryje cenu.",
     "placeName": "Miesto konania",
     "placeNameHelp": "Nepovinné. Názov sály alebo adresa. Na vstupenke sa zobrazí po pridaní do šablóny.",
     "configure": "Nastaviť",

@@ -60,8 +60,6 @@ export class FormStrings {
     static get labelUseExternalForm() { return LocalizationService.tr('FeatureFormSettings.labelUseExternalForm'); }
     static get labelReservationLink() { return LocalizationService.tr('FeatureFormSettings.labelReservationLink'); }
     static get helperReservationLink() { return LocalizationService.tr('FeatureFormSettings.helperReservationLink'); }
-    static get labelPrice() { return LocalizationService.tr('FeatureFormSettings.labelPrice'); }
-    static get helperPrice() { return LocalizationService.tr('FeatureFormSettings.helperPrice'); }
     static get labelAdvancedSettings() { return LocalizationService.tr('FeatureFormSettings.labelAdvancedSettings'); }
     static get labelReserveButtonTitle() { return LocalizationService.tr('FeatureFormSettings.labelReserveButtonTitle'); }
     static get labelDeadlineDuration() { return LocalizationService.tr('FeatureFormSettings.labelDeadlineDuration'); }

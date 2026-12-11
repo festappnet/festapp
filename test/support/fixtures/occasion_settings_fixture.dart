@@ -86,7 +86,8 @@ class OccasionSettingsFixture {
     saveSettings: (occasion, changes) async {
       featureChanges = changes;
       final stored = {
-        for (final feature in saved.features) feature.code: feature.toJson(),
+        for (final feature in saved.features)
+          feature.code: Map<String, dynamic>.of(feature.toJson()),
       };
       for (final change in changes) {
         final code = change['code'] as String;

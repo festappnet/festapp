@@ -484,6 +484,8 @@
     "offline": "Speichern und Beantragen erfordern eine Internetverbindung."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Preis auf der Veranstaltungskarte",
+    "cardPriceLabelHelp": "Ändert nur den Text auf der Karte. Leer lassen, um die Preisangabe auszublenden.",
     "placeName": "Veranstaltungsort",
     "placeNameHelp": "Optional. Name des Veranstaltungsorts oder Adresse. Wird nach dem Hinzufügen zur Vorlage auf dem Ticket angezeigt.",
     "configure": "Einstellen",

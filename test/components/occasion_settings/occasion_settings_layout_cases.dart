@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
 import 'package:fstapp/components/features/deposit_feature.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
+import 'package:fstapp/components/features/form_feature.dart';
 import 'package:fstapp/components/features/ticket_feature.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/components/html/editable_html_field.dart';
@@ -285,7 +286,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final rights = RightsContextFixture();
       addTearDown(rights.dispose);
-      final fixture = OccasionSettingsFixture()..installRights();
+      final fixture = OccasionSettingsFixture();
+      fixture.saved.features.whereType<FormFeature>().first
+        ..formUseExternal = false
+        ..formExternalPrice = '4500 Kč + 170 €';
+      fixture.installRights();
       final router = OccasionSettingsFixtureRouter(fixture);
       addTearDown(router.dispose);
       await environment.pumpWidget(
@@ -307,6 +312,62 @@ void main() {
           .controller;
       layout.reveal(OccasionSettingsChapter.appearance);
       await tester.pumpAndSettle();
+      final priceLabel = find.widgetWithText(
+        TextFormField,
+        'Cena na kartě akce',
+      );
+      expect(priceLabel, findsOneWidget);
+      final previewHeading = find.text('Náhled akce');
+      final hideSwitch = find.widgetWithText(SwitchListTile, 'Skrýt');
+      void expectOrder() {
+        expect(
+          tester.getTopLeft(priceLabel).dy,
+          greaterThan(tester.getBottomLeft(previewHeading).dy),
+        );
+        expect(
+          tester.getTopLeft(hideSwitch).dy,
+          greaterThan(tester.getBottomLeft(priceLabel).dy),
+        );
+      }
+
+      expectOrder();
+      expect(
+        tester.widget<TextFormField>(priceLabel).initialValue,
+        '4500 Kč + 170 €',
+      );
+      await tester.ensureVisible(priceLabel);
+      await tester.enterText(priceLabel, '4900 Kč + 120 €');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditorActionBar>(find.byType(EditorActionBar)).hasChanges,
+        isTrue,
+      );
+      await tester
+          .widget<EditorActionBar>(find.byType(EditorActionBar))
+          .onSave();
+      await tester.pumpAndSettle();
+      expect(fixture.saves, 1);
+      expect(fixture.featureChanges, [
+        {'code': FeatureConstants.form, 'external_price': '4900 Kč + 120 €'},
+      ]);
+      await tester.ensureVisible(priceLabel);
+      await tester.enterText(priceLabel, '');
+      await tester.pumpAndSettle();
+      await tester
+          .widget<EditorActionBar>(find.byType(EditorActionBar))
+          .onSave();
+      await tester.pumpAndSettle();
+      expect(fixture.saves, 2);
+      expect(fixture.featureChanges, [
+        {
+          'code': FeatureConstants.form,
+          'clear_fields': ['external_price'],
+        },
+      ]);
+      expect(
+        fixture.saved.features.whereType<FormFeature>().first.formExternalPrice,
+        isNull,
+      );
       final htmlField = find.byType(EditableHtmlField);
       final edit = find.descendant(
         of: htmlField,
@@ -323,6 +384,7 @@ void main() {
       for (final width in [390.0, 820.0, 1300.0]) {
         tester.view.physicalSize = Size(width, 1000);
         await tester.pumpAndSettle();
+        expectOrder();
         final current = tester.widget<RichHtmlEditor>(
           find.byType(RichHtmlEditor),
         );
@@ -336,7 +398,7 @@ void main() {
           .widget<EditorActionBar>(find.byType(EditorActionBar))
           .onSave();
       await tester.pumpAndSettle();
-      expect(fixture.saves, 1);
+      expect(fixture.saves, 3);
       expect(
         fixture.saved.description,
         contains('Rozepsaná pozvánka na ples.'),

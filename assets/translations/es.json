@@ -628,8 +628,6 @@
     "labelUseExternalForm": "Usar un formulario externo",
     "labelReservationLink": "Enlace de reserva",
     "helperReservationLink": "La reserva se hará a través de este enlace externo.",
-    "labelPrice": "Precio",
-    "helperPrice": "El precio se mostrará en la página de eventos.",
     "labelAdvancedSettings": "Ajustes avanzados",
     "labelReserveButtonTitle": "Texto del botón de reserva",
     "labelDeadlineDuration": "Plazo de pago (en días)",
@@ -1945,6 +1943,8 @@
     "standingRequiresProduct": "La capacidad de la zona está lista. Asigna un producto y su capacidad para empezar a vender."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Precio en la tarjeta del evento",
+    "cardPriceLabelHelp": "Solo cambia el texto de la tarjeta. Deje el campo vacío para ocultar el precio.",
     "title": "Título",
     "titleIsRequired": "El título es obligatorio",
     "introImage": "Imagen de portada",
