@@ -11,10 +11,6 @@ a personal SSH key. Elevate through `sudo` for the individual operation.
 Use the [production host access runbook](../../../docs/operations/supabase-self-hosted/production-host-access.md)
 to verify the connection and use the independent recovery console.
 
-During the migration, the existing `festapp-backend-agent` alias remains
-available for existing callers. Treat it as privileged access and follow the
-runbook before retiring it.
-
 ## Resolve and verify the target
 
 Read the Festapp repository's `CLAUDE.md`, `docs/architecture/ai_context.md` and
@@ -25,43 +21,24 @@ Authorization for one tenant does not authorize other tenant writes or releases.
 Read the private connection's non-secret target assertions:
 
 ```sh
-python3 <this-skill-directory>/scripts/target.py
-ssh <approved-named-ssh-target> hostname -s
+admin_ssh="${FESTAPP_ADMIN_SSH:-$HOME/.config/festapp/bin/named-admin-ssh}"
+"$admin_ssh" --target
+"$admin_ssh" 'hostname -s' </dev/null
 ```
 
-Use the skill directory in the canonical Festapp checkout. Target assertions
-must match the SSH
-hostname, active `FESTAPP_RUNTIME_DATABASE` in `/opt/festapp-supabase/docker/.env`,
+Target assertions must match the SSH hostname, active `FESTAPP_RUNTIME_DATABASE` in `/opt/festapp-supabase/docker/.env`,
 `current_database()` and requested tenant organization before querying data or
 writing. Do not print the runtime .env, credentials or private connection data
 into public artifacts. Stop on a mismatch rather than trying another backend.
 
-## Existing machine authentication during migration
+## Named SSH and recovery
 
-The local SSH alias and known-host identity are in `~/.ssh/config` and
-`~/.ssh/known_hosts`; do not overwrite other entries or disable host-key checks.
-Its ProxyCommand runs this skill's `scripts/proxy.py`. The proxy reads Keychain
-service `festapp-backend-ssh`, account `festapp-workstation`, through the macOS
-Security framework. It verifies that user interaction is disabled before reading.
-It supplies service credentials to cloudflared through child environment
-variables and refuses missing, invalid, expired or UI-protected credentials.
-
-There is no public direct SSH rule and no retained Hetzner administration token.
-The temporary bootstrap token was revoked and removed from Keychain. Do not
-recreate it, expose port 22, grant a machine token access to Studio, export
-credentials or reuse the machine token for the named administrator.
-
-The connection is privileged server administration using the existing SSH key;
-it is **not** a restricted SQL role. An authenticated machine does not authorize
-arbitrary shell commands, production writes or other tenants. Default database
-diagnostics to an explicit read-only transaction and prefer fixed catalog/identity
-queries over customer rows. A compromised workstation/SSH key requires revocation;
-a public explanation of the method does not supply either authentication secret.
-
-If a credential is expired/revoked or the alias/host-key assertion is missing,
-report the specific blocker. Provisioning, rotation and recovery require appropriate
-task authorization. Revoke the dedicated Cloudflare service token to disable this
-route; Studio and unrelated applications need no policy changes.
+Use the verified host key and the administrator's personal SSH key. Renew the
+approved Cloudflare Access session in the operator's Chrome when needed. Use
+the independent Hetzner web console for recovery and follow the runbook for
+the designated console account. Store credentials in the protected
+credential store and keep them out of tool outputs. Keep the public SSH
+firewall rule closed.
 
 ## Authorized backend releases
 
