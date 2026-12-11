@@ -7,7 +7,7 @@ class OccasionHomeStrings {
   static String get home => 'OccasionHome.home'.tr(); // "Home"
   static String get news => 'OccasionHome.news'.tr(); // "News"
   static bool get usesPrayersSection =>
-      AppConfig.backendActivationTenantId == 'hvezdamorska';
+      AppConfig.informationSectionLabel == 'prayers';
   static String get prayers => 'OccasionHome.prayers'.tr();
   static String get more =>
       usesPrayersSection ? prayers : 'OccasionHome.more'.tr();

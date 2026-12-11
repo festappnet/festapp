@@ -31,6 +31,7 @@ class AppConfig {
   static const String backendActivationCanonicalProfileSha256 = '';
   static const String clientSyncTenantId = 'default';
   static const String appName = 'vstupenky.online';
+  static const String informationSectionLabel = 'information';
   static String get mapTitle => CommonStrings.map;
   static const bool showPWAInstallOption = true;
   static const bool isOwnProgramSupportedWithoutSignIn = true;

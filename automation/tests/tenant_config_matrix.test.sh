@@ -93,6 +93,8 @@ grep -qF "static const String oneSignalWebAppId = '';" "$TMP_ROOT/aksmcz/lib/app
 grep -qF 'backendActivationCanonicalOrganizationId = 4' "$TMP_ROOT/aksmcz/web_client/src/app_config.js"
 grep -qF 'forceOccasionLink = "csa2024"' "$TMP_ROOT/aksmcz/web_client/src/app_config.js"
 grep -qE 'fixturehm' "$TMP_ROOT/hvezdamorska/lib/app_config.dart"
+grep -qF "static const String informationSectionLabel = 'prayers';" "$TMP_ROOT/hvezdamorska/lib/app_config.dart"
+grep -qF "static const String informationSectionLabel = 'information';" "$TMP_ROOT/festapptickets/lib/app_config.dart"
 grep -qF "supabaseUrl = 'https://fixtureslunovrat.supabase.co'" "$TMP_ROOT/festivalslunovrat/lib/app_config.dart"
 grep -qE 'organization = 1' "$TMP_ROOT/festivalslunovrat/web_client/src/app_config.js"
 grep -qF "backendActivationTenantId = 'festivalslunovrat'" "$TMP_ROOT/festivalslunovrat/lib/app_config.dart"

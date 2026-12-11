@@ -47,11 +47,15 @@ if [ ! -f "$CONFIG_FILE" ]; then
 fi
 
 # Source the config (DOMAIN)
-unset WEB_LEGACY_AUTO_LANGUAGE
+unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL
 source "$CONFIG_FILE"
 # VERSION in older tenant inputs is ignored. Main owns the software generation.
 VERSION="$(node "$PROJECT_ROOT/automation/release/project_version.mjs" --full)"
 MAX_TICKETS_PER_ORDER="${MAX_TICKETS_PER_ORDER:-20}"
+INFORMATION_SECTION_LABEL="${INFORMATION_SECTION_LABEL:-information}"
+case "$INFORMATION_SECTION_LABEL" in information|prayers) ;; *)
+    echo "Error: INFORMATION_SECTION_LABEL must be information or prayers"; exit 1 ;;
+esac
 WEB_ORGANIZER_LANDING_ENABLED="${WEB_ORGANIZER_LANDING_ENABLED:-false}"
 case "$WEB_ORGANIZER_LANDING_ENABLED" in true|false) ;; *)
     echo "Error: WEB_ORGANIZER_LANDING_ENABLED must be true or false"; exit 1 ;;
@@ -733,6 +737,8 @@ for name, value in zip(names, sys.argv[2:]):
 write_text(path, source, encoding="utf-8")
 PY
     sed_inplace "s|static const int backendActivationCanonicalOrganizationId = .*;|static const int backendActivationCanonicalOrganizationId = ${BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID:-0};|g" "$FLUTTER_CONFIG"
+
+    sed_inplace "s|static const String informationSectionLabel = '.*';|static const String informationSectionLabel = '$INFORMATION_SECTION_LABEL';|g" "$FLUTTER_CONFIG"
 
     # Update App Name (used as the app title / OccasionHomePage.homePageTitle)
     if [ ! -z "$APP_NAME" ]; then
