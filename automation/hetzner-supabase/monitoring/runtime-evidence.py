@@ -76,7 +76,7 @@ def main():
  assert os.geteuid()==0 and os.uname().nodename.split('.')[0]=='festapp-supabase-rehearsal-01'
  env=dict(line.split('=',1) for line in (COMPOSE/'.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
  assert env.get('FESTAPP_RUNTIME_DATABASE')=='festapp_rehearsal_20260909220601'
- result={'at':time.time()*1000,'ok':False};sample=None
+ result={'at':time.time()*1000,'ok':False,'rebootRequired':Path('/run/reboot-required').is_file()};sample=None
  try:
   ids=command(['docker','compose','ps','-aq']).split()
   assert ids

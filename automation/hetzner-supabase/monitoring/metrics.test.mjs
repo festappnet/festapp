@@ -29,6 +29,9 @@ test('existing agent detects OOM/restarts, stale recovery evidence and long DB t
  assert.equal(runtimeFailure({...good,backupAt:now/1000-18*3600-1},good,now),'backup_stale');
  assert.equal(runtimeFailure({...good,logUploadAt:now/1000-3*3600},good,now),'log_upload_stale');
  assert.equal(runtimeFailure({...good,longTransactions:1},good,now),'database_long_transaction');
+ assert.equal(runtimeFailure({...good,rebootRequired:true},good,now),'host_reboot_required');
+ assert.equal(runtimeFailure({...good,rebootRequired:false},good,now),null);
+ assert.equal(runtimeFailure({...good,rebootRequired:true,longTransactions:1},good,now),'database_long_transaction');
 });
 
 test('existing agent detects PITR archive failure, pending WAL lag and missing base backup', () => {
