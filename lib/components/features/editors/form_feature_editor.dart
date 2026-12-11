@@ -134,210 +134,183 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
       reminderEnabledOverride: null,
       reminderLeadOverride: null,
     );
+    final external = feature.formUseExternal == true;
+    final hasDeadline = feature.paymentDeadlineMode != 'none';
+    final remindersOn = feature.reminderIsEnabled ?? true;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(),
         SwitchListTile(
+          contentPadding: EdgeInsets.zero,
           title: Text(FormStrings.labelUseExternalForm),
-          value: widget.formFeature.formUseExternal ?? false,
-          onChanged: (v) {
-            _refresh(() {
-              widget.formFeature.formUseExternal = v;
-              // When toggling, clear the fields of the other mode to prevent confusion.
-              if (v) {
-                // Switched to external: clear internal fields' controllers
-                _deadlineController.clear();
-                _reminderController.clear();
-              } else {
-                // Switched to internal: clear external fields' controllers
-                _externalLinkController.clear();
-                _externalPriceController.clear();
-              }
-            });
-          },
+          value: external,
+          onChanged: (value) => _refresh(() {
+            feature.formUseExternal = value;
+            if (value) {
+              _deadlineController.clear();
+              _reminderController.clear();
+            } else {
+              _externalLinkController.clear();
+              _externalPriceController.clear();
+            }
+          }),
         ),
-        if (widget.formFeature.formUseExternal ?? false)
-          Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 8.0,
-                ),
-                child: TextFormField(
-                  controller: _externalLinkController,
-                  decoration: InputDecoration(
-                    labelText: FormStrings.labelReservationLink,
-                    helperText: FormStrings.helperReservationLink,
-                    helperMaxLines: 5,
-                  ),
-                  onSaved: (val) => widget.formFeature.formExternalLink = val,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 8.0,
-                ),
-                child: TextFormField(
-                  controller: _externalPriceController,
-                  decoration: InputDecoration(
-                    labelText: FormStrings.labelPrice,
-                    helperText: FormStrings.helperPrice,
-                    helperMaxLines: 5,
-                  ),
-                  onSaved: (val) => widget.formFeature.formExternalPrice = val,
-                ),
-              ),
-            ],
+        const SizedBox(height: 12),
+        if (external) ...[
+          TextFormField(
+            controller: _externalLinkController,
+            decoration: _fieldDecoration(
+              FormStrings.labelReservationLink,
+              helper: FormStrings.helperReservationLink,
+            ),
+            onSaved: (value) => feature.formExternalLink = value,
           ),
-        if (!(widget.formFeature.formUseExternal ?? false))
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Text(
-                  FormStrings.occasionPaymentDefaultsTitle,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(FormStrings.occasionPaymentDefaultsHelp),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: widget.formFeature.paymentDeadlineMode == 'none'
-                      ? 'none'
-                      : 'custom',
-                  items: [
-                    for (final mode in ['custom', 'none'])
-                      DropdownMenuItem(
-                        value: mode,
-                        child: Text(
-                          PaymentMethodStrings.text(
-                            mode == 'none' ? 'deadlineNone' : 'deadlineCustom',
-                          ),
-                        ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _externalPriceController,
+            decoration: _fieldDecoration(
+              FormStrings.labelPrice,
+              helper: FormStrings.helperPrice,
+            ),
+            onSaved: (value) => feature.formExternalPrice = value,
+          ),
+        ] else ...[
+          Text(
+            FormStrings.occasionPaymentDefaultsTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            FormStrings.occasionPaymentDefaultsHelp,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          _paymentFields([
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              decoration: _fieldDecoration(FormStrings.paymentDeadlineLabel),
+              initialValue: hasDeadline ? 'custom' : 'none',
+              items: [
+                for (final mode in ['custom', 'none'])
+                  DropdownMenuItem(
+                    value: mode,
+                    child: Text(
+                      PaymentMethodStrings.text(
+                        mode == 'none' ? 'deadlineNone' : 'deadlineCustom',
                       ),
-                  ],
-                  onChanged: (mode) => _refresh(
-                    () => widget.formFeature.paymentDeadlineMode = mode,
+                    ),
                   ),
+              ],
+              onChanged: (mode) =>
+                  _refresh(() => feature.paymentDeadlineMode = mode),
+            ),
+            if (hasDeadline)
+              TextFormField(
+                controller: _deadlineController,
+                decoration: _fieldDecoration(
+                  FormStrings.labelDeadlineDuration,
+                  hint: '${_secondsInAWeek ~/ _secondsInADay}',
                 ),
+                keyboardType: TextInputType.number,
+                onChanged: (_) => _refresh(() {}),
+                validator: (_) => _deadlineSeconds == null
+                    ? FormStrings.invalidPaymentDeadline
+                    : null,
+                onSaved: (_) {
+                  if (_deadlineSeconds case final seconds?) {
+                    feature.deadlineDurationSeconds = seconds;
+                  }
+                },
               ),
-              if (widget.formFeature.paymentDeadlineMode != 'none')
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0,
-                    vertical: 8.0,
-                  ),
-                  child: TextFormField(
-                    controller: _deadlineController,
-                    decoration: InputDecoration(
-                      labelText: FormStrings.labelDeadlineDuration,
-                      helperText: FormStrings.helperDeadlineDuration,
-                      helperMaxLines: 5,
-                    ),
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) =>
-                        _refresh(() {}), // Rebuild for live validation
-                    validator: (_) => _deadlineSeconds == null
-                        ? FormStrings.invalidPaymentDeadline
-                        : null,
-                    onSaved: (_) {
-                      if (_deadlineSeconds case final seconds?) {
-                        feature.deadlineDurationSeconds = seconds;
-                      }
-                    },
-                  ),
+          ]),
+          const SizedBox(height: 12),
+          _paymentFields([
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(FormStrings.labelReminderEnabled),
+              value: remindersOn,
+              onChanged: (value) =>
+                  _refresh(() => feature.reminderIsEnabled = value),
+            ),
+            if (hasDeadline && remindersOn)
+              TextFormField(
+                controller: _reminderController,
+                decoration: _fieldDecoration(
+                  FormStrings.labelReminderInterval,
+                  hint: '1',
                 ),
-              SwitchListTile(
-                title: Text(FormStrings.labelReminderEnabled),
-                subtitle: Text(FormStrings.helperReminderEnabled),
-                value: widget.formFeature.reminderIsEnabled ?? true,
-                onChanged: (v) =>
-                    _refresh(() => widget.formFeature.reminderIsEnabled = v),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: (_) => _refresh(() {}),
+                validator: (_) => _reminderSeconds == null
+                    ? FormStrings.nonNegativeDays
+                    : null,
+                onSaved: (_) {
+                  if (_reminderSeconds case final seconds?) {
+                    feature.reminderIntervalSeconds = seconds;
+                  }
+                },
               ),
-              if (widget.formFeature.paymentDeadlineMode != 'none' &&
-                  (widget.formFeature.reminderIsEnabled ?? true))
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0,
-                    vertical: 8.0,
-                  ),
-                  child: TextFormField(
-                    controller: _reminderController,
-                    decoration: InputDecoration(
-                      labelText: FormStrings.labelReminderInterval,
-                      helperText: FormStrings.helperReminderInterval,
-                      helperMaxLines: 5,
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    onChanged: (_) => _refresh(() {}),
-                    validator: (_) => _reminderSeconds == null
-                        ? FormStrings.nonNegativeDays
-                        : null,
-                    onSaved: (_) {
-                      if (_reminderSeconds case final seconds?) {
-                        feature.reminderIntervalSeconds = seconds;
-                      }
-                    },
-                  ),
-                ),
-              if (deadline != null &&
-                  lead != null &&
-                  timing.reminderIsImmediate)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: ImmediatePaymentReminderNotice(),
-                ),
-              if (feature.isEnabled &&
-                  widget.loadTimingForms != null &&
-                  widget.openForm != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: PaymentTimingOverview(
-                    defaults: draft,
-                    validDefaults:
-                        (deadline != null ||
-                            feature.paymentDeadlineMode == 'none') &&
-                        lead != null,
-                    loadForms: widget.loadTimingForms!,
-                    openForm: widget.openForm!,
-                  ),
-                ),
-            ],
-          ),
-        const SizedBox(height: 16),
+          ]),
+          if (deadline != null && lead != null && timing.reminderIsImmediate)
+            const ImmediatePaymentReminderNotice(),
+          if (feature.isEnabled &&
+              widget.loadTimingForms != null &&
+              widget.openForm != null) ...[
+            const SizedBox(height: 12),
+            PaymentTimingOverview(
+              defaults: draft,
+              validDefaults: (deadline != null || !hasDeadline) && lead != null,
+              loadForms: widget.loadTimingForms!,
+              openForm: widget.openForm!,
+            ),
+          ],
+        ],
+        const SizedBox(height: 12),
         ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(top: 8, bottom: 4),
           title: Text(FormStrings.labelAdvancedSettings),
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 8.0,
-              ),
-              child: TextFormField(
-                controller: _reserveButtonController,
-                decoration: InputDecoration(
-                  labelText: FormStrings.labelReserveButtonTitle,
-                ),
-                onSaved: (val) => widget.formFeature.reserveButtonTitle = val,
-              ),
+            TextFormField(
+              controller: _reserveButtonController,
+              decoration: _fieldDecoration(FormStrings.labelReserveButtonTitle),
+              onSaved: (value) => feature.reserveButtonTitle = value,
             ),
           ],
         ),
       ],
     );
   }
+
+  InputDecoration _fieldDecoration(
+    String label, {
+    String? helper,
+    String? hint,
+  }) => InputDecoration(
+    labelText: label,
+    helperText: helper,
+    helperMaxLines: 5,
+    hintText: hint,
+    border: const OutlineInputBorder(),
+  );
+
+  Widget _paymentFields(List<Widget> fields) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      const gap = 16.0;
+      final width = constraints.maxWidth / scale >= 480
+          ? (constraints.maxWidth - gap) / 2
+          : constraints.maxWidth;
+      return Wrap(
+        spacing: gap,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final field in fields) SizedBox(width: width, child: field),
+        ],
+      );
+    },
+  );
 }

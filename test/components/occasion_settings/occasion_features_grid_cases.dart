@@ -1,3 +1,4 @@
+import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/components/forms/db_forms.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
@@ -51,6 +52,10 @@ void main() {
     () => environment,
     'payment timing links round trip between the retained event and form editors',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       const base = '/occasion-a/reservations';
       final feature = FormFeature(
         code: FeatureConstants.form,
@@ -132,6 +137,40 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(FormStrings.immediatePaymentReminder), findsOneWidget);
+      final dialog = find.byType(AppDialog);
+      final body = find.byKey(const ValueKey('occasion-feature-dialog-body'));
+      final deadlineMode = find.descendant(
+        of: dialog,
+        matching: find.byType(DropdownButtonFormField<String>),
+      );
+      final deadline = find.widgetWithText(
+        TextFormField,
+        FormStrings.labelDeadlineDuration,
+      );
+      final close = find.descendant(
+        of: dialog,
+        matching: find.byTooltip(CommonStrings.close),
+      );
+      expect(tester.getSize(body).width, 680);
+      expect(
+        tester.getTopLeft(deadline).dx,
+        greaterThan(tester.getTopLeft(deadlineMode).dx),
+      );
+      expect(close, findsOneWidget);
+
+      tester.view.physicalSize = const Size(360, 480);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(body).width, lessThan(360));
+      expect(
+        tester.getTopLeft(deadline).dy,
+        greaterThan(tester.getTopLeft(deadlineMode).dy),
+      );
+      await tester.ensureVisible(find.widgetWithText(ListTile, 'Večerní ples'));
+      expect(close.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
       final form = find.widgetWithText(ListTile, 'Večerní ples');
       await tester.ensureVisible(form);
       await tester.tap(form);
@@ -210,7 +249,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(AppDialog),
-          matching: find.byType(FilledButton),
+          matching: find.byTooltip(CommonStrings.close),
         ),
       );
       await tester.pumpAndSettle();
