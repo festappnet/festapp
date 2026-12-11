@@ -3,9 +3,14 @@ import 'package:festapp_core/eshop.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ProductBuyerFieldsSummary extends StatelessWidget {
-  const ProductBuyerFieldsSummary({super.key, required this.product});
+  const ProductBuyerFieldsSummary({
+    super.key,
+    required this.product,
+    this.onEdit,
+  });
 
   final ProductModel product;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -15,13 +20,17 @@ class ProductBuyerFieldsSummary extends StatelessWidget {
         product.productTypeString != ProductModel.spotType;
     final limit = quantityAllowed ? product.maxPerParticipant ?? 1 : 1;
     final fields = product.buyerFields ?? const <ProductBuyerField>[];
+    if (limit == 1 && fields.isEmpty) return const SizedBox.shrink();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          "${'ProductBuyerFields.purchaseLimit'.tr()}: $limit",
-          style: theme.textTheme.bodySmall?.copyWith(color: secondaryColor),
-        ),
+        if (onEdit != null) const SizedBox(height: 8),
+        if (limit != 1)
+          Text(
+            "${'ProductBuyerFields.purchaseLimit'.tr()}: $limit",
+            style: theme.textTheme.bodySmall?.copyWith(color: secondaryColor),
+          ),
         for (final field in fields)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -49,6 +58,15 @@ class ProductBuyerFieldsSummary extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+        if (onEdit != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text('ProductBuyerFields.title'.tr()),
             ),
           ),
       ],
