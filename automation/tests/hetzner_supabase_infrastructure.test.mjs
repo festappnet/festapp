@@ -59,7 +59,15 @@ test('rehearsal runtime is immutable, loopback-only and non-destructive', () => 
   assert.ok(deploy.includes(`readonly REVISION=${pins.supabase.commit}`));
   assert.match(deploy, /refusing to overwrite/);
   assert.doesNotMatch(deploy, /rm\s|down\s+-v|prune/);
-  assert.match(compose, /127\.0\.0\.1:8000:8000/);
+  const gateway = compose.match(/^  api-gw:\n([\s\S]*?)(?=^  [\w-]+:)/m)?.[1];
+  assert.ok(gateway);
+  assert.match(gateway, /^    user: "65534:65534"$/m);
+  assert.match(gateway, /^    read_only: true$/m);
+  assert.match(gateway, /^    cap_drop:\n      - ALL$/m);
+  assert.match(gateway, /^    security_opt:\n      - no-new-privileges:true$/m);
+  assert.match(gateway, /^      - \/etc\/envoy:rw,noexec,nosuid,nodev,size=2m,uid=65534,gid=65534,mode=0755$/m);
+  assert.match(gateway, /127\.0\.0\.1:8000:8000/);
+  assert.match(gateway, /127\.0\.0\.1:8443:8443/);
   assert.match(compose, /FESTAPP_SUPABASE_SITE_ADDRESSES/);
   assert.match(compose, /FESTAPP_SUPABASE_ADMIN_SITE/);
   assert.match(compose, /FESTAPP_SUPABASE_ADMIN_HOSTNAME/);
