@@ -8,8 +8,8 @@ void main() {
     () {
       expect(reportMinorUnits('-12.50'), BigInt.from(-1250));
       expect(reportMinorUnits('-0.50'), BigInt.from(-50));
-      expect(reportChartAmount(BigInt.from(-50), 'EUR'), '-0,50 EUR');
-      expect(reportChartAmount(BigInt.from(-1250), 'CZK'), '-12,50 CZK');
+      expect(reportChartAmount(BigInt.from(-50), 'EUR', locale: 'cs'), '-0,50 EUR');
+      expect(reportChartAmount(BigInt.from(-1250), 'CZK', locale: 'cs'), '-12,50 CZK');
     },
   );
   test('money retains exact cents beyond double precision', () {

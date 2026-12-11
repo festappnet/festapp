@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'report_number_format.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:fstapp/components/eshop/report_strings.dart';
@@ -29,10 +31,18 @@ BigInt reportMinorUnits(String amount) {
   return negative ? -cents : cents;
 }
 
-String reportChartAmount(BigInt amount, String? currency) {
-  if (currency == null) return amount.toString();
-  final absolute = amount.abs();
-  return '${amount.isNegative ? '-' : ''}${absolute ~/ BigInt.from(100)},${(absolute % BigInt.from(100)).toString().padLeft(2, '0')} $currency';
+String _chartNumber(BigInt value, {required bool cents, String? locale}) {
+  if (!cents) return formatReportNumber(value.toString(), locale: locale);
+  final digits = value.abs().toString().padLeft(3, '0');
+  final split = digits.length - 2;
+  final decimal = '${value.isNegative ? '-' : ''}${digits.substring(0, split)}'
+      '.${digits.substring(split)}';
+  return formatReportNumber(decimal, locale: locale);
+}
+
+String reportChartAmount(BigInt amount, String? currency, {String? locale}) {
+  final label = _chartNumber(amount, cents: currency != null, locale: locale);
+  return currency == null ? label : '$label $currency';
 }
 
 List<DateTime> reportChartDays(DateTime start, DateTime end) => [
@@ -147,6 +157,10 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
 
   @override
   Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context).toString();
+    String amountLabel(BigInt amount, ReportTimelineSeries series) =>
+        reportChartAmount(amount, series.currency ?? widget.currency,
+            locale: locale);
     final days = reportChartDays(widget.start, widget.end);
     final amounts = [
       for (final series in widget.series) _amounts(series, days),
@@ -158,13 +172,12 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
     // Leave space above the series and keep count-axis ticks integral.
     final minimum = BigInt.from(money ? 100 : 2);
     final padded = peak + peak ~/ BigInt.from(5);
-    final maximum = money
-        ? (padded > minimum ? padded : minimum)
-        : ((padded > minimum ? padded : minimum) + BigInt.one) ~/
-            BigInt.two *
-            BigInt.two;
-    final trough = amounts.expand((x) => x).fold(BigInt.zero, (a, b) => a < b ? a : b);
+    final upper = padded > minimum ? padded : minimum;
+    final trough =
+        amounts.expand((x) => x).fold(BigInt.zero, (a, b) => a < b ? a : b);
     final lowerBound = trough + trough ~/ BigInt.from(5);
+    // Keep the middle tick exact in whole items or whole cents.
+    final maximum = (upper - lowerBound).isOdd ? upper + BigInt.one : upper;
     if (peak == BigInt.zero && trough == BigInt.zero) {
       final colors = Theme.of(context).colorScheme;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -193,7 +206,7 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
         Wrap(spacing: 16, runSpacing: 8, children: [
           for (final series in widget.series)
             Text(
-                '${series.label}: ${reportChartAmount(BigInt.zero, series.currency ?? widget.currency)}',
+                '${series.label}: ${amountLabel(BigInt.zero, series)}',
                 style: Theme.of(context).textTheme.bodySmall),
         ]),
       ]);
@@ -207,11 +220,18 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
       _selected ?? (lastActivity < 0 ? days.length - 1 : lastActivity),
       days.length - 1,
     );
-    final axis =
-        widget.currency == null && !widget.series.any((s) => s.currency != null)
-            ? maximum.toDouble()
-            : maximum.toDouble() / 100;
-    final lowerAxis = money ? lowerBound.toDouble() / 100 : lowerBound.toDouble();
+    final hundred = BigInt.from(100);
+    final axisLabels = [
+      for (final value in [
+        maximum,
+        (maximum + lowerBound) ~/ BigInt.two,
+        lowerBound,
+      ])
+        if (money && value.remainder(hundred) == BigInt.zero)
+          _chartNumber(value ~/ hundred, cents: false, locale: locale)
+        else
+          _chartNumber(value, cents: money, locale: locale),
+    ];
     final colors = Theme.of(context).colorScheme;
     void select(double x, double width) {
       final index = (x / width * math.max(1, days.length - 1)).round().clamp(
@@ -221,8 +241,15 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
       if (index != _selected) setState(() => _selected = index);
     }
 
-    final axisWidth = 54 * MediaQuery.textScalerOf(context).scale(1);
     return LayoutBuilder(builder: (context, constraints) {
+      final axisStyle = Theme.of(context).textTheme.labelSmall;
+      final axisWidth = math.min(
+        constraints.maxWidth * 0.4,
+        _measureLegend(context, axisLabels.toSet(), constraints.maxWidth,
+                    axisStyle)
+                .width +
+            8,
+      );
       final ticks = _dateTicks(context, widget.start, widget.end,
           math.max(1.0, constraints.maxWidth - axisWidth));
       final style = Theme.of(context).textTheme.bodySmall;
@@ -243,7 +270,7 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
           for (var i = 0; i < widget.series.length; i++)
             amounts[i]
                 .map((amount) =>
-                    '${widget.series[i].label}: ${reportChartAmount(amount, widget.series[i].currency ?? widget.currency)}')
+                    '${widget.series[i].label}: ${amountLabel(amount, widget.series[i])}')
                 .toSet(),
         ];
         _legendSizes = [
@@ -267,7 +294,7 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
                 SizedBox.fromSize(
                   size: _legendSizes![i + 1],
                   child: Text(
-                    '${widget.series[i].label}: ${reportChartAmount(amounts[i][selected], widget.series[i].currency ?? widget.currency)}',
+                    '${widget.series[i].label}: ${amountLabel(amounts[i][selected], widget.series[i])}',
                     style: style?.copyWith(color: widget.series[i].color),
                   ),
                 ),
@@ -284,15 +311,17 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      NumberFormat.compact().format(axis),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                    Text(
-                      NumberFormat.compact().format((axis + lowerAxis) / 2),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                    Text(NumberFormat.compact().format(lowerAxis), style: Theme.of(context).textTheme.labelSmall),
+                    for (final label in axisLabels)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Tooltip(
+                          message: label,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(label, style: axisStyle),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -357,7 +386,7 @@ class _ReportTimelineChartState extends State<ReportTimelineChart> {
             children: [
               for (final series in widget.series)
                 Text(
-                  '${series.label} - ${ReportStrings.timelineTotal}: ${reportChartAmount(series.amounts.entries.where((e) => !e.key.isBefore(widget.start) && !e.key.isAfter(widget.end)).fold(BigInt.zero, (sum, e) => sum + e.value), series.currency ?? widget.currency)}',
+                  '${series.label} - ${ReportStrings.timelineTotal}: ${amountLabel(series.amounts.entries.where((e) => !e.key.isBefore(widget.start) && !e.key.isAfter(widget.end)).fold(BigInt.zero, (sum, e) => sum + e.value), series)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
             ],

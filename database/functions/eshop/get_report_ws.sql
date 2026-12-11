@@ -116,12 +116,43 @@ BEGIN
       coalesce(sum((public.get_form_capacity_snapshot_internal(f.id,statement_timestamp())->>'occupiedPeople')::bigint),0) AS occupied
     FROM public.forms f JOIN scope s ON s.id=f.occasion
     WHERE f.participant_capacity IS NOT NULL
+  ), confirmed_products AS (
+    SELECT i.product,count(*) AS confirmed_count
+    FROM orders_scope o JOIN eshop.order_product_ticket i ON i."order"=o.id
+    WHERE o.state IN ('paid','sent','used') GROUP BY i.product
+  ), seating_plans AS MATERIALIZED (
+    SELECT b.id,b.occasion FROM eshop.blueprints b JOIN scope s ON s.id=b.occasion
+    WHERE EXISTS (SELECT 1 FROM public.blueprint_seating_sources_internal(b.id))
+  ), seat_capacity AS (
+    SELECT sp.product,count(*) FILTER (WHERE sb.blocked IS NOT TRUE) AS capacity
+    FROM eshop.spots sp JOIN seating_plans b ON b.id=sp.blueprint AND b.occasion=sp.occasion
+    JOIN confirmed_products c ON c.product=sp.product
+    LEFT JOIN eshop.blueprint_seat_bindings sb ON sb.spot=sp.id AND sb.blueprint=b.id
+    GROUP BY sp.product
   ), products AS (
     SELECT p.id::text AS product_id,coalesce(p.title,'') AS product_title,
-      pt.id::text AS type_id,pt.title AS type_title,count(*) AS confirmed_count
-    FROM orders_scope o JOIN eshop.order_product_ticket i ON i."order"=o.id
-    JOIN eshop.products p ON p.id=i.product LEFT JOIN eshop.product_types pt ON pt.id=p.product_type
-    WHERE o.state IN ('paid','sent','used') GROUP BY p.id,pt.id
+      pt.id::text AS type_id,pt.title AS type_title,c.confirmed_count,
+      CASE WHEN p.occasion IN (SELECT id FROM scope) THEN least(
+        -- Shared stock is a pool limit, not a capacity allocated to this row.
+        CASE WHEN EXISTS (
+          SELECT 1 FROM eshop.product_inventory_contexts pic WHERE pic.product=p.id
+        ) AND NOT EXISTS (
+          SELECT 1 FROM eshop.product_inventory_contexts own
+          JOIN eshop.product_inventory_contexts other
+            ON other.inventory_context=own.inventory_context AND other.product<>own.product
+          WHERE own.product=p.id
+        ) THEN (public.blueprint_product_availability_internal(p.id)->>'capacity')::bigint
+          WHEN p.maximum>0 THEN p.maximum
+        END,
+        -- Assigned seating is an additional ceiling for seat-only products.
+        CASE WHEN NOT EXISTS (
+          SELECT 1 FROM eshop.blueprint_area_bindings a JOIN seating_plans b ON b.id=a.blueprint
+          WHERE a.product=p.id
+        ) THEN sc.capacity END
+      ) END AS capacity
+    FROM confirmed_products c JOIN eshop.products p ON p.id=c.product
+    LEFT JOIN eshop.product_types pt ON pt.id=p.product_type
+    LEFT JOIN seat_capacity sc ON sc.product=p.id
   ), warnings AS (
     SELECT 'missing_order_price' AS code,count(*) AS count FROM orders_scope WHERE price IS NULL AND state IS DISTINCT FROM 'waitlisted' HAVING count(*)>0
     UNION ALL SELECT 'transaction_currency_mismatch',count(*) FROM eshop.transactions t JOIN payments p ON p.id=t.payment_info WHERE t.currency<>p.currency_code HAVING count(*)>0

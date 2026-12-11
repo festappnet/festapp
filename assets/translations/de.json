@@ -1,4 +1,8 @@
 {
+  "OccasionReport": {
+    "confirmedQuantity": "Bestätigt",
+    "productCapacity": "Kapazität"
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Limit pro Person",
     "limitUnits": {

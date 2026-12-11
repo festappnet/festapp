@@ -3,6 +3,7 @@ DO $$
 DECLARE u uuid; org bigint; unit_id bigint; occ bigint; other_occ bigint;
   p1 bigint; p2 bigint; p3 bigint; p4 bigint; o1 bigint; o2 bigint; o3 bigint; o4 bigint;
   bank bigint; product1 bigint; product2 bigint; ticket_id bigint; limited_form bigint; r jsonb; m jsonb; expected_catalog jsonb;
+  blueprint_id bigint; draft_id bigint; blocked_spot bigint; pool_id bigint; context_id bigint;
 BEGIN
   PERFORM create_user_for_test('report_metrics','report-metrics@test.local');
   u:=get_user_id('report_metrics');
@@ -42,7 +43,7 @@ BEGIN
     VALUES(now(),40,'CZK',bank,p1,'manual'),(now(),80,'CZK',bank,p1,'bank'),(now(),-20,'CZK',bank,p1,'return'),
       (now(),30,'EUR',bank,p2,'bank'),(now(),-5,'EUR',bank,p2,'return'),
       (now(),25,'CZK',bank,p3,'bank'),(now(),40,'CZK',bank,p4,'bank'),(now(),-10,'CZK',bank,p4,'return');
-  INSERT INTO eshop.products(title,occasion) VALUES('Same title',occ) RETURNING id INTO product1;
+  INSERT INTO eshop.products(title,occasion,maximum) VALUES('Same title',occ,10) RETURNING id INTO product1;
   INSERT INTO eshop.products(title,occasion) VALUES('Same title',occ) RETURNING id INTO product2;
   INSERT INTO eshop.tickets(occasion,state) VALUES(occ,'paid') RETURNING id INTO ticket_id;
   INSERT INTO eshop.order_product_ticket("order",product,ticket) VALUES(o1,product1,ticket_id),(o1,product2,ticket_id),(o4,product1,NULL);
@@ -125,9 +126,42 @@ BEGIN
   PERFORM assert_eq((r->'report'->'orders'->>'total')::int,7,'all orders');
   PERFORM assert_eq(jsonb_array_length(r->'report'->'products'),2,'same names distinct IDs');
   PERFORM assert_eq((SELECT sum((x->>'confirmed_count')::int)::int FROM jsonb_array_elements(r->'report'->'products') x),3,'one item is one unit');
+  PERFORM assert_true(r->'report'->'products' @> jsonb_build_array(
+    jsonb_build_object('product_id',product1::text,'confirmed_count',2,'capacity',10),
+    jsonb_build_object('product_id',product2::text,'confirmed_count',1,'capacity',NULL)
+  ),'product maximum and unlimited product retain their confirmed counts');
   PERFORM assert_eq((r->'report'->'spots'->>'occupied')::int,1,'occupied seats');
   PERFORM assert_eq(public.format_occasion_report_text(r->'report'),r->>'data','text from same object');
   PERFORM assert_true(r->'report'->'orders'->'by_state' @> '[{"state":"unknown","count":1},{"state":"future","count":1}]','null and future state');
+  INSERT INTO eshop.blueprints(occasion,organization) VALUES(occ,org) RETURNING id INTO blueprint_id;
+  UPDATE public.forms SET blueprint=blueprint_id WHERE id=limited_form;
+  INSERT INTO eshop.blueprints(occasion,organization) VALUES(occ,org) RETURNING id INTO draft_id;
+  INSERT INTO eshop.spots(occasion,blueprint,product) VALUES(occ,draft_id,product1);
+  INSERT INTO eshop.spots(occasion,blueprint,product) VALUES(occ,blueprint_id,product1) RETURNING id INTO blocked_spot;
+  INSERT INTO eshop.blueprint_seat_bindings(blueprint,node_id,spot,blocked)
+    VALUES(blueprint_id,gen_random_uuid(),blocked_spot,true);
+  INSERT INTO eshop.spots(occasion,blueprint,product)
+    SELECT occ,blueprint_id,product1 FROM generate_series(1,3);
+  INSERT INTO public.inventory_pools(occasion,sellable_capacity) VALUES(occ,8) RETURNING id INTO pool_id;
+  INSERT INTO public.inventory_contexts(inventory_pool) VALUES(pool_id) RETURNING id INTO context_id;
+  INSERT INTO eshop.product_inventory_contexts(product,inventory_context,quantity) VALUES(product2,context_id,2);
+  INSERT INTO eshop.spots(occasion,inventory_context)
+    SELECT occ,context_id FROM generate_series(1,10);
+  SET LOCAL ROLE authenticated;
+  r:=public.get_report_ws('report-metrics');
+  RESET ROLE;
+  PERFORM assert_true(r->'report'->'products' @> jsonb_build_array(
+    jsonb_build_object('product_id',product1::text,'confirmed_count',2,'capacity',3),
+    jsonb_build_object('product_id',product2::text,'confirmed_count',1,'capacity',4)
+  ),'seat capacity excludes blocked seats and unused plans; inventory capacity honors the sellable limit and quantity');
+  INSERT INTO eshop.product_inventory_contexts(product,inventory_context,quantity) VALUES(product1,context_id,4);
+  SET LOCAL ROLE authenticated;
+  r:=public.get_report_ws('report-metrics');
+  RESET ROLE;
+  PERFORM assert_true(r->'report'->'products' @> jsonb_build_array(
+    jsonb_build_object('product_id',product1::text,'confirmed_count',2,'capacity',3),
+    jsonb_build_object('product_id',product2::text,'confirmed_count',1,'capacity',NULL)
+  ),'shared inventory does not imply a limit for each product; independent seating still counts');
   -- Daily history includes partial money while an order is still ordered,
   -- deduplicates a shared payment and excludes another occasion's transactions.
   UPDATE eshop.orders SET state='ordered',created_at='2026-10-01 22:30:00+00' WHERE id=o4;

@@ -533,6 +533,9 @@ class _ReportTabState extends State<ReportTab> {
         ),
       );
 
+  String _quantity(int count, {int? capacity}) => formatReportQuantity(
+      count, capacity: capacity, locale: Localizations.localeOf(context).toString());
+
   Widget _moneyCard(ReportMoney money) => _section(
         money.currency,
         ReportStrings.moneyHelp,
@@ -554,22 +557,22 @@ class _ReportTabState extends State<ReportTab> {
               _section(TicketBatchStrings.title,
                   TicketBatchStrings.text('explanation'), [
                 _value(TicketBatchStrings.available,
-                    '${report.ticketBatches['available']}'),
+                    _quantity(report.ticketBatches['available'] ?? 0)),
                 _value(TicketBatchStrings.sold,
-                    '${report.ticketBatches['sold_active']}'),
+                    _quantity(report.ticketBatches['sold_active'] ?? 0)),
                 _value(TicketBatchStrings.voided,
-                    '${report.ticketBatches['voided_unsold']}'),
+                    _quantity(report.ticketBatches['voided_unsold'] ?? 0)),
               ]),
           ]);
           final spots = report.spotsTotal == 0
               ? null
               : _section(ReportStrings.spots, ReportStrings.spotsHelp, [
                   _value(ReportStrings.spots,
-                      '${report.spotsOccupied} / ${report.spotsTotal}'),
-                  _value(ReportStrings.free, '${report.spotsFree}'),
+                      _quantity(report.spotsOccupied, capacity: report.spotsTotal)),
+                  _value(ReportStrings.free, _quantity(report.spotsFree)),
                   Semantics(
                     label:
-                        '${ReportStrings.spots}: ${report.spotsOccupied} / ${report.spotsTotal}',
+                        '${ReportStrings.spots}: ${_quantity(report.spotsOccupied, capacity: report.spotsTotal)}',
                     child: LinearProgressIndicator(
                       value: report.spotsOccupied / report.spotsTotal,
                       minHeight: 6,
@@ -623,11 +626,11 @@ class _ReportTabState extends State<ReportTab> {
 
   Widget _states(String title, ReportCounts counts) =>
       _section(title, ReportStrings.statesHelp, [
-        _value(title, '${counts.total}'),
+        _value(title, _quantity(counts.total)),
         for (final entry in counts.states.entries)
           Semantics(
             label:
-                '${_stateLabel(entry.key)}: ${entry.value} / ${counts.total}',
+                '${_stateLabel(entry.key)}: ${_quantity(entry.value, capacity: counts.total)}',
             child: ExcludeSemantics(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -639,7 +642,7 @@ class _ReportTabState extends State<ReportTab> {
                           child: Text(_stateLabel(entry.key),
                               style: Theme.of(context).textTheme.bodySmall)),
                       const SizedBox(width: 12),
-                      Text('${entry.value}',
+                      Text(_quantity(entry.value),
                           style: Theme.of(context).textTheme.labelLarge),
                     ]),
                     const SizedBox(height: 8),
@@ -807,26 +810,26 @@ class _ReportTabState extends State<ReportTab> {
                           children: [
                             _summary(
                               ReportStrings.orders,
-                              '${r.orders.total}',
+                              _quantity(r.orders.total),
                               width,
                             ),
                             if (ReportStrings.hasTickets)
                               _summary(
                                 ReportStrings.tickets,
-                                '${r.tickets.total}',
+                                _quantity(r.tickets.total),
                                 width,
                               ),
                             if (r.spotsTotal > 0)
                               _summary(
                                 ReportStrings.spots,
-                                '${r.spotsOccupied} / ${r.spotsTotal}',
+                                _quantity(r.spotsOccupied, capacity: r.spotsTotal),
                                 width,
                               ),
                             if (r.formCapacityTotal > 0)
                               _summary(
                                 ReportStrings.formOccupancy(
                                     hasSeats: r.spotsTotal > 0),
-                                '${r.formCapacityOccupied} / ${r.formCapacityTotal}',
+                                _quantity(r.formCapacityOccupied, capacity: r.formCapacityTotal),
                                 width,
                               ),
                             for (final m in r.money)
@@ -854,7 +857,7 @@ class _ReportTabState extends State<ReportTab> {
                       Semantics(
                         liveRegion: true,
                         child: Text(
-                          '${ReportStrings.metric(w.key)} (${w.value})',
+                          '${ReportStrings.metric(w.key)} (${_quantity(w.value)})',
                         ),
                       ),
                     _section(
@@ -875,6 +878,43 @@ class _ReportTabState extends State<ReportTab> {
   Widget _products(List<ReportProduct> products) => LayoutBuilder(
         builder: (context, constraints) {
           if (products.isEmpty) return Text(ReportStrings.empty);
+          final confirmed = ReportStrings.confirmedQuantity;
+          final capacity = ReportStrings.productCapacity;
+          final header = products.any((p) => p.capacity != null)
+              ? '$confirmed / $capacity'
+              : confirmed;
+          Widget quantity(ReportProduct product, {bool compact = false}) {
+            final limit = product.capacity;
+            final value = _quantity(product.count, capacity: limit);
+            final label = limit == null ? confirmed : header;
+            return Semantics(
+              label: limit == null
+                  ? '$confirmed: $value'
+                  : '$confirmed: ${_quantity(product.count)}, $capacity: ${_quantity(limit)}',
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: compact
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.end,
+                children: [
+                  Text(compact ? '$label: $value' : value,
+                      style: Theme.of(context).textTheme.labelLarge),
+                  if (limit != null && limit > 0) ...[
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: LinearProgressIndicator(
+                        value: (product.count / limit).clamp(0.0, 1.0),
+                        minHeight: 3,
+                        borderRadius: BorderRadius.circular(2),
+                        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }
           if (constraints.maxWidth < 600 ||
               MediaQuery.textScalerOf(context).scale(1) > 1.4) {
             return Column(
@@ -891,7 +931,7 @@ class _ReportTabState extends State<ReportTab> {
                           p.title,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        Text('${ReportStrings.count}: ${p.count}'),
+                        quantity(p, compact: true),
                       ],
                     ),
                   ),
@@ -904,7 +944,7 @@ class _ReportTabState extends State<ReportTab> {
             columnWidths: const {
               0: FlexColumnWidth(2),
               1: FlexColumnWidth(4),
-              2: FlexColumnWidth(),
+              2: FlexColumnWidth(2),
             },
             defaultVerticalAlignment: TableCellVerticalAlignment.top,
             children: [
@@ -912,7 +952,7 @@ class _ReportTabState extends State<ReportTab> {
                 children: [
                   cell(ReportStrings.type),
                   cell(ReportStrings.product),
-                  cell(ReportStrings.count),
+                  Align(alignment: AlignmentDirectional.centerEnd, child: cell(header)),
                 ],
               ),
               for (final p in products)
@@ -920,7 +960,7 @@ class _ReportTabState extends State<ReportTab> {
                   children: [
                     cell(p.typeTitle ?? ReportStrings.noType),
                     cell(p.title),
-                    cell('${p.count}'),
+                    Padding(padding: const EdgeInsets.all(8), child: quantity(p)),
                   ],
                 ),
             ],

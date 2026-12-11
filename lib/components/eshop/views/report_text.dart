@@ -11,10 +11,12 @@ String formatReportText(OccasionReport report, {String? locale}) {
     ..writeln(report.title)
     ..writeln(
         DateFormat.yMd(locale).add_jm().format(report.generatedAt.toLocal()));
+  String quantity(int count, {int? capacity}) =>
+      formatReportQuantity(count, capacity: capacity, locale: locale);
   void counts(String title, ReportCounts counts) {
-    text.writeln('$title: ${counts.total}');
+    text.writeln('$title: ${quantity(counts.total)}');
     for (final entry in counts.states.entries) {
-      text.writeln('  ${ReportStrings.state(entry.key)}: ${entry.value}');
+      text.writeln('  ${ReportStrings.state(entry.key)}: ${quantity(entry.value)}');
     }
   }
 
@@ -23,23 +25,23 @@ String formatReportText(OccasionReport report, {String? locale}) {
   if (report.spotsTotal > 0) {
     text
       ..writeln(
-          '${ReportStrings.spots}: ${report.spotsOccupied} / ${report.spotsTotal}')
-      ..writeln('${ReportStrings.free}: ${report.spotsFree}');
+          '${ReportStrings.spots}: ${quantity(report.spotsOccupied, capacity: report.spotsTotal)}')
+      ..writeln('${ReportStrings.free}: ${quantity(report.spotsFree)}');
   }
   if (report.formCapacityTotal > 0) {
     final label = ReportStrings.formOccupancy(hasSeats: report.spotsTotal > 0);
     text.writeln(
-        '$label: ${report.formCapacityOccupied} / ${report.formCapacityTotal}');
+        '$label: ${quantity(report.formCapacityOccupied, capacity: report.formCapacityTotal)}');
   }
   if ((report.ticketBatches['total'] ?? 0) > 0) {
     text.writeln(
-        '${TicketBatchStrings.title}: ${report.ticketBatches['total']}');
+        '${TicketBatchStrings.title}: ${quantity(report.ticketBatches['total'] ?? 0)}');
     text.writeln(
-        '${TicketBatchStrings.available}: ${report.ticketBatches['available']}');
+        '${TicketBatchStrings.available}: ${quantity(report.ticketBatches['available'] ?? 0)}');
     text.writeln(
-        '${TicketBatchStrings.sold}: ${report.ticketBatches['sold_active']}');
+        '${TicketBatchStrings.sold}: ${quantity(report.ticketBatches['sold_active'] ?? 0)}');
     text.writeln(
-        '${TicketBatchStrings.voided}: ${report.ticketBatches['voided_unsold']}');
+        '${TicketBatchStrings.voided}: ${quantity(report.ticketBatches['voided_unsold'] ?? 0)}');
   }
   for (final money in report.money) {
     text
@@ -59,7 +61,7 @@ String formatReportText(OccasionReport report, {String? locale}) {
       ..writeln(ReportStrings.orderTimelineHelp);
     for (final day in report.ticketDays) {
       text.writeln(
-          '${DateFormat.yMd(locale).format(day.day)} ${day.currency}: ${day.count}');
+          '${DateFormat.yMd(locale).format(day.day)} ${day.currency}: ${quantity(day.count)}');
     }
     text
       ..writeln()
@@ -76,7 +78,7 @@ String formatReportText(OccasionReport report, {String? locale}) {
     ..writeln(ReportStrings.productsHelp);
   for (final product in report.products) {
     text.writeln(
-        '${product.typeTitle ?? ReportStrings.noType} / ${product.title}: ${product.count}');
+        '${product.typeTitle ?? ReportStrings.noType} / ${product.title}: ${quantity(product.count, capacity: product.capacity)}');
   }
   text
     ..writeln()
@@ -85,7 +87,7 @@ String formatReportText(OccasionReport report, {String? locale}) {
     ..writeln(ReportStrings.moneyHelp)
     ..writeln(ReportStrings.moneyDetails);
   for (final warning in report.warnings.entries) {
-    text.writeln('${ReportStrings.metric(warning.key)} (${warning.value})');
+    text.writeln('${ReportStrings.metric(warning.key)} (${quantity(warning.value)})');
   }
   return text.toString();
 }

@@ -1,4 +1,8 @@
 {
+  "OccasionReport": {
+    "confirmedQuantity": "Підтверджено",
+    "productCapacity": "Місткість"
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Ліміт на учасника",
     "limitUnits": {
