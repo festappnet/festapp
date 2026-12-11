@@ -6,6 +6,10 @@ independent recovery. The controls apply to the shared canonical backend.
 Confirm the tenant and database with the
 [backend access skill](../../../.agents/skills/festapp-backend-access/SKILL.md).
 
+Production OpenSSH requires named accounts. Direct SSH login as `root` is
+disabled. The cutover verified a fresh named connection, rejection of the
+legacy root identity, independent Hetzner recovery and public health probes.
+
 ## Named SSH administration
 
 1. Authenticate to the existing Festapp SSH application in Cloudflare Access
@@ -45,25 +49,22 @@ cutover, record the result without credentials and sign out after verification.
 The standard console check requires no server restart. Keep the public SSH
 firewall rule closed for IPv4 and IPv6.
 
-## Retire the existing machine access
+## Administration dependencies
 
-The named route and the legacy privileged alias coexist during the migration.
-Regular host monitoring and scheduled backups run on the server. Review and
-move the remaining operator-initiated callers before removing the legacy alias:
+Regular host monitoring and scheduled backups run on the server. Use the
+named administration transport for operator-initiated tools. The canonical
+SQL helper serves client-sync catalog checks and privileged cutovers.
+Preserve its existing authorization and tenant checks. A machine diagnostic
+must use fixed read-only queries with only the required database privileges.
 
-- The canonical SQL helper serves client-sync catalog checks and privileged
-  cutovers. Run privileged operations under named administration with their
-  existing authorization and tenant checks. A machine diagnostic must use fixed
-  read-only queries with only the required database privileges.
-- The release surface and RPC contract audits read PostgreSQL catalogs.
-  Verify any retained live audit with named administration. Keep its explicit
-  database validation and read-only operation.
-- Asset inventory, verified copy and historical rehearsal backup and restore
-  commands are separately authorized operator tools. Verify their retained use
-  cases with named administration before retiring their old transport. Run
-  restoration against an isolated target.
-- Email queue interventions and runtime deployments require named administration
-  and their existing release and queue safeguards.
+The release surface and RPC contract audits read PostgreSQL catalogs.
+Preserve their explicit isolated database validation and read-only operation.
+Asset inventory, verified copy and historical rehearsal backup and restore
+commands require separate authorization. Run restoration against an
+isolated target. Preserve release and queue safeguards for email interventions
+and runtime deployments.
+
+## SSH configuration changes
 
 Use a protected copy of the running SSH configuration for rollback. Validate
 the new configuration with `sshd -t` and verify the effective configuration
@@ -74,7 +75,6 @@ is refused. Verify the firewall and production health from outside the server.
 If the new connection fails, restore the saved configuration through the
 verified session and repeat the original connectivity check.
 
-After verification, retire the old client alias, SSH key authorization and
-dedicated Service Auth policy and token if they have no remaining consumers.
-Update the backend access skill and dependent tools to agree with the live
-configuration.
+Keep rollback evidence in the protected operations record. Record the
+effective SSH rules and the result of the named, recovery and production
+checks there.
