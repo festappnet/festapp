@@ -12,6 +12,7 @@ async function fixture(t) {
   const root=await mkdtemp(path.join(tmpdir(),'festapp-split-shell-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const resources={'flutter':'<html>Flutter app</html>',webclient:'<html>Public form</html>',
+    'occasion-card-preview.html':'<main id="preview"></main>',
     'main.dart.js':'main','main.dart.js_1.part.js':'deferred','flutter.js':'loader',
     'flutter_bootstrap.js':'bootstrap','festapp_update_prompt.js':'recovery',
     'festapp-version.json':JSON.stringify({version:'1.2.3+4',main:'main.dart.1.2.3-4.js'}),
@@ -124,6 +125,19 @@ test('first Flutter navigation prepares the shell without a prior query',async t
   assert.match(await (await f.navigate('/event/news')).text(),/Flutter app/);
   assert.ok(f.cached().includes('/main.dart.1.2.3-4.js'));
   f.offline(true);assert.match(await (await f.navigate('/event/news')).text(),/Flutter app/);
+});
+
+test('a controlled occasion card preview loads its own document on both routes',async t=>{
+  const f=await fixture(t);await f.lifecycle('install');
+  await f.message({type:'FESTAPP_QUERY_BUILD_VERSION',runtime:'flutter'},'/event/news');
+  const document='<main id="preview"></main>';
+  f.offline(true);
+  assert.equal(await (await f.navigate('/occasion-card-preview.html')).text(),document);
+  assert.equal(await (await f.navigate('/occasion-card-preview')).text(),document);
+  f.stores.get('festapp-app-shell-1.2.3+4').delete('https://app.test/occasion-card-preview.html');
+  assert.equal((await f.navigate('/occasion-card-preview.html')).type,'error');
+  f.offline(false);
+  assert.equal(await (await f.navigate('/occasion-card-preview.html')).text(),document);
 });
 
 test('a fresh app cache never imports a previous deployment font from HTTP cache',async t=>{

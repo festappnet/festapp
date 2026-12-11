@@ -541,6 +541,9 @@ self.addEventListener('activate', (event) => {
 
 function cachedNavigationTarget(pathname) {
   if (resolveScannerRoute(pathname)) return WEB_CLIENT_ENTRY;
+  if (pathname === '/occasion-card-preview' || pathname === '/occasion-card-preview.html') {
+    return '/occasion-card-preview.html';
+  }
   const normalizedPath = pathname.endsWith('/') ? pathname : pathname + '/';
   if (STANDALONE_DOCUMENT_PATHS.has(normalizedPath)) {
     return normalizedPath;
