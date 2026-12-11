@@ -45,7 +45,7 @@ Deno.test('only the font rendering owners receive the dedicated font capability'
   for (const service of ['download-ticket','preview-ticket-layout','process-email-queue','ticket-transfer']) {
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)), environment);
   }
-  for (const service of ['confirm-account-deletion','send-tickets','fetch-http-data','unknown']) {
+  for (const service of ['confirm-account-deletion','send-tickets','unknown']) {
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)), {DEFAULT_EMAIL:'sender'});
   }
 });
@@ -53,7 +53,7 @@ Deno.test('only the font rendering owners receive the dedicated font capability'
 Deno.test('only account confirmation receives the dedicated asset deletion capability', () => {
   const environment = { ASSET_CLEANUP_SERVICE_SECRET: 'delete-fixture', DEFAULT_EMAIL: 'sender' };
   assertEquals(Object.fromEntries(emailWorkerEnvironment('confirm-account-deletion', environment)), environment);
-  for (const service of ['request-account-deletion','process-email-queue','download-ticket','fetch-http-data','unknown']) {
+  for (const service of ['request-account-deletion','process-email-queue','download-ticket','unknown']) {
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service, environment)), { DEFAULT_EMAIL: 'sender' });
   }
 });
@@ -61,7 +61,7 @@ Deno.test('only account confirmation receives the dedicated asset deletion capab
 Deno.test('only the first-party MCP broker receives the protected tenant registry', () => {
   const environment = { FESTAPP_MCP_TENANTS_JSON: 'secret registry', DEFAULT_EMAIL: 'sender' };
   assertEquals(Object.fromEntries(emailWorkerEnvironment('mcp-session-exchange', environment)), environment);
-  for (const service of ['process-email-queue', 'google-auth-start', 'fetch-http-data', 'unknown']) {
+  for (const service of ['process-email-queue', 'google-auth-start',  'unknown']) {
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service, environment)), { DEFAULT_EMAIL: 'sender' });
   }
 });
@@ -78,7 +78,7 @@ Deno.test('only Wallet owners receive signing credentials and only its public ha
   const environment={GOOGLE_WALLET_SERVICE_ACCOUNT:'private-fixture',GOOGLE_WALLET_ALLOWED_ORIGINS:'https://tenant.invalid',DEFAULT_EMAIL:'sender'};
   assertEquals(Object.fromEntries(emailWorkerEnvironment('ticket-wallet',environment)),environment);
   assertEquals(Object.fromEntries(emailWorkerEnvironment('sync-ticket-wallet',environment)),{GOOGLE_WALLET_SERVICE_ACCOUNT:'private-fixture',DEFAULT_EMAIL:'sender'});
-  for(const service of ['payment-operation','process-email-queue','send-custom-email','fetch-http-data','unknown'])
+  for(const service of ['payment-operation','process-email-queue','send-custom-email','unknown'])
     assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{DEFAULT_EMAIL:'sender'});
 });
 
@@ -86,7 +86,7 @@ Deno.test('Apple signing inputs only reach Wallet adapters, never email or other
  const environment={APPLE_WALLET_CREDENTIALS:'protected',APPLE_WALLET_WEB_SERVICE_URL:'https://api.festapp.net/functions/v1/apple-wallet',TICKET_WALLET_ALLOWED_ORIGINS:'https://vstupenky.online',DEFAULT_EMAIL:'sender'};
  assertEquals(Object.fromEntries(emailWorkerEnvironment('ticket-wallet',environment)),environment);
  for(const service of ['sync-ticket-wallet','apple-wallet'])assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{APPLE_WALLET_CREDENTIALS:'protected',APPLE_WALLET_WEB_SERVICE_URL:environment.APPLE_WALLET_WEB_SERVICE_URL,DEFAULT_EMAIL:'sender'});
- for(const service of ['process-email-queue','send-custom-email','fetch-http-data','payment-operation','unknown'])assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{DEFAULT_EMAIL:'sender'});
+ for(const service of ['process-email-queue','send-custom-email','payment-operation','unknown'])assertEquals(Object.fromEntries(emailWorkerEnvironment(service,environment)),{DEFAULT_EMAIL:'sender'});
 });
 
 Deno.test("buyer email producer receives only its email payload key", () => {
@@ -104,5 +104,25 @@ Deno.test("existing sealed order, payment and Wallet consumers retain the payloa
   }
   for (const service of ["unregistered", "send-tickets", "send-custom-email", "email-provider-events"]) {
     assertEquals(emailWorkerEnvironment(service, environment), [], service);
+  }
+});
+
+Deno.test("caller-scoped workers receive only public inputs and runtime metadata", () => {
+  const publicInputs = {
+    SUPABASE_URL: "https://api.fixture.invalid",
+    SUPABASE_ANON_KEY: "fixture-public-key",
+    DENO_TLS_CA_STORE: "system,mozilla",
+  };
+  for (const service of ["fetch-http-data", "probe-complianz", "report-exchange-rates"]) {
+    const expected = { ...publicInputs, SUPABASE_FUNCTION_SLUG: service };
+    assertEquals(Object.fromEntries(emailWorkerEnvironment(service, {
+      ...expected,
+      SUPABASE_SERVICE_ROLE_KEY: "fixture-service-role",
+      SUPABASE_DB_URL: "fixture-database",
+      JWT_SECRET: "fixture-signing-key",
+      STRIPE_SECRET_KEY: "fixture-provider",
+      DEFAULT_EMAIL: "unused-service-default",
+      FUTURE_PRIVILEGED_INPUT: "fixture-unknown-secret",
+    })), expected);
   }
 });
