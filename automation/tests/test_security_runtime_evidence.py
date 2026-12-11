@@ -44,13 +44,22 @@ class RuntimeEvidenceTest(unittest.TestCase):
    folder=Path(tmp);(folder/'.env').write_text('FESTAPP_RUNTIME_DATABASE=festapp_rehearsal_20260909220601\nSECRET=fixture-never-serialize\n')
    def command(args):
     if 'compose' in args:return 'owned-container\n'
-    if 'inspect' in args:return json.dumps([{'Name':'db','Config':{'Env':['SECRET=fixture-never-serialize']},'State':{'Running':True,'OOMKilled':False},'RestartCount':2}])
+    if 'inspect' in args:return json.dumps([
+     {'Name':'db','Config':{'Env':['SECRET=fixture-never-serialize']},'State':{'Running':True,'OOMKilled':False},'RestartCount':2},
+     {'Name':'cache-init','Config':{'Labels':{'com.docker.compose.service':'functions-cache-init'}},
+      'State':{'Running':False,'OOMKilled':False,'Status':'exited','ExitCode':0},'RestartCount':0},
+     {'Name':'cache-init-failed','Config':{'Labels':{'com.docker.compose.service':'functions-cache-init'}},
+      'State':{'Running':False,'OOMKilled':False,'Status':'exited','ExitCode':1},'RestartCount':0},
+     {'Name':'rest','Config':{'Labels':{'com.docker.compose.service':'rest'}},
+      'State':{'Running':False,'OOMKilled':False,'Status':'exited','ExitCode':0},'RestartCount':0},
+    ])
     if 'psql' in args:return 'BEGIN\n'+json.dumps({'connections':12,'active':2,'idle_in_transaction':0,'long_transactions':0,'max_connections':100,'reserved_connections':3})+'\nCOMMIT\n'
     raise AssertionError(args)
    with patch.object(m,'COMPOSE',folder),patch.object(m,'OUTPUT',folder/'runtime.json'),patch.object(m.os,'geteuid',return_value=0),patch.object(m.os,'uname',return_value=types.SimpleNamespace(nodename='festapp-supabase-rehearsal-01')),patch.object(m,'command',side_effect=command),patch.object(m,'latest',return_value=time.time()):
     m.main()
    data=(folder/'runtime.json').read_text();self.assertNotIn('fixture-never-serialize',data)
    result=json.loads(data);self.assertTrue(result['ok']);self.assertEqual(result['longTransactions'],0);self.assertEqual(result['containers'][0]['restarts'],2)
+   self.assertEqual([container['name'] for container in result['containers']],['db','cache-init-failed','rest'])
  def test_database_failure_still_keeps_host_and_native_edge_capacity_evidence(self):
   with tempfile.TemporaryDirectory() as tmp:
    folder=Path(tmp);(folder/'.env').write_text('FESTAPP_RUNTIME_DATABASE=festapp_rehearsal_20260909220601\n')

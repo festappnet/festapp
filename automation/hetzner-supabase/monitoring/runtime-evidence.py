@@ -72,6 +72,14 @@ def edge_counters(text, now):
  assert data['version']==1 and 0<=now*1000-data['at']<=180000,'stale or future Edge counters'
  return {k:data[k] for k in fields}
 
+def completed_functions_cache_init(container):
+ state=container['State']
+ labels=container.get('Config',{}).get('Labels') or {}
+ return (labels.get('com.docker.compose.service')=='functions-cache-init'
+         and state.get('Status')=='exited' and state.get('ExitCode')==0
+         and not state.get('OOMKilled'))
+
+
 def main():
  assert os.geteuid()==0 and os.uname().nodename.split('.')[0]=='festapp-supabase-rehearsal-01'
  env=dict(line.split('=',1) for line in (COMPOSE/'.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
@@ -80,7 +88,8 @@ def main():
  try:
   ids=command(['docker','compose','ps','-aq']).split()
   assert ids
-  containers=json.loads(command(['docker','inspect',*ids]))
+  containers=[c for c in json.loads(command(['docker','inspect',*ids]))
+              if not completed_functions_cache_init(c)]
   result['containers']=[{'name':c['Name'],'running':c['State']['Running'],'oom':c['State']['OOMKilled'],'restarts':c['RestartCount']} for c in containers]
   try:
    sample=resource_sample(containers)
