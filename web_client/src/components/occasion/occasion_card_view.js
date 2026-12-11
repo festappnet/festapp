@@ -43,22 +43,35 @@ export function createOccasionCardView(occasion, { isPresent = false, isPast = f
     const dateStr = start && end && Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
         ? TimeHelper.getMinimalisticDateRange(start, end, locale) : '';
 
-    const infoRow = document.createElement('div');
-    infoRow.className = 'oc-info-row';
+    if (dateStr) {
+        const date = document.createElement('div');
+        date.className = 'oc-date';
+        date.textContent = dateStr;
+        header.appendChild(date);
+    }
 
-    const infoDiv = document.createElement('div');
-    infoDiv.className = 'oc-info';
+    const title = document.createElement('div');
+    title.className = 'oc-title';
+    title.textContent = occasion.title || '';
 
-    const dateDiv = document.createElement('div');
-    dateDiv.className = 'oc-date';
-    dateDiv.textContent = dateStr;
+    const footer = document.createElement('div');
+    footer.className = 'oc-footer';
+    const formFeature = FeatureService.getFeatureDetails(FeatureConstants.form, occasion.features);
+    const price = formFeature?.external_price ?? formFeature?.formExternalPrice;
+    if (price) {
+        header.appendChild(title);
+        footer.classList.add('oc-footer--priced');
+        const badge = document.createElement('div');
+        badge.className = 'oc-price-badge';
+        badge.textContent = String(price).replace(
+            /(\p{Nd})[ \t]+(?=(?:Kč|CZK|EUR|\p{Sc})(?!\p{L}))/gu,
+            '$1\u00a0',
+        );
+        footer.appendChild(badge);
+    } else {
+        footer.appendChild(title);
+    }
 
-    const titleDiv = document.createElement('div');
-    titleDiv.className = 'oc-title';
-    titleDiv.textContent = occasion.title || '';
-
-    if (dateStr) infoDiv.appendChild(dateDiv);
-    infoDiv.appendChild(titleDiv);
     if (href) {
         const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         arrow.classList.add('oc-arrow');
@@ -70,23 +83,10 @@ export function createOccasionCardView(occasion, { isPresent = false, isPast = f
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         path.setAttribute('d', 'M4 12h15m-6-6 6 6-6 6');
         arrow.appendChild(path);
-        infoDiv.appendChild(arrow);
-    }
-    infoRow.appendChild(infoDiv);
-
-    const formFeature = FeatureService.getFeatureDetails(FeatureConstants.form, occasion.features);
-    const price = formFeature?.external_price ?? formFeature?.formExternalPrice;
-    if (price) {
-         const badge = document.createElement('div');
-         badge.className = 'oc-price-badge';
-         badge.textContent = String(price).replace(
-             /(\p{Nd})[ \t]+(?=(?:Kč|CZK|EUR|\p{Sc})(?!\p{L}))/gu,
-             '$1\u00a0',
-         );
-         infoRow.appendChild(badge);
+        footer.appendChild(arrow);
     }
 
-    header.appendChild(infoRow);
+    header.appendChild(footer);
     card.appendChild(header);
 
     return card;
