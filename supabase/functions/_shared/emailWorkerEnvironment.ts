@@ -11,11 +11,25 @@ const payloadWorkers = new Set([
   'stripe-webhook', 'sync-ticket-wallet', 'ticket-wallet', 'waitlist-commands',
 ]);
 
-/** Provider and bank-control credentials belong only to their authenticated workers. */
+// These workers forward caller identity or read public data without a privileged client.
+const callerScopedWorkers = new Set([
+  'fetch-http-data', 'probe-complianz', 'report-exchange-rates',
+]);
+const callerScopedEnvironment = new Set([
+  'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_FUNCTION_SLUG',
+  'DENO_TLS_CA_STORE',
+]);
+
+/** Limit provider, application and database credentials to their worker owners. */
 export function emailWorkerEnvironment(
   service: string,
   environment: Record<string, string>,
 ): Array<[string, string]> {
+  if (callerScopedWorkers.has(service)) {
+    return Object.entries(environment).filter(([name]) =>
+      callerScopedEnvironment.has(name)
+    );
+  }
   const control = ['bank-sync-manage', 'bank-sync-reconcile'].includes(service);
   return Object.entries(environment).filter(([name]) => {
     if (['APPLE_WALLET_CREDENTIALS','APPLE_WALLET_WEB_SERVICE_URL'].includes(name)) return ['ticket-wallet','sync-ticket-wallet','apple-wallet'].includes(service);
