@@ -353,6 +353,19 @@ class FormStrings {
       'FeatureFormSettings.inheritedPaymentDeadline'.tr(
         args: [formatDisplayNumber(days)],
       );
+  static String get immediatePaymentReminder =>
+      'FeatureFormSettings.immediatePaymentReminder'.tr();
+  static String get openOccasionPaymentDefaults =>
+      'FeatureFormSettings.openOccasionPaymentDefaults'.tr();
+  static String get occasionPaymentDefaultsTitle =>
+      'FeatureFormSettings.occasionPaymentDefaultsTitle'.tr();
+  static String get noBankPaymentTiming =>
+      'FeatureFormSettings.noBankPaymentTiming'.tr();
+  static String get retryPaymentTiming =>
+      'FeatureFormSettings.retryPaymentTiming'.tr();
+  static String paymentReminderTiming(num days, {required bool inherited}) =>
+      'FeatureFormSettings.${inherited ? 'inheritedReminderTiming' : 'customReminderTiming'}'
+          .tr(args: [formatDisplayNumber(days)]);
   static String get invalidPaymentDeadline =>
       'FeatureFormSettings.invalidPaymentDeadline'.tr();
   static String methodDisabled(String method) =>

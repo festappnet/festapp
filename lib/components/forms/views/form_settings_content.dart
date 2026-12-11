@@ -1,3 +1,6 @@
+import '../../occasion_settings/occasion_feature_navigation.dart';
+import '../form_payment_timing.dart';
+import 'payment_timing_overview.dart';
 import 'form_availability_status.dart';
 import 'form_bank_account_picker.dart';
 import 'form_settings_section.dart';
@@ -172,7 +175,9 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
 
   String _reminderMode = 'inherit';
   final _reminderDaysController = TextEditingController();
-  late FormFeature _formFeature;
+  FormFeature get _formFeature =>
+      FeatureService.getFeatureDetails(FeatureConstants.form) as FormFeature? ??
+      FormFeature(code: FeatureConstants.form);
   String? _linkError;
   String? _savedLink;
   bool _isLoading = true;
@@ -280,8 +285,6 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     ]) {
       controller.addListener(_changed);
     }
-    _formFeature =
-        FeatureService.getFeatureDetails(FeatureConstants.form) as FormFeature;
   }
 
   @override
@@ -438,11 +441,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
       _bankEnabled = payments.bankEnabled;
       _cashEnabled = payments.cashEnabled;
       _cashInstructionsController.text = payments.cashInstructions;
-      _deadlineMode =
-          _form!.definition.data?['payment_deadline']?['mode'] as String? ??
-          (_form!.definition.deadlineDurationSeconds == null
-              ? 'inherit'
-              : 'custom');
+      _deadlineMode = FormPaymentTiming.deadlineModeOf(form.definition);
       _paymentConnections
         ..clear()
         ..addAll(payments.connections);
@@ -1322,10 +1321,9 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
           : FormStrings.customPaymentDeadline(customSeconds / 86400);
     }
     return FormStrings.inheritedPaymentDeadline(
-      _form!.definition.effectiveDeadlineDurationSeconds(
-            occasionDefault: _formFeature.deadlineDurationSeconds,
-          ) /
-          86400,
+      (_formFeature.deadlineDurationSeconds ??
+              FormPaymentTiming.defaultDeadline) /
+          FormPaymentTiming.secondsPerDay,
     );
   }
 
@@ -1631,121 +1629,197 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
       ? _defaultReminders
       : _reminderMode == 'enabled';
 
-  Widget _buildCustomerEmailSettings() {
+  FormPaymentTiming get _paymentTiming {
+    final rawLead = _reminderDaysController.text;
+    final validLead = _validateReminder(rawLead) == null;
+    final days = validLead ? DecimalInput.tryParse(rawLead) : null;
+    final seconds = days == null
+        ? null
+        : days * FormPaymentTiming.secondsPerDay;
+    return FormPaymentTiming.resolve(
+      occasion: _formFeature,
+      deadlineMode: _deadlineMode,
+      deadlineOverride: _customDeadlineSeconds,
+      bankPayment: _bankEnabled && !_cashEnabled,
+      reminderEnabledOverride: _reminderMode == 'inherit'
+          ? null
+          : _reminderMode == 'enabled',
+      reminderLeadOverride: seconds?.isFinite == true ? seconds!.round() : null,
+      validReminderLead: validLead && (seconds?.isFinite ?? true),
+    );
+  }
+
+  TabsRouter? _occasionSettingsRouter(BuildContext context) {
+    if (!RightsService.hasCapability(
+      AuthorizationCapabilities.navigationOccasionSettings,
+    )) {
+      return null;
+    }
+    RoutingController? router = context
+        .dependOnInheritedWidgetOfExactType<RouterScope>()
+        ?.controller;
+    while (router != null) {
+      if (router is TabsRouter &&
+          router.routeData.name == ReservationsTabsRoute.name) {
+        return router;
+      }
+      router = router.parent<RoutingController>();
+    }
+    return null;
+  }
+
+  Widget _buildCustomerEmailSettings(BuildContext context) {
     final defaultReminders = _defaultReminders;
+    final timing = _paymentTiming;
+    final settingsRouter = _occasionSettingsRouter(context);
+    final lead = timing.reminderSeconds;
     final reminderSummary = !_remindersEnabled
         ? FormStrings.reminderSummaryOff
         : _reminderMode == 'inherit'
         ? FormStrings.reminderSummaryInherited
         : FormStrings.reminderSummaryOn;
-    return FormSettingsSection(
-      title: FormStrings.customerEmails,
-      controller: _customerEmailSection,
-      summary: [
-        reminderSummary,
-        if (_bankEnabled) FormStrings.paymentQrSummary(_showPaymentQrInEmail),
-      ].join(' · '),
-      children: [
-        DropdownButtonFormField<String>(
-          value: _reminderMode,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: FormStrings.labelEnableReminders,
-            border: const OutlineInputBorder(),
-          ),
-          items: [
-            DropdownMenuItem(
-              value: 'inherit',
-              child: Text(FormStrings.inheritReminder(defaultReminders)),
-            ),
-            DropdownMenuItem(
-              value: 'enabled',
-              child: Text(FormStrings.remindersOn),
-            ),
-            DropdownMenuItem(
-              value: 'disabled',
-              child: Text(FormStrings.remindersOff),
-            ),
-          ],
-          onChanged: _canEdit
-              ? (value) => setState(() => _reminderMode = value!)
-              : null,
-        ),
-        if (_remindersEnabled ||
-            _validateReminder(_reminderDaysController.text) != null) ...[
-          const SizedBox(height: 24),
-          TextFormField(
-            key: _reminderField,
-            focusNode: _reminderFocus,
-            enabled: _canEdit,
-            controller: _reminderDaysController,
-            decoration: InputDecoration(
-              labelText: FormStrings.labelReminderInterval,
-              border: const OutlineInputBorder(),
-              helperText: FormStrings.inheritDays(
-                (_formFeature.reminderIntervalSeconds ?? 86400) / 86400,
-              ),
-              helperMaxLines: 4,
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            validator: _validateReminder,
-          ),
-        ],
-
-        const SizedBox(height: 16),
-        Text(
-          FormStrings.helperCommunicationTone,
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 24),
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: _communicationTone,
-          decoration: InputDecoration(
-            labelText: FormStrings.labelCommunicationTone,
-            border: const OutlineInputBorder(),
-          ),
-          items: [
-            DropdownMenuItem(
-              value: 'inherit',
-              child: Text(
-                FormStrings.toneInherit(
-                  _unitTone == 'informal'
-                      ? FormStrings.toneInformal
-                      : FormStrings.toneFormal,
+    return ListenableBuilder(
+      listenable: _customerEmailSection,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FormSettingsSection(
+            title: FormStrings.customerEmails,
+            controller: _customerEmailSection,
+            summary: [
+              reminderSummary,
+              if (_bankEnabled &&
+                  timing.remindersEnabled &&
+                  timing.deadlineSeconds != null &&
+                  lead != null)
+                FormStrings.paymentReminderTiming(
+                  lead / FormPaymentTiming.secondsPerDay,
+                  inherited: timing.reminderLeadInherited,
                 ),
+              if (_bankEnabled)
+                FormStrings.paymentQrSummary(_showPaymentQrInEmail),
+            ].join(' · '),
+            children: [
+              DropdownButtonFormField<String>(
+                value: _reminderMode,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: FormStrings.labelEnableReminders,
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'inherit',
+                    child: Text(FormStrings.inheritReminder(defaultReminders)),
+                  ),
+                  DropdownMenuItem(
+                    value: 'enabled',
+                    child: Text(FormStrings.remindersOn),
+                  ),
+                  DropdownMenuItem(
+                    value: 'disabled',
+                    child: Text(FormStrings.remindersOff),
+                  ),
+                ],
+                onChanged: _canEdit
+                    ? (value) => setState(() => _reminderMode = value!)
+                    : null,
               ),
-            ),
-            DropdownMenuItem(
-              value: 'formal',
-              child: Text(FormStrings.toneFormal),
-            ),
-            DropdownMenuItem(
-              value: 'informal',
-              child: Text(FormStrings.toneInformal),
-            ),
-          ],
-          onChanged: _canEdit
-              ? (value) {
-                  if (value != null) {
-                    setState(() {
-                      _communicationTone = value;
-                    });
-                  }
-                }
-              : null,
-        ),
+              if (_remindersEnabled ||
+                  _validateReminder(_reminderDaysController.text) != null) ...[
+                const SizedBox(height: 24),
+                TextFormField(
+                  key: _reminderField,
+                  focusNode: _reminderFocus,
+                  enabled: _canEdit,
+                  controller: _reminderDaysController,
+                  decoration: InputDecoration(
+                    labelText: FormStrings.labelReminderInterval,
+                    border: const OutlineInputBorder(),
+                    helperText: FormStrings.inheritDays(
+                      (_formFeature.reminderIntervalSeconds ?? 86400) / 86400,
+                    ),
+                    helperMaxLines: 4,
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: _validateReminder,
+                ),
+              ],
 
-        if (_bankEnabled) ...[
-          const SizedBox(height: 16),
-          PaymentQrEmailSetting(
-            value: _showPaymentQrInEmail,
-            onChanged: _canEdit
-                ? (value) => setState(() => _showPaymentQrInEmail = value)
-                : null,
+              if (settingsRouter != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => openOccasionFeatureSettings(
+                      context,
+                      FeatureConstants.form,
+                      tabsRouter: settingsRouter,
+                    ),
+                    icon: const Icon(Icons.tune, size: 18),
+                    label: Text(FormStrings.openOccasionPaymentDefaults),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Text(
+                FormStrings.helperCommunicationTone,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 24),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _communicationTone,
+                decoration: InputDecoration(
+                  labelText: FormStrings.labelCommunicationTone,
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'inherit',
+                    child: Text(
+                      FormStrings.toneInherit(
+                        _unitTone == 'informal'
+                            ? FormStrings.toneInformal
+                            : FormStrings.toneFormal,
+                      ),
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'formal',
+                    child: Text(FormStrings.toneFormal),
+                  ),
+                  DropdownMenuItem(
+                    value: 'informal',
+                    child: Text(FormStrings.toneInformal),
+                  ),
+                ],
+                onChanged: _canEdit
+                    ? (value) {
+                        if (value != null) {
+                          setState(() {
+                            _communicationTone = value;
+                          });
+                        }
+                      }
+                    : null,
+              ),
+
+              if (_bankEnabled) ...[
+                const SizedBox(height: 16),
+                PaymentQrEmailSetting(
+                  value: _showPaymentQrInEmail,
+                  onChanged: _canEdit
+                      ? (value) => setState(() => _showPaymentQrInEmail = value)
+                      : null,
+                ),
+              ],
+            ],
           ),
+          if (!_customerEmailSection.isExpanded && timing.reminderIsImmediate)
+            const ImmediatePaymentReminderNotice(),
         ],
-      ],
+      ),
     );
   }
 
@@ -1835,7 +1909,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
                             const SizedBox(height: 12),
                             _buildPaymentSummary(context),
                             const Divider(),
-                            _buildCustomerEmailSettings(),
+                            _buildCustomerEmailSettings(context),
                             CustomerSelfServiceSettings(
                               form: form,
                               canEdit: _canEdit,
