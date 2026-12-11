@@ -19,6 +19,22 @@ Confirm the tenant and database with the
    `sudo -k` followed by `sudo id -u`, which returns `0` after authentication.
    Avoid the Docker group because the Docker socket confers host privileges.
 
+## Operator tools
+
+Set `FESTAPP_ADMIN_SSH` to the absolute path of the provisioned named
+administration executable if it differs from
+`~/.config/festapp/bin/named-admin-ssh`. The executable takes one remote command,
+passes its stdin and stdout through, checks the host and uses the named SSH
+identity with password-backed `sudo`. For `--target`, it returns private,
+non-secret hostname and database assertions from the workstation. The
+canonical SQL caller checks those assertions against the live host and database.
+Keep the executable and its provisioning outside tracked source.
+
+The client-sync operational tools and the asset inventory and copy tools use
+this named transport. The historical restore drill uses it for the canonical
+host. Keep an explicit `FESTAPP_REHEARSAL_SSH_TARGET` confined to its approved
+isolated rehearsal target.
+
 ## Recovery outside Cloudflare
 
 Open the normal Hetzner server console and check that its login prompt belongs

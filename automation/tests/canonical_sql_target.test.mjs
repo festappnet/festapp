@@ -34,7 +34,11 @@ const request={root:'/project',guard:'DO $scope$ BEGIN END $scope$;',query:'SELE
 test('protected SQL validates host/runtime and returns rows from a read-only transaction',async()=>{
  const mock=executor();
  assert.deepEqual(await executeProtectedCanonicalSql(request,mock),[{ok:1}]);
+ assert.deepEqual(mock.calls[0].args, ['--target']);
  const call=mock.calls[2];
+ assert.equal(call.command, mock.calls[0].command);
+ assert.equal(call.command, mock.calls[1].command);
+ assert.equal(call.args.length, 1);
  assert.match(call.args.at(-1),/-d 'runtime_123'/);
  assert.match(call.input,/^BEGIN READ ONLY;/);
  assert.match(call.input,/current_database\(\)<>'runtime_123'/);

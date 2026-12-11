@@ -2,6 +2,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { parseKeyValueFile } from './supabase_management.mjs';
 import { canonicalBackendProfileSha256 } from './backend_activation_manifest.mjs';
+import { backendAdminExecutable } from './backend_admin_transport.mjs';
 const literal = value => `'${String(value).replaceAll("'", "''")}'`;
 
 // Operational target comes exclusively from activation, never compiled SUPABASE_URL.
@@ -40,7 +41,7 @@ export async function canonicalQuery({target, query, operation = 'read'}, {fetch
   const guarded = `${buildCanonicalTargetGuard(target)}\n${query}`;
   const sql = operation==='write' ? `BEGIN;\n${guarded}\nCOMMIT;` : guarded;
   if (executeSql) return executeSql(sql);
-  return executeProtectedCanonicalSql({root:target.root,guard:buildCanonicalTargetGuard(target),query,operation});
+  return executeProtectedCanonicalSql({guard:buildCanonicalTargetGuard(target),query,operation});
 }
 
 function runWithInput(command,args,input) {
@@ -52,19 +53,16 @@ function runWithInput(command,args,input) {
 }
 const shellQuote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
 
-export async function executeProtectedCanonicalSql({root,guard,query,operation}, {run=runWithInput}={}) {
+export async function executeProtectedCanonicalSql({guard,query,operation}, {run=runWithInput}={}) {
   if(!['read','write'].includes(operation))throw new Error('explicit SQL operation required');
-  const skill=path.join(root,'.agents/skills/festapp-backend-access/scripts');
-  const assertions=JSON.parse((await run('python3',[path.join(skill,'target.py')],'')).stdout);
+  const executable=backendAdminExecutable();
+  const assertions=JSON.parse((await run(executable,['--target'],'')).stdout);
   if(!/^[a-z0-9_-]+$/.test(assertions.database??'') || !/^[a-z0-9-]+$/.test(assertions.expected_hostname??''))throw new Error('invalid protected backend assertions');
-  // Reuse the existing alias/key/token. Its installed proxy path may be stale;
-  // resolve the same project-owned proxy without changing SSH configuration.
-  const sshArgs=['-o',`ProxyCommand=python3 ${shellQuote(path.join(skill,'proxy.py'))}`,'festapp-backend-agent'];
-  const identity=(await run('ssh',[...sshArgs,"hostname -s; sed -n 's/^FESTAPP_RUNTIME_DATABASE=//p' /opt/festapp-supabase/docker/.env"],'')).stdout.trim().split(/\r?\n/);
+  const identity=(await run(executable,["hostname -s; sed -n 's/^FESTAPP_RUNTIME_DATABASE=//p' /opt/festapp-supabase/docker/.env"],'')).stdout.trim().split(/\r?\n/);
   if(identity.length!==2 || identity[0]!==assertions.expected_hostname || identity[1]!==assertions.database)throw new Error('protected backend hostname/runtime database mismatch');
   const databaseGuard=`DO $database_identity$ BEGIN IF current_database()<>${literal(assertions.database)} THEN RAISE EXCEPTION 'canonical runtime database mismatch'; END IF; END $database_identity$;`;
   const resultQuery=operation==='read'?`SELECT COALESCE(jsonb_agg(row_to_json(r)),'[]'::jsonb) FROM (\n${query.trim().replace(/;\s*$/,'')}\n) r;`:query;
   const sql=`BEGIN${operation==='read'?' READ ONLY':''};\nSET LOCAL statement_timeout='45s';\n${databaseGuard}\n${guard}\n${resultQuery}\n${operation==='read'?'ROLLBACK':'COMMIT'};`;
-  const {stdout}=await run('ssh',[...sshArgs,`docker exec -i supabase-db psql -X -q -A -t -U postgres -d ${shellQuote(assertions.database)} -v ON_ERROR_STOP=1`],sql);
+  const {stdout}=await run(executable,[`docker exec -i supabase-db psql -X -q -A -t -U postgres -d ${shellQuote(assertions.database)} -v ON_ERROR_STOP=1`],sql);
   return operation==='read'?JSON.parse(stdout):[];
 }

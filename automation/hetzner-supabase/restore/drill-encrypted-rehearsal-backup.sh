@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly SSH_TARGET="${FESTAPP_REHEARSAL_SSH_TARGET:-festapp-backend-agent}"
+readonly SSH_TARGET="${FESTAPP_REHEARSAL_SSH_TARGET:-}"
+readonly ADMIN_SSH="${FESTAPP_ADMIN_SSH:-$HOME/.config/festapp/bin/named-admin-ssh}"
+backend_ssh() {
+  if [[ -n "$SSH_TARGET" ]]; then
+    ssh -o BatchMode=yes "$SSH_TARGET" "$@"
+  else
+    [[ "$ADMIN_SSH" = /* ]] || { echo "ERROR: FESTAPP_ADMIN_SSH must be an absolute executable path" >&2; return 2; }
+    "$ADMIN_SSH" "$@"
+  fi
+}
 readonly EXPECTED_HOSTNAME="festapp-supabase-rehearsal-01"
 readonly COMPOSE_DIR="/opt/festapp-supabase/docker"
 readonly RESTORE_STARTED_EPOCH="$(date +%s)"
@@ -13,7 +22,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [[ -f "${FESTAPP_BACKUP_IDENTITY_FILE:-}" ]] || fail "FESTAPP_BACKUP_IDENTITY_FILE is required"
 command -v age >/dev/null || fail "age is required"
 command -v jq >/dev/null || fail "jq is required"
-[[ "$(ssh -o BatchMode=yes "$SSH_TARGET" hostname -s)" == "$EXPECTED_HOSTNAME" ]] || fail "unexpected rehearsal host"
+[[ "$(backend_ssh hostname -s)" == "$EXPECTED_HOSTNAME" ]] || fail "unexpected rehearsal host"
 
 readonly MANIFEST="$FESTAPP_BACKUP_RUN_DIR/manifest.json"
 [[ -f "$MANIFEST" ]] || fail "backup manifest is missing"
@@ -48,17 +57,17 @@ pg_restore --list < <(age -d -i "$FESTAPP_BACKUP_IDENTITY_FILE" "$FESTAPP_BACKUP
   awk '/EXTENSION - pg_cron|COMMENT - EXTENSION pg_cron|TABLE DATA cron |SEQUENCE SET cron |FUNCTION extensions grant_pg_cron_access|COMMENT extensions FUNCTION grant_pg_cron_access|EVENT TRIGGER - issue_pg_cron_access/{print ";" $0; next} {print}' >"$RESTORE_LIST"
 chmod 0600 "$RESTORE_LIST"
 
-readonly DB_IMAGE="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker inspect -f '{{.Config.Image}}' supabase-db")"
+readonly DB_IMAGE="$(backend_ssh "docker inspect -f '{{.Config.Image}}' supabase-db")"
 [[ "$DB_IMAGE" == supabase/postgres:* ]] || fail "running database image is not an approved Supabase PostgreSQL image"
-readonly CLEAN_EXISTS="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker container inspect '$CLEAN_CONTAINER' >/dev/null 2>&1; printf '%s' \$?")"
+readonly CLEAN_EXISTS="$(backend_ssh "docker container inspect '$CLEAN_CONTAINER' >/dev/null 2>&1; printf '%s' \$?")"
 [[ "$CLEAN_EXISTS" != "0" ]] || fail "clean restore cluster already exists"
-ssh -o BatchMode=yes "$SSH_TARGET" "test ! -e '$REMOTE_ROOT' && install -d -o root -g root -m 0700 '$REMOTE_ROOT/storage' '$REMOTE_ROOT/runtime' '$REMOTE_ROOT/pgdata' '$EVIDENCE_ROOT'"
-ssh -o BatchMode=yes "$SSH_TARGET" "docker run -d --name '$CLEAN_CONTAINER' --network none \
+backend_ssh "test ! -e '$REMOTE_ROOT' && install -d -o root -g root -m 0700 '$REMOTE_ROOT/storage' '$REMOTE_ROOT/runtime' '$REMOTE_ROOT/pgdata' '$EVIDENCE_ROOT'"
+backend_ssh "docker run -d --name '$CLEAN_CONTAINER' --network none \
   -e POSTGRES_PASSWORD=festapp-isolated-restore-only -e POSTGRES_HOST_AUTH_METHOD=trust \
   -v '$REMOTE_ROOT/pgdata:/var/lib/postgresql/data' '$DB_IMAGE' >/dev/null"
-stop_clean_cluster() { ssh -o BatchMode=yes "$SSH_TARGET" "docker stop '$CLEAN_CONTAINER' >/dev/null" || true; }
+stop_clean_cluster() { backend_ssh "docker stop '$CLEAN_CONTAINER' >/dev/null" || true; }
 trap stop_clean_cluster EXIT
-readonly CLEAN_READY="$(ssh -o BatchMode=yes "$SSH_TARGET" "for attempt in \$(seq 1 60); do
+readonly CLEAN_READY="$(backend_ssh "for attempt in \$(seq 1 60); do
   docker logs '$CLEAN_CONTAINER' 2>&1 | grep -q 'PostgreSQL init process complete; ready for start up' &&
     docker exec '$CLEAN_CONTAINER' psql -X -U supabase_admin -d postgres -Atqc 'SELECT 1' >/dev/null 2>&1 &&
     { printf ready; exit; }
@@ -72,23 +81,23 @@ printf failed")"
 # ALTER ROLE and GRANT statements restore the exact attributes, password hashes
 # and memberships; the complete role digest below is the fail-closed proof.
 age -d -i "$FESTAPP_BACKUP_IDENTITY_FILE" "$FESTAPP_BACKUP_RUN_DIR/globals.sql.age" |
-  ssh -o BatchMode=yes "$SSH_TARGET" "docker exec -i '$CLEAN_CONTAINER' psql -X -U supabase_admin -d postgres >/dev/null 2>&1"
-ssh -o BatchMode=yes "$SSH_TARGET" "docker exec '$CLEAN_CONTAINER' createdb -U supabase_admin -O supabase_admin '$TARGET_DB'"
-ssh -o BatchMode=yes "$SSH_TARGET" "docker exec -i '$CLEAN_CONTAINER' sh -c 'umask 077; tee /tmp/$TARGET_DB.restore.list >/dev/null'" <"$RESTORE_LIST"
+  backend_ssh "docker exec -i '$CLEAN_CONTAINER' psql -X -U supabase_admin -d postgres >/dev/null 2>&1"
+backend_ssh "docker exec '$CLEAN_CONTAINER' createdb -U supabase_admin -O supabase_admin '$TARGET_DB'"
+backend_ssh "docker exec -i '$CLEAN_CONTAINER' sh -c 'umask 077; tee /tmp/$TARGET_DB.restore.list >/dev/null'" <"$RESTORE_LIST"
 
 age -d -i "$FESTAPP_BACKUP_IDENTITY_FILE" "$FESTAPP_BACKUP_RUN_DIR/postgres.dump.age" |
-  ssh -o BatchMode=yes "$SSH_TARGET" "docker exec -i '$CLEAN_CONTAINER' pg_restore -U supabase_admin -d '$TARGET_DB' --exit-on-error -L /tmp/$TARGET_DB.restore.list"
+  backend_ssh "docker exec -i '$CLEAN_CONTAINER' pg_restore -U supabase_admin -d '$TARGET_DB' --exit-on-error -L /tmp/$TARGET_DB.restore.list"
 age -d -i "$FESTAPP_BACKUP_IDENTITY_FILE" "$FESTAPP_BACKUP_RUN_DIR/storage.tar.age" |
-  ssh -o BatchMode=yes "$SSH_TARGET" "tar -C '$REMOTE_ROOT/storage' -xf -"
+  backend_ssh "tar -C '$REMOTE_ROOT/storage' -xf -"
 age -d -i "$FESTAPP_BACKUP_IDENTITY_FILE" "$FESTAPP_BACKUP_RUN_DIR/runtime.tar.age" |
-  ssh -o BatchMode=yes "$SSH_TARGET" "tar -C '$REMOTE_ROOT/runtime' -xf -"
+  backend_ssh "tar -C '$REMOTE_ROOT/runtime' -xf -"
 
-ssh -o BatchMode=yes "$SSH_TARGET" "set -eu
+backend_ssh "set -eu
   cd '$REMOTE_ROOT/runtime/docker'
   docker compose config -q
   docker exec -i festapp-caddy caddy validate --adapter caddyfile --config - <caddy/Caddyfile >/dev/null"
 
-readonly OBSERVED="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT jsonb_build_object(
+readonly OBSERVED="$(backend_ssh "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT jsonb_build_object(
     'database_bytes',pg_database_size(current_database()),
     'auth_users',(SELECT count(*) FROM auth.users),
     'storage_objects',(SELECT count(*) FROM storage.objects),
@@ -105,7 +114,7 @@ readonly OBSERVED_DB="${OBSERVED%%|*}"
 readonly OBSERVED_FILES="$(cut -d'|' -f2 <<<"$OBSERVED")"
 readonly OBSERVED_BYTES="$(cut -d'|' -f3 <<<"$OBSERVED")"
 readonly OBSERVED_TREE_SHA256="$(cut -d'|' -f4 <<<"$OBSERVED")"
-readonly OBSERVED_IMPORT_INVENTORY="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT coalesce(jsonb_agg(jsonb_build_object(
+readonly OBSERVED_IMPORT_INVENTORY="$(backend_ssh "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT coalesce(jsonb_agg(jsonb_build_object(
   'source_alias',source_alias,'source_project_ref',source_project_ref,'run_id',run_id::text,
   'snapshot_at',to_char(snapshot_at AT TIME ZONE 'UTC','YYYY-MM-DD\\\"T\\\"HH24:MI:SS.US\\\"Z\\\"'),
   'source_schema_fingerprint',source_schema_fingerprint,'transformation_version',transformation_version,
@@ -113,7 +122,7 @@ readonly OBSERVED_IMPORT_INVENTORY="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker
 readonly OBSERVED_IMPORT_CANONICAL="$(jq -cS . <<<"$OBSERVED_IMPORT_INVENTORY")"
 readonly OBSERVED_IMPORT_SHA256="$(printf '%s' "$OBSERVED_IMPORT_CANONICAL" | shasum -a 256 | awk '{print $1}')"
 
-readonly OBSERVED_SECURITY="$(ssh -o BatchMode=yes "$SSH_TARGET" "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT concat_ws('|',
+readonly OBSERVED_SECURITY="$(backend_ssh "docker exec '$CLEAN_CONTAINER' psql -X -U postgres -d '$TARGET_DB' -Atqc \"SELECT concat_ws('|',
     encode(extensions.digest(coalesce((SELECT string_agg(entry,E'\\n' ORDER BY entry) FROM (
       SELECT concat_ws('|','role',rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls,coalesce(rolpassword,'')) entry FROM pg_roles
       UNION ALL SELECT concat_ws('|','member',member_role.rolname,parent_role.rolname,member.grantor::regrole::text,member.admin_option)
@@ -170,6 +179,6 @@ jq -n --arg runId "$RUN_ID" --arg attemptId "$ATTEMPT_ID" --arg targetDatabase "
     globals_restored:true,runtime_config_validated:true,
     ownership_acl_equivalence:true,production_target_mutated:false,
     cluster_extension_exceptions:["pg_cron extension-owned objects are confined to the live postgres database"],cloud_sources_mutated:false,deleted_paths:[]}' |
-  ssh -o BatchMode=yes "$SSH_TARGET" "umask 077; tee '$EVIDENCE_ROOT/result.json' >/dev/null"
+  backend_ssh "umask 077; tee '$EVIDENCE_ROOT/result.json' >/dev/null"
 
 echo "Encrypted restore drill passed: database=$TARGET_DB storage=$REMOTE_ROOT/storage"
