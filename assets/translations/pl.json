@@ -964,7 +964,7 @@
     "remindersOn": "Włączone",
     "occasionPaymentDefaultsTitle": "Ustawienia domyślne wydarzenia",
     "openOccasionPaymentDefaults": "Otwórz ustawienia domyślne wydarzenia",
-    "immediatePaymentReminder": "Przypomnienie zostanie zakolejkowane zaraz po złożeniu zamówienia. Skróć wyprzedzenie, aby wysłać je później.",
+    "immediatePaymentReminder": "Przypomnienie zostanie wysłane zaraz po złożeniu zamówienia.",
     "noBankPaymentTiming": "Terminy płatności i przypomnienia dotyczą przelewów bankowych.",
     "retryPaymentTiming": "Wczytaj ponownie ustawienia formularzy",
     "inheritedReminderTiming": "Wyprzedzenie przypomnienia {} dni (z wydarzenia)",

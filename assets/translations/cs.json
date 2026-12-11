@@ -780,7 +780,7 @@
     "remindersOn": "Zapnuto",
     "occasionPaymentDefaultsTitle": "Výchozí nastavení akce",
     "openOccasionPaymentDefaults": "Otevřít výchozí nastavení akce",
-    "immediatePaymentReminder": "Připomínka bude připravena k odeslání hned po objednání. Pro pozdější připomínku zkraťte předstih.",
+    "immediatePaymentReminder": "Připomínka se odešle hned po objednání.",
     "noBankPaymentTiming": "Splatnost a připomínky se týkají platby převodem.",
     "retryPaymentTiming": "Načíst nastavení formulářů znovu",
     "inheritedReminderTiming": "Předstih připomínky {} d. (z akce)",

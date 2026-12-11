@@ -1137,7 +1137,7 @@
     "remindersOn": "Zapnuté",
     "occasionPaymentDefaultsTitle": "Predvolené nastavenia podujatia",
     "openOccasionPaymentDefaults": "Otvoriť predvolené nastavenia podujatia",
-    "immediatePaymentReminder": "Pripomienka bude pripravená na odoslanie hneď po objednaní. Ak má prísť neskôr, skráťte predstih.",
+    "immediatePaymentReminder": "Pripomienka sa odošle hneď po objednaní.",
     "noBankPaymentTiming": "Splatnosť a pripomienky sa týkajú platby prevodom.",
     "retryPaymentTiming": "Znova načítať nastavenia formulárov",
     "inheritedReminderTiming": "Predstih pripomienky {} d. (z podujatia)",
