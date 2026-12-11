@@ -35,7 +35,9 @@ import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/database_tables/tb.dart';
 import 'package:fstapp/components/occasion/db_occasions.dart';
 import 'package:fstapp/data_services/rights_service.dart';
+import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
+import 'package:fstapp/components/features/form_feature.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/components/html/editable_html_field.dart';
 import 'package:fstapp/services/dialog_helper.dart';
@@ -729,9 +731,62 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                           _draftChanged();
                         },
                       ),
-                      const SizedBox(height: 16),
+                    ],
+                  ),
+                  preview: AnimatedBuilder(
+                    animation: _draftRevision,
+                    builder: (context, _) {
+                      final preview =
+                          OccasionModel.fromJson(
+                              jsonDecode(jsonEncode(occasion!.toJson()))
+                                  as Map<String, dynamic>,
+                            )
+                            ..title = _title
+                            ..description = _description
+                            ..startTime = _from
+                            ..endTime = _to;
+                      preview.data ??= {};
+                      preview.data![Tb.occasions.data_place_name] = _placeName;
+                      return OccasionCatalogPreview(occasion: preview);
+                    },
+                  ),
+                  previewSettings: AnimatedBuilder(
+                    animation: _draftRevision,
+                    builder: (context, _) {
+                      final form = FeatureService.getFeatureDetails(
+                        FeatureConstants.form,
+                        features: occasion!.features,
+                      );
+                      if (form is! FormFeature || !form.isEnabled) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: TextFormField(
+                          key: ValueKey(('occasion-card-price', _generation)),
+                          initialValue: form.formExternalPrice,
+                          enabled: isEditingEnabled,
+                          decoration: InputDecoration(
+                            labelText: OccasionSettingsStrings.cardPriceLabel,
+                            helperText:
+                                OccasionSettingsStrings.cardPriceLabelHelp,
+                            helperMaxLines: 3,
+                          ),
+                          onChanged: (value) {
+                            final label = value.trim();
+                            form.formExternalPrice =
+                                label.isEmpty ? null : label;
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                  visibility: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       if (AppConfig.isAppSupported)
                         SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
                           title: Row(
                             children: [
                               Expanded(
@@ -753,8 +808,8 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                                 }
                               : null,
                         ),
-                      if (AppConfig.isAppSupported) const SizedBox(height: 16),
                       SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
                         title: Row(
                           children: [
                             Expanded(child: Text(OccasionSettingsStrings.hide)),
@@ -774,9 +829,8 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                               }
                             : null,
                       ),
-                      const SizedBox(height: 16),
-
                       SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
                         title: Row(
                           children: [
                             Expanded(
@@ -801,28 +855,8 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                                 });
                               }
                             : null,
-                        // <-- END MODIFICATION -->
                       ),
-
-                      const SizedBox(height: 16),
                     ],
-                  ),
-                  preview: AnimatedBuilder(
-                    animation: _draftRevision,
-                    builder: (context, _) {
-                      final preview =
-                          OccasionModel.fromJson(
-                              jsonDecode(jsonEncode(occasion!.toJson()))
-                                  as Map<String, dynamic>,
-                            )
-                            ..title = _title
-                            ..description = _description
-                            ..startTime = _from
-                            ..endTime = _to;
-                      preview.data ??= {};
-                      preview.data![Tb.occasions.data_place_name] = _placeName;
-                      return OccasionCatalogPreview(occasion: preview);
-                    },
                   ),
                 ),
                 advanced: OccasionAdvancedSettings(

@@ -510,8 +510,6 @@ class FormStrings {
       'FeatureFormSettings.labelReservationLink'.tr();
   static String get helperReservationLink =>
       'FeatureFormSettings.helperReservationLink'.tr();
-  static String get labelPrice => 'FeatureFormSettings.labelPrice'.tr();
-  static String get helperPrice => 'FeatureFormSettings.helperPrice'.tr();
   static String get labelAdvancedSettings =>
       'FeatureFormSettings.labelAdvancedSettings'.tr();
   static String get labelReserveButtonTitle =>

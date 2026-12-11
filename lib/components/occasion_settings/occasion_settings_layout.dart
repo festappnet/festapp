@@ -232,37 +232,49 @@ class OccasionSettingsLayout extends StatelessWidget {
 
 /// Keeps the live editor subtree in one parent while preview moves beside it.
 class OccasionAppearanceLayout extends StatelessWidget {
-  final Widget editor, preview;
+  final Widget editor, preview, previewSettings, visibility;
   const OccasionAppearanceLayout({
     super.key,
     required this.editor,
     required this.preview,
+    required this.previewSettings,
+    required this.visibility,
   });
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 950;
-      return Wrap(
-        spacing: 28,
-        runSpacing: 24,
+      final editorWidth =
+          wide ? constraints.maxWidth - 348 : constraints.maxWidth;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: wide ? constraints.maxWidth - 348 : constraints.maxWidth,
-            child: editor,
-          ),
-          SizedBox(
-            width: wide ? 320 : constraints.maxWidth,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  OccasionSettingsStrings.preview,
-                  style: Theme.of(context).textTheme.titleSmall,
+          Wrap(
+            spacing: 28,
+            runSpacing: 24,
+            children: [
+              SizedBox(width: editorWidth, child: editor),
+              SizedBox(
+                width: wide ? 320 : constraints.maxWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      OccasionSettingsStrings.preview,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 12),
+                    IgnorePointer(child: ExcludeFocus(child: preview)),
+                    previewSettings,
+                  ],
                 ),
-                const SizedBox(height: 12),
-                IgnorePointer(child: ExcludeFocus(child: preview)),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SizedBox(width: editorWidth, child: visibility),
           ),
         ],
       );

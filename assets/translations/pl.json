@@ -488,6 +488,8 @@
     "offline": "Zapis i wysłanie wniosku wymagają połączenia z internetem."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Cena na karcie wydarzenia",
+    "cardPriceLabelHelp": "Zmienia tylko tekst na karcie. Pozostaw puste pole, aby ukryć cenę.",
     "placeName": "Miejsce wydarzenia",
     "placeNameHelp": "Opcjonalne. Nazwa obiektu lub adres. Pojawi się na bilecie po dodaniu do szablonu.",
     "configure": "Skonfiguruj",

@@ -689,8 +689,6 @@
     "labelUseExternalForm": "Use external form",
     "labelReservationLink": "Reservation Link",
     "helperReservationLink": "Reservation will be done via this external link.",
-    "labelPrice": "Price",
-    "helperPrice": "The price will be displayed on the events page.",
     "labelAdvancedSettings": "Advanced Settings",
     "labelReserveButtonTitle": "Reserve Button Title",
     "labelDeadlineDuration": "Payment Deadline (in days)",
@@ -2010,6 +2008,8 @@
     "standingRequiresProduct": "The area capacity is ready. Assign a product and its capacity to start selling."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Price label on the event card",
+    "cardPriceLabelHelp": "Changes the card text only. Leave blank to hide the label.",
     "title": "Title",
     "titleIsRequired": "Title is required",
     "introImage": "Intro Image",

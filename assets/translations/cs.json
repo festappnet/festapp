@@ -690,8 +690,6 @@
     "labelUseExternalForm": "Použít externí formulář",
     "labelReservationLink": "Odkaz na rezervaci",
     "helperReservationLink": "Rezervace bude provedena přes tento externí odkaz.",
-    "labelPrice": "Cena",
-    "helperPrice": "Cena bude zobrazena na stránce události.",
     "labelAdvancedSettings": "Pokročilá nastavení",
     "labelReserveButtonTitle": "Název rezervačního tlačítka",
     "labelDeadlineDuration": "Termín platby (ve dnech)",
@@ -2012,6 +2010,8 @@
     "standingRequiresProduct": "Kapacita plochy je připravená. Pro prodej přiřaďte produkt a jeho kapacitu."
   },
   "OccasionSettings": {
+    "cardPriceLabel": "Cena na kartě akce",
+    "cardPriceLabelHelp": "Mění jen text na kartě. Prázdné pole štítek skryje.",
     "title": "Název",
     "titleIsRequired": "Název je povinný",
     "introImage": "Úvodní obrázek",
