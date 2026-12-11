@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "hvezdamorska",
+  "baseMainSha": "b9affa208f5aef1fa8b0feb65ff89180a1f9789b",
+  "release": {
+    "version": "0.20.684+1275"
+  }
+}
