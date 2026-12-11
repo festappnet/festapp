@@ -83,43 +83,55 @@ class _PaymentTimingOverviewState extends State<PaymentTimingOverview> {
   Widget build(BuildContext context) => FutureBuilder<List<FormDefinition>>(
     future: _forms,
     builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return TextButton(
-          onPressed: () => setState(() => _forms = widget.loadForms()),
-          child: Text(FormStrings.retryPaymentTiming),
-        );
-      }
       final forms = snapshot.data;
-      if (forms == null) return const LinearProgressIndicator();
-      if (forms.isEmpty) return const SizedBox.shrink();
+      if (forms?.isEmpty == true) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 8),
           Text(
             FormStrings.formsTitle,
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          for (final form in forms)
-            _row(form, FormPaymentTiming.saved(form, widget.defaults)),
+          const SizedBox(height: 4),
+          if (snapshot.hasError)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => setState(() => _forms = widget.loadForms()),
+                child: Text(FormStrings.retryPaymentTiming),
+              ),
+            )
+          else if (forms == null)
+            const LinearProgressIndicator()
+          else
+            for (final form in forms) _row(form),
+          const SizedBox(height: 16),
+          const Divider(height: 1),
+          const SizedBox(height: 16),
         ],
       );
     },
   );
 
-  Widget _row(FormDefinition form, FormPaymentTiming timing) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(
-          form.title?.trim().isNotEmpty == true ? form.title! : form.link!,
+  Widget _row(FormDefinition form) {
+    final timing = widget.validDefaults
+        ? FormPaymentTiming.saved(form, widget.defaults)
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            form.title?.trim().isNotEmpty == true ? form.title! : form.link!,
+          ),
+          subtitle: timing == null ? null : Text(_summary(timing)),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => widget.openForm(form.link!),
         ),
-        subtitle: Text(_summary(timing)),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => widget.openForm(form.link!),
-      ),
-      if (timing.reminderIsImmediate) const ImmediatePaymentReminderNotice(),
-    ],
-  );
+        if (timing?.reminderIsImmediate == true)
+          const ImmediatePaymentReminderNotice(),
+      ],
+    );
+  }
 }

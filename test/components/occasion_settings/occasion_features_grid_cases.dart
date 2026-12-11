@@ -152,18 +152,54 @@ void main() {
         matching: find.byTooltip(CommonStrings.close),
       );
       expect(tester.getSize(body).width, 680);
+      final reminder = find.widgetWithText(
+        TextFormField,
+        FormStrings.labelReminderInterval,
+      );
       expect(
-        tester.getTopLeft(deadline).dx,
+        tester.getTopLeft(reminder).dx,
         greaterThan(tester.getTopLeft(deadlineMode).dx),
       );
+      expect(
+        tester.getTopLeft(deadline).dx,
+        tester.getTopLeft(deadlineMode).dx,
+      );
       expect(close, findsOneWidget);
+      final formRow = find.widgetWithText(ListTile, 'Večerní ples');
+      final defaultSettings = find.text(
+        FormStrings.occasionPaymentDefaultsTitle,
+      );
+      expect(
+        tester.getTopLeft(formRow).dy,
+        lessThan(tester.getTopLeft(defaultSettings).dy),
+      );
+      expect(
+        find.text(FormStrings.labelUseExternalForm).hitTestable(),
+        findsNothing,
+      );
+      final advanced = find.text(FormStrings.labelAdvancedSettings);
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      expect(find.text(FormStrings.labelUseExternalForm), findsOneWidget);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(deadline);
+      await tester.enterText(deadline, '366');
+      await tester.pumpAndSettle();
+      expect(find.text(FormStrings.immediatePaymentReminder), findsNothing);
+      expect(formRow, findsOneWidget);
+      await tester.enterText(deadline, '3');
+      await tester.pumpAndSettle();
+      expect(find.text(FormStrings.immediatePaymentReminder), findsOneWidget);
 
       tester.view.physicalSize = const Size(360, 480);
       await tester.pumpAndSettle();
       expect(tester.getSize(body).width, lessThan(360));
       expect(
-        tester.getTopLeft(deadline).dy,
-        greaterThan(tester.getTopLeft(deadlineMode).dy),
+        tester.getTopLeft(reminder).dy,
+        greaterThan(tester.getTopLeft(deadline).dy),
       );
       await tester.ensureVisible(find.widgetWithText(ListTile, 'Večerní ples'));
       expect(close.hitTestable(), findsOneWidget);

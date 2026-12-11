@@ -140,41 +140,16 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(FormStrings.labelUseExternalForm),
-          value: external,
-          onChanged: (value) => _refresh(() {
-            feature.formUseExternal = value;
-            if (value) {
-              _deadlineController.clear();
-              _reminderController.clear();
-            } else {
-              _externalLinkController.clear();
-              _externalPriceController.clear();
-            }
-          }),
-        ),
-        const SizedBox(height: 12),
-        if (external) ...[
-          TextFormField(
-            controller: _externalLinkController,
-            decoration: _fieldDecoration(
-              FormStrings.labelReservationLink,
-              helper: FormStrings.helperReservationLink,
+        if (!external) ...[
+          if (feature.isEnabled &&
+              widget.loadTimingForms != null &&
+              widget.openForm != null)
+            PaymentTimingOverview(
+              defaults: draft,
+              validDefaults: (deadline != null || !hasDeadline) && lead != null,
+              loadForms: widget.loadTimingForms!,
+              openForm: widget.openForm!,
             ),
-            onSaved: (value) => feature.formExternalLink = value,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _externalPriceController,
-            decoration: _fieldDecoration(
-              FormStrings.labelPrice,
-              helper: FormStrings.helperPrice,
-            ),
-            onSaved: (value) => feature.formExternalPrice = value,
-          ),
-        ] else ...[
           Text(
             FormStrings.occasionPaymentDefaultsTitle,
             style: Theme.of(context).textTheme.titleMedium,
@@ -182,97 +157,143 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
           const SizedBox(height: 4),
           Text(
             FormStrings.occasionPaymentDefaultsHelp,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 16),
           _paymentFields([
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              decoration: _fieldDecoration(FormStrings.paymentDeadlineLabel),
-              initialValue: hasDeadline ? 'custom' : 'none',
-              items: [
-                for (final mode in ['custom', 'none'])
-                  DropdownMenuItem(
-                    value: mode,
-                    child: Text(
-                      PaymentMethodStrings.text(
-                        mode == 'none' ? 'deadlineNone' : 'deadlineCustom',
-                      ),
-                    ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  decoration: _fieldDecoration(
+                    FormStrings.paymentDeadlineLabel,
                   ),
+                  initialValue: hasDeadline ? 'custom' : 'none',
+                  items: [
+                    for (final mode in ['custom', 'none'])
+                      DropdownMenuItem(
+                        value: mode,
+                        child: Text(
+                          PaymentMethodStrings.text(
+                            mode == 'none' ? 'deadlineNone' : 'deadlineCustom',
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (mode) =>
+                      _refresh(() => feature.paymentDeadlineMode = mode),
+                ),
+                if (hasDeadline) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _deadlineController,
+                    decoration: _fieldDecoration(
+                      FormStrings.labelDeadlineDuration,
+                      hint: '${_secondsInAWeek ~/ _secondsInADay}',
+                      helper: _deadlineController.text.trim().isEmpty
+                          ? FormStrings.helperDeadlineDuration
+                          : null,
+                    ),
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _refresh(() {}),
+                    validator: (_) => _deadlineSeconds == null
+                        ? FormStrings.invalidPaymentDeadline
+                        : null,
+                    onSaved: (_) {
+                      if (_deadlineSeconds case final seconds?) {
+                        feature.deadlineDurationSeconds = seconds;
+                      }
+                    },
+                  ),
+                ],
               ],
-              onChanged: (mode) =>
-                  _refresh(() => feature.paymentDeadlineMode = mode),
             ),
-            if (hasDeadline)
-              TextFormField(
-                controller: _deadlineController,
-                decoration: _fieldDecoration(
-                  FormStrings.labelDeadlineDuration,
-                  hint: '${_secondsInAWeek ~/ _secondsInADay}',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(FormStrings.labelReminderEnabled),
+                  value: remindersOn,
+                  onChanged: (value) =>
+                      _refresh(() => feature.reminderIsEnabled = value),
                 ),
-                keyboardType: TextInputType.number,
-                onChanged: (_) => _refresh(() {}),
-                validator: (_) => _deadlineSeconds == null
-                    ? FormStrings.invalidPaymentDeadline
-                    : null,
-                onSaved: (_) {
-                  if (_deadlineSeconds case final seconds?) {
-                    feature.deadlineDurationSeconds = seconds;
-                  }
-                },
-              ),
-          ]),
-          const SizedBox(height: 12),
-          _paymentFields([
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(FormStrings.labelReminderEnabled),
-              value: remindersOn,
-              onChanged: (value) =>
-                  _refresh(() => feature.reminderIsEnabled = value),
+                if (hasDeadline && remindersOn) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _reminderController,
+                    decoration: _fieldDecoration(
+                      FormStrings.labelReminderInterval,
+                      hint: '1',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => _refresh(() {}),
+                    validator: (_) => _reminderSeconds == null
+                        ? FormStrings.nonNegativeDays
+                        : null,
+                    onSaved: (_) {
+                      if (_reminderSeconds case final seconds?) {
+                        feature.reminderIntervalSeconds = seconds;
+                      }
+                    },
+                  ),
+                ],
+              ],
             ),
-            if (hasDeadline && remindersOn)
-              TextFormField(
-                controller: _reminderController,
-                decoration: _fieldDecoration(
-                  FormStrings.labelReminderInterval,
-                  hint: '1',
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                onChanged: (_) => _refresh(() {}),
-                validator: (_) => _reminderSeconds == null
-                    ? FormStrings.nonNegativeDays
-                    : null,
-                onSaved: (_) {
-                  if (_reminderSeconds case final seconds?) {
-                    feature.reminderIntervalSeconds = seconds;
-                  }
-                },
-              ),
           ]),
           if (deadline != null && lead != null && timing.reminderIsImmediate)
             const ImmediatePaymentReminderNotice(),
-          if (feature.isEnabled &&
-              widget.loadTimingForms != null &&
-              widget.openForm != null) ...[
-            const SizedBox(height: 12),
-            PaymentTimingOverview(
-              defaults: draft,
-              validDefaults: (deadline != null || !hasDeadline) && lead != null,
-              loadForms: widget.loadTimingForms!,
-              openForm: widget.openForm!,
-            ),
-          ],
+          const SizedBox(height: 16),
+          const Divider(height: 1),
         ],
-        const SizedBox(height: 12),
         ExpansionTile(
+          key: const ValueKey('occasion-form-advanced'),
+          initiallyExpanded: external,
+          maintainState: true,
           tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(top: 8, bottom: 4),
+          childrenPadding: const EdgeInsets.only(bottom: 4),
           title: Text(FormStrings.labelAdvancedSettings),
           children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(FormStrings.labelUseExternalForm),
+              value: external,
+              onChanged: (value) => _refresh(() {
+                feature.formUseExternal = value;
+                if (value) {
+                  _deadlineController.clear();
+                  _reminderController.clear();
+                } else {
+                  _externalLinkController.clear();
+                  _externalPriceController.clear();
+                }
+              }),
+            ),
+            if (external) ...[
+              TextFormField(
+                controller: _externalLinkController,
+                decoration: _fieldDecoration(
+                  FormStrings.labelReservationLink,
+                  helper: FormStrings.helperReservationLink,
+                ),
+                onSaved: (value) => feature.formExternalLink = value,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _externalPriceController,
+                decoration: _fieldDecoration(
+                  FormStrings.labelPrice,
+                  helper: FormStrings.helperPrice,
+                ),
+                onSaved: (value) => feature.formExternalPrice = value,
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               controller: _reserveButtonController,
               decoration: _fieldDecoration(FormStrings.labelReserveButtonTitle),
@@ -306,7 +327,6 @@ class _FormFeatureEditorState extends State<_FormFeatureEditor> {
       return Wrap(
         spacing: gap,
         runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final field in fields) SizedBox(width: width, child: field),
         ],
