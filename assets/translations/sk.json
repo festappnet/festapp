@@ -639,6 +639,7 @@
     "featureEnabled": "Funkcia je zapnutá",
     "eventDetails": "Údaje o akcii",
     "preview": "Náhľad akcie",
+    "previewLoadFailed": "Náhľad karty sa nepodarilo načítať.",
     "appearanceVisibility": "Vzhľad a viditeľnosť",
     "validationSummary": "Skontrolujte zvýraznené polia. Zmeny zatiaľ nie sú uložené."
   },

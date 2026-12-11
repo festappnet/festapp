@@ -498,6 +498,7 @@
     "featureEnabled": "Funkcja włączona",
     "eventDetails": "Dane wydarzenia",
     "preview": "Podgląd wydarzenia",
+    "previewLoadFailed": "Nie udało się wczytać podglądu karty.",
     "appearanceVisibility": "Wygląd i widoczność",
     "validationSummary": "Sprawdź wyróżnione pola. Zmiany nie zostały jeszcze zapisane."
   },

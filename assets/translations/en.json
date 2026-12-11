@@ -2086,6 +2086,7 @@
     "placeNameHelp": "Optional. Venue name or address. Appears on tickets when added to the template.",
     "featureEnabled": "Feature enabled",
     "preview": "Event preview",
+    "previewLoadFailed": "Could not load the card preview.",
     "configure": "Configure",
     "enabled": "Enabled",
     "appearanceVisibility": "Appearance and visibility",

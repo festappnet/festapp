@@ -2021,6 +2021,7 @@
     "placeNameHelp": "Opcional. Nombre del recinto o dirección. Aparece en las entradas si se añade a la plantilla.",
     "featureEnabled": "Función activada",
     "preview": "Vista previa del evento",
+    "previewLoadFailed": "No se pudo cargar la vista previa de la tarjeta.",
     "configure": "Configurar",
     "enabled": "Activado",
     "appearanceVisibility": "Apariencia y visibilidad",

@@ -7,11 +7,6 @@ body {
 }
 
 #preview {
-    padding: 0;
-}
-
-#preview .oc-card {
-    border: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
-    box-shadow: none;
-    cursor: default;
+    /* Leave room for the catalogue card's shadow inside the iframe. */
+    padding: 4px 6px 8px;
 }

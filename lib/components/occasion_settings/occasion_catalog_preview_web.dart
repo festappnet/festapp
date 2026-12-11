@@ -2,15 +2,16 @@ import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
 import '../../database_tables/tb.dart';
+import '../_shared/common_strings.dart';
 import '../features/feature_constants.dart';
 import '../features/feature_service.dart';
 import '../features/form_feature.dart';
 import '../occasion/occasion_model.dart';
-import 'occasion_catalog_preview_native.dart' as fallback;
 import 'occasion_settings_strings.dart';
 
 /// Hosts the public web card renderer. Only draft data crosses the boundary;
@@ -25,8 +26,12 @@ class OccasionCatalogPreview extends StatefulWidget {
 class _OccasionCatalogPreviewState extends State<OccasionCatalogPreview> {
   web.HTMLIFrameElement? _frame;
   late final JSFunction _messageListener;
-  double _height = 300;
+  Timer? _loadTimeout;
+  int _loadAttempt = 0;
+  double _height = 260;
   bool _ready = false;
+  bool _rendered = false;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -42,23 +47,36 @@ class _OccasionCatalogPreviewState extends State<OccasionCatalogPreview> {
       final data = event.data.dartify();
       if (data is! Map) return;
       if (data['type'] == 'festapp-occasion-card-ready') {
-        if (!_ready) {
-          frame.style.opacity = '1';
-          setState(() => _ready = true);
-        }
+        _ready = true;
         _sendDraft();
       } else if (data['type'] == 'festapp-occasion-card-height') {
         final height = data['height'];
-        if (height is num &&
+        if (_ready &&
+            height is num &&
             height.isFinite &&
             height > 0 &&
             height < 10000 &&
-            (height - _height).abs() > 1) {
-          setState(() => _height = height.toDouble());
+            (!_rendered || (height - _height).abs() > 1)) {
+          _loadTimeout?.cancel();
+          frame.style.opacity = '1';
+          setState(() {
+            _height = height.ceilToDouble();
+            _rendered = true;
+            _failed = false;
+          });
         }
       }
     }).toJS;
     web.window.addEventListener('message', _messageListener);
+  }
+
+  void _retry() {
+    setState(() {
+      _loadAttempt++;
+      _frame = null;
+      _ready = false;
+      _failed = false;
+    });
   }
 
   void _sendDraft() {
@@ -115,23 +133,28 @@ class _OccasionCatalogPreviewState extends State<OccasionCatalogPreview> {
 
   @override
   void dispose() {
+    _loadTimeout?.cancel();
     web.window.removeEventListener('message', _messageListener);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      if (_ready)
-        SizedBox(height: _height, width: double.infinity)
-      else
-        fallback.OccasionCatalogPreview(occasion: widget.occasion),
-      Positioned.fill(
-        child: HtmlElementView.fromTagName(
+  Widget build(BuildContext context) => SizedBox(
+    height: _height,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        HtmlElementView.fromTagName(
+          key: ValueKey(_loadAttempt),
           tagName: 'iframe',
+          hitTestBehavior: PlatformViewHitTestBehavior.transparent,
           onElementCreated: (element) {
             final frame = element as web.HTMLIFrameElement;
             _frame = frame;
+            _loadTimeout?.cancel();
+            _loadTimeout = Timer(const Duration(seconds: 10), () {
+              if (mounted && !_rendered) setState(() => _failed = true);
+            });
             frame.title = OccasionSettingsStrings.preview;
             frame.referrerPolicy = 'no-referrer';
             frame.tabIndex = -1;
@@ -147,7 +170,24 @@ class _OccasionCatalogPreviewState extends State<OccasionCatalogPreview> {
                 .toString();
           },
         ),
-      ),
-    ],
+        if (!_rendered)
+          Center(
+            child: _failed
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(OccasionSettingsStrings.previewLoadFailed),
+                      TextButton(
+                        onPressed: _retry,
+                        child: Text(CommonStrings.retry),
+                      ),
+                    ],
+                  )
+                : CircularProgressIndicator(
+                    semanticsLabel: CommonStrings.loading,
+                  ),
+          ),
+      ],
+    ),
   );
 }
