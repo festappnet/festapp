@@ -39,10 +39,13 @@ move the remaining operator-initiated callers before removing the legacy alias:
   cutovers. Run privileged operations under named administration with their
   existing authorization and tenant checks. A machine diagnostic must use fixed
   read-only queries with only the required database privileges.
-- Asset inventory, verified copy and the historical restore drill are
-  separately authorized operator tools. Verify their retained use cases with
-  named administration before retiring their old transport. Run restoration
-  against an isolated target.
+- The release surface and RPC contract audits read PostgreSQL catalogs.
+  Verify any retained live audit with named administration. Keep its explicit
+  database validation and read-only operation.
+- Asset inventory, verified copy and historical rehearsal backup and restore
+  commands are separately authorized operator tools. Verify their retained use
+  cases with named administration before retiring their old transport. Run
+  restoration against an isolated target.
 - Email queue interventions and runtime deployments require named administration
   and their existing release and queue safeguards.
 
