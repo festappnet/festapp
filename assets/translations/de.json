@@ -494,6 +494,7 @@
     "featureEnabled": "Funktion aktiviert",
     "eventDetails": "Veranstaltungsdaten",
     "preview": "Veranstaltungsvorschau",
+    "previewLoadFailed": "Die Kartenvorschau konnte nicht geladen werden.",
     "appearanceVisibility": "Darstellung und Sichtbarkeit",
     "validationSummary": "Prüfen Sie die markierten Felder. Ihre Änderungen wurden noch nicht gespeichert."
   },

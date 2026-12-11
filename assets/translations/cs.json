@@ -2088,6 +2088,7 @@
     "placeNameHelp": "Nepovinné. Název sálu nebo adresa. Na vstupence se zobrazí po přidání do šablony.",
     "featureEnabled": "Funkce je zapnutá",
     "preview": "Náhled akce",
+    "previewLoadFailed": "Náhled karty se nepodařilo načíst.",
     "configure": "Nastavit",
     "enabled": "Zapnuto",
     "appearanceVisibility": "Vzhled a viditelnost",

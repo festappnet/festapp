@@ -1,11 +1,16 @@
 import '../../theme_config.css';
 import './occasion_card_preview.css';
+import { classifyOccasions } from './catalog.js';
 import { createOccasionCardView } from './occasion_card_view.js';
 import { OccasionModel } from './occasion_model.js';
 
 // Only the embedding settings window supplies draft data. No auth or DB calls.
-export function renderOccasionCardPreview(container, payload) {
-    const card = createOccasionCardView(OccasionModel.fromJson(payload.occasion), { locale: payload.locale });
+export function renderOccasionCardPreview(container, payload, now = Date.now()) {
+    const occasion = OccasionModel.fromJson(payload.occasion);
+    const { present, past } = classifyOccasions([occasion], now);
+    const card = createOccasionCardView(occasion, {
+        isPresent: present.length > 0, isPast: past.length > 0, locale: payload.locale,
+    });
     card.inert = true;
     card.tabIndex = -1;
     container.replaceChildren(card);
@@ -13,9 +18,12 @@ export function renderOccasionCardPreview(container, payload) {
 
 export function mountOccasionCardPreview(host = window) {
     const container = host.document.getElementById('preview');
-    const reportHeight = () => host.parent.postMessage({
-        type: 'festapp-occasion-card-height', height: container.getBoundingClientRect().height,
-    }, host.location.origin);
+    const reportHeight = () => {
+        if (!container.firstElementChild) return;
+        host.parent.postMessage({
+            type: 'festapp-occasion-card-height', height: container.getBoundingClientRect().height,
+        }, host.location.origin);
+    };
     host.addEventListener('message', event => {
         if (event.source !== host.parent || event.origin !== host.location.origin ||
             event.data?.type !== 'festapp-occasion-card-draft') return;

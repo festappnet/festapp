@@ -6,6 +6,8 @@ class OccasionSettingsStrings {
   static String get appearanceVisibility =>
       'OccasionSettings.appearanceVisibility'.tr();
   static String get preview => 'OccasionSettings.preview'.tr();
+  static String get previewLoadFailed =>
+      'OccasionSettings.previewLoadFailed'.tr();
   static String get cardPriceLabel => 'OccasionSettings.cardPriceLabel'.tr();
   static String get cardPriceLabelHelp =>
       'OccasionSettings.cardPriceLabelHelp'.tr();

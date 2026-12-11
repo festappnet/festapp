@@ -31,7 +31,7 @@ test('settings render the public card with canonical feature parsing, safe draft
     for (const [locale, title] of [['cs', 'Skautský ples'], ['en', '<img src=x onerror=alert(1)>']]) {
         const raw = { ...occasion, title, data: { image: 'https://img.festapp.net/images/ball.webp' },
             features: [{ code: 'form', is_enabled: true, external_price: '4500 Kč + 170 €' }] };
-        renderOccasionCardPreview(container, { occasion: raw, locale });
+        renderOccasionCardPreview(container, { occasion: raw, locale }, Date.parse('2026-10-31'));
         const publicCard = createOccasionCardView(OccasionModel.fromJson(raw), { locale });
         const preview = container.firstElementChild;
         assert.equal(preview.inert, true);
@@ -54,8 +54,12 @@ test('preview accepts drafts only from its same-origin parent and reports conten
     const host = dom.window;
     const reports = [];
     host.postMessage = (data, origin) => reports.push({ data, origin });
-    host.ResizeObserver = class { observe() {} };
+    host.ResizeObserver = class {
+        constructor(reportHeight) { this.reportHeight = reportHeight; }
+        observe() { this.reportHeight(); }
+    };
     mountOccasionCardPreview(host);
+    assert.equal(reports.length, 1);
     assert.equal(reports[0].data.type, 'festapp-occasion-card-ready');
     const data = { type: 'festapp-occasion-card-draft', occasion, locale: 'cs', dark: false };
     const send = (source, origin, payload = data) => host.dispatchEvent(new host.MessageEvent('message', { data: payload, source, origin }));
@@ -73,6 +77,22 @@ test('preview accepts drafts only from its same-origin parent and reports conten
     assert.equal(reports.at(-1).data.type, 'festapp-occasion-card-height');
     assert.ok(reports.every(report => report.origin === host.location.origin));
     host.close();
+});
+
+test('settings preview matches the catalogue card in each date group', () => {
+    const container = document.createElement('div');
+    const raw = { ...occasion, features: [{ code: 'form', is_enabled: true, external_price: '4500 Kč + 170 €' }] };
+    for (const [date, isPresent, isPast] of [
+        ['2026-10-31', false, false],
+        ['2026-11-02', true, false],
+        ['2026-11-04', false, true],
+    ]) {
+        renderOccasionCardPreview(container, { occasion: raw, locale: 'cs' }, Date.parse(date));
+        const catalogueCard = OccasionCard.create(OccasionModel.fromJson(raw), isPresent, isPast);
+        assert.equal(container.firstElementChild.className, catalogueCard.className);
+        assert.equal(container.firstElementChild.innerHTML, catalogueCard.innerHTML);
+        assert.equal(container.firstElementChild.getAttribute('href'), '/form/registration');
+    }
 });
 
 test('cards expose real links, retain plain-click dialogs and allow modified clicks to follow the native destination', async t => {
