@@ -12,6 +12,7 @@ import 'package:fstapp/components/forms/views/form_page.dart';
 import 'package:fstapp/components/forms/widgets_editor/form_fields_navigation_controller.dart';
 import 'package:fstapp/components/forms/widgets_editor/product_buyer_fields_editor.dart';
 import 'package:fstapp/components/forms/widgets_editor/product_type_editor.dart';
+import 'package:fstapp/components/forms/widgets_editor/ticket_product_editor_row.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
@@ -305,13 +306,89 @@ void main() {
       expect(find.text('Velikost · Povinná odpověď', findRichText: true), findsOne);
       expect(find.text('S, M'), findsOne);
       expect(find.text('Maximum kusů na účastníka: 6'), findsOne);
-      expect(find.text('Maximum kusů na účastníka: 1'), findsOne);
+      expect(find.text('Maximum kusů na účastníka: 1'), findsNothing);
       expect(find.text('Věnování', findRichText: true), findsOne);
       expect(find.text('Údaje k produktu'), findsNothing);
       expect(find.byType(TextField), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('product row shows only configured details and opens settings from its menu', (
+    tester,
+  ) async {
+    final products = [
+      ProductModel(title: 'Vstupné', allowsQuantity: false, maxPerParticipant: 6),
+      ProductModel(title: 'Program'),
+      ProductModel(title: 'Plakát', allowsQuantity: true, maxPerParticipant: 3),
+      ProductModel(
+        title: 'Tričko',
+        allowsQuantity: true,
+        maxPerParticipant: 1,
+        buyerFields: [
+          ProductBuyerField(
+            id: 'size',
+            type: ProductBuyerFieldType.text,
+            label: 'Velikost',
+            required: false,
+          ),
+        ],
+      ),
+    ];
+    final environment = WidgetEnvironmentFixture(
+      locale: const Locale('cs'),
+      translations: (jsonDecode(
+        File('assets/translations/cs.json').readAsStringSync(),
+      ) as Map).cast<String, dynamic>(),
+    );
+    await environment.pumpWidget(
+      tester,
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              for (var index = 0; index < products.length; index++)
+                TicketProductEditorRow(
+                  readProduct: () => products[index],
+                  replaceProduct: (product) => products[index] = product,
+                  availableCurrencies: const ['CZK'],
+                  onDelete: () {},
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder inRow(int index, Finder matching) => find.descendant(
+      of: find.byType(TicketProductEditorRow).at(index),
+      matching: matching,
+    );
+    final details = find.text('Údaje k produktu');
+    for (final index in [0, 1]) {
+      expect(inRow(index, details), findsNothing);
+      expect(
+        inRow(index, find.textContaining('Maximum kusů na účastníka')),
+        findsNothing,
+      );
+    }
+    expect(inRow(2, details), findsOneWidget);
+    expect(inRow(2, find.text('Maximum kusů na účastníka: 3')), findsOneWidget);
+    expect(inRow(3, details), findsOneWidget);
+    expect(inRow(3, find.text('Velikost', findRichText: true)), findsOneWidget);
+    expect(find.text('Maximum kusů na účastníka: 1'), findsNothing);
+
+    await tester.tap(inRow(0, find.byIcon(Icons.more_vert)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byWidgetPredicate(
+      (widget) => widget is PopupMenuItem<String> && widget.value == 'buyer_fields',
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductBuyerFieldsEditor), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('product editor opts in to quantity and retains existing question IDs', (tester) async {
     tester.view.physicalSize = const Size(360, 560);

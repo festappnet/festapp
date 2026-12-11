@@ -261,15 +261,9 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        ProductBuyerFieldsSummary(product: widget.product),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            onPressed: _editBuyerFields,
-            icon: const Icon(Icons.edit_outlined, size: 16),
-            label: Text('ProductBuyerFields.title'.tr()),
-          ),
+        ProductBuyerFieldsSummary(
+          product: widget.product,
+          onEdit: _editBuyerFields,
         ),
       ],
     );
@@ -293,7 +287,9 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
         ),
         PopupMenuButton<String>(
           onSelected: (value) {
-            if (value == 'additional_settings') {
+            if (value == 'buyer_fields') {
+              _editBuyerFields();
+            } else if (value == 'additional_settings') {
               final coordinator = HtmlEditingScope.maybeOf(context);
               showDialog(
                 context: context,
@@ -308,6 +304,10 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
             }
           },
           itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'buyer_fields',
+              child: Text('ProductBuyerFields.title'.tr()),
+            ),
             PopupMenuItem(
               value: 'additional_settings',
               child: Text(FormStrings.additionalSettings),
