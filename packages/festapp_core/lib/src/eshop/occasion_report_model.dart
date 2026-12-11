@@ -89,12 +89,18 @@ class ReportProduct {
   final String id, title;
   final String? typeId, typeTitle;
   final int count;
+  final int? capacity;
   ReportProduct(Map<String, dynamic> json)
     : id = json['product_id'] as String,
       title = json['product_title'] as String,
       typeId = json['type_id'] as String?,
       typeTitle = json['type_title'] as String?,
-      count = json['confirmed_count'] as int;
+      count = json['confirmed_count'] as int,
+      capacity = json['capacity'] as int? {
+    if (capacity != null && capacity! < 0) {
+      throw const FormatException('Invalid product capacity');
+    }
+  }
 }
 
 class OccasionReport {

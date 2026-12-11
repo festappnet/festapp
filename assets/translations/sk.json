@@ -1,4 +1,8 @@
 {
+  "OccasionReport": {
+    "confirmedQuantity": "Potvrdené",
+    "productCapacity": "Kapacita"
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Limit na účastníka",
     "limitUnits": {

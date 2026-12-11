@@ -740,8 +740,9 @@
     },
     {
       "migration": "20261120110000_occasion_report_form_capacity.sql",
-      "active": true,
-      "header": "-- Report the occupied and configured places of capacity-limited forms.",
+      "active": false,
+      "checkSources": true,
+      "sha256": "e3532bb5120a3a6967ff7d9159f21d0112a36b219d536875f0f4b66703b3c3da",
       "sources": [
         "eshop/format_occasion_report_text.sql",
         "eshop/get_report_ws.sql"
@@ -1934,6 +1935,14 @@
           "public.order_admin_places_internal(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261211100000_occasion_report_product_capacity.sql",
+      "active": true,
+      "header": "-- Report confirmed product quantities alongside their configured capacity.",
+      "sources": [
+        "eshop/get_report_ws.sql"
+      ]
     }
   ]
 }

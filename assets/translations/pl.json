@@ -1,4 +1,8 @@
 {
+  "OccasionReport": {
+    "confirmedQuantity": "Potwierdzone",
+    "productCapacity": "Limit"
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Limit na uczestnika",
     "limitUnits": {

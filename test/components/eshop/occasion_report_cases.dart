@@ -74,9 +74,13 @@ void main() {
       (tester) async {
     final response = reportResponse();
     response['report']['money_by_currency'][0]['net_received'] = '1046778.22';
+    response['report']['products'][0]['capacity'] = 10000;
+    response['report']['products'][0]['confirmed_count'] = 9999;
     final report = OccasionReport.fromResponse(response);
     await tester.pumpWidget(app((_) async => report));
     await tester.pumpAndSettle();
+    expect(find.textContaining('9999 / 10\u00a0000'), findsOneWidget);
+    expect(formatReportText(report, locale: 'cs'), contains('9999 / 10\u00a0000'));
     expect(find.text('1\u00a0046\u00a0778,22'), findsOneWidget);
     expect(formatReportText(report, locale: 'cs'),
         contains('1\u00a0046\u00a0778,22'));
@@ -224,13 +228,14 @@ void main() {
           matching: find.byType(CustomPaint));
       await tester.ensureVisible(plot);
       await tester.pumpAndSettle();
+      expect(find.text('1,481,481,468,148.14'), findsOneWidget);
       final plotBefore = tester.getRect(plot);
       final legendBefore =
-          tester.getTopLeft(find.text('Vráceno: 987654321098,76 CZK'));
+          tester.getTopLeft(find.text('Vráceno: 987,654,321,098.76 CZK'));
       await tester.tapAt(Offset(plotBefore.left + 1, plotBefore.center.dy));
       await tester.pump();
       expect(tester.getRect(plot), plotBefore);
-      expect(tester.getTopLeft(find.text('Vráceno: 0,00 CZK')), legendBefore);
+      expect(tester.getTopLeft(find.text('Vráceno: 0.00 CZK')), legendBefore);
       expect(tester.takeException(), isNull);
     });
   }
@@ -573,7 +578,8 @@ void main() {
 
   test('chart preserves exact cents and fills missing calendar days', () {
     final value = reportMinorUnits('12345678901234567890.12');
-    expect(reportChartAmount(value, 'CZK'), '12345678901234567890,12 CZK');
+    expect(reportChartAmount(value, 'CZK', locale: 'en'),
+        '12,345,678,901,234,567,890.12 CZK');
     expect(
         reportChartDays(DateTime.utc(2026, 3, 28), DateTime.utc(2026, 3, 30))
             .length,

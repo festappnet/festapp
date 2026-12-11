@@ -5,6 +5,21 @@ import '../support/occasion_report_fixture.dart';
 
 void main() {
   setUpAll(occasion_time.OccasionTimeContext.initializeTimeZones);
+  test('product capacity is optional in report snapshots', () {
+    final response = reportResponse();
+    final product = (response['report']['products'] as List).first as Map;
+    expect(
+      OccasionReport.fromResponse(response).products.first.capacity,
+      isNull,
+    );
+    product['capacity'] = 0;
+    expect(OccasionReport.fromResponse(response).products.first.capacity, 0);
+    product['capacity'] = 200;
+    expect(
+      OccasionReport.fromResponse(response).onlyValid().products.first.capacity,
+      200,
+    );
+  });
   test(
     'Stripe subsets, dispute availability and unattributed external amounts survive snapshot parsing',
     () {

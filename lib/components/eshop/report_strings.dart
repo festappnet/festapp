@@ -42,7 +42,8 @@ class ReportStrings {
 
   static String get type => 'OccasionReport.type'.tr();
   static String get product => 'OccasionReport.product'.tr();
-  static String get count => 'OccasionReport.count'.tr();
+  static String get confirmedQuantity => 'OccasionReport.confirmedQuantity'.tr();
+  static String get productCapacity => 'OccasionReport.productCapacity'.tr();
   static String get refresh => 'OccasionReport.refresh'.tr();
   static String get text => 'OccasionReport.text'.tr();
   static String get graphic => 'OccasionReport.graphic'.tr();
