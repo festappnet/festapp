@@ -8,7 +8,18 @@ import {
 import { resolveCommunicationTone } from "./communicationTone.ts";
 import { type PreparedEmail, renderResolvedEmail } from "./emailDelivery.ts";
 
-export type NewsletterDraft = { subject: string; body: string };
+const layouts = { classic: 0, featured: 1, gallery: 3 } as const;
+type NewsletterLayout = keyof typeof layouts;
+type NewsletterImage = { url: string; alt: string };
+type NewsletterAction = { label: string; url: string };
+
+export type NewsletterDraft = {
+  subject: string;
+  body: string;
+  layout?: NewsletterLayout;
+  images?: NewsletterImage[];
+  action?: NewsletterAction;
+};
 export type NewsletterContext = {
   title: string;
   locale: string;
@@ -37,9 +48,10 @@ export function normalizeNewsletterDraft(
   value: unknown,
 ): NewsletterDraft | null {
   if (!value || typeof value !== "object") return null;
-  const { subject, body } = value as Record<string, unknown>;
+  const { subject, body, layout = "classic", images = [], action } =
+    value as Record<string, unknown>;
   if (typeof subject !== "string" || typeof body !== "string") return null;
-  const draft = {
+  const draft: NewsletterDraft = {
     subject: subject.normalize("NFC").trim(),
     body: body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
   };
@@ -60,7 +72,77 @@ export function normalizeNewsletterDraft(
     );
     if (/\{\{|\}\}/.test(literal)) return null;
   }
+  if (
+    typeof layout !== "string" || !Object.hasOwn(layouts, layout) ||
+    !Array.isArray(images) ||
+    images.length > layouts[layout as NewsletterLayout]
+  ) return null;
+  if (layout !== "classic") draft.layout = layout as NewsletterLayout;
+  const acceptedImages: NewsletterImage[] = [];
+  for (const candidate of images) {
+    if (!candidate || typeof candidate !== "object") return null;
+    const { url, alt = "" } = candidate as Record<string, unknown>;
+    if (
+      typeof url !== "string" || url.length > 512 ||
+      !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(
+        url,
+      ) ||
+      url.split("/").some((part) => part === "." || part === "..") ||
+      typeof alt !== "string" || !validLabel(alt, 160)
+    ) return null;
+    acceptedImages.push({ url, alt: alt.trim() });
+  }
+  if (acceptedImages.length) draft.images = acceptedImages;
+  if (action != null) {
+    if (typeof action !== "object") return null;
+    const { label, url } = action as Record<string, unknown>;
+    if (
+      typeof label !== "string" || !label.trim() || !validLabel(label, 80) ||
+      typeof url !== "string" || !validLabel(url, 2048)
+    ) return null;
+    const link = URL.parse(url.trim());
+    if (!link || link.protocol !== "https:" || link.username || link.password) {
+      return null;
+    }
+    draft.action = { label: label.trim(), url: link.href };
+  }
   return draft;
+}
+
+function validLabel(text: string, limit: number): boolean {
+  return [...text].length <= limit && !controls.test(text) &&
+    !/\{\{|\}\}/.test(text);
+}
+
+function newsletterImage(image: NewsletterImage, width: number): string {
+  return `<img src="${escapeEmailHtml(image.url)}" alt="${
+    escapeEmailHtml(image.alt)
+  }" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0">`;
+}
+
+function newsletterLayoutHtml(draft: NewsletterDraft, content: string): string {
+  const images = draft.images ?? [];
+  const cta = draft.action
+    ? `<p style="margin:22px 0"><a href="${
+      escapeEmailHtml(draft.action.url)
+    }" style="display:inline-block;background-color:#24486b;color:#ffffff;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none">${
+      escapeEmailHtml(draft.action.label)
+    }</a></p>`
+    : "";
+  if (draft.layout === "featured" && images[0]) {
+    return `<div style="margin:0 0 20px">${
+      newsletterImage(images[0], 600)
+    }</div>${content}${cta}`;
+  }
+  if (draft.layout === "gallery" && images.length > 0) {
+    const cells = images.map((image) =>
+      `<td style="vertical-align:top;padding:4px" width="${
+        Math.floor(100 / images.length)
+      }%">${newsletterImage(image, Math.floor(600 / images.length))}</td>`
+    ).join("");
+    return `${content}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>${cta}`;
+  }
+  return content + cta;
 }
 
 export function newsletterUnsubscribeUrl(
@@ -126,6 +208,7 @@ export function renderNewsletter(
   const text = [
     newsletterLabel,
     substituteEmailSubject(draft.body, values),
+    ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
@@ -142,7 +225,7 @@ export function renderNewsletter(
       template: {
         id: null,
         subject: draft.subject,
-        html: heading + paragraphs,
+        html: heading + newsletterLayoutHtml(draft, paragraphs),
       },
       wrapper: { html: context.wrapperHtml },
     },

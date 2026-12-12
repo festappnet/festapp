@@ -18,11 +18,16 @@ import '../eshop/buyer_email_strings.dart';
 import '../eshop/views/email_recipient_list.dart';
 import '../html/rich_html_editor.dart';
 import '../html/rich_html_editor_controller.dart';
+import '../images/db_images.dart';
+import '../images/image_area.dart';
+import '../images/image_upload_input.dart';
+import '../../data_services/authorization_capabilities.dart';
 import '../organizer_email/organizer_email_senders_dialog.dart';
 import '../../data_services/rights_service.dart';
+import '../../services/import_file.dart';
 import '../../widgets/app_dialog.dart';
 import 'newsletter_contacts_dialog.dart';
-import 'newsletter_starter_strings.dart';
+import 'newsletter_layout_strings.dart';
 
 String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
@@ -49,6 +54,11 @@ class NewsletterDialog extends StatefulWidget {
 
 class _NewsletterDialogState extends State<NewsletterDialog> {
   final _title = TextEditingController();
+  final _actionLabel = TextEditingController();
+  final _actionUrl = TextEditingController();
+  bool _hasAction = false;
+  NewsletterLayout _layout = NewsletterLayout.classic;
+  final _images = <Map<String, String>>[];
   final _scroll = ScrollController();
   final _formIds = <int>{};
   bool _includeExternal = false;
@@ -141,8 +151,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   void _scheduleStatus() {
     _statusTimer?.cancel();
-    if (_busy || _checkingStatus || !(_testInFlight || _campaignInFlight))
+    if (_busy || _checkingStatus || !(_testInFlight || _campaignInFlight)) {
       return;
+    }
     final onlyWaiting =
         !_testInFlight &&
         _deliveryCounts.keys
@@ -227,6 +238,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     _statusTimer?.cancel();
     _scroll.dispose();
     _title.dispose();
+    _actionLabel.dispose();
+    _actionUrl.dispose();
     _subject.dispose();
     _body.dispose();
     super.dispose();
@@ -288,7 +301,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         'newsletter_send_budget' || 'abuse_limit_exceeded' => 'budget',
         _ => 'error',
       };
-      if (mounted) setState(() => _error = newsletterText(key));
+      if (mounted) {
+        setState(
+          () => _error = code == 'newsletter_invalid_image'
+              ? NewsletterLayoutStrings.invalidImage
+              : newsletterText(key),
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _error = newsletterText('error'));
     } finally {
@@ -325,6 +344,22 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final draft = data['draft'] as Map? ?? {};
     setState(() {
       _campaign = data;
+      _layout = NewsletterLayout.values.byName(
+        draft['layout'] as String? ?? 'classic',
+      );
+      _images
+        ..clear()
+        ..addAll([
+          for (final image in draft['images'] as List? ?? const [])
+            {
+              'url': image['url'] as String,
+              'alt': image['alt'] as String? ?? '',
+            },
+        ]);
+      final action = draft['action'] as Map?;
+      _hasAction = action != null;
+      _actionLabel.text = action?['label'] as String? ?? '';
+      _actionUrl.text = action?['url'] as String? ?? '';
       _title.text = data['title'] as String? ?? '';
       _formIds
         ..clear()
@@ -337,19 +372,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           (_senderChosen ? data['senderId'] : _catalog?['preferredSenderId'])
               as String?;
     });
-    _replaceMessage(
-      draft['subject'] as String? ?? '',
-      draft['body'] as String? ?? '',
-      dirty: false,
-    );
-  }
-
-  void _replaceMessage(String subject, String body, {required bool dirty}) {
+    final subject = draft['subject'] as String? ?? '';
+    final body = draft['body'] as String? ?? '';
     final previousSubject = _subject;
     final previousBody = _body;
     _subject = _editor(subject, EmailTargetField.subject);
     _body = _editor(body, EmailTargetField.body);
-    _changed(dirty: dirty);
+    _changed(dirty: false);
     // Mounted editors release their listeners before the replaced controllers.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previousSubject.dispose();
@@ -384,6 +413,20 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _showFeedback();
       return;
     }
+    final label = _actionLabel.text.trim();
+    final url = _actionUrl.text.trim();
+    final uri = Uri.tryParse(url);
+    if (_hasAction &&
+        (label.isEmpty ||
+            uri == null ||
+            uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.authority.contains('@') ||
+            RegExp(r'\s').hasMatch(url))) {
+      setState(() => _error = NewsletterLayoutStrings.invalidAction);
+      _showFeedback();
+      return;
+    }
     await _run(() async {
       final campaign = await _command('save', {
         ..._target,
@@ -391,7 +434,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         'formIds': _formIds.toList(),
         if (_externalCount != null) 'includeExternal': _includeExternal,
         'senderId': _senderId,
-        'draft': {'subject': _subject.plainText, 'body': _body.plainText},
+        'draft': {
+          'subject': _subject.plainText,
+          'body': _body.plainText,
+          'layout': _layout.name,
+          if (_images.isNotEmpty)
+            'images': [
+              for (final image in _images) {...image},
+            ],
+          if (_hasAction) 'action': {'label': label, 'url': url},
+        },
       });
       if (!mounted) return;
       setState(() => _campaign = campaign);
@@ -531,76 +583,181 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     });
   }
 
-  Future<void> _chooseStarter() async {
-    final replacing =
-        _subject.plainText.trim().isNotEmpty ||
-        _body.plainText.trim().isNotEmpty;
-    var selected = NewsletterStarter.invitation;
-    String preview(String text) =>
-        NewsletterStarterStrings.preview(text, widget.occasionTitle);
-    final result = await showDialog<NewsletterStarter>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) {
-          void cancel() => Navigator.pop(context);
-          final theme = Theme.of(context);
+  Future<void> _selectLayout(NewsletterLayout layout) async {
+    if (!_writable || layout == _layout) return;
+    if (_images.length > layout.imageLimit) {
+      final id = _campaign['id'];
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          void cancel() => Navigator.pop(context, false);
           return AppAlertDialog(
-            title: Text(NewsletterStarterStrings.choose),
             onClose: cancel,
-            content: SizedBox(
-              width: 480,
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final starter in NewsletterStarter.values)
-                          ChoiceChip(
-                            label: Text(starter.label),
-                            selected: selected == starter,
-                            onSelected: (_) => update(() => selected = starter),
-                          ),
-                      ],
-                    ),
-                    const Divider(height: 28),
-                    Text(
-                      preview(selected.subject),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(preview(selected.body)),
-                    if (replacing) ...[
-                      const SizedBox(height: 16),
-                      Text(
-                        NewsletterStarterStrings.warning,
-                        style: theme.textTheme.labelLarge,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            title: Text(NewsletterLayoutStrings.removePhotos),
+            content: Text(NewsletterLayoutStrings.warning),
             actions: [
               TextButton(onPressed: cancel, child: Text(CommonStrings.cancel)),
               FilledButton(
-                onPressed: () => Navigator.pop(context, selected),
-                child: Text(
-                  replacing
-                      ? NewsletterStarterStrings.replace
-                      : NewsletterStarterStrings.apply,
-                ),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(NewsletterLayoutStrings.removePhotos),
               ),
             ],
           );
         },
-      ),
+      );
+      if (!mounted ||
+          !_writable ||
+          confirmed != true ||
+          id != _campaign['id']) {
+        return;
+      }
+      _images.removeRange(layout.imageLimit, _images.length);
+    }
+    _layout = layout;
+    _changed();
+  }
+
+  Widget _layoutChoices() {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final layout in NewsletterLayout.values) ...[
+          if (layout != NewsletterLayout.classic) const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              selected: layout == _layout,
+              child: OutlinedButton(
+                key: ValueKey('newsletter-layout-${layout.name}'),
+                onPressed: _writable ? () => _selectLayout(layout) : null,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 4,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  backgroundColor: layout == _layout
+                      ? colors.primaryContainer
+                      : null,
+                  foregroundColor: layout == _layout
+                      ? colors.onPrimaryContainer
+                      : colors.onSurface,
+                  side: BorderSide(
+                    color: layout == _layout
+                        ? colors.primary
+                        : colors.outlineVariant,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    _LayoutThumbnail(layout),
+                    const SizedBox(height: 6),
+                    Text(layout.label, textAlign: TextAlign.center),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
-    if (!mounted || result == null || !_writable) return;
-    _replaceMessage(result.subject, result.body, dirty: true);
+  }
+
+  Widget _photos() {
+    final id = _campaign['id'];
+    final occasion = widget.occasionId;
+    final canUpload =
+        RightsService.currentOccasionId() != occasion ||
+        RightsService.hasCapability(
+          AuthorizationCapabilities.mediaOccasionWrite,
+        );
+    Future<String?> uploadPhoto(
+      ImportFile file, {
+      Map<String, String>? replacing,
+    }) async {
+      bool current() =>
+          mounted && widget.occasionId == occasion && _campaign['id'] == id;
+      if (!current() || !_writable || !canUpload) return null;
+      String? uploadedUrl;
+      await _run(() async {
+        final bytes = await ImageUploadInput.readFile(file);
+        if (!current()) return;
+        final url = await DbImages.uploadImage(
+          bytes,
+          occasion,
+          null,
+          profile: ImageUploadProfile.banner,
+        );
+        if (!current()) return;
+        final thumbnail = {'url': url, 'alt': ''};
+        if (replacing == null) {
+          _images.add(thumbnail);
+        } else {
+          final index = _images.indexOf(replacing);
+          if (index < 0) return;
+          _images[index] = thumbnail;
+        }
+        uploadedUrl = url;
+        _changed();
+      });
+      return uploadedUrl;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final image in _images)
+          Padding(
+            key: ObjectKey(image),
+            padding: const EdgeInsets.only(top: 12),
+            child: Column(
+              children: [
+                ImageArea(
+                  enabled: _writable,
+                  imageUrl: image['url'],
+                  dropEnabled: canUpload,
+                  onFileSelected: (file) => uploadPhoto(file, replacing: image),
+                  onRemove: () {
+                    _images.remove(image);
+                    _changed();
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  enabled: _writable,
+                  initialValue: image['alt'],
+                  maxLength: 160,
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
+                    labelText: NewsletterLayoutStrings.alt,
+                  ),
+                  onChanged: (value) {
+                    image['alt'] = value;
+                    _changed();
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (_draft && _images.length < _layout.imageLimit && canUpload)
+          ImageArea(
+            key: ValueKey((id, _layout, _images.length)),
+            imageUrl: null,
+            enabled: _writable,
+            dropHeight: 116,
+            dropMargin: const EdgeInsets.only(top: 12),
+            allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'gif'],
+            onRemove: () {},
+            onFileSelected: (file) async {
+              // The parent list owns image previews. This remains an empty drop zone.
+              await uploadPhoto(file);
+              return null;
+            },
+          ),
+      ],
+    );
   }
 
   Widget _compose() => Column(
@@ -616,20 +773,19 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         onChanged: (_) => _changed(),
       ),
       if (_draft) ...[
-        const SizedBox(height: 12),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: OutlinedButton.icon(
-            onPressed: _writable ? _chooseStarter : null,
-            icon: const Icon(Icons.article_outlined),
-            label: Text(NewsletterStarterStrings.choose),
-          ),
+        const SizedBox(height: 16),
+        Text(
+          NewsletterLayoutStrings.layout,
+          style: Theme.of(context).textTheme.titleSmall,
         ),
+        const SizedBox(height: 8),
+        _layoutChoices(),
       ],
       for (final (label, editor) in [
         ('subject', _subject),
         ('body', _body),
       ]) ...[
+        if (label == 'body' && _layout == NewsletterLayout.featured) _photos(),
         const SizedBox(height: 20),
         InputDecorator(
           decoration: InputDecoration(
@@ -643,6 +799,48 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             controller: editor,
             enabled: _writable,
           ),
+        ),
+      ],
+      if (_layout == NewsletterLayout.gallery) _photos(),
+      if (_draft || _hasAction)
+        SwitchListTile(
+          key: const ValueKey('newsletter-action'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(NewsletterLayoutStrings.action),
+          value: _hasAction,
+          onChanged: !_writable
+              ? null
+              : (enabled) {
+                  _hasAction = enabled;
+                  _changed();
+                },
+        ),
+      if (_hasAction) ...[
+        TextField(
+          key: const ValueKey('newsletter-action-label'),
+          enabled: _writable,
+          controller: _actionLabel,
+          maxLength: 80,
+          decoration: InputDecoration(
+            labelText: NewsletterLayoutStrings.label,
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (_) => _changed(),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('newsletter-action-url'),
+          enabled: _writable,
+          controller: _actionUrl,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          maxLength: 2048,
+          decoration: InputDecoration(
+            labelText: NewsletterLayoutStrings.url,
+            hintText: 'https://',
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (_) => _changed(),
         ),
       ],
     ],
@@ -918,7 +1116,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 400),
           child: Text(
-            NewsletterStarterStrings.footer,
+            NewsletterLayoutStrings.footer,
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
@@ -928,7 +1126,10 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           recipientLabel: BuyerEmailStrings.recipients(selectedCount),
           subject: message['subject'] as String,
           html: message['html'] as String,
-          allowedRemoteImageSources: authoring.bannerImageSources,
+          allowedRemoteImageSources: {
+            ...authoring.bannerImageSources,
+            ...?(message['imageSources'] as List?)?.whereType<String>(),
+          },
         ),
       ],
     );
@@ -1180,6 +1381,61 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _LayoutThumbnail extends StatelessWidget {
+  const _LayoutThumbnail(this.layout);
+  final NewsletterLayout layout;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget photos(int count) => Row(
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          if (i > 0) const SizedBox(width: 2),
+          Expanded(
+            child: ColoredBox(
+              color: colors.secondaryContainer,
+              child: Icon(
+                Icons.landscape_outlined,
+                size: 16,
+                color: colors.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+    return ExcludeSemantics(
+      child: Container(
+        width: 76,
+        height: 58,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (layout == NewsletterLayout.featured) photos(1),
+            for (final width in [0.65, 1.0, 0.85, 0.5])
+              FractionallySizedBox(
+                widthFactor: width,
+                child: ColoredBox(
+                  color: width == 0.65 ? colors.primary : colors.outlineVariant,
+                  child: const SizedBox(height: 3),
+                ),
+              ),
+            if (layout == NewsletterLayout.gallery) photos(3),
+          ],
+        ),
       ),
     );
   }

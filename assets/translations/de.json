@@ -4170,33 +4170,20 @@
     "requestApproval": "Freigabe für Meta CAPI anfragen",
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
   },
-  "NewsletterStarters": {
-    "exampleGreeting": "Guten Tag",
-    "choose": "Vorlage auswählen",
-    "apply": "Vorlage verwenden",
-    "replace": "Text ersetzen",
-    "warning": "Die Vorlage ersetzt Betreff und Nachricht.",
-    "footer": "Die Angaben zum Veranstalter werden automatisch ergänzt. Der Abmeldelink ist erst in der zugestellten E-Mail aktiv.",
-    "invitation": {
-      "label": "Einladung",
-      "subject": "Einladung zu {{occasionTitle}}",
-      "body": "{{greeting}},\n\nwir laden Sie herzlich zu {{occasionTitle}} ein. Teilen Sie die öffentliche Veranstaltungsseite mit Ihren Freunden und kommen Sie gemeinsam.\n\nWir freuen uns auf Sie!"
-    },
-    "sales": {
-      "label": "Vorverkaufsstart",
-      "subject": "Tickets für {{occasionTitle}} sind jetzt erhältlich",
-      "body": "{{greeting}},\n\nder Vorverkauf für {{occasionTitle}} hat begonnen. Auf der Veranstaltungsseite können Sie Ihre Tickets auswählen und direkt buchen.\n\nWir freuen uns auf Sie!"
-    },
-    "reminder": {
-      "label": "Vor der Veranstaltung",
-      "subject": "{{occasionTitle}} - Tipps für Ihre Anreise",
-      "body": "{{greeting}},\n\nbald sehen wir uns bei {{occasionTitle}}. Prüfen Sie vor der Abfahrt noch einmal Beginn und Veranstaltungsort. Speichern Sie Ihr Ticket auf dem Handy, damit Sie es am Eingang griffbereit haben.\n\nBis bald!"
-    },
-    "thanks": {
-      "label": "Dankeschön",
-      "subject": "{{occasionTitle}} - danke, dass Sie dabei waren",
-      "body": "{{greeting}},\n\nvielen Dank, dass Sie {{occasionTitle}} mit uns erlebt haben. Was hat Ihnen besonders gefallen? Was können wir beim nächsten Mal besser machen?\n\nAntworten Sie einfach auf diese E-Mail. Wir freuen uns auf Ihre Rückmeldung."
-    }
+  "NewsletterLayouts": {
+    "layout": "E-Mail-Layout",
+    "classic": "Brief",
+    "featured": "Titelbild",
+    "gallery": "Galerie",
+    "removePhotos": "Fotos entfernen",
+    "warning": "Beim Wechsel werden Fotos entfernt, die nicht ins neue Layout passen. Der Text bleibt erhalten.",
+    "alt": "Alternativtext (optional)",
+    "action": "Schaltfläche mit Link hinzufügen",
+    "label": "Beschriftung",
+    "url": "Zieladresse (HTTPS)",
+    "invalidAction": "Geben Sie eine Beschriftung und einen HTTPS-Link ohne Anmeldedaten ein.",
+    "invalidImage": "Laden Sie das Foto zuerst für diese Veranstaltung hoch.",
+    "footer": "Die Angaben zum Veranstalter werden automatisch ergänzt. Der Abmeldelink ist erst in der zugestellten E-Mail aktiv."
   },
   "NewsletterCampaign": {
     "result_open": "Geöffnet",

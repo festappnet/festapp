@@ -4437,33 +4437,20 @@
     "consent": "Súhlasím so zasielaním noviniek a ponúk od organizátora {organizer} e-mailom. Súhlas môžem kedykoľvek odvolať.",
     "privacy": "Informácie o ochrane osobných údajov"
   },
-  "NewsletterStarters": {
-    "exampleGreeting": "Dobrý deň",
-    "choose": "Vybrať šablónu",
-    "apply": "Použiť šablónu",
-    "replace": "Nahradiť text",
-    "warning": "Šablóna nahradí rozpísaný predmet a správu.",
-    "footer": "Údaje o organizátorovi sa doplnia automaticky. Odkaz na odhlásenie bude fungovať až v e-maile doručenom príjemcovi.",
-    "invitation": {
-      "label": "Pozvánka",
-      "subject": "Pozývame vás na {{occasionTitle}}",
-      "body": "{{greeting}},\n\nsrdečne vás pozývame na {{occasionTitle}}. Pozvite priateľov odkazom na verejnú stránku podujatia a príďte spolu.\n\nTešíme sa na vás!"
-    },
-    "sales": {
-      "label": "Spustenie predaja",
-      "subject": "{{occasionTitle}} - vstupenky sú v predaji",
-      "body": "{{greeting}},\n\npráve sme spustili predaj vstupeniek na {{occasionTitle}}. Na stránke podujatia si môžete vybrať vstupenky a hneď si ich objednať.\n\nTešíme sa na stretnutie!"
-    },
-    "reminder": {
-      "label": "Pred podujatím",
-      "subject": "{{occasionTitle}} - skôr ako vyrazíte",
-      "body": "{{greeting}},\n\nuž čoskoro sa stretneme na podujatí {{occasionTitle}}. Pred cestou si overte čas začiatku a miesto konania. Vstupenku si uložte do telefónu, aby ste ju mali pri vstupe poruke.\n\nDo skorého videnia!"
-    },
-    "thanks": {
-      "label": "Poďakovanie",
-      "subject": "{{occasionTitle}} - ďakujeme, že ste boli s nami",
-      "body": "{{greeting}},\n\nďakujeme, že ste s nami vytvorili atmosféru podujatia {{occasionTitle}}. Čo sa vám páčilo najviac a čo by sme mohli nabudúce zlepšiť?\n\nStačí odpovedať na tento e-mail. Poteší nás každý postreh."
-    }
+  "NewsletterLayouts": {
+    "layout": "Rozloženie e-mailu",
+    "classic": "List",
+    "featured": "Úvodná fotka",
+    "gallery": "Galéria",
+    "removePhotos": "Odobrať fotky",
+    "warning": "Pri zmene rozloženia sa odoberú fotky, ktoré sa doň nezmestia. Text zostane nezmenený.",
+    "alt": "Alternatívny text (nepovinný)",
+    "action": "Pridať tlačidlo s odkazom",
+    "label": "Text tlačidla",
+    "url": "Cieľová adresa (HTTPS)",
+    "invalidAction": "Zadajte text tlačidla a odkaz HTTPS bez prihlasovacích údajov.",
+    "invalidImage": "Najprv nahrajte fotku k tomuto podujatiu.",
+    "footer": "Údaje o organizátorovi sa doplnia automaticky. Odkaz na odhlásenie bude fungovať až v e-maile doručenom príjemcovi."
   },
   "NewsletterCampaign": {
     "result_open": "Otvorené",

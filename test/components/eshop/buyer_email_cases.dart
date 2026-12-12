@@ -15,7 +15,7 @@ import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
-import 'package:fstapp/components/newsletter/newsletter_starter_strings.dart';
+import 'package:fstapp/components/newsletter/newsletter_layout_strings.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
@@ -549,6 +549,7 @@ void main() {
     var hasRecipients = false;
     var revision = 0;
     var statusChecks = 0;
+    Map<String, dynamic>? savedDraft;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       expect(input['occasionId'], 42);
       final data = switch (input['action']) {
@@ -585,6 +586,7 @@ void main() {
             'wrapperHtml':
                 '<img src="https://img.festapp.net/images/banner.png">',
             'html': '<p>The venue has moved.</p>',
+            'imageSources': ['https://img.festapp.net/images/campaign.jpg'],
           },
         },
         'confirm' => {
@@ -602,6 +604,7 @@ void main() {
       if (input['action'] == 'save') {
         expect(input['senderId'], 'sender');
         expect(input['formIds'], [12]);
+        savedDraft = (input['draft'] as Map).cast<String, dynamic>();
       }
       if (input['action'] == 'confirm') confirmation = input;
       return data;
@@ -650,10 +653,10 @@ void main() {
       subject: false,
     ).controller.pasteHtml('<p>The venue has moved.</p>');
     await tester.pump();
-    await tap(tester, NewsletterStarterStrings.choose);
-    await tap(tester, NewsletterStarter.thanks.label);
-    expect(find.text(NewsletterStarterStrings.warning), findsOneWidget);
-    await tap(tester, CommonStrings.cancel);
+    final featured = find.byKey(const ValueKey('newsletter-layout-featured'));
+    await tester.ensureVisible(featured);
+    await tester.tap(featured);
+    await tester.pumpAndSettle();
     expect(
       editor(tester, subject: true).controller.plainText.trim(),
       'New venue',
@@ -664,6 +667,7 @@ void main() {
     );
     await tap(tester, newsletterText('preview'));
     expect(find.text(newsletterText('noRecipients')), findsOneWidget);
+    expect(savedDraft?['layout'], 'featured');
     expect(
       tester
           .widget<FilledButton>(
@@ -679,30 +683,40 @@ void main() {
       editor(tester, subject: true).controller.plainText.trim(),
       'New venue',
     );
-    await tap(tester, NewsletterStarterStrings.choose);
-    await tap(tester, NewsletterStarter.sales.label);
-    await tap(tester, NewsletterStarterStrings.replace);
-    expect(find.text('Venue news'), findsOneWidget);
-    expect(
-      editor(tester, subject: true).controller.plainText.trim(),
-      NewsletterStarter.sales.subject,
-    );
-    expect(
-      editor(tester, subject: false).controller.plainText.trim(),
-      NewsletterStarter.sales.body,
-    );
+    final gallery = find.byKey(const ValueKey('newsletter-layout-gallery'));
+    await tester.ensureVisible(gallery);
+    await tester.tap(gallery);
+    await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('newsletter-action'));
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    final actionLabel = find.byKey(const ValueKey('newsletter-action-label'));
+    final actionUrl = find.byKey(const ValueKey('newsletter-action-url'));
+    await tester.ensureVisible(actionLabel);
+    await tester.enterText(actionLabel, 'View event');
+    await tester.ensureVisible(actionUrl);
+    await tester.enterText(actionUrl, 'https://example.invalid/spring');
     hasRecipients = true;
     await tap(tester, newsletterText('preview'));
     expect(find.text('person0@example.invalid'), findsOneWidget);
     final received = tester.widget<EmailReceivedMessage>(
       find.byType(EmailReceivedMessage),
     );
-    expect(find.text(NewsletterStarterStrings.footer), findsOneWidget);
+    expect(find.text(NewsletterLayoutStrings.footer), findsOneWidget);
+    expect(savedDraft?['layout'], 'gallery');
+    expect(savedDraft?['subject'], 'New venue');
+    expect(savedDraft?['body'], 'The venue has moved.');
+    expect(savedDraft?['action'], {
+      'label': 'View event',
+      'url': 'https://example.invalid/spring',
+    });
     expect(received.html, '<p>The venue has moved.</p>');
     expect(received.senderAddress, 'custom@example.invalid');
     expect(received.subject, 'New venue');
     expect(received.allowedRemoteImageSources, {
       'https://img.festapp.net/images/banner.png',
+      'https://img.festapp.net/images/campaign.jpg',
     });
     tester.view.physicalSize = const Size(390, 740);
     await tester.pumpAndSettle();
