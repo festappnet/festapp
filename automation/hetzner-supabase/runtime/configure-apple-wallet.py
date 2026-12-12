@@ -45,10 +45,12 @@ def private_write(path, data):
     path.write_text(data)
     path.chmod(0o600)
 
-def run(credentials_path, apply=False):
+def run(credentials_path, apply=False, *, planner=planned_files, operation='apple-wallet', organization=3):
     root = guard.ROOT
     guard.require(os.geteuid() == 0 and os.uname().nodename.split('.')[0] == guard.HOST, 'Wrong runtime identity.')
-    guard.require(credentials_path.stat().st_mode & 0o077 == 0, 'Credential file must be private.')
+    credential_info = credentials_path.lstat()
+    guard.require(stat.S_ISREG(credential_info.st_mode) and credential_info.st_uid == 0
+                  and credential_info.st_mode & 0o077 == 0, 'Credential file must be root-owned and private.')
     with (root / '.festapp-runtime-upgrade.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         env_path, overlay_path = root / '.env', root / 'docker-compose.email.yml'
@@ -66,13 +68,13 @@ def run(credentials_path, apply=False):
         model = json.loads(guard.command(args + ['config', '--format', 'json'], environment))
         container = json.loads(guard.command(['docker', 'inspect', 'supabase-edge-functions']))[0]
         guard.validate_configuration(model, container)
-        guard.require(guard.sql("SELECT current_database()='" + guard.DATABASE + "' AND EXISTS(SELECT 1 FROM public.organizations WHERE id=3)") == 't', 'Database target mismatch.')
-        new_env, new_overlay, values = planned_files(original_env, original_overlay, json.loads(credentials_path.read_text()))
+        guard.require(guard.sql("SELECT current_database()='" + guard.DATABASE + "' AND EXISTS(SELECT 1 FROM public.organizations WHERE id=" + str(organization) + ")") == 't', 'Database target mismatch.')
+        new_env, new_overlay, values = planner(original_env, original_overlay, json.loads(credentials_path.read_text()))
         if not apply:
-            print('Preflight passed: exact host/database, complete Compose overlays, current container coherent; two inputs planned. No writes.')
+            print('Preflight passed: exact host/database, complete Compose overlays, current container coherent; configuration inputs planned. No writes.')
             return
         guard.require(guard.sql("SELECT paused AND NOT EXISTS(SELECT 1 FROM public.email_messages WHERE workflow_state IN ('preparing','sending')) FROM public.email_capacity") == 't', 'Pause and drain email before changing Functions configuration.')
-        backup = root / ('.apple-wallet-env-backup-' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S'))
+        backup = root / (f'.{operation}-env-backup-' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S'))
         backup.mkdir(mode=0o700)
         private_write(backup / '.env', original_env)
         private_write(backup / 'docker-compose.email.yml', original_overlay)
@@ -83,7 +85,7 @@ def run(credentials_path, apply=False):
             desired = json.loads(guard.command(args + ['config', '--format', 'json'], environment))
             assert_bounded_model(model, desired, values)
             # Deliberate environment migration: use every installed overlay, never a partial -f list.
-            guard.command(args + ['up', '-d', '--no-deps', '--force-recreate', 'functions'], environment)
+            guard.command(args + ['up', '-d', '--no-deps', '--force-recreate', '--pull', 'never', 'functions'], environment)
             after = json.loads(guard.command(['docker', 'inspect', 'supabase-edge-functions']))[0]
             guard.require(after['Id'] != container['Id'], 'Functions configuration was not recreated.')
             guard.validate_configuration(desired, after)
@@ -92,14 +94,14 @@ def run(credentials_path, apply=False):
             runtime_write(env_path, original_env)
             runtime_write(overlay_path, original_overlay)
             try:
-                guard.command(args + ['up', '-d', '--no-deps', '--force-recreate', 'functions'], environment)
+                guard.command(args + ['up', '-d', '--no-deps', '--force-recreate', '--pull', 'never', 'functions'], environment)
                 restored = json.loads(guard.command(['docker', 'inspect', 'supabase-edge-functions']))[0]
                 guard.validate_configuration(model, restored)
                 guard.probe(restored)
             except Exception:
                 raise RuntimeError('Configuration rollback needs operator recovery; email remains paused. Protected backup: ' + str(backup)) from None
             raise RuntimeError('Configuration migration failed and previous runtime was restored; email remains paused.') from None
-        print('Apple Wallet inputs installed; all other configuration preserved; worker authorization probe passed; email remains paused. Backup: ' + str(backup))
+        print(f'{operation} inputs installed; all other configuration preserved; worker authorization probe passed; email remains paused. Backup: ' + str(backup))
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
