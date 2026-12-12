@@ -1,4 +1,62 @@
 import { assertEquals, assertExists } from "jsr:@std/assert@1";
+import { Buffer } from "node:buffer";
+import { orderPaymentArtwork } from "../customer-order-access/paymentArtwork.ts";
+import { presentPayment } from "./paymentPresentation.ts";
+import { generateQrCode } from "./qrCodePayment.ts";
+
+Deno.test("overview payment artwork authorizes the target order and matches the current payment email", async () => {
+  const payment = {
+    amount: 150,
+    currency_code: "CZK",
+    account_number: "CZ6508000000192000145399",
+    variable_symbol: "123456789",
+  };
+  const token = "a".repeat(64);
+  const input = {
+    token,
+    orderId: 1,
+    paymentOrderId: 2,
+    expectedPayload: presentPayment(payment).qrPayload,
+  };
+  const title = "Žďárský ples";
+  const orderData = { name: "Jana", surname: "Malá", lang: "cs" };
+  const formData = { payment_message: { type: "occasion_title" } };
+  const collectionAction = { method: "bank", purpose: "collect_payment", allowed: true };
+  const account = { creditor_name: "Spolek pořadatelů" };
+  const calls: string[] = [];
+  const readOrder = async (name: string, params: Record<string, unknown>) => {
+    calls.push(name);
+    if (name === "get_customer_order_overview") {
+      assertEquals(params, { p_token: token, p_order_id: 1 });
+      return {
+        data: { code: 200, root: { title }, orders: [
+          { id: 2, payment: { method: "bank", instructionsAvailable: true, dueNow: 150, qrPayment: payment } },
+        ] },
+        error: null,
+      };
+    }
+    assertEquals(name, "get_order_details_for_email");
+    assertEquals(params, { p_order_id: 2 });
+    return {
+      data: { code: 200, data: { order: { data: orderData }, form_data: formData, payment_info: { collectionAction }, bank_account: account } },
+      error: null,
+    };
+  };
+
+  assertEquals(await orderPaymentArtwork({ ...input, token: "bad" }, readOrder), null);
+  assertEquals(calls, []);
+  assertEquals(await orderPaymentArtwork({ ...input, paymentOrderId: 3 }, readOrder), null);
+  assertEquals(await orderPaymentArtwork({ ...input, expectedPayload: "stale" }, readOrder), null);
+  assertEquals(calls, ["get_customer_order_overview", "get_customer_order_overview"]);
+  const artwork = await orderPaymentArtwork(input, readOrder);
+  const email = await generateQrCode(
+    { ...payment, ...account, payment_method: "bank", collectionAction },
+    { data: orderData, form: { data: formData } },
+    title,
+    "cs",
+  );
+  assertEquals(artwork, Buffer.from(email).toString("base64"));
+});
 
 type EdgeHandler = (request: Request) => Response | Promise<Response>;
 

@@ -3,8 +3,11 @@ import QRCode from 'qrcode';
 import { PublicOrderStrings } from './public_order_strings.js';
 import { orderIcon } from './order_icons.js';
 
+const pngUrl = value => typeof value === 'string' && /^iVBOR[A-Za-z0-9+/]*={0,2}$/.test(value)
+    ? `data:image/png;base64,${value}` : null;
+
 // Shared by the checkout confirmation and the persistent order overview.
-export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '', orderSymbol, expanded = false } = {}) {
+export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '', orderSymbol, expanded = false, loadArtwork = null } = {}) {
     const style = document.createElement('style');
     style.textContent = `                .result-payment-details { width: 100%; margin: 0 0 20px; }
                 .result-payment-card { box-sizing: border-box; border-radius: var(--radius-md, 15px); padding: 16px; background: var(--card-bg, #fff); box-shadow: 0 2px 8px rgba(0,0,0,0.05); text-align: left; }
@@ -36,9 +39,7 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
             // Keep the confirmation outside the card; one disclosure reveals every payment option.
             paymentHost.classList.add('result-payment-card', 'result-payment-details');
             const payload = typeof paymentQr.payload === 'string' ? paymentQr.payload : '';
-            const artwork = typeof paymentQr.png_base64 === 'string' && /^iVBOR[A-Za-z0-9+/]*={0,2}$/.test(paymentQr.png_base64)
-                ? `data:image/png;base64,${paymentQr.png_base64}`
-                : null;
+            const artwork = pngUrl(paymentQr.png_base64);
             const currency = String(paymentQr.currency_code || '');
             const amount = Number(paymentQr.amount);
             const displayedAmount = Number.isFinite(amount)
@@ -75,12 +76,14 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
                 hint.textContent = PublicOrderStrings.paymentQrSubtitle;
                 qrArea.append(heading, hint);
                 more.appendChild(qrArea);
-                const imageUrl = artwork ? Promise.resolve(artwork)
-                    : QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 4, width: 512 });
-                imageUrl.then(url => {
+                const renderQr = async () => {
+                  try {
+                    const decorated = artwork || (loadArtwork
+                        ? pngUrl(await Promise.resolve().then(loadArtwork).catch(() => null)) : null);
+                    const url = decorated || await QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 4, width: 512 });
                     const qr = document.createElement('img');
                     qr.className = 'result-payment-qr';
-                    if (artwork) qr.classList.add('is-artwork');
+                    if (decorated) qr.classList.add('is-artwork');
                     qr.src = url;
                     qr.alt = PublicOrderStrings.paymentQrTitle;
                     hint.after(qr);
@@ -96,11 +99,22 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
                     download.download = [eventName, 'objednavka', symbol, 'qr'].filter(Boolean).join('-') + '.png';
                     download.textContent = PublicOrderStrings.downloadQr;
                     qrArea.appendChild(download);
-                }).catch(error => {
+                  } catch (error) {
                     console.error('Could not render payment QR', error);
                     qrArea.remove();
                     more.open = true;
-                });
+                  }
+                };
+                if (loadArtwork && !more.open) {
+                    const onOpen = () => {
+                        if (!more.open) return;
+                        more.removeEventListener('toggle', onOpen);
+                        void renderQr();
+                    };
+                    more.addEventListener('toggle', onOpen);
+                } else {
+                    void renderQr();
+                }
             }
             const rows = [
                 [PublicOrderStrings.bankAccount, paymentQr.account_number_human_readable || paymentQr.account_number],

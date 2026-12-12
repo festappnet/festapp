@@ -39,6 +39,13 @@ export class WaitlistCommands {
         if (error || typeof data?.file !== 'string' || !data.file) throw new Error('TICKET_DOWNLOAD_FAILED');
         return data.file;
     }
+    async paymentQrArtwork(scope, paymentOrderId, expectedPayload) {
+        const { data, error } = await this.clientFor(scope).functions.invoke('customer-order-access', {
+            body: { action: 'payment-qr', token: scope.token, orderId: scope.orderId, paymentOrderId, expectedPayload },
+        });
+        if (error || data?.code !== 200) return null;
+        return data.png_base64;
+    }
     async overviewAccess(scope) {
         const { data, error } = await this.clientFor(scope).functions.invoke('customer-order-access', {
             body: { ...scope, commandId: randomUuid() },
