@@ -9,13 +9,17 @@ import '../../support/fixtures/widget_environment_fixture.dart';
 
 void main() {
   WidgetEnvironmentFixture.register();
-  OrderHistoryModel record(String? seat, {num price = 450}) =>
+  OrderHistoryModel record(String? seat, {num price = 450, num? contribution}) =>
       OrderHistoryModel.fromJson({
         'id': 1,
         'state': 'ordered',
         'price': price,
         'currency_code': 'CZK',
         'data': {
+          if (contribution != null)
+            'contribution': {
+              'amount': contribution, 'currency': 'CZK', 'title': 'Podpora festivalu',
+            },
           'tickets': [
             {
               'id': 10,
@@ -70,6 +74,12 @@ void main() {
       expect(summary(repriced), contains('450'));
       expect(summary(repriced), contains('500'));
       expect(summary(repriced), isNot(contains('null')));
+      final supported = record('S16A', contribution: 45);
+      final updated = record('S16A', contribution: 60)
+        ..previousHistoryRecord = supported;
+      final removed = record('S16A')..previousHistoryRecord = updated;
+      expect(summary(updated), matches(RegExp(r'Podpora festivalu: 45.*→ 60')));
+      expect(summary(removed), matches(RegExp(r'Podpora festivalu: 60.*→ 0')));
       return const SizedBox();
     })));
   });

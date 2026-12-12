@@ -3734,6 +3734,10 @@
     "6d0e4cf20edcc231cdbf478d4eec66fb8c81399651ed05204cd90cab825f0b8c": {
       "signature": "public.merge_organization_gmail_accounts_v1(bigint,uuid,uuid[])",
       "source": "database/functions/organization/gmail_account_merges.sql"
+    },
+    "e50efa7f637dd73aadeae0b4536894d1285f01bc340811917dcb1136154ae675": {
+      "signature": "public.update_order_contribution_client_sync_v1(bigint,text,numeric,uuid)",
+      "source": "database/functions/eshop_orders/update_order_contribution.sql"
     }
   }
 }

@@ -4,7 +4,12 @@ import 'dart:io';
 import 'package:auto_route/auto_route.dart';
 import 'package:festapp_core/forms.dart';
 import 'package:festapp_core/eshop.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_form_builder/flutter_form_builder.dart';
+import 'package:fstapp/components/forms/models/holder_models/form_holder.dart';
+import 'package:fstapp/components/forms/widgets_editor/contribution_settings_editor.dart';
+import 'package:fstapp/components/forms/widgets_view/contribution_field.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/views/form_editor_outline.dart';
@@ -18,6 +23,7 @@ import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
 import 'package:fstapp/components/forms/db_forms.dart';
 import 'package:fstapp/components/forms/views/form_editor_content.dart';
@@ -45,6 +51,197 @@ class _FormsRouter extends RootStackRouter {
 
 void main() {
   WidgetEnvironmentFixture.register();
+
+  testWidgets('contribution settings drive the restricted native checkout', (tester) async {
+    final catalog = jsonDecode(
+      File('assets/translations/cs.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final env = WidgetEnvironmentFixture(
+      locale: const Locale('cs'),
+      translations: catalog,
+    );
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final key = GlobalKey<FormBuilderState>();
+    final controller = FormHolderController(globalKey: key);
+    var settings = ContributionSettings.defaults;
+    await env.pumpWidget(
+      tester,
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, update) => Column(
+              children: [
+                ContributionSettingsEditor(
+                  settings: settings,
+                  onChanged: (value) => update(() => settings = value),
+                ),
+                FormBuilder(
+                  key: key,
+                  child: ContributionField(
+                    controller: controller,
+                    field: FormHolder.createFieldHolder(FormFieldDefinition(
+                      id: 8,
+                      type: FormMetadata.fieldTypeContribution,
+                      isRequired: !settings.allowCustom,
+                      data: settings.applyTo(null),
+                    )),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final manualAmount = find.descendant(of: find.byType(ContributionField), matching: find.byType(TextField));
+    expect(manualAmount, findsOneWidget);
+    expect(find.byType(Slider), findsNothing);
+    controller.itemsSubtotal = 450;
+    key.currentState!.fields['8']!.didChange('');
+    await tester.pumpAndSettle();
+    expect(manualAmount, findsNothing);
+    tester.view.physicalSize = const Size(390, 900);
+    await tester.pumpAndSettle();
+    final formatter = NumberFormat.percentPattern();
+    Finder preset(int level) => find.descendant(
+      of: find.byType(OutlinedButton),
+      matching: find.text(formatter.format(level / 100)),
+    );
+    final fivePercent = preset(5);
+    final tenPercent = preset(10);
+    final fifteenPercent = preset(15);
+    final sliderBounds = tester.getRect(find.byType(Slider));
+    final center = tester.getCenter(tenPercent).dx;
+    expect(center, closeTo(sliderBounds.center.dx, 1));
+    expect(tester.getTopLeft(tenPercent).dy, greaterThan(sliderBounds.bottom));
+    expect(tester.widget<Slider>(find.byType(Slider)).max, 20);
+    expect(tester.widget<Slider>(find.byType(Slider)).divisions, 20);
+    expect(find.text(formatter.format(.20)), findsOneWidget);
+    expect(find.text(formatter.format(.10)), findsNWidgets(2));
+    expect(
+      center - tester.getCenter(fivePercent).dx,
+      closeTo(tester.getCenter(fifteenPercent).dx - center, 1),
+    );
+    tester.view.physicalSize = const Size(320, 900);
+    await tester.pumpAndSettle();
+    final slider = find.byType(Slider);
+    final fullTrack = tester.getRect(slider).deflate(16);
+    final drag = await tester.startGesture(fullTrack.centerLeft);
+    await drag.moveTo(fullTrack.centerRight);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '90');
+    expect(manualAmount, findsNothing);
+    await drag.up();
+    await tester.pumpAndSettle();
+    final amountField = tester.widget<TextField>(manualAmount);
+    expect(amountField.focusNode!.hasFocus, isTrue);
+    expect(amountField.controller!.text, '90');
+    expect(amountField.controller!.selection, const TextSelection(baseOffset: 0, extentOffset: 2));
+    await tester.enterText(manualAmount, '120');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '120');
+    expect(manualAmount, findsNothing);
+    final edit = find.text(catalog['FormContribution']['custom']);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(manualAmount).focusNode!.hasFocus, isTrue);
+    await tester.enterText(manualAmount, '43');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(manualAmount, findsNothing);
+    expect(key.currentState!.fields['8']!.value, '43');
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(manualAmount).controller!.text, '43');
+    await tester.tap(find.text(catalog['FormContribution']['skip']));
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '');
+    expect(manualAmount, findsNothing);
+    final sliderFocus = find.descendant(of: slider, matching: find.byType(FocusableActionDetector));
+    tester.widget<FocusableActionDetector>(sliderFocus).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(manualAmount).controller!.text, '90');
+    expect(tester.widget<TextField>(manualAmount).focusNode!.hasFocus, isTrue);
+    await tester.tap(find.text(catalog['FormContribution']['skip']));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nastavení příspěvku'));
+    await tester.pumpAndSettle();
+    final contributionCopy = catalog['FormContribution'];
+    expect(find.text(contributionCopy['orderScope']), findsOneWidget);
+    final defaultMode = tester.widget<ChoiceChip>(find.byType(ChoiceChip).first);
+    expect(defaultMode.selected, isTrue);
+    expect((defaultMode.label as Text).data, contributionCopy['both']);
+    await tester.tap(find.text('Posuvník'));
+    await tester.tap(find.text('Pevné částky'));
+    await tester.pumpAndSettle();
+    final allowCustom = find.text(catalog['FormContribution']['allowCustom']);
+    await tester.ensureVisible(allowCustom);
+    await tester.tap(allowCustom);
+    await tester.enterText(find.byType(TextFormField).last, '3');
+    await tester.tap(find.text(catalog['Common']['save']));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Maximum musí'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).last, '5');
+    await tester.tap(find.text(catalog['Common']['save']));
+    await tester.pumpAndSettle();
+    expect(manualAmount, findsNothing);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(tester.widget<Slider>(find.byType(Slider)).divisions, 4);
+    expect(key.currentState!.validate(focusOnInvalid: false), isFalse);
+    await tester.pump();
+    expect(find.text(catalog['FormContribution']['restricted']), findsOneWidget);
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(15);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '15');
+    expect(key.currentState!.validate(focusOnInvalid: false), isTrue);
+    key.currentState!.fields['8']!.didChange('17');
+    await tester.pumpAndSettle();
+    expect(key.currentState!.validate(focusOnInvalid: false), isFalse);
+
+    await tester.tap(find.text('Nastavení příspěvku'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(catalog['FormContribution']['showSliderPoints']));
+    await tester.pumpAndSettle();
+    final notes = find.text(catalog['FormContribution']['impact']);
+    await tester.ensureVisible(notes);
+    await tester.tap(notes);
+    await tester.pumpAndSettle();
+    final firstNote = find.byKey(const ValueKey(5));
+    await tester.ensureVisible(firstNote);
+    const purpose = 'Pomůžete zajistit vodu pro dobrovolníky.';
+    await tester.enterText(firstNote, purpose);
+    await tester.tap(find.text(catalog['Common']['save']));
+    await tester.pumpAndSettle();
+    final shortcuts = find.descendant(of: find.byType(ContributionField), matching: find.byType(OutlinedButton));
+    expect(shortcuts, findsNWidgets(3));
+    expect(find.text(purpose), findsNothing);
+    await tester.tap(shortcuts.first);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '5');
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 5);
+    expect(find.text(purpose), findsOneWidget);
+    final track = tester.getRect(find.byType(Slider)).deflate(16);
+    Offset point(int level) => Offset(
+      track.left + track.width * level / 20, track.center.dy,
+    );
+    await tester.tapAt(point(10));
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '10');
+    expect(find.text(purpose), findsNothing);
+    await tester.dragFrom(point(10), point(20) - point(10));
+    await tester.pumpAndSettle();
+    expect(key.currentState!.fields['8']!.value, '20');
+    expect(manualAmount, findsNothing);
+  });
+
 
   testWidgets(
     'a notified reopening saves only after confirmation and closing saves directly',

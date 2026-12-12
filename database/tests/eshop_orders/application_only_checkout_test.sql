@@ -4,6 +4,7 @@ DECLARE org bigint; un bigint; oc bigint; fm bigint; form_key uuid; bank bigint;
  payload jsonb; result jsonb; replay jsonb; before_orders bigint;
  command uuid:=gen_random_uuid(); client uuid:=gen_random_uuid();
  invalid_payload jsonb; contribution_id bigint; charged jsonb; invalid_value jsonb;
+ actor uuid; revision text; edit_command uuid; original_products jsonb; original_history bigint;
 BEGIN
  INSERT INTO public.organizations(title) VALUES('Application-only checkout') RETURNING id INTO org;
  INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
@@ -84,6 +85,71 @@ BEGIN
  PERFORM assert_eq((SELECT pi.amount FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id WHERE o.id=oid),2812::numeric,'Payment includes contribution');
  PERFORM assert_eq((SELECT data->'contribution' FROM eshop.orders WHERE id=oid),
    jsonb_build_object('title','Support our event','fieldId',contribution_id,'amount',12,'currency','CZK'),'Server owns snapshot');
+ PERFORM public.create_user_for_test('contribution_order_editor','contribution-editor@example.invalid');
+ actor:=public.get_user_id('contribution_order_editor');
+ UPDATE public.user_info SET organization=org WHERE id=actor;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(oc,actor,true);
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ revision:=public.operator_order_revision_internal_v1(oid);
+ PERFORM assert_false(has_function_privilege('anon',
+  'public.update_order_contribution_client_sync_v1(bigint,text,numeric,uuid)','EXECUTE'),
+  'Anonymous checkout clients cannot correct a contribution');
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN
+  PERFORM public.update_order_contribution_client_sync_v1(oid,revision,20,gen_random_uuid());
+  RAISE EXCEPTION 'A read-only organizer could edit a contribution';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ EXECUTE 'RESET ROLE';
+ UPDATE public.occasion_users SET is_editor_order=true WHERE occasion=oc AND "user"=actor;
+ PERFORM assert_true(public.can_edit_order_contribution_internal(oid),'An ordinary bank order permits corrections');
+ SELECT data->'tickets' INTO original_products FROM eshop.orders WHERE id=oid;
+ SELECT count(*) INTO original_history FROM eshop.orders_history WHERE "order"=oid;
+ edit_command:=gen_random_uuid();
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ result:=public.update_order_contribution_client_sync_v1(oid,revision,20,edit_command);
+ replay:=public.update_order_contribution_client_sync_v1(oid,revision,20,edit_command);
+ EXECUTE 'RESET ROLE';
+ PERFORM assert_eq(result->>'code','200','Organizer changes the contribution: '||result::text);
+ PERFORM assert_eq(replay->'data',result->'data','Retry replays the same contribution command');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.orders_history WHERE "order"=oid),original_history+1,
+  'One change appends exactly one history entry');
+ PERFORM assert_true(EXISTS(SELECT FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info
+  WHERE o.id=oid AND o.price=2820 AND pi.amount=2820 AND coalesce(pi.paid,0)=0
+  AND o.data->'tickets'=original_products AND (o.data#>>'{contribution,amount}')::numeric=20
+  AND (o.data#>>ARRAY['fields','0',contribution_id::text])::numeric=20),
+  'Editing updates price and the response without modifying products or payment facts');
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ result:=public.update_order_contribution_client_sync_v1(oid,revision,0,gen_random_uuid());
+ EXECUTE 'RESET ROLE';
+ PERFORM assert_eq(result#>>'{data,reason}','ORDER_CHANGED_RELOAD_REQUIRED','A stale removal is rejected');
+ revision:=public.operator_order_revision_internal_v1(oid);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ BEGIN
+  PERFORM public.update_order_contribution_client_sync_v1(oid,revision,1.5,gen_random_uuid());
+  RAISE EXCEPTION 'Fractional CZK correction was accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ EXECUTE 'RESET ROLE';
+ UPDATE eshop.orders SET data=data||'{"invoice_id":42}'::jsonb WHERE id=oid;
+ PERFORM assert_false(public.can_edit_order_contribution_internal(oid),'An issued invoice prevents repricing');
+ UPDATE eshop.orders SET data=data-'invoice_id' WHERE id=oid;
+ UPDATE eshop.payment_info SET paid=2820 WHERE id=(SELECT payment_info FROM eshop.orders WHERE id=oid);
+ PERFORM public.reconcile_order_payment_internal_v1(oid,'payment_fact');
+ revision:=public.operator_order_revision_internal_v1(oid);
+ EXECUTE 'SET LOCAL ROLE authenticated';
+ result:=public.update_order_contribution_client_sync_v1(oid,revision,0,gen_random_uuid());
+ EXECUTE 'RESET ROLE';
+ PERFORM assert_eq(result->>'code','200','Zero removes the contribution: '||result::text);
+ PERFORM assert_true(EXISTS(SELECT FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info
+  WHERE o.id=oid AND o.price=2800 AND pi.amount=2800 AND pi.paid=2820 AND o.state IN ('paid','sent')
+  AND o.data->'tickets'=original_products AND NOT o.data ? 'contribution' AND o.data->'fields'='[]'::jsonb),
+  'Removal restores the ticket total and keeps the original paid amount');
+ PERFORM assert_false(EXISTS(SELECT FROM eshop.refund_requests
+  WHERE payment_info=(SELECT payment_info FROM eshop.orders WHERE id=oid)),
+  'Removing a contribution does not issue a refund');
+ PERFORM assert_false(public.can_edit_order_contribution_internal(oid),'Removed contribution is absent from the editable order');
+ PERFORM set_config('request.jwt.claim.sub','',true);
+ PERFORM set_config('request.jwt.claim.role','anon',true);
  UPDATE eshop.products SET data='{"deposit":{"amount":100}}' WHERE id=product;
  result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
  PERFORM assert_eq(result#>>'{data,code}','200','Contribution with deposit: '||result::text);
@@ -101,6 +167,36 @@ BEGIN
    WHERE o.id=oid AND o.price=12 AND o.currency_code='CZK' AND x.ticket IS NOT NULL AND x.product IS NULL),
    'Productless applications keep their identity and use the checkout currency fallback');
  UPDATE public.form_fields SET is_required=true WHERE form=fm AND product_type=pt;
+ PERFORM public.validate_contribution_settings_internal(
+  '{"presentation":"slider","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":5,"showSliderPoints":true,"impact":{"10":"Help with the hall"}}');
+ FOREACH invalid_value IN ARRAY ARRAY[
+  '{"presentation":"slider","basis":"percent","allowCustom":false,"presets":[5,11,15],"max":25,"step":5,"showSliderPoints":true}'::jsonb,
+  '{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":30,"step":10,"impact":{"11":"Missing level"}}'::jsonb,
+  '{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":30,"step":10,"impact":{"10":{"value":"Not plain text"}}}'::jsonb
+ ] LOOP
+  BEGIN
+   PERFORM public.validate_contribution_settings_internal(invalid_value);
+   RAISE EXCEPTION 'Invalid contribution configuration was accepted';
+  EXCEPTION WHEN raise_exception THEN
+   IF position('INVALID_CONTRIBUTION_SETTINGS' in SQLERRM)=0 THEN RAISE; END IF;
+  END;
+ END LOOP;
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"presets","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":1}}' WHERE id=contribution_id;
+ PERFORM assert_true(public.form_requires_contribution_client_internal(fm,'["contribution_v1"]'),'Configured contribution requires the new read capability');
+ PERFORM assert_true(NOT public.form_requires_contribution_client_internal(fm,'["contribution_v1","contribution_settings_v1"]'),'Configured contribution can load for the new client');
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Arbitrary amount is refused without custom input');
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'140'),gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Five percent of 2800 CZK is accepted: '||result::text);
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"slider","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":100,"step":10}}' WHERE id=contribution_id;
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Fixed slider refuses an off-step amount');
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'20'),gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Fixed slider accepts an offered step: '||result::text);
+ UPDATE public.form_fields SET data=jsonb_set(data,'{contribution,allowCustom}','true') WHERE id=contribution_id;
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Custom amount is accepted when configured: '||result::text);
+ UPDATE public.form_fields SET data=NULL WHERE id=contribution_id;
  UPDATE public.form_fields SET is_required=false WHERE id=contribution_id;
  PERFORM assert_true(public.form_contribution_internal(fm,NULL) IS NULL,'Optional contribution may be omitted');
  PERFORM assert_true(public.form_contribution_internal(fm,jsonb_build_array(jsonb_build_object(contribution_id,0))) IS NULL,'Zero skips optional contribution');

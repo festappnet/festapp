@@ -51,6 +51,7 @@ import 'order_places_view.dart';
 import 'inline_order_field.dart';
 import 'order_payment_summary.dart';
 import 'order_customer_payment_details.dart';
+import 'order_contribution_dialog.dart';
 
 
 import 'order_detail_answers.dart';
@@ -541,6 +542,48 @@ class _OrderDetailViewState extends State<OrderDetailView>
     ],
   );
 
+  Widget _contributionRow(Map contribution, {Widget? action}) {
+    final theme = Theme.of(context);
+    final title = contribution['title']?.toString().trim() ?? '';
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.favorite_outline, color: theme.colorScheme.primary, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(title.isEmpty ? FormStrings.contribution : title),
+                Text(money(contribution['amount']), style: theme.textTheme.titleSmall),
+              ],
+            ),
+          ),
+          if (action != null) action,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editContribution() async {
+    final edit = d.contributionEdit;
+    if (edit == null || c.stale || c.busy || c.dirty || !c.validContext) return;
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => OrderContributionDialog(controller: c, edit: edit),
+    );
+    if (changed == true && mounted) await widget.onChanged();
+  }
+
   Widget _contents() => Padding(
     padding: const EdgeInsets.only(bottom: 24),
     child: Column(
@@ -561,14 +604,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
         ),
         const SizedBox(height: 10),
         if (d.tickets.isEmpty) Text(OrderDetailStrings.text('contents_empty')),
-        if (d.model.data?['contribution'] case final Map contribution
-            when d.model.state != OrderModel.stornoState)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              '${contribution['title']?.toString().trim().isNotEmpty == true ? contribution['title'] : FormStrings.contribution}: ${money(contribution['amount'])}',
-            ),
-          ),
         for (final ticket in d.tickets)
           if (_waitlistEntryStatus(ticket) case final status?)
             if (_singleApplication)
@@ -603,6 +638,20 @@ class _OrderDetailViewState extends State<OrderDetailView>
                 children: [_orderedProducts(ticket)],
               ),
             ),
+        if (d.model.data?['contribution'] case final Map contribution
+            when d.model.state != OrderModel.stornoState)
+          _contributionRow(
+            contribution,
+            action: d.contributionEdit != null
+                ? IconButton(
+                    tooltip: OrderDetailStrings.text('edit_contribution'),
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: c.stale || c.busy || c.dirty || !c.validContext
+                        ? null
+                        : _editContribution,
+                  )
+                : null,
+          ),
       ],
     ),
   );

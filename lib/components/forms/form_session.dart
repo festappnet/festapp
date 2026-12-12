@@ -234,11 +234,19 @@ class FormSession extends ChangeNotifier {
     currencyCode = nextCurrency;
     controller.currencyCode = nextCurrency;
     controller.itemsSubtotal = totalPrice;
-    if (changedCurrency && contributionField != null) {
-      formKey.currentState?.fields[contributionField.id.toString()]
-          ?.didChange('');
+    var amount = contributionField?.getValue(formKey) as double? ?? 0;
+    if (contributionField != null) {
+      final settings = contributionField.contributionSettings;
+      final options = ContributionOptions(
+        settings, (totalPrice * 100).round(), nextCurrency,
+      );
+      if (changedCurrency ||
+          (!settings.allowCustom && !options.accepts((amount * 100).round()))) {
+        amount = 0;
+        formKey.currentState?.fields[contributionField.id.toString()]
+            ?.didChange('');
+      }
     }
-    final amount = contributionField?.getValue(formKey) as double? ?? 0;
     contribution = nextCurrency == 'CZK' && amount != amount.truncateToDouble()
         ? 0
         : amount;

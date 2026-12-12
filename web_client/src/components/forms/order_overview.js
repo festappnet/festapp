@@ -8,6 +8,7 @@ import {DbForms} from './db_forms.js';
 import { CommonStrings } from '../shared/common_strings.js';
 import { FormStrings } from './form_strings.js';
 import {discountSummaryHtml} from './discount_summary.js';
+import {contributionSummaryHtml} from './contribution.js';
 import {renderCustomerOrderChanges} from './customer_order_changes.js';
 import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
 import { formatDisplayNumber, formatPrice } from '../../utils/formatters.js';
@@ -148,23 +149,22 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
         renderOverviewCustomer(card, order.answers, `order:${order.id}`);
         renderAdmissions(card, data.people.filter(person => String(person.currentOrderId) === String(order.id)), order);
         const contribution = order.contribution;
-        if (contribution?.amount > 0) {
-            const details = line(card, 'dl', '');
-            fact(details, contribution.title || LocalizationService.tr('FormContribution.label'), money(contribution.amount, contribution.currency));
-        }
+        let showTotal = !order.discount || contribution?.amount > 0;
         if (order.discount) {
             const historical = order.state === 'storno' || Math.round(Number(order.total) * 100) !== Math.round((Number(order.discount.net) + Number(contribution?.amount ?? 0)) * 100);
             const discountHost = line(card, 'div', '');
             if (historical) line(discountHost, 'p', LocalizationService.tr('DiscountCodes.originalSale'));
             const summary = line(discountHost, 'div', '');
             summary.innerHTML = discountSummaryHtml(order.discount);
-            if (historical || contribution?.amount > 0) {
-                const total = line(card, 'dl', ''); total.className = 'overview-order-total';
-                fact(total, overviewText('total'), money(order.total, order.currency));
-            }
-        } else {
+            if (historical) showTotal = true;
+        }
+        if (contribution?.amount > 0) {
+            card.insertAdjacentHTML('beforeend', contributionSummaryHtml(
+                contribution.title, money(contribution.amount, contribution.currency)));
+        }
+        if (showTotal) {
             const total = line(card, 'dl', ''); total.className = 'overview-order-total';
-            fact(total, overviewText('total'), (isCardPaymentMethod(order.payment?.method) ? formatCardMoney(order.total, order.currency) ?? overviewText('unknown') : money(order.total, order.currency)));
+            fact(total, overviewText('total'), (!order.discount && isCardPaymentMethod(order.payment?.method) ? formatCardMoney(order.total, order.currency) ?? overviewText('unknown') : money(order.total, order.currency)));
         }
         const payment = order.payment;
         if (!isCardPaymentMethod(payment?.method) && payment) {

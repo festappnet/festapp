@@ -15,6 +15,7 @@ import 'package:fstapp/theme_config.dart';
 import 'package:trina_grid/trina_grid.dart';
 
 import '../orders_strings.dart';
+import '../../forms/form_strings.dart';
 import '../../forms/waitlist_strings.dart';
 import '../../forms/widgets_view/product_buyer_inputs.dart';
 import 'order_data_product_model.dart';
@@ -246,6 +247,32 @@ class OrderHistoryModel extends ITrinaRowModel {
     return parts.join(' · ');
   }
 
+  String? _contributionChange(BuildContext context) {
+    final previous = previousHistoryRecord;
+    final before = previous?.data?['contribution'];
+    final after = data?['contribution'];
+    if (before is! Map && after is! Map) return null;
+    // An event without an order snapshot is not a removal.
+    if (after is! Map && dataTickets == null) return null;
+    if (before is! Map && previous != null && previous.dataTickets == null) {
+      return null;
+    }
+    double amount(dynamic value) => value is Map
+        ? double.tryParse(value['amount'].toString()) ?? 0
+        : 0;
+    final oldAmount = amount(before);
+    final newAmount = amount(after);
+    if (oldAmount == newAmount) return null;
+    final snapshot = after is Map ? after : before as Map;
+    final title = snapshot['title']?.toString().trim() ?? '';
+    final label = title.isEmpty ? FormStrings.contribution : title;
+    String money(double value) => Utilities.formatPrice(context, value,
+        currencyCode: snapshot['currency']?.toString() ?? currencyCode,
+        decimalDigits: OrderModel.decimalDigitsForAmount(value));
+    if (previous == null) return '+ $label (${money(newAmount)})';
+    return '$label: ${money(oldAmount)} → ${money(newAmount)}';
+  }
+
   String _generateChangesSummaryString(BuildContext context) {
     if (waitlistActionSummary != null && data?['action'] != 'waitlist_accept') {
       return waitlistActionSummary!;
@@ -302,6 +329,7 @@ class OrderHistoryModel extends ITrinaRowModel {
       }
     }
 
+    if (_contributionChange(context) case final change?) changeStrings.add(change);
     if (changeStrings.isEmpty) {
       return OrdersStrings.noProductChanges;
     }
@@ -377,6 +405,9 @@ class OrderHistoryModel extends ITrinaRowModel {
       }
     }
 
+    if (_contributionChange(context) case final change?) {
+      changeSpans.add(TextSpan(text: change));
+    }
     if (changeSpans.isEmpty) {
       return Text(OrdersStrings.noProductChanges,
           style: TextStyle(color: defaultStyle.color?.withOpacity(0.6)));
@@ -407,7 +438,9 @@ class OrderHistoryModel extends ITrinaRowModel {
     final changes = _calculateChanges();
     final theme = Theme.of(context);
 
-    if (changes.added.isEmpty &&
+    final contribution = _contributionChange(context);
+    if (contribution == null &&
+        changes.added.isEmpty &&
         changes.removed.isEmpty &&
         changes.changed.isEmpty) {
       return Text(waitlistActionSummary ?? OrdersStrings.noProductChanges,
@@ -489,6 +522,7 @@ class OrderHistoryModel extends ITrinaRowModel {
       }
     }
 
+    if (contribution != null) ticketWidgets.add(Text(contribution));
     return Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: ticketWidgets);
   }
