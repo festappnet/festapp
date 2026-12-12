@@ -584,6 +584,7 @@ class _ProductTypeEditorState extends State<ProductTypeEditor> {
                       ),
                       Expanded(
                         child: TicketProductEditorRow(
+                          occasionId: form.definition.occasionId,
                           readProduct: () {
                             final type = ptField.definition.productType!;
                             final product = type.products![i];

@@ -15,11 +15,13 @@ class ProductDetailEditorDialog extends StatefulWidget {
   final ProductModel Function() readProduct;
   final ValueChanged<ProductModel> replaceProduct;
   ProductModel get product => readProduct();
+  final int? occasionId;
   final HtmlSaveCoordinator? coordinator;
   const ProductDetailEditorDialog(
       {super.key,
       required this.readProduct,
       required this.replaceProduct,
+      required this.occasionId,
       this.coordinator});
 
   @override
@@ -109,7 +111,7 @@ class _ProductDetailEditorDialogState extends State<ProductDetailEditorDialog> {
             EditableHtmlField(
                 html: _description,
                 coordinator: widget.coordinator,
-                owner: HtmlMediaOwner.occasion(widget.product.occasion),
+                owner: HtmlMediaOwner.occasion(widget.occasionId),
                 onChanged: (html) => setState(() {
                       _description = html;
                       widget.replaceProduct(

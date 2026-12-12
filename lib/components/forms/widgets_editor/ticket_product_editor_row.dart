@@ -20,6 +20,7 @@ import 'description_tooltip.dart';
 class TicketProductEditorRow extends StatefulWidget {
   final ProductModel Function() readProduct;
   final ValueChanged<ProductModel> replaceProduct;
+  final int? occasionId;
   ProductModel get product => readProduct();
   final VoidCallback onDelete;
   final VoidCallback? onChanged;
@@ -31,6 +32,7 @@ class TicketProductEditorRow extends StatefulWidget {
     super.key,
     required this.readProduct,
     required this.replaceProduct,
+    this.occasionId,
     required this.onDelete,
     this.onChanged,
     required this.availableCurrencies,
@@ -293,6 +295,7 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
               builder: (context) => ProductDetailEditorDialog(
                 readProduct: widget.readProduct,
                 replaceProduct: widget.replaceProduct,
+                occasionId: widget.occasionId ?? widget.product.occasion,
                 coordinator: coordinator,
               ),
             );
