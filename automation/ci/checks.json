@@ -26,7 +26,10 @@
         "automation/release/help/en/embed-generator.html",
         "automation/testing/cms_fixture_rest.py",
         "automation/testing/cms_fixture_postgres.py",
-        "automation/local_db/**"
+        "automation/local_db/**",
+        "automation/release/help/embed-generator.html",
+        "automation/release/help/wordpress.html",
+        "automation/release/help/en/wordpress.html"
       ],
       "hostedResources": {
         "ramMiB": 5000
@@ -126,7 +129,9 @@
             "database/operations/canonical_mutation_contraction.sql",
             "database/functions/blueprint/seating_sync.sql",
             "automation/release/software-version.conf",
-            "automation/verify_image_service.mjs"
+            "automation/verify_image_service.mjs",
+            "automation/release/help/**",
+            "automation/release/render_help_pages.mjs"
           ]
         },
         {
@@ -199,7 +204,12 @@
             "database/functions/eshop_gopay/runtime.sql",
             "database/functions/eshop_transactions/payment_pairing_lookup.sql",
             "supabase/migrations/20261201145000_payment_webhook_pairing_lookup.sql",
-            "supabase/migrations/20261201150000_payment_received_webhook.sql"
+            "supabase/migrations/20261201150000_payment_received_webhook.sql",
+            "automation/release/help/mcp_reference.mjs",
+            "automation/release/help/mcp-reference.json",
+            "automation/release/help/ai-agenti.html",
+            "automation/release/help/sk/ai-agenti.html",
+            "automation/release/help/en/ai-agents.html"
           ]
         }
       ],
@@ -523,7 +533,9 @@
         "automation/lib/**",
         "automation/testing/cms_fixture_rest.py",
         "automation/testing/cms_fixture_postgres.py",
-        "automation/local_db/**"
+        "automation/local_db/**",
+        "automation/release/help/help.js",
+        "automation/release/help/en/embed-generator.html"
       ]
     },
     "ticket-rendering-contracts": {
@@ -1183,7 +1195,6 @@
         "supabase/functions/deno.lock",
         "automation/**",
         "lib/**",
-        "assets/**",
         "packages/festapp_contracts/**",
         "web_client/scripts/run_db_tests.js",
         "web_client/scripts/db_*.mjs",
@@ -1218,7 +1229,6 @@
         "supabase/functions/deno.lock",
         "automation/**",
         "lib/**",
-        "assets/**",
         "packages/festapp_contracts/**",
         "web_client/scripts/run_db_tests.js",
         "web_client/scripts/db_*.mjs",
@@ -1418,7 +1428,6 @@
         "supabase/functions/deno.lock",
         "automation/**",
         "lib/**",
-        "assets/**",
         "packages/festapp_contracts/**",
         "web_client/scripts/run_db_tests.js",
         "web_client/scripts/db_*.mjs",
@@ -1583,7 +1592,9 @@
         "supabase/**",
         "automation/baseline.py",
         "automation/baselines/**",
-        "web_client/tests/**"
+        "web_client/tests/**",
+        "automation/release/help/wordpress.html",
+        "automation/release/help/en/wordpress.html"
       ]
     },
     "wix-adapters": {
@@ -1930,7 +1941,9 @@
         "automation/lib/**",
         "automation/testing/cms_fixture_rest.py",
         "automation/testing/cms_fixture_postgres.py",
-        "automation/local_db/**"
+        "automation/local_db/**",
+        "automation/release/help/help.js",
+        "automation/release/help/en/embed-generator.html"
       ],
       "inputProjections": {
         "web_client/package.json": "package-version",
