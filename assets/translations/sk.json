@@ -3869,6 +3869,7 @@
     "invalidEmail": "Zadajte platný e-mail."
   },
   "HelpNavigation": {
+    "chooseEvent": "Vyberte podujatie",
     "openOrganizer": "Vyberte organizáciu usporiadateľa",
     "noOrganizationAccess": "Do tejto časti organizácie nemáte prístup. Požiadajte jej správcu o potrebné oprávnenia.",
     "organizationAccess": "Prístup k organizácii",
@@ -4424,6 +4425,9 @@
     "privacy": "Informácie o ochrane osobných údajov"
   },
   "NewsletterCampaign": {
+    "result_open": "Otvorené",
+    "result_click": "Kliknutie na odkaz",
+    "result_blocked": "Zablokované",
     "openCampaigns": "Otvoriť newsletterové kampane",
     "campaignEntryDescription": "Pripravte správu, skontrolujte príjemcov a potvrďte odoslanie.",
     "saveCollectionFirst": "Najprv uložte nastavenia podujatia. Potom tu otvorte newsletterové kampane.",

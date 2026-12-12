@@ -6405,6 +6405,9 @@
     "privacy": "Privacy notice"
   },
   "NewsletterCampaign": {
+    "result_open": "Opened",
+    "result_click": "Link clicked",
+    "result_blocked": "Blocked",
     "openCampaigns": "Open newsletter campaigns",
     "campaignEntryDescription": "Compose a message, review recipients and confirm sending.",
     "saveCollectionFirst": "Save the event settings first. Then open newsletter campaigns here.",
