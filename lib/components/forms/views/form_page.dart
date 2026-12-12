@@ -424,7 +424,14 @@ class _FormPageState extends State<FormPage> {
     );
   }
 
-  // _buildOrderPreviewOverlay removed as we use showModalBottomSheet
+  double get _contribution => formSession?.contribution ?? 0;
+
+  double _totalWithDiscount(Map<String, dynamic>? discount) {
+    final discounted = discount?['net'] as num?;
+    return discounted != null
+        ? discounted.toDouble() + _contribution
+        : formSession?.totalPrice ?? 0;
+  }
 
   Widget _buildPriceAndTicketInfo() {
     if ((formSession?.totalPrice ?? 0) <= 0)
@@ -437,11 +444,9 @@ class _FormPageState extends State<FormPage> {
     );
 
     final price = FormTotalPrice(
-      amount:
-          (_discountQuote?['net'] as num?)?.toDouble() ??
-          formSession?.totalPrice ??
-          0,
+      amount: _totalWithDiscount(_discountQuote),
       discounted: _discountQuote != null,
+      fractional: _contribution > 0,
       currencyCode: formHolder!.controller!.currencyCode,
       payments: form?.definition.payments,
       style: const TextStyle(
@@ -772,11 +777,7 @@ class _FormPageState extends State<FormPage> {
       final confirmedDiscount = _discountQuote == null
           ? null
           : Map<String, dynamic>.unmodifiable(_discountQuote!);
-      final confirmedTotal = joinsWaitlist
-          ? 0.0
-          : (confirmedDiscount?['net'] as num?)?.toDouble() ??
-                formSession?.totalPrice ??
-                0;
+      final confirmedTotal = joinsWaitlist ? 0.0 : _totalWithDiscount(confirmedDiscount);
       RouterService.pushOverlayState('order-preview');
       setState(() {
         _isOrderPreviewVisible = true;
@@ -807,6 +808,7 @@ class _FormPageState extends State<FormPage> {
                   onNewsletterChanged: (value) => newsletterOptIn = value,
                   formHolder: formHolder!,
                   totalPrice: confirmedTotal,
+                  contribution: joinsWaitlist ? 0 : _contribution,
                   discount: confirmedDiscount,
                   payments: form!.definition.payments,
                   paymentSurface: paymentSurface(),

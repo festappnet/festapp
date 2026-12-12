@@ -1,4 +1,17 @@
 {
+  "FormContribution": {
+    "adjustPercent": "Ajustar porcentaje",
+    "percent": "Porcentaje del subtotal",
+    "wholeCzk": "Introduzca la aportación en coronas checas enteras.",
+    "basis": "Los importes sugeridos se calculan sobre el subtotal antes de descuentos.",
+    "label": "Aportación",
+    "optionalLabel": "Aportación voluntaria",
+    "amount": "Importe de la aportación",
+    "optional": "Puede dejar el importe en blanco.",
+    "required": "Introduzca un importe para la aportación.",
+    "skip": "Sin aportación",
+    "invalid": "Introduzca un importe válido con hasta dos decimales."
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Límite por asistente",
     "limitUnits": {

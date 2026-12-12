@@ -248,6 +248,83 @@ for (const exact of [false, true]) test(
   assert.equal(readFileSync(join(extracted,name),'utf8'),readFileSync(join(f.base,name),'utf8'));
 });
 
+test('exact Fakturoid payload replacement preserves the installed lock and imports', t => {
+ const f=fixture(t), payload='send-ticket-order/fakturoidPayload.ts';
+ for (const root of [f.base, f.source]) mkdirSync(join(root, 'send-ticket-order'));
+ const dependency='import "../_shared/common.ts";';
+ writeFileSync(join(f.base, payload), dependency + ' export const amount = "old";');
+ writeFileSync(join(f.source, payload), dependency + ' export const amount = "new";');
+ writeFileSync(join(f.source, 'deno.lock'), 'new unrelated lock');
+ const current=f.run('inventory', []); assert.equal(current.status, 0, current.stderr);
+ const inventory=join(f.root, 'base.json'); writeFileSync(inventory, current.stdout);
+ const stage=(source, name)=> {
+  writeFileSync(join(f.source, payload), source);
+  const plan=spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
+   '--base', inventory, '--shared-modules', payload], {encoding:'utf8'});
+  assert.equal(plan.status, 0, plan.stderr);
+  const target=join(f.root, name); mkdirSync(join(target, 'send-ticket-order'), {recursive:true});
+  cpSync(join(f.source, payload), join(target, payload));
+  writeFileSync(f.manifest, JSON.stringify({exact_shared_replacement:JSON.parse(plan.stdout)}));
+  return {target, result:f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest])};
+ };
+ const {target, result}=stage(dependency + ' export const amount = "new";', 'exact-fakturoid');
+ assert.equal(result.status, 0, result.stderr);
+ assert.equal(readFileSync(join(target, 'deno.lock'), 'utf8'), '{}');
+ assert.equal(readFileSync(join(target, payload), 'utf8'), dependency + ' export const amount = "new";');
+ const changed=stage('export const amount = "new";', 'changed-imports');
+ assert.match(changed.result.stderr, /Exact Fakturoid payload replacement changes dependencies/);
+ assert.notEqual(changed.result.status, 0);
+});
+
+for (const exact of [false, true]) test(
+    `canonical builder packages ${exact ? 'an exact shared replacement' : 'explicit shared code with a Function'} for the pinned base`, t=>{
+ const f=fixture(t),repo=join(f.root,'repo'),output=join(f.root,'bundles');
+ const locale='_shared/translations/translations.cs.ts';
+ if (exact) {
+  for (const root of [f.source,f.base]) {
+   mkdirSync(join(root,'_shared/translations'));
+   writeFileSync(join(root,locale),'export const copy = "original";');
+   writeFileSync(join(root,'_shared/translations/translations.en.ts'),'export const copy = "unchanged";');
+  }
+  const current=f.run('inventory',[]);
+  assert.equal(current.status,0,current.stderr);
+  writeFileSync(join(f.root,'base.json'),current.stdout);
+  writeFileSync(join(f.source,locale),'export const copy = "new";');
+ }
+ mkdirSync(join(repo,'automation/hetzner-supabase/runtime'),{recursive:true});
+ mkdirSync(join(repo,'automation/hetzner-supabase/merge'),{recursive:true});
+ mkdirSync(join(repo,'supabase'),{recursive:true});
+ cpSync(f.source,join(repo,'supabase/functions'),{recursive:true});
+ writeFileSync(join(repo,'supabase/functions/_shared/common.ts'),'export const value = 2;');
+ for(const name of ['function-bundle-selection.py','build-production-function-bundle.sh'])
+  cpSync(resolve('automation/hetzner-supabase/runtime',name),join(repo,'automation/hetzner-supabase/runtime',name));
+ writeFileSync(join(repo,'automation/hetzner-supabase/merge/runtime-writer-policy.json'),JSON.stringify({canonical_function_security:{excluded:{main:{}}},edge_functions:{alpha:{}}}));
+ const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ git('init','-b','main');git('add','-A');
+ git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-m','fixture source');
+ git('update-ref','refs/remotes/origin/main',git('rev-parse','HEAD'));
+ const built=spawnSync('bash',[join(repo,'automation/hetzner-supabase/runtime/build-production-function-bundle.sh')],{
+  cwd:repo,encoding:'utf8',env:{...process.env,FESTAPP_FUNCTION_BUNDLE_ACK:'build-reviewed-production-function-bundle',FESTAPP_FUNCTION_BUNDLE_OUTPUT_DIR:output,
+   FESTAPP_FUNCTION_BUNDLE_BASE_INVENTORY:join(f.root,'base.json'),
+   ...(exact ? {FESTAPP_FUNCTION_BUNDLE_EXACT_SHARED_MODULES:`_shared/common.ts,${locale}`} :
+       {FESTAPP_FUNCTION_BUNDLE_FUNCTIONS:'alpha',FESTAPP_FUNCTION_BUNDLE_SHARED_MODULES:'_shared/common.ts'})}});
+ assert.equal(built.status,0,built.stderr);
+ const run=join(output,readdirSync(output)[0]),manifest=join(run,'manifest.json');
+ assert.deepEqual(JSON.parse(readFileSync(manifest,'utf8')).packaged_directories,exact ? ['_shared'] : ['_shared','alpha']);
+ const extracted=join(f.root,'extracted');mkdirSync(extracted);
+ const untar=spawnSync('tar',['-xzf',join(run,'functions.tar.gz'),'-C',extracted],{encoding:'utf8'});assert.equal(untar.status,0,untar.stderr);
+ assert.deepEqual(readdirSync(join(extracted,'_shared')).sort(),exact ? ['common.ts','translations'] : ['common.ts']);
+ if (exact) assert.deepEqual(readdirSync(join(extracted,'_shared/translations')),['translations.cs.ts']);
+ const staged=f.run(exact ? 'stage-exact-shared' : 'stage',['--stage',extracted,'--manifest',manifest]);assert.equal(staged.status,0,staged.stderr);
+ if (exact) {
+  assert.deepEqual(readFileSync(join(extracted,locale)),readFileSync(join(f.source,locale)));
+  assert.deepEqual(readFileSync(join(extracted,'_shared/translations/translations.en.ts')),
+   readFileSync(join(f.base,'_shared/translations/translations.en.ts')));
+ }
+ for(const name of ['beta/index.ts','main/index.ts','_shared/unrelated.ts','deno.lock'])
+  assert.equal(readFileSync(join(extracted,name),'utf8'),readFileSync(join(f.base,name),'utf8'));
+});
+
 test('exact shared update can remove an import while preserving every unselected byte', t => {
     const f = fixture(t);
     const module = '_shared/common.ts';

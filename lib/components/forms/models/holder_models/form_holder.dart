@@ -42,6 +42,7 @@ class FormHolderController {
   final GlobalKey<FormBuilderState> globalKey;
   final String? formKey;
   String? currencyCode;
+  double itemsSubtotal = 0;
   void Function()? updateTotalPrice;
   Future<List<BlueprintSeat>?> Function(List<BlueprintSeat>)?
       showSeatReservation;
@@ -111,6 +112,7 @@ class FormHolder {
         'no_payment_deadline',
         'form_pages_v1',
         'product_buyer_fields_v1',
+        'contribution_v1',
       ],
       if (formRevision != null) 'form_revision': formRevision,
     };
@@ -169,6 +171,8 @@ class FormHolder {
         .where(
           (f) =>
               f.isTicketField != true &&
+              !(f.type == FormMetadata.fieldTypeContribution &&
+                  (f.isHidden == true || formModel.isWaitlist)) &&
               (!formModel.isWaitlist ||
                   (f.type != FormMetadata.fieldTypeProductType &&
                       f.type != FormMetadata.fieldTypeSpot &&

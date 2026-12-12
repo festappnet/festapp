@@ -205,6 +205,7 @@ export class FormModel {
             .some(f => f.type === 'spot' && f.isHidden !== true);
         const usesRegularChoice = f =>
             !(f.type === 'spot' && f.isHidden === true) &&
+            !(f.type === 'contribution' && (f.isHidden === true || this.registrationMode === 'waitlist')) &&
             !(usesSeatSelection && f.type === 'product_type' && f.productTypeData?.type === 'spot');
         this.relatedFields = this.relatedFields.filter(usesRegularChoice);
         if (ticketField?.subFields) {

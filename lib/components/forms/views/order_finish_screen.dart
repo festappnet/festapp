@@ -1,3 +1,4 @@
+import '../form_strings.dart';
 import '../widgets_view/product_buyer_inputs.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -419,6 +420,15 @@ class _FinishOrderScreenState extends State<FinishOrderScreen>
         email: email is String ? email.trim() : '',
         state: _deliveryState,
       );
+    } else if (_orderData?['errorCode'] == 'CONTRIBUTION_REQUIRED') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = FormStrings.contributionRequired;
+    } else if (_orderData?['errorCode'] == 'CONTRIBUTION_WHOLE_CZK') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = FormStrings.contributionWholeCzk;
+    } else if (_orderData?['errorCode'] == 'INVALID_CONTRIBUTION') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = FormStrings.contributionInvalid;
     } else if (_orderData?['errorCode'] == 'PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED') {
       title = PublicOrderStrings.orderFailed;
       subtitle = productBuyerText('clientUpdate');

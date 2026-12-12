@@ -23,7 +23,7 @@ export class DiscountCode {
         return true;
     }
     get valid() { return this.quote && this.selection === JSON.stringify(this.session.payload.ticket); }
-    priceData(original) { return this.valid ? {...original, totalPrice:Number(this.quote.net), discount:this.quote} : original; }
+    priceData(original) { return this.valid ? {...original, totalPrice:Number(this.quote.net) + (original.contribution ?? 0), discount:this.quote} : original; }
     mount(form) {
         const section = document.createElement('details'); section.className = 'form-field-container discount-code';
         const summary = document.createElement('summary'); summary.textContent = text('prompt');

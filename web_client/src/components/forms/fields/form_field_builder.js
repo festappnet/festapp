@@ -5,6 +5,7 @@ import { TicketFieldBuilder } from './ticket_field_builder.js';
 import { DateFieldBuilder } from './date_field_builder.js';
 import { IdDocumentFieldBuilder } from './id_document_field_builder.js';
 import { formFieldTitle } from '../form_field_labels.js';
+import { buildContribution } from '../contribution.js';
 import { FormStrings } from '../form_strings.js';
 
 export class FormFieldBuilder {
@@ -19,6 +20,9 @@ export class FormFieldBuilder {
         let fieldComponent = null;
 
         switch (field.type) {
+            case 'contribution':
+                fieldComponent = buildContribution(field, session, onInteraction);
+                break;
             case 'text':
             case 'name':
             case 'surname':

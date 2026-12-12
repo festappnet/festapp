@@ -406,6 +406,8 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
       return _buildFieldItemNonSelected(field);
     }
     final isTicket = field.definition.type == FormMetadata.fieldTypeTicket;
+    final isContribution =
+        field.definition.type == FormMetadata.fieldTypeContribution;
     final String defaultDescription = CommonStrings.description;
     final form = widget.bundle.form;
     void deleteField() {
@@ -493,7 +495,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
         if (!RightsService.isDemoReadOnly)
           _FieldControlsBar(
             controls: [
-              if (!isTicket &&
+              if (!isTicket && !isContribution &&
                   field.definition.type != FormMetadata.fieldTypeEmail)
                 SizedBox(
                   width: 150,
@@ -624,7 +626,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                       onChanged:
                           (field.definition.type ==
                                   FormMetadata.fieldTypeEmail ||
-                              isTicket)
+                              isTicket || isContribution)
                           ? null
                           : (value) => _refresh(
                               () => field.definition = field.definition
@@ -749,6 +751,10 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
   ) {
     final form = widget.bundle.form;
     switch (field.definition.type) {
+      case FormMetadata.fieldTypeContribution:
+        return Text(field.definition.isRequired == true
+            ? FormStrings.contributionRequired
+            : FormStrings.contributionOptional);
       case FormMetadata.fieldTypeTicket:
         return isEditable
             ? TicketEditorWidgets.buildTicketEditor(
@@ -826,6 +832,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
         .map((f) => f.definition.type)
         .toList();
     return FormHelper.fieldTypeIcons.keys.where((type) {
+      if (type == FormMetadata.fieldTypeContribution) return false;
       if ([
         FormMetadata.fieldTypeText,
         FormMetadata.fieldTypeSelectOne,

@@ -185,6 +185,7 @@ BEGIN
   ORDER BY w.created_at,w.id),'[]') FROM eshop.waitlist_offers w WHERE w.order_id=root.id AND w.form_id=f.id),
  'orders',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'symbol',o.order_symbol,'state',o.state,'total',o.price,'currency',o.currency_code,
   'discount',o.data->'discount',
+  'contribution',CASE WHEN o.state NOT IN ('storno','expired','waitlisted') THEN o.data->'contribution' END,
   'metaAnalytics',public.form_meta_purchase_datalayer_internal(o.id),
   'analytics',CASE WHEN public.form_order_purchase_timing_internal(o.id)='paid'
    THEN public.form_purchase_datalayer_internal(o.id) ELSE public.form_card_purchase_datalayer_internal(o.id) END,

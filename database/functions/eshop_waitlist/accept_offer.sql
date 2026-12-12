@@ -2,6 +2,12 @@ CREATE OR REPLACE FUNCTION public.validate_waitlist_answers_internal(p_form bigi
 RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE f public.form_fields; person jsonb; values jsonb; k text; max_people integer; email text; explicit_pages boolean;
 BEGIN
+ -- The offer checkout owns any contribution, never the unpaid waitlist entry.
+ IF p_waitlist AND (p_input ? 'contribution' OR EXISTS(
+   SELECT 1 FROM public.form_fields ff CROSS JOIN jsonb_array_elements(p_input->'fields') a
+   WHERE ff.form=p_form AND ff.type='contribution' AND a ? ff.id::text)) THEN
+  RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION')::text;
+ END IF;
  SELECT EXISTS(SELECT 1 FROM public.form_pages WHERE form=p_form) INTO explicit_pages;
  IF nullif(p_input->>'email','') IS NOT NULL AND NOT public.email_address_is_valid(p_input->>'email') THEN
   RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','INVALID_EMAIL')::text; END IF;
@@ -23,7 +29,7 @@ BEGIN
  SELECT min((data->>'max_tickets')::integer) INTO max_people FROM public.form_fields WHERE form=p_form AND type='ticket';
  IF jsonb_array_length(p_people)>coalesce(max_people,public.ticket_order_limit()) THEN RAISE EXCEPTION 'Maximum participants exceeded'; END IF;
  FOR f IN SELECT * FROM public.form_fields WHERE form=p_form AND is_required AND NOT is_hidden
- AND type NOT IN ('ticket','html','product_type') AND (NOT p_waitlist OR (product_type IS NULL AND (NOT explicit_pages OR coalesce(data->'product_dependent','false')<>'true'))) LOOP
+ AND type NOT IN ('ticket','html','product_type','contribution') AND (NOT p_waitlist OR (product_type IS NULL AND (NOT explicit_pages OR coalesce(data->'product_dependent','false')<>'true'))) LOOP
   k:=f.id::text;
   IF f.is_ticket_field THEN
    FOR person IN SELECT * FROM jsonb_array_elements(p_people) LOOP

@@ -20,6 +20,7 @@ abstract final class FormMetadata {
   static const String fieldTypeNationality = "nationality";
   static const String isGroupFeatureField = "is_group_feature";
 
+  static const String fieldTypeContribution = "contribution";
   static const String fieldTypeTicket = "ticket";
 
   static const String optionDelimiter = " | ";
@@ -133,6 +134,7 @@ abstract final class FormMetadata {
   }
 
   static const List<String> nonEditableFields = [
+    fieldTypeContribution,
     fieldTypeSex,
     fieldTypeBirthYear,
     fieldTypeBirthDate,

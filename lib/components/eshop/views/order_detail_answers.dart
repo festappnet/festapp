@@ -103,6 +103,7 @@ class OrderDetailAnswers extends StatelessWidget {
                   (includeField?.call(f) ?? true) &&
                   f.isTicketField != true &&
                   f.type != FormMetadata.fieldTypeTicket &&
+                  f.type != FormMetadata.fieldTypeContribution &&
                   f.type != FormMetadata.fieldTypeSpot,
             )
             .toList()

@@ -190,20 +190,41 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),1::bigint,'admin commit consumes once');
 END $$;
 DO $$
-DECLARE x jsonb:=pg_temp.fixture(1); c jsonb; p jsonb; q jsonb; r jsonb; registration jsonb; offer jsonb; source bigint; regular bigint; oid bigint; ids bigint[]; acceptance_command uuid:=gen_random_uuid(); acceptance_client uuid:=gen_random_uuid(); offer_token text:=encode(extensions.gen_random_bytes(32),'hex');
+DECLARE x jsonb:=pg_temp.fixture(1); c jsonb; p jsonb; q jsonb; r jsonb; registration jsonb; offer jsonb; source bigint; regular bigint; oid bigint; gift bigint; ids bigint[]; acceptance_command uuid:=gen_random_uuid(); acceptance_client uuid:=gen_random_uuid(); offer_token text:=encode(extensions.gen_random_bytes(32),'hex');
 BEGIN
  UPDATE public.forms SET is_open=true WHERE id=(x->>'form')::bigint;
  UPDATE public.occasions SET features='[{"code":"discount_codes","is_enabled":true}]' WHERE id=(x->>'occasion')::bigint;
  c:=public.save_discount_code((x->>'occasion')::bigint,'{"code":"WAIT10","kind":"percent","value":1000,"isActive":true}');
- r:=public.create_ticket_order_client_sync_v1(pg_temp.checkout(x),gen_random_uuid(),gen_random_uuid());regular:=(r#>>'{data,order,id}')::bigint;
+ INSERT INTO public.form_fields(form,type,title,is_required,is_hidden,is_ticket_field)
+ VALUES((x->>'form')::bigint,'contribution','Event support',true,false,false) RETURNING id INTO gift;
+ PERFORM pg_temp.adopt_public_link_fixtures();
+ r:=public.get_form_by_link(x->>'link')::jsonb;
+ PERFORM assert_eq(r->>'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED','A required contribution needs an updated client: '||r::text);
+ PERFORM assert_true(r#>>'{data,header_off}' LIKE '%Festapp%','Legacy client sees an update instruction');
+ r:=public.get_form_by_link(jsonb_build_object('form_link',x->'link','client_capabilities','["contribution_v1"]'::jsonb));
+ PERFORM assert_eq(r->>'code','200','Updated clients can load the form: '||r::text);
+ r:=public.create_ticket_order_client_sync_v1(pg_temp.checkout(x)||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(gift,3))),gen_random_uuid(),gen_random_uuid());regular:=(r#>>'{data,order,id}')::bigint;
+ r:=public.get_form_by_link(x->>'link')::jsonb;
+ PERFORM assert_eq(r#>>'{data,registrationMode}','waitlist','Old clients can join the waitlist: '||r::text);
  registration:=pg_temp.register(x,2);source:=(registration->>'order')::bigint;
  PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),0::bigint,'waitlist registration consumes nothing');
  PERFORM public.cancel_order_domain_internal_v1(regular,false);
  offer:=pg_temp.offer(x,source,1,offer_token);ids:=ARRAY[(pg_temp.ticket_ids(source))[1]];
- p:=pg_temp.checkout(x,ids)||'{"discount":{"code":"WAIT10"}}';q:=public.quote_order_discount(p);p:=jsonb_set(p,'{discount,fingerprint}',q#>'{quote,fingerprint}');
+ r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,NULL);
+ PERFORM assert_eq(r->>'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED','Active offers require a contribution-capable client');
+ r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,'["contribution_v1"]'::jsonb);
+ PERFORM assert_eq(r->>'code','200','Updated clients can load the offer: '||r::text);
+ p:=pg_temp.checkout(x,ids)||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(gift,5)))||'{"discount":{"code":"WAIT10"}}';q:=public.quote_order_discount(p);p:=jsonb_set(p,'{discount,fingerprint}',q#>'{quote,fingerprint}');
+ r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),
+   'token',offer_token,'orderDetails',jsonb_set(p,ARRAY['fields','0',gift::text],'5.01')),gen_random_uuid(),acceptance_client,NULL);
+ PERFORM assert_eq(r#>>'{data,errorCode}','CONTRIBUTION_WHOLE_CZK','Reject fractional CZK before consuming the offer');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),0::bigint,'Rejected contribution does not consume discount');
  r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),'token',offer_token,'orderDetails',p),acceptance_command,acceptance_client,NULL);
  PERFORM assert_eq(r#>>'{data,code}','200','partial waitlist accept: '||r::text);oid:=(r#>>'{data,order,id}')::bigint;
- PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),90::numeric,'offer reuses same net owner');
+ PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),95::numeric,'Offer adds the contribution once after the product discount');
+ PERFORM assert_eq((SELECT net_amount FROM eshop.order_discounts WHERE order_id=oid),90::numeric,'Contribution excluded from discount');
+ UPDATE public.form_fields SET is_required=false WHERE id=gift;
+ PERFORM assert_true(NOT public.form_requires_contribution_client_internal((x->>'form')::bigint,NULL),'Optional contributions support older clients');
  PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),1::bigint,'partial acceptance uses once');
  UPDATE public.occasions SET features='[]' WHERE id=(x->>'occasion')::bigint;
  r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),'token',offer_token,'orderDetails',p),acceptance_command,acceptance_client,NULL);
@@ -273,7 +294,7 @@ END $$;
 
 -- Browser purchase snapshots carry the applied code and the sold per-unit allocation.
 DO $$
-DECLARE x jsonb:=pg_temp.fixture(NULL); oc bigint:=(x->>'occasion')::bigint; parking bigint; scenario record; p jsonb; r jsonb;
+DECLARE x jsonb:=pg_temp.fixture(NULL); oc bigint:=(x->>'occasion')::bigint; parking bigint; support_id bigint; scenario record; p jsonb; r jsonb;
  measured jsonb:='{}'; orders jsonb:='{}'; quote_coupons jsonb:='{}'; quoted jsonb; a jsonb; unit_items jsonb; oid bigint; bad record;
 BEGIN
  UPDATE public.forms SET is_open=true,data=data||'{"analytics":{"enabled":true}}' WHERE id=(x->>'form')::bigint;
@@ -287,7 +308,10 @@ BEGIN
  PERFORM public.save_discount_code(oc,jsonb_build_object('code','QUARTER-ADM','kind','percent','value',2500,'isActive',true,'productIds',jsonb_build_array(x->'product')));
  PERFORM public.save_discount_code(oc,jsonb_build_object('code','FREE-ADM','kind','percent','value',10000,'isActive',true,'productIds',jsonb_build_array(x->'product')));
  PERFORM set_config('request.jwt.claim.sub','',true);
+ INSERT INTO public.form_fields(form,type,title,is_hidden,is_required,is_ticket_field)
+ VALUES((x->>'form')::bigint,'contribution','Support our event',false,false,false) RETURNING id INTO support_id;
  FOR scenario IN SELECT * FROM (VALUES
+  ('support','FREE-ALL',ARRAY[(x->>'product')::bigint,(x->>'product')::bigint]),
   ('split','SPLIT-2001',ARRAY[(x->>'product')::bigint,(x->>'product')::bigint,parking]),
   ('percent','ten-pct',ARRAY[(x->>'product')::bigint,(x->>'product')::bigint]),
   ('partial','QUARTER-ADM',ARRAY[parking,(x->>'product')::bigint]),
@@ -296,6 +320,9 @@ BEGIN
   ('free','FREE-ALL',ARRAY[(x->>'product')::bigint])) s(label,code,products) LOOP
   p:=jsonb_build_object('form',x->'key','email','discount-measure-'||scenario.label||'@example.invalid','ticket',
    (SELECT jsonb_agg(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',id))) ORDER BY n) FROM unnest(scenario.products) WITH ORDINALITY u(id,n)));
+  IF scenario.label='support' THEN
+   p:=p||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(support_id,7)));
+  END IF;
   IF scenario.code IS NOT NULL THEN
    p:=p||jsonb_build_object('discount',jsonb_build_object('code',scenario.code));
    quoted:=public.quote_order_discount(p)->'quote';
@@ -307,6 +334,12 @@ BEGIN
   measured:=measured||jsonb_build_object(scenario.label,r#>'{data,analytics}');
   orders:=orders||jsonb_build_object(scenario.label,r#>'{data,order,id}');
  END LOOP;
+
+ a:=measured->'support';
+ PERFORM assert_eq(a->>'event','purchase','A contribution keeps fully discounted tickets payable: '||a::text);
+ PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,7::numeric,'Charge one contribution for both tickets');
+ PERFORM assert_eq(a#>'{ecommerce,items,1}',jsonb_build_object('item_id','contribution_'||support_id,
+  'item_name','Support our event','quantity',1,'price',7),'Analytics line reconciles products to the amount paid');
 
  a:=measured->'split';
  PERFORM assert_eq(a->>'event','purchase','fixed discounted checkout releases purchase: '||a::text);
@@ -395,4 +428,34 @@ BEGIN
  PERFORM assert_eq((q->>'discount')::numeric,3::numeric,'zero-decimal currency rounds once');
  q:=public.calculate_order_discount_internal('[{"base":100,"deposit":0,"eligible":true},{"base":20,"deposit":0,"eligible":false}]','percent',10000,2);
  PERFORM assert_eq((q->>'net')::numeric,20::numeric,'ineligible fee is not discounted');
+END $$;
+
+-- Product edits and ticket cancellations must retain the original order-level amount.
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(NULL); f bigint:=(x->>'form')::bigint; gift bigint; p jsonb;
+ r jsonb; oid bigint; ids bigint[]; token text:=encode(extensions.gen_random_bytes(32),'hex'); overview jsonb;
+BEGIN
+ UPDATE public.forms SET is_open=true WHERE id=f;
+ INSERT INTO public.form_fields(form,type,title,is_hidden,is_required,is_ticket_field)
+ VALUES(f,'contribution','Event support',false,false,false) RETURNING id INTO gift;
+ p:=pg_temp.checkout(x);
+ p:=p||jsonb_build_object('ticket',(p->'ticket')||(p->'ticket'),'fields',jsonb_build_array(jsonb_build_object(gift,8)));
+ r:=public.create_ticket_order_client_sync_v1(p,gen_random_uuid(),gen_random_uuid());
+ PERFORM assert_eq(r#>>'{data,code}','200','Two-ticket contribution checkout: '||r::text);
+ oid:=(r#>>'{data,order,id}')::bigint;
+ ids:=pg_temp.ticket_ids(oid);
+ PERFORM public.issue_order_overview_internal(oid,jsonb_build_object('tokenHash',encode(extensions.digest(token,'sha256'),'hex'),
+  'contentHash',repeat('f',64),'sealed',jsonb_build_object('ciphertext','sealed-test-double')),gen_random_uuid());
+ overview:=jsonb_build_object('token',token,'order_id',oid,'client_capabilities','["cash_reservations","no_payment_deadline"]'::jsonb);
+ UPDATE public.form_fields SET is_hidden=true,title='New label' WHERE id=gift;
+ PERFORM public.cancel_ticket_selection_domain_internal(ARRAY[ids[1]],false);
+ r:=public.get_customer_order_overview(overview);
+ PERFORM assert_eq(r#>>'{orders,0,contribution,title}','Event support','Historical label survives form edits');
+ PERFORM assert_eq((r#>>'{orders,0,payment,dueNow}')::numeric,108::numeric,'Partial cancellation keeps original contribution');
+ PERFORM public.cancel_ticket_selection_domain_internal(ARRAY[ids[2]],false);
+ r:=public.get_customer_order_overview(overview);
+ PERFORM assert_eq((r#>>'{orders,0,payment,dueNow}')::numeric,0::numeric,'Final cancellation removes the complete balance');
+ PERFORM assert_true(r#>>'{orders,0,contribution}' IS NULL,'A cancelled order shows no active contribution');
+ PERFORM assert_true(EXISTS(SELECT FROM eshop.orders WHERE id=oid AND state='storno' AND price=0
+  AND (data#>>'{contribution,amount}')::numeric=8),'Cancellation retains the original contribution for reconciliation');
 END $$;

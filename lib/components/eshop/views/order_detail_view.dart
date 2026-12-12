@@ -1,3 +1,4 @@
+import 'package:fstapp/components/forms/form_strings.dart';
 import 'buyer_email_dialog.dart';
 import 'customer_order_requests.dart';
 
@@ -560,6 +561,14 @@ class _OrderDetailViewState extends State<OrderDetailView>
         ),
         const SizedBox(height: 10),
         if (d.tickets.isEmpty) Text(OrderDetailStrings.text('contents_empty')),
+        if (d.model.data?['contribution'] case final Map contribution
+            when d.model.state != OrderModel.stornoState)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              '${contribution['title']?.toString().trim().isNotEmpty == true ? contribution['title'] : FormStrings.contribution}: ${money(contribution['amount'])}',
+            ),
+          ),
         for (final ticket in d.tickets)
           if (_waitlistEntryStatus(ticket) case final status?)
             if (_singleApplication)

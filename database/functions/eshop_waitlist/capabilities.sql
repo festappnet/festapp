@@ -96,6 +96,9 @@ BEGIN
   WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex') AND revoked_at IS NOT NULL) THEN
   RAISE EXCEPTION 'INVALID_CAPABILITY';
  END IF;
+ IF p_offer_id IS NOT NULL AND public.form_requires_contribution_client_internal(fid,p_client_capabilities) THEN
+  RETURN jsonb_build_object('code',426,'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED');
+ END IF;
  IF p_offer_id IS NOT NULL AND NOT coalesce(p_client_capabilities ? 'product_buyer_fields_v1',false)
  AND public.form_buyer_product_config_internal(fid) IS NOT NULL THEN
   RETURN jsonb_build_object('code',426,'errorCode','PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED'); END IF;

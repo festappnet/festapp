@@ -1,4 +1,17 @@
 {
+  "FormContribution": {
+    "adjustPercent": "Upraviť percento",
+    "percent": "Percento z ceny položiek",
+    "wholeCzk": "Zadajte príspevok v celých českých korunách.",
+    "basis": "Predvoľby vychádzajú z ceny položiek pred zľavou.",
+    "label": "Príspevok",
+    "optionalLabel": "Dobrovoľný príspevok",
+    "amount": "Suma príspevku",
+    "optional": "Sumu môžete nechať prázdnu.",
+    "required": "Zadajte sumu príspevku.",
+    "skip": "Bez príspevku",
+    "invalid": "Zadajte platnú sumu s najviac dvoma desatinnými miestami."
+  },
   "OccasionReport": {
     "confirmedQuantity": "Potvrdené",
     "productCapacity": "Kapacita"

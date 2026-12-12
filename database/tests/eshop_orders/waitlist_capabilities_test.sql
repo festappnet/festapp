@@ -6,11 +6,13 @@ CREATE FUNCTION pg_temp.fixture(cap integer DEFAULT 1) RETURNS jsonb LANGUAGE pl
 DECLARE org bigint; un bigint; oc bigint; f bigint; fk uuid; pt bigint; prod bigint; bank bigint; actor uuid; suffix text:=gen_random_uuid()::text;
 BEGIN
  INSERT INTO organizations(title) VALUES('Waitlist regression '||suffix) RETURNING id INTO org;
+ INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
  INSERT INTO units(title,organization) VALUES('Waitlist regression',org) RETURNING id INTO un;
  INSERT INTO occasions(title,unit,organization,link,start_time,end_time) VALUES('Waitlist regression',un,org,suffix,now(),now()+interval '1 day') RETURNING id INTO oc;
  INSERT INTO forms(occasion,link,participant_capacity,waitlist_enabled,waitlist_offer_duration_seconds) VALUES(oc,suffix,cap,cap IS NOT NULL,CASE WHEN cap IS NOT NULL THEN 3600 END) RETURNING id,key INTO f,fk;
  INSERT INTO eshop.bank_accounts(title,type,supported_currencies) VALUES('Regression bank','FIO',ARRAY['CZK']) RETURNING id INTO bank;
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account) VALUES(un,bank);
+ UPDATE public.forms SET bank_account=bank,data='{"payments":{"bankEnabled":true}}' WHERE id=f;
  INSERT INTO eshop.product_types(title,type,occasion) VALUES('spot','spot',oc) RETURNING id INTO pt;
  INSERT INTO eshop.products(title,product_type,price,currency_code,occasion) VALUES('Admission',pt,100,'CZK',oc) RETURNING id INTO prod;
  INSERT INTO form_fields(form,product_type,type) VALUES(f,pt,'product_type');
@@ -64,6 +66,7 @@ DO $$
 DECLARE x jsonb:=pg_temp.fixture(1); y jsonb:=pg_temp.fixture(1); r jsonb; source bigint; other bigint; regular bigint; w jsonb; person bigint; token text:=repeat('c',64); manage text:=repeat('d',64); cmd uuid:=gen_random_uuid(); client uuid:=gen_random_uuid(); payload jsonb; original jsonb; before_count bigint; viewer uuid; foreign_ticket bigint;
 BEGIN
  r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); regular:=(r#>>'{order,id}')::bigint;
+ PERFORM assert_eq(r->>'code','200','Capacity must be filled before registration: '||r::text);
  r:=public.create_ticket_order_internal_v1(pg_temp.checkout(y));
  source:=(pg_temp.register(x,2,manage)->>'order')::bigint; other:=(pg_temp.register(y,1)->>'order')::bigint;
  PERFORM public.update_order_and_tickets_to_storno_221(regular);

@@ -7,6 +7,7 @@ import '../customer_order_changes.dart';
 import 'package:fstapp/components/discount_codes/discount_strings.dart';
 import 'package:festapp_core/payments.dart';
 
+import '../form_strings.dart';
 import '../payment_method_strings.dart';
 import '../models/verified_organization_identity.dart';
 import '../widgets_view/organization_identity_footer.dart';
@@ -85,6 +86,14 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
       : value == null
       ? text('unknown')
       : '$value ${currency ?? ''}';
+  bool _historicalDiscount(Map order) {
+    final net = order['discount']['net'] as num;
+    final contribution = order['contribution']?['amount'] as num? ?? 0;
+    return order['state'] == 'storno' ||
+        ((order['total'] as num) * 100).round() !=
+            ((net + contribution) * 100).round();
+  }
+
   Widget paragraph(String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
     child: Text(value),
@@ -195,11 +204,12 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
                                   ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                         ],
+                        if (order['contribution'] case final Map contribution)
+                          paragraph(
+                            '${contribution['title']?.toString().trim().isNotEmpty == true ? contribution['title'] : FormStrings.contribution}: ${money(contribution['amount'], contribution['currency'])}',
+                          ),
                         if (order['discount'] != null) ...[
-                          if (order['state'] == 'storno' ||
-                              ((order['total'] as num) * 100).round() !=
-                                  ((order['discount']['net'] as num) * 100)
-                                      .round())
+                          if (_historicalDiscount(order))
                             paragraph(DiscountStrings.text('originalSale')),
                           DiscountSummary(
                             discount: Map<String, dynamic>.from(
@@ -207,11 +217,9 @@ class _CustomerOrderOverviewViewState extends State<CustomerOrderOverviewView> {
                             ),
                           ),
                         ],
-                        if (order['discount'] == null ||
-                            order['state'] == 'storno' ||
-                            ((order['total'] as num) * 100).round() !=
-                                ((order['discount']['net'] as num) * 100)
-                                    .round())
+                        if (order['contribution'] != null ||
+                            order['discount'] == null ||
+                            _historicalDiscount(order))
                           paragraph(
                             '${text('total')}: ${money(order['total'], order['currency'], card: paymentConnectors.containsHosted(order['payment']?['method']))}',
                           ),

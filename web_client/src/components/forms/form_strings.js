@@ -1,6 +1,17 @@
 import { LocalizationService } from '../../services/localization_service.js';
 
 export class FormStrings {
+    static get contributionAdjustPercent() { return LocalizationService.tr('FormContribution.adjustPercent'); }
+    static get contributionPercent() { return LocalizationService.tr('FormContribution.percent'); }
+    static get contributionWholeCzk() { return LocalizationService.tr('FormContribution.wholeCzk'); }
+    static get contributionBasis() { return LocalizationService.tr('FormContribution.basis'); }
+    static get contributionAmount() { return LocalizationService.tr('FormContribution.amount'); }
+    static get contribution() { return LocalizationService.tr('FormContribution.label'); }
+    static get contributionOptionalLabel() { return LocalizationService.tr('FormContribution.optionalLabel'); }
+    static get contributionOptional() { return LocalizationService.tr('FormContribution.optional'); }
+    static get contributionRequired() { return LocalizationService.tr('FormContribution.required'); }
+    static get contributionSkip() { return LocalizationService.tr('FormContribution.skip'); }
+    static get contributionInvalid() { return LocalizationService.tr('FormContribution.invalid'); }
     static get pageNext() { return LocalizationService.tr('FormPages.next'); }
     static get reviewAnswers() { return LocalizationService.tr('FormPages.review'); }
     static get backToAnswers() { return LocalizationService.tr('FormPages.backToAnswers'); }

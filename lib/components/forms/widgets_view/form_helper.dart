@@ -1,3 +1,4 @@
+import 'contribution_field.dart';
 import 'product_buyer_inputs.dart';
 import 'package:fstapp/components/eshop/order_item_strings.dart';
 import 'package:festapp_core/forms.dart';
@@ -52,6 +53,7 @@ class FormHelper {
   static String productTypeLabel() => FormStrings.productType;
 
   static const Map<String, IconData> fieldTypeIcons = {
+    FormMetadata.fieldTypeContribution: Icons.volunteer_activism_outlined,
     FormMetadata.fieldTypeText: Icons.text_fields,
     FormMetadata.fieldTypeSelectOne: Icons.radio_button_checked,
     FormMetadata.fieldTypeSelectMany: Icons.check_box_outlined,
@@ -74,6 +76,8 @@ class FormHelper {
 
   static String fieldTypeToLocale(String fieldType) {
     switch (fieldType) {
+      case FormMetadata.fieldTypeContribution:
+        return FormStrings.contributionOptionalLabel;
       case FormMetadata.fieldTypeName:
         return nameLabel();
       case FormMetadata.fieldTypeSurname:
@@ -230,6 +234,9 @@ class FormHelper {
     Map<String, dynamic> toReturn = {};
     for (var k in formHolder.fields) {
       var value = getFieldData(formHolder.controller!.globalKey, k);
+      if (k.fieldType == FormMetadata.fieldTypeContribution && value == null) {
+        continue;
+      }
       if (k.fieldType == FormMetadata.fieldTypeTicket) {
         toReturn[FormMetadata.fieldTypeTicket] = value;
       } else {
@@ -255,6 +262,9 @@ class FormHelper {
         formKey.currentState?.fields[fieldHolder.id.toString()]?.value;
 
     switch (fieldHolder.fieldType) {
+      case FormMetadata.fieldTypeContribution:
+        final amount = parseContribution(fieldValue);
+        return amount != null && amount > 0 ? amount : null;
       case FormMetadata.fieldTypeSex:
         if (fieldValue == null) {
           return null;
@@ -376,6 +386,18 @@ class FormHelper {
       FieldHolder field) {
     final bool isRequiredField = field.isRequired;
     switch (field.fieldType) {
+      case FormMetadata.fieldTypeContribution:
+        field.title = Utilities.replaceIfNullOrEmpty(
+          field.title,
+          field.isRequired
+              ? FormStrings.contribution
+              : FormStrings.contributionOptionalLabel,
+        );
+        return buildCardWrapperDesign(
+          context: context,
+          fieldHolder: field,
+          content: ContributionField(field: field, controller: formHolder.controller!),
+        );
       case FormMetadata.fieldTypeText:
         field.title = Utilities.replaceIfNullOrEmpty(field.title, textLabel());
         return FormFieldBuilders.buildTextField(context, formHolder, field, []);

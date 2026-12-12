@@ -21,6 +21,7 @@ class FormSession extends ChangeNotifier {
   final GlobalKey<FormBuilderState> formKey;
 
   double totalPrice = 0.0;
+  double contribution = 0;
   int totalTickets = 0;
   int totalProducts = 0;
   String? currencyCode;
@@ -223,7 +224,25 @@ class FormSession extends ChangeNotifier {
         }
       }
     }
-    currencyCode = currencyC;
+    final contributionField = formHolder.fields.firstWhereOrNull(
+      (field) => field.fieldType == FormMetadata.fieldTypeContribution,
+    );
+    final controller = formHolder.controller!;
+    final nextCurrency = currencyC ?? controller.currencyCode ?? 'CZK';
+    final changedCurrency =
+        controller.currencyCode != null && controller.currencyCode != nextCurrency;
+    currencyCode = nextCurrency;
+    controller.currencyCode = nextCurrency;
+    controller.itemsSubtotal = totalPrice;
+    if (changedCurrency && contributionField != null) {
+      formKey.currentState?.fields[contributionField.id.toString()]
+          ?.didChange('');
+    }
+    final amount = contributionField?.getValue(formKey) as double? ?? 0;
+    contribution = nextCurrency == 'CZK' && amount != amount.truncateToDouble()
+        ? 0
+        : amount;
+    totalPrice += contribution;
     metaSurchargeSums = metaSums;
 
     notifyListeners();

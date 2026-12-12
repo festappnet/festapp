@@ -1,4 +1,17 @@
 {
+  "FormContribution": {
+    "adjustPercent": "Prozentsatz anpassen",
+    "percent": "Prozentsatz des Warenwerts",
+    "wholeCzk": "Geben Sie den Beitrag in ganzen tschechischen Kronen ein.",
+    "basis": "Die Vorschläge basieren auf dem Warenwert vor Rabatten.",
+    "label": "Beitrag",
+    "optionalLabel": "Freiwilliger Beitrag",
+    "amount": "Beitragshöhe",
+    "optional": "Sie können den Betrag leer lassen.",
+    "required": "Geben Sie einen Beitrag ein.",
+    "skip": "Kein Beitrag",
+    "invalid": "Geben Sie einen gültigen Betrag mit höchstens zwei Dezimalstellen ein."
+  },
   "OccasionReport": {
     "confirmedQuantity": "Bestätigt",
     "productCapacity": "Kapazität"

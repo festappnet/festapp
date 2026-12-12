@@ -72,6 +72,14 @@ BEGIN
    CROSS JOIN LATERAL (SELECT CASE WHEN p->>'discount_amount' ~ '^[0-9]{1,9}([.][0-9]{1,20})?$'
     THEN round((p->>'discount_amount')::numeric,2) ELSE 0 END discount) d
    GROUP BY p->>'id',p->>'title',(p->>'price')::numeric,d.discount) x;
+  -- Use the immutable checkout snapshot, never the editable answer or current field label.
+  IF o.data->'contribution' IS NOT NULL THEN
+   items:=coalesce(items,'[]'::jsonb)||jsonb_build_array(jsonb_build_object(
+    'item_id','contribution_'||(o.data#>>'{contribution,fieldId}'),
+    'item_name',coalesce(nullif(left(btrim(o.data#>>'{contribution,title}'),100),''),'Contribution'),
+    'price',o.data#>'{contribution,amount}','quantity',1));
+   total:=coalesce(total,0)+(o.data#>>'{contribution,amount}')::numeric;
+  END IF;
   IF jsonb_array_length(items) BETWEEN 1 AND 200 AND total=o.price THEN
    payload:=payload||jsonb_build_object('event','purchase','event_id',identity,'ecommerce',jsonb_build_object('transaction_id',identity,
     'currency',trim(o.currency_code),'value',o.price,'items',items,'payment_type',

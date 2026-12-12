@@ -11,10 +11,12 @@ class FormTotalPrice extends StatelessWidget {
     this.currencyCode,
     this.payments,
     this.discounted = false,
+    this.fractional = false,
     this.style,
   });
   final double amount;
   final bool discounted;
+  final bool fractional;
   final String? currencyCode;
   final Map<String, dynamic>? payments;
   final TextStyle? style;
@@ -26,7 +28,7 @@ class FormTotalPrice extends StatelessWidget {
       amount,
       currencyCode: currencyCode,
       decimalDigits:
-          (discounted || FormPaymentOptions.fromJson(payments).cardConfigured)
+          (fractional || discounted || FormPaymentOptions.fromJson(payments).cardConfigured)
           ? null
           : 0,
     );

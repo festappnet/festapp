@@ -1,3 +1,4 @@
+import { contributionAmount } from './contribution.js';
 import { DbForms } from './db_forms.js';
 import { IdDocumentConstants } from './constants/id_document_constants.js';
 
@@ -26,6 +27,12 @@ export class FormDataReader {
         // --- 1. Standard Fields (Non-Ticket) ---
         formModel.relatedFields.forEach(field => {
              if (field.type === 'ticket') return;
+
+             if (field.type === 'contribution') {
+                 const amount = contributionAmount(formData.get(String(field.id)));
+                 if (amount > 0) payload.fields.push({[field.id]: amount});
+                 return;
+             }
 
              // Special Handling for ID Document (Nested Object)
              if (field.type === 'id_document') {

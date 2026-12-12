@@ -94,6 +94,9 @@ BEGIN
         v_field_type := v_field_definitions ->> v_field_id_text;
 
         -- Validate that the field ID exists on this order's form
+        IF v_field_type = 'contribution' OR v_current_data#>>'{contribution,fieldId}' = v_field_id_text THEN
+            RAISE EXCEPTION 'CONTRIBUTION_IMMUTABLE';
+        END IF;
         IF v_field_type IS NULL THEN
             RAISE EXCEPTION 'Field ID % not found on form %', v_field_id_text, v_order_form_id;
         END IF;

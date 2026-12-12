@@ -57,7 +57,7 @@ class WaitlistCommands {
           'p_token': token,
           'p_offer_id': offerId,
           'p_order_id': orderId,
-          'p_client_capabilities': ['form_pages_v1', 'product_buyer_fields_v1'],
+          'p_client_capabilities': ['form_pages_v1', 'product_buyer_fields_v1', 'contribution_v1'],
         },
       ),
     );

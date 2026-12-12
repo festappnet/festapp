@@ -81,7 +81,7 @@ test('admin offer uses normal read and acceptance transports with real scope and
     assert.equal(await commands.read(scope), bundle);
     assert.deepEqual(calls[0], {
         name: 'get_waitlist_offer_form',
-        args: { p_token: null, p_offer_id: offerId, p_order_id: null, p_client_capabilities: ['form_pages_v1', 'product_buyer_fields_v1'] },
+        args: { p_token: null, p_offer_id: offerId, p_order_id: null, p_client_capabilities: ['form_pages_v1', 'product_buyer_fields_v1', 'contribution_v1'] },
     });
     const details = { form: 'real-form-key', ticket: [{ fields: [{ 2: 'Alex' }] }] };
     await commands.accept(scope, [101], details);

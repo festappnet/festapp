@@ -27,7 +27,7 @@ export class PriceWidget {
 
     render(state = null) {
         const original = state || this.session.currentState;
-        const { totalPrice, totalItems, currency, metaSurchargeSums } = this.session.discountCode?.priceData(original) ?? original;
+        const { totalPrice, totalItems, currency, metaSurchargeSums, contribution } = this.session.discountCode?.priceData(original) ?? original;
 
         // Logic matched from FormPage._renderFloatingPriceWidget
         const formModel = this.session.formModel;
@@ -52,7 +52,7 @@ export class PriceWidget {
         this.updateSubmitButton(true);
 
         const locale = LocalizationService.currentLocale;
-        const formattedPrice = formatPrice(totalPrice, currency, (this.session.discountCode?.valid || formPaymentOptions(formModel.payments).cardConfigured) ? 2 : 0, locale);
+        const formattedPrice = formatPrice(totalPrice, currency, (contribution || this.session.discountCode?.valid || formPaymentOptions(formModel.payments).cardConfigured) ? 2 : 0, locale);
         // Visual-only surcharges are not added to the order total.
         const metaLines = FormHelper.formatMetaSurchargeSumLines(metaSurchargeSums, locale);
 

@@ -917,11 +917,13 @@
     },
     {
       "migration": "20261121160000_meta_capi_token_hint.sql",
-      "active": true,
+      "active": false,
       "header": "-- Show organizers a masked suffix of the saved Meta CAPI token; existing connectors keep no hint.\nALTER TABLE analytics.meta_purchase_connectors ADD COLUMN IF NOT EXISTS token_hint text CHECK(token_hint ~ '^[^[:cntrl:]]{1,10}$');",
       "sources": [
         "eshop_forms/meta_purchase_settings.sql"
-      ]
+      ],
+      "sha256": "7a5de9289cb79a036f8c517c46fc77dc74005d199f9c9702dba386fba081b5f8",
+      "checkSources": true
     },
     {
       "migration": "20261122010000_account_security_notice_context.sql",
@@ -938,7 +940,7 @@
     },
     {
       "migration": "20261122011000_passkey_satisfies_account_assurance.sql",
-      "active": true,
+      "active": false,
       "header": "-- Let user-verified passkeys redeemed through the broker satisfy Festapp account assurance.",
       "sources": [
         "user_permissions/session_assurance.sql"
@@ -947,7 +949,9 @@
         "user_permissions/session_assurance.sql": [
           "get_account_assurance_v1"
         ]
-      }
+      },
+      "sha256": "543e85d686f3a0b59c936a9d623d5d0ca3412974d75ee59d83296a7ffaec945c",
+      "checkSources": true
     },
     {
       "migration": "20261122112000_protect_form_receiving_account_unlink.sql",
@@ -1009,8 +1013,32 @@
       }
     },
     {
+      "migration": "20261123093000_email_preview_cancellation_availability.sql",
+      "sha256": "972ca1bb80d9307f85937ec963734e2743ef911c0dbefb1f0be695af626ec499",
+      "sources": [
+        "eshop_forms/get_forms_by_link.sql"
+      ],
+      "checkSources": true,
+      "selectors": {
+        "eshop_forms/get_forms_by_link.sql": [
+          "get_forms_by_link"
+        ]
+      }
+    },
+    {
+      "migration": "20261123094000_payment_qr_email_default.sql",
+      "sha256": "62ee0586671fc115b94a688b806e01b8ffe1eb6d0b4dbfc33c62cbcfe5605c35",
+      "sources": [
+        "occasion_setup/email_preview.sql"
+      ],
+      "checkSources": true,
+      "functionOnlySources": [
+        "occasion_setup/email_preview.sql"
+      ]
+    },
+    {
       "migration": "20261124100000_ticket_gallery_email_banner.sql",
-      "active": true,
+      "active": false,
       "header": "-- Accept bundled ticket artwork and render responsive banners without rewriting tenant data.",
       "sources": [
         "others/ticket_layout.sql",
@@ -1025,7 +1053,17 @@
         "others/update_entity_email_banner.sql": [
           "email_banner_wrapper_internal"
         ]
-      }
+      },
+      "sha256": "28ce0621a848380f1750dd8c68c35daabc1d692956e6e3a2791c5273d1f53dc9",
+      "checkSources": true
+    },
+    {
+      "migration": "20261124163000_typed_seating_labels.sql",
+      "sha256": "cd13184ee7b0dcb248bdb39deed59c696a032c52208a153bab72acb3393a65d7",
+      "sources": [
+        "eshop_orders/get_order_change_summary_v1.sql"
+      ],
+      "checkSources": true
     },
     {
       "migration": "20261125130000_gopay_sandbox_connector.sql",
@@ -1823,13 +1861,15 @@
     },
     {
       "migration": "20261207010000_bank_email_exact_pairing.sql",
-      "active": true,
+      "active": false,
       "header": "-- Opt-in exact bank email pairing for a selected event.",
       "sources": [
         "eshop_bank_sync/bank_sync_review_schema.sql",
         "eshop_bank_sync/bank_sync_email_confirmation.sql",
         "eshop_bank_sync/ingest_bank_sync_transaction.sql"
-      ]
+      ],
+      "sha256": "519d6e2e9480307d0be9ff40d10955a7aa6cf32f51dd50feed6d8390001ae67c",
+      "checkSources": true
     },
     {
       "migration": "20261208110000_sign_in_email_rule_key.sql",
@@ -1944,6 +1984,41 @@
       }
     },
     {
+      "migration": "20261209163000_bank_sync_distinct_email_payments.sql",
+      "sha256": "5254d57a21d54e6aa66037d463de3b6a4f6d03e02c2da0cef3e3f68efc5e13c5",
+      "sources": [
+        "eshop_bank_sync/bank_sync_email_confirmation.sql"
+      ],
+      "checkSources": true,
+      "functionOnlySources": [
+        "eshop_bank_sync/bank_sync_email_confirmation.sql"
+      ]
+    },
+    {
+      "migration": "20261210110000_unit_verification_approval_email.sql",
+      "sha256": "d3e44cf043a6fd2e7fd48b48692bbc3ccbf29b1664e800d431306f0451d54606",
+      "sources": [
+        "emails/email_queue.sql",
+        "units/delete_unit.sql"
+      ],
+      "selectors": {
+        "emails/email_queue.sql": [
+          "email_intent_valid"
+        ]
+      }
+    },
+    {
+      "migration": "20261210115000_password_reset_delivery_validity.sql",
+      "sha256": "5d8e1706435a370c288fd6515affc16dbf745353bfc44194b1938609f858cd80",
+      "sources": [
+        "emails/email_domain.sql"
+      ],
+      "checkSources": true,
+      "functionOnlySources": [
+        "emails/email_domain.sql"
+      ]
+    },
+    {
       "migration": "20261211100000_occasion_report_product_capacity.sql",
       "active": true,
       "header": "-- Report confirmed product quantities alongside their configured capacity.",
@@ -1971,6 +2046,64 @@
         ],
         "user_permissions/account_passkey_required.sql": [
           "set_account_passkey_required_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261212130000_form_contribution.sql",
+      "active": true,
+      "header": "-- Validate and charge a buyer contribution once per order, after product discounts.",
+      "sources": [
+        "eshop_forms/contribution.sql",
+        "eshop_forms/update_form.sql",
+        "payment_providers/registry.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_waitlist/accept_offer.sql",
+        "eshop_waitlist/order_overview.sql",
+        "eshop_orders/update_order_responses.sql",
+        "eshop_orders/update_order_detail_responses.sql",
+        "eshop_forms/form_measurement_publisher.sql",
+        "eshop_orders/update_ticket_products_ws.sql",
+        "eshop_forms/get_form_by_link.sql",
+        "eshop_waitlist/capabilities.sql",
+        "customer_order_changes/preview.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ],
+        "payment_providers/registry.sql": [
+          "validate_form_payment_configuration_internal"
+        ],
+        "eshop/finalize_ticket_order.sql": [
+          "finalize_ticket_order_internal_v1"
+        ],
+        "eshop_waitlist/accept_offer.sql": [
+          "validate_waitlist_answers_internal"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ],
+        "eshop_orders/update_order_responses.sql": [
+          "update_order_responses_domain_internal"
+        ],
+        "eshop_orders/update_order_detail_responses.sql": [
+          "update_order_detail_responses_domain_internal"
+        ],
+        "eshop_forms/form_measurement_publisher.sql": [
+          "publish_form_measurement_event_internal"
+        ],
+        "eshop_orders/update_ticket_products_ws.sql": [
+          "update_ticket_products_wsv2"
+        ],
+        "eshop_forms/get_form_by_link.sql": [
+          "get_form_by_link"
+        ],
+        "eshop_waitlist/capabilities.sql": [
+          "get_waitlist_offer_form"
+        ],
+        "customer_order_changes/preview.sql": [
+          "preview_customer_order_change_internal"
         ]
       }
     },

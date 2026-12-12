@@ -1,4 +1,17 @@
 {
+  "FormContribution": {
+    "adjustPercent": "Dostosuj procent",
+    "percent": "Procent wartości pozycji",
+    "wholeCzk": "Wpisz kwotę wsparcia w pełnych koronach czeskich.",
+    "basis": "Sugerowane kwoty obliczamy od wartości pozycji przed rabatami.",
+    "label": "Wsparcie",
+    "optionalLabel": "Dobrowolne wsparcie",
+    "amount": "Kwota wsparcia",
+    "optional": "Możesz pozostawić kwotę pustą.",
+    "required": "Wpisz kwotę wsparcia.",
+    "skip": "Bez wsparcia",
+    "invalid": "Wpisz prawidłową kwotę z maksymalnie dwoma miejscami po przecinku."
+  },
   "OccasionReport": {
     "confirmedQuantity": "Potwierdzone",
     "productCapacity": "Limit"

@@ -1048,3 +1048,74 @@ fieldset.product-customization-field {
     margin: 0;
     padding: 0;
 }
+
+.contribution-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+.contribution-option {
+    padding: .5rem .85rem;
+    border: 1px solid currentColor;
+    border-radius: .5rem;
+    background: transparent;
+    color: var(--primary-color);
+    font: inherit;
+    cursor: pointer;
+}
+
+.contribution-option[aria-pressed="true"] {
+    background: var(--primary-color);
+    color: var(--primary-text-color, #fff);
+}
+
+.contribution-option strong,
+.contribution-option span {
+    display: block;
+}
+
+.contribution-option span {
+    font-size: .85em;
+}
+
+.contribution-amount-label {
+    display: block;
+    margin-bottom: .35rem;
+}
+
+.contribution-input {
+    position: relative;
+}
+
+.contribution-input .form-control {
+    padding-inline-end: 4.5rem;
+}
+
+.contribution-currency {
+    position: absolute;
+    inset-inline-end: .85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.contribution-rate {
+    margin-bottom: .85rem;
+}
+
+.contribution-rate summary {
+    cursor: pointer;
+}
+
+.contribution-rate label,
+.contribution-rate output {
+    display: block;
+    margin-block: .4rem;
+}
+
+.contribution-rate input {
+    width: 100%;
+    accent-color: var(--primary-color);
+}

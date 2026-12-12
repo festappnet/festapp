@@ -1,4 +1,17 @@
 {
+  "FormContribution": {
+    "adjustPercent": "Upravit procento",
+    "percent": "Procento z ceny položek",
+    "wholeCzk": "Zadejte příspěvek v celých korunách.",
+    "basis": "Předvolby vycházejí z ceny položek před slevou.",
+    "label": "Příspěvek",
+    "optionalLabel": "Dobrovolný příspěvek",
+    "amount": "Částka příspěvku",
+    "optional": "Částku můžete nechat prázdnou.",
+    "required": "Zadejte částku příspěvku.",
+    "skip": "Bez příspěvku",
+    "invalid": "Zadejte platnou částku s nejvýše dvěma desetinnými místy."
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Limit na účastníka",
     "limitUnits": {

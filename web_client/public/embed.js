@@ -17,7 +17,7 @@
   var measurementProtocol = 3;
   var ecommerceEvents = /* @__PURE__ */ new Set(["view_item", "add_to_cart", "remove_from_cart", "begin_checkout", "add_payment_info", "purchase", "meta_purchase"]);
   var currencies = (value) => typeof value === "string" && /^[A-Z]{3}$/.test(value);
-  var productId = (value) => typeof value === "string" && /^product_[1-9]\d{0,15}$/.test(value);
+  var purchaseItemId = (value) => typeof value === "string" && /^(?:product|contribution)_[1-9]\d{0,15}$/.test(value);
   var eventIdentity = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   var contactEmail = (value) => typeof value === "string" && value.length <= 254 && /^[^\s@\u0000-\u001f\u007f]+@[^\s@\u0000-\u001f\u007f]+\.[^\s@\u0000-\u001f\u007f]+$/.test(value);
   var contactPhone = (value) => typeof value === "string" && /^\+[1-9]\d{7,14}$/.test(value);
@@ -80,7 +80,7 @@
     for (const item of source.items) {
       const price = money(item?.price);
       const name = textValue(item?.item_name);
-      if (!item || !productId(item.item_id) || !name || price === null || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 9999) return null;
+      if (!item || !purchaseItemId(item.item_id) || !name || price === null || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 9999) return null;
       const entry = { item_id: item.item_id, item_name: name, price, quantity: item.quantity };
       for (const key of ["item_category", "item_brand"]) {
         const label = itemLabel(item[key]);

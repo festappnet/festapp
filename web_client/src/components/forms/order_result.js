@@ -84,6 +84,12 @@ export class OrderResult {
             } else subtitle += ' ' + PublicOrderStrings.text('PublicOrder.capacityRetryLater', tone);
             icon = 'info';
             colorClass = 'error-color';
+        } else if (resultData?.errorCode === 'CONTRIBUTION_REQUIRED') {
+            subtitle = FormStrings.contributionRequired;
+        } else if (resultData?.errorCode === 'CONTRIBUTION_WHOLE_CZK') {
+            subtitle = FormStrings.contributionWholeCzk;
+        } else if (resultData?.errorCode === 'INVALID_CONTRIBUTION') {
+            subtitle = FormStrings.contributionInvalid;
         } else if (resultData?.errorCode === 'ORDER_OUTCOME_UNKNOWN') {
             title = PublicOrderStrings.text('PublicOrder.outcomeUnknownTitle', tone);
             subtitle = PublicOrderStrings.text('PublicOrder.outcomeUnknownHint', tone);
