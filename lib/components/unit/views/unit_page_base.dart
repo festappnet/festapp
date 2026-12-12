@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:fstapp/components/occasion/past_occasion_years.dart';
 import 'package:fstapp/components/occasion/demo/demo_occasions_section.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_config.dart';
+import 'package:fstapp/app_router.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/activities/activities_component_strings.dart';
 import 'package:fstapp/components/information/information_model.dart';
@@ -64,12 +67,8 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
   Future<void> _initialLoad() async {
     // Immediately load from cache for a faster UI response.
     final cachedOccasions = await OfflineDataService.getAllOccasions();
-
-    if (mounted) {
-      setState(() {
-        _occasions = cachedOccasions;
-      });
-    }
+    if (!mounted) return;
+    setState(() => _occasions = cachedOccasions);
 
     // Determine the ID: prioritize URL (from widget.id), then fallback to current user's unit.
     final idToLoad = widget.id ?? RightsService.currentUnit()?.id;
@@ -79,7 +78,16 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
 
   // Centralized method to fetch and set all data for a given unit ID.
   Future<void> _loadDataForUnit(int? unitId) async {
-    await RightsService.updateAppData(unitId: unitId, refreshOffline: false);
+    final insideOccasion =
+        context.routeData.inheritedPathParams.optString(
+          AppRouter.linkFormatted,
+        ) !=
+        null;
+    // The occasion shell owns its context. Its catalogue tab only needs the
+    // selected unit's public data; a unit-only bootstrap drops the occasion.
+    if (!insideOccasion) {
+      await RightsService.updateAppData(unitId: unitId, refreshOffline: false);
+    }
 
     // **CHANGED**: Added mounted check before using context
     if (!mounted) return;
@@ -92,18 +100,23 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
     _currentUnitId = RightsService.currentUnit()?.id;
 
     final unit = await DbUnits.getPublicOccasions(
-        AppConfig.organization, RightsService.currentUnit()?.id);
+      AppConfig.organization,
+      RightsService.currentUnit()?.id,
+    );
 
     if (!mounted) return;
 
     final occasions = unit.occasions ?? [];
     await OfflineDataService.saveAllOccasions(occasions);
 
-    InformationModel? quote;
-    if (FeatureService.isFeatureEnabled(FeatureConstants.quotes,
-        features: unit.features)) {
-      quote = await DbInformation.getCurrentQuote(unitId!);
-    }
+    final quote =
+        currentId != null &&
+            FeatureService.isFeatureEnabled(
+              FeatureConstants.quotes,
+              features: unit.features,
+            )
+        ? await DbInformation.getCurrentQuote(currentId)
+        : null;
 
     // This final mounted check is correct and will catch the await above
     if (mounted) {
@@ -158,15 +171,6 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
     upcomingEvents.sort((a, b) => a.startTime!.compareTo(b.startTime!));
     final pastEvents =
         filteredOccasions.where((o) => o.endTime!.isBefore(now)).toList();
-
-    // Define the grid delegate here to be reused
-    final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 400.0, // This will make cards smaller
-      crossAxisSpacing: 10,
-      mainAxisSpacing: 10,
-      childAspectRatio:
-          OccasionCard.kCardWidth / OccasionCard.kCardHeight, // 16:9
-    );
 
     // Define the admin callback
     VoidCallback? adminCallback;
@@ -285,28 +289,8 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
                 ),
               ),
             ),
-          // Grid of present occasion cards.
           if (presentEvents.isNotEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0),
-              sliver: SliverGrid(
-                gridDelegate: gridDelegate,
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final occasion = presentEvents[index];
-                    // Wrap each card in a RepaintBoundary.
-                    return RepaintBoundary(
-                      child: OccasionCard(
-                        occasion: occasion,
-                        isPast: false,
-                        isPresent: true,
-                      ),
-                    );
-                  },
-                  childCount: presentEvents.length,
-                ),
-              ),
-            ),
+            _occasionGrid(presentEvents, isPresent: true),
           // "Upcoming Events" title.
           if (upcomingEvents.isNotEmpty)
             SliverToBoxAdapter(
@@ -320,27 +304,7 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
                 ),
               ),
             ),
-          // Grid of upcoming occasion cards.
-          if (upcomingEvents.isNotEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0),
-              sliver: SliverGrid(
-                gridDelegate: gridDelegate,
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final occasion = upcomingEvents[index];
-                    return RepaintBoundary(
-                      child: OccasionCard(
-                        occasion: occasion,
-                        isPast: false,
-                        isPresent: false,
-                      ),
-                    );
-                  },
-                  childCount: upcomingEvents.length,
-                ),
-              ),
-            ),
+          if (upcomingEvents.isNotEmpty) _occasionGrid(upcomingEvents),
           // "Past Events" title.
           if (pastEvents.isNotEmpty)
             SliverToBoxAdapter(
@@ -355,7 +319,7 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
               ),
             ),
           if (pastEvents.isNotEmpty)
-            ..._buildPastEvents(pastEvents, gridDelegate),
+            ..._buildPastEvents(pastEvents),
           // Extra space below the last item.
           const SliverToBoxAdapter(
             child: SizedBox(height: 64),
@@ -365,10 +329,9 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
     );
   }
 
-  List<Widget> _buildPastEvents(
-      List<OccasionModel> occasions, SliverGridDelegate gridDelegate) {
+  List<Widget> _buildPastEvents(List<OccasionModel> occasions) {
     final groups = groupPastOccasionsByYear(occasions);
-    if (groups.isEmpty) return [_pastGrid(occasions, gridDelegate)];
+    if (groups.isEmpty) return [_occasionGrid(occasions, isPast: true)];
     return [
       for (final entry in groups.entries) ...[
         SliverToBoxAdapter(
@@ -376,35 +339,60 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Semantics(
               header: true,
-              child: Text('${entry.key} (${entry.value.length})',
-                  style: Theme.of(context).textTheme.titleMedium),
+              child: Text(
+                '${entry.key} (${entry.value.length})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
           ),
         ),
-        _pastGrid(entry.value, gridDelegate),
+        _occasionGrid(entry.value, isPast: true),
       ],
     ];
   }
 
-  Widget _pastGrid(
-          List<OccasionModel> occasions, SliverGridDelegate gridDelegate) =>
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 8.0),
-        sliver: SliverGrid(
-          gridDelegate: gridDelegate,
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final occasion = occasions[index];
-              return RepaintBoundary(
-                child: OccasionCard(
-                  occasion: occasion,
-                  isPast: true,
-                  isPresent: false,
-                ),
-              );
-            },
-            childCount: occasions.length,
-          ),
-        ),
-      );
+  Widget _occasionGrid(
+    List<OccasionModel> occasions, {
+    bool isPast = false,
+    bool isPresent = false,
+  }) => SliverPadding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    sliver: SliverLayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 16.0;
+        const minimumWidth = 280.0;
+        final width = constraints.crossAxisExtent;
+        final columns = math.max(
+          1,
+          ((width + gap) / (minimumWidth + gap)).floor(),
+        );
+        final cardWidth = (width - (columns - 1) * gap) / columns;
+        return SliverList.builder(
+          itemCount: (occasions.length / columns).ceil(),
+          itemBuilder: (context, row) {
+            final rowCards = occasions.skip(row * columns).take(columns);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: gap),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (column, occasion) in rowCards.indexed) ...[
+                    if (column > 0) const SizedBox(width: gap),
+                    SizedBox(
+                      width: cardWidth,
+                      child: OccasionCard(
+                        occasion: occasion,
+                        isPast: isPast,
+                        isPresent: isPresent,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
 }
