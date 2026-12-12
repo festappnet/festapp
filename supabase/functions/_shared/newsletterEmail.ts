@@ -1,5 +1,6 @@
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
+import { usableEmailWrapper } from "./emailContentCompletion.ts";
 import { substituteEmailSubject } from "./emailTemplateComposition.ts";
 import {
   emailVariableContract,
@@ -120,29 +121,45 @@ function newsletterImage(image: NewsletterImage, width: number): string {
   }" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0">`;
 }
 
-function newsletterLayoutHtml(draft: NewsletterDraft, content: string): string {
+function newsletterLayoutHtml(
+  draft: NewsletterDraft,
+  label: string,
+  content: string,
+): string {
   const images = draft.images ?? [];
+  const layout = draft.layout ?? "classic";
+  const accent =
+    { classic: "#24486b", featured: "#40336d", gallery: "#24614b" }[layout];
+  const labelStyle = {
+    classic:
+      "color:#24486b;background-color:#edf3fa;border-left:4px solid #24486b",
+    featured: "color:#ffffff;background-color:#40336d",
+    gallery:
+      "color:#24614b;background-color:#ecf6f0;border-bottom:2px solid #24614b",
+  }[layout];
+  const heading =
+    `<p style="margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;${labelStyle}">${label}</p>`;
   const cta = draft.action
-    ? `<p style="margin:22px 0"><a href="${
+    ? `<p style="margin:16px 0 4px"><a href="${
       escapeEmailHtml(draft.action.url)
-    }" style="display:inline-block;background-color:#24486b;color:#ffffff;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none">${
+    }" style="display:inline-block;background-color:${accent};color:#ffffff;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none">${
       escapeEmailHtml(draft.action.label)
     }</a></p>`
     : "";
-  if (draft.layout === "featured" && images[0]) {
-    return `<div style="margin:0 0 20px">${
-      newsletterImage(images[0], 600)
-    }</div>${content}${cta}`;
-  }
-  if (draft.layout === "gallery" && images.length > 0) {
-    const cells = images.map((image) =>
+  const lead = layout === "featured" && images[0]
+    ? `<div style="margin:0 0 16px">${newsletterImage(images[0], 600)}</div>`
+    : "";
+  const cells = layout === "gallery" && images.length > 0
+    ? images.map((image) =>
       `<td style="vertical-align:top;padding:4px" width="${
         Math.floor(100 / images.length)
       }%">${newsletterImage(image, Math.floor(600 / images.length))}</td>`
-    ).join("");
-    return `${content}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>${cta}`;
-  }
-  return content + cta;
+    ).join("")
+    : "";
+  const gallery = cells
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`
+    : "";
+  return `<div style="padding-top:8px">${heading}${lead}${content}${gallery}${cta}</div>`;
 }
 
 export function newsletterUnsubscribeUrl(
@@ -182,7 +199,9 @@ export function renderNewsletter(
     ),
   };
   const paragraphs = draft.body.split(/\n{2,}/).map((part) =>
-    `<p>${escapeEmailHtml(part).replace(/\n/g, "<br>")}</p>`
+    `<p style="margin:0 0 12px;line-height:1.55">${
+      escapeEmailHtml(part).replace(/\n/g, "<br>")
+    }</p>`
   ).join("");
   const privacyUrls = context.privacyUrls.filter((value) => {
     const url = URL.parse(value);
@@ -200,11 +219,12 @@ export function renderNewsletter(
   const organizer = escapeEmailHtml(context.organizer);
   const contact = escapeEmailHtml(context.replyTo);
   const footer =
-    '<div style="border-top:1px solid #d0d5dd;margin-top:24px;padding-top:12px;font-size:13px">' +
-    `<p><strong>${organizer}</strong><br><a href="mailto:${contact}">${contact}</a></p>` +
-    `<p>${[linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")}</p></div>`;
-  const heading =
-    `<p style="font-size:13px;font-weight:600">${newsletterLabel}</p>`;
+    '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
+    '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
+    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a href="mailto:${contact}">${contact}</a></p>` +
+    `<p style="margin:0">${
+      [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
+    }</p></div></div>`;
   const text = [
     newsletterLabel,
     substituteEmailSubject(draft.body, values),
@@ -213,6 +233,10 @@ export function renderNewsletter(
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
   ].join("\n\n");
+  // The authored wrapper owns message insets. Keep an inset for
+  // wrapperless newsletters as part of the layout.
+  const wrapper = usableEmailWrapper(context.wrapperHtml) ??
+    '<div style="max-width: 680px; margin: 0 auto;"><div style="padding: 0 24px;">{{content}}</div></div>';
   const prepared = renderResolvedEmail(
     {
       templateCode: "NEWSLETTER",
@@ -225,9 +249,9 @@ export function renderNewsletter(
       template: {
         id: null,
         subject: draft.subject,
-        html: heading + newsletterLayoutHtml(draft, paragraphs),
+        html: newsletterLayoutHtml(draft, newsletterLabel, paragraphs),
       },
-      wrapper: { html: context.wrapperHtml },
+      wrapper: { html: wrapper },
     },
     footer,
   );
