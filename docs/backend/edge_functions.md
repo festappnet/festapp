@@ -181,6 +181,11 @@ filesystem dependencies require a full coordinated release. Missing or changed
 shared dependencies are a release blocker, never a reason to copy a private
 helper into the selected Function.
 
+The payment QR artwork renderer may read its existing bundled Roboto font in a
+selected release. The selector checks the static loader and pins the font to the
+same installed bytes as the other dependencies. It also checks the fixed digest
+of the self-contained vendored Fontkit browser bundle before pinning it.
+
 For a separately reviewed shared-module edit, set
 `FESTAPP_FUNCTION_BUNDLE_SHARED_MODULES` to the comma-separated exact existing
 `_shared/*.ts`/`.js`/`.mjs` paths. The builder records each module hash, includes

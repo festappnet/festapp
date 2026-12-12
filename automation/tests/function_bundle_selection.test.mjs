@@ -54,6 +54,42 @@ test('shared and lock upgrades require a full coordinated release', t => {
         assert.notEqual(f.select().status, 0);
     }
 });
+test('selected payment QR release pins the installed Roboto asset and rejects other filesystem reads', t => {
+    const f = fixture(t);
+    const artwork = '_shared/paymentQrArtwork.ts';
+    const font = '_shared/ticket-assets/roboto.ttf';
+    const fontkit = '_shared/vendor/fontkit/fontkit.mjs';
+    for (const root of [f.base, f.source]) {
+        mkdirSync(join(root, '_shared/ticket-assets'));
+        mkdirSync(join(root, '_shared/vendor/fontkit'), { recursive: true });
+        cpSync(resolve('supabase/functions', artwork), join(root, artwork));
+        cpSync(resolve('supabase/functions', fontkit), join(root, fontkit));
+        writeFileSync(join(root, font), 'installed Roboto');
+    }
+    writeFileSync(join(f.source, 'alpha/index.ts'),
+        'import "../_shared/paymentQrArtwork.ts"; import "../_shared/vendor/fontkit/fontkit.mjs";');
+    cpSync(join(f.source, 'alpha/index.ts'), join(f.stage, 'alpha/index.ts'));
+    writeFileSync(join(f.root, 'base.json'), f.run('inventory', []).stdout);
+
+    const selection = f.select();
+    assert.equal(selection.status, 0, selection.stderr);
+    const manifest = JSON.parse(selection.stdout);
+    assert.match(manifest.dependencies[font], /^[a-f0-9]{64}$/);
+    assert.match(manifest.dependencies[fontkit], /^[a-f0-9]{64}$/);
+    writeFileSync(f.manifest, JSON.stringify({ selection: manifest }));
+    const staged = f.stageSelected();
+    assert.equal(staged.status, 0, staged.stderr);
+    assert.deepEqual(readFileSync(join(f.stage, font)), readFileSync(join(f.base, font)));
+
+    writeFileSync(join(f.source, font), 'changed font');
+    assert.match(f.select().stderr, /Shared dependency differs/);
+    writeFileSync(join(f.source, artwork), readFileSync(join(f.source, artwork), 'utf8') +
+        '\nawait Deno.readFile("/private.txt");');
+    assert.match(f.select().stderr, /Filesystem\/worker dependency/);
+    cpSync(join(f.base, artwork), join(f.source, artwork));
+    writeFileSync(join(f.source, fontkit), 'changed Fontkit');
+    assert.match(f.select().stderr, /Changed vendored Fontkit bundle/);
+});
 test('changed installed base or injected archive path cannot stage', t => {
     const drift = fixture(t); writeFileSync(join(drift.base, 'beta/index.ts'), 'changed by another release');
     assert.notEqual(drift.stageSelected().status, 0);
