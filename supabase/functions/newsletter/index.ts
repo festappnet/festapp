@@ -36,8 +36,8 @@ const keys: Record<string, string[]> = {
     "requestId",
     "previewKey",
     "confirmedCount",
+    "excludedRecipientMask",
   ],
-
 };
 
 async function readInput(req: Request) {
@@ -94,6 +94,10 @@ Deno.serve(async (req) => {
   ) return invalid();
   if (
     action === "confirm" && (!Number.isSafeInteger(payload.confirmedCount) ||
+      payload.confirmedCount < 1 ||
+      ("excludedRecipientMask" in payload &&
+        (typeof payload.excludedRecipientMask !== "string" ||
+          !/^([0-9a-f]{2})+$/.test(payload.excludedRecipientMask))) ||
       !/^[0-9a-f]{64}$/.test(payload.previewKey ?? ""))
   ) return invalid();
   try {

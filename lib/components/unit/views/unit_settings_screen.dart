@@ -1,6 +1,8 @@
 import 'package:collection/collection.dart';
 
 import '../../payments/payment_policy_settings.dart';
+import '../../newsletter/newsletter_dialog.dart';
+import '../../newsletter/newsletter_navigation.dart';
 import '../../organizer_email/organizer_email_senders_dialog.dart';
 
 import 'package:festapp_core/communication_tone.dart';
@@ -60,6 +62,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   bool _isLoading = true;
   bool _canEdit = false;
   late UnitModel _unit;
+  late Future<List<NewsletterCampaignOccasion>> _newsletterOccasions;
 
   late String? _title;
   late TextEditingController _replyToEmailController;
@@ -101,9 +104,23 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   void initState() {
     super.initState();
     _unit = widget.unit;
+    _loadNewsletterOccasions();
     _loadUnitData();
     _loadVersionInfo();
     RightsService.occasionLinkModelNotifier.addListener(_onRightsChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant UnitSettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.unit.id != widget.unit.id) _loadNewsletterOccasions();
+  }
+
+  void _loadNewsletterOccasions() {
+    final unitId = widget.unit.id;
+    _newsletterOccasions = unitId == null
+        ? Future.value(const [])
+        : NewsletterCampaignOccasion.available(unitId: unitId);
   }
 
   @override
@@ -121,11 +138,12 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
 
   void _onRightsChanged() {
     if (mounted) {
-      setState(
-        () => _canEdit = RightsService.hasCapability(
+      setState(() {
+        _canEdit = RightsService.hasCapability(
           AuthorizationCapabilities.unitSettingsWrite,
-        ),
-      );
+        );
+        _loadNewsletterOccasions();
+      });
     }
     if (RightsService.currentUnit()?.id == widget.unit.id) {
       _checkDeleteConstraints();
@@ -934,6 +952,29 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () =>
                           showOrganizerEmailSenders(context, _unit.id!),
+                    ),
+                  if (widget.unit.id != null)
+                    FutureBuilder<List<NewsletterCampaignOccasion>>(
+                      future: _newsletterOccasions,
+                      builder: (context, snapshot) {
+                        final occasions = snapshot.data;
+                        if (_isLoading ||
+                            snapshot.connectionState != ConnectionState.done ||
+                            occasions == null ||
+                            occasions.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return ListTile(
+                          leading: const Icon(Icons.mail_outline),
+                          title: Text(newsletterText('title')),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => showUnitNewsletterCampaigns(
+                            context,
+                            unitId: widget.unit.id!,
+                            occasions: occasions,
+                          ),
+                        );
+                      },
                     ),
                   if (!_isLoading) ...[
                     const SizedBox(height: 16),

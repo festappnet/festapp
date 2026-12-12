@@ -81,7 +81,7 @@ BEGIN
  DECLARE
    actor uuid:=(x->>'manager')::uuid; campaign uuid:=gen_random_uuid(); request_id uuid:=gen_random_uuid();
    result jsonb; argument jsonb; queued public.email_messages; recipient_id uuid; token_text text;
-   sender_id uuid; challenge text; lease uuid:=gen_random_uuid(); order_message uuid;
+   sender_id uuid; alternate uuid; draft_id uuid:=gen_random_uuid(); excluded text[]; challenge text; lease uuid:=gen_random_uuid(); order_message uuid;
  BEGIN
    INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(oc,actor,true);
    PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -90,12 +90,26 @@ BEGIN
    INSERT INTO public.newsletter_delivery_activation(organization,default_from,max_recipients,max_daily)
    VALUES((x->>'organization')::bigint,'news@news.example.invalid',5,10);
    PERFORM set_config('request.jwt.claim.sub',x->>'outsider',true);
+   PERFORM assert_false(EXISTS(SELECT FROM public.get_newsletter_campaign_occasions(un,NULL)),
+     'an unrelated actor cannot discover a unit newsletter event');
    BEGIN
      PERFORM public.manage_organizer_email_senders(un,'list');
      RAISE EXCEPTION 'cross-tenant sender settings access';
    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
    END;
    PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+   PERFORM assert_eq((SELECT array_agg(id) FROM public.get_newsletter_campaign_occasions(un,NULL)),
+     ARRAY[oc],'unit navigation lists only enabled authorized events');
+   PERFORM assert_false(EXISTS(SELECT FROM public.get_newsletter_campaign_occasions(NULL,NULL)),
+     'unscoped discovery is closed');
+   PERFORM assert_false(EXISTS(SELECT FROM public.get_newsletter_campaign_occasions((x->>'spare')::bigint,oc)),
+     'mismatched unit and occasion fail closed');
+   PERFORM assert_true(EXISTS(SELECT FROM public.get_newsletter_campaign_occasions(NULL,oc) WHERE id=oc),
+     'selected event navigation uses the same authority');
+   PERFORM assert_true(has_function_privilege('authenticated','public.get_newsletter_campaign_occasions(bigint,bigint)','execute')
+     AND NOT has_function_privilege('anon','public.get_newsletter_campaign_occasions(bigint,bigint)','execute')
+     AND NOT has_function_privilege('service_role','public.get_newsletter_campaign_occasions(bigint,bigint)','execute'),
+     'only authenticated clients have access to scoped navigation');
    result:=public.manage_organizer_email_senders(un,'request','{"address":"info@example.invalid"}')#>'{senders,0}';
    PERFORM assert_eq(result->>'verified','false'::text,'custom sender starts unverified');
    PERFORM assert_eq(result->>'dnsName','_festapp-newsletter.example.invalid'::text,'domain proof uses the sender domain');
@@ -121,6 +135,16 @@ BEGIN
       'regional Easy DKIM records can be staged');
    PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
    PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
+   INSERT INTO public.organizer_email_senders(unit_id,address,verified_at)
+     VALUES(un,'aaa@example.invalid',clock_timestamp()) RETURNING id INTO alternate;
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'preferredSenderId',sender_id::text,
+     'configured verified order sender wins over the alphabetical fallback');
+   result:=public.newsletter_command(actor,oc,'save',(argument-'senderId')||jsonb_build_object('campaignId',draft_id));
+   PERFORM assert_eq(result->>'senderId',sender_id::text,'a new draft without an explicit sender selects the verified default');
+   result:=public.newsletter_command(actor,oc,'save',argument||jsonb_build_object('campaignId',draft_id,'revision',1,'senderId',NULL));
+   PERFORM assert_true(result->'senderId'='null'::jsonb,'explicit platform choice persists');
+   result:=public.newsletter_command(actor,oc,'save',(argument-'senderId')||jsonb_build_object('campaignId',draft_id,'revision',2));
+   PERFORM assert_true(result->'senderId'='null'::jsonb,'existing platform draft is not silently switched');
    result:=public.enqueue_email('order_update',jsonb_build_object('organization',x->>'organization','occasion',oc,'unit',un),
       'buyer@example.invalid','{}',gen_random_uuid()::text,'TICKET_ORDER_UPDATE',now(),NULL,newsletter_order);
    order_message:=(result->>'message_id')::uuid;
@@ -135,6 +159,9 @@ BEGIN
      RAISE EXCEPTION 'address scoped to orders was selectable for a newsletter';
    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
    END;
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'preferredSenderId',alternate::text,
+     'order-only sender cannot win over an eligible newsletter address');
+   PERFORM public.manage_organizer_email_senders(un,'disable',jsonb_build_object('senderId',alternate));
    PERFORM public.manage_organizer_email_senders(un,'disable',jsonb_build_object('senderId',sender_id));
    PERFORM assert_eq(public.get_organizer_order_email_sender(order_message,lease)->'sender','null'::jsonb,
      'disabled sender falls back for order mail');
@@ -143,6 +170,12 @@ BEGIN
    argument:=jsonb_build_object('campaignId',campaign,'revision',1);
    result:=public.newsletter_command(actor,oc,'preview',argument);
    PERFORM assert_eq(result->>'count','1'::text,'only the opted-in address is counted');
+   PERFORM assert_eq(result->'recipientList','["buyer@example.invalid"]'::jsonb,'the review list contains only the address');
+   BEGIN
+    PERFORM public.newsletter_command((x->>'outsider')::uuid,oc,'preview',argument);
+    RAISE EXCEPTION 'unauthorized preview exposed addresses';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
    argument:=argument||jsonb_build_object('requestId',request_id,'previewKey',result->'previewKey','confirmedCount',1);
    PERFORM assert_eq(result->>'maxRecipients','5'::text,'reviewed campaign cap constrains headroom');
    UPDATE public.email_capacity SET quota_at=clock_timestamp()-interval '16 minutes';
@@ -195,15 +228,34 @@ BEGIN
    argument:=jsonb_build_object('campaignId',campaign,'revision',1);
    WITH inserted AS (
      INSERT INTO eshop.orders(occasion,form,order_symbol,order_sequence,state,price,data)
-     SELECT oc,f,public.generate_order_symbol(),n+10,'ordered',0,jsonb_build_object('email','recipient-'||(1+(n-1)%1005)||'@example.invalid')
+     SELECT oc,f,public.generate_order_symbol(),n+10,'ordered',0,jsonb_build_object('email','recipient-'||(1+(n-1)%1007)||'@example.invalid')
      FROM generate_series(1,5002) n RETURNING id,data
    )
    INSERT INTO public.form_newsletter_consents(order_id,form_id,unit_id,email_digest,consent_version,locale,organizer_revision,organizer_name,privacy_url)
    SELECT id,f,un,extensions.digest(data->>'email','sha256'),1,'cs',(identity->>'revision')::bigint,
      identity->>'legalName','https://example.invalid/privacy' FROM inserted;
    result:=public.newsletter_command(actor,oc,'preview',argument);
-   PERFORM assert_eq(result->>'count','1006'::text,'full deduplicated audience beyond the former scan limit');
-   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',1006);
+   PERFORM assert_eq(result->>'count','1008'::text,'full deduplicated audience beyond the former scan limit');
+   PERFORM assert_eq(jsonb_array_length(result->'recipientList'),1008,'review addresses match the eligible count');
+   excluded:=ARRAY[result#>>'{recipientList,0}',result#>>'{recipientList,8}'];
+   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',1006,
+     'excludedRecipientMask','0101'||repeat('00',124));
+   BEGIN
+    PERFORM public.newsletter_command(actor,oc,'confirm',argument||'{"excludedRecipientMask":"01"}'::jsonb);
+    RAISE EXCEPTION 'short exclusion mask accepted';
+   EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+   END;
+   BEGIN
+    PERFORM public.newsletter_command(actor,oc,'confirm',argument||'{"confirmedCount":1008}'::jsonb);
+    RAISE EXCEPTION 'unadjusted confirmation count accepted';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+   END;
+   BEGIN
+    UPDATE eshop.orders SET data='{"email":"changed@example.invalid"}' WHERE id=newsletter_order;
+    PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+    RAISE EXCEPTION 'audience drift redirected selection';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+   END;
    PERFORM assert_eq(result->>'maxRecipients','497'::text,'ordinary queue usage reduces the base unit allowance');
    INSERT INTO public.abuse_unit_evidence VALUES(un,200,clock_timestamp());
    UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
@@ -212,6 +264,14 @@ BEGIN
    UPDATE public.newsletter_delivery_activation SET max_daily=1001 WHERE organization=(x->>'organization')::bigint;
    result:=public.newsletter_command(actor,oc,'confirm',argument);
    PERFORM assert_eq(result#>>'{counts,waiting}','6'::text,'remaining subscribers wait for the next window');
+   PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_recipients r JOIN eshop.orders ord ON ord.id=r.order_id
+     WHERE r.campaign_id=campaign AND (ord.data->>'email')=ANY(excluded)),
+     'excluded addresses are absent from both immediate and deferred recipients');
+   BEGIN
+    PERFORM public.newsletter_command(actor,oc,'confirm',argument||jsonb_build_object('excludedRecipientMask','0202'||repeat('00',124)));
+    RAISE EXCEPTION 'changed exclusion set replayed a different approval';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+   END;
    PERFORM public.newsletter_command(actor,oc,'confirm',argument);
    PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
       1000::bigint,'full first wave reached the shared queue exactly once');

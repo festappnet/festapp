@@ -11,6 +11,7 @@ import 'package:fstapp/components/eshop/db_orders.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -529,6 +530,106 @@ void main() {
     expect(find.text(BuyerEmailStrings.send), findsNothing);
     expect(refreshes, 1);
   });
+  testWidgets('newsletter confirms only selected addresses from its preview', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic>? confirmation;
+    Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
+      expect(input['occasionId'], 42);
+      final data = switch (input['action']) {
+        'list' => {
+          'available': true,
+          'preferredSenderId': 'sender',
+          'defaultFrom': 'platform@example.invalid',
+          'senders': [
+            {
+              'id': 'sender',
+              'address': 'custom@example.invalid',
+              'verified': true,
+            },
+          ],
+          'forms': [
+            {'id': 12, 'title': 'Spring concert'},
+          ],
+        },
+        'save' => {...input, 'state': 'draft', 'revision': 1},
+        'preview' => {
+          'count': 9,
+          'recipientList': [
+            for (var i = 0; i < 9; i++) 'person$i@example.invalid',
+          ],
+          'previewKey': 'approved',
+          'maxRecipients': 0,
+          'preview': {
+            'from': 'custom@example.invalid',
+            'subject': 'New venue',
+            'html': '<p>The venue has moved.</p>',
+          },
+        },
+        'confirm' => {'id': input['campaignId'], 'state': 'queued'},
+        _ => throw StateError('Unexpected newsletter action'),
+      };
+      if (input['action'] == 'save') expect(input['senderId'], 'sender');
+      if (input['action'] == 'confirm') confirmation = input;
+      return data;
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: NewsletterDialog(occasionId: 42, unitId: 7, command: command),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .value,
+      'sender',
+    );
+    await tester.enterText(find.byType(TextField).first, 'Venue news');
+    await editor(
+      tester,
+      subject: true,
+    ).controller.pasteHtml('<p>New venue</p>');
+    await editor(
+      tester,
+      subject: false,
+    ).controller.pasteHtml('<p>The venue has moved.</p>');
+    await tester.pump();
+    await tap(tester, newsletterText('preview'));
+    await tap(tester, BuyerEmailStrings.editRecipients);
+    await tap(tester, BuyerEmailStrings.excludeAllRecipients);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, newsletterText('send')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, BuyerEmailStrings.selectAllRecipients);
+    await tap(tester, 'person0@example.invalid');
+    await tester.enterText(find.byType(TextField).last, 'person8');
+    await tester.pump();
+    await tap(tester, 'person8@example.invalid');
+    await tap(tester, BuyerEmailStrings.hideRecipients);
+    await tap(tester, newsletterText('send'));
+    await tester.tap(
+      find.widgetWithText(FilledButton, newsletterText('send')).last,
+    );
+    await tester.pumpAndSettle();
+    expect(confirmation?['confirmedCount'], 7);
+    expect(confirmation?['excludedRecipientMask'], '0101');
+    expect(confirmation?['previewKey'], 'approved');
+    expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
+  });
+
   test('Orders read retains a standalone product without a ticket', () async {
     await Supabase.initialize(
       url: 'https://fixture.invalid',

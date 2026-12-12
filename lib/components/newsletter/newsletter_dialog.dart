@@ -10,6 +10,8 @@ import 'package:uuid/uuid.dart';
 import '../email_templates/email_authoring_provider.dart';
 import '../email_templates/email_preview_html.dart';
 import '../email_templates/email_template_model.dart';
+import '../eshop/buyer_email_strings.dart';
+import '../eshop/views/email_recipient_list.dart';
 import '../html/rich_html_editor.dart';
 import '../html/rich_html_editor_controller.dart';
 import '../organizer_email/organizer_email_senders_dialog.dart';
@@ -19,8 +21,17 @@ import '../../widgets/app_dialog.dart';
 String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
 class NewsletterDialog extends StatefulWidget {
-  const NewsletterDialog({required this.occasionId, super.key});
+  const NewsletterDialog({
+    required this.occasionId,
+    this.unitId,
+    this.occasionTitle,
+    this.command,
+    super.key,
+  });
   final int occasionId;
+  final int? unitId;
+  final String? occasionTitle;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? command;
 
   @override
   State<NewsletterDialog> createState() => _NewsletterDialogState();
@@ -35,6 +46,32 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Map<String, dynamic>? _preview;
   Map<String, dynamic> _campaign = {'id': const Uuid().v4(), 'revision': 0};
   String? _senderId;
+  bool _senderChosen = false;
+  final _excluded = <String>{};
+  List<EmailRecipient> _recipients = const [];
+  bool _showRecipients = false;
+
+  bool _selected(EmailRecipient recipient) =>
+      !_excluded.contains(recipient.address.toLowerCase());
+
+  int get _selectedCount => _recipients.where(_selected).length;
+
+  // PostgreSQL get_bit(bytea, index) counts low bits first in each byte.
+  String? _exclusionMask() {
+    if (_excluded.isEmpty) return null;
+    final bytes = List<int>.filled((_recipients.length + 7) ~/ 8, 0);
+    for (var i = 0; i < _recipients.length; i++) {
+      if (!_selected(_recipients[i])) bytes[i ~/ 8] |= 1 << (i % 8);
+    }
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  int? get _unitId =>
+      widget.unitId ??
+      (RightsService.currentOccasionId() == widget.occasionId
+          ? RightsService.currentUnit()?.id
+          : null);
+
   String? _error;
   String? _notice;
   String? _confirmRequest;
@@ -84,9 +121,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     String action, [
     Map<String, dynamic> data = const {},
   ]) async {
+    final body = {'action': action, 'occasionId': widget.occasionId, ...data};
+    if (widget.command case final command?) return command(body);
     final result = await Supabase.instance.client.functions.invoke(
       'newsletter',
-      body: {'action': action, 'occasionId': widget.occasionId, ...data},
+      body: body,
     );
     return Map<String, dynamic>.from(result.data as Map);
   }
@@ -96,6 +135,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     if (!mounted) return;
     setState(() {
       _catalog = result;
+      if (_campaign['revision'] == 0 && !_senderChosen) {
+        _senderId = result['preferredSenderId'] as String?;
+      }
       if (!_draft) {
         for (final item in _items('campaigns')) {
           if (item['id'] == _campaign['id']) _campaign = item;
@@ -140,6 +182,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     if (!mounted) return;
     setState(() {
       _preview = null;
+      _recipients = const [];
+      _showRecipients = false;
       _confirmRequest = null;
       _testRequest = null;
     });
@@ -160,7 +204,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _formIds
         ..clear()
         ..addAll((data['formIds'] as List? ?? []).cast<int>());
-      _senderId = data['senderId'] as String?;
+      _excluded.clear();
+      _senderChosen = data['revision'] != 0;
+      _senderId =
+          (_senderChosen ? data['senderId'] : _catalog?['preferredSenderId'])
+              as String?;
       _subject = subject;
       _body = body;
     });
@@ -198,9 +246,18 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _changed();
       if (preview) {
         final next = await _command('preview', _target);
+        final addresses = (next['recipientList'] as List).cast<String>();
+        if (addresses.length != next['count']) {
+          throw const FormatException('Incomplete newsletter preview');
+        }
         if (mounted) {
           setState(() {
             _preview = next;
+            _recipients = [
+              for (final (index, address) in addresses.indexed)
+                (id: index.toString(), address: address),
+            ];
+            _excluded.retainAll(addresses.map((value) => value.toLowerCase()));
             if (next.containsKey('maxRecipients')) {
               _catalog?['maxRecipients'] = next['maxRecipients'];
             }
@@ -215,14 +272,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   Future<void> _confirm() async {
     final preview = _preview;
-    if (preview == null || (preview['count'] as int) <= 0) return;
+    final selectedCount = _selectedCount;
+    if (preview == null || selectedCount == 0) return;
+    final mask = _exclusionMask();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AppAlertDialog(
         title: Text(newsletterText('send')),
         content: Text(
           'NewsletterCampaign.confirm'.tr(
-            args: [formatDisplayNumber(preview['count'] as int)],
+            args: [formatDisplayNumber(selectedCount)],
           ),
         ),
         actions: [
@@ -240,12 +299,15 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ..._target,
         'requestId': _confirmRequest,
         'previewKey': preview['previewKey'],
-        'confirmedCount': preview['count'],
+        'confirmedCount': selectedCount,
+        'excludedRecipientMask': ?mask,
       });
       if (!mounted) return;
       setState(() {
         _campaign = campaign;
         _preview = null;
+        _recipients = const [];
+        _excluded.clear();
         _notice = newsletterText('queued');
       });
       await _refresh();
@@ -266,8 +328,12 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final senders = _items('senders');
     final message = _preview?['preview'] as Map?;
     final capacity = _catalog?['maxRecipients'] as int?;
-    final exceedsCapacity =
-        capacity != null && (_preview?['count'] as int? ?? 0) > capacity;
+    final selectedCount = _selectedCount;
+    final exceedsCapacity = capacity != null && selectedCount > capacity;
+    final unitId = _unitId;
+    final senderMissing =
+        _senderId != null &&
+        !senders.any((s) => s['id'] == _senderId && s['verified'] == true);
     return AppAlertDialog(
       title: Text(newsletterText('title')),
       onClose: _busy ? null : () => Navigator.pop(context),
@@ -279,6 +345,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (widget.occasionTitle?.trim().isNotEmpty == true)
+                Text(
+                  widget.occasionTitle!,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 Text(
@@ -328,22 +399,15 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                         }),
                 ),
               const Divider(),
-              if (_catalog?['verified'] == true &&
-                  RightsService.currentOccasionId() == widget.occasionId &&
-                  RightsService.currentUnit()?.id != null)
+              if (_catalog?['verified'] == true && unitId != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton(
                     onPressed: _busy
                         ? null
                         : () async {
-                            final unit = RightsService.currentUnit()?.id;
-                            if (unit == null ||
-                                RightsService.currentOccasionId() !=
-                                    widget.occasionId) {
-                              return;
-                            }
-                            await showOrganizerEmailSenders(context, unit);
+                            if (_unitId != unitId) return;
+                            await showOrganizerEmailSenders(context, unitId);
                             if (mounted) await _run(_refresh);
                           },
                     child: Text(organizerSenderText('title')),
@@ -358,7 +422,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               if (_senderId != null ||
                   senders.any((s) => s['verified'] == true))
                 DropdownButton<String>(
-                  value: _senderId,
+                  value: _senderId ?? '',
                   hint: Text(
                     _catalog?['defaultFrom'] as String? ??
                         newsletterText('defaultSender'),
@@ -366,18 +430,15 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                   isExpanded: true,
                   items: [
                     DropdownMenuItem(
-                      value: null,
+                      value: '',
                       child: Text(
                         _catalog?['defaultFrom'] as String? ??
                             newsletterText('defaultSender'),
                       ),
                     ),
-                    if (_senderId != null &&
-                        !senders.any(
-                          (s) => s['id'] == _senderId && s['verified'] == true,
-                        ))
+                    if (senderMissing)
                       DropdownMenuItem(
-                        value: _senderId,
+                        value: _senderId ?? '',
                         enabled: false,
                         child: Text(newsletterText('senderDisabled')),
                       ),
@@ -390,7 +451,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                   onChanged: !_writable
                       ? null
                       : (value) {
-                          _senderId = value;
+                          _senderChosen = true;
+                          _senderId = value == '' ? null : value;
                           _changed();
                         },
                 ),
@@ -439,9 +501,54 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 const Divider(),
                 Text(
                   'NewsletterCampaign.recipientCount'.tr(
-                    args: [formatDisplayNumber(_preview!['count'] as int)],
+                    args: [
+                      formatDisplayNumber(selectedCount),
+                      formatDisplayNumber(_recipients.length),
+                    ],
                   ),
                 ),
+                if (selectedCount < _recipients.length)
+                  Text(
+                    BuyerEmailStrings.excluded(
+                      _recipients.length - selectedCount,
+                    ),
+                  ),
+                if (_recipients.isNotEmpty)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(
+                              () => _showRecipients = !_showRecipients,
+                            ),
+                      icon: Icon(
+                        _showRecipients ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: Text(
+                        _showRecipients
+                            ? BuyerEmailStrings.hideRecipients
+                            : BuyerEmailStrings.editRecipients,
+                      ),
+                    ),
+                  ),
+                if (_showRecipients)
+                  EmailRecipientList(
+                    recipients: _recipients,
+                    selected: _selected,
+                    enabled: !_busy,
+                    onChanged: (changed, selected) => setState(() {
+                      for (final recipient in changed) {
+                        final address = recipient.address.toLowerCase();
+                        if (selected) {
+                          _excluded.remove(address);
+                        } else {
+                          _excluded.add(address);
+                        }
+                      }
+                      _confirmRequest = null;
+                    }),
+                  ),
                 if (exceedsCapacity) Text(newsletterText('automatic')),
                 SelectableText('${message['from']}'),
                 SelectableText(message['subject'] as String),
@@ -459,21 +566,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       actions: [
         if (_draft) ...[
           TextButton(
-            onPressed: _writable ? _save : null,
+            onPressed: _writable && !senderMissing ? _save : null,
             child: Text(newsletterText('save')),
           ),
           TextButton(
-            onPressed: _writable ? () => _save(preview: true) : null,
+            onPressed: _writable && !senderMissing
+                ? () => _save(preview: true)
+                : null,
             child: Text(newsletterText('preview')),
           ),
           if (_preview?['testAvailable'] == true)
             TextButton(
-              onPressed: _busy || capacity == 0 ? null : _test,
+              onPressed: _busy || senderMissing || capacity == 0 ? null : _test,
               child: Text(newsletterText('test')),
             ),
           if (_preview != null)
             FilledButton(
-              onPressed: _busy || _preview!['count'] == 0 ? null : _confirm,
+              onPressed: _busy || senderMissing || selectedCount == 0
+                  ? null
+                  : _confirm,
               child: Text(newsletterText('send')),
             ),
         ],

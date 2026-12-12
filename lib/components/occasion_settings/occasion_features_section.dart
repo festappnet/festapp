@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../newsletter/newsletter_dialog.dart';
+import '../newsletter/newsletter_navigation.dart';
 import '../features/feature_constants.dart';
 
 import 'package:fstapp/app_config.dart';
@@ -63,6 +64,8 @@ class OccasionFeaturesSection extends StatefulWidget {
 class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   final _search = TextEditingController();
   bool _newsletterVerified = false;
+  bool _newsletterCampaignsAvailable = false;
+  int _newsletterAccessRequest = 0;
 
   bool _canToggle(Feature feature) =>
       widget.isEditingEnabled &&
@@ -89,6 +92,28 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     }
     if (mounted && widget.occasionId == occasion) {
       setState(() => _newsletterVerified = eligible);
+      _refreshDialog?.call(() {});
+    }
+  }
+
+  Future<void> _loadNewsletterCampaignAccess() async {
+    final occasionId = widget.occasionId;
+    final request = ++_newsletterAccessRequest;
+    var available = false;
+    try {
+      final occasions = await NewsletterCampaignOccasion.available(
+        occasionId: occasionId,
+      );
+      available = occasions.isNotEmpty;
+    } catch (_) {
+      // The action stays hidden until the service confirms access.
+    }
+    if (mounted &&
+        request == _newsletterAccessRequest &&
+        widget.occasionId == occasionId &&
+        _selected == FeatureConstants.newsletterCollection &&
+        _dialogAttached) {
+      _newsletterCampaignsAvailable = available;
       _refreshDialog?.call(() {});
     }
   }
@@ -264,6 +289,10 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         oldWidget.isEditingEnabled != widget.isEditingEnabled) {
       _newsletterVerified = false;
       _loadNewsletterEligibility();
+      if (_selected == FeatureConstants.newsletterCollection) {
+        _newsletterCampaignsAvailable = false;
+        _loadNewsletterCampaignAccess();
+      }
     }
     if (oldWidget.isEditingEnabled != widget.isEditingEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -297,6 +326,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       _selected = feature.code;
       _visited.add(feature.code);
       _dialogAttached = true;
+      _newsletterCampaignsAvailable = false;
     });
     final future = showDialog<void>(
       context: context,
@@ -374,7 +404,10 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       ),
     );
     _dialogDone = future;
-    _revealField(target);
+    if (feature.code == FeatureConstants.newsletterCollection) {
+      _loadNewsletterCampaignAccess();
+    }
+    if (target != null && target.mounted) _revealField(target);
     try {
       await future;
     } finally {
@@ -497,6 +530,24 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
               child: _editor(feature, visible),
             ),
           ),
+          if (visible &&
+              feature.code == FeatureConstants.newsletterCollection &&
+              feature.isEnabled &&
+              _newsletterCampaignsAvailable)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: () => showNewsletterCampaigns(
+                    context,
+                    occasionId: widget.occasionId,
+                  ),
+                  icon: const Icon(Icons.mail_outline),
+                  label: Text(newsletterText('title')),
+                ),
+              ),
+            ),
         ],
       ),
     ),
