@@ -1,4 +1,5 @@
 import QRCode from "npm:qrcode";
+import { Buffer } from "node:buffer";
 import type { Tone } from "./communicationTone.ts";
 import type { DeliverEmailInput } from "./emailDelivery.ts";
 import { resolveEmailLanguage } from "./emailCommunication.ts";
@@ -76,6 +77,16 @@ export function showPaymentQrInEmail(
   return formData?.show_payment_qr_in_email !== false;
 }
 
+export function confirmationQrPayment<T extends {
+  amount: number;
+  deposit_amount?: number | null;
+}>(payment: T): T {
+  const deposit = Number(payment.deposit_amount);
+  return deposit > 0 && deposit < Number(payment.amount)
+    ? { ...payment, amount: deposit }
+    : payment;
+}
+
 function determinePaymentMessage(order: any, occasionTitle: string): string {
   const type = order?.form?.data?.payment_message?.type;
   if (type === "none") return "";
@@ -116,13 +127,63 @@ export async function generateQrCode(
   lang: unknown = "cs",
 ): Promise<Uint8Array> {
   const payment = paymentForQr(paymentInfo, order, occasionTitle);
-  return await paymentQrPng(payment.qrPayload, paymentInfo, {
+  return await renderPresentedPaymentQr(paymentInfo, payment, occasionTitle, lang);
+}
+
+function renderPresentedPaymentQr(
+  paymentInfo: PaymentQrDetails,
+  payment: ReturnType<typeof presentPayment>,
+  occasionTitle: string,
+  lang: unknown,
+) {
+  return paymentQrPng(payment.qrPayload, paymentInfo, {
     title: occasionTitle,
     lang,
     amount: payment.amount,
     currency: payment.currency,
     reference: payment.referenceDisplay,
   });
+}
+
+export async function checkoutPaymentQr(
+  order: any,
+  current: any,
+  lang: unknown,
+) {
+  const issued = order.payment_info;
+  if (
+    !bankCollectionAllowed(current) || issued.id !== current.id ||
+    // On replay after a payment, the order overview shows the live balance.
+    Number(current.paid ?? 0) !== Number(current.returned ?? 0)
+  ) return null;
+
+  const paymentInfo = confirmationQrPayment({ ...issued, ...current });
+  const title = order.occasion.title;
+  const payment = paymentForQr(paymentInfo, order, title);
+  let pngBase64: string | undefined;
+  try {
+    const png = await renderPresentedPaymentQr(paymentInfo, payment, title, lang);
+    pngBase64 = Buffer.from(png).toString("base64");
+  } catch {
+    console.warn("Could not render checkout payment QR artwork");
+  }
+  return { ...paymentQrResponse(paymentInfo, payment), png_base64: pngBase64 };
+}
+
+export function paymentQrResponse(
+  paymentInfo: PaymentQrDetails,
+  payment: ReturnType<typeof presentPayment>,
+) {
+  return {
+    format: payment.qrFormat,
+    payload: payment.qrPayload,
+    reference_kind: payment.referenceKind,
+    reference: payment.referenceDisplay,
+    account_number: paymentInfo.account_number,
+    account_number_human_readable: paymentInfo.account_number_human_readable,
+    amount: payment.amount,
+    currency_code: payment.currency,
+  };
 }
 
 export async function previewPaymentQr(

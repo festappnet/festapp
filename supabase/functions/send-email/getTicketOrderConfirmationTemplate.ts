@@ -5,6 +5,7 @@ import { resolveEmailLanguage } from "../_shared/emailCommunication.ts";
 import { withOrderIdentity } from "../_shared/orderOverview.ts";
 import { generateFullOrder } from "../_shared/orderOverview.ts";
 import {
+  confirmationQrPayment,
   generatePlainPaymentQr,
   generateQrCode,
 } from "../_shared/qrCodePayment.ts";
@@ -164,10 +165,7 @@ export async function getTicketOrderConfirmationTemplate(task: any) {
     }
   }
   if (includePaymentQr && ['CZK','EUR'].includes(paymentInfo.currency_code) && paymentInfo.amount > 0) {
-    const qrPaymentInfo = paymentInfo.deposit_amount &&
-        paymentInfo.deposit_amount < paymentInfo.amount
-      ? { ...paymentInfo, amount: Number(paymentInfo.deposit_amount) }
-      : paymentInfo;
+    const qrPaymentInfo = confirmationQrPayment(paymentInfo);
     paymentQrPng = await generateQrCode(qrPaymentInfo, order, occasion.title, lang);
     if (invoiceAttachment) {
       invoiceAttachment = {

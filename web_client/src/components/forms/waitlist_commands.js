@@ -53,7 +53,7 @@ export class WaitlistCommands {
     }
     async accept(scope, ticketIds, orderDetails, options = {}) {
         return this._invoke('send-ticket-order', {
-            waitlistAcceptance: { ...scope, ticketIds }, orderDetails,
+            waitlistAcceptance: { ...scope, ticketIds }, orderDetails, paymentQrArtwork: true,
         }, options, scope);
     }
     async _invoke(endpoint, body, {reusePendingOnly = false} = {}, scope) {
