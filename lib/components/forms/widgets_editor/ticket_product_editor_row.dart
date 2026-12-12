@@ -286,31 +286,22 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
           ],
         ),
         PopupMenuButton<String>(
-          onSelected: (value) {
-            if (value == 'buyer_fields') {
-              _editBuyerFields();
-            } else if (value == 'additional_settings') {
-              final coordinator = HtmlEditingScope.maybeOf(context);
-              showDialog(
-                context: context,
-                builder: (context) => ProductDetailEditorDialog(
-                  readProduct: widget.readProduct,
-                  replaceProduct: widget.replaceProduct,
-                  coordinator: coordinator,
-                ),
-              ).then((_) {
-                if (mounted) _refresh(() {});
-              });
-            }
+          onSelected: (_) async {
+            final coordinator = HtmlEditingScope.maybeOf(context);
+            await showDialog(
+              context: context,
+              builder: (context) => ProductDetailEditorDialog(
+                readProduct: widget.readProduct,
+                replaceProduct: widget.replaceProduct,
+                coordinator: coordinator,
+              ),
+            );
+            if (mounted) _refresh(() {});
           },
           itemBuilder: (_) => [
             PopupMenuItem(
-              value: 'buyer_fields',
-              child: Text('ProductBuyerFields.title'.tr()),
-            ),
-            PopupMenuItem(
-              value: 'additional_settings',
-              child: Text(FormStrings.additionalSettings),
+              value: 'product_settings',
+              child: Text(FormStrings.productSettings),
             ),
           ],
           icon: const Icon(Icons.more_vert),

@@ -324,6 +324,7 @@
     "confirm": "Adresa je správna"
   },
   "FormsFeature": {
+    "productSettings": "Nastavenia produktu",
     "saveConflict": "Formulár sa medzitým zmenil. Vaše úpravy zostali v editore.",
     "savePaymentRequired": "Pred otvorením predaja nastavte aspoň jeden dostupný spôsob platby v nastaveniach formulára.",
     "selectionOptionsRequired": "Vyplňte alebo odstráňte prázdne možnosti. V poli musí zostať aspoň jedna vyplnená možnosť.",
