@@ -1928,8 +1928,14 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
               onPressed: () => showDialog<void>(
                 context: context,
                 barrierDismissible: false,
-                builder: (_) =>
-                    NewsletterDialog(occasionId: definition.occasionId!),
+                builder: (_) => NewsletterDialog(
+                  occasionId: definition.occasionId!,
+                  openFormsLabel: FormStrings.formSettingsTitle,
+                  // This dialog already overlays the expanded newsletter section.
+                  openForms: () async {
+                    if (mounted) _newsletterSection.expand();
+                  },
+                ),
               ),
               child: Text(newsletterText('title')),
             ),

@@ -97,6 +97,74 @@ class _OrganizerEmailSendersDialogState
     }
   }
 
+  Widget _senderCard(Map sender, bool canConfigure) {
+    final verified = sender['verified'] == true;
+    final id = sender['id'] as String;
+    final records = sender['dkimRecords'] as List? ?? [];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(sender['address'] as String),
+              subtitle: Text(
+                organizerSenderText(
+                  verified
+                      ? 'verified'
+                      : _verificationStatus[id] ??
+                            (records.isEmpty ? 'txtPending' : 'dkimPending'),
+                ),
+              ),
+              trailing: IconButton(
+                tooltip: organizerSenderText('remove'),
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy
+                    ? null
+                    : () => _run('disable', {'senderId': id}),
+              ),
+            ),
+            if (verified)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(organizerSenderText('newsletter')),
+                value: sender['allowNewsletter'] == true,
+                onChanged:
+                    _busy ||
+                        (!canConfigure && sender['allowNewsletter'] != true)
+                    ? null
+                    : (enabled) => _run('newsletter', {
+                        'senderId': id,
+                        'enabled': enabled,
+                      }),
+              )
+            else ...[
+              SelectableText(
+                [
+                  "TXT ${sender['dnsName']}\n${sender['dnsValue']}",
+                  for (final record in records)
+                    "CNAME ${record['name']}\n${record['value']}",
+                ].join('\n\n'),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: canConfigure
+                      ? () => _run('verify', {'senderId': id})
+                      : null,
+                  child: Text(organizerSenderText('verifyDns')),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final senders = (_data?['senders'] as List? ?? []).cast<Map>();
@@ -105,6 +173,7 @@ class _OrganizerEmailSendersDialogState
     final verifiedSenders = senders.where(
       (sender) => sender['verified'] == true,
     );
+    final colors = Theme.of(context).colorScheme;
     return AppAlertDialog(
       title: Text(organizerSenderText('title')),
       onClose: () => Navigator.pop(context),
@@ -117,120 +186,93 @@ class _OrganizerEmailSendersDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_busy) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(error, style: TextStyle(color: colors.error)),
                 ),
-              if (_data != null && _data!['verified'] != true)
-                Text(organizerSenderText('verificationRequired')),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _address,
-                enabled: canConfigure,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: organizerSenderText('address'),
-                ),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: canConfigure
-                      ? () => _run('request', {'address': _address.text.trim()})
-                      : null,
-                  child: Text(organizerSenderText('add')),
-                ),
-              ),
-              if (_data != null)
+              if (_data != null) ...[
+                if (_data!['verified'] != true)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(organizerSenderText('verificationRequired')),
+                  ),
                 InputDecorator(
                   decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
                     labelText: organizerSenderText('orderDefault'),
                   ),
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value:
-                        verifiedSenders.any(
-                          (sender) => sender['id'] == orderSender,
-                        )
-                        ? orderSender
-                        : null,
-                    hint: Text(organizerSenderText('platform')),
-                    onChanged: _busy
-                        ? null
-                        : (value) {
-                            if (value == null || canConfigure) {
-                              _run('order_default', {'senderId': value});
-                            }
-                          },
-                    items: [
-                      DropdownMenuItem(
-                        value: null,
-                        child: Text(organizerSenderText('platform')),
-                      ),
-                      for (final sender in verifiedSenders)
-                        DropdownMenuItem(
-                          value: sender['id'] as String,
-                          enabled: canConfigure,
-                          child: Text(sender['address'] as String),
-                        ),
-                    ],
-                  ),
-                ),
-              for (final sender in senders) ...[
-                const Divider(),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(sender['address'] as String),
-                  subtitle: sender['verified'] == true
-                      ? Text(organizerSenderText('verified'))
-                      : SelectableText(
-                          [
-                            organizerSenderText(
-                              _verificationStatus[sender['id']] ??
-                                  ((sender['dkimRecords'] as List? ?? [])
-                                          .isEmpty
-                                      ? 'txtPending'
-                                      : 'dkimPending'),
-                            ),
-                            "TXT ${sender['dnsName']}\n${sender['dnsValue']}",
-                            for (final record
-                                in (sender['dkimRecords'] as List? ?? []))
-                              "CNAME ${record['name']}\n${record['value']}",
-                          ].join('\n'),
-                        ),
-                  trailing: IconButton(
-                    tooltip: organizerSenderText('remove'),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: _busy
-                        ? null
-                        : () => _run('disable', {'senderId': sender['id']}),
-                  ),
-                ),
-                if (sender['verified'] != true)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton(
-                      onPressed: canConfigure
-                          ? () => _run('verify', {'senderId': sender['id']})
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      isExpanded: true,
+                      isDense: true,
+                      value:
+                          verifiedSenders.any(
+                            (sender) => sender['id'] == orderSender,
+                          )
+                          ? orderSender
                           : null,
-                      child: Text(organizerSenderText('verifyDns')),
+                      hint: Text(organizerSenderText('platform')),
+                      onChanged: _busy
+                          ? null
+                          : (value) {
+                              if (value == null || canConfigure) {
+                                _run('order_default', {'senderId': value});
+                              }
+                            },
+                      items: [
+                        DropdownMenuItem(
+                          value: null,
+                          child: Text(organizerSenderText('platform')),
+                        ),
+                        for (final sender in verifiedSenders)
+                          DropdownMenuItem(
+                            value: sender['id'] as String,
+                            enabled: canConfigure,
+                            child: Text(
+                              sender['address'] as String,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                if (sender['verified'] == true)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(organizerSenderText('newsletter')),
-                    value: sender['allowNewsletter'] == true,
-                    onChanged:
-                        _busy ||
-                            (!canConfigure && sender['allowNewsletter'] != true)
-                        ? null
-                        : (enabled) => _run('newsletter', {
-                            'senderId': sender['id'],
-                            'enabled': enabled,
-                          }),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  organizerSenderText('customSenders'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                if (senders.isEmpty)
+                  Text(organizerSenderText('noCustomSenders')),
+                for (final sender in senders) _senderCard(sender, canConfigure),
+                if (_data!['verified'] == true) ...[
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _address,
+                    enabled: canConfigure,
+                    onChanged: (_) => setState(() {}),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      border: const OutlineInputBorder(),
+                      labelText: organizerSenderText('address'),
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      onPressed: canConfigure && _address.text.trim().isNotEmpty
+                          ? () => _run('request', {
+                              'address': _address.text.trim(),
+                            })
+                          : null,
+                      icon: const Icon(Icons.add),
+                      label: Text(organizerSenderText('add')),
+                    ),
+                  ),
+                ],
               ],
             ],
           ),

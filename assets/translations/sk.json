@@ -4393,6 +4393,19 @@
     "privacy": "Informácie o ochrane osobných údajov"
   },
   "NewsletterCampaign": {
+    "openCampaigns": "Otvoriť newsletterové kampane",
+    "campaignEntryDescription": "Pripravte správu, skontrolujte príjemcov a potvrďte odoslanie.",
+    "saveCollectionFirst": "Najprv uložte nastavenia podujatia. Potom tu otvorte newsletterové kampane.",
+    "retryCampaignAccess": "Skúsiť znova načítať prístup ku kampaniam",
+    "noForms": "Žiadny formulár tohto podujatia zatiaľ neponúka odber newslettera. V nastaveniach formulára otvorte Newsletter, zapnite ponuku odberu, doplňte odkaz na ochranu osobných údajov a uložte zmeny. Staršie objednávky samy osebe nezakladajú súhlas.",
+    "noRecipients": "Vo vybraných formulároch teraz nie je žiadna doručiteľná adresa s platným súhlasom.",
+    "chooseForms": "Vyberte aspoň jeden formulár.",
+    "audienceHint": "Newsletter dostanú iba ľudia, ktorí sa vo vybraných formulároch prihlásili na odber. Pred odoslaním skontrolujete správu aj zoznam príjemcov.",
+    "sender": "Odosielateľ",
+    "review": "Kontrola príjemcov a správy",
+    "openForms": "Otvoriť formuláre",
+    "editDraft": "Upraviť koncept",
+    "compose": "Príprava newslettera",
     "result_delivery": "Doručené",
     "result_bounce": "Nedoručené",
     "result_delay": "Oneskorené",
@@ -4415,7 +4428,7 @@
     "body": "Správa",
     "save": "Uložiť koncept",
     "saved": "Koncept bol uložený.",
-    "preview": "Náhľad",
+    "preview": "Skontrolovať a pokračovať",
     "test": "Poslať mi test",
     "send": "Rozoslať newsletter",
     "stop": "Zastaviť kampaň",
@@ -4458,6 +4471,8 @@
     "automatic": "Zvyšní príjemcovia sa automaticky zaradia do radu, keď sa uvoľní kapacita."
   },
   "OrganizerEmailSender": {
+    "customSenders": "Vlastní odosielatelia",
+    "noCustomSenders": "Zatiaľ nebola pridaná žiadna vlastná adresa.",
     "title": "Odosielatelia e-mailov",
     "verificationRequired": "Najprv overte totožnosť organizátora.",
     "invalidAddress": "Zadajte platnú e-mailovú adresu na vlastnej doméne.",

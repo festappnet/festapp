@@ -4117,6 +4117,21 @@
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
   },
   "NewsletterCampaign": {
+    "title": "Kampanie newslettera",
+    "openCampaigns": "Otwórz kampanie newslettera",
+    "campaignEntryDescription": "Przygotuj wiadomość, sprawdź odbiorców i potwierdź wysyłkę.",
+    "saveCollectionFirst": "Najpierw zapisz ustawienia wydarzenia. Następnie otwórz tutaj kampanie newslettera.",
+    "retryCampaignAccess": "Ponów wczytywanie dostępu do kampanii",
+    "noForms": "Żaden formularz tego wydarzenia nie umożliwia jeszcze zapisu na newsletter. W ustawieniach formularza otwórz sekcję Newsletter, włącz zapisy, dodaj link do polityki prywatności i zapisz zmiany. Wcześniejsze zamówienia nie oznaczają zgody.",
+    "noRecipients": "W wybranych formularzach nie ma teraz żadnego adresu z ważną zgodą, na który można dostarczyć newsletter.",
+    "chooseForms": "Wybierz co najmniej jeden formularz.",
+    "audienceHint": "Newsletter otrzymają tylko osoby zapisane przez wybrane formularze. Przed wysyłką sprawdzisz wiadomość i listę odbiorców.",
+    "sender": "Nadawca",
+    "review": "Sprawdź odbiorców i wiadomość",
+    "openForms": "Otwórz formularze",
+    "editDraft": "Edytuj wersję roboczą",
+    "compose": "Przygotuj newsletter",
+    "preview": "Sprawdź i kontynuuj",
     "capacity": "Dostępna teraz liczba odbiorców: {}",
     "confirm": "Potwierdzić wysyłkę newslettera do {} odbiorców? Wysyłka będzie automatycznie kontynuowana partiami w miarę zwalniania się miejsca w kolejce.",
     "queued": "Kampania potwierdzona. Tutaj można śledzić postęp lub zatrzymać wysyłkę.",
@@ -4138,6 +4153,8 @@
     "privacy": "Informacje o prywatności"
   },
   "OrganizerEmailSender": {
+    "customSenders": "Właśni nadawcy",
+    "noCustomSenders": "Nie dodano jeszcze żadnego własnego adresu.",
     "title": "Nadawcy e-maili",
     "verificationRequired": "Najpierw zweryfikuj organizatora.",
     "invalidAddress": "Wpisz poprawny adres e-mail we własnej domenie.",

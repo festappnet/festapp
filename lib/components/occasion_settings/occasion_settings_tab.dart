@@ -83,6 +83,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
   OccasionFeaturesController _featuresController = OccasionFeaturesController();
   late OccasionSettingsLayoutController _layoutController;
   int _generation = 0;
+  int _settingsSaveRevision = 0;
   bool _hasValidationErrors = false;
   final _timezoneExpansion = ExpansibleController();
   final _snapshot = EditorSnapshot();
@@ -387,6 +388,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
               _savedLink = occasion!.link;
               _linkValue = occasion!.link;
               _linkController.text = occasion!.link ?? "";
+              _settingsSaveRevision++;
             });
           }
           _htmlSave.markSaved();
@@ -882,6 +884,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                   features: occasion!.features,
                   isEditingEnabled: isEditingEnabled,
                   occasionId: occasion!.id!,
+                  settingsSaveRevision: _settingsSaveRevision,
                   onSaveTicket: (draft) => widget.saveTicketLayout != null
                       ? widget.saveTicketLayout!(occasion!, draft)
                       : TicketLayoutSaver().save(occasion!, draft),
