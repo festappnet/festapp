@@ -215,6 +215,10 @@ BEGIN
  r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,'["contribution_v1"]'::jsonb);
  PERFORM assert_eq(r->>'code','200','Updated clients can load the offer: '||r::text);
  p:=pg_temp.checkout(x,ids)||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(gift,5)))||'{"discount":{"code":"WAIT10"}}';q:=public.quote_order_discount(p);p:=jsonb_set(p,'{discount,fingerprint}',q#>'{quote,fingerprint}');
+ r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),
+   'token',offer_token,'orderDetails',jsonb_set(p,ARRAY['fields','0',gift::text],'5.01')),gen_random_uuid(),acceptance_client,NULL);
+ PERFORM assert_eq(r#>>'{data,errorCode}','CONTRIBUTION_WHOLE_CZK','Reject fractional CZK before consuming the offer');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),0::bigint,'Rejected contribution does not consume discount');
  r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),'token',offer_token,'orderDetails',p),acceptance_command,acceptance_client,NULL);
  PERFORM assert_eq(r#>>'{data,code}','200','partial waitlist accept: '||r::text);oid:=(r#>>'{data,order,id}')::bigint;
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),95::numeric,'Offer adds the contribution once after the product discount');
@@ -317,7 +321,7 @@ BEGIN
   p:=jsonb_build_object('form',x->'key','email','discount-measure-'||scenario.label||'@example.invalid','ticket',
    (SELECT jsonb_agg(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',id))) ORDER BY n) FROM unnest(scenario.products) WITH ORDINALITY u(id,n)));
   IF scenario.label='support' THEN
-   p:=p||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(support_id,7.50)));
+   p:=p||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(support_id,7)));
   END IF;
   IF scenario.code IS NOT NULL THEN
    p:=p||jsonb_build_object('discount',jsonb_build_object('code',scenario.code));
@@ -333,9 +337,9 @@ BEGIN
 
  a:=measured->'support';
  PERFORM assert_eq(a->>'event','purchase','A contribution keeps fully discounted tickets payable: '||a::text);
- PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,7.50::numeric,'Charge one contribution for both tickets');
+ PERFORM assert_eq((a#>>'{ecommerce,value}')::numeric,7::numeric,'Charge one contribution for both tickets');
  PERFORM assert_eq(a#>'{ecommerce,items,1}',jsonb_build_object('item_id','contribution_'||support_id,
-  'item_name','Support our event','quantity',1,'price',7.50),'Analytics line reconciles products to the amount paid');
+  'item_name','Support our event','quantity',1,'price',7),'Analytics line reconciles products to the amount paid');
 
  a:=measured->'split';
  PERFORM assert_eq(a->>'event','purchase','fixed discounted checkout releases purchase: '||a::text);

@@ -1,5 +1,8 @@
 {
   "FormContribution": {
+    "adjustPercent": "Prozentsatz anpassen",
+    "percent": "Prozentsatz des Warenwerts",
+    "wholeCzk": "Geben Sie den Beitrag in ganzen tschechischen Kronen ein.",
     "basis": "Die Vorschläge basieren auf dem Warenwert vor Rabatten.",
     "label": "Beitrag",
     "optionalLabel": "Freiwilliger Beitrag",

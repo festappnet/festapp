@@ -58,7 +58,12 @@ BEGIN
   result:=public.create_ticket_order_client_sync_v1(invalid_payload,gen_random_uuid(),client);
   PERFORM assert_eq(result#>>'{data,errorCode}','INVALID_CONTRIBUTION','Reject invalid amount: '||invalid_value::text||result::text);
  END LOOP;
- charged:=payload||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(contribution_id,12.34)),
+ invalid_payload:=payload||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(contribution_id,12.34)),
+   'currency_code','EUR');
+ result:=public.create_ticket_order_client_sync_v1(invalid_payload,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_WHOLE_CZK','Product currency overrides a forged currency');
+ PERFORM assert_eq(result#>>'{data,fieldId}',contribution_id::text,'Error identifies the contribution field');
+ charged:=payload||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(contribution_id,12)),
    'contribution',jsonb_build_object('amount',999));
  result:=public.create_ticket_order_client_sync_v1(charged||jsonb_build_object('fields',(charged->'fields')||(charged->'fields')),gen_random_uuid(),client);
  PERFORM assert_eq(result#>>'{data,errorCode}','INVALID_CONTRIBUTION','Duplicate contributions rejected');
@@ -75,23 +80,25 @@ BEGIN
  PERFORM assert_eq(result#>>'{data,code}','200','Contribution checkout succeeds: '||result::text);
  oid:=(result#>>'{data,order,id}')::bigint;
  PERFORM assert_eq(replay#>>'{data,order,id}',oid::text,'Contribution replay is idempotent');
- PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),2812.34::numeric,'Contribution charged exactly once');
- PERFORM assert_eq((SELECT pi.amount FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id WHERE o.id=oid),2812.34::numeric,'Payment includes contribution');
+ PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),2812::numeric,'Contribution charged exactly once');
+ PERFORM assert_eq((SELECT pi.amount FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id WHERE o.id=oid),2812::numeric,'Payment includes contribution');
  PERFORM assert_eq((SELECT data->'contribution' FROM eshop.orders WHERE id=oid),
-   jsonb_build_object('title','Support our event','fieldId',contribution_id,'amount',12.34,'currency','CZK'),'Server owns snapshot');
+   jsonb_build_object('title','Support our event','fieldId',contribution_id,'amount',12,'currency','CZK'),'Server owns snapshot');
  UPDATE eshop.products SET data='{"deposit":{"amount":100}}' WHERE id=product;
  result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
  PERFORM assert_eq(result#>>'{data,code}','200','Contribution with deposit: '||result::text);
  PERFORM assert_true(EXISTS(SELECT FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info
-   WHERE o.id=(result#>>'{data,order,id}')::bigint AND pi.deposit_amount=100 AND pi.amount=2812.34),
+   WHERE o.id=(result#>>'{data,order,id}')::bigint AND pi.deposit_amount=100 AND pi.amount=2812),
    'Product deposit is unchanged and the contribution is paid with the balance');
  UPDATE eshop.products SET data='{}' WHERE id=product;
  UPDATE public.form_fields SET is_required=false WHERE form=fm AND product_type=pt;
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'0.01'),'{ticket,0,fields}','[]'),gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_WHOLE_CZK','Productless registrations apply the CZK fallback');
  result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,'{ticket,0,fields}','[]'),gen_random_uuid(),client);
  PERFORM assert_eq(result#>>'{data,code}','200','Contribution-only registration: '||result::text);
  oid:=(result#>>'{data,order,id}')::bigint;
  PERFORM assert_true(EXISTS(SELECT FROM eshop.orders o JOIN eshop.order_product_ticket x ON x."order"=o.id
-   WHERE o.id=oid AND o.price=12.34 AND o.currency_code='CZK' AND x.ticket IS NOT NULL AND x.product IS NULL),
+   WHERE o.id=oid AND o.price=12 AND o.currency_code='CZK' AND x.ticket IS NOT NULL AND x.product IS NULL),
    'Productless applications keep their identity and use the checkout currency fallback');
  UPDATE public.form_fields SET is_required=true WHERE form=fm AND product_type=pt;
  UPDATE public.form_fields SET is_required=false WHERE id=contribution_id;

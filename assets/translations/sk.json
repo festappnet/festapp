@@ -1,5 +1,8 @@
 {
   "FormContribution": {
+    "adjustPercent": "Upraviť percento",
+    "percent": "Percento z ceny položiek",
+    "wholeCzk": "Zadajte príspevok v celých českých korunách.",
     "basis": "Predvoľby vychádzajú z ceny položiek pred zľavou.",
     "label": "Príspevok",
     "optionalLabel": "Dobrovoľný príspevok",

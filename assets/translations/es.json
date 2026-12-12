@@ -1,5 +1,8 @@
 {
   "FormContribution": {
+    "adjustPercent": "Ajustar porcentaje",
+    "percent": "Porcentaje del subtotal",
+    "wholeCzk": "Introduzca la aportación en coronas checas enteras.",
     "basis": "Los importes sugeridos se calculan sobre el subtotal antes de descuentos.",
     "label": "Aportación",
     "optionalLabel": "Aportación voluntaria",

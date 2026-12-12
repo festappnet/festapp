@@ -785,7 +785,7 @@ export class FormSession extends EventTarget {
             if (!fieldDef) continue; // Should not happen
             if (value === '' && !['select_one', 'select_many'].includes(fieldDef.type)) continue;
 
-            const answer = fieldDef.type === 'contribution' ? contributionAmount(value) : value;
+            const answer = fieldDef.type === 'contribution' ? contributionAmount(value, this.state.currency) : value;
             if (answer == null || (fieldDef.type === 'contribution' && answer === 0)) continue;
             const entry = { [fieldId]: answer };
             

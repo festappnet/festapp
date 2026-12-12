@@ -1100,3 +1100,22 @@ fieldset.product-customization-field {
     transform: translateY(-50%);
     pointer-events: none;
 }
+
+.contribution-rate {
+    margin-bottom: .85rem;
+}
+
+.contribution-rate summary {
+    cursor: pointer;
+}
+
+.contribution-rate label,
+.contribution-rate output {
+    display: block;
+    margin-block: .4rem;
+}
+
+.contribution-rate input {
+    width: 100%;
+    accent-color: var(--primary-color);
+}

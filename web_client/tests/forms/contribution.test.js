@@ -23,7 +23,7 @@ function setup(t, required = false) {
     const form = document.querySelector('form');
     form.append(buildContribution(field, session));
     form.addEventListener('input', event => session.handleInput(event, form));
-    const input = form.querySelector('input');
+    const input = form.querySelector('input[name="1"]');
     const enter = value => {
         input.value = value;
         input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
@@ -48,13 +48,22 @@ test('optional contribution adds one amount, stays outside the discount, and can
     assert.deepEqual(session.payload.fields, [{ 1: 20 }]);
     updatedSuggestion.click();
     assert.deepEqual(session.payload.fields, [{ 1: 30 }]);
+    const rate = form.querySelector('input[type="range"]');
+    assert.equal(rate.step, '1');
+    assert.equal(rate.max, '25');
+    rate.value = '7';
+    rate.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(input.value, '21');
     enter('30,25');
-    assert.equal(session.state.totalPrice, 330.25);
+    assert.equal(input.checkValidity(), false);
+    assert.deepEqual(session.payload.fields, []);
+    enter('31');
+    assert.equal(session.state.totalPrice, 331);
     assert.equal(session.state.totalItems, 2);
     const discount = new DiscountCode(session);
     discount.quote = { net: 250 };
     discount.selection = JSON.stringify(session.payload.ticket);
-    assert.equal(discount.priceData(session.state).totalPrice, 280.25);
+    assert.equal(discount.priceData(session.state).totalPrice, 281);
     form.querySelector('[data-amount="0"]').click();
     assert.deepEqual(session.payload.fields, []);
     assert.equal(discount.priceData(session.state).totalPrice, 250);
@@ -64,19 +73,21 @@ test('optional contribution adds one amount, stays outside the discount, and can
     assert.equal(form.querySelector('[data-rate]'), null);
     session.addTicket({ fields: [{ price: 49.99, currency_code: 'EUR' }] });
     assert.equal(form.querySelector('[data-rate="15"]').dataset.amount, '7.5');
-    assert.deepEqual(session.payload.fields, []);
+    enter('3,50');
+    assert.equal(input.checkValidity(), true);
+    assert.deepEqual(session.payload.fields, [{ 1: 3.5 }]);
 });
 
 test('required contribution accepts only valid positive amounts', t => {
     const { session, form, input, enter } = setup(t, true);
-    for (const invalid of ['', '0', '-1', '1e2', '1.234', '1000000.01']) {
+    for (const invalid of ['', '0', '-1', '1e2', '1.234', '12,50', '1000000.01']) {
         enter(invalid);
         assert.equal(input.checkValidity(), false, invalid);
         assert.equal(FormValidator.validateAndShowErrors(form, session.formModel, session), false, invalid);
     }
-    enter('0,05');
+    enter('1');
     assert.equal(FormValidator.validateAndShowErrors(form, session.formModel, session), true);
-    assert.deepEqual(session.payload.fields, [{ 1: 0.05 }]);
+    assert.deepEqual(session.payload.fields, [{ 1: 1 }]);
     assert.equal(contributionAmount('1000000.00'), 1000000);
 });
 
@@ -94,4 +105,10 @@ test('purchase measurement preserves a contribution without changing product qua
     const result = analyticsPayload({ ...purchase, ecommerce });
     assert.equal(result.ecommerce.value, 230.25);
     assert.deepEqual(result.ecommerce.items.at(-1), contribution);
+});
+
+test('CZK percentage suggestions round half korunas up', t => {
+    const { session, form } = setup(t);
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    assert.deepEqual([...form.querySelectorAll('[data-rate]')].map(button => Number(button.dataset.amount)), [23, 45, 68]);
 });

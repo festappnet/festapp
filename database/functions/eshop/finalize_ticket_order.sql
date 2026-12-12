@@ -266,6 +266,10 @@ BEGIN
 
         IF v_contribution IS NOT NULL THEN
           first_currency_code:=coalesce(first_currency_code,'CZK');
+          IF first_currency_code='CZK' AND mod((v_contribution->>'amount')::numeric,1)<>0 THEN
+            RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','CONTRIBUTION_WHOLE_CZK',
+              'fieldId',v_contribution->'fieldId','message','CZK contributions must be whole korunas')::text;
+          END IF;
           v_contribution:=v_contribution||jsonb_build_object('currency',first_currency_code);
           calculated_price:=calculated_price+(v_contribution->>'amount')::numeric;
           input_data:=input_data||jsonb_build_object('contribution',v_contribution);

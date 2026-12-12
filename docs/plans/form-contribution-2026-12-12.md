@@ -13,16 +13,19 @@ Festapp nabídne jedno pole Příspěvek za objednávku. Pořadatel může změn
 přidat vysvětlení a zapnout Povinné. V editoru stránek může pole umístit i na
 samostatný krok. Pole začíná prázdné. Při výběru placených položek jsou k dispozici
 předvolby 5 %, 10 % a 15 % z jejich ceny před slevou. Každá zobrazuje vypočtenou
-částku v měně objednávky. Při změně položek se přepočítají předvolby. Již zadaná
-částka zůstává stejná, dokud ji kupující nezmění nebo nepřepne měnu. Přímé zadání
-funguje s desetinnou čárkou i tečkou a je dostupné také u objednávky zdarma.
+částku v měně objednávky. Rozbalovací posuvník umožňuje změnit procento od 0 do
+25 % po jednom procentním bodu. U CZK zaokrouhlujeme výsledky na celé koruny,
+při kladné volbě nejméně na 1 Kč. Při změně položek se přepočítají předvolby. Již zadaná
+částka zůstává stejná, dokud ji kupující nezmění nebo nepřepne měnu. Přímé zadání je dostupné také u objednávky zdarma. U CZK musí být částka v
+celých korunách. V ostatních měnách lze použít desetinnou čárku nebo tečku.
 Nepovinný příspěvek lze vynechat. Povinný příspěvek vyžaduje kladnou částku.
 
 ## Cena a životní cyklus
 
 1. Editor ukládá typ pole, požadavek na vyplnění a jeho text do definice formuláře.
 2. Web i aplikace odesílají částku pod ID pole. Server ověří viditelnou definici,
-   měnu objednávky a rozsah do 1 000 000 se dvěma desetinnými místy.
+   měnu objednávky a rozsah do 1 000 000. Pro CZK přijímá celé koruny, u ostatních
+   měn nejvýše dvě desetinná místa.
 3. Server přičítá příspěvek po slevě a ukládá jeho částku, měnu a titulek do
    objednávky. Příspěvek se započítá do doplatku u objednávky se zálohou.
 4. Registrace na čekací listinu příspěvek přeskočí. Výběr proběhne při potvrzení

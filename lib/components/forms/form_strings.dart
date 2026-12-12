@@ -13,6 +13,9 @@ class FormStrings {
       'FormContribution.label'.tr();
   static String get contributionOptionalLabel =>
       'FormContribution.optionalLabel'.tr();
+  static String get contributionAdjustPercent =>
+      'FormContribution.adjustPercent'.tr();
+  static String get contributionWholeCzk => 'FormContribution.wholeCzk'.tr();
   static String get contributionBasis => 'FormContribution.basis'.tr();
   static String get contributionAmount =>
       'FormContribution.amount'.tr();

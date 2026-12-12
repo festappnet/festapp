@@ -1,6 +1,9 @@
 import { LocalizationService } from '../../services/localization_service.js';
 
 export class FormStrings {
+    static get contributionAdjustPercent() { return LocalizationService.tr('FormContribution.adjustPercent'); }
+    static get contributionPercent() { return LocalizationService.tr('FormContribution.percent'); }
+    static get contributionWholeCzk() { return LocalizationService.tr('FormContribution.wholeCzk'); }
     static get contributionBasis() { return LocalizationService.tr('FormContribution.basis'); }
     static get contributionAmount() { return LocalizationService.tr('FormContribution.amount'); }
     static get contribution() { return LocalizationService.tr('FormContribution.label'); }

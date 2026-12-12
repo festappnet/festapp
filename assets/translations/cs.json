@@ -1,5 +1,8 @@
 {
   "FormContribution": {
+    "adjustPercent": "Upravit procento",
+    "percent": "Procento z ceny položek",
+    "wholeCzk": "Zadejte příspěvek v celých korunách.",
     "basis": "Předvolby vycházejí z ceny položek před slevou.",
     "label": "Příspěvek",
     "optionalLabel": "Dobrovolný příspěvek",

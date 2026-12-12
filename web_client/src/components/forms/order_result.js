@@ -86,6 +86,8 @@ export class OrderResult {
             colorClass = 'error-color';
         } else if (resultData?.errorCode === 'CONTRIBUTION_REQUIRED') {
             subtitle = FormStrings.contributionRequired;
+        } else if (resultData?.errorCode === 'CONTRIBUTION_WHOLE_CZK') {
+            subtitle = FormStrings.contributionWholeCzk;
         } else if (resultData?.errorCode === 'INVALID_CONTRIBUTION') {
             subtitle = FormStrings.contributionInvalid;
         } else if (resultData?.errorCode === 'ORDER_OUTCOME_UNKNOWN') {

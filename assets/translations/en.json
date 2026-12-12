@@ -1,5 +1,8 @@
 {
   "FormContribution": {
+    "adjustPercent": "Adjust percentage",
+    "percent": "Percentage of item subtotal",
+    "wholeCzk": "Enter the contribution in whole Czech korunas.",
     "basis": "Suggested amounts are based on the item subtotal before discounts.",
     "label": "Contribution",
     "optionalLabel": "Optional contribution",

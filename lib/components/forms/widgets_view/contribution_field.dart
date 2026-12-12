@@ -13,7 +13,7 @@ double? parseContribution(Object? value) {
   return amount != null && amount <= 1000000 ? amount : null;
 }
 
-class ContributionField extends StatelessWidget {
+class ContributionField extends StatefulWidget {
   const ContributionField({
     super.key,
     required this.field,
@@ -24,7 +24,16 @@ class ContributionField extends StatelessWidget {
   final FormHolderController controller;
 
   @override
+  State<ContributionField> createState() => _ContributionFieldState();
+}
+
+class _ContributionFieldState extends State<ContributionField> {
+  int _chosenRate = 0;
+
+  @override
   Widget build(BuildContext context) {
+    final field = widget.field;
+    final controller = widget.controller;
     final currency = controller.currencyCode ?? 'CZK';
     final name = field.id.toString();
     final selected = parseContribution(
@@ -33,9 +42,27 @@ class ContributionField extends StatelessWidget {
     );
 
     final subtotalMinor = (controller.itemsSubtotal * 100).round();
+    final wholeCzk = currency == 'CZK';
+    int amountFor(int rate) {
+      if (rate == 0) return 0;
+      if (wholeCzk) {
+        final whole = (subtotalMinor * rate / 10000).round();
+        return whole > 0 ? whole * 100 : 100;
+      }
+      return (subtotalMinor * rate / 100).round();
+    }
+
+    var maxRate = subtotalMinor > 0 ? 25 : 0;
+    while (maxRate > 0 && amountFor(maxRate) > 100000000) {
+      maxRate--;
+    }
+    final shownRate =
+        _chosenRate <= maxRate && selected == amountFor(_chosenRate) / 100
+        ? _chosenRate
+        : 0;
     final suggestions = <(int, int)>[];
     for (final rate in [5, 10, 15]) {
-      final amountMinor = (subtotalMinor * rate / 100).round();
+      final amountMinor = rate <= maxRate ? amountFor(rate) : 0;
       if (amountMinor > 0 &&
           amountMinor <= 100000000 &&
           (suggestions.isEmpty || amountMinor != suggestions.last.$2)) {
@@ -44,16 +71,24 @@ class ContributionField extends StatelessWidget {
     }
     final formatPercent = NumberFormat.percentPattern();
 
-    void choose(num amount) {
+    void choose(int amountMinor, [int rate = 0]) {
+      final amount = amountMinor % 100 == 0
+          ? amountMinor ~/ 100
+          : amountMinor / 100;
+      setState(() => _chosenRate = rate);
       controller.globalKey.currentState?.fields[name]?.didChange(
         amount == 0 ? '' : '$amount',
       );
     }
 
+    String rateLabel(int rate) =>
+        '${formatPercent.format(rate / 100)} · '
+        '${Utilities.formatPrice(context, amountFor(rate) / 100, currencyCode: currency, decimalDigits: wholeCzk ? 0 : null)}';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (suggestions.isNotEmpty)
+        if (maxRate > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(FormStrings.contributionBasis),
@@ -67,16 +102,9 @@ class ContributionField extends StatelessWidget {
               children: [
                 for (final (rate, amountMinor) in suggestions)
                   ChoiceChip(
-                    label: Text(
-                      '${formatPercent.format(rate / 100)} · '
-                      '${Utilities.formatPrice(context, amountMinor / 100, currencyCode: currency, decimalDigits: null)}',
-                    ),
+                    label: Text(rateLabel(rate)),
                     selected: selected == amountMinor / 100,
-                    onSelected: (_) => choose(
-                      amountMinor % 100 == 0
-                          ? amountMinor ~/ 100
-                          : amountMinor / 100,
-                    ),
+                    onSelected: (_) => choose(amountMinor, rate),
                   ),
                 if (!field.isRequired)
                   ChoiceChip(
@@ -87,10 +115,26 @@ class ContributionField extends StatelessWidget {
               ],
             ),
           ),
+        if (maxRate > 0)
+          ExpansionTile(
+            title: Text(FormStrings.contributionAdjustPercent),
+            tilePadding: EdgeInsets.zero,
+            children: [
+              Text(rateLabel(shownRate)),
+              Slider(
+                value: shownRate.toDouble(),
+                max: maxRate.toDouble(),
+                divisions: maxRate,
+                semanticFormatterCallback: (value) => rateLabel(value.round()),
+                onChanged: (value) =>
+                    choose(amountFor(value.round()), value.round()),
+              ),
+            ],
+          ),
         FormBuilderTextField(
           name: name,
           initialValue: field.defaultValue?.toString(),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          keyboardType: TextInputType.numberWithOptions(decimal: !wholeCzk),
           decoration: InputDecoration(
             labelText: FormStrings.contributionAmount,
             suffixText: currency,
@@ -106,6 +150,9 @@ class ContributionField extends StatelessWidget {
             final amount = parseContribution(value);
             if (amount == null || (field.isRequired && amount == 0)) {
               return FormStrings.contributionInvalid;
+            }
+            if (wholeCzk && amount != amount.truncateToDouble()) {
+              return FormStrings.contributionWholeCzk;
             }
             return null;
           },

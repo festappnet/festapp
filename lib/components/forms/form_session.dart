@@ -238,7 +238,10 @@ class FormSession extends ChangeNotifier {
       formKey.currentState?.fields[contributionField.id.toString()]
           ?.didChange('');
     }
-    contribution = contributionField?.getValue(formKey) as double? ?? 0;
+    final amount = contributionField?.getValue(formKey) as double? ?? 0;
+    contribution = nextCurrency == 'CZK' && amount != amount.truncateToDouble()
+        ? 0
+        : amount;
     totalPrice += contribution;
     metaSurchargeSums = metaSums;
 

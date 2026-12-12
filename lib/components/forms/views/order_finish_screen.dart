@@ -423,6 +423,9 @@ class _FinishOrderScreenState extends State<FinishOrderScreen>
     } else if (_orderData?['errorCode'] == 'CONTRIBUTION_REQUIRED') {
       title = PublicOrderStrings.orderFailed;
       subtitle = FormStrings.contributionRequired;
+    } else if (_orderData?['errorCode'] == 'CONTRIBUTION_WHOLE_CZK') {
+      title = PublicOrderStrings.orderFailed;
+      subtitle = FormStrings.contributionWholeCzk;
     } else if (_orderData?['errorCode'] == 'INVALID_CONTRIBUTION') {
       title = PublicOrderStrings.orderFailed;
       subtitle = FormStrings.contributionInvalid;
