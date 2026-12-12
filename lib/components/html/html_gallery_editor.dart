@@ -1,6 +1,9 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
+import 'package:fstapp/components/images/image_upload_input.dart';
 import 'package:fstapp/services/exception_handler.dart';
+import 'package:fstapp/services/import_file.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,35 +39,44 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
   late final _entries = [
     for (final image in widget.images) _GalleryEntry(image.source, image.alt),
   ];
-  bool _picking = false;
+  static const _allowedExtensions = [...editorRasterExtensions, 'heic'];
+  bool _importing = false;
 
-  Future<void> _addImages() async {
-    setState(() => _picking = true);
+  Future<void> _pickImages() => _addImages(() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: _allowedExtensions,
+    );
+    return [
+      for (final file in files)
+        ImportFile(
+          name: file.name,
+          size: file.length,
+          readBytes: file.readAsBytes,
+        ),
+    ];
+  });
+
+  Future<void> _addImages(Future<List<ImportFile>> Function() select) async {
+    if (_importing) return;
+    setState(() => _importing = true);
     try {
       await ExceptionHandler.guardVoid(
         context,
         futureFunction: () async {
-          final files = await FilePicker.pickFiles(
-            type: FileType.custom,
-            allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'],
-          );
+          final files = await select();
           for (final file in files) {
             if (!mounted) return;
-            final size = await file.length();
-            if (size != null && size > HtmlMediaDraft.maxImageBytes) {
-              throw StateError('Image exceeds the upload limit');
-            }
-            final source = await widget.media.addBytes(
-              await file.readAsBytes(),
-              widget.owner,
-            );
+            final bytes = await ImageUploadInput.readFile(file);
+            if (!mounted) return;
+            final source = await widget.media.addBytes(bytes, widget.owner);
             if (!mounted) return;
             setState(() => _entries.add(_GalleryEntry(source, '')));
           }
         },
       );
     } finally {
-      if (mounted) setState(() => _picking = false);
+      if (mounted) setState(() => _importing = false);
     }
   }
 
@@ -75,9 +87,9 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_picking,
+    canPop: !_importing,
     child: AppAlertDialog(
-      dismissible: !_picking,
+      dismissible: !_importing,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       onClose: () => Navigator.pop(context),
       title: Text(HtmlStrings.gallery),
@@ -93,22 +105,51 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _imageRow(index),
               ),
-            OutlinedButton.icon(
-              onPressed: _picking ? null : _addImages,
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(HtmlStrings.addGalleryImages),
+            SizedBox(
+              width: double.infinity,
+              height: 96,
+              child: EditorFileDropRegion.multiple(
+                enabled: !_importing,
+                active: true,
+                hint: HtmlStrings.dropGalleryImages,
+                allowedExtensions: _allowedExtensions,
+                onFilesDropped: (files) => _addImages(() async => files),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _importing ? null : _pickImages,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(HtmlStrings.addGalleryImages),
+                      ),
+                      Text(
+                        HtmlStrings.dropGalleryImages,
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            if (_picking) const LinearProgressIndicator(),
+            if (_importing) const LinearProgressIndicator(),
           ],
         ),
       ),
       actions: [
         TextButton(
-          onPressed: _picking ? null : () => Navigator.pop(context),
+          onPressed: _importing ? null : () => Navigator.pop(context),
           child: Text(CommonStrings.cancel),
         ),
         FilledButton(
-          onPressed: _picking || (_entries.isEmpty && widget.images.isEmpty)
+          onPressed: _importing || (_entries.isEmpty && widget.images.isEmpty)
               ? null
               : () => Navigator.pop(context, [
                   for (final entry in _entries)
@@ -150,19 +191,21 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
             ),
             IconButton(
               tooltip: HtmlStrings.moveUp,
-              onPressed: _picking || index == 0 ? null : () => _move(index, -1),
+              onPressed: _importing || index == 0
+                  ? null
+                  : () => _move(index, -1),
               icon: const Icon(Icons.arrow_upward),
             ),
             IconButton(
               tooltip: HtmlStrings.moveDown,
-              onPressed: _picking || index + 1 == _entries.length
+              onPressed: _importing || index + 1 == _entries.length
                   ? null
                   : () => _move(index, 1),
               icon: const Icon(Icons.arrow_downward),
             ),
             IconButton(
               tooltip: CommonStrings.delete,
-              onPressed: _picking
+              onPressed: _importing
                   ? null
                   : () => setState(() => _entries.removeAt(index)),
               icon: const Icon(Icons.delete_outline),
@@ -171,7 +214,7 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
         ),
         TextFormField(
           initialValue: entry.alt,
-          enabled: !_picking,
+          enabled: !_importing,
           decoration: InputDecoration(labelText: HtmlStrings.galleryAltText),
           onChanged: (value) => entry.alt = value,
         ),

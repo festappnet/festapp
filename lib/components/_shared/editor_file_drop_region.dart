@@ -29,14 +29,27 @@ class EditorFileDropRegion extends StatefulWidget {
     required this.active,
     required this.hint,
     required this.allowedExtensions,
-    required this.onFileDropped,
+    required Future<void> Function(ImportFile) onFileDropped,
     required this.child,
-  });
+  }) : _onFileDropped = onFileDropped,
+       _onFilesDropped = null;
+
+  const EditorFileDropRegion.multiple({
+    super.key,
+    required this.enabled,
+    required this.active,
+    required this.hint,
+    required this.allowedExtensions,
+    required Future<void> Function(List<ImportFile>) onFilesDropped,
+    required this.child,
+  }) : _onFileDropped = null,
+       _onFilesDropped = onFilesDropped;
   final bool enabled;
   final bool active;
   final String hint;
   final List<String> allowedExtensions;
-  final Future<void> Function(ImportFile) onFileDropped;
+  final Future<void> Function(ImportFile)? _onFileDropped;
+  final Future<void> Function(List<ImportFile>)? _onFilesDropped;
   final Widget child;
 
   @override
@@ -71,11 +84,17 @@ class _EditorFileDropRegionState extends State<EditorFileDropRegion> {
         .where((item) => item is DropFileItem || item is DropDirectoryItem)
         .toList();
     String? error;
-    if (files.length != 1 || files.first is! DropFileItem) {
+    final droppedFiles = files.whereType<DropFileItem>().toList();
+    final onFilesDropped = widget._onFilesDropped;
+    if (onFilesDropped == null && (files.length != 1 || droppedFiles.isEmpty)) {
       error = EditorFileDropStrings.singleFile;
-    } else if (!widget.allowedExtensions.contains(
-      (files.single as DropFileItem).name.toLowerCase().split('.').last,
-    )) {
+    } else if (droppedFiles.isEmpty ||
+        droppedFiles.length != files.length ||
+        droppedFiles.any(
+          (file) => !widget.allowedExtensions.contains(
+            file.name.toLowerCase().split('.').last,
+          ),
+        )) {
       error = EditorFileDropStrings.unsupported;
     }
     if (error != null) {
@@ -84,16 +103,21 @@ class _EditorFileDropRegionState extends State<EditorFileDropRegion> {
     }
     setState(() => _busy = true);
     try {
-      final item = files.single as DropFileItem;
+      final imports = [
+        for (final item in droppedFiles)
+          ImportFile(
+            name: item.name,
+            mimeType: item.mimeType,
+            readBytes: item.file.readAsBytes,
+            size: item.file.length,
+          ),
+      ];
       // Await the consumer before returning; the provider stays live throughout.
-      await widget.onFileDropped(
-        ImportFile(
-          name: item.name,
-          mimeType: item.mimeType,
-          readBytes: item.file.readAsBytes,
-          size: item.file.length,
-        ),
-      );
+      if (onFilesDropped != null) {
+        await onFilesDropped(imports);
+      } else {
+        await widget._onFileDropped!(imports.single);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

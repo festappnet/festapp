@@ -1,3 +1,5 @@
+import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
+import '../../support/editor_file_drop.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
@@ -92,7 +94,7 @@ base class _LazyImageFile extends PlatformFile {
 }
 
 void main() {
-  testWidgets('gallery toolbar imports photos and reopens the block for edits', (tester) async {
+  testWidgets('gallery adds dropped and selected photos and reopens the block for edits', (tester) async {
     final original = FilePickerPlatform.instance;
     final picker = _LazyImagePicker();
     FilePickerPlatform.instance = picker;
@@ -106,10 +108,7 @@ void main() {
       test_image.encodePng(test_image.Image(width: 1, height: 1)),
     );
     await tester.runAsync(() => controller.media.addBytes(bytes, controller.owner));
-    picker.selectedGallery = [
-      _LazyImageFile(Future.value(bytes)),
-      _LazyImageFile(Future.value(bytes)),
-    ];
+    picker.selectedGallery = [_LazyImageFile(Future.value(bytes))];
     await tester.pumpWidget(
       MaterialApp(
         builder: DependencyMaterialBridge.builder,
@@ -119,6 +118,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip(HtmlStrings.insertGallery));
     await tester.pumpAndSettle();
+    await pluginDrop(tester, tester.getCenter(find.byType(EditorFileDropRegion)), [
+      droppedFile('first.png', bytes),
+      droppedFile('second.png', bytes),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsNWidgets(2));
     await tester.tap(find.text(HtmlStrings.addGalleryImages));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'A first photo');
@@ -126,7 +131,7 @@ void main() {
     await tester.pumpAndSettle();
     final block = html_parser.parseFragment(controller.html)
         .querySelector('figure.${HtmlGallery.cssClass}')!;
-    expect(HtmlGallery.read(block).map((photo) => photo.alt), ['A first photo', '']);
+    expect(HtmlGallery.read(block).map((photo) => photo.alt), ['A first photo', '', '']);
 
     await tester.tap(find.byTooltip(HtmlStrings.editGallery));
     await tester.pumpAndSettle();
