@@ -33,7 +33,7 @@ try {
         "INSERT INTO public.form_fields(form,type,is_required) VALUES($1,'email',true) RETURNING id AS value",
         [fixture.form],
     );
-    const capabilities = ['cash_reservations','no_payment_deadline','form_pages_v1','product_buyer_fields_v1'];
+    const capabilities = ['cash_reservations','no_payment_deadline','form_pages_v1','product_buyer_fields_v1','contribution_v1'];
     const bundle = await value('SELECT public.get_form_by_link($1::jsonb) AS value', [{
         form_link: fixture.slug, client_capabilities: capabilities,
     }]);
@@ -193,7 +193,46 @@ try {
     assert.deepEqual(versions.at(-1).tickets[0].products.filter(item => item.id === shirt)
         .map(item => item.buyer_answers.find(answer => answer.id === 'extras').value), [['ribbon'],['tag','ribbon']]);
     assert.equal(Number(await value('SELECT price AS value FROM eshop.orders WHERE id=$1', [orderId])), 570);
-    console.log('PASS: Form UI to disposable DB, five gifts, multiple units, correction and retained history');
+    const contributionId = await value("INSERT INTO public.form_fields(form,type,title,is_required,is_ticket_field) VALUES($1,'contribution','Podpora',false,false) RETURNING id AS value", [fixture.form]);
+    const contributionBundle = async () => {
+        const result = await value('SELECT public.get_form_by_link($1::jsonb) AS value', [{form_link:fixture.slug,client_capabilities:capabilities}]);
+        assert.equal(result.code, 200);
+        return result.data;
+    };
+    await openForm(await contributionBundle());
+    await page.locator(`input[value="${fixture.admission}"]`).check();
+    await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
+    const contribution = page.locator(`input[name="${contributionId}"]`);
+    const basePrice = await page.evaluate(() => window.giftPage.currentSession.state.totalPrice);
+    await page.locator('.contribution-option[data-amount="30"]').click();
+    assert.equal(await contribution.inputValue(), '30');
+    assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + 30);
+    await contribution.fill('42,50');
+    assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + 42.5);
+    await page.locator('.btn-submit').click();
+    await page.locator('#order-preview-overlay').getByText(/Podpora/).waitFor();
+    assert.match(await page.locator('#order-preview-overlay').innerText(), /42,5(?:0)?/);
+    await page.locator('.btn-close-preview').click();
+    await page.locator('.contribution-option[data-amount="0"]').click();
+    assert.equal(await contribution.inputValue(), '');
+    assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice);
+    await db.query('UPDATE public.form_fields SET is_required=true WHERE id=$1', [contributionId]);
+    await openForm(await contributionBundle());
+    await page.locator(`input[value="${fixture.admission}"]`).check();
+    await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
+    const requiredContribution = page.locator(`input[name="${contributionId}"]`);
+    assert.equal(await requiredContribution.evaluate(el => el.checkValidity()), false);
+    await requiredContribution.fill('0');
+    assert.equal(await requiredContribution.evaluate(el => el.checkValidity()), false);
+    await requiredContribution.fill('12,50');
+    assert.equal(await requiredContribution.evaluate(el => el.checkValidity()), true);
+    await page.locator('.btn-submit').click();
+    assert.match(await page.locator('#order-preview-overlay').innerText(), /12,5(?:0)?/);
+    await page.locator('.btn-submit-order').click();
+    await page.locator('.result-title.success-color').waitFor();
+    assert.equal(submission.result.code, 200, JSON.stringify(submission.result));
+    assert.equal(Number(await value('SELECT price AS value FROM eshop.orders WHERE id=$1', [submission.result.data.order.id])), basePrice + 12.5);
+    console.log('PASS: Form UI to disposable DB, buyer fields and contribution checkout');
 } finally {
     await context?.close();
     await owner?.close();

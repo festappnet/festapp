@@ -173,6 +173,12 @@ BEGIN
  bundle:=public.get_form_bundle_internal(f,false);
  IF bundle->>'code'='200' THEN
   IF coalesce(bundle#>>'{data,registrationMode}','regular')<>'waitlist'
+   AND public.form_requires_contribution_client_internal(f,input_data->'client_capabilities') THEN
+   RETURN jsonb_build_object('code',400,'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED',
+    'data',jsonb_build_object('is_open',false,'header_off',
+     '<p>Otevřete formulář na aktuálním webu Festappu nebo aktualizujte aplikaci.</p><p>Open the form on the current Festapp website or update the app.</p>'));
+  END IF;
+  IF coalesce(bundle#>>'{data,registrationMode}','regular')<>'waitlist'
    AND NOT coalesce(input_data->'client_capabilities' ? 'product_buyer_fields_v1',false)
    AND public.form_buyer_product_config_internal(f) IS NOT NULL THEN
    RETURN jsonb_build_object('code',400,'errorCode','PRODUCT_BUYER_FIELDS_CLIENT_UPDATE_REQUIRED',

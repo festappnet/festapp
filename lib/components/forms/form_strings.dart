@@ -9,6 +9,20 @@ class FormStrings {
   static String newsletter(String key) => 'FormNewsletter.$key'.tr();
   static String newsletterConsent(String organizer) =>
       'FormNewsletter.consent'.tr(namedArgs: {'organizer': organizer});
+  static String get contribution =>
+      'FormContribution.label'.tr();
+  static String get contributionOptionalLabel =>
+      'FormContribution.optionalLabel'.tr();
+  static String get contributionAmount =>
+      'FormContribution.amount'.tr();
+  static String get contributionOptional =>
+      'FormContribution.optional'.tr();
+  static String get contributionRequired =>
+      'FormContribution.required'.tr();
+  static String get contributionSkip =>
+      'FormContribution.skip'.tr();
+  static String get contributionInvalid =>
+      'FormContribution.invalid'.tr();
 
   static String defaultPageTitle(int index) =>
       page('defaultTitle').replaceAll('{0}', '${index + 1}');

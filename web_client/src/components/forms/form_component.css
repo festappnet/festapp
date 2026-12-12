@@ -1048,3 +1048,25 @@ fieldset.product-customization-field {
     margin: 0;
     padding: 0;
 }
+
+.contribution-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+.contribution-option {
+    padding: .5rem .85rem;
+    border: 1px solid currentColor;
+    border-radius: .5rem;
+    background: transparent;
+    color: var(--primary-color);
+    font: inherit;
+    cursor: pointer;
+}
+
+.contribution-option[aria-pressed="true"] {
+    background: var(--primary-color);
+    color: var(--primary-text-color, #fff);
+}

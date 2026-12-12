@@ -1975,6 +1975,64 @@
       }
     },
     {
+      "migration": "20261212130000_form_contribution.sql",
+      "active": true,
+      "header": "-- Validate and charge a buyer contribution once per order, after product discounts.",
+      "sources": [
+        "eshop_forms/contribution.sql",
+        "eshop_forms/update_form.sql",
+        "payment_providers/registry.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_waitlist/accept_offer.sql",
+        "eshop_waitlist/order_overview.sql",
+        "eshop_orders/update_order_responses.sql",
+        "eshop_orders/update_order_detail_responses.sql",
+        "eshop_forms/form_measurement_publisher.sql",
+        "eshop_orders/update_ticket_products_ws.sql",
+        "eshop_forms/get_form_by_link.sql",
+        "eshop_waitlist/capabilities.sql",
+        "customer_order_changes/preview.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ],
+        "payment_providers/registry.sql": [
+          "validate_form_payment_configuration_internal"
+        ],
+        "eshop/finalize_ticket_order.sql": [
+          "finalize_ticket_order_internal_v1"
+        ],
+        "eshop_waitlist/accept_offer.sql": [
+          "validate_waitlist_answers_internal"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ],
+        "eshop_orders/update_order_responses.sql": [
+          "update_order_responses_domain_internal"
+        ],
+        "eshop_orders/update_order_detail_responses.sql": [
+          "update_order_detail_responses_domain_internal"
+        ],
+        "eshop_forms/form_measurement_publisher.sql": [
+          "publish_form_measurement_event_internal"
+        ],
+        "eshop_orders/update_ticket_products_ws.sql": [
+          "update_ticket_products_wsv2"
+        ],
+        "eshop_forms/get_form_by_link.sql": [
+          "get_form_by_link"
+        ],
+        "eshop_waitlist/capabilities.sql": [
+          "get_waitlist_offer_form"
+        ],
+        "customer_order_changes/preview.sql": [
+          "preview_customer_order_change_internal"
+        ]
+      }
+    },
+    {
       "migration": "20261212135000_form_newsletter_consent.sql",
       "active": true,
       "header": "-- Collect optional organizer newsletter consent with the accepted checkout.",

@@ -3,6 +3,7 @@ import { ReservationCapabilityStore } from './reservation_capability_store.js';
 import { SupabaseService } from '../../services/supabase_service.js';
 import { OptionBuilderHelper } from './fields/option_builder_helper.js';
 import { AppConfig } from '../../app_config.js';
+import { contributionAmount } from './contribution.js';
 import { FormHelper } from './form_helper.js';
 import { FormDataReader } from './form_data_reader.js';
 import { DbForms } from './db_forms.js';
@@ -784,7 +785,9 @@ export class FormSession extends EventTarget {
             if (!fieldDef) continue; // Should not happen
             if (value === '' && !['select_one', 'select_many'].includes(fieldDef.type)) continue;
 
-            const entry = { [fieldId]: value };
+            const answer = fieldDef.type === 'contribution' ? contributionAmount(value) : value;
+            if (answer == null || (fieldDef.type === 'contribution' && answer === 0)) continue;
+            const entry = { [fieldId]: answer };
             
              // Currency Logic (Shared with old scraper)
             if (typeof value === 'string' && !value.includes(' | ')) {
@@ -1143,7 +1146,7 @@ export class FormSession extends EventTarget {
                      // Heuristic: If it has options or is a product_type, clear it.
                      // Exceptions: 'text', 'textarea', 'email', 'tel', 'date' - usually keep unless currency specific.
                      // The user said "selected products or fields". Usually "selected" implies choices.
-                     const isSelection = ['product_type', 'select', 'radio', 'checkbox', 'ticket'].includes(fieldDef.type);
+                     const isSelection = ['product_type', 'select', 'radio', 'checkbox', 'ticket', 'contribution'].includes(fieldDef.type);
                      if (isSelection) {
                          fieldsToRemove.push(key);
                      }
@@ -1168,6 +1171,7 @@ export class FormSession extends EventTarget {
         const hasChanged =
             newState.totalPrice !== this.state.totalPrice ||
             newState.totalItems !== this.state.totalItems ||
+            newState.contribution !== this.state.contribution ||
             newState.currency !== this.state.currency ||
             metaChanged;
 

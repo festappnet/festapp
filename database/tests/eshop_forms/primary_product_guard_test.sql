@@ -30,6 +30,16 @@ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(bundle#>'{data,products}') p
    WHERE (p->>'id')::bigint=prod AND NOT (p->>'can_delete')::boolean),'Last primary option protected before any orders exist');
  payload:=jsonb_build_object('id',fm,'occasion',oc,'link',link);
+ result:=public.update_form_internal_v1(payload||'{"is_open":false,"form_fields":[{"type":"contribution","title":"Support","is_ticket_field":true}]}');
+ PERFORM assert_eq(result->>'errorCode','INVALID_CONTRIBUTION_FIELD','Contribution cannot be per ticket: '||result::text);
+ result:=public.update_form_internal_v1(payload||'{"is_open":false,"form_fields":[{"type":"contribution","title":"Support"},{"type":"contribution","title":"Support again"}]}');
+ PERFORM assert_eq(result->>'errorCode','INVALID_CONTRIBUTION_FIELD','Two visible contributions must fail atomically');
+ result:=public.update_form_internal_v1(payload||'{"is_open":false,"form_fields":[{"type":"contribution","title":"Support"},{"type":"contribution","title":"Old support","is_hidden":true}]}');
+ PERFORM assert_eq(result->>'code','200','A hidden contribution can coexist with one visible field: '||result::text);
+ PERFORM assert_eq((SELECT count(*) FROM public.form_fields WHERE form=fm AND type='contribution'),2::bigint,'Rejected fields did not persist');
+ result:=public.update_form_internal_v1(payload||'{"is_open":true}');
+ PERFORM assert_eq(result->>'message','PAYMENT_CONFIGURATION_INCOMPLETE','A visible contribution requires an available payment method: '||result::text);
+ UPDATE public.form_fields SET is_hidden=true WHERE form=fm AND type='contribution';
  result:=public.update_form_internal_v1(payload||jsonb_build_object('title','Broken','deleted_field_ids',jsonb_build_array(field_id)));
  PERFORM assert_eq(result->>'message','FORM_DELETE_primary_product','Cannot delete primary group through form save');
  PERFORM assert_eq((SELECT title FROM public.forms WHERE id=fm),'Original','Rejected save rolls back all changes');

@@ -14,7 +14,8 @@ import {
 
 export const ORDER_OVERVIEW_LINK_SLOT = '<!-- customer-order-overview-link -->';
 export function generateFullOrder(orderData: any, tickets: any[], occasionFeatures: any[], lang: 'cs' | 'en' = 'cs', orderSymbol?: string, decimalDigits = 0): string {
-    const currencyFormat = (amount: number, currency: string) => orderData.discount
+    const contribution = tickets?.length > 0 ? orderData.contribution : null;
+    const currencyFormat = (amount: number, currency: string) => orderData.discount || contribution
         ? formatDisplayNumber(amount, lang === 'cs' ? 'cs-CZ' : 'en', {style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2})
         : formatCurrency(amount, currency, decimalDigits);
     const { name, surname, email, phone, note } = orderData;
@@ -70,7 +71,7 @@ export function generateFullOrder(orderData: any, tickets: any[], occasionFeatur
     // --- 2. Tickets / Applications ---
     let overallTotal = 0;
     const itemLabel = usesTicketTerminology(occasionFeatures) ? tr.ticket : tr.application;
-    const currencyCode = orderData.discount?.currency || tickets?.[0]?.products?.[0]?.currency_code || "CZK";
+    const currencyCode = orderData.discount?.currency || contribution?.currency || tickets?.[0]?.products?.[0]?.currency_code || "CZK";
 
     // Visual-only meta surcharge: shown under product (and summed per-currency under
     // Total Price), NEVER added to overallTotal. Only renders in virtual mode — real
@@ -148,7 +149,11 @@ export function generateFullOrder(orderData: any, tickets: any[], occasionFeatur
     }).join("");
 
     // --- 3. Total Price ---
-    const formattedOverallTotal = currencyFormat(overallTotal, currencyCode);
+    const contributionAmount = Number(contribution?.amount ?? 0);
+    const formattedOverallTotal = currencyFormat(overallTotal + contributionAmount, currencyCode);
+    const contributionHtml = contributionAmount > 0
+        ? `<div style="margin-top:8px;">${escapeEmailHtml(contribution.title || (lang === 'cs' ? 'Příspěvek' : 'Contribution'))}: ${currencyFormat(contributionAmount, contribution.currency)}</div>`
+        : '';
     const discount = orderData.discount;
     const historicalDiscount = discount && (tickets.length === 0 || Math.round(overallTotal * 100) !== Math.round(Number(discount.net) * 100));
     const discountLabels = lang === 'cs'
@@ -181,7 +186,7 @@ export function generateFullOrder(orderData: any, tickets: any[], occasionFeatur
 
     const totalSection = `
         <div style="text-align: right; padding-top: 16px; margin-top: 8px;">
-            ${discountHtml}${!discount || historicalDiscount ? `<div style="margin-top:16px;font-size:18px;font-weight:bold;">${tr.totalPrice}: ${formattedOverallTotal}</div>` : ''}
+            ${discountHtml}${contributionHtml}${!discount || historicalDiscount || contributionAmount > 0 ? `<div style="margin-top:16px;font-size:18px;font-weight:bold;">${tr.totalPrice}: ${formattedOverallTotal}</div>` : ''}
             ${metaSumHtml}
         </div>`;
 

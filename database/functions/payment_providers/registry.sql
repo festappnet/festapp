@@ -190,6 +190,10 @@ RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions
 DECLARE r record; config jsonb; connections jsonb; entry record;
 BEGIN
  SELECT data->'payments' INTO config FROM public.forms WHERE id=p_form;
+ IF EXISTS(SELECT 1 FROM public.forms f JOIN public.form_fields ff ON ff.form=f.id
+   WHERE f.id=p_form AND f.is_open AND ff.type='contribution' AND NOT ff.is_hidden)
+   AND jsonb_array_length(public.form_payment_availability_internal(p_form)->'available')=0 THEN
+  RAISE EXCEPTION 'PAYMENT_CONFIGURATION_INCOMPLETE'; END IF;
  IF config IS NULL THEN RETURN; END IF;
  IF jsonb_typeof(config)<>'object' OR EXISTS(SELECT 1 FROM jsonb_object_keys(config) k
   WHERE k NOT IN ('bankEnabled','providerConnections','cashEnabled','cashInstructions') AND NOT EXISTS(SELECT 1 FROM eshop.payment_providers WHERE legacy_connection_field=k))

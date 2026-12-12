@@ -697,6 +697,12 @@ BEGIN
         IF input_data ? 'form_fields' OR cardinality(deleted_fields)>0 OR cardinality(deleted_products)>0 THEN
           PERFORM public.assert_form_primary_products_internal(form_id,protected_primary_types);
         END IF;
+        IF EXISTS(SELECT 1 FROM public.form_fields ff WHERE ff.form=form_id AND ff.type='contribution'
+                   AND (ff.is_ticket_field OR ff.product_type IS NOT NULL))
+           OR (SELECT count(*) FROM public.form_fields ff WHERE ff.form=form_id AND ff.type='contribution' AND NOT ff.is_hidden)>1 THEN
+          RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_FIELD',
+            'message','Only one visible order-level contribution is allowed')::text;
+        END IF;
         PERFORM public.validate_form_payment_configuration_internal(form_id);
         PERFORM 1 FROM public.inventory_pools pool
         WHERE public.room_rules_feature_enabled_internal(

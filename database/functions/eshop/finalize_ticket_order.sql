@@ -68,6 +68,7 @@ DECLARE
     v_provider_payment jsonb;
     v_payment_policy jsonb;
     v_discount jsonb;
+    v_contribution jsonb;
 BEGIN
     PERFORM public.lock_blueprint_scope_internal(ARRAY[(SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid)]);
     PERFORM public.check_occasion_writable((SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid));
@@ -123,6 +124,9 @@ BEGIN
         IF unit_id IS NULL THEN RAISE EXCEPTION 'PAYMENT_POLICY_SCOPE_MISMATCH'; END IF;
         PERFORM public.resolve_payment_method_policy_internal(organization_id,unit_id);
 
+        -- Never accept a buyer-supplied pricing snapshot.
+        input_data:=input_data-'contribution';
+        v_contribution:=public.form_contribution_internal(form_id,input_data->'fields');
         IF input_data ? 'fields' THEN
             DECLARE
                 valid_fields JSONB := '[]'::JSONB;
@@ -236,8 +240,14 @@ BEGIN
                 INSERT INTO eshop.ticket_room_preferences(ticket, sex) VALUES (ticket_id, v_room_sex)
                 ON CONFLICT (ticket) DO UPDATE SET sex = excluded.sex;
             END IF;
+            -- An application can have no catalog items. Keep its person linked
+            -- to the order for capacity, cancellation and order history.
+            IF v_contribution IS NOT NULL AND result->'products'='[]'::jsonb THEN
+              INSERT INTO eshop.order_product_ticket("order",ticket,product) VALUES(order_id,ticket_id,NULL);
+            END IF;
             IF first_currency_code IS NULL THEN first_currency_code:=result->>'currency_code';
-            ELSIF first_currency_code IS DISTINCT FROM result->>'currency_code' THEN
+            ELSIF first_currency_code IS DISTINCT FROM result->>'currency_code'
+              AND (v_contribution IS NULL OR result->>'currency_code' IS NOT NULL) THEN
               RAISE EXCEPTION '%',jsonb_build_object('code',1014,'message','Products in the order must have the same currency',
                 'expected_currency',first_currency_code,'actual_currency',result->>'currency_code')::text;
             END IF;
@@ -252,6 +262,13 @@ BEGIN
           v_discount:=public.apply_order_discount_internal(order_id,input_data,ticket_details);
           calculated_price:=(v_discount->>'price')::numeric;
           ticket_details:=v_discount->'tickets';
+        END IF;
+
+        IF v_contribution IS NOT NULL THEN
+          first_currency_code:=coalesce(first_currency_code,'CZK');
+          v_contribution:=v_contribution||jsonb_build_object('currency',first_currency_code);
+          calculated_price:=calculated_price+(v_contribution->>'amount')::numeric;
+          input_data:=input_data||jsonb_build_object('contribution',v_contribution);
         END IF;
 
         -- Persist the same canonical placement snapshot in the order and its creation history.

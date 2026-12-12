@@ -3760,6 +3760,7 @@
     "web_client/tests/forms/card_payment_controller.test.js",
     "web_client/tests/forms/card_payment_status.test.js",
     "web_client/tests/forms/communication_tone.test.js",
+    "web_client/tests/forms/contribution.test.js",
     "web_client/tests/forms/countdown_availability.test.js",
     "web_client/tests/forms/customer_order_changes.test.js",
     "web_client/tests/forms/default_product_price.test.js",

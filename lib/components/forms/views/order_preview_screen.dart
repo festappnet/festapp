@@ -34,6 +34,7 @@ import '../widgets_view/payment_method_picker.dart';
 class OrderPreviewScreen extends StatefulWidget {
   final FormHolder formHolder;
   final double totalPrice;
+  final double contribution;
   final Map<String, dynamic>? discount;
   final VoidCallback onSendPressed;
   final String? newsletterPrivacyUrl;
@@ -53,6 +54,7 @@ class OrderPreviewScreen extends StatefulWidget {
     super.key,
     required this.formHolder,
     required this.totalPrice,
+    this.contribution = 0,
     this.discount,
     required this.onSendPressed,
     this.newsletterPrivacyUrl,
@@ -327,7 +329,8 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
               ...holder.fieldsOnPage(index),
           ];
     final dataFields = orderedFields.where(
-      (field) => field.fieldType != FormMetadata.fieldTypeTicket,
+      (field) => field.fieldType != FormMetadata.fieldTypeTicket &&
+          field.fieldType != FormMetadata.fieldTypeContribution,
     );
 
     final List<Widget> infoRows = [];
@@ -577,6 +580,9 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
   }
 
   Widget _buildTotalPrice(BuildContext context) {
+    final contributionField = widget.formHolder.fields.firstWhereOrNull(
+      (field) => field.fieldType == FormMetadata.fieldTypeContribution,
+    );
     // Visual-only meta-surcharge totals (per currency). Never affect totalPrice.
     final metaLines = OptionFieldHelper.formatMetaSurchargeSumLines(
       context,
@@ -588,8 +594,12 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (widget.discount != null)
-            DiscountSummary(discount: widget.discount!)
-          else
+            DiscountSummary(discount: widget.discount!),
+          if (widget.contribution > 0 && contributionField != null)
+            Text(
+              '${contributionField.title}: ${Utilities.formatPrice(context, widget.contribution, currencyCode: _quotedCurrency, decimalDigits: null)}',
+            ),
+          if (widget.discount == null || widget.contribution > 0)
             Text(
               PublicOrderStrings.totalPrice(
                 context,
@@ -599,7 +609,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                   currencyCode: _quotedCurrency,
                   decimalDigits:
                       (_paymentOptions.cardConfigured ||
-                          widget.discount != null)
+                          widget.discount != null || widget.contribution > 0)
                       ? null
                       : 0,
                 ),
@@ -743,7 +753,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
           groupValue: _paymentType,
           onChanged: (v) => setState(() => _paymentType = v!),
           title: Text(
-            '${PublicOrderStrings.payFullAmount} (${Utilities.formatPrice(context, widget.totalPrice, currencyCode: currencyCode, decimalDigits: (_paymentOptions.cardConfigured || widget.discount != null) ? null : 0)})',
+            '${PublicOrderStrings.payFullAmount} (${Utilities.formatPrice(context, widget.totalPrice, currencyCode: currencyCode, decimalDigits: (_paymentOptions.cardConfigured || widget.discount != null || widget.contribution > 0) ? null : 0)})',
             style: TextStyle(fontSize: 14 * OrderPreviewScreen.fontSizeFactor),
           ),
           dense: true,

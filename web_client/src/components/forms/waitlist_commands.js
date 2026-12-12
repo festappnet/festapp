@@ -20,7 +20,7 @@ export class WaitlistCommands {
     async read(scope) {
         const { data, error } = await this.clientFor(scope).rpc('get_waitlist_offer_form', {
             p_token: scope.token || null, p_offer_id: scope.offerId || null, p_order_id: scope.orderId || null,
-            p_client_capabilities: ['form_pages_v1', productBuyerCapability],
+            p_client_capabilities: ['form_pages_v1', productBuyerCapability, 'contribution_v1'],
         });
         if (error || data?.code !== 200) throw new Error(data?.errorCode || 'INVALID_CAPABILITY');
         return data;

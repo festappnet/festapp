@@ -98,6 +98,12 @@ BEGIN
     RAISE EXCEPTION 'ADMISSION_CHANGE_REQUIRES_COMMAND';
   END IF;
 
+  -- Removing every product would sever the application from its order
+  -- while leaving an active contribution payable. Cancellation owns removal.
+  IF p_products='[]'::jsonb AND v_old_data ? 'contribution' THEN
+    RAISE EXCEPTION 'PRODUCT_QUANTITY_INVALID';
+  END IF;
+
   /* Check for negative prices in the input */
   IF EXISTS (
     SELECT 1

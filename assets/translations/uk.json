@@ -1,4 +1,13 @@
 {
+  "FormContribution": {
+    "label": "Внесок",
+    "optionalLabel": "Добровільний внесок",
+    "amount": "Сума внеску",
+    "optional": "Суму можна залишити порожньою.",
+    "required": "Введіть суму внеску.",
+    "skip": "Без внеску",
+    "invalid": "Введіть дійсну суму з не більш ніж двома десятковими знаками."
+  },
   "OccasionReport": {
     "confirmedQuantity": "Підтверджено",
     "productCapacity": "Місткість"

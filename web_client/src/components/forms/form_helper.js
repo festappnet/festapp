@@ -145,7 +145,10 @@ export class FormHelper {
             });
         }
 
-        return { totalPrice, totalItems, currency };
+        const field = formModel.visibleFields?.find(field => field.type === 'contribution');
+        const contribution = field ? (payload.fields ?? []).find(answer => answer[field.id] != null)?.[field.id] ?? 0 : 0;
+        totalPrice += contribution;
+        return { totalPrice, totalItems, currency, contribution };
     }
 
     /**

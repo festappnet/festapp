@@ -25,6 +25,8 @@ DO $$
 DECLARE x jsonb:=pg_temp.customer_two_fixture(); other_spot bigint; before_symbol text; payload jsonb; token text; preview jsonb; result jsonb; command uuid:=extensions.gen_random_uuid(); oid bigint:=(x->>'order')::bigint;
 BEGIN
  x:=pg_temp.payment_attach_spot(x);
+ UPDATE eshop.orders SET price=price+25,data=data||'{"contribution":{"fieldId":1,"title":"Event support","currency":"CZK","amount":25}}'::jsonb WHERE id=oid;
+ UPDATE eshop.payment_info SET amount=amount+25 WHERE id=(x->>'payment')::bigint;
  INSERT INTO eshop.spots(occasion,blueprint,product,order_product_ticket,title)
  SELECT (x->>'occasion')::bigint,s.blueprint,(x->>'product')::bigint,opt.id,'Other seat' FROM eshop.spots s CROSS JOIN eshop.order_product_ticket opt
  WHERE s.id=(x->>'spot')::bigint AND opt."order"=oid AND opt.ticket=(x->>'otherTicket')::bigint RETURNING id INTO other_spot;
@@ -43,8 +45,8 @@ BEGIN
  PERFORM assert_eq((SELECT ticket_symbol FROM eshop.tickets WHERE id=(x->>'otherTicket')::bigint),before_symbol,'other QR identity unchanged');
  PERFORM assert_true((SELECT order_product_ticket IS NULL FROM eshop.spots WHERE id=(x->>'spot')::bigint),'selected seat released');
  PERFORM assert_true((SELECT order_product_ticket IS NOT NULL FROM eshop.spots WHERE id=other_spot),'other seat remains allocated');
- PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),1000::numeric,'remaining sale price maintained by shared owner');
- PERFORM assert_eq((SELECT amount FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),1000::numeric,'payment due only for remaining ticket');
+ PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),1025::numeric,'remaining sale price includes the order contribution');
+ PERFORM assert_eq((SELECT amount FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),1025::numeric,'payment due for remaining ticket and contribution');
  PERFORM assert_eq((SELECT count(*) FROM eshop.customer_order_change_events WHERE command_id=command),1::bigint,'retry has one audit');
  PERFORM assert_eq(public.get_customer_order_overview_internal(x->>'readToken',oid)->>'code','200','original overview still works');
 END $$;

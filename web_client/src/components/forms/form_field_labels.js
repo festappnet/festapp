@@ -5,6 +5,7 @@ export function formFieldTitle(field) {
     if (typeof field.title === 'string' && field.title.trim()) return field.title.trim();
     const type = field.type;
     switch (type) {
+        case 'contribution': return field.isRequired ? FormStrings.contribution : FormStrings.contributionOptionalLabel;
         case 'name': return FormStrings.fieldName;
         case 'surname': return FormStrings.fieldSurname;
         case 'email': return FormStrings.fieldEmail;

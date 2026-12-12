@@ -147,13 +147,18 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
         const card = section(host, `${overviewText('orderDetails')} ${order.symbol}`, 'order-overview-card');
         renderOverviewCustomer(card, order.answers, `order:${order.id}`);
         renderAdmissions(card, data.people.filter(person => String(person.currentOrderId) === String(order.id)), order);
+        const contribution = order.contribution;
+        if (contribution?.amount > 0) {
+            const details = line(card, 'dl', '');
+            fact(details, contribution.title || LocalizationService.tr('FormContribution.label'), money(contribution.amount, contribution.currency));
+        }
         if (order.discount) {
-            const historical = order.state === 'storno' || Math.round(Number(order.total) * 100) !== Math.round(Number(order.discount.net) * 100);
+            const historical = order.state === 'storno' || Math.round(Number(order.total) * 100) !== Math.round((Number(order.discount.net) + Number(contribution?.amount ?? 0)) * 100);
             const discountHost = line(card, 'div', '');
             if (historical) line(discountHost, 'p', LocalizationService.tr('DiscountCodes.originalSale'));
             const summary = line(discountHost, 'div', '');
             summary.innerHTML = discountSummaryHtml(order.discount);
-            if (historical) {
+            if (historical || contribution?.amount > 0) {
                 const total = line(card, 'dl', ''); total.className = 'overview-order-total';
                 fact(total, overviewText('total'), money(order.total, order.currency));
             }

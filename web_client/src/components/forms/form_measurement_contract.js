@@ -3,7 +3,7 @@ export const measurementProtocol = 3;
 // Pure contract. Every receiver rebuilds the payload independently.
 const ecommerceEvents = new Set(['view_item', 'add_to_cart', 'remove_from_cart', 'begin_checkout', 'add_payment_info', 'purchase', 'meta_purchase']);
 export const currencies = value => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
-const productId = value => typeof value === 'string' && /^product_[1-9]\d{0,15}$/.test(value);
+const purchaseItemId = value => typeof value === 'string' && /^(?:product|contribution)_[1-9]\d{0,15}$/.test(value);
 const eventIdentity = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const contactEmail = value => typeof value === 'string' && value.length <= 254 && /^[^\s@\u0000-\u001f\u007f]+@[^\s@\u0000-\u001f\u007f]+\.[^\s@\u0000-\u001f\u007f]+$/.test(value);
 const contactPhone = value => typeof value === 'string' && /^\+[1-9]\d{7,14}$/.test(value);
@@ -121,7 +121,7 @@ export function analyticsPayload(input) {
     for (const item of source.items) {
         const price = money(item?.price);
         const name = textValue(item?.item_name);
-        if (!item || !productId(item.item_id) || !name || price === null || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 9999) return null;
+        if (!item || !purchaseItemId(item.item_id) || !name || price === null || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 9999) return null;
         const entry = {item_id: item.item_id, item_name: name, price, quantity: item.quantity};
         for (const key of ['item_category', 'item_brand']) {
             const label = itemLabel(item[key]);

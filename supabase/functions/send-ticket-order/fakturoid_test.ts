@@ -278,3 +278,23 @@ Deno.test("CZK customer update preserves the provider symbol and email requires 
   input.payment_info.variable_symbol = "20260950";
   assertEquals((await client.getEmailAttachment({ config, order: input, commandId: "same" })).variableSymbol, "20260950");
 });
+
+Deno.test("contribution appears once on a discounted proforma and confirmation email", async () => {
+  const contribution = {fieldId: 7, title: "Support <the festival>", amount: 30.25, currency: "CZK"};
+  const sale = order("CZK", "123456");
+  const tickets = [{ticket_symbol: "TICKET1", products: [{title: "Admission", price: 80.25, currency_code: "CZK"}]}];
+  const data = {contribution, tickets, discount: {code: "SAVE", base: 100, discount: 19.75, net: 80.25, currency: "CZK"}};
+  const payment_info = {...sale.payment_info, amount: 110.5};
+  const payload = buildFakturoidInvoicePayload({...sale, data, payment_info}, "Event", "id", 1);
+  assertEquals(payload.lines, [
+    {name: "Admission", quantity: 1, unit_price: "80.25", vat_rate: 0},
+    {name: contribution.title, quantity: 1, unit_price: "30.25", vat_rate: 0},
+  ]);
+  const {generateFullOrder} = await import("../_shared/orderOverview.ts");
+  const body = generateFullOrder(data, tickets, [], "en");
+  assertEquals(body.includes("Support &lt;the festival&gt;"), true);
+  assertEquals(/110[,.]5/.test(body), true);
+  assertEquals(/Original sale before cancellation/.test(body), false);
+  const cancelledBody = generateFullOrder(data, [], [], "en");
+  assertEquals(cancelledBody.includes("Support &lt;the festival&gt;"), false);
+});

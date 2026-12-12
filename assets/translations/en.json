@@ -1,4 +1,13 @@
 {
+  "FormContribution": {
+    "label": "Contribution",
+    "optionalLabel": "Optional contribution",
+    "amount": "Contribution amount",
+    "optional": "You can leave the amount blank.",
+    "required": "Enter a contribution amount.",
+    "skip": "No contribution",
+    "invalid": "Enter a valid amount with up to two decimal places."
+  },
   "ProductBuyerFields": {
     "limitPerAttendee": "Limit per attendee",
     "limitUnits": {

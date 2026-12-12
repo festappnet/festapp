@@ -1157,7 +1157,7 @@ export class FormPage extends Component {
         const loader = this.showFullScreenLoader();
 
         // 3. Prepare Data
-        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1',productBuyerCapability], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
+        const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1',productBuyerCapability, 'contribution_v1'], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
 
         if (!retrySubmission && newsletterConsent) payload.newsletterConsent = newsletterConsent;
         if (!retrySubmission && metaPurchaseConsent) payload.metaPurchaseConsent = metaPurchaseConsent;

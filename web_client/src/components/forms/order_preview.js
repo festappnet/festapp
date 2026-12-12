@@ -371,7 +371,7 @@ export class OrderPreview {
         if (reviewFields.length) {
             reviewFields.forEach(field => {
                  // Skip ticket fields
-                 if (field.type === 'ticket') return;
+                 if (['ticket', 'contribution'].includes(field.type)) return;
                  
                  if (payloadFieldsMap.has(String(field.id))) {
                      const val = payloadFieldsMap.get(String(field.id));
@@ -506,6 +506,8 @@ export class OrderPreview {
             ticketCount: payloadTickets.length,
             totalPrice: totalPriceData.totalPrice,
             discount: totalPriceData.discount,
+            contribution: totalPriceData.contribution,
+            contributionLabel: formFieldTitle(reviewFields.find(field => field.type === 'contribution') ?? {}),
             currency: totalPriceData.currency,
             hasTickets: FeatureService.usesTicketTerminology(formModel.occasionFeatures),
             tone: formModel.communicationTone,
@@ -666,7 +668,7 @@ export class OrderPreview {
         if (data.deposit) {
             const dep = data.deposit;
             const depositPrice = formatPrice(dep.depositTotal, dep.currency, 0, 'cs-CZ');
-            const fullPrice = formatPrice(data.totalPrice, data.currency, 0, 'cs-CZ');
+            const fullPrice = formatPrice(data.totalPrice, data.currency, data.contribution ? 2 : 0, LocalizationService.currentLocale);
             const isOnSite = dep.depositFeature && dep.depositFeature.deposit_deadline === 'on_site';
             const infoText = isOnSite
                 ? PublicOrderStrings.depositInfoOnSite
@@ -689,7 +691,7 @@ export class OrderPreview {
         }
 
         // Total
-        const formattedPrice = formatPrice(data.totalPrice, data.currency, (data.cardPricing || data.discount) ? 2 : 0, LocalizationService.currentLocale);
+        const formattedPrice = formatPrice(data.totalPrice, data.currency, (data.cardPricing || data.discount || data.contribution) ? 2 : 0, LocalizationService.currentLocale);
         const totalPriceString = PublicOrderStrings.totalPrice(formattedPrice);
 
         // Per-currency meta surcharge sums (visual-only, NOT added to totalPrice).
@@ -704,7 +706,9 @@ export class OrderPreview {
 
         if (!isWaitlist) html += `
              <div class="preview-total-price">
-                 ${data.discount ? discountSummaryHtml(data.discount) : totalPriceString}
+                 ${data.discount ? discountSummaryHtml(data.discount) : ''}
+                 ${data.contribution ? htmlText`<div>${data.contributionLabel}: ${formatPrice(data.contribution, data.currency, 2, LocalizationService.currentLocale)}</div>` : ''}
+                 ${!data.discount || data.contribution ? totalPriceString : ''}
                  ${metaHtml}
              </div>
         `;

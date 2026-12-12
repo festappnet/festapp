@@ -41,21 +41,34 @@ export function buildFakturoidInvoicePayload(
       vat_rate: 0,
     }],
   };
-  if (order.data?.discount) {
-    // Existing adapter uses zero VAT. Preserve each already charged SQL line.
-    // This check is integrity verification, never a second price calculation.
+  const contribution = order.data?.contribution;
+  if (order.data?.discount || contribution) {
     const minor = (value: unknown): bigint => {
       const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
       if (!match) throw new Error("FAKTUROID_ORDER_SNAPSHOT_INVALID");
       return BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
     };
-    const products = order.data.tickets.flatMap((ticket: any) => ticket.products);
-    if (!products.length || products.reduce((sum: bigint, p: any) => sum + minor(p.price), 0n) !== minor(order.payment_info.amount)) {
+    const amount = minor(order.payment_info.amount);
+    const contributionMinor = contribution ? minor(contribution.amount) : 0n;
+    if (contributionMinor > amount || (contribution &&
+      (contributionMinor <= 0n || contribution.currency !== order.payment_info.currency_code))) {
       throw new Error("FAKTUROID_ORDER_SNAPSHOT_INVALID");
     }
-    body.lines = products.map((p: any) => ({
-      name: p.title, quantity: 1, unit_price: (minor(p.price) / 100n).toString() + "." + (minor(p.price) % 100n).toString().padStart(2, "0"), vat_rate: 0,
-    }));
+    const formatMinor = (value: bigint) =>
+      (value / 100n).toString() + "." + (value % 100n).toString().padStart(2, "0");
+    const line = (name: string, value: bigint) => ({
+      name, quantity: 1, unit_price: formatMinor(value), vat_rate: 0,
+    });
+    let lines = amount > contributionMinor ? [line(unitName, amount - contributionMinor)] : [];
+    if (order.data?.discount) {
+      const products = order.data.tickets.flatMap((ticket: any) => ticket.products);
+      if (!products.length || products.reduce((sum: bigint, p: any) => sum + minor(p.price), 0n) !== amount - contributionMinor) {
+        throw new Error("FAKTUROID_ORDER_SNAPSHOT_INVALID");
+      }
+      lines = products.map((p: any) => line(p.title, minor(p.price)));
+    }
+    if (contribution) lines.push(line(contribution.title || "Příspěvek", contributionMinor));
+    body.lines = lines;
   }
   if (note) body.note = note;
   if (String(order.payment_info.currency_code).toUpperCase() === "EUR") {
