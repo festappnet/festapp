@@ -456,6 +456,16 @@ FESTAPP_FUNCTION_BUNDLE_INSTALL_ACK=stage-verified-function-bundle-without-resta
   /opt/festapp-supabase/docker/install-production-function-bundle.sh
 ```
 
+For a newsletter entrypoint-only release, capture the installed tree with
+`function-bundle-selection.py inventory --root volumes/functions` on the verified
+host. Pass that private inventory file as `FESTAPP_FUNCTION_BUNDLE_BASE_INVENTORY`
+and set `FESTAPP_FUNCTION_BUNDLE_EXACT_SHARED_MODULES=newsletter/index.ts` for the
+build above. Use the matching reviewed selector on the host. Staging requires an
+existing entrypoint with unchanged direct imports and rejects any other selected
+file. The installed shared modules, lockfile, router and other functions remain
+pinned. Follow the normal email pause, drain, guarded Functions restart, worker
+probe and resume procedure.
+
 The installer verifies the archive and policy digests, rejects traversal and
 symlinks, retains only the pinned upstream `main` router, atomically stages the
 canonical directories and preserves the previous tree. The running runtime is
