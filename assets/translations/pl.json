@@ -4116,6 +4116,14 @@
     "requestApproval": "Poproś o zgodę na Meta CAPI",
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
   },
+  "NewsletterCampaign": {
+    "capacity": "Dostępna teraz liczba odbiorców: {}",
+    "confirm": "Potwierdzić wysyłkę newslettera do {} odbiorców? Wysyłka będzie automatycznie kontynuowana partiami w miarę zwalniania się miejsca w kolejce.",
+    "queued": "Kampania potwierdzona. Tutaj można śledzić postęp lub zatrzymać wysyłkę.",
+    "result_waiting": "Oczekują na miejsce w kolejce",
+    "result_skipped": "Pominięto",
+    "automatic": "Pozostali odbiorcy zostaną automatycznie dodani do kolejki, gdy zwolni się miejsce."
+  },
   "FormNewsletter": {
     "featureTitle": "Zapisy na newsletter",
     "featureDescription": "Umożliwia włączenie zapisu na newsletter w ustawieniach poszczególnych formularzy zamówień.",

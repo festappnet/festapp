@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:festapp_core/email_templates.dart';
+import 'package:festapp_core/formatting.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -95,6 +96,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     if (!mounted) return;
     setState(() {
       _catalog = result;
+      if (!_draft) {
+        for (final item in _items('campaigns')) {
+          if (item['id'] == _campaign['id']) _campaign = item;
+        }
+      }
       if (_campaign['revision'] == 0 &&
           _formIds.isEmpty &&
           _items('forms').length == 1) {
@@ -119,7 +125,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         'newsletter_stale_preview' || 'newsletter_stale_draft' => 'stale',
         'newsletter_test_address_unverified' => 'testUnavailable',
         'newsletter_invalid_sender' => 'invalidSender',
-        'newsletter_send_budget' => 'budget',
+        'newsletter_send_budget' || 'abuse_limit_exceeded' => 'budget',
         _ => 'error',
       };
       if (mounted) setState(() => _error = newsletterText(key));
@@ -192,7 +198,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _changed();
       if (preview) {
         final next = await _command('preview', _target);
-        if (mounted) setState(() => _preview = next);
+        if (mounted) {
+          setState(() {
+            _preview = next;
+            if (next.containsKey('maxRecipients')) {
+              _catalog?['maxRecipients'] = next['maxRecipients'];
+            }
+          });
+        }
       } else {
         await _refresh();
         if (mounted) setState(() => _notice = newsletterText('saved'));
@@ -208,7 +221,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       builder: (context) => AppAlertDialog(
         title: Text(newsletterText('send')),
         content: Text(
-          'NewsletterCampaign.confirm'.tr(args: ['${preview['count']}']),
+          'NewsletterCampaign.confirm'.tr(
+            args: [formatDisplayNumber(preview['count'] as int)],
+          ),
         ),
         actions: [
           FilledButton(
@@ -241,6 +256,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     _testRequest ??= const Uuid().v4();
     await _run(() async {
       await _command('test', {..._target, 'requestId': _testRequest});
+      await _refresh();
       if (mounted) setState(() => _notice = newsletterText('testQueued'));
     });
   }
@@ -249,6 +265,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Widget build(BuildContext context) {
     final senders = _items('senders');
     final message = _preview?['preview'] as Map?;
+    final capacity = _catalog?['maxRecipients'] as int?;
+    final exceedsCapacity =
+        capacity != null && (_preview?['count'] as int? ?? 0) > capacity;
     return AppAlertDialog(
       title: Text(newsletterText('title')),
       onClose: _busy ? null : () => Navigator.pop(context),
@@ -294,7 +313,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ListTile(
                   dense: true,
                   title: Text(item['title'] as String),
-                  subtitle: Text(newsletterText('state_${item['state']}')),
+                  subtitle: Text(
+                    item['counts']?['waiting'] is int
+                        ? "${newsletterText('result_waiting')} ${formatDisplayNumber(item['counts']['waiting'] as int)}"
+                        : newsletterText('state_${item['state']}'),
+                  ),
                   onTap: _busy
                       ? null
                       : () => _run(() async {
@@ -371,6 +394,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                           _changed();
                         },
                 ),
+              if (capacity != null)
+                Text('NewsletterCampaign.capacity'.tr(args: ['$capacity'])),
               Text(newsletterText('forms')),
               Wrap(
                 spacing: 8,
@@ -414,9 +439,10 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 const Divider(),
                 Text(
                   'NewsletterCampaign.recipientCount'.tr(
-                    args: ['${_preview!['count']}'],
+                    args: [formatDisplayNumber(_preview!['count'] as int)],
                   ),
                 ),
+                if (exceedsCapacity) Text(newsletterText('automatic')),
                 SelectableText('${message['from']}'),
                 SelectableText(message['subject'] as String),
                 EmailPreviewHtml(html: message['html'] as String),
@@ -424,7 +450,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               if (!_draft && _campaign['counts'] is Map)
                 for (final entry in (_campaign['counts'] as Map).entries)
                   Text(
-                    '${newsletterText('result_${entry.key}')} ${entry.value}',
+                    '${newsletterText('result_${entry.key}')} ${formatDisplayNumber(entry.value as int)}',
                   ),
             ],
           ),
@@ -442,7 +468,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           ),
           if (_preview?['testAvailable'] == true)
             TextButton(
-              onPressed: _busy ? null : _test,
+              onPressed: _busy || capacity == 0 ? null : _test,
               child: Text(newsletterText('test')),
             ),
           if (_preview != null)

@@ -2159,7 +2159,6 @@
     },
     {
       "migration": "20261212150000_newsletter_delivery.sql",
-      "active": true,
       "header": "-- Newsletter campaigns use the canonical email queue with a separate SES sender.",
       "sources": [
         "organizer_email/schema.sql",
@@ -2194,6 +2193,27 @@
           "get_email_delivery_page",
           "get_email_delivery_detail",
           "get_email_delivery_overview"
+        ]
+      },
+      "sha256": "f04c5a8c4f7ec4b46988476d01446ebea1e01de04b8edcf0d5e49a594e318b5a",
+      "checkSources": true
+    },
+    {
+      "migration": "20261212163000_newsletter_capacity.sql",
+      "active": true,
+      "header": "-- Share rolling bulk reservations and bound newsletter admission by live queue capacity.",
+      "sources": [
+        "newsletter/capacity.sql",
+        "buyer_email/commands.sql",
+        "newsletter/commands.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "buyer_email/commands.sql": [
+          "buyer_email_command"
+        ],
+        "emails/email_queue.sql": [
+          "recover_email_delivery"
         ]
       }
     }

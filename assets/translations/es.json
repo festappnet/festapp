@@ -6275,6 +6275,14 @@
     "retry": "El envío falló temporalmente; hay otro intento programado.",
     "invalid": "Introduzca un valor válido."
   },
+  "NewsletterCampaign": {
+    "capacity": "Capacidad actual: hasta {} destinatarios",
+    "confirm": "¿Confirmar el boletín para {} destinatarios? El envío continuará automáticamente por lotes según la capacidad disponible.",
+    "queued": "Campaña confirmada. Aquí puede consultar el progreso o detener el envío.",
+    "result_waiting": "En espera de capacidad",
+    "result_skipped": "Omitidos",
+    "automatic": "Los destinatarios restantes se añadirán automáticamente a la cola cuando haya capacidad."
+  },
   "FormNewsletter": {
     "featureTitle": "Suscripción al boletín",
     "featureDescription": "Permite ofrecer la suscripción al boletín en la configuración de cada formulario de pedido.",

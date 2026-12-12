@@ -6400,9 +6400,10 @@
     "test": "Send test to me",
     "send": "Send newsletter",
     "stop": "Stop campaign",
-    "confirm": "Queue this newsletter for {} recipients?",
-    "queued": "Campaign queued. Check the campaign for delivery results.",
+    "confirm": "Confirm the newsletter for {} recipients? Delivery continues automatically in batches as capacity becomes available.",
+    "queued": "Campaign confirmed. You can track progress or stop further delivery here.",
     "testQueued": "Test email queued.",
+    "capacity": "Available now: up to {} recipients",
     "recipientCount": "Eligible recipients: {}",
     "defaultSender": "Default sender",
     "unavailable": "Sending is available after organizer verification and delivery activation.",
@@ -6432,7 +6433,10 @@
     "result_soft_bounce": "Soft bounce",
     "result_delayed": "Delayed",
     "result_unavailable": "Archived",
-    "result_rendering_failure": "Rendering failed"
+    "result_rendering_failure": "Rendering failed",
+    "result_waiting": "Waiting for capacity",
+    "result_skipped": "Skipped",
+    "automatic": "The remaining recipients will be queued automatically as capacity becomes available."
   },
   "OrganizerEmailSender": {
     "title": "Email senders",

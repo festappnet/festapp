@@ -6403,9 +6403,10 @@
     "test": "Poslat mi test",
     "send": "Rozeslat newsletter",
     "stop": "Zastavit kampaň",
-    "confirm": "Zařadit newsletter do fronty pro {} příjemců?",
-    "queued": "Kampaň je ve frontě. Výsledky doručení najdete v detailu kampaně.",
+    "confirm": "Potvrdit rozeslání newsletteru pro {} příjemců? Rozesílání bude automaticky pokračovat po dávkách podle volné kapacity.",
+    "queued": "Kampaň je potvrzená. Zde můžete sledovat průběh nebo zastavit další rozesílání.",
     "testQueued": "Testovací e-mail je ve frontě.",
+    "capacity": "Nyní lze zařadit až {} příjemců",
     "recipientCount": "Příjemci se souhlasem: {}",
     "defaultSender": "Výchozí odesílatel",
     "unavailable": "Rozesílka bude dostupná po ověření pořadatele a aktivaci doručení.",
@@ -6435,7 +6436,10 @@
     "result_soft_bounce": "Dočasné nedoručení",
     "result_delayed": "Zpožděno",
     "result_unavailable": "Archivováno",
-    "result_rendering_failure": "Příprava zprávy selhala"
+    "result_rendering_failure": "Příprava zprávy selhala",
+    "result_waiting": "Čeká na volnou kapacitu",
+    "result_skipped": "Vynecháno",
+    "automatic": "Zbývající příjemci se automaticky zařadí do fronty, jakmile se uvolní kapacita."
   },
   "OrganizerEmailSender": {
     "title": "Odesílatelé e-mailů",
