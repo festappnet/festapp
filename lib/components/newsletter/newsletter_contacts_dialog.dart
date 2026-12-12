@@ -11,6 +11,48 @@ import '../_shared/common_strings.dart';
 
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
 
+enum _ContactColumn {
+  email('email', ['email', 'e_mail', 'e_mailová_adresa', 'email_address']),
+  date('consentDateColumn', [
+    'consented_at',
+    'consent_date',
+    'datum_souhlasu',
+    'dátum_súhlasu',
+  ]),
+  source('consentSourceColumn', [
+    'consent_source',
+    'source',
+    'zdroj_souhlasu',
+    'zdroj_súhlasu',
+  ]),
+  firstName('firstName', [
+    'first_name',
+    'firstName',
+    'given_name',
+    'name',
+    'jméno',
+    'meno',
+  ]),
+  lastName('lastName', [
+    'last_name',
+    'lastName',
+    'surname',
+    'family_name',
+    'příjmení',
+    'priezvisko',
+  ]);
+
+  const _ContactColumn(this.label, this.aliases);
+  final String label;
+  final List<String> aliases;
+
+  bool matches(String header) => aliases.any(
+    (alias) =>
+        alias.toLowerCase() ==
+        header.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_'),
+  );
+}
+
 class NewsletterContactsDialog extends StatefulWidget {
   const NewsletterContactsDialog({required this.command, super.key});
 
@@ -33,6 +75,10 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   final _input = TextEditingController();
   final _date = TextEditingController();
   final _source = TextEditingController();
+  var _rows = <List<String>>[];
+  var _columnCount = 0;
+  var _hasHeader = false;
+  final _columns = <_ContactColumn, int>{};
   var _contacts = <Map<String, dynamic>>[];
   var _total = 0;
   var _offset = 0;
@@ -116,6 +162,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     }
     try {
       _input.text = utf8.decode(bytes.takeBytes());
+      _readSheet();
     } on FormatException {
       throw const FormatException('invalidFile');
     }
@@ -139,53 +186,101 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     return date.toUtc();
   }
 
-  List<Map<String, String>> _parseContacts() {
-    final raw = _input.text.trim().replaceFirst(RegExp(r'^\uFEFF'), '');
-    if (raw.isEmpty) throw const FormatException('emptyInput');
-    if (raw.length > _maxFileBytes) throw const FormatException('invalidFile');
-    final rows = Csv().decode(raw);
-    if (rows.isEmpty) throw const FormatException('emptyInput');
-    final headers = rows.first
-        .map((column) => column.toString().trim().toLowerCase())
-        .toList();
-    final hasHeader = headers.contains('email');
-    if (hasHeader &&
-        ['email', 'consented_at', 'consent_source'].any(
-          (header) => headers.where((column) => column == header).length > 1,
-        )) {
-      throw const FormatException('invalidRow', null, 1);
+  void _readSheet({bool? hasHeader}) {
+    final raw = _input.text.replaceFirst(RegExp(r'^\uFEFF'), '');
+    var rows = <List<String>>[];
+    if (raw.trim().isNotEmpty && raw.length <= _maxFileBytes) {
+      try {
+        rows = Csv()
+            .decode(raw)
+            .map((row) => row.map((value) => value.toString().trim()).toList())
+            .toList();
+      } on FormatException {
+        // Keep invalid input editable.
+      }
     }
-    final emailIndex = hasHeader ? headers.indexOf('email') : 0;
-    final dateIndex = hasHeader ? headers.indexOf('consented_at') : -1;
-    final sourceIndex = hasHeader ? headers.indexOf('consent_source') : -1;
-    String? valueAt(List<dynamic> row, int index) {
-      if (index < 0 || index >= row.length) return null;
-      final value = row[index].toString().trim();
+    var count = rows.fold(
+      0,
+      (width, row) => row.length > width ? row.length : width,
+    );
+    if (count > 128) {
+      rows = [];
+      count = 0;
+    }
+    final first = rows.firstOrNull ?? const <String>[];
+    final previous = _rows.firstOrNull ?? const <String>[];
+    final sameLayout =
+        count == _columnCount &&
+        (!_hasHeader || first.join('\u0000') == previous.join('\u0000'));
+    final header =
+        hasHeader ??
+        (sameLayout
+            ? _hasHeader
+            : count > 1 ||
+                  first.any(
+                    (value) => _ContactColumn.values.any(
+                      (column) => column.matches(value),
+                    ),
+                  ));
+    setState(() {
+      _rows = rows;
+      _columnCount = count;
+      if (sameLayout && header == _hasHeader) return;
+      _hasHeader = header;
+      _columns.clear();
+      if (count == 1) _columns[_ContactColumn.email] = 0;
+      if (!header) return;
+      for (final column in _ContactColumn.values) {
+        final index = first.indexWhere(column.matches);
+        if (index >= 0 && !_columns.containsValue(index)) {
+          _columns[column] = index;
+        }
+      }
+    });
+  }
+
+  List<Map<String, String>> _parseContacts() {
+    if (_input.text.trim().isEmpty) throw const FormatException('emptyInput');
+    if (_rows.isEmpty) throw const FormatException('invalidFile');
+    if (!_columns.containsKey(_ContactColumn.email)) {
+      throw const FormatException('emailColumnRequired');
+    }
+    String? valueAt(List<String> row, _ContactColumn column) {
+      final index = _columns[column];
+      if (index == null || index >= row.length) return null;
+      final value = row[index];
       return value.isEmpty ? null : value;
     }
 
     final contacts = <Map<String, String>>[];
     final now = DateTime.now();
-    for (var index = hasHeader ? 1 : 0; index < rows.length; index++) {
-      final row = rows[index];
-      if (row.every((value) => value.toString().trim().isEmpty)) continue;
-      final email = valueAt(row, emailIndex);
-      final date = _consentDate(valueAt(row, dateIndex) ?? _date.text.trim());
-      final source = valueAt(row, sourceIndex) ?? _source.text.trim();
-      if ((!hasHeader && row.length != 1) ||
-          email == null ||
+    for (var index = _hasHeader ? 1 : 0; index < _rows.length; index++) {
+      final row = _rows[index];
+      if (row.every((value) => value.isEmpty)) continue;
+      final email = valueAt(row, _ContactColumn.email);
+      final date = _consentDate(
+        valueAt(row, _ContactColumn.date) ?? _date.text.trim(),
+      );
+      final source = valueAt(row, _ContactColumn.source) ?? _source.text.trim();
+      final firstName = valueAt(row, _ContactColumn.firstName);
+      final lastName = valueAt(row, _ContactColumn.lastName);
+      if (email == null ||
           email.length > 254 ||
           !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email) ||
           date == null ||
           date.isAfter(now) ||
           source.isEmpty ||
-          source.runes.length > 200) {
+          source.runes.length > 200 ||
+          !_validName(firstName) ||
+          !_validName(lastName)) {
         throw FormatException('invalidRow', null, index + 1);
       }
       contacts.add({
         'email': email,
         'consentedAt': date.toIso8601String(),
         'source': source,
+        'firstName': ?firstName,
+        'lastName': ?lastName,
       });
       if (contacts.length > _importLimit) {
         throw const FormatException('importLimit');
@@ -195,11 +290,16 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     return contacts;
   }
 
+  bool _validName(String? value) =>
+      value == null ||
+      value.runes.length <= 100 &&
+          !RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(value);
+
   Future<void> _import() async {
     final contacts = _parseContacts();
     final data = {'contacts': contacts, 'consentConfirmed': _consentConfirmed};
     final encoded = jsonEncode(data);
-    if (encoded.length > 55000 || utf8.encode(encoded).length > 80000) {
+    if (utf8.encode(encoded).length > 250000) {
       throw const FormatException('invalidFile');
     }
     final result = await widget.command('importContacts', data);
@@ -212,6 +312,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
       _source.clear();
       _search.clear();
     });
+    _readSheet();
     await _load(0);
     if (mounted) {
       setState(() {
@@ -262,6 +363,171 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     ].where((value) => value.isNotEmpty).join(' · ');
   }
 
+  String _contactName(Map<String, dynamic> contact) => [
+    contact['firstName'],
+    contact['lastName'],
+  ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
+
+  Widget _contactTile(BuildContext context, Map<String, dynamic> contact) {
+    final name = _contactName(contact);
+    final email = contact['email'] as String;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(name.isEmpty ? email : name),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (name.isNotEmpty) Text(email),
+          Text(_contactDetails(context, contact)),
+        ],
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            onPressed: _busy ? null : () => _editNames(contact),
+            tooltip: newsletterContactsText('editNames'),
+            icon: const Icon(Icons.edit_outlined),
+          ),
+          IconButton(
+            onPressed: _busy ? null : () => _remove(contact),
+            tooltip: newsletterContactsText('remove'),
+            icon: const Icon(Icons.person_remove_outlined),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editNames(Map<String, dynamic> contact) async {
+    var first = contact['firstName'] as String? ?? '';
+    var last = contact['lastName'] as String? ?? '';
+    final form = GlobalKey<FormState>();
+    final changes = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text(newsletterContactsText('editNames')),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (label, value, update) in [
+                  ('firstName', first, (String value) => first = value),
+                  ('lastName', last, (String value) => last = value),
+                ])
+                  TextFormField(
+                    initialValue: value,
+                    maxLength: 100,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: update,
+                    validator: (text) => _validName(text?.trim())
+                        ? null
+                        : newsletterContactsText('invalidName'),
+                    decoration: InputDecoration(
+                      labelText: newsletterContactsText(label),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(CommonStrings.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState?.validate() != true) return;
+              Navigator.pop(context, {
+                'contactId': contact['id'],
+                'firstName': first.trim().isEmpty ? null : first.trim(),
+                'lastName': last.trim().isEmpty ? null : last.trim(),
+              });
+            },
+            child: Text(CommonStrings.save),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || changes == null) return;
+    await _run(() async {
+      final result = await widget.command('updateContactNames', changes);
+      await _load(_offset);
+      if (mounted && result['updated'] != true) {
+        setState(() => _error = newsletterContactsText('error'));
+      }
+    });
+  }
+
+  bool get _showColumnMapping =>
+      _columnCount > 1 ||
+      _hasHeader ||
+      (_rows.length > 1 && !(_rows.first.firstOrNull ?? '').contains('@'));
+
+  Widget _columnMapping() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        newsletterContactsText('mapColumns'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(newsletterContactsText('headerRow')),
+        value: _hasHeader,
+        onChanged: _busy ? null : (value) => _readSheet(hasHeader: value),
+      ),
+      for (final field in _ContactColumn.values)
+        InputDecorator(
+          decoration: InputDecoration(
+            labelText: newsletterContactsText(field.label),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              key: ValueKey('newsletter-contact-column-${field.name}'),
+              isExpanded: true,
+              value: _columns[field] ?? -1,
+              onChanged: _busy
+                  ? null
+                  : (index) {
+                      if (index == null) return;
+                      setState(() {
+                        _columns.removeWhere(
+                          (key, value) => key == field || value == index,
+                        );
+                        if (index >= 0) _columns[field] = index;
+                      });
+                    },
+              items: [
+                DropdownMenuItem(
+                  value: -1,
+                  child: Text(newsletterContactsText('skipColumn')),
+                ),
+                for (var index = 0; index < _columnCount; index++)
+                  DropdownMenuItem(
+                    value: index,
+                    child: Text(
+                      _hasHeader &&
+                              index < _rows.first.length &&
+                              _rows.first[index].isNotEmpty
+                          ? '${index + 1} · ${_rows.first[index]}'
+                          : 'NewsletterContacts.columnNumber'.tr(
+                              args: ['${index + 1}'],
+                            ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+
   void _editImport(bool adding) {
     setState(() {
       _adding = adding;
@@ -310,6 +576,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
                 TextField(
                   controller: _input,
                   enabled: !_busy,
+                  onChanged: (_) => _readSheet(),
                   minLines: 3,
                   maxLines: 7,
                   maxLength: _maxFileBytes,
@@ -320,6 +587,10 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (_showColumnMapping) ...[
+                  _columnMapping(),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: _date,
                   enabled: !_busy,
@@ -368,17 +639,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(newsletterContactsText('empty')),
                   ),
-                for (final contact in _contacts)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(contact['email'] as String),
-                    subtitle: Text(_contactDetails(context, contact)),
-                    trailing: IconButton(
-                      onPressed: _busy ? null : () => _remove(contact),
-                      tooltip: newsletterContactsText('remove'),
-                      icon: const Icon(Icons.person_remove_outlined),
-                    ),
-                  ),
+                for (final contact in _contacts) _contactTile(context, contact),
                 if (_total > _pageSize)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,

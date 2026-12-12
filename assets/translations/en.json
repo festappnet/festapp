@@ -6483,6 +6483,18 @@
     "automatic": "The remaining recipients will be queued automatically as capacity becomes available."
   },
   "NewsletterContacts": {
+    "email": "Email",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "consentDateColumn": "Consent date",
+    "consentSourceColumn": "Consent source",
+    "editNames": "Edit name",
+    "invalidName": "Use up to 100 characters without control characters.",
+    "mapColumns": "Match columns",
+    "headerRow": "First row contains column names",
+    "skipColumn": "Ignore column",
+    "columnNumber": "Column {}",
+    "emailColumnRequired": "Select the column containing email addresses.",
     "noEligibleContacts": "The selected sources have no reachable addresses with valid consent.",
     "title": "External contacts",
     "audience": "Recipients",

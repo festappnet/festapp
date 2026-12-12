@@ -6486,6 +6486,18 @@
     "automatic": "Zbývající příjemci se automaticky zařadí do fronty, jakmile se uvolní kapacita."
   },
   "NewsletterContacts": {
+    "email": "E-mail",
+    "firstName": "Jméno",
+    "lastName": "Příjmení",
+    "consentDateColumn": "Datum souhlasu",
+    "consentSourceColumn": "Zdroj souhlasu",
+    "editNames": "Upravit jméno",
+    "invalidName": "Zadejte nejvýše 100 znaků bez řídicích znaků.",
+    "mapColumns": "Přiřazení sloupců",
+    "headerRow": "První řádek obsahuje názvy sloupců",
+    "skipColumn": "Nepoužít",
+    "columnNumber": "Sloupec {}",
+    "emailColumnRequired": "Vyberte sloupec s e-mailovou adresou.",
     "noEligibleContacts": "Ve vybraných zdrojích nejsou žádné dostupné adresy s platným souhlasem.",
     "title": "Externí kontakty",
     "audience": "Příjemci",

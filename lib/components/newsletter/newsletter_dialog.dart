@@ -384,6 +384,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final hasSources = forms.isNotEmpty || (externalCount ?? 0) > 0;
     final senders = _items('senders');
     final message = _preview?['preview'] as Map?;
+    final recipientNames = _preview?['recipientNames'] as List?;
     final capacity = _catalog?['maxRecipients'] as int?;
     final selectedCount = _selectedCount;
     final exceedsCapacity = capacity != null && selectedCount > capacity;
@@ -709,6 +710,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                     recipients: _recipients,
                     selected: _selected,
                     enabled: !_busy,
+                    displayName:
+                        recipientNames == null ||
+                            recipientNames.length != _recipients.length ||
+                            recipientNames.every((name) => name == null)
+                        ? null
+                        : (recipient) =>
+                              recipientNames[int.parse(recipient.id)]
+                                  as String?,
                     onChanged: (changed, selected) => setState(() {
                       for (final recipient in changed) {
                         final address = recipient.address.toLowerCase();

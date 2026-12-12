@@ -6347,6 +6347,18 @@
     "newsletterSettings": "Abrir los ajustes del boletín"
   },
   "NewsletterContacts": {
+    "email": "Correo electrónico",
+    "firstName": "Nombre",
+    "lastName": "Apellidos",
+    "consentDateColumn": "Fecha de consentimiento",
+    "consentSourceColumn": "Fuente del consentimiento",
+    "editNames": "Editar nombre",
+    "invalidName": "Introduce hasta 100 caracteres sin caracteres de control.",
+    "mapColumns": "Asignar columnas",
+    "headerRow": "La primera fila contiene los encabezados",
+    "skipColumn": "No usar",
+    "columnNumber": "Columna {}",
+    "emailColumnRequired": "Selecciona la columna con las direcciones de correo.",
     "noEligibleContacts": "Las fuentes seleccionadas no tienen direcciones disponibles con consentimiento válido.",
     "title": "Contactos externos",
     "audience": "Destinatarios",

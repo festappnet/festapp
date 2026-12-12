@@ -156,7 +156,8 @@ DECLARE o public.occasions; c public.newsletter_campaigns; a public.newsletter_d
  remaining integer; preferred_sender uuid; mask bytea; audience_count integer; confirmation_key text;
 BEGIN
  PERFORM public.require_service_role();
- IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>90000 THEN
+ IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR
+    octet_length(p_input::text)>(CASE WHEN p_action='importContacts' THEN 256000 ELSE 90000 END) THEN
   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
  END IF;
  SELECT * INTO o FROM public.occasions WHERE id=p_occasion FOR SHARE;
@@ -172,7 +173,7 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(o.unit);
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=o.organization FOR SHARE;
- IF p_action IN ('contacts','importContacts','removeContact') THEN
+ IF p_action IN ('contacts','importContacts','updateContactNames','removeContact') THEN
   IF identity IS NULL OR NOT public.newsletter_collection_enabled_internal(o.features) THEN
    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
   END IF;
@@ -290,6 +291,11 @@ BEGIN
    RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object(
     'recipientList',(SELECT coalesce(jsonb_agg(item->'address' ORDER BY pos),'[]'::jsonb)
       FROM jsonb_array_elements(audience) WITH ORDINALITY AS x(item,pos)),
+    -- Resolve names only for display after binding the immutable audience.
+    'recipientNames',(SELECT coalesce(jsonb_agg(nullif(concat_ws(' ',e.first_name,e.last_name),'') ORDER BY pos),'[]'::jsonb)
+      FROM jsonb_array_elements(audience) WITH ORDINALITY AS x(item,pos)
+      LEFT JOIN public.newsletter_external_contacts e ON e.id=(item->>'external_id')::uuid
+       AND e.unit_id=o.unit AND e.organizer_revision=(identity->>'revision')::bigint),
     'maxRecipients',public.newsletter_remaining_internal(a,p_actor,o.unit),'count',jsonb_array_length(audience),
     'previewKey',binding,'content',c.content,'context',render_context,
     'testAvailable',public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL);

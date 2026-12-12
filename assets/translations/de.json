@@ -4180,6 +4180,18 @@
     "privacy": "Datenschutzhinweise"
   },
   "NewsletterContacts": {
+    "email": "E-Mail",
+    "firstName": "Vorname",
+    "lastName": "Nachname",
+    "consentDateColumn": "Einwilligungsdatum",
+    "consentSourceColumn": "Quelle der Einwilligung",
+    "editNames": "Namen bearbeiten",
+    "invalidName": "Geben Sie höchstens 100 Zeichen ohne Steuerzeichen ein.",
+    "mapColumns": "Spalten zuordnen",
+    "headerRow": "Die erste Zeile enthält Spaltennamen",
+    "skipColumn": "Nicht verwenden",
+    "columnNumber": "Spalte {}",
+    "emailColumnRequired": "Wählen Sie die Spalte mit den E-Mail-Adressen aus.",
     "noEligibleContacts": "Die ausgewählten Quellen enthalten keine erreichbaren Adressen mit gültiger Einwilligung.",
     "title": "Externe Kontakte",
     "audience": "Empfänger",

@@ -4184,6 +4184,18 @@
     "privacy": "Informacje o prywatności"
   },
   "NewsletterContacts": {
+    "email": "E-mail",
+    "firstName": "Imię",
+    "lastName": "Nazwisko",
+    "consentDateColumn": "Data zgody",
+    "consentSourceColumn": "Źródło zgody",
+    "editNames": "Edytuj dane osobowe",
+    "invalidName": "Wpisz maksymalnie 100 znaków bez znaków sterujących.",
+    "mapColumns": "Dopasuj kolumny",
+    "headerRow": "Pierwszy wiersz zawiera nazwy kolumn",
+    "skipColumn": "Pomiń kolumnę",
+    "columnNumber": "Kolumna {}",
+    "emailColumnRequired": "Wybierz kolumnę z adresami e-mail.",
     "noEligibleContacts": "Wybrane źródła nie zawierają dostępnych adresów z ważną zgodą.",
     "title": "Kontakty zewnętrzne",
     "audience": "Odbiorcy",

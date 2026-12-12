@@ -706,6 +706,8 @@ void main() {
               'email': 'reader@example.invalid',
               'consentedAt': '2025-03-20T00:00:00.000Z',
               'source': 'Sign-up archive',
+              'firstName': 'Eva',
+              'lastName': 'Horská',
             },
           ]);
           external.add({
@@ -713,6 +715,12 @@ void main() {
             'id': 'external-contact',
           });
           return {'added': 1, 'skipped': 0};
+        case 'updateContactNames':
+          expect(input['contactId'], 'external-contact');
+          expect(input['firstName'], 'Eva');
+          expect(input['lastName'], 'Nová');
+          external.single['lastName'] = input['lastName'];
+          return {'updated': true};
         case 'save':
           expect(input['includeExternal'], isTrue);
           expect(input['formIds'], isEmpty);
@@ -725,6 +733,7 @@ void main() {
         case 'preview':
           return {
             'recipientList': ['reader@example.invalid'],
+            'recipientNames': ['Eva Nová'],
             'count': 1,
             'previewKey': 'external-preview',
             'preview': {
@@ -771,10 +780,32 @@ void main() {
     expect(imports, 0);
     await tester.enterText(
       addresses,
-      'email,consented_at,consent_source\nreader@example.invalid,2025-03-20,Sign-up archive',
+      'email,consented_at,consent_source,Given,Family,Ignored\n'
+      'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
     );
+    await tester.pumpAndSettle();
+    for (final (field, choice) in [
+      ('firstName', '4 · Given'),
+      ('lastName', '5 · Family'),
+    ]) {
+      final dropdown = find.byKey(ValueKey('newsletter-contact-column-$field'));
+      await tester.ensureVisible(dropdown);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice).last);
+      await tester.pumpAndSettle();
+    }
     await tap(tester, newsletterContactsText('import'));
     expect(imports, 1);
+    expect(find.text('Eva Horská'), findsOneWidget);
+    await tester.tap(find.byTooltip(newsletterContactsText('editNames')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, newsletterContactsText('lastName')),
+      'Nová',
+    );
+    await tap(tester, CommonStrings.save);
+    expect(find.text('Eva Nová'), findsOneWidget);
     expect(find.text('reader@example.invalid'), findsOneWidget);
     await tester.tap(find.byTooltip(CommonStrings.close).last);
     await tester.pumpAndSettle();
@@ -791,6 +822,7 @@ void main() {
     await tester.pump();
     await tap(tester, newsletterText('preview'));
     expect(find.text('reader@example.invalid'), findsOneWidget);
+    expect(find.text('Eva Nová'), findsOneWidget);
     await tap(tester, 'reader@example.invalid');
     expect(
       tester

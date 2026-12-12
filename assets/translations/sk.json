@@ -4502,6 +4502,18 @@
     "automatic": "Zvyšní príjemcovia sa automaticky zaradia do radu, keď sa uvoľní kapacita."
   },
   "NewsletterContacts": {
+    "email": "E-mail",
+    "firstName": "Meno",
+    "lastName": "Priezvisko",
+    "consentDateColumn": "Dátum súhlasu",
+    "consentSourceColumn": "Zdroj súhlasu",
+    "editNames": "Upraviť meno",
+    "invalidName": "Zadajte najviac 100 znakov bez riadiacich znakov.",
+    "mapColumns": "Priradenie stĺpcov",
+    "headerRow": "Prvý riadok obsahuje názvy stĺpcov",
+    "skipColumn": "Nepoužiť",
+    "columnNumber": "Stĺpec {}",
+    "emailColumnRequired": "Vyberte stĺpec s e-mailovou adresou.",
     "noEligibleContacts": "Vo vybraných zdrojoch nie sú žiadne dostupné adresy s platným súhlasom.",
     "title": "Externé kontakty",
     "audience": "Príjemcovia",

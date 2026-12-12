@@ -5,6 +5,8 @@ CREATE TABLE public.newsletter_external_contacts (
  unit_id bigint NOT NULL REFERENCES public.units(id) ON DELETE CASCADE,
  organizer_revision bigint NOT NULL,
  email text NOT NULL CHECK (public.email_address_is_valid(email)),
+ first_name text CHECK (length(first_name) BETWEEN 1 AND 100 AND first_name !~ '[[:cntrl:]]'),
+ last_name text CHECK (length(last_name) BETWEEN 1 AND 100 AND last_name !~ '[[:cntrl:]]'),
  email_digest bytea GENERATED ALWAYS AS (extensions.digest(lower(email),'sha256')) STORED,
  consented_at timestamptz NOT NULL,
  source text NOT NULL CHECK (length(source) BETWEEN 1 AND 200 AND source ~ '[^[:space:]]'),
@@ -57,22 +59,50 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.newsletter_suppress_internal(bigint,bytea) FROM PUBLIC,anon,authenticated,service_role;
 
+-- The optional names are contact metadata only, never consent or delivery inputs.
+CREATE OR REPLACE FUNCTION public.newsletter_contact_name_internal(p_value jsonb)
+RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path=public,extensions AS $$
+DECLARE v_name text;
+BEGIN
+ IF p_value IS NULL OR p_value='null'::jsonb THEN RETURN NULL; END IF;
+ v_name:=p_value#>>'{}';
+ IF jsonb_typeof(p_value)<>'string' OR v_name ~ E'[\u0001-\u001F\u007F-\u009F]' THEN
+  RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+ END IF;
+ v_name:=nullif(regexp_replace(v_name,'^[[:space:]]+|[[:space:]]+$','','g'),'');
+ IF length(v_name)>100 THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
+ RETURN v_name;
+END $$;
+REVOKE ALL ON FUNCTION public.newsletter_contact_name_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.newsletter_external_command_internal(
  p_actor uuid,p_unit bigint,p_identity jsonb,p_action text,p_input jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE v_offset integer; query text; v_digest bytea; v_revision bigint:=(p_identity->>'revision')::bigint;
- added integer:=0; row_data jsonb; address text; proof text; consent_time timestamptz;
+ added integer:=0; row_data jsonb; address text; proof text; consent_time timestamptz; given_name text; family_name text;
 BEGIN
  IF p_action='contacts' THEN
   v_offset:=coalesce((p_input->>'offset')::integer,0);
   query:=lower(btrim(coalesce(p_input->>'search','')));
   IF v_offset<0 OR length(query)>254 THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
   RETURN (WITH matches AS MATERIALIZED (
-    SELECT id,email,source,consented_at FROM public.newsletter_external_eligible_internal(p_unit,p_identity)
+    SELECT id,email,first_name,last_name,source,consented_at FROM public.newsletter_external_eligible_internal(p_unit,p_identity)
     WHERE strpos(lower(email),query)>0
+       OR strpos(lower(concat_ws(' ',first_name,last_name)),query)>0
+       OR strpos(lower(concat_ws(' ',last_name,first_name)),query)>0
    ) SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),'contacts',
-     coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at)
+     coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,
+      'firstName',first_name,'lastName',last_name)
       ORDER BY lower(email),id),'[]')) FROM (SELECT * FROM matches ORDER BY lower(email),id LIMIT 100 OFFSET v_offset) page);
+ ELSIF p_action='updateContactNames' THEN
+  IF NOT (p_input ?& ARRAY['contactId','firstName','lastName']) OR p_input->>'contactId' IS NULL THEN
+   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+  END IF;
+  given_name:=public.newsletter_contact_name_internal(p_input->'firstName');
+  family_name:=public.newsletter_contact_name_internal(p_input->'lastName');
+  UPDATE public.newsletter_external_contacts SET first_name=given_name,last_name=family_name
+   WHERE unit_id=p_unit AND organizer_revision=v_revision AND id=(p_input->>'contactId')::uuid;
+  RETURN jsonb_build_object('updated',FOUND);
  ELSIF p_action='removeContact' THEN
   SELECT email_digest INTO v_digest FROM public.newsletter_external_contacts
    WHERE unit_id=p_unit AND organizer_revision=v_revision AND id=(p_input->>'contactId')::uuid;
@@ -99,14 +129,16 @@ BEGIN
      OR row_data->>'consentedAt' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?Z$' THEN
    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
   END IF;
+  given_name:=public.newsletter_contact_name_internal(row_data->'firstName');
+  family_name:=public.newsletter_contact_name_internal(row_data->'lastName');
   consent_time:=(row_data->>'consentedAt')::timestamptz;
   IF consent_time>clock_timestamp() THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
   v_digest:=extensions.digest(lower(address),'sha256');
   PERFORM pg_advisory_xact_lock(public.newsletter_recipient_lock_key_internal(p_unit,v_digest));
   IF EXISTS(SELECT FROM public.newsletter_optouts WHERE unit_id=p_unit AND email_digest=v_digest)
      OR EXISTS(SELECT FROM public.email_suppressions WHERE recipient=lower(address)) THEN CONTINUE; END IF;
-  INSERT INTO public.newsletter_external_contacts(unit_id,organizer_revision,email,consented_at,source,imported_by)
-   VALUES(p_unit,v_revision,address,consent_time,proof,p_actor) ON CONFLICT DO NOTHING;
+  INSERT INTO public.newsletter_external_contacts(unit_id,organizer_revision,email,first_name,last_name,consented_at,source,imported_by)
+   VALUES(p_unit,v_revision,address,given_name,family_name,consent_time,proof,p_actor) ON CONFLICT DO NOTHING;
   IF FOUND THEN added:=added+1; END IF;
  END LOOP;
  RETURN jsonb_build_object('added',added,'skipped',jsonb_array_length(p_input->'contacts')-added);
