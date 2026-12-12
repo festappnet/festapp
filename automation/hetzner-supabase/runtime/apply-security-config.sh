@@ -2,7 +2,10 @@
 # Narrow Caddy-only activation. Does not touch Auth, functions, DB or Compose.
 set -euo pipefail
 fail() { echo "ERROR: $*" >&2; exit 1; }
-[[ "${FESTAPP_SECURITY_CONFIG_ACK:-}" == 'reload-approved-storage-body-cap' ]] || fail 'explicit runtime activation acknowledgement required'
+case "${FESTAPP_SECURITY_CONFIG_ACK:-}" in
+  reload-approved-storage-body-cap|reload-approved-newsletter-unsubscribe-redaction) ;;
+  *) fail 'explicit runtime activation acknowledgement required' ;;
+esac
 [[ $EUID == 0 && $(hostname -s) == festapp-supabase-rehearsal-01 ]] || fail 'unexpected runtime host'
 [[ $# == 2 && $2 =~ ^[a-f0-9]{64}$ && -f $1 ]] || fail 'usage: apply-security-config.sh candidate-Caddyfile sha256'
 readonly CANDIDATE="$(realpath "$1")"

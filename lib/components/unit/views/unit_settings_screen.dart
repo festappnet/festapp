@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 
 import '../../payments/payment_policy_settings.dart';
+import '../../organizer_email/organizer_email_senders_dialog.dart';
 
 import 'package:festapp_core/communication_tone.dart';
 
@@ -921,6 +922,18 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                         onTap: () =>
                             context.router.push(const UnitLegalProfileRoute()),
                       ),
+                    ),
+                  if (!_isLoading &&
+                      _unit.id != null &&
+                      RightsService.hasCapability(
+                        AuthorizationCapabilities.unitLegalProfileWrite,
+                      ))
+                    ListTile(
+                      leading: const Icon(Icons.alternate_email),
+                      title: Text(organizerSenderText('title')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          showOrganizerEmailSenders(context, _unit.id!),
                     ),
                   if (!_isLoading) ...[
                     const SizedBox(height: 16),

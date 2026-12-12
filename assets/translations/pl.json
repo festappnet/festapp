@@ -103,6 +103,8 @@
     "roomCheckFailed": "Nie udało się sprawdzić dostępności zakwaterowania. Spróbuj ponownie."
   },
   "BuyerEmail": {
+    "marketingNewsletterHint": "Do wiadomości marketingowych użyj newslettera. Wiadomości do kupujących służą do przekazywania informacji o zamówieniu lub wydarzeniu.",
+    "newsletterSettings": "Otwórz ustawienia newslettera",
     "open": "Napisz do kupujących",
     "openRegistrants": "Napisz do zapisanych",
     "unavailable": "Wysyłka zbiorcza jest teraz niedostępna",
@@ -4100,5 +4102,36 @@
     "invalid": "Wpisz prawidłową wartość.",
     "requestApproval": "Poproś o zgodę na Meta CAPI",
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
+  },
+  "FormNewsletter": {
+    "featureTitle": "Zapisy na newsletter",
+    "featureDescription": "Umożliwia włączenie zapisu na newsletter w ustawieniach poszczególnych formularzy zamówień.",
+    "title": "Newsletter",
+    "enabled": "Zaproponuj zapis na newsletter",
+    "help": "Przy potwierdzaniu zamówienia kupujący mogą zapisać się na newsletter zweryfikowanego organizatora.",
+    "privacyUrl": "Adres informacji o prywatności",
+    "invalidUrl": "Wpisz prawidłowy adres zaczynający się od https://.",
+    "export": "Pobierz kontakty jako CSV",
+    "consent": "Wyrażam zgodę na otrzymywanie wiadomości i ofert od {organizer} pocztą elektroniczną. Mogę wycofać zgodę w dowolnym momencie.",
+    "privacy": "Informacje o prywatności"
+  },
+  "OrganizerEmailSender": {
+    "title": "Nadawcy e-maili",
+    "verificationRequired": "Najpierw zweryfikuj organizatora.",
+    "invalidAddress": "Wpisz poprawny adres e-mail we własnej domenie.",
+    "addressLimit": "Osiągnięto limit adresów nadawców.",
+    "error": "Nie udało się wczytać lub zapisać danych nadawcy.",
+    "address": "Adres e-mail we własnej domenie",
+    "add": "Dodaj nadawcę",
+    "orderDefault": "Nadawca e-maili o zamówieniach",
+    "platform": "Adres Festapp",
+    "verified": "Zweryfikowano",
+    "verifyDns": "Sprawdź DNS",
+    "txtPending": "Dodaj rekord TXT w DNS i wybierz Sprawdź DNS.",
+    "dkimPending": "Dodaj wskazane rekordy CNAME. Po ich opublikowaniu ponownie wybierz Sprawdź DNS.",
+    "domainInUse": "Ta domena jest już używana w innej konfiguracji nadawcy.",
+    "remove": "Usuń nadawcę",
+    "newsletter": "Zezwól na wysyłkę newslettera",
+    "refresh": "Odśwież"
   }
 }

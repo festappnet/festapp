@@ -1,5 +1,7 @@
+import 'package:url_launcher/url_launcher.dart';
 import '../models/holder_models/form_ticket_model.dart';
 import '../widgets_view/product_buyer_inputs.dart';
+
 import 'package:fstapp/components/discount_codes/discount_summary.dart';
 import 'package:festapp_core/payments.dart';
 
@@ -34,6 +36,8 @@ class OrderPreviewScreen extends StatefulWidget {
   final double totalPrice;
   final Map<String, dynamic>? discount;
   final VoidCallback onSendPressed;
+  final String? newsletterPrivacyUrl;
+  final ValueChanged<bool>? onNewsletterChanged;
   final VoidCallback? onClose;
   final String? tone;
   final VerifiedOrganizationIdentity? organizationIdentity;
@@ -51,6 +55,8 @@ class OrderPreviewScreen extends StatefulWidget {
     required this.totalPrice,
     this.discount,
     required this.onSendPressed,
+    this.newsletterPrivacyUrl,
+    this.onNewsletterChanged,
     this.onClose,
     this.tone,
     this.organizationIdentity,
@@ -71,6 +77,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
   late final FormPaymentOptions _paymentOptions;
   late final String _quotedCurrency;
   String? _paymentMethod;
+  bool _newsletterOptIn = false;
 
   @override
   void initState() {
@@ -188,6 +195,33 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                                 setState(() => _paymentMethod = method),
                           ),
                           const SizedBox(height: 16),
+                        ],
+                        if (widget.newsletterPrivacyUrl != null &&
+                            widget.organizationIdentity != null) ...[
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: _newsletterOptIn,
+                            title: Text(
+                              FormStrings.newsletterConsent(
+                                widget.organizationIdentity!.legalName,
+                              ),
+                            ),
+                            onChanged: (value) {
+                              final checked = value == true;
+                              setState(() => _newsletterOptIn = checked);
+                              widget.onNewsletterChanged?.call(checked);
+                            },
+                          ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: () => launchUrl(
+                                Uri.parse(widget.newsletterPrivacyUrl!),
+                              ),
+                              child: Text(FormStrings.newsletter('privacy')),
+                            ),
+                          ),
                         ],
                         Center(
                           child: ConstrainedBox(

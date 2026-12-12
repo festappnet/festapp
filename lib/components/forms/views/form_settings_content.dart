@@ -1,3 +1,10 @@
+import 'dart:convert';
+
+import 'package:file_saver/file_saver.dart';
+import 'package:fstapp/services/exception_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../newsletter/newsletter_dialog.dart';
 import '../../occasion_settings/occasion_feature_navigation.dart';
 import '../form_payment_timing.dart';
 import 'payment_timing_overview.dart';
@@ -124,6 +131,8 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     _paymentConnections,
     _titleController.text,
     _measurementEnabled,
+    _newsletterEnabled,
+    _newsletterPrivacyController.text,
     _linkController.text,
     _deadlineDaysController.text,
     _startingNumberController.text,
@@ -151,11 +160,13 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
   final _paymentMethodSection = ExpansibleController();
   final _transferSection = ExpansibleController();
   final _customerEmailSection = ExpansibleController();
+  final _newsletterSection = ExpansibleController();
   Iterable<ExpansibleController> get _sections => [
     _publicLinkSection,
     _paymentMethodSection,
     _transferSection,
     _customerEmailSection,
+    _newsletterSection,
   ];
 
   final _transferDetailKey = GlobalKey();
@@ -165,11 +176,13 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
   final _symbolPolicyField = GlobalKey<FormFieldState<String>>();
   final _startingNumberField = GlobalKey<FormFieldState<String>>();
   final _reminderField = GlobalKey<FormFieldState<String>>();
+  final _newsletterPrivacyField = GlobalKey<FormFieldState<String>>();
   final _linkFocus = FocusNode();
   final _deadlineFocus = FocusNode();
   final _symbolPolicyFocus = FocusNode();
   final _startingNumberFocus = FocusNode();
   final _reminderFocus = FocusNode();
+  final _newsletterPrivacyFocus = FocusNode();
   int _formReadGeneration = 0;
   bool _saving = false;
 
@@ -195,6 +208,9 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
   String _communicationTone = 'inherit';
 
   bool _measurementEnabled = false;
+  bool _newsletterEnabled = false;
+  bool _exportingNewsletter = false;
+  final _newsletterPrivacyController = TextEditingController();
   bool get _metaCapiEnabled =>
       _form?.definition.measurementStatus?['meta_purchase_enabled'] == true;
 
@@ -318,6 +334,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
   void dispose() {
     RightsService.occasionLinkModelNotifier.removeListener(_changed);
     _bankChanges.removeListener(_bankConnectionChanged);
+    _newsletterPrivacyController.dispose();
     _titleController.dispose();
     _linkController.dispose();
     _deadlineDaysController.dispose();
@@ -333,6 +350,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
       _symbolPolicyFocus,
       _startingNumberFocus,
       _reminderFocus,
+      _newsletterPrivacyFocus,
     ]) {
       focus.dispose();
     }
@@ -462,6 +480,11 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
       _paymentRecipientLoading = false;
       _loadRecipientIfNeeded();
 
+      final newsletter = _form!.definition.data?[FormMetadata.metaNewsletter];
+      _newsletterEnabled = newsletter is Map && newsletter['enabled'] == true;
+      _newsletterPrivacyController.text = newsletter is Map
+          ? newsletter['privacy_url'] as String? ?? ''
+          : '';
       final analytics = _form!.definition.data?['analytics'];
       _measurementEnabled = analytics is Map && analytics['enabled'] == true;
       _savedLink = _form!.definition.link;
@@ -583,6 +606,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
         (_symbolPolicyField, _transferSection, _symbolPolicyFocus),
         (_startingNumberField, _transferSection, _startingNumberFocus),
         (_reminderField, _customerEmailSection, _reminderFocus),
+        (_newsletterPrivacyField, _newsletterSection, _newsletterPrivacyFocus),
       ]) {
         if (invalid.contains(key.currentState)) {
           _revealField(section, key, focus);
@@ -640,6 +664,17 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     if (!_showPaymentQrInEmail ||
         metadata.containsKey(FormMetadata.metaShowPaymentQrInEmail)) {
       metadata[FormMetadata.metaShowPaymentQrInEmail] = _showPaymentQrInEmail;
+    }
+
+    if (_newsletterEnabled ||
+        metadata.containsKey(FormMetadata.metaNewsletter)) {
+      final privacyUrl = _newsletterPrivacyController.text.trim();
+      metadata[FormMetadata.metaNewsletter] = {
+        'enabled': _newsletterEnabled,
+        'privacy_url': FormMetadata.isNewsletterPrivacyUrl(privacyUrl)
+            ? privacyUrl
+            : null,
+      };
     }
 
     if (metadata.containsKey('payments') ||
@@ -1823,6 +1858,126 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     );
   }
 
+  Future<void> _exportNewsletter(int formId) async {
+    setState(() => _exportingNewsletter = true);
+    try {
+      await ExceptionHandler.guardVoid(
+        context,
+        futureFunction: () async {
+          final rows = <String>['email,consented_at'];
+          final emails = <String>{};
+          var after = 0;
+          while (mounted) {
+            final page = await Supabase.instance.client.rpc<List<dynamic>>(
+              'get_form_newsletter_contacts',
+              params: {'p_form': formId, 'p_after': after},
+            );
+            for (final contact in page) {
+              final email = contact['email'] as String;
+              if (emails.add(email.toLowerCase())) {
+                final safeEmail = RegExp(r'^[=+@\-\s]').hasMatch(email)
+                    ? "'$email"
+                    : email;
+                final escaped = safeEmail.replaceAll('"', '""');
+                rows.add('"$escaped",${contact['consented_at']}');
+              }
+            }
+            if (page.length < 250) break;
+            after = page.last['order_id'] as int;
+          }
+          if (!mounted || _form?.definition.id != formId) return;
+          await FileSaver.instance.saveFile(
+            name: 'newsletter-$formId',
+            bytes: Uint8List.fromList(utf8.encode(rows.join('\r\n'))),
+            fileExtension: 'csv',
+            mimeType: MimeType.csv,
+          );
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _exportingNewsletter = false);
+    }
+  }
+
+  bool get _newsletterCollectionAvailable {
+    final occasion = RightsService.currentOccasion();
+    return occasion != null &&
+        occasion.id == _form?.definition.occasionId &&
+        FeatureService.isFeatureEnabled(
+          FeatureConstants.newsletterCollection,
+          features: occasion.features,
+        );
+  }
+
+  Widget _buildNewsletterSettings() {
+    final definition = _form!.definition;
+    final id = definition.id;
+    return FormSettingsSection(
+      title: FormStrings.newsletter('title'),
+      controller: _newsletterSection,
+      children: [
+        if (_newsletterCollectionAvailable &&
+            definition.occasionId != null &&
+            RightsService.hasCapability(
+              AuthorizationCapabilities.unitLegalProfileWrite,
+            ) &&
+            RightsService.hasCapability(AuthorizationCapabilities.ordersRead))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) =>
+                    NewsletterDialog(occasionId: definition.occasionId!),
+              ),
+              child: Text(newsletterText('title')),
+            ),
+          ),
+        if (_newsletterCollectionAvailable)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(FormStrings.newsletter('enabled')),
+            subtitle: Text(FormStrings.newsletter('help')),
+            value: _newsletterEnabled,
+            onChanged: _canEdit
+                ? (value) => setState(() => _newsletterEnabled = value)
+                : null,
+          ),
+        if (_newsletterCollectionAvailable && _newsletterEnabled)
+          TextFormField(
+            key: _newsletterPrivacyField,
+            focusNode: _newsletterPrivacyFocus,
+            controller: _newsletterPrivacyController,
+            enabled: _canEdit,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              labelText: FormStrings.newsletter('privacyUrl'),
+            ),
+            onChanged: (_) => _changed(),
+            validator: (value) =>
+                FormMetadata.isNewsletterPrivacyUrl(value?.trim())
+                ? null
+                : FormStrings.newsletter('invalidUrl'),
+          ),
+        if (id != null &&
+            definition.data?.containsKey(FormMetadata.metaNewsletter) == true &&
+            RightsService.hasCapability(
+              AuthorizationCapabilities.participantsContactsRead,
+            ))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              onPressed: _exportingNewsletter
+                  ? null
+                  : () => _exportNewsletter(id),
+              child: Text(FormStrings.newsletter('export')),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildMeasurementSettings(BuildContext context) => FormSettingsSection(
     title: FormStrings.measurementTitle,
     children: [
@@ -1910,6 +2065,12 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
                             _buildPaymentSummary(context),
                             const Divider(),
                             _buildCustomerEmailSettings(context),
+                            if (_newsletterCollectionAvailable ||
+                                form.definition.data?.containsKey(
+                                      FormMetadata.metaNewsletter,
+                                    ) ==
+                                    true)
+                              _buildNewsletterSettings(),
                             CustomerSelfServiceSettings(
                               form: form,
                               canEdit: _canEdit,

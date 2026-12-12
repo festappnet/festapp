@@ -44,6 +44,9 @@ Widget buildFeatureSettingsEditor(
     // Rules belong to individual forms, not the occasion feature draft.
     return Text(FeaturesStrings.customerSelfServiceDescription);
   }
+  if (feature.code == FeatureConstants.newsletterCollection) {
+    return Text(FeaturesStrings.newsletterCollectionDescription);
+  }
   if (feature is TicketFeature) {
     return TicketSettings(
       key: ValueKey(feature.layout),

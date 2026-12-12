@@ -1,0 +1,148 @@
+import { getSupabaseUser, supabaseAdmin } from "../_shared/supabaseUtil.ts";
+import {
+  emailPayloadHash,
+  openEmail,
+  sealEmail,
+} from "../_shared/emailPayload.ts";
+import {
+  type NewsletterDraft,
+  normalizeNewsletterDraft,
+  renderNewsletter,
+} from "../_shared/newsletterEmail.ts";
+
+const headers = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Cache-Control": "no-store",
+};
+const response = (status: number, body: unknown) =>
+  Response.json(body, { status, headers });
+const invalid = () => response(400, { code: "newsletter_invalid_input" });
+const isUUID = (v: unknown) =>
+  typeof v === "string" &&
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+const keys: Record<string, string[]> = {
+  list: [],
+  get: ["campaignId"],
+  stop: ["campaignId"],
+  save: ["campaignId", "revision", "title", "formIds", "senderId", "draft"],
+  preview: ["campaignId", "revision"],
+  test: ["campaignId", "revision", "requestId"],
+  confirm: [
+    "campaignId",
+    "revision",
+    "requestId",
+    "previewKey",
+    "confirmedCount",
+  ],
+
+};
+
+async function readInput(req: Request) {
+  const reader = req.body?.pipeThrough(
+    new TextDecoderStream("utf-8", { fatal: true }),
+  ).getReader();
+  if (!reader) return null;
+  let body = "";
+  for (;;) {
+    const entry = await reader.read();
+    if (entry.done) return JSON.parse(body);
+    body += entry.value;
+    if (body.length > 56000) {
+      await reader.cancel();
+      return null;
+    }
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers });
+  if (req.method !== "POST") {
+    return response(405, { code: "method_not_allowed" });
+  }
+  const authorization = req.headers.get("Authorization");
+  let actor;
+  try {
+    actor = authorization?.startsWith("Bearer ")
+      ? (await getSupabaseUser(authorization))?.user?.id
+      : null;
+  } catch {
+    return response(401, { code: "authentication_required" });
+  }
+  if (!actor) return response(401, { code: "authentication_required" });
+  let input;
+  try {
+    input = await readInput(req);
+  } catch {
+    return invalid();
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return invalid();
+  }
+  const { action, occasionId, ...payload } = input;
+  if (
+    typeof action !== "string" || !Object.hasOwn(keys, action) ||
+    !Number.isSafeInteger(occasionId) || occasionId <= 0 ||
+    !Object.keys(payload).every((key) => keys[action].includes(key)) ||
+    (keys[action].includes("campaignId") && !isUUID(payload.campaignId)) ||
+    (keys[action].includes("requestId") && !isUUID(payload.requestId)) ||
+    (keys[action].includes("revision") &&
+      (!Number.isSafeInteger(payload.revision) || payload.revision < 0)) ||
+    (payload.senderId != null && !isUUID(payload.senderId))
+  ) return invalid();
+  if (
+    action === "confirm" && (!Number.isSafeInteger(payload.confirmedCount) ||
+      !/^[0-9a-f]{64}$/.test(payload.previewKey ?? ""))
+  ) return invalid();
+  try {
+    if (action === "save") {
+      const draft = normalizeNewsletterDraft(payload.draft);
+      if (
+        !draft || typeof payload.title !== "string" ||
+        payload.title.length > 160 ||
+        !Array.isArray(payload.formIds) || payload.formIds.length < 1 ||
+        payload.formIds.length > 30 ||
+        !payload.formIds.every((id: unknown) =>
+          typeof id === "number" && Number.isSafeInteger(id) && id > 0
+        )
+      ) return invalid();
+      delete payload.draft;
+      payload.content = await sealEmail(draft);
+      payload.contentHash = await emailPayloadHash(JSON.stringify(draft));
+    }
+    const { data, error } = await supabaseAdmin.rpc("newsletter_command", {
+      p_actor: actor,
+      p_occasion: occasionId,
+      p_action: action,
+      p_input: payload,
+    });
+    if (error) {
+      const status = /^PT(?:400|403|404|409|422|429)$/.test(error.code)
+        ? Number(error.code.slice(2))
+        : 500;
+      return response(status, {
+        code: status === 500 ? "newsletter_command_failed" : error.message,
+      });
+    }
+    if (action === "preview" || action === "get") {
+      const { content, context, ...result } = data;
+      const draft = await openEmail<NewsletterDraft>(content);
+      if (action === "get") return response(200, { ...result, draft });
+      const preview = renderNewsletter(draft, context, "", null);
+      return response(200, {
+        ...result,
+        preview: {
+          html: preview.html,
+          text: preview.text,
+          subject: preview.subject,
+          from: preview.from,
+        },
+      });
+    }
+    return response(200, data);
+  } catch {
+    return response(500, { code: "newsletter_command_failed" });
+  }
+});

@@ -13,7 +13,10 @@ const bankAndStripe = () => ({
 });
 
 // Drives the real preview and submission of FormPage and returns the payload sent to the network.
-async function submitThroughPreview(t, { url = 'https://example.test/form/test', payments, totalPrice = 123, choose = null }) {
+async function submitThroughPreview(t, {
+  url = 'https://example.test/form/test', payments, totalPrice = 123, choose = null,
+  newsletter = null, optIn = false,
+}) {
   const dom = new JSDOM('<body><div id="form-page-container"><form></form></div></body>', { url });
   global.window = dom.window; global.document = dom.window.document;
   global.HTMLElement = dom.window.HTMLElement; global.CustomEvent = dom.window.CustomEvent;
@@ -41,7 +44,11 @@ async function submitThroughPreview(t, { url = 'https://example.test/form/test',
     awaitPendingReservations: async () => {}, captureReservationCapability: () => null, completeReservation: () => {},
   };
   page.cleanup = () => {}; page.renderForm = () => {};
-  const model = { visibleFields: [], relatedFields: [], communicationTone: 'formal', payments };
+  const model = {
+    visibleFields: [], relatedFields: [], communicationTone: 'formal', payments,
+    data: { newsletter },
+    organizationIdentity: { unitId: 7, revision: 3, legalName: 'Horizon Theatre' },
+  };
   await page.handlePreview(document.querySelector('form'), model);
   await page._previewModulePromise;
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -51,10 +58,17 @@ async function submitThroughPreview(t, { url = 'https://example.test/form/test',
     const radio = overlay.querySelector(`input[name=payment_method][value=${choose}]`);
     radio.checked = true; radio.dispatchEvent(new window.Event('change'));
   }
+  const optInBox = overlay.querySelector('#newsletter-opt-in');
+  if (optInBox) {
+    assert.equal(optInBox.checked, false);
+    assert.equal(optInBox.required, false);
+    assert.match(optInBox.labels[0].textContent, /Horizon Theatre/);
+    if (optIn) optInBox.click();
+  }
   overlay.querySelector('.btn-submit-order').click();
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(submitted.length, 1);
-  return { payload: submitted[0], radios };
+  return { payload: submitted[0], radios, offersNewsletter: !!optInBox };
 }
 
 test('bank chosen next to a ready card provider is submitted as bank', async t => {
@@ -92,4 +106,26 @@ test('a free order offers no method and submits none', async t => {
   const { payload, radios } = await submitThroughPreview(t, { payments: bankAndStripe(), totalPrice: 0 });
   assert.deepEqual(radios, []);
   assert.equal('payment_method' in payload, false);
+});
+
+const privacyUrl = 'https://horizon.example/privacy';
+
+test('a checkout can be submitted without signing up for the newsletter', async t => {
+  const { payload, offersNewsletter } = await submitThroughPreview(t, {
+    payments: bankAndStripe(), totalPrice: 0,
+    newsletter: { enabled: true, privacy_url: privacyUrl },
+  });
+  assert.equal(offersNewsletter, true);
+  assert.equal('newsletterConsent' in payload, false);
+});
+
+test('newsletter opt-in submits the policy and organizer shown in checkout', async t => {
+  const { payload, offersNewsletter } = await submitThroughPreview(t, {
+    url: 'https://example.test/form/test?embed=1', payments: bankAndStripe(), totalPrice: 0,
+    newsletter: { enabled: true, privacy_url: privacyUrl }, optIn: true,
+  });
+  assert.equal(offersNewsletter, true);
+  assert.deepEqual(payload.newsletterConsent, {
+    version: 1, unitId: 7, organizerRevision: 3, privacyUrl, locale: 'en',
+  });
 });

@@ -18,12 +18,19 @@ CREATE FUNCTION pg_temp.legal_data() RETURNS jsonb LANGUAGE sql AS $$
  SELECT '{"legalName":"  Kulturní spolek  ","countryCode":"cz","registrationNumber":"27074358","address":{"street":"Dlouhá 1","city":"Praha","postalCode":"11000"},"contactEmail":"PUBLIC@example.invalid","website":"https://example.invalid"}'::jsonb;
 $$;
 DO $$
-DECLARE x jsonb:=pg_temp.legal_fixture(); un bigint:=(x->>'unit')::bigint; oc bigint; f bigint; oid bigint; offer uuid; r jsonb; identity jsonb; token text:=repeat('e',64); link text:=gen_random_uuid()::text; keys text[];
+DECLARE x jsonb:=pg_temp.legal_fixture(); un bigint:=(x->>'unit')::bigint; oc bigint; f bigint; oid bigint; newsletter_order bigint; choice jsonb; offer uuid; r jsonb; identity jsonb; token text:=repeat('e',64); link text:=gen_random_uuid()::text; keys text[];
 BEGIN
  INSERT INTO public.occasions(title,unit,organization,link,start_time,end_time,features) VALUES('Legal public',un,(x->>'organization')::bigint,gen_random_uuid()::text,now(),now()+interval '1 day','[]') RETURNING id INTO oc;
  INSERT INTO public.forms(occasion,link,is_open) VALUES(oc,link,true) RETURNING id INTO f;
  PERFORM public.reserve_public_link_internal('form',f,link,true);
  PERFORM assert_true(public.get_verified_unit_identity_internal(un) IS NULL,'missing profile is private');
+ BEGIN
+   PERFORM public.apply_occasion_settings_intent_internal_v1(oc,
+    '{"feature_changes":[{"code":"newsletter_collection","is_enabled":true}]}');
+   RAISE EXCEPTION 'unverified organizer enabled newsletter signup';
+ EXCEPTION WHEN SQLSTATE 'PT403' THEN
+   IF SQLERRM<>'newsletter_organizer_verification_required' THEN RAISE; END IF;
+ END;
  PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
  PERFORM assert_true(public.get_verified_unit_identity_internal(un) IS NULL,'draft is private');
  PERFORM public.submit_unit_verification(un,1);
@@ -38,6 +45,132 @@ BEGIN
  PERFORM assert_eq(r->>'code','200'::text,'open form succeeds');
  PERFORM assert_eq(r#>'{data,organizationIdentity}',identity,'open form identity');
  PERFORM assert_false(r::text LIKE '%SECRET-%','no private review leakage');
+ UPDATE public.forms SET data=public.apply_form_settings_internal(data,
+   '{"newsletter":{"enabled":true,"privacy_url":"https://example.invalid/privacy"}}') WHERE id=f;
+ INSERT INTO eshop.orders(id,occasion,form,order_symbol,order_sequence,state,price,data)
+ VALUES(nextval('eshop.orders_id_seq'),oc,f,'1A2C3E4F6G',2,'ordered',0,'{"email":"buyer@example.invalid"}')
+ RETURNING id INTO newsletter_order;
+ choice:=jsonb_build_object('version',1,'unitId',un,'organizerRevision',identity->'revision',
+   'privacyUrl','https://example.invalid/privacy','locale','cs');
+ PERFORM assert_false(public.get_effective_form_data(f)?'newsletter','event-level default hides signup on the public form');
+ PERFORM public.capture_form_newsletter_consent_internal(newsletter_order,choice);
+ PERFORM assert_false(EXISTS(SELECT FROM public.form_newsletter_consents WHERE order_id=newsletter_order),
+   'event-level flag blocks a stale or fabricated opt-in');
+ UPDATE public.occasions SET features=public.apply_occasion_settings_intent_internal_v1(oc,
+   '{"feature_changes":[{"code":"newsletter_collection","is_enabled":true}]}')->'features' WHERE id=oc;
+ PERFORM assert_true(public.get_effective_form_data(f)?'newsletter','public form projects signup after activation');
+ PERFORM public.capture_form_newsletter_consent_internal(newsletter_order,NULL);
+ PERFORM public.capture_form_newsletter_consent_internal(newsletter_order,choice||'{"privacyUrl":"https://old.example.invalid/"}');
+ PERFORM assert_false(EXISTS(SELECT FROM public.form_newsletter_consents WHERE order_id=newsletter_order),
+   'missing or stale consent creates no contact');
+ PERFORM public.capture_form_newsletter_consent_internal(newsletter_order,choice);
+ PERFORM public.capture_form_newsletter_consent_internal(newsletter_order,choice);
+ PERFORM assert_eq((SELECT count(*) FROM public.form_newsletter_consents WHERE order_id=newsletter_order),
+   1::bigint,'accepted choice is recorded once');
+ PERFORM set_config('request.jwt.claim.sub',x->>'outsider',true);
+ BEGIN
+   PERFORM public.get_form_newsletter_contacts(f);
+   RAISE EXCEPTION 'newsletter export exposed an unrelated form';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor) VALUES(oc,(x->>'editor')::uuid,true);
+ PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
+ PERFORM assert_eq(public.get_form_newsletter_contacts(f)#>>'{0,email}','buyer@example.invalid'::text,
+   'authorized organizer can export the original buyer contact');
+ -- Exercise the production command, immutable preview, sender restrictions and withdrawal.
+ DECLARE
+   actor uuid:=(x->>'manager')::uuid; campaign uuid:=gen_random_uuid(); request_id uuid:=gen_random_uuid();
+   result jsonb; argument jsonb; queued public.email_messages; recipient_id uuid; token_text text;
+   sender_id uuid; challenge text; lease uuid:=gen_random_uuid(); order_message uuid;
+ BEGIN
+   INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(oc,actor,true);
+   INSERT INTO public.newsletter_delivery_activation(organization,default_from,max_recipients,max_daily)
+   VALUES((x->>'organization')::bigint,'news@news.example.invalid',5,10);
+   PERFORM set_config('request.jwt.claim.sub',x->>'outsider',true);
+   BEGIN
+     PERFORM public.manage_organizer_email_senders(un,'list');
+     RAISE EXCEPTION 'cross-tenant sender settings access';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+   result:=public.manage_organizer_email_senders(un,'request','{"address":"info@example.invalid"}')#>'{senders,0}';
+   PERFORM assert_eq(result->>'verified','false'::text,'custom sender starts unverified');
+   PERFORM assert_eq(result->>'dnsName','_festapp-newsletter.example.invalid'::text,'domain proof uses the sender domain');
+   sender_id:=(result->>'id')::uuid; challenge:=result->>'dnsValue';
+   BEGIN
+     PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
+     RAISE EXCEPTION 'unverified sender was set for order mail';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   PERFORM set_config('request.jwt.claim.role','service_role',true);
+   argument:=jsonb_build_object('campaignId',campaign,'revision',0,'title','Newsletter fixture',
+     'formIds',jsonb_build_array(f),'senderId',result->'id','contentHash',repeat('c',64),'content','{}'::jsonb);
+   BEGIN
+     PERFORM public.newsletter_command(actor,oc,'save',argument);
+     RAISE EXCEPTION 'unverified sender was selectable';
+   EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+   END;
+   PERFORM assert_true(public.stage_organizer_email_sender_dkim(sender_id,challenge,
+      (SELECT jsonb_agg(jsonb_build_object(
+        'name',repeat(prefix,24)||'._domainkey.example.invalid',
+        'value',repeat(prefix,24)||'.dkim.eu-central-1.amazonses.com'))
+       FROM unnest(ARRAY['a','b','c']) AS prefix)),
+      'regional Easy DKIM records can be staged');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
+   PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
+   result:=public.enqueue_email('order_update',jsonb_build_object('organization',x->>'organization','occasion',oc,'unit',un),
+      'buyer@example.invalid','{}',gen_random_uuid()::text,'TICKET_ORDER_UPDATE',now(),NULL,newsletter_order);
+   order_message:=(result->>'message_id')::uuid;
+   UPDATE public.email_messages SET lease_token=lease,lease_until=clock_timestamp()+interval '1 minute',workflow_state='preparing'
+    WHERE message_id=order_message;
+   PERFORM assert_eq(public.get_organizer_order_email_sender(order_message,lease)#>>'{sender,address}',
+     'info@example.invalid'::text,'leased order resolves the approved organizer sender');
+   PERFORM assert_true(public.get_organizer_order_email_sender(order_message,gen_random_uuid()) IS NULL,'unrelated lease is denied');
+   PERFORM public.manage_organizer_email_senders(un,'newsletter',jsonb_build_object('senderId',sender_id,'enabled',false));
+   BEGIN
+     PERFORM public.newsletter_command(actor,oc,'save',argument);
+     RAISE EXCEPTION 'address scoped to orders was selectable for a newsletter';
+   EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+   END;
+   PERFORM public.manage_organizer_email_senders(un,'disable',jsonb_build_object('senderId',sender_id));
+   PERFORM assert_eq(public.get_organizer_order_email_sender(order_message,lease)->'sender','null'::jsonb,
+     'disabled sender falls back for order mail');
+   result:=public.newsletter_command(actor,oc,'save',argument-'senderId');
+   PERFORM assert_eq(result->>'state','draft'::text,'campaign saved');
+   argument:=jsonb_build_object('campaignId',campaign,'revision',1);
+   result:=public.newsletter_command(actor,oc,'preview',argument);
+   PERFORM assert_eq(result->>'count','1'::text,'only the opted-in address is counted');
+   argument:=argument||jsonb_build_object('requestId',request_id,'previewKey',result->'previewKey','confirmedCount',1);
+   result:=public.newsletter_command(actor,oc,'confirm',argument);
+   PERFORM assert_eq(result->>'state','queued'::text,'approved preview queues campaign');
+   PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+   SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=campaign;
+   SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
+   PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
+   PERFORM assert_true(public.email_intent_valid(queued),'newsletter is sendable before withdrawal');
+   token_text:=public.newsletter_token_internal(recipient_id);
+   PERFORM public.withdraw_newsletter_consent(token_text);
+   PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks a prepared or queued newsletter');
+   PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
+   PERFORM assert_eq(public.get_form_newsletter_contacts(f),'[]'::jsonb,
+    'contact export immediately respects withdrawal');
+   UPDATE public.form_newsletter_consents SET consented_at=clock_timestamp()+interval '1 second' WHERE order_id=newsletter_order;
+   PERFORM public.withdraw_newsletter_consent(token_text);
+   PERFORM assert_true(public.email_intent_valid(queued),'token replay does not retract new consent');
+   PERFORM public.newsletter_command(actor,oc,'stop',jsonb_build_object('campaignId',campaign));
+   PERFORM assert_false(public.email_intent_valid(queued),'stopped campaign cannot send');
+   PERFORM set_config('request.jwt.claim.role','',true);
+   PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
+ END;
+ UPDATE public.occasions SET features=public.apply_occasion_settings_intent_internal_v1(oc,
+   '{"feature_changes":[{"code":"newsletter_collection","is_enabled":false}]}')->'features' WHERE id=oc;
+ PERFORM assert_false(public.get_effective_form_data(f)?'newsletter','disabling the feature hides signup again');
+ PERFORM assert_eq(public.get_form_newsletter_contacts(f)#>>'{0,email}','buyer@example.invalid'::text,
+   'disabling signup preserves existing consent evidence');
+ UPDATE eshop.orders SET data='{"email":"corrected@example.invalid"}' WHERE id=newsletter_order;
+ PERFORM assert_eq(public.get_form_newsletter_contacts(f),'[]'::jsonb,
+   'checkout email repair does not transfer newsletter consent');
+ PERFORM set_config('request.jwt.claim.sub','',true);
  UPDATE public.forms SET is_open=false WHERE id=f;
  r:=public.get_form_by_link(link)::jsonb;
  PERFORM assert_eq(r->>'code','400'::text,'closed form reduced');

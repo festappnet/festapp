@@ -54,6 +54,95 @@
           "aws:RequestedRegion": "eu-central-1"
         }
       }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ses:SendEmail",
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:identity/news.vstupenky.online",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ses:FromAddress": "newsletter@news.vstupenky.online",
+          "aws:RequestedRegion": "eu-central-1"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ses:GetEmailIdentity",
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:identity/news.vstupenky.online"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "ses:GetConfigurationSetEventDestinations",
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1"
+        }
+      }
+    },
+    {
+      "Sid": "SendWithVerifiedOrganizerIdentity",
+      "Effect": "Allow",
+      "Action": [
+        "ses:SendEmail",
+        "ses:GetEmailIdentity"
+      ],
+      "Resource": "arn:aws:ses:eu-central-1:274371802740:identity/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1",
+          "aws:ResourceTag/FestappPurpose": "organizer-email"
+        }
+      }
+    },
+    {
+      "Sid": "UseOrganizerDeliveryConfigurationSets",
+      "Effect": "Allow",
+      "Action": "ses:SendEmail",
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-organizer-transactional"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1"
+        },
+        "StringNotLike": {
+          "ses:FromAddress": [
+            "*@festapp.net",
+            "*@*.festapp.net",
+            "*@vstupenky.online",
+            "*@*.vstupenky.online"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReadOrganizerDeliveryConfigurationSets",
+      "Effect": "Allow",
+      "Action": "ses:GetConfigurationSetEventDestinations",
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-organizer-transactional"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1"
+        }
+      }
     }
   ]
 }

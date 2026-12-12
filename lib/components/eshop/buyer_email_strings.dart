@@ -3,6 +3,10 @@ import 'package:easy_localization/easy_localization.dart';
 import '../features/feature_service.dart';
 
 class BuyerEmailStrings {
+  static String get marketingNewsletterHint =>
+      'BuyerEmail.marketingNewsletterHint'.tr();
+  static String get newsletterSettings => 'BuyerEmail.newsletterSettings'.tr();
+
   static String _text(String key) => 'BuyerEmail.$key'.tr();
   static String get open => FeatureService.usesTicketTerminology()
       ? _text('open')

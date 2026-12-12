@@ -299,6 +299,10 @@ export const emailVariableContract = {
     }
   },
   "templates": {
+    "NEWSLETTER": [
+      "greeting",
+      "occasionTitle"
+    ],
     "BUYER_NOTICE": [
       "buyerNoticeHeading",
       "greeting",

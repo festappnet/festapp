@@ -702,6 +702,9 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'customer_order_changes/policy_schema.sql':['eshop.customer_order_change_policies'],
       'presale_content/archive.sql':['public.form_presale_content_archive'],
       'eshop_forms/form_pages.sql':['public.form_pages'],
+      'eshop_forms/newsletter_consent.sql':['public.form_newsletter_consents','public.newsletter_optouts'],
+      'newsletter/schema.sql':['delivery_activation','campaigns','unsubscribe_tokens','token_secret','runs','recipients'].map(name=>'public.newsletter_'+name),
+      'organizer_email/schema.sql':['public.organizer_email_senders','public.organizer_email_sender_defaults'],
       'notification_center/prepared_schema.sql':['projection_scopes','view_members','member_subjects','batch_summaries','summary_scopes','group_repairs','views','view_rows'].map(n=>'public.notification_center_'+n),
     };
     for(const [source,relations] of Object.entries(reviewedPrivateSources)){
@@ -750,6 +753,9 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     before.columnGrants=before.columnGrants.filter(g=>!(g.table_schema==='eshop'&&g.table_name==='bank_sync_health'&&g.column_name==='notified_at'));
     const emailColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id');
     for(const column_name of ['notification_dispatch_id','buyer_email_batch_id']) expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
+    const attemptColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_attempts'&&g.column_name==='attempt_id');
+    assert.equal(attemptColumnTemplate.length,8);
+    for(const column_name of ['submitted_from','sender_resolution']) expectedColumns.push(...attemptColumnTemplate.map(g=>({...g,column_name})));
     const bankColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='bank_sync_connections'&&g.column_name==='bank_account_id');
     for(const column_name of ['failure_observed_at','failure_since','observation_id','refund_rf_verified']) expectedColumns.push(...bankColumnTemplate.map(g=>({...g,column_name})));
     const bankInboxColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='bank_sync_inbox'&&g.column_name==='resolution');

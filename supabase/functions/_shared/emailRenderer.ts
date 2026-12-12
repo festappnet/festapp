@@ -1,3 +1,5 @@
+import { prepareOrganizerOrderSender } from "./organizerOrderSender.ts";
+import { newsletterUnsubscribeUrl, renderNewsletter, type NewsletterContext, type NewsletterDraft } from "./newsletterEmail.ts";
 import { type BuyerDraft, type BuyerEmailContext, renderBuyerEmail } from "./buyerEmail.ts";
 import { openEmail } from "./emailPayload.ts";
 import { showPaymentQrInEmail } from "./qrCodePayment.ts";
@@ -129,6 +131,18 @@ export async function renderQueuedEmail(
   input: EmailRow,
   buyerContextRpc = emailRpc,
 ): Promise<{ prepared: PreparedEmail; postAction: Record<string, unknown> }> {
+  if (input.message_kind === "newsletter") {
+    const context: (NewsletterContext & { content: Record<string, string>; test: boolean; token: string }) | null =
+      await buyerContextRpc("get_newsletter_render_context", {
+        p_message: input.message_id, p_token: input.lease_token,
+      });
+    if (!context) throw new Error("newsletter_intent_invalid");
+    return {
+      prepared: renderNewsletter(await openEmail<NewsletterDraft>(context.content), context,
+        input.recipient, context.test ? null : newsletterUnsubscribeUrl(context.token, context.locale), context.test),
+      postAction: { tracking_policy: "disabled" },
+    };
+  }
   if (input.message_kind === "buyer_notice") {
     const context: (BuyerEmailContext & { content: Record<string, string>; test: boolean }) | null =
       await buyerContextRpc("get_buyer_email_render_context", {
@@ -289,7 +303,7 @@ export async function renderQueuedEmail(
     const overviewUrl = overviewContext?.url ?? null;
     const overviewActions = overviewContext?.allowedActions ?? [];
     return {
-      prepared: await renderEmail({
+      prepared: await prepareOrganizerOrderSender(await renderEmail({
         to: row.recipient,
         templateCode: row.code,
         requiredLinks: overviewRequiredLinks(overviewUrl, lang, overviewActions),
@@ -306,7 +320,7 @@ export async function renderQueuedEmail(
         replyTo: reply_to,
         attachments: delivery.attachments,
         ticketBlock: delivery.html + walletHtml,
-      }),
+      }), row, emailRpc),
       postAction: {
         ...((overviewUrl || walletHtml) ? { tracking_policy: "disabled" } : {}),
         wallet_fingerprint: walletFingerprint,
@@ -396,7 +410,7 @@ export async function renderQueuedEmail(
     }>`,
   });
   return {
-    prepared,
+    prepared: await prepareOrganizerOrderSender(prepared, row, emailRpc),
     postAction: {
       tracking_policy: overviewUrl ? "disabled" : safeClickTracking(
           prepared.html,

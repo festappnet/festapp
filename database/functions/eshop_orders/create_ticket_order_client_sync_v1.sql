@@ -72,13 +72,17 @@ BEGIN
   END IF;
   SELECT COALESCE(array_agg(ou."user"),'{}'::uuid[]) INTO v_before_users
     FROM public.occasion_users ou WHERE ou.occasion=v_occasion;
-  v_result:=public.create_ticket_order_internal_v1((public.strip_payment_sources_internal(p_order)-ARRAY['checkoutOrigin','discount_command_id','metaPurchaseConsent'])||CASE WHEN p_order ? 'discount' THEN jsonb_build_object('discount_command_id',p_command_id) ELSE '{}'::jsonb END);
+  v_result:=public.create_ticket_order_internal_v1((public.strip_payment_sources_internal(p_order)-ARRAY['checkoutOrigin','discount_command_id','metaPurchaseConsent','newsletterConsent'])||CASE WHEN p_order ? 'discount' THEN jsonb_build_object('discount_command_id',p_command_id) ELSE '{}'::jsonb END);
   IF COALESCE((v_result->>'code')::integer,500)<>200 THEN
     RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',
       CASE WHEN COALESCE((v_result->>'code')::integer,500) BETWEEN 100 AND 599
         THEN (v_result->>'code')::integer ELSE 400 END,v_result); END IF;
   IF p_context IS NULL AND p_order ? 'metaPurchaseConsent' THEN
     PERFORM public.capture_meta_purchase_consent_internal((v_result#>>'{order,id}')::bigint,p_order->'metaPurchaseConsent');
+  END IF;
+  IF p_context IS NULL AND p_order ? 'newsletterConsent' THEN
+    PERFORM public.capture_form_newsletter_consent_internal((v_result#>>'{order,id}')::bigint,
+      p_order->'newsletterConsent');
   END IF;
   PERFORM public.attach_checkout_origin_internal((v_result#>>'{order,id}')::bigint,v_origin);
   PERFORM public.attach_provider_order_source_internal((v_result#>>'{order,id}')::bigint,p_command_id,p_order);

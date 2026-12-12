@@ -101,6 +101,8 @@
     "roomCheckFailed": "Die Verfügbarkeit der Unterkunft konnte nicht geprüft werden. Versuchen Sie es erneut."
   },
   "BuyerEmail": {
+    "marketingNewsletterHint": "Verwenden Sie Newsletter für Werbung. Nachrichten an Käufer sind für Informationen zu ihrer Bestellung oder Veranstaltung bestimmt.",
+    "newsletterSettings": "Newsletter-Einstellungen öffnen",
     "open": "Käufer anschreiben",
     "openRegistrants": "Angemeldete anschreiben",
     "unavailable": "Serien-E-Mails sind derzeit nicht verfügbar",
@@ -4096,5 +4098,36 @@
     "invalid": "Geben Sie einen gültigen Wert ein.",
     "requestApproval": "Freigabe für Meta CAPI anfragen",
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
+  },
+  "FormNewsletter": {
+    "featureTitle": "Newsletter-Anmeldung",
+    "featureDescription": "Ermöglicht die Newsletter-Anmeldung in den Einstellungen einzelner Bestellformulare.",
+    "title": "Newsletter",
+    "enabled": "Newsletter-Anmeldung anbieten",
+    "help": "Beim Abschließen der Bestellung können Käufer dem Newsletter des verifizierten Veranstalters zustimmen.",
+    "privacyUrl": "Link zu den Datenschutzhinweisen",
+    "invalidUrl": "Geben Sie eine gültige Adresse ein, die mit https:// beginnt.",
+    "export": "Kontakte als CSV herunterladen",
+    "consent": "Ich möchte Neuigkeiten und Angebote von {organizer} per E-Mail erhalten. Ich kann meine Einwilligung jederzeit widerrufen.",
+    "privacy": "Datenschutzhinweise"
+  },
+  "OrganizerEmailSender": {
+    "title": "E-Mail-Absender",
+    "verificationRequired": "Verifizieren Sie zuerst den Veranstalter.",
+    "invalidAddress": "Geben Sie eine gültige E-Mail-Adresse Ihrer Domain ein.",
+    "addressLimit": "Das Limit für Absenderadressen wurde erreicht.",
+    "error": "Die Absenderdaten konnten nicht geladen oder gespeichert werden.",
+    "address": "E-Mail-Adresse Ihrer Domain",
+    "add": "Absender hinzufügen",
+    "orderDefault": "Absender für Bestell-E-Mails",
+    "platform": "Festapp-Adresse",
+    "verified": "Verifiziert",
+    "verifyDns": "DNS prüfen",
+    "txtPending": "Fügen Sie den TXT-Eintrag zum DNS hinzu und wählen Sie DNS prüfen.",
+    "dkimPending": "Fügen Sie die aufgeführten CNAME-Einträge hinzu und wählen Sie nach der Veröffentlichung erneut DNS prüfen.",
+    "domainInUse": "Diese Domain wird bereits von einer anderen Absenderkonfiguration verwendet.",
+    "remove": "Absender entfernen",
+    "newsletter": "Für Newsletter zulassen",
+    "refresh": "Aktualisieren"
   }
 }

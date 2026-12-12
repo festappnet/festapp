@@ -94,6 +94,10 @@ class FeatureService {
       ),
       DepositFeature(code: FeatureConstants.deposit, isEnabled: false),
       SimpleFeature(code: FeatureConstants.discountCodes, isEnabled: false),
+      SimpleFeature(
+        code: FeatureConstants.newsletterCollection,
+        isEnabled: false,
+      ),
       SimpleFeature(code: FeatureConstants.blueprint, isEnabled: false),
 
       // These features are only added to the list if the app is supported.

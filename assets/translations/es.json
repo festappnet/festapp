@@ -6261,5 +6261,40 @@
     "rejected": "Meta rechazó una compra. Compruebe el conjunto de datos y el sitio web.",
     "retry": "El envío falló temporalmente; hay otro intento programado.",
     "invalid": "Introduzca un valor válido."
+  },
+  "FormNewsletter": {
+    "featureTitle": "Suscripción al boletín",
+    "featureDescription": "Permite ofrecer la suscripción al boletín en la configuración de cada formulario de pedido.",
+    "title": "Boletín",
+    "enabled": "Ofrecer la suscripción al boletín",
+    "help": "Al confirmar el pedido, los compradores pueden suscribirse al boletín del organizador verificado.",
+    "privacyUrl": "URL del aviso de privacidad",
+    "invalidUrl": "Introduce una dirección válida que empiece por https://.",
+    "export": "Descargar contactos en CSV",
+    "consent": "Acepto recibir novedades y ofertas de {organizer} por correo electrónico. Puedo retirar mi consentimiento en cualquier momento.",
+    "privacy": "Aviso de privacidad"
+  },
+  "BuyerEmail": {
+    "marketingNewsletterHint": "Usa el boletín para mensajes de marketing. Usa los mensajes a compradores para informarles sobre su pedido o evento.",
+    "newsletterSettings": "Abrir los ajustes del boletín"
+  },
+  "OrganizerEmailSender": {
+    "title": "Remitentes de correo",
+    "verificationRequired": "Verifica primero la identidad del organizador.",
+    "invalidAddress": "Introduce un correo válido de tu propio dominio.",
+    "addressLimit": "Se ha alcanzado el límite de remitentes.",
+    "error": "No se pudieron cargar o guardar los datos del remitente.",
+    "address": "Correo de tu dominio",
+    "add": "Añadir remitente",
+    "orderDefault": "Remitente de los correos de pedidos",
+    "platform": "Dirección de Festapp",
+    "verified": "Verificado",
+    "verifyDns": "Verificar DNS",
+    "txtPending": "Añade el registro TXT al DNS y selecciona Verificar DNS.",
+    "dkimPending": "Añade los registros CNAME indicados. Cuando se publiquen, selecciona Verificar DNS de nuevo.",
+    "domainInUse": "Este dominio ya está en uso por otra configuración de remitente.",
+    "remove": "Eliminar remitente",
+    "newsletter": "Permitir para boletines",
+    "refresh": "Actualizar"
   }
 }

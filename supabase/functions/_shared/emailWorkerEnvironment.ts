@@ -2,7 +2,7 @@
 const payloadWorkers = new Set([
   'apple-wallet', 'auth-email-hook', 'buyer-email', 'confirm-account-deletion',
   'customer-order-access', 'customer-order-changes', 'google-auth-callback',
-  'google-auth-complete', 'google-auth-start', 'manage-member-access',
+  'google-auth-complete', 'google-auth-start', 'manage-member-access', 'newsletter',
   'organizer-contact', 'payment-checkout', 'payment-connect', 'payment-reconcile',
   'payment-return', 'payment-webhook', 'process-email-queue', 'register',
   'request-account-deletion', 'sale-opening-notifications', 'send-app-links',
@@ -43,7 +43,11 @@ export function emailWorkerEnvironment(
     if (name.startsWith('FESTAPP_MONITORING_')) return false;
     if (name === 'EMAIL_PAYLOAD_KEY') return payloadWorkers.has(service);
     if (service === 'buyer-email' && (name === 'AUTH_EMAIL_HOOK_SECRET' || name === 'EMAIL_SNS_TOPIC_ARN')) return false;
-    if (name.startsWith('EMAIL_SES_')) return service === 'process-email-queue';
+    if (name.startsWith('EMAIL_SES_PROVISIONER_')) return service === 'organizer-email-sender';
+    if (service === 'organizer-email-sender' && ['EMAIL_SES_REGION', 'EMAIL_SES_ACCOUNT_ID'].includes(name)) return true;
+    if (name.startsWith('EMAIL_SES_') || name === 'NEWSLETTER_UNSUBSCRIBE_URL') {
+      return service === 'process-email-queue';
+    }
     if (name.startsWith('BANKSYNC_CONTROL_KEY')) return control;
     if (name === 'BANKSYNC_TENANT_ADMIN_KEY') return control || service === 'fetch-transactions' || service === 'notification-center-maintain';
     if (name === 'BANKSYNC_WEBHOOK_SECRET') return service === 'bank-sync-webhook';

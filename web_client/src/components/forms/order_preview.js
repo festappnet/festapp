@@ -38,6 +38,12 @@ if (typeof document !== 'undefined') {
 export class OrderPreview {
 
     static show(form, formModel, priceData, onConfirm, onClose, precalculatedPayload = null, presentation = {}) {
+        const newsletter = formModel.data?.newsletter;
+        const identity = formModel.organizationIdentity;
+        const privacyUrl = newsletter?.privacy_url;
+        const newsletterAvailable = presentation.newsletter === true && identity &&
+            newsletter?.enabled === true && typeof privacyUrl === 'string' &&
+            /^https:\/\/[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:[/?#][^\s]*)?$/i.test(privacyUrl);
         const previousFocus = document.activeElement;
         // 1. Calculate and Prepare Data
         const data = { ...OrderPreview._prepareData(form, formModel, priceData, precalculatedPayload, presentation), presentation, paged: Boolean(formModel.pages?.length) };
@@ -53,6 +59,16 @@ export class OrderPreview {
 
         const restoreScroll = preserveCheckoutScroll();
         overlay.innerHTML = OrderPreview._render(data);
+        if (newsletterAvailable) {
+            const consent = LocalizationService.tr('FormNewsletter.consent').replace('{organizer}', () => identity.legalName);
+            overlay.querySelector('[data-newsletter]').innerHTML = htmlText`
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="newsletter-opt-in">
+                    <label class="form-check-label" for="newsletter-opt-in">${consent}</label>
+                </div>
+                <a href="${privacyUrl}" target="_blank" rel="noopener noreferrer">${LocalizationService.tr('FormNewsletter.privacy')}</a>
+            `.toString();
+        }
         const paymentOptions = { ...formPaymentOptions(formModel.payments, isEmbed() ? 'embed' : 'web'), hasTickets: data.hasTickets };
         const paymentSubmit = overlay.querySelector('.btn-submit-order');
         let paymentChoice = {selected:null};
@@ -164,6 +180,9 @@ export class OrderPreview {
                  // A quote exists only for a method the picker actually offered.
                  if (onConfirm && (data.totalPrice <= 0 || paymentChoice.selected)) onConfirm(overlay, paymentType, paymentChoice.selected || 'bank', paymentChoice.selected ? {
                      amountMinor:Math.round(data.totalPrice*100),currency:data.currency,connectionId:paymentOptions.providers[paymentChoice.selected]?.recipient?.connectionId,surface:isEmbed()?'embed':'web',
+                 } : null, newsletterAvailable && overlay.querySelector('#newsletter-opt-in')?.checked ? {
+                     version: 1, unitId: identity.unitId, organizerRevision: identity.revision,
+                     privacyUrl, locale: LocalizationService.currentLocale,
                  } : null);
             };
         }
@@ -690,7 +709,7 @@ export class OrderPreview {
              </div>
         `;
 
-        html += `<section data-payment-methods style="padding:16px;min-width:0;overflow-wrap:anywhere"></section></div>`; // Close Body
+        html += `<section data-payment-methods style="padding:16px;min-width:0;overflow-wrap:anywhere"></section><div data-newsletter class="preview-newsletter"></div></div>`; // Close Body
 
         // Actions
         // Determine Tone and Ticket Status from FormModel? passing it??

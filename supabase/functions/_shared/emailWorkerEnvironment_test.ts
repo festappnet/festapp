@@ -126,3 +126,17 @@ Deno.test("caller-scoped workers receive only public inputs and runtime metadata
     })), expected);
   }
 });
+
+Deno.test("organizer SES provisioning and email delivery use separate credentials", () => {
+  const provisioner = {
+    EMAIL_SES_PROVISIONER_ACCESS_KEY_ID: "provision-access",
+    EMAIL_SES_PROVISIONER_SECRET_ACCESS_KEY: "provision-secret",
+    EMAIL_SES_PROVISIONER_SESSION_TOKEN: "provision-session",
+  };
+  const shared = { EMAIL_SES_ACCOUNT_ID: "123456789012", EMAIL_SES_REGION: "eu-central-1" };
+  const sender = { EMAIL_SES_ACCESS_KEY_ID: "send-access", EMAIL_SES_SECRET_ACCESS_KEY: "send-secret" };
+  const environment = { ...shared, ...provisioner, ...sender };
+  assertEquals(Object.fromEntries(emailWorkerEnvironment("organizer-email-sender", environment)), { ...shared, ...provisioner });
+  assertEquals(Object.fromEntries(emailWorkerEnvironment("process-email-queue", environment)), { ...shared, ...sender });
+  assertEquals(emailWorkerEnvironment("newsletter", environment), []);
+});

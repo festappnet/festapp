@@ -782,6 +782,17 @@ class _FormPageState extends State<FormPage> {
         _isOrderPreviewVisible = true;
       });
 
+      final identity = form!.organizationIdentity;
+      final newsletterPrivacyUrl =
+          identity != null &&
+              !joinsWaitlist &&
+              _offerId == null &&
+              !form!.demoSimulation &&
+              !_previewOnly
+          ? FormMetadata.newsletterPrivacyUrl(form!.definition.data)
+          : null;
+      var newsletterOptIn = false;
+
       final confirmed =
           await showModalBottomSheet<bool>(
             context: context,
@@ -791,7 +802,9 @@ class _FormPageState extends State<FormPage> {
               return Theme(
                 data: _buildFormTheme(context),
                 child: OrderPreviewScreen(
-                  organizationIdentity: form?.organizationIdentity,
+                  organizationIdentity: identity,
+                  newsletterPrivacyUrl: newsletterPrivacyUrl,
+                  onNewsletterChanged: (value) => newsletterOptIn = value,
                   formHolder: formHolder!,
                   totalPrice: confirmedTotal,
                   discount: confirmedDiscount,
@@ -801,7 +814,19 @@ class _FormPageState extends State<FormPage> {
                   joinsWaitlist: joinsWaitlist,
                   onSendPressed: joinsWaitlist
                       ? () => Navigator.of(sheetContext).pop(true)
-                      : () => _sendOrder(confirmedDiscount),
+                      : () => _sendOrder(
+                          confirmedDiscount,
+                          newsletterConsent: newsletterOptIn && identity != null
+                              ? {
+                                  'version': 1,
+                                  'unitId': identity.unitId,
+                                  'organizerRevision': identity.revision,
+                                  'privacyUrl': newsletterPrivacyUrl,
+                                  'locale': Localizations.localeOf(sheetContext)
+                                      .languageCode,
+                                }
+                              : null,
+                        ),
                   onClose: () => Navigator.of(context).pop(),
                   tone: form!
                       .definition
@@ -830,7 +855,10 @@ class _FormPageState extends State<FormPage> {
     if (_scrollController.hasClients) _scrollController.jumpTo(0.0);
   }
 
-  Future<void> _sendOrder(Map<String, dynamic>? confirmedDiscount) async {
+  Future<void> _sendOrder(
+    Map<String, dynamic>? confirmedDiscount, {
+    Map<String, dynamic>? newsletterConsent,
+  }) async {
     if (_isLoading ||
         formHolder == null ||
         form == null ||
@@ -861,6 +889,8 @@ class _FormPageState extends State<FormPage> {
       };
     // Shared by checkout and waitlist offer acceptance below.
     data.addAll(formHolder!.orderSubmissionFields(paymentSurface()));
+    if (newsletterConsent != null)
+      data['newsletterConsent'] = newsletterConsent;
     formResult = data;
     await submittingController.rememberReservation();
     final submittedCapability = submittingController.capability;

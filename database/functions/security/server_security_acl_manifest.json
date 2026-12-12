@@ -45,6 +45,51 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_organizer_order_email_sender(uuid,uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.manage_organizer_email_senders(bigint,text,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.stage_organizer_email_sender_dkim(uuid,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.verify_organizer_email_sender(uuid,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.withdraw_newsletter_consent(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_newsletter_render_context(uuid,uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.newsletter_command(uuid,bigint,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.can_enable_newsletter_collection(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.confirm_ticket_to_used_v1(bigint,text,text)": {
       "anon": true,
       "authenticated": true,
@@ -2890,6 +2935,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.get_form_newsletter_contacts(bigint,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.get_sale_opening_subscribers(bigint,uuid,integer)": {
       "anon": false,
       "authenticated": true,
@@ -4118,6 +4168,12 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/organizer_email/order_delivery.sql",
+    "database/functions/organizer_email/settings.sql",
+    "database/functions/organizer_email/provisioning.sql",
+    "database/functions/newsletter/delivery.sql",
+    "database/functions/newsletter/commands.sql",
+    "database/functions/eshop_forms/newsletter_consent.sql",
     "database/functions/eshop_orders/registration_revision.sql",
     "database/functions/eshop_orders/registration_products.sql",
     "database/functions/emails/organizer_contact.sql",

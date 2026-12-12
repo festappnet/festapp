@@ -53,7 +53,12 @@ def check_routes(container):
                      for match in route.get('match', []))]
     assert auth['match'] == [{'path': ['/auth/v1', '/auth/v1/*']}]
     assert upstreams(auth['handle']) == [f'127.0.0.1:{BROKER_PORT}']
-    assert sorted(upstreams(public['routes'])) == sorted([f'127.0.0.1:{BROKER_PORT}', '127.0.0.1:8000'])
+    unsubscribe, = [route for route in objects(public['routes']) if 'handle' in route and upstreams(route['handle'])
+                    and route.get('match') == [{'path': ['/functions/v1/newsletter-unsubscribe']}]]
+    assert upstreams(unsubscribe['handle']) == ['127.0.0.1:8000']
+    assert sorted(upstreams(public['routes'])) == sorted([
+        f'127.0.0.1:{BROKER_PORT}', '127.0.0.1:8000', '127.0.0.1:8000',
+    ])
     assert upstreams(admin['routes']) == ['127.0.0.1:8000']
 
 
@@ -102,6 +107,14 @@ def check_live(container):
         }
     denied = probe(container, PUBLIC_PORT, '/auth/v1/signup', 'POST', body='{}')
     assert 'HTTP/1.1 403' in denied.stderr
+
+    token = 'ab' * 32
+    route = '/functions/v1/newsletter-unsubscribe'
+    unsubscribe = probe(container, PUBLIC_PORT, route + '?token=' + token,
+                        headers=['--header', 'X-Festapp-Newsletter-Token: injected'])
+    assert unsubscribe.returncode == 0 and unsubscribe.stdout == f'{token}|{route}'
+    logs = docker('logs', container, capture_output=True, check=True)
+    assert token not in logs.stdout + logs.stderr
 
 
 def check_native(container, auth_address, rest_address, fixture, envoy_image):
@@ -182,6 +195,7 @@ http://:8000 {
         query grant_type=password
     }
     respond @password `{"user":{"id":"3701bf94-2c2e-4892-a0dc-5f133013df4c"},"source":"{http.request.header.X-Festapp-Client-IP}"}` 200
+    respond /functions/v1/newsletter-unsubscribe "{http.request.header.X-Festapp-Newsletter-Token}|{http.request.uri}" 200
     respond "upstream-fixture" 200
 }
 '''))
