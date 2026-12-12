@@ -275,18 +275,29 @@ BEGIN
  -- Exercise both released RPC signatures with the same genuinely issued view capability.
  SELECT * INTO STRICT payment_before FROM eshop.payment_info WHERE id=o.payment_info;
  UPDATE eshop.payment_info SET data=coalesce(data,'{}')||'{"payment_policy":{"mode":"none"}}',deadline=NULL,deposit_deadline=NULL WHERE id=o.payment_info;
+ PERFORM set_config('request.jwt.claim.role','anon',true);
  SET LOCAL ROLE anon;
  PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'errorCode','PAYMENT_CLIENT_UPDATE_REQUIRED','legacy overview refuses bank none');
  replay:=public.get_customer_order_overview(jsonb_build_object('token',token,'order_id',o.id,'client_capabilities','["no_payment_deadline","cash_reservations"]'::jsonb));
  RESET ROLE;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM assert_eq(replay->>'code','200','capable anonymous reader accepts bank none');
+ SET LOCAL ROLE service_role;
+ PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'code','200','ticket document service accepts bank none');
+ RESET ROLE;
  UPDATE eshop.payment_info SET payment_method='cash',bank_account=NULL,variable_symbol=NULL,creditor_reference=NULL,
   data='{"payment_policy":{"mode":"none","cashInstructions":"U vstupu"}}' WHERE id=o.payment_info;
+ PERFORM set_config('request.jwt.claim.role','anon',true);
  SET LOCAL ROLE anon;
  PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'errorCode','PAYMENT_CLIENT_UPDATE_REQUIRED','legacy overview refuses cash');
  replay:=public.get_customer_order_overview(jsonb_build_object('token',token,'order_id',o.id,'client_capabilities','["no_payment_deadline","cash_reservations"]'::jsonb));
  RESET ROLE;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM assert_eq(replay->>'code','200','capable anonymous reader accepts cash');
+ SET LOCAL ROLE service_role;
+ PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'code','200','ticket document service accepts cash');
+ PERFORM assert_eq(public.get_customer_order_overview(token,o.id+1)->>'code','403','ticket document service verifies order binding');
+ RESET ROLE;
  PERFORM assert_true(NOT has_function_privilege('anon','public.get_customer_order_overview_internal(text,bigint)','EXECUTE'),'anonymous reader cannot bypass capability fence');
  UPDATE eshop.payment_info SET payment_method=payment_before.payment_method,bank_account=payment_before.bank_account,
   variable_symbol=payment_before.variable_symbol,creditor_reference=payment_before.creditor_reference,
