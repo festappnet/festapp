@@ -4,6 +4,7 @@ import fs from '../lib/migration_inputs.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 const read = p => fs.readFileSync(p, 'utf8');
 const manifest = JSON.parse(read('automation/canonical-operation-sources.json'));
 function files(dir) {
@@ -117,8 +118,12 @@ for signature,body,path in functions:
 
 test('payment lifecycle retains recovery history and provider-aware reconciliation', () => {
   const recovery = read('database/functions/eshop_waitlist/fakturoid_recovery.sql');
-  const historical = read('supabase/migrations/20261106144000_restore_payment_email_lifecycle.sql');
-  assert.ok(historical.endsWith(recovery));
+  const historicalPath = 'supabase/migrations/20261106144000_restore_payment_email_lifecycle.sql';
+  const history = JSON.parse(read('automation/historical-sql-manifest.json'));
+  assert.equal(createHash('sha256').update(read(historicalPath)).digest('hex'),
+    history.files.find(file => file.path === historicalPath).sha256);
+  const deployedRecovery = read('supabase/migrations/20261203143000_capacity_group_room_rules.sql');
+  assert.ok(deployedRecovery.endsWith(recovery));
   execFileSync('python3', ['automation/assemble-payment-provider-integration-migration.py', '--check']);
   execFileSync('python3', ['automation/assemble-payment-provider-hardening-migration.py', '--check']);
 });
