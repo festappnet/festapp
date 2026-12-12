@@ -4949,6 +4949,9 @@
     "dashboard": "Abrir el panel de Stripe"
   },
   "AccountSecurity": {
+    "additionalVerification": "Métodos de verificación adicionales",
+    "noMethods": "Esta cuenta no tiene otros métodos de verificación disponibles aquí.",
+    "methodsLoadFailed": "No se pudieron cargar los métodos de verificación.",
     "requirePasskey": "Solicitar una llave de acceso",
     "allowOtherSignIn": "Permitir otros métodos de inicio de sesión",
     "passkeyRequiredOn": "Para iniciar sesión se requiere una llave de acceso.",

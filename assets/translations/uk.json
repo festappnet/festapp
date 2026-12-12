@@ -3152,6 +3152,9 @@
     "dashboard": "Відкрити Stripe Dashboard"
   },
   "AccountSecurity": {
+    "additionalVerification": "Додаткові способи підтвердження",
+    "noMethods": "Для цього облікового запису тут немає додаткових способів підтвердження.",
+    "methodsLoadFailed": "Не вдалося завантажити способи підтвердження.",
     "requirePasskey": "Вимагати ключ доступу",
     "allowOtherSignIn": "Дозволити інші способи входу",
     "passkeyRequiredOn": "Для входу потрібен ключ доступу.",

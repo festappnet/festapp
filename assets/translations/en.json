@@ -5020,6 +5020,9 @@
     "dashboard": "Open Stripe Dashboard"
   },
   "AccountSecurity": {
+    "additionalVerification": "Additional verification methods",
+    "noMethods": "No additional verification methods are available here for this account.",
+    "methodsLoadFailed": "Could not load verification methods.",
     "requirePasskey": "Require a passkey",
     "allowOtherSignIn": "Allow other sign-in methods",
     "passkeyRequiredOn": "A passkey is required to sign in.",

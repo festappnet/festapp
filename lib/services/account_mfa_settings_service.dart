@@ -152,16 +152,25 @@ class AccountMfaSettingsService {
     },
   );
 
-  Future<({Set<String> registrationMethods, List<Factor> factors})>
+  Future<
+    ({
+      Set<String> registrationMethods,
+      List<Factor> factors,
+      bool registrationLoaded,
+    })
+  >
   load() async {
     final session = _session();
-    final user = await _client.auth.getUser(session.accessToken);
+    final user = await _client.auth
+        .getUser(session.accessToken)
+        .timeout(const Duration(seconds: 12));
     _session(session);
     if (user.user?.id != _actor) throw const AuthException('invalid_session');
     final factors = (user.user!.factors ?? [])
         .where((factor) => factor.status == FactorStatus.verified)
         .toList();
     final registrationMethods = <String>{};
+    var registrationLoaded = false;
     try {
       final channel = await _channel(session: session);
       for (final method in [
@@ -173,11 +182,17 @@ class AccountMfaSettingsService {
           registrationMethods.add(method);
         }
       }
+      registrationLoaded = true;
     } catch (_) {
       _session(session);
+      registrationMethods.clear();
     }
     _session(session);
-    return (registrationMethods: registrationMethods, factors: factors);
+    return (
+      registrationMethods: registrationMethods,
+      factors: factors,
+      registrationLoaded: registrationLoaded,
+    );
   }
 
   static Future<bool> passkeySignInAvailable({

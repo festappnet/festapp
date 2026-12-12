@@ -1,11 +1,101 @@
+import 'dart:async';
+
+import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/person_fields_strings.dart';
+import 'package:fstapp/components/users/user_strings.dart';
+import 'package:fstapp/components/users/widgets/account_mfa_settings.dart';
+import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/users/occasion_user_model.dart';
 import 'package:fstapp/components/users/profile_commands.dart';
 import 'package:fstapp/data_services/client_sync/client_command_transport.dart';
+import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Factor;
+
+typedef _Methods = ({
+  Set<String> registrationMethods,
+  List<Factor> factors,
+  bool registrationLoaded,
+});
+
+class _AccountMethods implements AccountMfaSettingsService {
+  final first = Completer<_Methods>();
+  var loads = 0;
+
+  @override
+  Future<_Methods> load() async => ++loads == 1
+      ? await first.future
+      : (
+          registrationMethods: <String>{},
+          factors: <Factor>[],
+          registrationLoaded: true,
+        );
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
+  testWidgets(
+    'account security keeps password recovery visible through verification method failures',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final methods = _AccountMethods();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: AccountSecuritySettings(
+              accountEmail: 'jana@example.invalid',
+              openMethods: () => methods,
+            ),
+          ),
+        ),
+      );
+      expect(find.text(CommonStrings.loading), findsOneWidget);
+      final password = find.text(UserStrings.changePassword);
+      expect(password, findsOneWidget);
+
+      methods.first.complete((
+        registrationMethods: <String>{},
+        factors: <Factor>[],
+        registrationLoaded: false,
+      ));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(UserStrings.accountSecurity('methodsLoadFailed')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(CommonStrings.retry));
+      await tester.pumpAndSettle();
+      expect(methods.loads, 2);
+      expect(
+        find.text(UserStrings.accountSecurity('noMethods')),
+        findsOneWidget,
+      );
+
+      await tester.tap(password);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(UserStrings.resetPasswordProceedConfirm),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(FilledButton, CommonStrings.send),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('profile save carries target and optimistic version', () async {
     late String functionName;
     late Map<String, dynamic> parameters;
