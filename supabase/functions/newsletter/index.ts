@@ -26,6 +26,7 @@ const isUUID = (v: unknown) =>
 const keys: Record<string, string[]> = {
   list: [],
   contacts: ["offset", "search"],
+  exportContacts: ["afterId", "asOf"],
   importContacts: ["contacts", "consentConfirmed"],
   updateContactNames: ["contactId", "firstName", "lastName"],
   removeContact: ["contactId"],
@@ -131,6 +132,10 @@ Deno.serve(async (req) => {
           (typeof payload.search !== "string" ||
             payload.search.length > 254)))) ||
     (keys[action].includes("contactId") && !isUUID(payload.contactId)) ||
+    (action === "exportContacts" &&
+      (("afterId" in payload || "asOf" in payload) &&
+        (!isUUID(payload.afterId) || typeof payload.asOf !== "string" ||
+          payload.asOf.length > 40))) ||
     (action === "updateContactNames" &&
       (!validName(payload.firstName) || !validName(payload.lastName))) ||
     (action === "importContacts" &&

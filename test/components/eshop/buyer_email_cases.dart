@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:csv/csv.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -681,6 +682,29 @@ void main() {
   testWidgets('newsletter imports consent records and previews without forms', (
     tester,
   ) async {
+    expect(
+      Csv().decode(
+        newsletterContactsCsv([
+          {
+            'email': 'reader@example.invalid',
+            'firstName': 'Eva',
+            'lastName': 'Nová, "Jr."',
+            'consentedAt': '2025-03-20T00:00:00Z',
+            'source': '=untrusted()',
+          },
+        ]),
+      ),
+      [
+        ['email', 'first_name', 'last_name', 'consented_at', 'consent_source'],
+        [
+          'reader@example.invalid',
+          'Eva',
+          'Nová, "Jr."',
+          '2025-03-20T00:00:00Z',
+          "'=untrusted()",
+        ],
+      ],
+    );
     tester.view.physicalSize = const Size(1100, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -761,6 +785,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(newsletterContactsText('noForms')), findsOneWidget);
     await tap(tester, newsletterContactsText('manage'));
+    expect(find.text(newsletterContactsText('export')), findsOneWidget);
     await tap(tester, newsletterContactsText('add'));
     final addresses = find.widgetWithText(
       TextField,
@@ -797,7 +822,8 @@ void main() {
     }
     await tap(tester, newsletterContactsText('import'));
     expect(imports, 1);
-    expect(find.text('Eva Horská'), findsOneWidget);
+    expect(find.text('Eva'), findsOneWidget);
+    expect(find.text('Horská'), findsOneWidget);
     await tester.tap(find.byTooltip(newsletterContactsText('editNames')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -805,7 +831,7 @@ void main() {
       'Nová',
     );
     await tap(tester, CommonStrings.save);
-    expect(find.text('Eva Nová'), findsOneWidget);
+    expect(find.text('Nová'), findsOneWidget);
     expect(find.text('reader@example.invalid'), findsOneWidget);
     await tester.tap(find.byTooltip(CommonStrings.close).last);
     await tester.pumpAndSettle();

@@ -123,7 +123,7 @@ BEGIN
    -- Isolate queue reservations from the rolling-capacity checks below.
    DECLARE
     external_campaign uuid:=gen_random_uuid(); snapshot jsonb; contact_id uuid; evidence jsonb; correction jsonb;
-    result jsonb; argument jsonb; queued public.email_messages; recipient_id uuid;
+    result jsonb; exported jsonb; argument jsonb; queued public.email_messages; recipient_id uuid;
     batch jsonb:='{"consentConfirmed":true,"contacts":[
       {"email":"buyer@example.invalid","source":"Subscription register","consentedAt":"2020-03-01T10:00:00Z"},
       {"email":"outside@example.invalid","firstName":"  Anna ","lastName":" Nováková ","source":"Signed list","consentedAt":"2020-04-02T09:00:00Z"},
@@ -136,6 +136,11 @@ BEGIN
     BEGIN
      PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'contacts','{}');
      RAISE EXCEPTION 'event editor accessed the organizer list';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'exportContacts','{}');
+     RAISE EXCEPTION 'event editor exported the organizer list';
     EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
     END;
     BEGIN
@@ -159,6 +164,16 @@ BEGIN
       'invalid batch rolls back all rows');
     PERFORM assert_eq(public.newsletter_command(actor,oc,'importContacts',batch),
       '{"added":2,"skipped":1}'::jsonb,'deduplicated import');
+    exported:=public.newsletter_command(actor,oc,'exportContacts','{}');
+    PERFORM assert_eq(jsonb_array_length(exported->'contacts'),2,'export contains all active contacts');
+    PERFORM assert_true(EXISTS(SELECT FROM jsonb_array_elements(exported->'contacts') c
+      WHERE c->>'email'='outside@example.invalid' AND c->>'firstName'='Anna'
+       AND c->>'lastName'='Nováková' AND c->>'source'='Signed list'
+       AND (c->>'consentedAt')::timestamptz='2020-04-02T09:00:00Z'::timestamptz),
+      'export includes the consent record and optional names');
+    PERFORM assert_eq(jsonb_array_length(public.newsletter_command(actor,oc,'exportContacts',
+      jsonb_build_object('afterId',exported#>'{contacts,0,id}','asOf',exported->'asOf'))->'contacts'),
+      1,'continue export after a contact exactly once');
     result:=public.newsletter_command(actor,oc,'contacts','{"search":"OUTSIDE","offset":0}');
     PERFORM assert_eq(result->>'total','1'::text,'search and count are scoped');
     PERFORM assert_eq(result#>>'{contacts,0,source}','Signed list'::text,'duplicate cannot overwrite evidence');
@@ -241,6 +256,8 @@ BEGIN
     PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks external delivery');
     result:=public.newsletter_command(actor,oc,'contacts','{}');
     PERFORM assert_eq(result->>'total','1'::text,'withdrawal removes the external address');
+    PERFORM assert_eq(jsonb_array_length(public.newsletter_command(actor,oc,'exportContacts','{}')->'contacts'),
+      1,'withdrawn contacts are excluded from CSV export');
     PERFORM assert_true(result#>'{contacts,0,firstName}'='null'::jsonb AND result#>'{contacts,0,lastName}'='null'::jsonb,
       'unnamed contacts remain supported');
     PERFORM public.newsletter_command(actor,oc,'updateContactNames',correction||jsonb_build_object('contactId',result#>'{contacts,0,id}'));

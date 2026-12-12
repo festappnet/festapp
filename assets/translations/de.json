@@ -4180,6 +4180,8 @@
     "privacy": "Datenschutzhinweise"
   },
   "NewsletterContacts": {
+    "actions": "Aktionen",
+    "export": "CSV exportieren",
     "email": "E-Mail",
     "firstName": "Vorname",
     "lastName": "Nachname",

@@ -6483,6 +6483,8 @@
     "automatic": "The remaining recipients will be queued automatically as capacity becomes available."
   },
   "NewsletterContacts": {
+    "actions": "Actions",
+    "export": "Export CSV",
     "email": "Email",
     "firstName": "First name",
     "lastName": "Last name",

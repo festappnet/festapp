@@ -4184,6 +4184,8 @@
     "privacy": "Informacje o prywatności"
   },
   "NewsletterContacts": {
+    "actions": "Działania",
+    "export": "Eksportuj CSV",
     "email": "E-mail",
     "firstName": "Imię",
     "lastName": "Nazwisko",

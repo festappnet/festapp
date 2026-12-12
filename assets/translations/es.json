@@ -6347,6 +6347,8 @@
     "newsletterSettings": "Abrir los ajustes del boletín"
   },
   "NewsletterContacts": {
+    "actions": "Acciones",
+    "export": "Exportar CSV",
     "email": "Correo electrónico",
     "firstName": "Nombre",
     "lastName": "Apellidos",

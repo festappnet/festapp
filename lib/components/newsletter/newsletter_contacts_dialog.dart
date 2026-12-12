@@ -4,12 +4,42 @@ import 'dart:typed_data';
 import 'package:csv/csv.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trina_grid/trina_grid.dart';
 
 import '../../widgets/app_dialog.dart';
 import '../_shared/common_strings.dart';
+import '../single_data_grid/single_data_grid_header.dart';
 
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
+
+String newsletterContactsCsv(Iterable<Map<String, dynamic>> contacts) {
+  const headers = [
+    'email',
+    'first_name',
+    'last_name',
+    'consented_at',
+    'consent_source',
+  ];
+  final formulaPrefix = RegExp(r'^[=+@\-\s\x00-\x1f\x7f-\x9f\uFEFF＝＋－＠]');
+  String cell(Object? value) {
+    final text = value?.toString() ?? '';
+    return formulaPrefix.hasMatch(text) ? "'$text" : text;
+  }
+
+  return Csv().encode([
+    headers,
+    for (final contact in contacts)
+      [
+        cell(contact['email']),
+        cell(contact['firstName']),
+        cell(contact['lastName']),
+        cell(contact['consentedAt']),
+        cell(contact['source']),
+      ],
+  ]);
+}
 
 enum _ContactColumn {
   email('email', ['email', 'e_mail', 'e_mailová_adresa', 'email_address']),
@@ -141,6 +171,39 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
       _total = result['total'] as int;
       _offset = offset;
     });
+  }
+
+  Future<void> _export() async {
+    final contacts = <Map<String, dynamic>>[];
+    String? cutoff;
+    String? after;
+    while (mounted) {
+      final result = await widget.command('exportContacts', {
+        if (after != null) 'afterId': after,
+        if (cutoff != null) 'asOf': cutoff,
+      });
+      if (!mounted) return;
+      final asOf = result['asOf'] as String;
+      if (cutoff != null && cutoff != asOf) {
+        throw StateError('Inconsistent newsletter export cutoff');
+      }
+      cutoff = asOf;
+      final page = (result['contacts'] as List).cast<Map<String, dynamic>>();
+      contacts.addAll(page);
+      if (page.length < _pageSize) break;
+      final next = page.last['id'] as String;
+      if (next == after) throw StateError('Repeated newsletter export cursor');
+      after = next;
+    }
+    if (!mounted) return;
+    await FileSaver.instance.saveFile(
+      name: 'newsletter-contacts',
+      bytes: Uint8List.fromList(
+        utf8.encode('\uFEFF${newsletterContactsCsv(contacts)}'),
+      ),
+      fileExtension: 'csv',
+      mimeType: MimeType.csv,
+    );
   }
 
   Future<void> _chooseFile() async {
@@ -351,49 +414,88 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     });
   }
 
-  String _contactDetails(BuildContext context, Map<String, dynamic> contact) {
-    final consent = DateTime.tryParse(contact['consentedAt'] as String? ?? '');
-    final date = consent == null
-        ? ''
-        : MaterialLocalizations.of(context)
-              .formatCompactDate(consent.toLocal());
-    return [
-      date,
-      contact['source'] as String? ?? '',
-    ].where((value) => value.isNotEmpty).join(' · ');
-  }
+  Widget _contactsGrid(BuildContext context) {
+    final contactsById = {
+      for (final contact in _contacts) contact['id']: contact,
+    };
+    final dateFormat = MaterialLocalizations.of(context);
 
-  String _contactName(Map<String, dynamic> contact) => [
-    contact['firstName'],
-    contact['lastName'],
-  ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
+    TrinaColumn column(String field, double width) => TrinaColumn(
+      title: newsletterContactsText(field),
+      field: field,
+      width: width,
+      type: TrinaColumnType.text(),
+      enableEditingMode: false,
+      enableSorting: false,
+      enableContextMenu: false,
+    );
 
-  Widget _contactTile(BuildContext context, Map<String, dynamic> contact) {
-    final name = _contactName(contact);
-    final email = contact['email'] as String;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(name.isEmpty ? email : name),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (name.isNotEmpty) Text(email),
-          Text(_contactDetails(context, contact)),
+    return SizedBox(
+      height: (44.0 + _contacts.length * 32).clamp(112.0, 360.0),
+      child: TrinaGrid(
+        key: ObjectKey(_contacts),
+        mode: TrinaGridMode.readOnly,
+        configuration: SingleDataGridHeader.defaultTrinaGridConfiguration(
+          context,
+          Localizations.localeOf(context).languageCode,
+        ),
+        columns: [
+          column('actions', 124)
+            ..frozen = TrinaColumnFrozen.start
+            ..renderer = (cell) {
+              final contact = contactsById[cell.cell.value]!;
+              return Row(
+                children: [
+                  IconButton(
+                    onPressed: _busy ? null : () => _editNames(contact),
+                    tooltip: newsletterContactsText('editNames'),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                  IconButton(
+                    onPressed: _busy ? null : () => _remove(contact),
+                    tooltip: newsletterContactsText('remove'),
+                    icon: const Icon(Icons.person_remove_outlined, size: 18),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
+              );
+            },
+          column('email', 240),
+          column('firstName', 140),
+          column('lastName', 140),
+          column('consentDateColumn', 150),
+          column('consentSourceColumn', 240),
         ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            onPressed: _busy ? null : () => _editNames(contact),
-            tooltip: newsletterContactsText('editNames'),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-          IconButton(
-            onPressed: _busy ? null : () => _remove(contact),
-            tooltip: newsletterContactsText('remove'),
-            icon: const Icon(Icons.person_remove_outlined),
-          ),
+        rows: [
+          for (final contact in _contacts)
+            TrinaRow(
+              cells: {
+                'actions': TrinaCell(value: contact['id']),
+                'email': TrinaCell(value: contact['email']),
+                'firstName': TrinaCell(value: contact['firstName'] ?? ''),
+                'lastName': TrinaCell(value: contact['lastName'] ?? ''),
+                'consentDateColumn': TrinaCell(
+                  value: switch (DateTime.tryParse(
+                    contact['consentedAt'] as String? ?? '',
+                  )) {
+                    final date? => dateFormat.formatCompactDate(date.toLocal()),
+                    null => '',
+                  },
+                ),
+                'consentSourceColumn': TrinaCell(
+                  value: contact['source'] ?? '',
+                ),
+              },
+            ),
         ],
       ),
     );
@@ -543,7 +645,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
       onClose: () => Navigator.pop(context),
       dismissible: !_busy,
       content: SizedBox(
-        width: 580,
+        width: _adding ? 580 : 940,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -639,7 +741,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(newsletterContactsText('empty')),
                   ),
-                for (final contact in _contacts) _contactTile(context, contact),
+                if (_contacts.isNotEmpty) _contactsGrid(context),
                 if (_total > _pageSize)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -679,6 +781,11 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
               ),
             ]
           : [
+              TextButton.icon(
+                onPressed: _busy ? null : () => _run(_export),
+                icon: const Icon(Icons.download_outlined),
+                label: Text(newsletterContactsText('export')),
+              ),
               FilledButton.icon(
                 onPressed: _busy ? null : () => _editImport(true),
                 icon: const Icon(Icons.person_add_outlined),

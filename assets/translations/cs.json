@@ -6486,6 +6486,8 @@
     "automatic": "Zbývající příjemci se automaticky zařadí do fronty, jakmile se uvolní kapacita."
   },
   "NewsletterContacts": {
+    "actions": "Akce",
+    "export": "Exportovat CSV",
     "email": "E-mail",
     "firstName": "Jméno",
     "lastName": "Příjmení",

@@ -173,7 +173,7 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(o.unit);
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=o.organization FOR SHARE;
- IF p_action IN ('contacts','importContacts','updateContactNames','removeContact') THEN
+ IF p_action IN ('contacts','exportContacts','importContacts','updateContactNames','removeContact') THEN
   IF identity IS NULL OR NOT public.newsletter_collection_enabled_internal(o.features) THEN
    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
   END IF;

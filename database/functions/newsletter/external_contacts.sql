@@ -80,6 +80,7 @@ CREATE OR REPLACE FUNCTION public.newsletter_external_command_internal(
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE v_offset integer; query text; v_digest bytea; v_revision bigint:=(p_identity->>'revision')::bigint;
  added integer:=0; row_data jsonb; address text; proof text; consent_time timestamptz; given_name text; family_name text;
+ export_after uuid; export_as_of timestamptz;
 BEGIN
  IF p_action='contacts' THEN
   v_offset:=coalesce((p_input->>'offset')::integer,0);
@@ -94,6 +95,23 @@ BEGIN
      coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,
       'firstName',first_name,'lastName',last_name)
       ORDER BY lower(email),id),'[]')) FROM (SELECT * FROM matches ORDER BY lower(email),id LIMIT 100 OFFSET v_offset) page);
+ ELSIF p_action='exportContacts' THEN
+  IF (p_input?'afterId') IS DISTINCT FROM (p_input?'asOf') THEN
+   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+  END IF;
+  export_after:=(p_input->>'afterId')::uuid;
+  export_as_of:=coalesce((p_input->>'asOf')::timestamptz,clock_timestamp());
+  IF NOT isfinite(export_as_of) OR export_as_of>clock_timestamp() THEN
+   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+  END IF;
+  -- Keep the import cutoff stable and recheck withdrawals on every page.
+  RETURN (SELECT jsonb_build_object('asOf',export_as_of,'contacts',
+   coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,
+    'firstName',first_name,'lastName',last_name) ORDER BY id),'[]'))
+   FROM (SELECT id,email,first_name,last_name,source,consented_at
+    FROM public.newsletter_external_eligible_internal(p_unit,p_identity) e
+    WHERE e.imported_at<=export_as_of AND (export_after IS NULL OR e.id>export_after)
+    ORDER BY e.id LIMIT 100) page);
  ELSIF p_action='updateContactNames' THEN
   IF NOT (p_input ?& ARRAY['contactId','firstName','lastName']) OR p_input->>'contactId' IS NULL THEN
    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';

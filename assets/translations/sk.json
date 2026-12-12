@@ -4502,6 +4502,8 @@
     "automatic": "Zvyšní príjemcovia sa automaticky zaradia do radu, keď sa uvoľní kapacita."
   },
   "NewsletterContacts": {
+    "actions": "Akcie",
+    "export": "Exportovať CSV",
     "email": "E-mail",
     "firstName": "Meno",
     "lastName": "Priezvisko",
