@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../_shared/common_strings.dart';
+import '../_shared/editor_action_bar.dart';
 import '../email_templates/email_authoring_provider.dart';
 import '../email_templates/email_preview_html.dart';
 import '../email_templates/email_template_model.dart';
@@ -26,9 +28,13 @@ class NewsletterDialog extends StatefulWidget {
     this.unitId,
     this.occasionTitle,
     this.command,
+    this.openForms,
+    this.openFormsLabel,
     super.key,
   });
   final int occasionId;
+  final Future<void> Function()? openForms;
+  final String? openFormsLabel;
   final int? unitId;
   final String? occasionTitle;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? command;
@@ -77,6 +83,20 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   String? _confirmRequest;
   String? _testRequest;
   bool _busy = false;
+  bool _dirty = false;
+
+  Future<bool> _canLeave() async =>
+      !_dirty || await confirmDiscardChanges(context);
+
+  Future<void> _close({bool openForms = false}) async {
+    if (!await _canLeave() || !mounted) return;
+    final navigate = widget.openForms;
+    Navigator.pop(context);
+    if (openForms) await navigate?.call();
+  }
+
+  Set<int> get _eligibleIds =>
+      _items('forms').map((form) => form['id'] as int).toSet();
 
   bool get _draft =>
       _campaign['state'] == null || _campaign['state'] == 'draft';
@@ -143,10 +163,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           if (item['id'] == _campaign['id']) _campaign = item;
         }
       }
-      if (_campaign['revision'] == 0 &&
-          _formIds.isEmpty &&
-          _items('forms').length == 1) {
-        _formIds.add(_items('forms').single['id'] as int);
+      if (_draft) {
+        _formIds.retainAll(_eligibleIds);
+        if (_campaign['revision'] == 0 && !_dirty && _eligibleIds.length == 1) {
+          _formIds.add(_eligibleIds.single);
+        }
       }
     });
   }
@@ -178,9 +199,12 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     }
   }
 
-  void _changed() {
+  void _changed({bool dirty = true}) {
     if (!mounted) return;
     setState(() {
+      _dirty = dirty;
+      _error = null;
+      _notice = null;
       _preview = null;
       _recipients = const [];
       _showRecipients = false;
@@ -204,6 +228,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _formIds
         ..clear()
         ..addAll((data['formIds'] as List? ?? []).cast<int>());
+      if (_draft) _formIds.retainAll(_eligibleIds);
       _excluded.clear();
       _senderChosen = data['revision'] != 0;
       _senderId =
@@ -212,7 +237,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _subject = subject;
       _body = body;
     });
-    _changed();
+    _changed(dirty: false);
     // Mounted editors release their listeners before the replaced controllers.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previousSubject.dispose();
@@ -243,11 +268,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       });
       if (!mounted) return;
       setState(() => _campaign = campaign);
-      _changed();
+      _changed(dirty: false);
       if (preview) {
         final next = await _command('preview', _target);
         final addresses = (next['recipientList'] as List).cast<String>();
-        if (addresses.length != next['count']) {
+        if (addresses.length != next['count'] || next['preview'] is! Map) {
           throw const FormatException('Incomplete newsletter preview');
         }
         if (mounted) {
@@ -257,6 +282,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               for (final (index, address) in addresses.indexed)
                 (id: index.toString(), address: address),
             ];
+            _showRecipients = _recipients.isNotEmpty;
             _excluded.retainAll(addresses.map((value) => value.toLowerCase()));
             if (next.containsKey('maxRecipients')) {
               _catalog?['maxRecipients'] = next['maxRecipients'];
@@ -285,6 +311,10 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(CommonStrings.cancel),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(newsletterText('send')),
@@ -325,6 +355,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final forms = _items('forms');
+    final noForms = _catalog != null && forms.isEmpty && _draft;
     final senders = _items('senders');
     final message = _preview?['preview'] as Map?;
     final capacity = _catalog?['maxRecipients'] as int?;
@@ -334,13 +366,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final senderMissing =
         _senderId != null &&
         !senders.any((s) => s['id'] == _senderId && s['verified'] == true);
+    final canSave = _writable && !senderMissing && _formIds.isNotEmpty;
+    final heading = Theme.of(context).textTheme.titleMedium;
     return AppAlertDialog(
       title: Text(newsletterText('title')),
-      onClose: _busy ? null : () => Navigator.pop(context),
+      onClose: _busy ? null : () => _close(),
       dismissible: !_busy,
       content: SizedBox(
         width: 720,
         child: SingleChildScrollView(
+          key: ValueKey(message != null),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -357,147 +392,204 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               if (_notice != null) Text(_notice!),
-              if (_catalog?['available'] != true)
+              if (_catalog != null && _catalog?['available'] != true)
                 Text(newsletterText('unavailable')),
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: _busy ? null : () => _run(_refresh),
-                    child: Text(newsletterText('refresh')),
-                  ),
-                  TextButton(
-                    onPressed: _busy
+              if (message == null) ...[
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: _busy ? null : () => _run(_refresh),
+                      child: Text(newsletterText('refresh')),
+                    ),
+                    if (_items('campaigns').isNotEmpty && forms.isNotEmpty)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                if (!await _canLeave() || !mounted) return;
+                                _loadDraft({
+                                  'id': const Uuid().v4(),
+                                  'revision': 0,
+                                  'formIds': _items('forms').length == 1
+                                      ? [_items('forms').single['id']]
+                                      : [],
+                                });
+                              },
+                        child: Text(newsletterText('newDraft')),
+                      ),
+                  ],
+                ),
+                for (final item in _items('campaigns'))
+                  ListTile(
+                    dense: true,
+                    title: Text(item['title'] as String),
+                    subtitle: Text(
+                      item['counts']?['waiting'] is int
+                          ? "${newsletterText('result_waiting')} ${formatDisplayNumber(item['counts']['waiting'] as int)}"
+                          : newsletterText('state_${item['state']}'),
+                    ),
+                    onTap: _busy
                         ? null
-                        : () => _loadDraft({
-                            'id': const Uuid().v4(),
-                            'revision': 0,
-                            'formIds': _items('forms').length == 1
-                                ? [_items('forms').single['id']]
-                                : [],
+                        : () => _run(() async {
+                            if (!await _canLeave() || !mounted) return;
+                            final data = await _command('get', {
+                              'campaignId': item['id'],
+                            });
+                            if (mounted) _loadDraft(data);
                           }),
-                    child: Text(newsletterText('newDraft')),
                   ),
-                ],
-              ),
-              for (final item in _items('campaigns'))
-                ListTile(
-                  dense: true,
-                  title: Text(item['title'] as String),
-                  subtitle: Text(
-                    item['counts']?['waiting'] is int
-                        ? "${newsletterText('result_waiting')} ${formatDisplayNumber(item['counts']['waiting'] as int)}"
-                        : newsletterText('state_${item['state']}'),
-                  ),
-                  onTap: _busy
-                      ? null
-                      : () => _run(() async {
-                          final data = await _command('get', {
-                            'campaignId': item['id'],
-                          });
-                          if (mounted) _loadDraft(data);
-                        }),
-                ),
-              const Divider(),
-              if (_catalog?['verified'] == true && unitId != null)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            if (_unitId != unitId) return;
-                            await showOrganizerEmailSenders(context, unitId);
-                            if (mounted) await _run(_refresh);
-                          },
-                    child: Text(organizerSenderText('title')),
-                  ),
-                ),
-              TextField(
-                controller: _title,
-                enabled: _writable,
-                decoration: InputDecoration(labelText: newsletterText('name')),
-                onChanged: (_) => _changed(),
-              ),
-              if (_senderId != null ||
-                  senders.any((s) => s['verified'] == true))
-                DropdownButton<String>(
-                  value: _senderId ?? '',
-                  hint: Text(
-                    _catalog?['defaultFrom'] as String? ??
-                        newsletterText('defaultSender'),
-                  ),
-                  isExpanded: true,
-                  items: [
-                    DropdownMenuItem(
-                      value: '',
-                      child: Text(
+                if (_catalog != null) ...[
+                  const Divider(),
+                  if (_draft) ...[
+                    Text(newsletterText('forms'), style: heading),
+                    if (noForms) ...[
+                      Text(newsletterText('noForms')),
+                      if (widget.openForms != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FilledButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _close(openForms: true),
+                            icon: const Icon(Icons.settings_outlined),
+                            label: Text(
+                              widget.openFormsLabel ??
+                                  newsletterText('openForms'),
+                            ),
+                          ),
+                        ),
+                    ] else ...[
+                      Text(newsletterText('audienceHint')),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final form in _items('forms'))
+                            FilterChip(
+                              label: Text(
+                                form['title']?.toString() ?? '${form['id']}',
+                              ),
+                              selected: _formIds.contains(form['id']),
+                              onSelected: !_writable
+                                  ? null
+                                  : (selected) {
+                                      final id = form['id'] as int;
+                                      if (selected) {
+                                        _formIds.add(id);
+                                      } else {
+                                        _formIds.remove(id);
+                                      }
+                                      _changed();
+                                    },
+                            ),
+                        ],
+                      ),
+
+                      if (_formIds.isEmpty) Text(newsletterText('chooseForms')),
+                    ],
+                  ],
+                  if (!noForms || _campaign['revision'] != 0 || _dirty) ...[
+                    const SizedBox(height: 12),
+                    if (_draft) Text(newsletterText('compose'), style: heading),
+                    TextField(
+                      controller: _title,
+                      enabled: _writable,
+                      decoration: InputDecoration(
+                        labelText: newsletterText('name'),
+                      ),
+                      onChanged: (_) => _changed(),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(newsletterText('sender'), style: heading),
+                    if (_senderId != null ||
+                        senders.any((s) => s['verified'] == true))
+                      DropdownButton<String>(
+                        value: _senderId ?? '',
+                        hint: Text(
+                          _catalog?['defaultFrom'] as String? ??
+                              newsletterText('defaultSender'),
+                        ),
+                        isExpanded: true,
+                        items: [
+                          DropdownMenuItem(
+                            value: '',
+                            child: Text(
+                              _catalog?['defaultFrom'] as String? ??
+                                  newsletterText('defaultSender'),
+                            ),
+                          ),
+                          if (senderMissing)
+                            DropdownMenuItem(
+                              value: _senderId ?? '',
+                              enabled: false,
+                              child: Text(newsletterText('senderDisabled')),
+                            ),
+                          for (final s in senders.where(
+                            (s) => s['verified'] == true,
+                          ))
+                            DropdownMenuItem(
+                              value: s['id'] as String,
+                              child: Text(s['address'] as String),
+                            ),
+                        ],
+                        onChanged: !_writable
+                            ? null
+                            : (value) {
+                                _senderChosen = true;
+                                _senderId = value == '' ? null : value;
+                                _changed();
+                              },
+                      )
+                    else
+                      Text(
                         _catalog?['defaultFrom'] as String? ??
                             newsletterText('defaultSender'),
                       ),
-                    ),
-                    if (senderMissing)
-                      DropdownMenuItem(
-                        value: _senderId ?? '',
-                        enabled: false,
-                        child: Text(newsletterText('senderDisabled')),
+                    if (_catalog?['verified'] == true && unitId != null)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () async {
+                                  if (_unitId != unitId) return;
+                                  await showOrganizerEmailSenders(
+                                    context,
+                                    unitId,
+                                  );
+                                  if (mounted) await _run(_refresh);
+                                },
+                          child: Text(organizerSenderText('title')),
+                        ),
                       ),
-                    for (final s in senders.where((s) => s['verified'] == true))
-                      DropdownMenuItem(
-                        value: s['id'] as String,
-                        child: Text(s['address'] as String),
+                    for (final (label, editor) in [
+                      ('subject', _subject),
+                      ('body', _body),
+                    ]) ...[
+                      const SizedBox(height: 12),
+                      InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: newsletterText(label),
+                          border: const OutlineInputBorder(),
+                        ),
+                        child: RichHtmlEditor(
+                          key: ObjectKey(editor),
+                          controller: editor,
+                          enabled: _writable,
+                        ),
                       ),
+                    ],
                   ],
-                  onChanged: !_writable
-                      ? null
-                      : (value) {
-                          _senderChosen = true;
-                          _senderId = value == '' ? null : value;
-                          _changed();
-                        },
-                ),
-              if (capacity != null)
-                Text('NewsletterCampaign.capacity'.tr(args: ['$capacity'])),
-              Text(newsletterText('forms')),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final form in _items('forms'))
-                    FilterChip(
-                      label: Text(form['title']?.toString() ?? '${form['id']}'),
-                      selected: _formIds.contains(form['id']),
-                      onSelected: !_writable
-                          ? null
-                          : (selected) {
-                              final id = form['id'] as int;
-                              if (selected) {
-                                _formIds.add(id);
-                              } else {
-                                _formIds.remove(id);
-                              }
-                              _changed();
-                            },
-                    ),
                 ],
-              ),
-              for (final (label, editor) in [
-                ('subject', _subject),
-                ('body', _body),
-              ]) ...[
-                const SizedBox(height: 12),
-                InputDecorator(
-                  decoration: InputDecoration(
-                    labelText: newsletterText(label),
-                    border: const OutlineInputBorder(),
+              ] else ...[
+                Text(newsletterText('review'), style: heading),
+                if (_recipients.isEmpty) Text(newsletterText('noRecipients')),
+                if (capacity != null)
+                  Text(
+                    'NewsletterCampaign.capacity'.tr(
+                      args: [formatDisplayNumber(capacity)],
+                    ),
                   ),
-                  child: RichHtmlEditor(
-                    key: ObjectKey(editor),
-                    controller: editor,
-                    enabled: _writable,
-                  ),
-                ),
-              ],
-              if (message != null) ...[
                 const Divider(),
                 Text(
                   'NewsletterCampaign.recipientCount'.tr(
@@ -564,29 +656,29 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
       ),
       actions: [
-        if (_draft) ...[
+        if (_draft && message == null && forms.isNotEmpty) ...[
           TextButton(
-            onPressed: _writable && !senderMissing ? _save : null,
+            onPressed: canSave ? _save : null,
             child: Text(newsletterText('save')),
           ),
-          TextButton(
-            onPressed: _writable && !senderMissing
-                ? () => _save(preview: true)
-                : null,
+          FilledButton(
+            onPressed: canSave ? () => _save(preview: true) : null,
             child: Text(newsletterText('preview')),
+          ),
+        ] else if (message != null) ...[
+          TextButton(
+            onPressed: _busy ? null : () => _changed(dirty: false),
+            child: Text(newsletterText('editDraft')),
           ),
           if (_preview?['testAvailable'] == true)
             TextButton(
-              onPressed: _busy || senderMissing || capacity == 0 ? null : _test,
+              onPressed: !canSave || capacity == 0 ? null : _test,
               child: Text(newsletterText('test')),
             ),
-          if (_preview != null)
-            FilledButton(
-              onPressed: _busy || senderMissing || selectedCount == 0
-                  ? null
-                  : _confirm,
-              child: Text(newsletterText('send')),
-            ),
+          FilledButton(
+            onPressed: !canSave || selectedCount == 0 ? null : _confirm,
+            child: Text(newsletterText('send')),
+          ),
         ],
         if (_campaign['state'] == 'queued')
           OutlinedButton(

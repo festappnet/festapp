@@ -6374,6 +6374,19 @@
     "privacy": "Privacy notice"
   },
   "NewsletterCampaign": {
+    "openCampaigns": "Open newsletter campaigns",
+    "campaignEntryDescription": "Compose a message, review recipients and confirm sending.",
+    "saveCollectionFirst": "Save the event settings first. Then open newsletter campaigns here.",
+    "retryCampaignAccess": "Retry loading campaign access",
+    "noForms": "None of this event’s forms offer newsletter signup yet. Open Newsletter in a form’s settings, enable signup, add the privacy policy link and save. Past orders do not count as consent.",
+    "noRecipients": "There are currently no reachable addresses with valid consent from the selected forms.",
+    "chooseForms": "Select at least one form.",
+    "audienceHint": "Only people who signed up through the selected forms can receive the newsletter. You’ll review the message and recipient list before sending.",
+    "sender": "Sender",
+    "review": "Review recipients and message",
+    "openForms": "Open forms",
+    "editDraft": "Edit draft",
+    "compose": "Compose newsletter",
     "result_delivery": "Delivered",
     "result_bounce": "Bounced",
     "result_delay": "Delayed",
@@ -6396,7 +6409,7 @@
     "body": "Message",
     "save": "Save draft",
     "saved": "Draft saved.",
-    "preview": "Preview",
+    "preview": "Review and continue",
     "test": "Send test to me",
     "send": "Send newsletter",
     "stop": "Stop campaign",
@@ -6439,6 +6452,8 @@
     "automatic": "The remaining recipients will be queued automatically as capacity becomes available."
   },
   "OrganizerEmailSender": {
+    "customSenders": "Custom senders",
+    "noCustomSenders": "No custom addresses have been added yet.",
     "title": "Email senders",
     "verificationRequired": "Verify the organizer before adding a sender.",
     "invalidAddress": "Enter a valid email address on your own domain.",

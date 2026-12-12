@@ -6276,6 +6276,21 @@
     "invalid": "Introduzca un valor válido."
   },
   "NewsletterCampaign": {
+    "title": "Campañas de boletín",
+    "openCampaigns": "Abrir campañas de boletín",
+    "campaignEntryDescription": "Redacta el mensaje, revisa los destinatarios y confirma el envío.",
+    "saveCollectionFirst": "Guarda primero la configuración del evento. Después podrás abrir aquí las campañas de boletín.",
+    "retryCampaignAccess": "Volver a cargar el acceso a las campañas",
+    "noForms": "Ningún formulario de este evento ofrece todavía la suscripción al boletín. Abre la sección Boletín en la configuración de un formulario, activa la suscripción, añade el enlace a la política de privacidad y guarda. Los pedidos anteriores no cuentan como consentimiento.",
+    "noRecipients": "Actualmente, los formularios seleccionados no tienen ninguna dirección válida con consentimiento de suscripción.",
+    "chooseForms": "Selecciona al menos un formulario.",
+    "audienceHint": "Solo recibirán el boletín quienes se hayan suscrito mediante los formularios seleccionados. Antes de enviarlo, podrás revisar el mensaje y la lista de destinatarios.",
+    "sender": "Remitente",
+    "review": "Revisar destinatarios y mensaje",
+    "openForms": "Abrir formularios",
+    "editDraft": "Editar borrador",
+    "compose": "Redactar boletín",
+    "preview": "Revisar y continuar",
     "capacity": "Capacidad actual: hasta {} destinatarios",
     "confirm": "¿Confirmar el boletín para {} destinatarios? El envío continuará automáticamente por lotes según la capacidad disponible.",
     "queued": "Campaña confirmada. Aquí puede consultar el progreso o detener el envío.",
@@ -6301,6 +6316,8 @@
     "newsletterSettings": "Abrir los ajustes del boletín"
   },
   "OrganizerEmailSender": {
+    "customSenders": "Remitentes personalizados",
+    "noCustomSenders": "Aún no se ha añadido ninguna dirección personalizada.",
     "title": "Remitentes de correo",
     "verificationRequired": "Verifica primero la identidad del organizador.",
     "invalidAddress": "Introduce un correo válido de tu propio dominio.",

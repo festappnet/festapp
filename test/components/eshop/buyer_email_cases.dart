@@ -537,6 +537,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     Map<String, dynamic>? confirmation;
+    final forms = <Map<String, dynamic>>[];
+    var hasRecipients = false;
+    var revision = 0;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       expect(input['occasionId'], 42);
       final data = switch (input['action']) {
@@ -551,15 +554,19 @@ void main() {
               'verified': true,
             },
           ],
-          'forms': [
-            {'id': 12, 'title': 'Spring concert'},
-          ],
+          'forms': forms,
         },
-        'save' => {...input, 'state': 'draft', 'revision': 1},
+        'save' => {
+          ...input,
+          'id': input['campaignId'],
+          'state': 'draft',
+          'revision': ++revision,
+        },
         'preview' => {
-          'count': 9,
+          'count': hasRecipients ? 9 : 0,
           'recipientList': [
-            for (var i = 0; i < 9; i++) 'person$i@example.invalid',
+            if (hasRecipients)
+              for (var i = 0; i < 9; i++) 'person$i@example.invalid',
           ],
           'previewKey': 'approved',
           'maxRecipients': 0,
@@ -572,7 +579,10 @@ void main() {
         'confirm' => {'id': input['campaignId'], 'state': 'queued'},
         _ => throw StateError('Unexpected newsletter action'),
       };
-      if (input['action'] == 'save') expect(input['senderId'], 'sender');
+      if (input['action'] == 'save') {
+        expect(input['senderId'], 'sender');
+        expect(input['formIds'], [12]);
+      }
       if (input['action'] == 'confirm') confirmation = input;
       return data;
     }
@@ -586,6 +596,24 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text(newsletterText('noForms')), findsOneWidget);
+    expect(find.text(newsletterText('preview')), findsNothing);
+    expect(find.text(newsletterText('send')), findsNothing);
+    forms.addAll([
+      {'id': 12, 'title': 'Spring concert'},
+      {'id': 13, 'title': 'Summer concert'},
+    ]);
+    await tap(tester, newsletterText('refresh'));
+    expect(find.text(newsletterText('chooseForms')), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, newsletterText('preview')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, 'Spring concert');
     expect(
       tester
           .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
@@ -603,7 +631,25 @@ void main() {
     ).controller.pasteHtml('<p>The venue has moved.</p>');
     await tester.pump();
     await tap(tester, newsletterText('preview'));
-    await tap(tester, BuyerEmailStrings.editRecipients);
+    expect(find.text(newsletterText('noRecipients')), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, newsletterText('send')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(confirmation, isNull);
+    await tap(tester, newsletterText('editDraft'));
+    expect(find.text('Venue news'), findsOneWidget);
+    expect(
+      editor(tester, subject: true).controller.plainText.trim(),
+      'New venue',
+    );
+    hasRecipients = true;
+    await tap(tester, newsletterText('preview'));
+    expect(find.text('person0@example.invalid'), findsOneWidget);
     await tap(tester, BuyerEmailStrings.excludeAllRecipients);
     expect(
       tester

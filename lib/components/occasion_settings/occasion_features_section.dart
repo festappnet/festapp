@@ -39,6 +39,7 @@ class OccasionFeaturesSection extends StatefulWidget {
   final List<Feature> features;
   final bool isEditingEnabled;
   final int occasionId;
+  final int settingsSaveRevision;
   final Future<void> Function(TicketFeature)? onSaveTicket;
   final TicketLayoutService? ticketLayoutService;
   final OccasionFeaturesController controller;
@@ -51,6 +52,7 @@ class OccasionFeaturesSection extends StatefulWidget {
     required this.isEditingEnabled,
     required this.occasionId,
     required this.controller,
+    this.settingsSaveRevision = 0,
     this.onReveal,
     this.loadPaymentTimingForms = DbForms.getPaymentTimingForms,
     this.onSaveTicket,
@@ -64,8 +66,14 @@ class OccasionFeaturesSection extends StatefulWidget {
 class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   final _search = TextEditingController();
   bool _newsletterVerified = false;
-  bool _newsletterCampaignsAvailable = false;
+  bool _savedNewsletterEnabled = false;
+  bool _newsletterAccessFailed = false;
+  NewsletterCampaignOccasion? _newsletterCampaignOccasion;
   int _newsletterAccessRequest = 0;
+
+  Feature? get _newsletterFeature => _supported
+      .where((feature) => feature.code == FeatureConstants.newsletterCollection)
+      .firstOrNull;
 
   bool _canToggle(Feature feature) =>
       widget.isEditingEnabled &&
@@ -74,49 +82,102 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
           feature.isEnabled ||
           _newsletterVerified);
 
+  void _refreshFeatureDialog() {
+    if (!_dialogAttached) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _dialogAttached) _refreshDialog?.call(() {});
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   Future<void> _loadNewsletterEligibility() async {
     final occasion = widget.occasionId;
+    if (!widget.isEditingEnabled || _newsletterFeature == null) return;
     var eligible = false;
-    if (widget.isEditingEnabled &&
-        widget.features.any(
-          (feature) => feature.code == FeatureConstants.newsletterCollection,
-        )) {
-      try {
-        eligible = await Supabase.instance.client.rpc<bool>(
-          'can_enable_newsletter_collection',
-          params: {'p_occasion': occasion},
-        );
-      } catch (_) {
-        // Fail closed until the server confirms the organizer.
-      }
+    try {
+      eligible = await Supabase.instance.client.rpc<bool>(
+        'can_enable_newsletter_collection',
+        params: {'p_occasion': occasion},
+      );
+    } catch (_) {
+      // Fail closed until the server confirms the organizer.
     }
-    if (mounted && widget.occasionId == occasion) {
+    if (mounted && widget.occasionId == occasion && widget.isEditingEnabled) {
       setState(() => _newsletterVerified = eligible);
-      _refreshDialog?.call(() {});
+      _refreshFeatureDialog();
     }
   }
 
   Future<void> _loadNewsletterCampaignAccess() async {
     final occasionId = widget.occasionId;
     final request = ++_newsletterAccessRequest;
-    var available = false;
+    if (!_savedNewsletterEnabled) return;
+    NewsletterCampaignOccasion? available;
+    var failed = false;
     try {
       final occasions = await NewsletterCampaignOccasion.available(
         occasionId: occasionId,
       );
-      available = occasions.isNotEmpty;
+      available = occasions.firstOrNull;
     } catch (_) {
-      // The action stays hidden until the service confirms access.
+      failed = true;
     }
     if (mounted &&
         request == _newsletterAccessRequest &&
-        widget.occasionId == occasionId &&
-        _selected == FeatureConstants.newsletterCollection &&
-        _dialogAttached) {
-      _newsletterCampaignsAvailable = available;
-      _refreshDialog?.call(() {});
+        widget.occasionId == occasionId) {
+      setState(() {
+        _newsletterCampaignOccasion = available;
+        _newsletterAccessFailed = failed;
+      });
+      _refreshFeatureDialog();
     }
   }
+
+  void _readSavedNewsletterSettings() {
+    _savedNewsletterEnabled = _newsletterFeature?.isEnabled == true;
+    _newsletterCampaignOccasion = null;
+    _newsletterAccessFailed = false;
+    _loadNewsletterCampaignAccess();
+  }
+
+  Widget _newsletterCampaignButton(NewsletterCampaignOccasion occasion) =>
+      FilledButton.icon(
+        key: const ValueKey('open-newsletter-campaigns'),
+        onPressed: () => showNewsletterCampaigns(
+          context,
+          occasionId: occasion.id,
+          occasionTitle: occasion.title,
+          openForms:
+              _root != null &&
+                  RightsService.hasCapability(
+                    AuthorizationCapabilities.formsCatalogRead,
+                  )
+              ? () => _openFormSettings(null)
+              : null,
+        ),
+        icon: const Icon(Icons.mail_outline),
+        label: Text(newsletterText('openCampaigns')),
+      );
+
+  Widget _newsletterCampaignEntry(NewsletterCampaignOccasion occasion) => Card(
+    margin: const EdgeInsets.only(bottom: 20),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            newsletterText('title'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(newsletterText('campaignEntryDescription')),
+          const SizedBox(height: 12),
+          _newsletterCampaignButton(occasion),
+        ],
+      ),
+    ),
+  );
 
   final Set<String> _visited = {};
   // Extension-based editors may construct controllers in their builders. Keep
@@ -150,16 +211,16 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         : _editors.putIfAbsent(feature.code, build);
   }
 
-  Future<void> _openFormSettings(String link) async {
-    final root = _root!;
+  Future<void> _openFormSettings(String? link) async {
+    final root = _root;
+    if (root == null) return;
     final current = root.urlState.uri;
     final target = Uri(
       pathSegments: [
         '',
         ...current.pathSegments.take(current.pathSegments.length - 1),
         NavigationPaths.forms,
-        link,
-        NavigationPaths.settings,
+        if (link != null) ...[link, NavigationPaths.settings],
       ],
     );
     if (!await RetainedDraftGuard.instance.confirmPath(root, target) ||
@@ -169,8 +230,10 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     final matches = root.matcher.matchUri(target, includePrefixMatches: false);
     if (matches == null) return;
     final closed = _dialogDone;
-    await _closeDialog();
-    await closed;
+    if (closed != null) {
+      await _closeDialog();
+      await closed;
+    }
     if (mounted) await root.navigateAll(matches);
   }
 
@@ -203,6 +266,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     }
     widget.controller.onReveal = _reveal;
     _loadNewsletterEligibility();
+    _readSavedNewsletterSettings();
   }
 
   @override
@@ -289,15 +353,14 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         oldWidget.isEditingEnabled != widget.isEditingEnabled) {
       _newsletterVerified = false;
       _loadNewsletterEligibility();
-      if (_selected == FeatureConstants.newsletterCollection) {
-        _newsletterCampaignsAvailable = false;
-        _loadNewsletterCampaignAccess();
-      }
     }
-    if (oldWidget.isEditingEnabled != widget.isEditingEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _dialogAttached) _refreshDialog?.call(() {});
-      });
+    final savedSettingsChanged =
+        oldWidget.occasionId != widget.occasionId ||
+        oldWidget.settingsSaveRevision != widget.settingsSaveRevision;
+    if (savedSettingsChanged) _readSavedNewsletterSettings();
+    if (savedSettingsChanged ||
+        oldWidget.isEditingEnabled != widget.isEditingEnabled) {
+      _refreshFeatureDialog();
     }
   }
 
@@ -326,7 +389,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       _selected = feature.code;
       _visited.add(feature.code);
       _dialogAttached = true;
-      _newsletterCampaignsAvailable = false;
     });
     final future = showDialog<void>(
       context: context,
@@ -404,9 +466,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       ),
     );
     _dialogDone = future;
-    if (feature.code == FeatureConstants.newsletterCollection) {
-      _loadNewsletterCampaignAccess();
-    }
     if (target != null && target.mounted) _revealField(target);
     try {
       await future;
@@ -523,6 +582,27 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
             ),
             const Divider(height: 24),
           ],
+          if (visible &&
+              feature.code == FeatureConstants.newsletterCollection &&
+              feature.isEnabled) ...[
+            if (_newsletterCampaignOccasion case final occasion?)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _newsletterCampaignButton(occasion),
+              )
+            else if (!_savedNewsletterEnabled)
+              Text(newsletterText('saveCollectionFirst'))
+            else if (_newsletterAccessFailed)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _loadNewsletterCampaignAccess,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(newsletterText('retryCampaignAccess')),
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
           ExcludeFocus(
             excluding: !widget.isEditingEnabled,
             child: AbsorbPointer(
@@ -530,24 +610,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
               child: _editor(feature, visible),
             ),
           ),
-          if (visible &&
-              feature.code == FeatureConstants.newsletterCollection &&
-              feature.isEnabled &&
-              _newsletterCampaignsAvailable)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: () => showNewsletterCampaigns(
-                    context,
-                    occasionId: widget.occasionId,
-                  ),
-                  icon: const Icon(Icons.mail_outline),
-                  label: Text(newsletterText('title')),
-                ),
-              ),
-            ),
         ],
       ),
     ),
@@ -780,6 +842,9 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       final tileWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
       final tileExtent = _measureTiles(tileWidth);
       final children = <Widget>[
+        if (_newsletterFeature?.isEnabled == true &&
+            _newsletterCampaignOccasion != null)
+          _newsletterCampaignEntry(_newsletterCampaignOccasion!),
         TextField(
           controller: _search,
           decoration: InputDecoration(

@@ -2,7 +2,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../router_service.dart';
+import '../../services/exception_handler.dart';
+import '../../services/help_destination.dart';
 import '../../widgets/app_dialog.dart';
+import '../occasion/db_occasions.dart';
 import '../_shared/admin_strings.dart';
 import '../_shared/common_strings.dart';
 import '../_shared/project_picker_widget.dart';
@@ -39,6 +43,7 @@ Future<void> showNewsletterCampaigns(
   required int occasionId,
   int? unitId,
   String? occasionTitle,
+  Future<void> Function()? openForms,
 }) => showDialog<void>(
   context: context,
   barrierDismissible: false,
@@ -46,6 +51,7 @@ Future<void> showNewsletterCampaigns(
     occasionId: occasionId,
     unitId: unitId,
     occasionTitle: occasionTitle,
+    openForms: openForms,
   ),
 );
 
@@ -100,5 +106,22 @@ Future<void> showUnitNewsletterCampaigns(
     occasionId: occasionId,
     unitId: unitId,
     occasionTitle: event.title?.trim(),
+    openForms: () async {
+      if (!context.mounted) return;
+      await ExceptionHandler.guardVoid(
+        context,
+        futureFunction: () async {
+          final occasion = await DbOccasions.getOccasion(occasionId);
+          if (!context.mounted) return;
+          final path = HelpDestination.path('forms', occasion.link);
+          if (occasion.id != occasionId ||
+              occasion.unit != unitId ||
+              path == null) {
+            throw StateError('Invalid newsletter event destination');
+          }
+          await RouterService.navigate(context, path);
+        },
+      );
+    },
   );
 }
