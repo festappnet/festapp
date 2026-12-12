@@ -14,6 +14,7 @@ import 'package:fstapp/widgets/app_dialog.dart';
 
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
+import 'package:fstapp/services/help_destination.dart';
 
 import '../features/form_feature.dart';
 import '../forms/db_forms.dart';
@@ -211,16 +212,17 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         : _editors.putIfAbsent(feature.code, build);
   }
 
-  Future<void> _openFormSettings(String? link) async {
+  Future<void> _openFormSettings(String? formLink) async {
     final root = _root;
-    if (root == null) return;
-    final current = root.urlState.uri;
+    final occasion = RightsService.currentOccasion();
+    if (root == null || occasion?.id != widget.occasionId) return;
+    final formsPath = HelpDestination.path('forms', occasion?.link);
+    if (formsPath == null) return;
     final target = Uri(
       pathSegments: [
         '',
-        ...current.pathSegments.take(current.pathSegments.length - 1),
-        NavigationPaths.forms,
-        if (link != null) ...[link, NavigationPaths.settings],
+        ...Uri.parse(formsPath).pathSegments,
+        if (formLink != null) ...[formLink, NavigationPaths.settings],
       ],
     );
     if (!await RetainedDraftGuard.instance.confirmPath(root, target) ||
