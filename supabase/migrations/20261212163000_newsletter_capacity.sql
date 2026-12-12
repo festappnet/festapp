@@ -8,6 +8,17 @@ ALTER TABLE public.newsletter_delivery_activation
  ADD CHECK (max_recipients BETWEEN 1 AND 1000),
  ADD CHECK (max_daily BETWEEN 1 AND 86400);
 
+-- Existing campaigns have no scheduled continuation. The recipient's order
+-- and digest are frozen before it enters the email queue. No staged plaintext.
+ALTER TABLE public.newsletter_campaigns ADD COLUMN next_batch_at timestamptz;
+ALTER TABLE public.newsletter_recipients
+ ADD COLUMN skipped_at timestamptz,
+ ADD COLUMN retry_at timestamptz NOT NULL DEFAULT '-infinity';
+CREATE INDEX newsletter_campaign_due_idx ON public.newsletter_campaigns(next_batch_at,id)
+ WHERE state='queued' AND next_batch_at IS NOT NULL;
+CREATE INDEX newsletter_waiting_idx ON public.newsletter_recipients(campaign_id,retry_at,id)
+ WHERE NOT test AND message_id IS NULL AND skipped_at IS NULL;
+
 -- Both producers take the buyer-email:capacity transaction lock before admission.
 -- Sending/unknown attempts already consume quota. Reserve only unstarted work here.
 CREATE OR REPLACE FUNCTION public.bulk_email_remaining_internal(cap public.email_capacity,at_time timestamptz,rate_limit numeric DEFAULT NULL)
@@ -282,24 +293,153 @@ END $$;
 -- SOURCE: newsletter/commands.sql
 CREATE OR REPLACE FUNCTION public.newsletter_audience_internal(c public.newsletter_campaigns,p_identity jsonb)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- WITH sources AS MATERIALIZED (
-  SELECT x.order_id FROM public.form_newsletter_consents x
+ WITH candidates AS (
+  SELECT DISTINCT ON (contact.email_digest) x.order_id,encode(contact.email_digest,'hex') digest
+  FROM public.form_newsletter_consents x CROSS JOIN LATERAL
+   public.newsletter_contact_internal(x.order_id,c.form_ids,c.occasion,c.unit_id,p_identity) contact
   WHERE x.form_id=ANY(c.form_ids) AND x.unit_id=c.unit_id
-  ORDER BY x.order_id LIMIT 5001
- ), candidates AS (
-  SELECT DISTINCT ON (contact.email_digest) s.order_id,contact.email,encode(contact.email_digest,'hex') digest
-  FROM sources s CROSS JOIN LATERAL
-   public.newsletter_contact_internal(s.order_id,c.form_ids,c.occasion,c.unit_id,p_identity) contact
-  WHERE (SELECT count(*)<=5000 FROM sources)
-  ORDER BY contact.email_digest,contact.consented_at DESC,s.order_id DESC LIMIT 1001
+  ORDER BY contact.email_digest,contact.consented_at DESC,x.order_id DESC
  )
- SELECT CASE WHEN (SELECT count(*)>5000 FROM sources) THEN NULL
-  ELSE coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.digest) FROM candidates r),'[]'::jsonb) END;
+ SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.digest),'[]'::jsonb) FROM candidates r;
 $$;
+REVOKE ALL ON FUNCTION public.newsletter_audience_internal(public.newsletter_campaigns,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.newsletter_campaign_summary_internal(c public.newsletter_campaigns)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT jsonb_build_object('id',c.id,'title',c.title,'revision',c.revision,'state',c.state,
+  'formIds',c.form_ids,'senderId',c.sender_id,'queuedAt',c.queued_at,
+  'counts',coalesce((
+   SELECT jsonb_object_agg(state,total) FROM (
+    SELECT CASE WHEN r.message_id IS NOT NULL THEN coalesce(public.email_reporting_state(m),'unavailable')
+     WHEN r.skipped_at IS NOT NULL THEN 'skipped' WHEN c.state='stopped' THEN 'cancelled'
+     ELSE 'waiting' END state,count(*) total
+    FROM public.newsletter_recipients r LEFT JOIN public.email_messages m ON m.message_id=r.message_id
+    WHERE r.campaign_id=c.id AND NOT r.test
+    GROUP BY 1
+   ) counts
+  ),'{}'::jsonb));
+$$;
+REVOKE ALL ON FUNCTION public.newsletter_campaign_summary_internal(public.newsletter_campaigns) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.enqueue_newsletter_recipient_internal(
+ c public.newsletter_campaigns,run public.newsletter_runs,p_order bigint,p_email text,p_test boolean
+) RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE r public.newsletter_recipients; queued jsonb;
+BEGIN
+ IF p_test THEN
+  INSERT INTO public.newsletter_recipients(campaign_id,run_id,email_digest,test,request_id)
+  VALUES(c.id,run.id,extensions.digest(lower(p_email),'sha256'),true,run.id) RETURNING * INTO r;
+ ELSE
+  UPDATE public.newsletter_recipients SET run_id=run.id
+   WHERE campaign_id=c.id AND NOT test AND order_id=p_order AND email_digest=extensions.digest(lower(p_email),'sha256')
+    AND message_id IS NULL AND skipped_at IS NULL RETURNING * INTO STRICT r;
+  INSERT INTO public.newsletter_unsubscribe_tokens(token_digest,unit_id,email_digest)
+  VALUES(extensions.digest(public.newsletter_token_internal(r.id),'sha256'),c.unit_id,r.email_digest);
+ END IF;
+ queued:=public.enqueue_email('newsletter',
+   jsonb_build_object('organization',c.organization,'occasion',c.occasion,'unit',c.unit_id,'actor_id',run.actor),
+   p_email,jsonb_build_object('newsletter_recipient',r.id),r.id::text,'NEWSLETTER',now(),run.expires_at);
+ UPDATE public.newsletter_recipients SET message_id=(queued->>'message_id')::uuid WHERE id=r.id;
+END $$;
+REVOKE ALL ON FUNCTION public.enqueue_newsletter_recipient_internal(public.newsletter_campaigns,public.newsletter_runs,bigint,text,boolean)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- Caller holds the campaign row. Both admission paths take locks in campaign,
+-- bulk order. A lost transaction leaves the frozen recipients ready for retry.
+CREATE OR REPLACE FUNCTION public.advance_newsletter_internal(c public.newsletter_campaigns,p_first boolean)
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE a public.newsletter_delivery_activation; original public.newsletter_runs; wave public.newsletter_runs;
+ identity jsonb; live jsonb; slots integer; candidate record; detail text;
+BEGIN
+ IF c.state<>'queued' OR NOT pg_try_advisory_xact_lock(hashtextextended('buyer-email:capacity',0)) THEN RETURN; END IF;
+ SELECT * INTO STRICT original FROM public.newsletter_runs WHERE id=c.confirm_id AND campaign_id=c.id AND actor=c.actor;
+ SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=c.organization;
+ -- Missing activation is an operator pause. A new generation, revoked sender or
+ -- loss of organizer authority must never silently change the approved sender.
+ IF NOT FOUND THEN RETURN; END IF;
+ live:=public.newsletter_render_snapshot_internal(c);
+ IF NOT public.newsletter_authority_internal(c.actor,c.occasion) OR live IS NULL
+    OR live->'organizerRevision' IS DISTINCT FROM original.render_context->'organizerRevision'
+    OR live->'activationGeneration' IS DISTINCT FROM original.render_context->'activationGeneration'
+    OR live->'senderVerifiedAt' IS DISTINCT FROM original.render_context->'senderVerifiedAt'
+    OR live->'from' IS DISTINCT FROM original.render_context->'from' THEN
+  UPDATE public.newsletter_campaigns SET state='stopped',next_batch_at=NULL WHERE id=c.id;
+  RETURN;
+ END IF;
+ slots:=least(CASE WHEN p_first THEN 1000 ELSE 100 END,
+   public.newsletter_remaining_internal(a,c.actor,c.unit_id));
+ IF slots<=0 THEN RETURN; END IF;
+ identity:=public.get_verified_unit_identity_internal(c.unit_id);
+ IF p_first THEN wave:=original; END IF;
+ FOR candidate IN
+  WITH pending AS MATERIALIZED (
+   SELECT id,order_id,email_digest FROM public.newsletter_recipients
+   WHERE campaign_id=c.id AND NOT test AND message_id IS NULL AND skipped_at IS NULL
+     AND retry_at<=statement_timestamp()
+   ORDER BY retry_at,id LIMIT slots
+  )
+  SELECT r.id,r.order_id,contact.email FROM pending r
+  LEFT JOIN LATERAL public.newsletter_contact_internal(r.order_id,c.form_ids,c.occasion,c.unit_id,identity) contact
+    ON contact.email_digest=r.email_digest
+ LOOP
+  IF candidate.email IS NULL THEN
+   UPDATE public.newsletter_recipients SET skipped_at=clock_timestamp() WHERE id=candidate.id;
+   CONTINUE;
+  END IF;
+  IF wave.id IS NULL THEN
+   INSERT INTO public.newsletter_runs(id,campaign_id,actor,sender_id,content,render_context,expires_at)
+   VALUES(extensions.gen_random_uuid(),c.id,c.actor,original.sender_id,original.content,original.render_context,
+     clock_timestamp()+interval '24 hours') RETURNING * INTO wave;
+  END IF;
+  BEGIN
+   PERFORM public.enqueue_newsletter_recipient_internal(c,wave,candidate.order_id,candidate.email,false);
+  EXCEPTION WHEN SQLSTATE 'PT429' THEN
+   GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL;
+   IF SQLERRM<>'abuse_limit_exceeded' OR coalesce(detail::jsonb->>'ruleKey','') NOT LIKE 'email.ordinary.recipient.%' THEN
+    EXIT;
+   END IF;
+   -- An exhausted mailbox must not block other subscribers.
+   UPDATE public.newsletter_recipients SET retry_at=clock_timestamp()+
+    make_interval(secs=>greatest(60,(detail::jsonb->>'retryAfterSeconds')::int)) WHERE id=candidate.id;
+  END;
+ END LOOP;
+ IF NOT p_first AND wave.id IS NOT NULL AND NOT EXISTS(
+    SELECT FROM public.newsletter_recipients WHERE campaign_id=c.id AND run_id=wave.id) THEN
+  DELETE FROM public.newsletter_runs WHERE id=wave.id;
+ END IF;
+ IF NOT EXISTS(SELECT FROM public.newsletter_recipients WHERE campaign_id=c.id AND NOT test
+    AND message_id IS NULL AND skipped_at IS NULL) THEN
+  UPDATE public.newsletter_campaigns SET next_batch_at=NULL WHERE id=c.id;
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.advance_newsletter_internal(public.newsletter_campaigns,boolean)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- The existing minute recovery job is the clock, even with no due email.
+-- SKIP LOCKED avoids waiting for confirmation, stop or another recovery.
+CREATE OR REPLACE FUNCTION public.continue_newsletters_internal()
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE c public.newsletter_campaigns;
+BEGIN
+ SELECT * INTO c FROM public.newsletter_campaigns
+ WHERE state='queued' AND next_batch_at<=statement_timestamp()
+ ORDER BY next_batch_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+ IF NOT FOUND THEN RETURN; END IF;
+ UPDATE public.newsletter_campaigns SET next_batch_at=clock_timestamp()+interval '30 seconds' WHERE id=c.id;
+ BEGIN
+  PERFORM public.advance_newsletter_internal(c,false);
+ EXCEPTION WHEN OTHERS THEN
+  UPDATE public.newsletter_campaigns SET next_batch_at=clock_timestamp()+interval '5 minutes' WHERE id=c.id;
+  -- Isolate a broken campaign from transactional email recovery, without PII.
+  RAISE WARNING 'newsletter continuation failed campaign=% sqlstate=%',c.id,SQLSTATE;
+ END;
+END $$;
+REVOKE ALL ON FUNCTION public.continue_newsletters_internal() FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.newsletter_command(p_actor uuid,p_occasion bigint,p_action text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE o public.occasions; c public.newsletter_campaigns; a public.newsletter_delivery_activation;
- v_campaign_id uuid; command_id uuid; forms bigint[]; sender uuid; recipient text; item jsonb; audience jsonb;
+ v_campaign_id uuid; command_id uuid; forms bigint[]; sender uuid; recipient text; audience jsonb;
  render_context jsonb; identity jsonb; binding text; v_title text; run public.newsletter_runs;
  remaining integer;
 BEGIN
@@ -339,7 +479,7 @@ BEGIN
  IF p_action='get' OR p_action='stop' THEN
   IF c.id IS NULL THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
   IF p_action='stop' AND c.state<>'stopped' THEN
-   UPDATE public.newsletter_campaigns z SET state='stopped' WHERE z.id=c.id RETURNING * INTO c;
+   UPDATE public.newsletter_campaigns z SET state='stopped',next_batch_at=NULL WHERE z.id=c.id RETURNING * INTO c;
   END IF;
   RETURN public.newsletter_campaign_summary_internal(c)||CASE WHEN p_action='get'
     THEN jsonb_build_object('content',c.content) ELSE '{}'::jsonb END;
@@ -389,9 +529,6 @@ BEGIN
  IF render_context IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_delivery_disabled'; END IF;
  IF p_action IN ('preview','confirm') THEN
   audience:=public.newsletter_audience_internal(c,identity);
-  IF audience IS NULL OR jsonb_array_length(audience)>a.max_recipients THEN
-   RAISE SQLSTATE 'PT422' USING MESSAGE='newsletter_audience_limit';
-  END IF;
   binding:=encode(extensions.digest(jsonb_build_array(p_actor,c.revision,c.content_hash,c.form_ids,
     c.sender_id,render_context,audience)::text,'sha256'),'hex');
   IF p_action='preview' THEN
@@ -408,26 +545,65 @@ BEGIN
  ELSIF p_action='test' THEN
   recipient:=public.buyer_email_test_address_internal(p_actor,c.organization);
   IF recipient IS NULL OR command_id IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_test_address_unverified'; END IF;
-  audience:=jsonb_build_array(jsonb_build_object('email',recipient));
+  PERFORM pg_advisory_xact_lock(hashtextextended('buyer-email:capacity',0));
+  remaining:=public.newsletter_remaining_internal(a,p_actor,o.unit);
+  IF coalesce(remaining,0)<1 OR (SELECT count(*) FROM public.newsletter_recipients r
+   JOIN public.newsletter_runs rr ON rr.id=r.run_id WHERE rr.actor=p_actor AND r.test AND rr.expires_at>now())>=3 THEN
+   RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_send_budget';
+  END IF;
  ELSE RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_action';
- END IF;
- -- Serialize with buyer notices across organizations. Never lock the worker capacity row.
- PERFORM pg_advisory_xact_lock(hashtextextended('buyer-email:capacity',0));
- remaining:=public.newsletter_remaining_internal(a,p_actor,o.unit);
- IF remaining IS NULL OR jsonb_array_length(audience)>remaining
-  OR (p_action='test' AND (SELECT count(*) FROM public.newsletter_recipients r
-   JOIN public.newsletter_runs rr ON rr.id=r.run_id WHERE rr.actor=p_actor AND r.test AND rr.expires_at>now())>=3) THEN
-  RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_send_budget';
- END IF;
- IF p_action='confirm' THEN
-  UPDATE public.newsletter_campaigns z SET state='queued',queued_at=clock_timestamp(),confirm_id=command_id,
-   actor=p_actor WHERE z.id=c.id RETURNING * INTO c;
  END IF;
  INSERT INTO public.newsletter_runs(id,campaign_id,actor,sender_id,content,render_context,expires_at)
  VALUES(command_id,c.id,p_actor,c.sender_id,c.content,render_context,clock_timestamp()+interval '24 hours')
  RETURNING * INTO run;
- FOR item IN SELECT value FROM jsonb_array_elements(audience) LOOP
-  PERFORM public.enqueue_newsletter_recipient_internal(c,run,(item->>'order_id')::bigint,item->>'email',p_action='test');
- END LOOP;
+ IF p_action='test' THEN
+  PERFORM public.enqueue_newsletter_recipient_internal(c,run,NULL,recipient,true);
+ ELSE
+  UPDATE public.newsletter_campaigns z SET state='queued',queued_at=clock_timestamp(),confirm_id=command_id,
+   actor=p_actor,next_batch_at=clock_timestamp() WHERE z.id=c.id RETURNING * INTO c;
+  INSERT INTO public.newsletter_recipients(campaign_id,run_id,order_id,email_digest)
+   SELECT c.id,run.id,x.order_id,decode(x.digest,'hex') FROM jsonb_to_recordset(audience) AS x(order_id bigint,digest text);
+  PERFORM public.advance_newsletter_internal(c,true);
+  SELECT * INTO STRICT c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id;
+ END IF;
  RETURN public.newsletter_campaign_summary_internal(c);
+END $$;
+REVOKE ALL ON FUNCTION public.newsletter_command(uuid,bigint,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.newsletter_command(uuid,bigint,text,jsonb) TO service_role;
+
+-- SOURCE: emails/email_queue.sql
+CREATE OR REPLACE FUNCTION public.recover_email_delivery() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.require_service_role();
+ -- Admit a bounded batch before taking the global worker gate.
+ PERFORM public.continue_newsletters_internal();
+ PERFORM 1 FROM public.email_capacity FOR UPDATE;
+ PERFORM public.recover_email_leases();
+ UPDATE public.email_messages SET workflow_state='expired',lease_token=NULL,lease_until=NULL
+ WHERE expires_at<now() AND workflow_state IN ('pending','retry_wait','blocked','preparing');
+ -- Erase sensitive body after terminal state/expiry; retain correlation and dedupe tombstones.
+ UPDATE public.email_messages SET prepared=NULL,data=data-'ciphertext'
+ WHERE message_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
+ AND (workflow_state IN ('accepted','dead','cancelled','suppressed','expired') OR expires_at<now()) AND prepared IS NOT NULL;
+ UPDATE public.email_messages SET prepared=NULL,data=jsonb_build_object('command_id',data->'command_id')
+ WHERE created_at<now()-interval '30 days' AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired') AND prepared IS NOT NULL;
+ PERFORM public.notification_center_prepared_invalidate(e.id) FROM public.email_messages m JOIN public.notification_center_events e
+  ON e.organization=m.organization AND e.kind='email_problem' AND e.data->>'messageId'=m.message_id::text
+  WHERE m.message_kind='sale_opening_opened' AND m.expires_at<now()-interval '30 days' AND m.workflow_state NOT IN ('sending','unknown') AND m.recipient IS NOT NULL;
+ UPDATE public.email_messages SET recipient=NULL,prepared=NULL,data='{}'
+ WHERE message_kind IN ('sale_opening_opened','newsletter') AND expires_at<now()-interval '30 days'
+ AND workflow_state NOT IN ('sending','unknown');
+ UPDATE public.newsletter_runs run SET content='{}',render_context='{}'
+ WHERE run.expires_at<now()-interval '30 days'
+   AND run.content<>'{}'::jsonb
+   AND NOT EXISTS(SELECT FROM public.newsletter_campaigns c WHERE c.id=run.campaign_id
+     AND c.confirm_id=run.id AND c.state='queued' AND c.next_batch_at IS NOT NULL)
+   AND NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r JOIN public.email_messages m ON m.message_id=r.message_id
+     WHERE r.run_id=run.id AND m.workflow_state IN ('pending','retry_wait','blocked','preparing','sending','unknown'));
+ PERFORM public.maintain_buyer_email_internal();
+ DELETE FROM public.email_confirmation_receipts WHERE expires_at<now();
+ DELETE FROM public.email_delivery_events WHERE received_at<now()-interval '90 days';
+ PERFORM public.apply_email_post_actions();
+ PERFORM public.reconcile_email_events();
+ PERFORM public.wake_email_worker();
 END $$;

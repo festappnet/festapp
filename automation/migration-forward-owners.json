@@ -2205,15 +2205,15 @@
       "sources": [
         "newsletter/capacity.sql",
         "buyer_email/commands.sql",
-        "newsletter/commands.sql"
+        "newsletter/commands.sql",
+        "emails/email_queue.sql"
       ],
       "selectors": {
         "buyer_email/commands.sql": [
           "buyer_email_command"
         ],
-        "newsletter/commands.sql": [
-          "newsletter_audience_internal",
-          "newsletter_command"
+        "emails/email_queue.sql": [
+          "recover_email_delivery"
         ]
       }
     }

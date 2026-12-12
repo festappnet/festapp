@@ -213,13 +213,15 @@ needs a retry and uses existing unknown-outcome reconciliation after SES.
 
 ### Newsletter admission
 
-The activation row sets operator ceilings per campaign and per rolling 24 hours.
+The activation row sets operator ceilings per admission batch and per rolling 24 hours.
 The capacity migration preserves all existing values. To use the full tested
 range for an authorized tenant, set `max_recipients=1000` and `max_daily=86400`
 on that row only. The latter is the theoretical 24-hour bound at one start per
 second. Neither value grants delivery capacity. A tighter reviewed ceiling wins.
-The atomic transaction supports 1000 unique contacts from at most 5000 consent
-records. Exceeding either bound rejects the entire audience.
+Confirmation freezes the complete deduplicated audience as order IDs and
+address digests against the approved run. A campaign may exceed today's
+capacity. Even at zero available slots the organizer can approve the complete
+plan once. New signups never join a confirmed plan.
 
 List and preview report the smaller allowance from the activation, actor,
 organization and unit rolling budgets, ordinary backlog, rate and provider
@@ -229,5 +231,22 @@ can reduce newsletter capacity to zero. Confirmation and tests share the buyer
 notice admission lock. Both producers reserve outstanding bulk work against
 the same provider ceiling, including attempts since the quota snapshot.
 The displayed number is an estimate. Per-recipient and byte checks still run
-at enqueue. Any failure rolls back the batch. The worker rechecks consent,
-priority, rate and quota before delivery. Runs expire after 24 hours.
+at enqueue. The worker rechecks consent, priority, rate and quota before
+delivery. The original snapshot stays available while admission is pending.
+
+The initial batch admits at most 1000 recipients. The existing minute job
+`festapp_canonical_process_email_queue` calls `recover_email_delivery()` even
+when no messages are due. Before acquiring the global send gate it tries one
+due campaign in due-time order, at most 100 recipients per tick. The campaign
+row lock and nonblocking bulk lock serialize work until commit. A rollback
+leaves the waiting rows intact. A mailbox limit defers that recipient. An
+unexpected error rolls back the continuation, logs the campaign ID and SQLSTATE,
+and delays retry for five minutes while ordinary recovery continues.
+
+Each admitted batch has its own 24-hour run and message expiry. The rolling
+organization budget counts only linked recipients in unexpired runs, including
+tests. Expired and unknown messages keep their original queue results and
+are never readmitted. A missing activation pauses further admission. A new
+activation generation, revoked authority or invalid sender stops the campaign.
+Unsubscribed, suppressed and reassigned addresses are skipped. Organizer stop
+cancels the waiting plan and the existing worker fence blocks further sends.

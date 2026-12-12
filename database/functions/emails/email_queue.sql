@@ -667,6 +667,8 @@ GRANT EXECUTE ON FUNCTION public.reserve_email_quota_refresh() TO service_role;
 CREATE OR REPLACE FUNCTION public.recover_email_delivery() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.require_service_role();
+ -- Admit a bounded batch before taking the global worker gate.
+ PERFORM public.continue_newsletters_internal();
  PERFORM 1 FROM public.email_capacity FOR UPDATE;
  PERFORM public.recover_email_leases();
  UPDATE public.email_messages SET workflow_state='expired',lease_token=NULL,lease_until=NULL
@@ -686,6 +688,8 @@ BEGIN
  UPDATE public.newsletter_runs run SET content='{}',render_context='{}'
  WHERE run.expires_at<now()-interval '30 days'
    AND run.content<>'{}'::jsonb
+   AND NOT EXISTS(SELECT FROM public.newsletter_campaigns c WHERE c.id=run.campaign_id
+     AND c.confirm_id=run.id AND c.state='queued' AND c.next_batch_at IS NOT NULL)
    AND NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r JOIN public.email_messages m ON m.message_id=r.message_id
      WHERE r.run_id=run.id AND m.workflow_state IN ('pending','retry_wait','blocked','preparing','sending','unknown'));
  PERFORM public.maintain_buyer_email_internal();

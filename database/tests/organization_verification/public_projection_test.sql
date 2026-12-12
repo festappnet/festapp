@@ -146,11 +146,10 @@ BEGIN
    argument:=argument||jsonb_build_object('requestId',request_id,'previewKey',result->'previewKey','confirmedCount',1);
    PERFORM assert_eq(result->>'maxRecipients','5'::text,'reviewed campaign cap constrains headroom');
    UPDATE public.email_capacity SET quota_at=clock_timestamp()-interval '16 minutes';
-   BEGIN
-     PERFORM public.newsletter_command(actor,oc,'confirm',argument);
-     RAISE EXCEPTION 'stale quota admitted a confirmed campaign';
-   EXCEPTION WHEN SQLSTATE 'PT429' THEN PERFORM assert_eq(SQLERRM,'newsletter_send_budget','stale quota fails closed');
-   END;
+   result:=public.newsletter_command(actor,oc,'confirm',argument);
+   PERFORM assert_eq(result#>>'{counts,waiting}','1'::text,'stale quota schedules without queue admission');
+   PERFORM assert_false(EXISTS(SELECT FROM public.email_messages WHERE message_kind='newsletter' AND unit=un),
+     'stale quota enqueued no newsletter');
    UPDATE public.email_capacity SET quota_at=clock_timestamp(),allocated_rate=NULL;
    PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','0'::text,
      'missing shared allocation cannot fall back to provider rate');
@@ -161,6 +160,8 @@ BEGIN
    result:=public.newsletter_command(actor,oc,'confirm',argument);
    PERFORM assert_eq(result->>'state','queued'::text,'approved preview queues campaign');
    PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+   UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
+   PERFORM public.recover_email_delivery();
    SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=campaign;
    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
    PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
@@ -182,7 +183,7 @@ BEGIN
    PERFORM assert_false(public.email_intent_valid(queued),'stopped campaign cannot send');
    PERFORM set_config('request.jwt.claim.role','',true);
    PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
-   -- Prove the full atomic guard under the normal queue policy, with verified growth.
+   -- More than 5000 consent records, including duplicates. One audience, multiple rolling windows.
    PERFORM set_config('request.jwt.claim.role','service_role',true);
    UPDATE public.newsletter_delivery_activation SET max_recipients=1000,max_daily=86400
     WHERE organization=(x->>'organization')::bigint;
@@ -194,36 +195,91 @@ BEGIN
    argument:=jsonb_build_object('campaignId',campaign,'revision',1);
    WITH inserted AS (
      INSERT INTO eshop.orders(occasion,form,order_symbol,order_sequence,state,price,data)
-     SELECT oc,f,public.generate_order_symbol(),n+10,'ordered',0,jsonb_build_object('email','recipient-'||n||'@example.invalid')
-     FROM generate_series(1,1000) n RETURNING id,data
+     SELECT oc,f,public.generate_order_symbol(),n+10,'ordered',0,jsonb_build_object('email','recipient-'||(1+(n-1)%1005)||'@example.invalid')
+     FROM generate_series(1,5002) n RETURNING id,data
    )
    INSERT INTO public.form_newsletter_consents(order_id,form_id,unit_id,email_digest,consent_version,locale,organizer_revision,organizer_name,privacy_url)
    SELECT id,f,un,extensions.digest(data->>'email','sha256'),1,'cs',(identity->>'revision')::bigint,
      identity->>'legalName','https://example.invalid/privacy' FROM inserted;
-   BEGIN
-     PERFORM public.newsletter_command(actor,oc,'preview',argument);
-     RAISE EXCEPTION 'oversized audience was silently truncated';
-   EXCEPTION WHEN SQLSTATE 'PT422' THEN PERFORM assert_eq(SQLERRM,'newsletter_audience_limit','all or nothing');
-   END;
-   DELETE FROM public.form_newsletter_consents WHERE unit_id=un AND email_digest=extensions.digest('recipient-1000@example.invalid','sha256');
    result:=public.newsletter_command(actor,oc,'preview',argument);
-   PERFORM assert_eq(result->>'count','1000'::text,'full campaign preview');
-   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',1000);
-   BEGIN
-     PERFORM public.newsletter_command(actor,oc,'confirm',argument);
-     RAISE EXCEPTION 'unit allowance ignored';
-   EXCEPTION WHEN SQLSTATE 'PT429' THEN NULL;
-   END;
+   PERFORM assert_eq(result->>'count','1006'::text,'full deduplicated audience beyond the former scan limit');
+   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',1006);
    PERFORM assert_eq(result->>'maxRecipients','497'::text,'ordinary queue usage reduces the base unit allowance');
    INSERT INTO public.abuse_unit_evidence VALUES(un,200,clock_timestamp());
    UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
    PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','1000'::text,
      'earned growth remains bounded by the atomic and backlog limits');
+   UPDATE public.newsletter_delivery_activation SET max_daily=1001 WHERE organization=(x->>'organization')::bigint;
+   result:=public.newsletter_command(actor,oc,'confirm',argument);
+   PERFORM assert_eq(result#>>'{counts,waiting}','6'::text,'remaining subscribers wait for the next window');
    PERFORM public.newsletter_command(actor,oc,'confirm',argument);
    PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
-      1000::bigint,'all recipients reached the shared queue');
+      1000::bigint,'full first wave reached the shared queue exactly once');
    PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','0'::text,
      'active ordinary backlog consumes the available queue slots');
+   UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
+   UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
+   PERFORM public.recover_email_delivery();
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)#>>'{counts,waiting}','6'::text,
+     'free queue space cannot bypass rolling tenant allowance');
+   -- Simulate expiry of the first window without modifying the approved snapshot.
+   UPDATE public.newsletter_runs SET expires_at=now()-interval '25 hours' WHERE campaign_id=campaign;
+   INSERT INTO public.newsletter_optouts(unit_id,email_digest,withdrawn_at)
+    SELECT un,email_digest,clock_timestamp()+interval '10 seconds' FROM public.newsletter_recipients
+    WHERE campaign_id=campaign AND message_id IS NULL AND order_id<>newsletter_order ORDER BY id LIMIT 1
+    ON CONFLICT(unit_id,email_digest) DO UPDATE SET withdrawn_at=excluded.withdrawn_at;
+   UPDATE eshop.orders SET data='{"email":"changed@example.invalid"}' WHERE id=(
+    SELECT order_id FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NULL
+      AND order_id<>newsletter_order ORDER BY id DESC LIMIT 1);
+   UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
+   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_email_delivery();
+   result:=public.newsletter_command(actor,oc,'get',argument);
+   PERFORM assert_eq(result#>>'{counts,skipped}','2'::text,'withdrawn and reassigned accounts never enter the queue');
+   PERFORM assert_false((result->'counts')?'waiting','all eligible subscribers have advanced');
+   PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id
+     WHERE r.campaign_id=campaign AND r.message_id IS NOT NULL AND rr.expires_at>now()),4::bigint,
+     'second wave has its own fresh TTL and no duplicates');
+   PERFORM assert_false(EXISTS(SELECT FROM public.email_messages WHERE unit=un AND recipient='changed@example.invalid'),
+     'changed order cannot redirect consent');
+   -- A stopped campaign must not be resumed by maintenance.
+   campaign:=gen_random_uuid();
+   PERFORM public.newsletter_command(actor,oc,'save',jsonb_build_object('campaignId',campaign,'revision',0,
+     'title','Stop waiting newsletter','formIds',jsonb_build_array(f),'contentHash',repeat('f',64),'content','{}'::jsonb));
+   argument:=jsonb_build_object('campaignId',campaign,'revision',1);
+   UPDATE public.email_capacity SET paused=true;
+   result:=public.newsletter_command(actor,oc,'preview',argument);
+   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',result->'count');
+   PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+   -- Simulate a damaged snapshot. Recovery still expires unrelated queue work.
+   UPDATE public.newsletter_campaigns SET confirm_id=gen_random_uuid(),next_batch_at='-infinity' WHERE id=campaign;
+   UPDATE public.email_messages SET workflow_state='pending',expires_at=now()-interval '1 minute' WHERE message_id=order_message;
+   PERFORM public.recover_email_delivery();
+   PERFORM assert_eq((SELECT workflow_state FROM public.email_messages WHERE message_id=order_message),
+     'expired'::text,'a faulty campaign cannot block ordinary recovery');
+   PERFORM assert_true((SELECT next_batch_at>clock_timestamp()+interval '4 minutes' FROM public.newsletter_campaigns WHERE id=campaign),
+     'unexpected continuation failure backs off');
+   UPDATE public.newsletter_campaigns SET confirm_id=(argument->>'requestId')::uuid,next_batch_at='-infinity' WHERE id=campaign;
+   PERFORM public.newsletter_command(actor,oc,'stop',argument);
+   UPDATE public.email_capacity SET paused=false;
+   PERFORM public.recover_email_delivery();
+   PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
+      'stopped waiting subscribers never enqueue');
+   -- A separately confirmed plan cannot follow a reactivated sender generation.
+   campaign:=gen_random_uuid();
+   PERFORM public.newsletter_command(actor,oc,'save',jsonb_build_object('campaignId',campaign,'revision',0,
+     'title','Revoked activation','formIds',jsonb_build_array(f),'contentHash',repeat('a',64),'content','{}'::jsonb));
+   argument:=jsonb_build_object('campaignId',campaign,'revision',1);
+   UPDATE public.email_capacity SET paused=true;
+   result:=public.newsletter_command(actor,oc,'preview',argument);
+   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',result->'count');
+   PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+   UPDATE public.newsletter_delivery_activation SET generation=gen_random_uuid() WHERE organization=(x->>'organization')::bigint;
+   UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
+   UPDATE public.email_capacity SET paused=false;
+   PERFORM public.recover_email_delivery();
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)->>'state','stopped'::text,
+     'a new sender generation cannot inherit prior approval');
    DELETE FROM public.form_newsletter_consents WHERE form_id=f AND order_id<>newsletter_order;
    PERFORM set_config('request.jwt.claim.role','',true);
  END;

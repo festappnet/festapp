@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:festapp_core/email_templates.dart';
+import 'package:festapp_core/formatting.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -95,6 +96,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     if (!mounted) return;
     setState(() {
       _catalog = result;
+      if (!_draft) {
+        for (final item in _items('campaigns')) {
+          if (item['id'] == _campaign['id']) _campaign = item;
+        }
+      }
       if (_campaign['revision'] == 0 &&
           _formIds.isEmpty &&
           _items('forms').length == 1) {
@@ -215,7 +221,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       builder: (context) => AppAlertDialog(
         title: Text(newsletterText('send')),
         content: Text(
-          'NewsletterCampaign.confirm'.tr(args: ['${preview['count']}']),
+          'NewsletterCampaign.confirm'.tr(
+            args: [formatDisplayNumber(preview['count'] as int)],
+          ),
         ),
         actions: [
           FilledButton(
@@ -305,7 +313,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ListTile(
                   dense: true,
                   title: Text(item['title'] as String),
-                  subtitle: Text(newsletterText('state_${item['state']}')),
+                  subtitle: Text(
+                    item['counts']?['waiting'] is int
+                        ? "${newsletterText('result_waiting')} ${formatDisplayNumber(item['counts']['waiting'] as int)}"
+                        : newsletterText('state_${item['state']}'),
+                  ),
                   onTap: _busy
                       ? null
                       : () => _run(() async {
@@ -427,9 +439,10 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 const Divider(),
                 Text(
                   'NewsletterCampaign.recipientCount'.tr(
-                    args: ['${_preview!['count']}'],
+                    args: [formatDisplayNumber(_preview!['count'] as int)],
                   ),
                 ),
+                if (exceedsCapacity) Text(newsletterText('automatic')),
                 SelectableText('${message['from']}'),
                 SelectableText(message['subject'] as String),
                 EmailPreviewHtml(html: message['html'] as String),
@@ -437,7 +450,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               if (!_draft && _campaign['counts'] is Map)
                 for (final entry in (_campaign['counts'] as Map).entries)
                   Text(
-                    '${newsletterText('result_${entry.key}')} ${entry.value}',
+                    '${newsletterText('result_${entry.key}')} ${formatDisplayNumber(entry.value as int)}',
                   ),
             ],
           ),
@@ -460,9 +473,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             ),
           if (_preview != null)
             FilledButton(
-              onPressed: _busy || _preview!['count'] == 0 || exceedsCapacity
-                  ? null
-                  : _confirm,
+              onPressed: _busy || _preview!['count'] == 0 ? null : _confirm,
               child: Text(newsletterText('send')),
             ),
         ],

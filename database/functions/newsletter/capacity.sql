@@ -5,6 +5,17 @@ ALTER TABLE public.newsletter_delivery_activation
  ADD CHECK (max_recipients BETWEEN 1 AND 1000),
  ADD CHECK (max_daily BETWEEN 1 AND 86400);
 
+-- Existing campaigns have no scheduled continuation. The recipient's order
+-- and digest are frozen before it enters the email queue. No staged plaintext.
+ALTER TABLE public.newsletter_campaigns ADD COLUMN next_batch_at timestamptz;
+ALTER TABLE public.newsletter_recipients
+ ADD COLUMN skipped_at timestamptz,
+ ADD COLUMN retry_at timestamptz NOT NULL DEFAULT '-infinity';
+CREATE INDEX newsletter_campaign_due_idx ON public.newsletter_campaigns(next_batch_at,id)
+ WHERE state='queued' AND next_batch_at IS NOT NULL;
+CREATE INDEX newsletter_waiting_idx ON public.newsletter_recipients(campaign_id,retry_at,id)
+ WHERE NOT test AND message_id IS NULL AND skipped_at IS NULL;
+
 -- Both producers take the buyer-email:capacity transaction lock before admission.
 -- Sending/unknown attempts already consume quota. Reserve only unstarted work here.
 CREATE OR REPLACE FUNCTION public.bulk_email_remaining_internal(cap public.email_capacity,at_time timestamptz,rate_limit numeric DEFAULT NULL)

@@ -4113,7 +4113,12 @@
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
   },
   "NewsletterCampaign": {
-    "capacity": "Aktuelles Kampagnenlimit: {} Empfänger"
+    "capacity": "Jetzt verfügbar für bis zu {} Empfänger",
+    "confirm": "Newsletter für {} Empfänger bestätigen? Der Versand erfolgt automatisch in Gruppen, sobald Kapazität frei wird.",
+    "queued": "Kampagne bestätigt. Hier können Sie den Fortschritt verfolgen oder den Versand stoppen.",
+    "result_waiting": "Warten auf freie Kapazität",
+    "result_skipped": "Übersprungen",
+    "automatic": "Die übrigen Empfänger werden automatisch eingereiht, sobald Kapazität frei wird."
   },
   "FormNewsletter": {
     "featureTitle": "Newsletter-Anmeldung",
