@@ -343,7 +343,8 @@ export class FormValidator {
                      
                      // Focus: If it's a radio/checkbox, sometimes focusing the input is weird. 
                      // But we should try.
-                     if (firstInvalid.focus) firstInvalid.focus({ preventScroll: true });
+                     const focusTarget = container?.querySelector('[data-validation-focus]') ?? firstInvalid;
+                     focusTarget.focus?.({ preventScroll: true });
                  } else {
                      console.warn(`[FormValidator] Could not find element for error field: ${firstErrorId}`);
                  }

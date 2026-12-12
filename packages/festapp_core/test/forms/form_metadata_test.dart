@@ -2,6 +2,184 @@ import 'package:test/test.dart';
 import 'package:festapp_core/forms.dart';
 
 void main() {
+  test(
+    'slider marks are opt-in for existing sliders and preserve exact preset notes',
+    () {
+      final raw = {
+        ...ContributionSettings.defaults.toJson(),
+        'presentation': 'slider',
+      };
+      ContributionSettings parse(Map<String, Object> changes) =>
+          ContributionSettings.fromData({
+            'contribution': {...raw, ...changes},
+          });
+      expect(parse({}).showSliderPoints, isFalse);
+      expect(ContributionSettings.defaults.showSliderPoints, isTrue);
+      final settings = parse({
+        'showSliderPoints': true,
+        'impact': {'10': 'Water for volunteers'},
+      });
+      expect(settings.isPoint(10), isTrue);
+      expect(settings.impact[10], 'Water for volunteers');
+      expect(settings.toJson()['impact'], {'10': 'Water for volunteers'});
+      expect(
+        ContributionSettings.fromData(settings.applyTo(null)).showSliderPoints,
+        isTrue,
+      );
+      expect(
+        () => parse({
+          'showSliderPoints': true,
+          'presets': [26],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => parse({
+          'showSliderPoints': true,
+          'step': 5,
+          'presets': [7],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => parse({
+          'impact': {'7': 'Invalid level'},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => parse({
+          'impact': {'5': '  '},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => parse({
+          'impact': {'5': 'a' * 241},
+        }),
+        throwsFormatException,
+      );
+      final both = parse({
+        'presentation': 'both',
+        'presets': [5, 7, 30],
+        'step': 5,
+      });
+      expect(both.presets.where(both.isPoint), [5]);
+      expect(ContributionOptions(both, 10000, 'CZK').levels, [5, 7, 30]);
+    },
+  );
+
+  test(
+    'legacy contribution options round CZK and preserve unrestricted amounts',
+    () {
+      final defaults = ContributionSettings.fromData(null);
+      expect(defaults.applyTo(null), isNull);
+      expect(
+        defaults.applyTo({'contribution': defaults.toJson(), 'other': true}),
+        {'other': true},
+      );
+      final options = ContributionOptions(defaults, 45000, 'CZK');
+      expect(options.levels.map(options.amountFor), [2300, 4500, 6800]);
+      expect(options.sliderMax, 20);
+      expect(options.accepts(11250), isFalse); // Fractional CZK stays invalid.
+      expect(options.accepts(11300), isTrue); // Custom amount above 20%.
+      final saved = ContributionSettings.fromData({
+        'contribution': {...defaults.toJson(), 'max': 25},
+      });
+      expect(ContributionOptions(saved, 45000, 'CZK').sliderMax, 25);
+      expect(ContributionSettings.fromData(saved.applyTo(null)).max, 25);
+      expect(options.accepts(1700), isTrue);
+      expect(options.accepts(1750), isFalse);
+      final smallOrder = ContributionOptions(defaults, 100, 'CZK');
+      expect(smallOrder.levels, [5, 10, 15]);
+      expect(smallOrder.levels.map(smallOrder.amountFor), [100, 100, 100]);
+      expect(ContributionOptions(defaults, 0, 'CZK').available, isFalse);
+      expect(ContributionOptions(defaults, 0, 'CZK').accepts(100), isTrue);
+    },
+  );
+
+  test(
+    'fixed contribution configuration round trips and works on free orders',
+    () {
+      final settings = ContributionSettings(
+        presentation: ContributionPresentation.both,
+        basis: ContributionBasis.fixed,
+        allowCustom: false,
+        presets: [33, 250],
+        max: 100,
+        step: 10,
+      );
+      final field = FormFieldDefinition(
+        type: FormMetadata.fieldTypeContribution,
+        data: {'contribution': settings.toJson()},
+      );
+      final restored = ContributionSettings.fromData(
+        FormFieldDefinition.fromJson(field.toJson()).data,
+      );
+      expect(restored.toJson(), settings.toJson());
+      final options = ContributionOptions(restored, 0, 'EUR');
+      expect(options.accepts(3300), isTrue);
+      expect(options.accepts(25000), isTrue);
+      expect(options.accepts(4000), isTrue);
+      expect(options.accepts(4100), isFalse);
+      expect(options.accepts(11000), isFalse);
+      expect(options.sliderPosition(3300, 33), 30);
+      expect(options.sliderPosition(25000, 250), 100);
+    },
+  );
+
+  test(
+    'restricted percentage contributions respect visibility, rounding and basket changes',
+    () {
+      ContributionOptions options(String presentation, int subtotal) =>
+          ContributionOptions(
+            ContributionSettings.fromData({
+              'contribution': {
+                ...ContributionSettings.defaults.toJson(),
+                'presentation': presentation,
+                'allowCustom': false,
+                'presets': [7],
+                'step': 5.0,
+              },
+            }),
+            subtotal,
+            'EUR',
+          );
+      final presets = options('presets', 4999);
+      expect(presets.sliderMax, 0);
+      expect(presets.accepts(350), isTrue);
+      expect(presets.accepts(500), isFalse);
+      final slider = options('slider', 4999);
+      expect(slider.levels, isEmpty);
+      expect(slider.accepts(350), isFalse);
+      expect(slider.accepts(500), isTrue);
+      expect(options('slider', 6000).accepts(500), isFalse);
+      expect(options('both', 0).accepts(500), isFalse);
+      expect(options('both', 0).accepts(0), isTrue);
+    },
+  );
+
+  test('contribution editor rejects invalid presets and slider ranges', () {
+    const percent = ContributionBasis.percent;
+    for (final levels in <List<int>>[
+      [],
+      [0],
+      [1, 1],
+      [2, 1],
+      [101],
+      [1, 2, 3, 4, 5, 6, 7],
+    ]) {
+      expect(ContributionSettings.validLevels(levels, percent), isFalse);
+    }
+    expect(ContributionSettings.validRange(100, 0, percent), isFalse);
+    expect(ContributionSettings.validRange(100, 3, percent), isFalse);
+    expect(ContributionSettings.validRange(101, 1, percent), isFalse);
+    expect(
+      ContributionSettings.validRange(1000000, 1, ContributionBasis.fixed),
+      isTrue,
+    );
+  });
+
   test('payment QR setting is sent only when present', () {
     const key = FormMetadata.metaShowPaymentQrInEmail;
     expect(FormMetadata.showPaymentQrInEmail(null), true);
@@ -12,7 +190,6 @@ void main() {
       expect(FormMetadata.authoringSettingsSnapshot({key: value})[key], value);
     }
   });
-
 
   test(
     'measurement settings serialize independently from read-only policy',

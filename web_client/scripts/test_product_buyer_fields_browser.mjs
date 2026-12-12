@@ -33,7 +33,7 @@ try {
         "INSERT INTO public.form_fields(form,type,is_required) VALUES($1,'email',true) RETURNING id AS value",
         [fixture.form],
     );
-    const capabilities = ['cash_reservations','no_payment_deadline','form_pages_v1','product_buyer_fields_v1','contribution_v1'];
+    const capabilities = ['cash_reservations','no_payment_deadline','form_pages_v1','product_buyer_fields_v1','contribution_v1', 'contribution_settings_v1'];
     const bundle = await value('SELECT public.get_form_by_link($1::jsonb) AS value', [{
         form_link: fixture.slug, client_capabilities: capabilities,
     }]);
@@ -204,16 +204,29 @@ try {
     await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
     const contribution = page.locator(`input[name="${contributionId}"]`);
     const basePrice = await page.evaluate(() => window.giftPage.currentSession.state.totalPrice);
+    assert.equal(await page.locator('.contribution-option[data-rate="10"]').count(), 1);
     const tenPercent = page.locator('.contribution-option[data-rate="10"]');
     const suggestedAmount = Math.round(basePrice * .1);
     assert.equal(Number(await tenPercent.getAttribute('data-amount')), suggestedAmount);
     await tenPercent.click();
     assert.equal(Number(await contribution.inputValue()), suggestedAmount);
     assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + suggestedAmount);
-    await page.locator('.contribution-rate summary').click();
-    await page.locator('.contribution-rate input').press('ArrowRight');
+    const rate = page.locator('.contribution-rate input');
+    assert.equal(await rate.isVisible(), true);
+    assert.equal(await rate.inputValue(), '10');
+    await rate.press('ArrowRight');
     const fineAmount = Math.round(basePrice * .11);
     assert.equal(Number(await contribution.inputValue()), fineAmount);
+    assert.equal(await contribution.isVisible(), false);
+    await rate.press('End');
+    const maximumAmount = String(Math.round(basePrice * .2));
+    assert.equal(await contribution.inputValue(), maximumAmount);
+    assert.equal(await contribution.evaluate(el =>
+        document.activeElement === el && el.selectionStart === 0 && el.selectionEnd === el.value.length), true);
+    await contribution.press('Enter');
+    assert.equal(await contribution.isVisible(), false);
+    await page.locator('.contribution-edit').click();
+    assert.equal(await contribution.evaluate(el => document.activeElement === el), true);
     await contribution.fill('42,50');
     assert.equal(await contribution.evaluate(el => el.checkValidity()), false);
     await contribution.fill('43');
@@ -222,7 +235,7 @@ try {
     await page.locator('#order-preview-overlay').getByText(/Podpora/).waitFor();
     assert.match(await page.locator('#order-preview-overlay').innerText(), /43/);
     await page.locator('.btn-close-preview').click();
-    await page.locator('.contribution-option[data-amount="0"]').click();
+    await page.locator('.contribution-skip').click();
     assert.equal(await contribution.inputValue(), '');
     assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice);
     await db.query('UPDATE public.form_fields SET is_required=true WHERE id=$1', [contributionId]);
@@ -230,6 +243,11 @@ try {
     await page.locator(`input[value="${fixture.admission}"]`).check();
     await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
     const requiredContribution = page.locator(`input[name="${contributionId}"]`);
+    assert.equal(await requiredContribution.isVisible(), false);
+    await page.locator('.btn-submit').click();
+    assert.equal(await page.locator('#order-preview-overlay').isVisible(), false);
+    assert.equal(await rate.evaluate(el => document.activeElement === el), true);
+    await page.locator('.contribution-edit').click();
     assert.equal(await requiredContribution.evaluate(el => el.checkValidity()), false);
     await requiredContribution.fill('0');
     assert.equal(await requiredContribution.evaluate(el => el.checkValidity()), false);
@@ -243,6 +261,26 @@ try {
     await page.locator('.result-title.success-color').waitFor();
     assert.equal(submission.result.code, 200, JSON.stringify(submission.result));
     assert.equal(Number(await value('SELECT price AS value FROM eshop.orders WHERE id=$1', [submission.result.data.order.id])), basePrice + 13);
+    await db.query('UPDATE public.form_fields SET data=$2 WHERE id=$1', [
+        contributionId,
+        {contribution:{presentation:'presets',basis:'fixed',allowCustom:false,presets:[20,40],max:100,step:10,impact:{40:"Pomůžete s přípravou akce."}}},
+    ]);
+    await openForm(await contributionBundle());
+    await page.locator(`input[value="${fixture.admission}"]`).check();
+    await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
+    assert.equal(await page.locator('.contribution-rate input').isVisible(), false);
+    assert.equal(await contribution.isVisible(), false);
+    await page.locator('.btn-submit').click();
+    assert.equal(await page.locator('#order-preview-overlay').isVisible(), false);
+    await page.locator('.contribution-option[data-amount="40"]').click();
+    assert.equal(await page.locator('.contribution-impact').innerText(), 'Pomůžete s přípravou akce.');
+    await page.locator('.btn-submit').click();
+    const contributionLine = page.locator('#order-preview-overlay .order-contribution');
+    assert.equal(await contributionLine.locator('dt').innerText(), 'Podpora');
+    assert.match(await contributionLine.locator('dd').innerText(), /^40\s+Kč$/);
+    await page.locator('.btn-submit-order').click();
+    await page.locator('.result-title.success-color').waitFor();
+    assert.equal(Number(await value('SELECT price AS value FROM eshop.orders WHERE id=$1', [submission.result.data.order.id])), basePrice + 40);
     console.log('PASS: Form UI to disposable DB, buyer fields and contribution checkout');
 } finally {
     await context?.close();

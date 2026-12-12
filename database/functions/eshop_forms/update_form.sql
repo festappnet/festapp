@@ -703,6 +703,8 @@ BEGIN
           RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_FIELD',
             'message','Only one visible order-level contribution is allowed')::text;
         END IF;
+        PERFORM public.validate_contribution_settings_internal(ff.data->'contribution')
+        FROM public.form_fields ff WHERE ff.form=form_id AND ff.type='contribution';
         PERFORM public.validate_form_payment_configuration_internal(form_id);
         PERFORM 1 FROM public.inventory_pools pool
         WHERE public.room_rules_feature_enabled_internal(
