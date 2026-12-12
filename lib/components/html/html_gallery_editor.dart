@@ -5,6 +5,7 @@ import 'package:fstapp/components/images/image_upload_input.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:fstapp/services/import_file.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
+import 'package:fstapp/widgets/drop_file.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'html_gallery.dart';
@@ -114,28 +115,10 @@ class _HtmlGalleryEditorState extends State<HtmlGalleryEditor> {
                 hint: HtmlStrings.dropGalleryImages,
                 allowedExtensions: _allowedExtensions,
                 onFilesDropped: (files) => _addImages(() async => files),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _importing ? null : _pickImages,
-                        icon: const Icon(Icons.add_photo_alternate_outlined),
-                        label: Text(HtmlStrings.addGalleryImages),
-                      ),
-                      Text(
-                        HtmlStrings.dropGalleryImages,
-                        style: Theme.of(context).textTheme.bodySmall,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
+                child: FileDropSurface(
+                  height: 96,
+                  prompt: HtmlStrings.addGalleryImages,
+                  onTap: _importing ? null : _pickImages,
                 ),
               ),
             ),

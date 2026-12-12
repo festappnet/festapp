@@ -1,4 +1,5 @@
 import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
+import 'package:fstapp/widgets/drop_file.dart';
 import '../../support/editor_file_drop.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:cross_file/cross_file.dart';
@@ -124,7 +125,10 @@ void main() {
     ]);
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsNWidgets(2));
-    await tester.tap(find.text(HtmlStrings.addGalleryImages));
+    final uploadSurface = find.byType(FileDropSurface);
+    expect(find.descendant(of: uploadSurface, matching: find.byType(OutlinedButton)), findsNothing);
+    final uploadBox = tester.getRect(uploadSurface);
+    await tester.tapAt(uploadBox.topLeft + const Offset(12, 12));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'A first photo');
     await tester.tap(find.text(CommonStrings.save));
