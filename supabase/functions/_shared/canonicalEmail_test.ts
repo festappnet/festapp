@@ -618,9 +618,12 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     wrapper: { html: context.wrapperHtml },
     template: {
       id: null, subject: draft.subject,
-      html: "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
-        "<p>Obchodní sdělení · Orchestr {{literal}}<br>" + config.sender + "</p>" +
-        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · <span>Odhlásit odběr</span></p>',
+      html: '<p style="font-size:13px;font-weight:600">Newsletter</p>' +
+        "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
+        '<div style="border-top:1px solid #d0d5dd;margin-top:24px;padding-top:12px;font-size:13px">' +
+        `<p><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
+        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
+        '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span></p></div>',
     },
   }));
   assertEquals(preview.html, ordinary.html.replace("{{literal}}", "{{occasionTitle}}"));
@@ -628,8 +631,14 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   assertEquals(preview.subject, context.title);
   assertEquals(test.html, preview.html);
   assertEquals(test.subject, "[TEST] " + preview.subject);
-  assertEquals(sent.html, preview.html.replace("<span>Odhlásit odběr</span>",
-    `<a href="${unsubscribe}">Odhlásit odběr</a>`));
+  const unsubscribeStyle = 'style="font-weight:600;text-decoration:underline"';
+  assertEquals(sent.html, preview.html.replace(
+    `<span ${unsubscribeStyle}>Odhlásit odběr</span>`,
+    `<a href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
+  ));
+  assert(preview.html.indexOf("Newsletter") < preview.html.indexOf("Další odstavec"));
+  assert(preview.html.indexOf("Další odstavec") < preview.html.indexOf("Orchestr"));
+  assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
   assert(!sent.text?.includes("javascript:"));
   const broken = renderNewsletter(draft, { ...context, wrapperHtml: "<main></main>" }, prepared.to, unsubscribe);

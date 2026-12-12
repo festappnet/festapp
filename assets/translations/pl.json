@@ -4174,6 +4174,34 @@
     "requestApproval": "Poproś o zgodę na Meta CAPI",
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
   },
+  "NewsletterStarters": {
+    "exampleGreeting": "Dzień dobry",
+    "choose": "Wybierz szablon",
+    "apply": "Użyj szablonu",
+    "replace": "Zastąp tekst",
+    "warning": "Szablon zastąpi temat i treść wiadomości.",
+    "footer": "Dane organizatora zostaną dodane automatycznie. Link do rezygnacji z subskrypcji będzie aktywny dopiero w wiadomości dostarczonej odbiorcy.",
+    "invitation": {
+      "label": "Zaproszenie",
+      "subject": "Zapraszamy na {{occasionTitle}}",
+      "body": "{{greeting}},\n\nserdecznie zapraszamy na {{occasionTitle}}. Udostępnij znajomym publiczną stronę wydarzenia i przyjdźcie razem.\n\nDo zobaczenia!"
+    },
+    "sales": {
+      "label": "Start sprzedaży",
+      "subject": "Bilety na {{occasionTitle}} już w sprzedaży",
+      "body": "{{greeting}},\n\nwłaśnie ruszyła sprzedaż biletów na {{occasionTitle}}. Na stronie wydarzenia można sprawdzić dostępne opcje i od razu kupić bilety.\n\nDo zobaczenia!"
+    },
+    "reminder": {
+      "label": "Przed wydarzeniem",
+      "subject": "{{occasionTitle}} - przed wyjściem z domu",
+      "body": "{{greeting}},\n\njuż niedługo spotkamy się na {{occasionTitle}}. Przed wyjściem sprawdź godzinę rozpoczęcia i miejsce wydarzenia. Zapisz bilet w telefonie, aby mieć go pod ręką przy wejściu.\n\nDo zobaczenia!"
+    },
+    "thanks": {
+      "label": "Podziękowanie",
+      "subject": "{{occasionTitle}} - dziękujemy za wspólnie spędzony czas",
+      "body": "{{greeting}},\n\ndziękujemy za udział w wydarzeniu {{occasionTitle}}. Co najbardziej zapadło Ci w pamięć? Co możemy poprawić następnym razem?\n\nWystarczy odpowiedzieć na tę wiadomość. Każda opinia jest dla nas ważna."
+    }
+  },
   "NewsletterCampaign": {
     "result_open": "Otwarte",
     "result_click": "Kliknięto link",

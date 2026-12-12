@@ -22,6 +22,7 @@ import '../organizer_email/organizer_email_senders_dialog.dart';
 import '../../data_services/rights_service.dart';
 import '../../widgets/app_dialog.dart';
 import 'newsletter_contacts_dialog.dart';
+import 'newsletter_starter_strings.dart';
 
 String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
@@ -322,13 +323,6 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   void _loadDraft(Map<String, dynamic> data) {
     final draft = data['draft'] as Map? ?? {};
-    final subject = _editor(
-      draft['subject'] as String? ?? '',
-      EmailTargetField.subject,
-    );
-    final body = _editor(draft['body'] as String? ?? '', EmailTargetField.body);
-    final previousSubject = _subject;
-    final previousBody = _body;
     setState(() {
       _campaign = data;
       _title.text = data['title'] as String? ?? '';
@@ -342,10 +336,20 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _senderId =
           (_senderChosen ? data['senderId'] : _catalog?['preferredSenderId'])
               as String?;
-      _subject = subject;
-      _body = body;
     });
-    _changed(dirty: false);
+    _replaceMessage(
+      draft['subject'] as String? ?? '',
+      draft['body'] as String? ?? '',
+      dirty: false,
+    );
+  }
+
+  void _replaceMessage(String subject, String body, {required bool dirty}) {
+    final previousSubject = _subject;
+    final previousBody = _body;
+    _subject = _editor(subject, EmailTargetField.subject);
+    _body = _editor(body, EmailTargetField.body);
+    _changed(dirty: dirty);
     // Mounted editors release their listeners before the replaced controllers.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previousSubject.dispose();
@@ -527,6 +531,78 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     });
   }
 
+  Future<void> _chooseStarter() async {
+    final replacing =
+        _subject.plainText.trim().isNotEmpty ||
+        _body.plainText.trim().isNotEmpty;
+    var selected = NewsletterStarter.invitation;
+    String preview(String text) =>
+        NewsletterStarterStrings.preview(text, widget.occasionTitle);
+    final result = await showDialog<NewsletterStarter>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void cancel() => Navigator.pop(context);
+          final theme = Theme.of(context);
+          return AppAlertDialog(
+            title: Text(NewsletterStarterStrings.choose),
+            onClose: cancel,
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final starter in NewsletterStarter.values)
+                          ChoiceChip(
+                            label: Text(starter.label),
+                            selected: selected == starter,
+                            onSelected: (_) => update(() => selected = starter),
+                          ),
+                      ],
+                    ),
+                    const Divider(height: 28),
+                    Text(
+                      preview(selected.subject),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(preview(selected.body)),
+                    if (replacing) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        NewsletterStarterStrings.warning,
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: cancel, child: Text(CommonStrings.cancel)),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, selected),
+                child: Text(
+                  replacing
+                      ? NewsletterStarterStrings.replace
+                      : NewsletterStarterStrings.apply,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || result == null || !_writable) return;
+    _replaceMessage(result.subject, result.body, dirty: true);
+  }
+
   Widget _compose() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -539,6 +615,17 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
         onChanged: (_) => _changed(),
       ),
+      if (_draft) ...[
+        const SizedBox(height: 12),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            onPressed: _writable ? _chooseStarter : null,
+            icon: const Icon(Icons.article_outlined),
+            label: Text(NewsletterStarterStrings.choose),
+          ),
+        ),
+      ],
       for (final (label, editor) in [
         ('subject', _subject),
         ('body', _body),
@@ -826,12 +913,24 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       senderAddress: message['from'] as String,
       wrapperHtml: message['wrapperHtml'] as String?,
     );
-    return EmailReceivedMessage(
-      senderAddress: authoring.senderAddress,
-      recipientLabel: BuyerEmailStrings.recipients(selectedCount),
-      subject: message['subject'] as String,
-      html: message['html'] as String,
-      allowedRemoteImageSources: authoring.bannerImageSources,
+    return Column(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Text(
+            NewsletterStarterStrings.footer,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        const SizedBox(height: 8),
+        EmailReceivedMessage(
+          senderAddress: authoring.senderAddress,
+          recipientLabel: BuyerEmailStrings.recipients(selectedCount),
+          subject: message['subject'] as String,
+          html: message['html'] as String,
+          allowedRemoteImageSources: authoring.bannerImageSources,
+        ),
+      ],
     );
   }
 

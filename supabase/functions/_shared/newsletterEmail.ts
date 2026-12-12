@@ -23,13 +23,13 @@ export type NewsletterContext = {
 };
 
 const copy: Record<string, [string, string, string]> = {
-  cs: ["Obchodní sdělení", "Odhlásit odběr", "Ochrana osobních údajů"],
-  sk: ["Obchodné oznámenie", "Odhlásiť odber", "Ochrana osobných údajov"],
-  de: ["Werbliche Nachricht", "Abmelden", "Datenschutz"],
-  es: ["Comunicación comercial", "Cancelar suscripción", "Privacidad"],
-  pl: ["Informacja handlowa", "Zrezygnuj z subskrypcji", "Prywatność"],
-  uk: ["Комерційне повідомлення", "Відписатися", "Конфіденційність"],
-  en: ["Marketing email", "Unsubscribe", "Privacy notice"],
+  cs: ["Newsletter", "Odhlásit odběr", "Ochrana osobních údajů"],
+  sk: ["Newsletter", "Odhlásiť odber", "Ochrana osobných údajov"],
+  de: ["Newsletter", "Abmelden", "Datenschutz"],
+  es: ["Boletín informativo", "Cancelar suscripción", "Privacidad"],
+  pl: ["Newsletter", "Zrezygnuj z subskrypcji", "Prywatność"],
+  uk: ["Інформаційна розсилка", "Відписатися", "Конфіденційність"],
+  en: ["Newsletter", "Unsubscribe", "Privacy notice"],
 };
 const controls = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
@@ -90,9 +90,8 @@ export function renderNewsletter(
   test = false,
 ): PreparedEmail {
   const language = context.locale.toLowerCase().split(/[-_]/)[0];
-  const [marketing, unsubscribeLabel, privacy] = Object.hasOwn(copy, language)
-    ? copy[language]
-    : copy.en;
+  const [newsletterLabel, unsubscribeLabel, privacy] =
+    Object.hasOwn(copy, language) ? copy[language] : copy.en;
   const values = {
     occasionTitle: context.title,
     greeting: emailGreeting(
@@ -110,17 +109,24 @@ export function renderNewsletter(
   const linkHtml = privacyUrls.map((url) =>
     `<a href="${escapeEmailHtml(url)}">${privacy}</a>`
   ).join(" · ");
+  const unsubscribeStyle = 'style="font-weight:600;text-decoration:underline"';
   const unsubscribeHtml = unsubscribe
-    ? `<a href="${escapeEmailHtml(unsubscribe)}">${unsubscribeLabel}</a>`
-    : `<span>${unsubscribeLabel}</span>`;
+    ? `<a href="${
+      escapeEmailHtml(unsubscribe)
+    }" ${unsubscribeStyle}>${unsubscribeLabel}</a>`
+    : `<span ${unsubscribeStyle}>${unsubscribeLabel}</span>`;
+  const organizer = escapeEmailHtml(context.organizer);
+  const contact = escapeEmailHtml(context.replyTo);
   const footer =
-    `<p>${marketing} · ${escapeEmailHtml(context.organizer)}<br>${
-      escapeEmailHtml(context.replyTo)
-    }</p>` +
-    `<p>${[linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")}</p>`;
+    '<div style="border-top:1px solid #d0d5dd;margin-top:24px;padding-top:12px;font-size:13px">' +
+    `<p><strong>${organizer}</strong><br><a href="mailto:${contact}">${contact}</a></p>` +
+    `<p>${[linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")}</p></div>`;
+  const heading =
+    `<p style="font-size:13px;font-weight:600">${newsletterLabel}</p>`;
   const text = [
+    newsletterLabel,
     substituteEmailSubject(draft.body, values),
-    `${marketing} · ${context.organizer}\n${context.replyTo}`,
+    `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
   ].join("\n\n");
@@ -133,12 +139,19 @@ export function renderNewsletter(
       replyTo: context.replyTo,
     },
     {
-      template: { id: null, subject: draft.subject, html: paragraphs },
+      template: {
+        id: null,
+        subject: draft.subject,
+        html: heading + paragraphs,
+      },
       wrapper: { html: context.wrapperHtml },
     },
     footer,
   );
-  const expanded = prepared.subject.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
+  const expanded = prepared.subject.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    " ",
+  );
   return {
     ...prepared,
     subject: `${test ? "[TEST] " : ""}${[...expanded].slice(0, 160).join("")}`,

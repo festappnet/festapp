@@ -6417,6 +6417,34 @@
     "consent": "I agree to receive news and offers by email from {organizer}. I can withdraw my consent at any time.",
     "privacy": "Privacy notice"
   },
+  "NewsletterStarters": {
+    "exampleGreeting": "Hello",
+    "choose": "Choose a template",
+    "apply": "Use template",
+    "replace": "Replace text",
+    "warning": "This will replace the subject and message.",
+    "footer": "Organizer details are added automatically. The unsubscribe link is active only in the email each recipient receives.",
+    "invitation": {
+      "label": "Invitation",
+      "subject": "You’re invited to {{occasionTitle}}",
+      "body": "{{greeting}},\n\nWe’d love to see you at {{occasionTitle}}. Share the public event page with friends and make plans to come together.\n\nSee you there!"
+    },
+    "sales": {
+      "label": "Ticket launch",
+      "subject": "Tickets for {{occasionTitle}} are on sale",
+      "body": "{{greeting}},\n\nTickets for {{occasionTitle}} are now on sale. Visit the event page to see the available options and book your tickets.\n\nWe look forward to seeing you!"
+    },
+    "reminder": {
+      "label": "Before the event",
+      "subject": "Getting ready for {{occasionTitle}}",
+      "body": "{{greeting}},\n\nWe’re looking forward to welcoming you to {{occasionTitle}}. Before you set off, check the start time and venue. Save your ticket to your phone so it’s ready at the door.\n\nSee you soon!"
+    },
+    "thanks": {
+      "label": "Thank you",
+      "subject": "Thanks for joining us at {{occasionTitle}}",
+      "body": "{{greeting}},\n\nThank you for making {{occasionTitle}} special. What was your favorite part, and what could we improve next time?\n\nJust reply to this email. We’d love to hear from you."
+    }
+  },
   "NewsletterCampaign": {
     "result_open": "Opened",
     "result_click": "Link clicked",

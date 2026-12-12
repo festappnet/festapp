@@ -6420,6 +6420,34 @@
     "consent": "Souhlasím se zasíláním novinek a nabídek od pořadatele {organizer} e-mailem. Souhlas mohu kdykoli odvolat.",
     "privacy": "Informace o ochraně osobních údajů"
   },
+  "NewsletterStarters": {
+    "exampleGreeting": "Dobrý den",
+    "choose": "Vybrat šablonu",
+    "apply": "Použít šablonu",
+    "replace": "Nahradit text",
+    "warning": "Šablona nahradí rozepsaný předmět a zprávu.",
+    "footer": "Údaje o pořadateli se doplní automaticky. Odkaz pro odhlášení bude fungovat až v e-mailu doručeném příjemci.",
+    "invitation": {
+      "label": "Pozvánka",
+      "subject": "Zveme vás na {{occasionTitle}}",
+      "body": "{{greeting}},\n\nsrdečně vás zveme na {{occasionTitle}}. Pozvěte přátele odkazem na veřejnou stránku akce a přijďte společně.\n\nTěšíme se na vás!"
+    },
+    "sales": {
+      "label": "Zahájení prodeje",
+      "subject": "{{occasionTitle}} - vstupenky jsou v prodeji",
+      "body": "{{greeting}},\n\nprávě jsme spustili prodej vstupenek na {{occasionTitle}}. Na stránce akce si můžete vybrat vstupenky a rovnou je objednat.\n\nTěšíme se na setkání!"
+    },
+    "reminder": {
+      "label": "Před akcí",
+      "subject": "{{occasionTitle}} - než vyrazíte",
+      "body": "{{greeting}},\n\nuž brzy se potkáme na akci {{occasionTitle}}. Před cestou si prosím zkontrolujte čas začátku a místo konání. Vstupenku si uložte do telefonu, ať ji máte u vstupu po ruce.\n\nBrzy na viděnou!"
+    },
+    "thanks": {
+      "label": "Poděkování",
+      "subject": "{{occasionTitle}} - děkujeme, že jste byli s námi",
+      "body": "{{greeting}},\n\nděkujeme, že jste s námi vytvořili atmosféru akce {{occasionTitle}}. Co se vám líbilo nejvíc a co bychom mohli příště vylepšit?\n\nStačí odpovědět na tento e-mail. Budeme rádi za každý postřeh."
+    }
+  },
   "NewsletterCampaign": {
     "result_open": "Otevřeno",
     "result_click": "Kliknutí na odkaz",

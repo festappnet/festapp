@@ -15,6 +15,7 @@ import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
+import 'package:fstapp/components/newsletter/newsletter_starter_strings.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
@@ -649,6 +650,18 @@ void main() {
       subject: false,
     ).controller.pasteHtml('<p>The venue has moved.</p>');
     await tester.pump();
+    await tap(tester, NewsletterStarterStrings.choose);
+    await tap(tester, NewsletterStarter.thanks.label);
+    expect(find.text(NewsletterStarterStrings.warning), findsOneWidget);
+    await tap(tester, CommonStrings.cancel);
+    expect(
+      editor(tester, subject: true).controller.plainText.trim(),
+      'New venue',
+    );
+    expect(
+      editor(tester, subject: false).controller.plainText.trim(),
+      'The venue has moved.',
+    );
     await tap(tester, newsletterText('preview'));
     expect(find.text(newsletterText('noRecipients')), findsOneWidget);
     expect(
@@ -666,12 +679,26 @@ void main() {
       editor(tester, subject: true).controller.plainText.trim(),
       'New venue',
     );
+    await tap(tester, NewsletterStarterStrings.choose);
+    await tap(tester, NewsletterStarter.sales.label);
+    await tap(tester, NewsletterStarterStrings.replace);
+    expect(find.text('Venue news'), findsOneWidget);
+    expect(
+      editor(tester, subject: true).controller.plainText.trim(),
+      NewsletterStarter.sales.subject,
+    );
+    expect(
+      editor(tester, subject: false).controller.plainText.trim(),
+      NewsletterStarter.sales.body,
+    );
     hasRecipients = true;
     await tap(tester, newsletterText('preview'));
     expect(find.text('person0@example.invalid'), findsOneWidget);
     final received = tester.widget<EmailReceivedMessage>(
       find.byType(EmailReceivedMessage),
     );
+    expect(find.text(NewsletterStarterStrings.footer), findsOneWidget);
+    expect(received.html, '<p>The venue has moved.</p>');
     expect(received.senderAddress, 'custom@example.invalid');
     expect(received.subject, 'New venue');
     expect(received.allowedRemoteImageSources, {
