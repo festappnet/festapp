@@ -179,8 +179,8 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     String? after;
     while (mounted) {
       final result = await widget.command('exportContacts', {
-        if (after != null) 'afterId': after,
-        if (cutoff != null) 'asOf': cutoff,
+        'afterId': ?after,
+        'asOf': ?cutoff,
       });
       if (!mounted) return;
       final asOf = result['asOf'] as String;
