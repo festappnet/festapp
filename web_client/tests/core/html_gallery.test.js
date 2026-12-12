@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { OptionBuilderHelper } from '../../src/components/forms/fields/option_builder_helper.js';
+import { NotAvailableWidget } from '../../src/components/forms/widgets/not_available_widget.js';
 import { renderRichHtml } from '../../src/utils/html.js';
 
 test('a gallery opens at the chosen photo and navigates after sanitization', () => {
@@ -41,6 +42,25 @@ test('a gallery opens at the chosen photo and navigates after sanitization', () 
         dialog.querySelector('.html-gallery-close').click();
         assert.equal(document.querySelector('dialog'), null);
         assert.equal(document.activeElement, thumbnails[1]);
+    } finally {
+        globalThis.document = previousDocument;
+        dom.window.close();
+    }
+});
+
+test('a closed form renders its gallery without exposing checkout controls', () => {
+    const dom = new JSDOM('<main></main>');
+    const previousDocument = globalThis.document;
+    globalThis.document = dom.window.document;
+    try {
+        const container = document.querySelector('main');
+        NotAvailableWidget.render(container, {
+            headerOff: '<figure class="html-image-gallery"><img src="closed.png" alt="Photo" onerror="bad()"></figure>',
+        });
+        const gallery = container.querySelector('.not-available-message .html-gallery-thumbnail');
+        assert.equal(gallery.getAttribute('aria-label'), 'Photo');
+        assert.equal(gallery.querySelector('img').hasAttribute('onerror'), false);
+        assert.equal(container.querySelector('form, input, button[type=submit]'), null);
     } finally {
         globalThis.document = previousDocument;
         dom.window.close();
