@@ -1,6 +1,7 @@
 import { createUserClient, supabaseAdmin } from "../_shared/supabaseUtil.ts";
 import { prepareOrderOverviewSource } from "../_shared/waitlistEmail.ts";
 import { openOrderOverviewUrl } from "../_shared/customerOrderAccess.ts";
+import { orderPaymentArtwork } from "./paymentArtwork.ts";
 const headers = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -12,7 +13,12 @@ Deno.serve(async request => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return respond({ code: 405 }, 405);
   try {
-    const { token, offerId, orderId, commandId, admin = false, reissue = false } = await request.json();
+    const body = await request.json();
+    if (body?.action === "payment-qr") {
+      const png = await orderPaymentArtwork(body, (name, params) => supabaseAdmin.rpc(name, params));
+      return png ? respond({ code: 200, png_base64: png }) : respond({ code: 403 }, 403);
+    }
+    const { token, offerId, orderId, commandId, admin = false, reissue = false } = body;
     if (typeof commandId !== "string" || !/^[a-f0-9-]{36}$/i.test(commandId) ||
       (reissue !== true && reissue !== false) || (admin !== true && admin !== false) ||
       (!admin && !reissue && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)))) return respond({ code: 403 }, 403);

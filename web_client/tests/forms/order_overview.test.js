@@ -136,6 +136,26 @@ for (const currency of ['CZK', 'EUR']) test(`overview shares collapsed payable Q
     assert.match(host.querySelector('.overview-timeline-current').textContent, /fully_paid/);
 });
 
+test('opening payment options loads and downloads the email-style artwork', async t => {
+    const host = setup(t), data = fixture();
+    data.orders[0].payment.qrPayment = {
+        amount: 700, currency_code: 'CZK', account_number: 'CZ6508000000192000145399', variable_symbol: '123',
+    };
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
+    const loadArtwork = t.mock.fn(async () => png);
+    renderOrderOverview(host, data, null, false, null, null, loadArtwork);
+    assert.equal(loadArtwork.mock.calls.length, 0);
+    const details = host.querySelector('.result-payment-more');
+    details.open = true;
+    details.dispatchEvent(new window.Event('toggle'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(loadArtwork.mock.calls.length, 1);
+    assert.equal(loadArtwork.mock.calls[0].arguments[0], data.orders[0].id);
+    const image = host.querySelector('.result-payment-qr.is-artwork');
+    assert.equal(image?.src, `data:image/png;base64,${png}`);
+    assert.equal(host.querySelector('.result-download')?.href, image.src);
+});
+
 for (const hasTickets of [true, false]) test(`items stay with their admission, payment belongs to order: ${hasTickets}`, t => {
     const host = setup(t), data = fixture(); data.root.hasTickets = hasTickets;
     data.people = [1, 2].map(id => ({ id, currentOrderId: 10, effectiveLifecycle: 'admitted' }));

@@ -71,7 +71,7 @@ function renderOrderState(host, order, includeReference = true, hasTickets = fal
     }
     return text;
 }
-export function renderOrderOverview(host, data, onContinue, offerInPage = false, onDownload = null, onRefresh = null) {
+export function renderOrderOverview(host, data, onContinue, offerInPage = false, onDownload = null, onRefresh = null, onPaymentArtwork = null) {
     const tone = resolveCommunicationTone(data.root.communicationTone);
     host._overviewTone = tone;
     const overviewText = key => PublicOrderStrings.text(`OrderOverview.${key}`, tone);
@@ -191,7 +191,13 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
                         payload: presentation?.qrPayload,
                         reference_kind: payment.referenceKind,
                         reference: presentation?.referenceDisplay || payment.reference,
-                    }, { occasionTitle: data.root.title, orderSymbol: order.symbol });
+                    }, {
+                        occasionTitle: data.root.title,
+                        orderSymbol: order.symbol,
+                        loadArtwork: onPaymentArtwork && presentation
+                            ? () => onPaymentArtwork(order.id, presentation.qrPayload)
+                            : null,
+                    });
                     paymentTarget = paymentHost.querySelector('details');
                     paymentHost.querySelector('details').dataset.overviewKey = `payment:${order.id}`;
                 } else {
@@ -307,7 +313,8 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
                     link.download = `ticket_${String(symbol).replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`;
                     document.body.appendChild(link); link.click(); link.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity));
+                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity),
+                commands.paymentQrArtwork ? (id, payload) => commands.paymentQrArtwork(scope, id, payload) : null);
             renderCustomerOrderChanges(host, data, scope, orderClient, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity));
             if (data.metaPurchaseConsent) {
                 const button = host.ownerDocument.createElement('button');
