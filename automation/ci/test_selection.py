@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -830,6 +831,19 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(result['metrics']['candidates'],1)
         # All four units share one immutable origin archive.
         self.assertGreater(result['metrics']['downloadedBytes'],0)
+
+    def test_origin_recheck_reads_job_and_artifact_under_one_deadline(self):
+        requests_started = Barrier(2)
+        with selection.lookup() as lookup:
+            def read(response):
+                self.assertIs(selection.LOOKUP.get(), lookup)
+                requests_started.wait(timeout=2)
+                return response
+
+            with patch.object(selection, 'job_for', side_effect=lambda *_: read(self.job)), \
+                 patch.object(selection, 'read_artifact', side_effect=lambda *_: read((self.receipt, 'artifact'))):
+                self.assertEqual(selection.read_latest_origin('fixture/repo', self.run, 'server-policy'),
+                                 (self.job, self.receipt, 'artifact'))
 
     def test_plan_requires_complete_disjoint_coverage_and_dependency_closure(self):
         units=self.contract['jobs']['server-policy']['steps']

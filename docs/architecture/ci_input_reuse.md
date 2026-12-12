@@ -118,7 +118,9 @@ whose complete provenance verification already finished. All unresolved units
 and their preparation dependencies execute. A timeout during a unit's own
 verification never admits that unit. Selection still walks newest runs first;
 the retained proofs are rechecked with fresh GitHub status before the workflow
-chooses which tools to provision. If the recheck fails or times out, the lane
+chooses which tools to provision. After confirming the run's current attempt,
+the recheck reads job status and artifact provenance concurrently under the
+same deadline. If the recheck fails or times out, the lane
 provisions and executes all its units.
 Timeout before any proof is verified still runs the full lane. This avoids
 discarding valid coverage while searching older history for newly changed units.
