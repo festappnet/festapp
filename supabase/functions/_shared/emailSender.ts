@@ -1,3 +1,4 @@
+import { isOrganizerOrderEmailKind, sameOrganizerOrderSender } from "./organizerOrderSender.ts";
 import {
   sendSes,
   sesBody,
@@ -6,6 +7,8 @@ import {
   sesRequest,
   verifySesAccount,
   verifySesConfiguration,
+  verifySesNewsletterConfiguration,
+  verifySesOrganizerOrderConfiguration,
 } from "./sesProvider.ts";
 import type { PreparedEmail } from "./emailDelivery.ts";
 import { emailRpc } from "./emailQueueClient.ts";
@@ -20,6 +23,8 @@ export type EmailSenderDependencies = {
     engagement: boolean,
   ) => Promise<string>;
   config: SesConfig;
+  verifyNewsletter?: (message: PreparedEmail) => Promise<void>;
+  verifyOrganizerOrder?: (message: PreparedEmail) => Promise<void>;
 };
 export async function sendEmailAttempt(
   attemptId: string,
@@ -36,9 +41,29 @@ export async function sendEmailAttempt(
   let providerId: string;
   let providerStarted = false;
   try {
-    const message = await d.open(row.prepared);
+    let message = await d.open(row.prepared);
     if (message.to !== row.recipient) {
       throw new Error("prepared_recipient_mismatch");
+    }
+    const candidate = message.organizerOrderSender;
+    let senderResolution: "organizer" | "platform_fallback" | null = null;
+    if (candidate) {
+      if (!isOrganizerOrderEmailKind(row.message_kind)) throw new Error("invalid_organizer_order_sender");
+      const active = await d.rpc("get_organizer_order_email_sender", {
+        p_message: row.message_id, p_token: token,
+      });
+      const keepPlatform = active?.priorResolution === "platform_fallback";
+      try {
+        if (keepPlatform || !sameOrganizerOrderSender(candidate, active?.sender ?? null) || !d.verifyOrganizerOrder) {
+          throw new SesFailure("dead", "organizer_order_sender_unavailable");
+        }
+        await d.verifyOrganizerOrder(message);
+        senderResolution = "organizer";
+      } catch (error) {
+        if (!keepPlatform && row.attempt_count !== 1) throw error;
+        message = { ...message, organizerOrderSender: undefined, from: candidate.platformFrom };
+        senderResolution = "platform_fallback";
+      }
     }
     const sensitive = row.tracking_policy === "disabled";
     sesBody(
@@ -52,6 +77,15 @@ export async function sendEmailAttempt(
       sensitive,
       row.tracking_policy === "engagement",
     );
+    if (row.message_kind === "newsletter") {
+      if (!d.verifyNewsletter) throw new SesFailure("dead", "newsletter_configuration_missing");
+      await d.verifyNewsletter(message);
+    }
+    if (senderResolution && !await d.rpc("record_organizer_order_sender_attempt", {
+      p_attempt: attemptId, p_token: token,
+      p_address: message.from.match(/<([^<>]+)>$/)?.[1] ?? message.from,
+      p_resolution: senderResolution,
+    })) throw new Error("organizer_sender_audit_unavailable");
     providerStarted = true;
     providerId = await d.send(
       message,
@@ -77,7 +111,7 @@ export async function sendEmailAttempt(
       p_token: token,
       p_outcome: outcome,
       p_error: !providerStarted
-        ? "prepared_payload_invalid"
+        ? row.message_kind === "newsletter" && e instanceof SesFailure ? e.code : "prepared_payload_invalid"
         : e instanceof SesFailure
         ? e.code
         : "sender_ambiguous",
@@ -105,6 +139,9 @@ export function createEmailSender() {
     transactionalSet: Deno.env.get("EMAIL_SES_TRANSACTIONAL_SET") ?? "",
     securitySet: Deno.env.get("EMAIL_SES_SECURITY_SET") ?? "",
     engagementSet: Deno.env.get("EMAIL_SES_ENGAGEMENT_SET"),
+    organizerOrderSet: Deno.env.get("EMAIL_SES_ORGANIZER_ORDER_SET"),
+    newsletterSet: Deno.env.get("EMAIL_SES_NEWSLETTER_SET"),
+    newsletterSender: Deno.env.get("EMAIL_SES_NEWSLETTER_FROM"),
     maxBytes: Number(Deno.env.get("EMAIL_MAX_BYTES") ?? "30000000"),
   };
   return {
@@ -150,6 +187,12 @@ export function createEmailSender() {
         rpc: emailRpc,
         open: openEmail,
         config,
+        verifyOrganizerOrder: (message) => verifySesOrganizerOrderConfiguration(
+          config, message, Deno.env.get("EMAIL_SNS_TOPIC_ARN") ?? "",
+        ),
+        verifyNewsletter: (message) => verifySesNewsletterConfiguration(
+          config, message, Deno.env.get("EMAIL_SNS_TOPIC_ARN") ?? "",
+        ),
         send: (message, tags, sensitive, engagement) =>
           sendSes(message, config, tags, sensitive, fetch, engagement),
       });

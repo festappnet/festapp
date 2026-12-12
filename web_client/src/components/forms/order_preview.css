@@ -497,3 +497,11 @@ body.dark-mode .deposit-option span {
 
 .order-preview-body > .waitlist-context { text-align: start; }
 .order-preview-body > .waitlist-intro { margin-inline: 0; }
+
+.preview-newsletter:not(:empty) {
+    padding: 0 16px 16px;
+    overflow-wrap: anywhere;
+}
+.preview-newsletter .form-check {
+    margin-bottom: 4px;
+}

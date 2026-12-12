@@ -8,6 +8,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
  "payment_deadline":["mode"],
  "analytics":["enabled","purchase_timing"],
  "waitlist":["show_count"],
+ "newsletter":["enabled","privacy_url"],
  "design":["embed_inherit_style","is_card_design","primary_color","secondary_color","background_mode","theme_mode","font_family","countdown_style","presale_header"],
  "sale_opening_notifications":["enabled","collection_paused"],
  "schedule":["start_time","end_time","enable_countdown","countdown_title"]}'::jsonb;
@@ -55,7 +56,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,extensions AS $$
 DECLARE result jsonb:='{}'; d jsonb:=public.normalize_form_metadata_internal(p_data); spec record; k text; section jsonb;
 BEGIN
  FOR spec IN SELECT * FROM jsonb_each(public.form_settings_keys_internal()) LOOP
-  IF spec.key IN ('payments','sale_opening_notifications','analytics','waitlist','show_payment_qr_in_email') AND NOT d ? spec.key THEN CONTINUE; END IF;
+  IF spec.key IN ('payments','sale_opening_notifications','analytics','waitlist','show_payment_qr_in_email','newsletter') AND NOT d ? spec.key THEN CONTINUE; END IF;
   IF spec.value='null'::jsonb OR NOT d ? spec.key OR d->spec.key='null'::jsonb THEN
    result:=result||jsonb_build_object(spec.key,coalesce(d->spec.key,'null'::jsonb));
   ELSE
@@ -116,8 +117,13 @@ BEGIN
    k:=field.key;v:=field.value;path:=entry.key||'.'||k;
    IF NOT (spec->entry.key) ? k THEN RAISE invalid_parameter_value USING MESSAGE='unsupported form setting: '||path; END IF;
    IF v='null'::jsonb THEN section:=section-k;CONTINUE; END IF;
-   IF path IN ('waitlist.show_count','analytics.enabled','payments.bankEnabled','design.embed_inherit_style','design.is_card_design','schedule.enable_countdown','sale_opening_notifications.enabled','sale_opening_notifications.collection_paused') THEN
+   IF path IN ('newsletter.enabled','waitlist.show_count','analytics.enabled','payments.bankEnabled','design.embed_inherit_style','design.is_card_design','schedule.enable_countdown','sale_opening_notifications.enabled','sale_opening_notifications.collection_paused') THEN
     IF jsonb_typeof(v)<>'boolean' THEN RAISE invalid_parameter_value USING MESSAGE='invalid boolean setting: '||path; END IF;
+   ELSIF path='newsletter.privacy_url' THEN
+    IF jsonb_typeof(v)<>'string' OR length(v#>>'{}')>2048
+      OR (v#>>'{}') !~ '^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?([/?#][^[:space:][:cntrl:]]*)?$' THEN
+     RAISE invalid_parameter_value USING MESSAGE='invalid newsletter privacy URL';
+    END IF;
    ELSIF path='analytics.purchase_timing' THEN
     IF v NOT IN ('"order"'::jsonb,'"paid"'::jsonb) THEN RAISE invalid_parameter_value USING MESSAGE='invalid purchase timing'; END IF;
    ELSIF path='payments.providerConnections' THEN

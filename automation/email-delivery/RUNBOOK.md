@@ -166,3 +166,46 @@ allocation and the send gate gives due Auth and transactional/commitment
 intents precedence. Start the pilot only after the release gates for the
 worker, forward database migration and client pass. Confirm the deployment
 sequence and tenant separately before applying production changes.
+
+## Newsletter delivery
+
+The default sending identity is `newsletter@news.vstupenky.online` in SES
+`eu-central-1`. The queue worker uses `EMAIL_SES_NEWSLETTER_SET=festapp-marketing`
+and `EMAIL_SES_NEWSLETTER_FROM=newsletter@news.vstupenky.online`.
+Set `NEWSLETTER_UNSUBSCRIBE_URL=https://api.festapp.net/functions/v1/newsletter-unsubscribe`
+in the canonical Functions environment. The public ingress strips the token
+before proxy access logs and the handler accepts a body-based one-click POST.
+
+1. With an authorized AWS CLI profile, run `python3 automation/email-delivery/newsletter-ses.py --feedback-topic <canonical-topic-arn> --apply`. The script checks the account and region and creates missing dedicated SES resources. Publish its DNS records as DNS-only in the zone. Confirm the parent DMARC policy applies to the sending subdomain. Use `--require-verified` for the final readback.
+2. For a custom sender, add the full From address in the organizer’s Email senders settings. The organizer publishes the TXT record shown in the app. Run the provisioning script with `--domain <exact-domain> --sender-id <request-uuid> --challenge <published-value> --apply`. Run the emitted DKIM staging statement through the approved backend SQL route. The organizer can then copy the three CNAMEs from the app. Once the script confirms DNS and SES verification, run its verification statement.
+3. Add each approved custom address to the worker IAM policy with an exact `ses:FromAddress` condition, the exact identity ARN and the newsletter configuration set ARN. Add its exact identity ARN to the read-only `ses:GetEmailIdentity` statement. Preserve all transactional statements. Leave other domains outside the worker policy.
+4. Verify the signed SNS feedback route, the trust boundary for public unsubscribe and a controlled raw-message readback. The latter must show aligned DKIM and a signature covering both unsubscribe headers. Verify the controlled test mailbox and the one-click withdrawal behavior before allowing a real mailing.
+5. Under the normal tenant release gate, insert the authorized organization into `public.newsletter_delivery_activation` with its exact default address and reviewed recipient and rolling daily caps. Check the existing global reserve, actual transactional queue latency and newsletter complaints. Removing this row pauses newsletter eligibility. A campaign stop leaves delivery events and withdrawal links available.
+
+The worker rechecks exact SES identity and DKIM at send time. For a custom
+From address, it also resolves the organizer's live TXT proof. Newsletter
+configuration errors stay within the newsletter path. A newsletter complaint
+stops new newsletter sends for that tenant for 24 hours while supervisory
+review can stop the campaign or remove delivery activation.
+
+
+### Custom From for order emails
+
+Enable order use from the same verified organizer address. Provision the
+`festapp-organizer-transactional` configuration set with the canonical feedback
+topic using `newsletter-ses.py --organizer-orders`. Project
+`EMAIL_SES_ORGANIZER_ORDER_SET=festapp-organizer-transactional` into the worker
+environment and grant the worker `GetConfigurationSetEventDestinations` on
+that set. Approve the exact custom address and the set ARN in the worker's
+`ses:SendEmail` policy. Check generation and DNS proof before setting the order
+default for a verified organizer. Preview the configured From and verify a
+controlled order email's raw From, Reply-To and aligned DKIM before enabling
+for real orders.
+
+The initial allowlist covers order confirmations, reminders, payment notices,
+updates, cancellations and tickets. The configuration set captures delivery
+events without opening or click tracking. Account/security messages remain on
+the existing platform identities. The worker audits the chosen From. An
+unavailable custom identity can fall back to the platform before the first
+outbound attempt. The worker preserves the platform sender if the fallback
+needs a retry and uses existing unknown-outcome reconciliation after SES.

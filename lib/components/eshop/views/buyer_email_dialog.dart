@@ -1,4 +1,7 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:fstapp/app_router.gr.dart';
+import 'package:fstapp/components/features/feature_constants.dart';
+import 'package:fstapp/components/occasion_settings/occasion_feature_navigation.dart';
 import 'package:festapp_core/email_templates.dart';
 import 'package:fstapp/components/email_templates/db_email_templates.dart';
 import 'package:fstapp/components/email_templates/email_authoring_provider.dart';
@@ -107,13 +110,33 @@ Future<void> _showBuyerEmailDialog(BuildContext context, int occasionId) async {
       _canComposeBuyerEmail(occasionId);
   if (!allowed()) return;
   final occasionTitle = RightsService.currentOccasion()?.title;
-  await showDialog<void>(
+  RoutingController? router = context
+      .dependOnInheritedWidgetOfExactType<RouterScope>()
+      ?.controller;
+  TabsRouter? settings;
+  while (router != null) {
+    if (router is TabsRouter &&
+        router.routeData.name == ReservationsTabsRoute.name) {
+      settings = router;
+      break;
+    }
+    router = router.parent<RoutingController>();
+  }
+  final tabs = settings;
+  final openNewsletterSettings = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => ListenableBuilder(
+    builder: (dialogContext) => ListenableBuilder(
       listenable: RightsService.occasionLinkModelNotifier,
       builder: (_, _) => BuyerEmailDialog(
         occasionTitle: occasionTitle,
+        onNewsletterSettings:
+            tabs != null &&
+                RightsService.hasCapability(
+                  AuthorizationCapabilities.navigationOccasionSettings,
+                )
+            ? () => Navigator.of(dialogContext).pop(true)
+            : null,
         allowed: allowed,
         refreshRights: RightsService.refreshAfterAuthorizationChange,
         command: (request) async {
@@ -128,6 +151,19 @@ Future<void> _showBuyerEmailDialog(BuildContext context, int occasionId) async {
       ),
     ),
   );
+  if (openNewsletterSettings == true &&
+      context.mounted &&
+      allowed() &&
+      tabs != null &&
+      RightsService.hasCapability(
+        AuthorizationCapabilities.navigationOccasionSettings,
+      )) {
+    await openOccasionFeatureSettings(
+      context,
+      FeatureConstants.newsletterCollection,
+      tabsRouter: tabs,
+    );
+  }
 }
 
 class BuyerEmailDialog extends StatefulWidget {
@@ -137,9 +173,11 @@ class BuyerEmailDialog extends StatefulWidget {
     required this.command,
     required this.refreshRights,
     this.occasionTitle,
+    this.onNewsletterSettings,
   });
 
   final String? occasionTitle;
+  final VoidCallback? onNewsletterSettings;
   final bool Function() allowed;
   final BuyerEmailCommand command;
   final Future<void> Function() refreshRights;
@@ -496,6 +534,18 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Text(BuyerEmailStrings.marketingNewsletterHint),
+                        if (widget.onNewsletterSettings != null)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton(
+                              onPressed: canEdit
+                                  ? widget.onNewsletterSettings
+                                  : null,
+                              child: Text(BuyerEmailStrings.newsletterSettings),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
                         _editorField(
                           label: BuyerEmailStrings.subject,
                           controller: _subject,

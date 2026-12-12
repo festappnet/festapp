@@ -19,13 +19,15 @@ SET search_path = public, extensions
 AS $$
     WITH form_metadata AS MATERIALIZED (
         SELECT public.effective_form_metadata_internal(f.data,u.data) AS metadata,
-               o.end_time
+               o.end_time,
+               public.newsletter_collection_enabled_internal(o.features)
+                 AND public.get_verified_unit_identity_internal(u.id) IS NOT NULL AS newsletter_enabled
         FROM public.forms f
         JOIN public.occasions o ON o.id = f.occasion
         JOIN public.units u ON u.id = o.unit
         WHERE f.id = p_form_id
     )
-    SELECT metadata || jsonb_build_object(
+    SELECT (CASE WHEN newsletter_enabled THEN metadata ELSE metadata-'newsletter' END) || jsonb_build_object(
         'schedule', coalesce(metadata->'schedule','{}'::jsonb) || jsonb_build_object(
             'end_time', coalesce(nullif(metadata#>'{schedule,end_time}','null'::jsonb),to_jsonb(end_time))
         ),

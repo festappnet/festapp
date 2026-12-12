@@ -1,3 +1,4 @@
+import { isOrganizerOrderEmailKind } from "./organizerOrderSender.ts";
 // SES credentials are scoped to the authenticated process-email-queue worker.
 import type { PreparedEmail } from "./emailDelivery.ts";
 export type SesConfig = {
@@ -9,6 +10,9 @@ export type SesConfig = {
   transactionalSet: string;
   securitySet: string;
   engagementSet?: string;
+  organizerOrderSet?: string;
+  newsletterSet?: string;
+  newsletterSender?: string;
   maxBytes: number;
 };
 export class SesFailure extends Error {
@@ -52,12 +56,34 @@ export function sesBody(
   if (engagement && !config.engagementSet) {
     throw new SesFailure("dead", "engagement_set_missing");
   }
+  const newsletter = tags.message_kind === "newsletter";
+  if (newsletter !== !!message.newsletter) throw new SesFailure("dead", "invalid_newsletter_payload");
   const address = message.from.match(/<([^<>]+)>$/)?.[1] ?? message.from;
+  const organizerOrder = message.organizerOrderSender;
+  if (organizerOrder && (!isOrganizerOrderEmailKind(tags.message_kind) ||
+      !config.organizerOrderSet || [config.securitySet, config.transactionalSet, config.engagementSet, config.newsletterSet].includes(config.organizerOrderSet) ||
+      address !== organizerOrder.address || address !== message.from ||
+      !/^[^<>;,\s@]+@[a-z0-9.-]+$/.test(address) || !/^[0-9a-f]{48}$/.test(organizerOrder.challenge))) {
+    throw new SesFailure("dead", "invalid_organizer_order_sender");
+  }
+  if (newsletter) {
+    const details = message.newsletter!;
+    const unsubscribe = details.unsubscribe ? URL.parse(details.unsubscribe) : null;
+    if (!config.newsletterSet || !config.newsletterSender ||
+        [config.transactionalSet, config.securitySet, config.engagementSet].includes(config.newsletterSet) ||
+        (details.customSender ? !/^[0-9a-f]{48}$/.test(details.senderChallenge ?? "") : address !== config.newsletterSender) ||
+        address !== message.from || !/^[^\<\>;,\s@]+@[a-z0-9.-]+$/.test(address) ||
+        engagement || !sensitive || message.attachments.length || !message.text ||
+        (!details.test && (!unsubscribe || unsubscribe.protocol !== "https:" || unsubscribe.username || unsubscribe.password ||
+         !/^[0-9a-f]{64}$/.test(unsubscribe.searchParams.get("token") ?? "")))) {
+      throw new SesFailure("dead", "invalid_newsletter_transport");
+    }
+  }
   if (
-    address !== config.sender ||
+    (!newsletter && !organizerOrder && address !== config.sender) ||
     /[\r\n]/.test(message.from + message.replyTo + message.subject)
   ) throw new SesFailure("dead", "invalid_sender");
-  const size = new TextEncoder().encode(message.html + message.subject).length +
+  const size = new TextEncoder().encode(message.html + message.subject + (message.text ?? "")).length +
     message.attachments.reduce((sum, a) => sum + a.content.length + 1024, 0);
   if (size > Math.min(config.maxBytes, 40_000_000) - 4096) {
     throw new SesFailure("dead", "message_too_large");
@@ -66,7 +92,7 @@ export function sesBody(
     FromEmailAddress: message.from,
     ReplyToAddresses: [message.replyTo],
     Destination: { ToAddresses: [message.to] },
-    ConfigurationSetName: sensitive
+    ConfigurationSetName: organizerOrder ? config.organizerOrderSet : newsletter ? config.newsletterSet : sensitive
       ? config.securitySet
       : engagement
       ? config.engagementSet
@@ -75,7 +101,14 @@ export function sesBody(
     Content: {
       Simple: {
         Subject: { Data: message.subject, Charset: "UTF-8" },
-        Body: { Html: { Data: message.html, Charset: "UTF-8" } },
+        Body: {
+          Html: { Data: message.html, Charset: "UTF-8" },
+          ...(newsletter ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
+        },
+        ...(newsletter && message.newsletter?.unsubscribe ? { Headers: [
+          { Name: "List-Unsubscribe", Value: `<${message.newsletter.unsubscribe}>` },
+          { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+        ] } : {}),
         Attachments: message.attachments.map((a) => ({
           FileName: a.filename,
           ContentType: a.contentType,
@@ -247,48 +280,13 @@ export async function verifySesConfiguration(
   if (!/^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$/.test(topicArn)) {
     throw new SesFailure("dead", "feedback_topic_not_configured");
   }
-  const required = [
-    "SEND",
-    "DELIVERY",
-    "BOUNCE",
-    "COMPLAINT",
-    "REJECT",
-    "RENDERING_FAILURE",
-    "DELIVERY_DELAY",
-  ];
   const sets: Array<[string, string]> = [[config.securitySet, "disabled"], [
     config.transactionalSet,
     "open",
   ]];
   if (config.engagementSet) sets.push([config.engagementSet, "engagement"]);
   for (const [name, policy] of sets) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
-      throw new SesFailure("dead", "configuration_set_missing");
-    }
-    const response = await sesRequest(
-      config,
-      "GET",
-      `/v2/email/configuration-sets/${name}/event-destinations`,
-      null,
-      sendFetch,
-    );
-    const enabled = (response.EventDestinations ?? []).filter((d: any) =>
-      d.Enabled === true
-    );
-    const all = enabled.flatMap((d: any) => d.MatchingEventTypes ?? []);
-    if (
-      (policy === "disabled" &&
-        (all.includes("OPEN") || all.includes("CLICK"))) ||
-      (policy === "open" && all.includes("CLICK"))
-    ) throw new SesFailure("dead", "unsafe_tracking_configuration");
-    const routed = enabled.filter((d: any) =>
-      d.SnsDestination?.TopicArn === topicArn
-    ).flatMap((d: any) => d.MatchingEventTypes ?? []);
-    if (
-      !required.every((type) => routed.includes(type)) ||
-      (policy !== "disabled" && !routed.includes("OPEN")) ||
-      (policy === "engagement" && !routed.includes("CLICK"))
-    ) throw new SesFailure("dead", "feedback_destination_missing");
+    await verifySesEventDestination(config, name, policy, topicArn, sendFetch);
   }
   const address = config.sender.match(/<([^<>]+)>$/)?.[1] ?? config.sender;
   const identities = [address, address.split("@")[1]].filter(Boolean);
@@ -307,4 +305,95 @@ export async function verifySesConfiguration(
     }
   }
   throw new SesFailure("dead", "sender_identity_not_verified");
+}
+
+
+async function verifySesEventDestination(
+  config: SesConfig, name: string, policy: string, topicArn: string, sendFetch: typeof fetch,
+) {
+  const required = [
+    "SEND",
+    "DELIVERY",
+    "BOUNCE",
+    "COMPLAINT",
+    "REJECT",
+    "RENDERING_FAILURE",
+    "DELIVERY_DELAY",
+  ];
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
+    throw new SesFailure("dead", "configuration_set_missing");
+  }
+  const response = await sesRequest(
+    config,
+    "GET",
+    `/v2/email/configuration-sets/${name}/event-destinations`,
+    null,
+    sendFetch,
+  );
+  const enabled = (response.EventDestinations ?? []).filter((d: any) =>
+    d.Enabled === true
+  );
+  const all = enabled.flatMap((d: any) => d.MatchingEventTypes ?? []);
+  if (
+    (policy === "disabled" &&
+      (all.includes("OPEN") || all.includes("CLICK"))) ||
+    (policy === "open" && all.includes("CLICK"))
+  ) throw new SesFailure("dead", "unsafe_tracking_configuration");
+  const routed = enabled.filter((d: any) =>
+    d.SnsDestination?.TopicArn === topicArn
+  ).flatMap((d: any) => d.MatchingEventTypes ?? []);
+  if (
+    !required.every((type) => routed.includes(type)) ||
+    (policy !== "disabled" && !routed.includes("OPEN")) ||
+    (policy === "engagement" && !routed.includes("CLICK"))
+  ) throw new SesFailure("dead", "feedback_destination_missing");
+
+}
+
+export async function verifySesNewsletterConfiguration(
+  config: SesConfig, message: PreparedEmail, topicArn: string,
+  sendFetch: typeof fetch = fetch,
+  resolveTxt = (name: string) => Deno.resolveDns(name, "TXT"),
+) {
+  if (!config.newsletterSet || !message.newsletter ||
+      !/^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$/.test(topicArn)) {
+    throw new SesFailure("dead", "newsletter_configuration_missing");
+  }
+  await verifySesEventDestination(config, config.newsletterSet, "disabled", topicArn, sendFetch);
+  await verifySesDomainIdentity(config, message.from,
+    message.newsletter.customSender ? message.newsletter.senderChallenge ?? "" : null,
+    sendFetch, resolveTxt);
+}
+
+export async function verifySesOrganizerOrderConfiguration(
+  config: SesConfig, message: PreparedEmail, topicArn: string,
+  sendFetch: typeof fetch = fetch,
+  resolveTxt = (name: string) => Deno.resolveDns(name, "TXT"),
+) {
+  if (!config.organizerOrderSet || !message.organizerOrderSender ||
+      [config.securitySet, config.transactionalSet, config.engagementSet, config.newsletterSet].includes(config.organizerOrderSet) ||
+      !/^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$/.test(topicArn)) {
+    throw new SesFailure("dead", "organizer_order_configuration_missing");
+  }
+  await verifySesEventDestination(config, config.organizerOrderSet, "disabled", topicArn, sendFetch);
+  await verifySesDomainIdentity(config, message.from, message.organizerOrderSender.challenge, sendFetch, resolveTxt);
+}
+
+async function verifySesDomainIdentity(
+  config: SesConfig, from: string, challenge: string | null, sendFetch: typeof fetch,
+  resolveTxt: (name: string) => Promise<string[][]>,
+) {
+  const domain = from.split("@")[1];
+  if (challenge !== null) {
+    const records = await resolveTxt(`_festapp-newsletter.${domain}`);
+    if (!records.some((parts) => parts.join("") === challenge)) {
+      throw new SesFailure("dead", "organizer_sender_dns_unverified");
+    }
+  }
+  const response = await sesRequest(config, "GET", `/v2/email/identities/${encodeURIComponent(domain)}`, null, sendFetch);
+  if (response.IdentityType !== "DOMAIN" || response.VerifiedForSendingStatus !== true ||
+      response.DkimAttributes?.Status !== "SUCCESS" || response.DkimAttributes.SigningEnabled !== true ||
+      (response.MailFromAttributes?.MailFromDomain && response.MailFromAttributes.MailFromDomainStatus !== "SUCCESS")) {
+    throw new SesFailure("dead", "organizer_sender_identity_not_verified");
+  }
 }

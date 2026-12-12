@@ -1050,7 +1050,7 @@ export class FormPage extends Component {
                  const priceData = this.calculateTotal(form, formModel);
                  const precalculatedPayload = this.currentSession ? this.currentSession.payload : null;
 
-                 OrderPreview.show(form, formModel, priceData, (overlay, paymentType, paymentMethod, paymentQuote) => {
+                 OrderPreview.show(form, formModel, priceData, (overlay, paymentType, paymentMethod, paymentQuote, newsletterConsent) => {
                      // On Confirm
                      this.analytics?.payment(this.currentSession?.payload, paymentMethod, this.currentSession);
                      this._pendingPaymentType = paymentType || null;
@@ -1058,12 +1058,13 @@ export class FormPage extends Component {
                      this._pendingPaymentQuote = paymentQuote;
                      const snapshot = this.currentPurchaseConsent(metaConsent);
                      this.submitOrder(form, formModel, overlay || document.body, null,
-                         snapshot ? {...snapshot,userAgent:window.navigator.userAgent} : null);
+                         snapshot ? {...snapshot,userAgent:window.navigator.userAgent} : null, newsletterConsent);
                  }, () => {
                      this.analytics?.page?.('product');
                      if (this.identityFooter) this.pageHost.append(this.identityFooter.host);
                  }, precalculatedPayload, {
                      spotProduct: id => this.currentSession?.spotModels.get(String(id))?.productModel,
+                     newsletter: !formModel.demoSimulation && formModel.registrationMode !== 'waitlist' && !formModel.offerBundle,
                  });
                  this.analytics?.review(precalculatedPayload, this.currentSession);
                  const previewContent = document.querySelector('#order-preview-overlay .order-preview-content');
@@ -1127,7 +1128,7 @@ export class FormPage extends Component {
             this.measurementSession===measurement && measurement?.contextEpoch===epoch && measurement?.hasCurrentPolicy();
     }
 
-    submitOrder(form, formModel, unusedContent, retrySubmission = null, metaPurchaseConsent = null) {
+    submitOrder(form, formModel, unusedContent, retrySubmission = null, metaPurchaseConsent = null, newsletterConsent = null) {
         // 1. Close Preview
         const previewOverlay = document.getElementById('order-preview-overlay');
         let previewHistoryClosed = Promise.resolve();
@@ -1158,6 +1159,7 @@ export class FormPage extends Component {
         // 3. Prepare Data
         const payload = retrySubmission ? JSON.parse(JSON.stringify(retrySubmission.payload)) : {...(this.currentSession ? this.currentSession.payload : FormDataReader.getPayload(form, formModel)), client_capabilities:['cash_reservations','no_payment_deadline','form_pages_v1',productBuyerCapability], ...(formModel.formRevision ? {form_revision:formModel.formRevision} : {})};
 
+        if (!retrySubmission && newsletterConsent) payload.newsletterConsent = newsletterConsent;
         if (!retrySubmission && metaPurchaseConsent) payload.metaPurchaseConsent = metaPurchaseConsent;
 
         // Inject payment_type if deposit option was selected

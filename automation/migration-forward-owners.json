@@ -850,7 +850,12 @@
     },
     {
       "migration": "20261121143000_payment_qr_email_setting.sql",
-      "active": true,
+      "active": false,
+      "sha256": "056032266cc102814bda3ee2537bb12a29d93c0915ccbc8ee7470c8804ce50e3",
+      "checkSources": true,
+      "functionOnlySources": [
+        "occasion_setup/email_preview.sql"
+      ],
       "header": "-- Allow organizers to display the bank payment QR in the body of order emails.",
       "sources": [
         "eshop_forms/form_settings.sql",
@@ -1782,7 +1787,9 @@
     },
     {
       "migration": "20261206120000_occasion_feature_settings_patch.sql",
-      "active": true,
+      "active": false,
+      "sha256": "dc13f731f25f4b1596248e637c2b63a3685ed0a185f6d8ccfb30da96822a79a7",
+      "checkSources": true,
       "header": "-- Persist only edited occasion feature settings from Flutter.\nSET LOCAL ROLE postgres;",
       "sources": [
         "others/configuration_settings_contract.sql",
@@ -1964,6 +1971,96 @@
         ],
         "user_permissions/account_passkey_required.sql": [
           "set_account_passkey_required_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261212135000_form_newsletter_consent.sql",
+      "active": true,
+      "header": "-- Collect optional organizer newsletter consent with the accepted checkout.",
+      "sources": [
+        "eshop_forms/newsletter_consent.sql",
+        "others/configuration_settings_contract.sql",
+        "eshop_forms/get_effective_form_data.sql",
+        "others/configuration_settings.sql",
+        "others/create_occasion_domain_command_internal_v1.sql",
+        "others/duplicate_occasion.sql",
+        "eshop_forms/form_settings.sql",
+        "eshop_forms/duplicate_form_to_occasion.sql",
+        "eshop_orders/create_ticket_order_client_sync_v1.sql"
+      ],
+      "selectors": {
+        "others/configuration_settings.sql": [
+          "apply_occasion_settings_intent_internal_v1"
+        ],
+        "others/duplicate_occasion.sql": [
+          "duplicate_occasion_internal_v1"
+        ],
+        "eshop_forms/get_effective_form_data.sql": [
+          "get_effective_form_data"
+        ],
+        "eshop_forms/duplicate_form_to_occasion.sql": [
+          "duplicate_form_to_occasion_internal_v1"
+        ],
+        "eshop_orders/create_ticket_order_client_sync_v1.sql": [
+          "create_ticket_order_command_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "others/configuration_settings.sql": [
+          "public.apply_occasion_settings_intent_internal_v1(bigint,jsonb)"
+        ],
+        "others/duplicate_occasion.sql": [
+          "public.duplicate_occasion_internal_v1(bigint,bigint,text)"
+        ],
+        "eshop_forms/get_effective_form_data.sql": [
+          "public.get_effective_form_data(bigint)"
+        ],
+        "eshop_forms/duplicate_form_to_occasion.sql": [
+          "public.duplicate_form_to_occasion_internal_v1(bigint,text,text)"
+        ],
+        "eshop_orders/create_ticket_order_client_sync_v1.sql": [
+          "public.create_ticket_order_command_internal(jsonb,uuid,uuid,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261212150000_newsletter_delivery.sql",
+      "active": true,
+      "header": "-- Newsletter campaigns use the canonical email queue with a separate SES sender.",
+      "sources": [
+        "organizer_email/schema.sql",
+        "organizer_email/provisioning.sql",
+        "organizer_email/settings.sql",
+        "organizer_email/order_delivery.sql",
+        "newsletter/schema.sql",
+        "newsletter/policy.sql",
+        "newsletter/delivery.sql",
+        "newsletter/commands.sql",
+        "others/email_template_commands.sql",
+        "emails/email_queue.sql",
+        "notification_center/email.sql",
+        "emails/email_reporting.sql"
+      ],
+      "selectors": {
+        "others/email_template_commands.sql": [
+          "get_email_template_preview_context"
+        ],
+        "emails/email_queue.sql": [
+          "enqueue_email",
+          "email_intent_valid",
+          "claim_email",
+          "begin_email_send",
+          "finish_email_attempt",
+          "recover_email_delivery"
+        ],
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ],
+        "emails/email_reporting.sql": [
+          "get_email_delivery_page",
+          "get_email_delivery_detail",
+          "get_email_delivery_overview"
         ]
       }
     }

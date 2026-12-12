@@ -23,6 +23,10 @@ class FeatureMetadata {
       'title': CommonStrings.ticket,
       'description': FeaturesStrings.ticketDescription,
     },
+    FeatureConstants.newsletterCollection: {
+      'title': FeaturesStrings.newsletterCollectionTitle,
+      'description': FeaturesStrings.newsletterCollectionDescription,
+    },
     FeatureConstants.discountCodes: {
       'title': DiscountStrings.text('title'),
       'description': DiscountStrings.text('description'),

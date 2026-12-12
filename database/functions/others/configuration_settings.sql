@@ -140,6 +140,15 @@ BEGIN
     END LOOP;
    END IF;
   END IF;
+  IF code='newsletter_collection' AND f->'is_enabled'='true'::jsonb
+    AND (old_f->'is_enabled' IS DISTINCT FROM 'true'::jsonb
+      OR coalesce((intent->>'unit')::bigint,current_row.unit) IS DISTINCT FROM current_row.unit) THEN
+   PERFORM 1 FROM public.units WHERE id=coalesce((intent->>'unit')::bigint,current_row.unit) FOR SHARE;
+   PERFORM 1 FROM public.unit_legal_profiles WHERE unit_id=coalesce((intent->>'unit')::bigint,current_row.unit) FOR SHARE;
+   IF public.get_verified_unit_identity_internal(coalesce((intent->>'unit')::bigint,current_row.unit)) IS NULL THEN
+    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_organizer_verification_required';
+   END IF;
+  END IF;
   IF code='program_notifications' AND COALESCE((f->>'is_enabled')::boolean,false) THEN RAISE invalid_parameter_value USING MESSAGE='program notifications delivery is not implemented'; END IF;
   IF NOT supported AND spec->'appOnly' ? code AND COALESCE((f->>'is_enabled')::boolean,false)
    AND NOT COALESCE((old_f->>'is_enabled')::boolean,false) THEN RAISE invalid_parameter_value USING MESSAGE='feature requires app-supported tenant'; END IF;

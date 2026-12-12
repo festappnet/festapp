@@ -1,4 +1,4 @@
-import { assert, assertEquals, assertMatch, assertRejects } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertMatch, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import {
   sendSes,
   sesBody,
@@ -6,12 +6,14 @@ import {
   SesFailure,
   sesRequest,
   verifySesAccount,
+  verifySesNewsletterConfiguration,
 } from "./sesProvider.ts";
 import { sendEmailAttempt } from "./emailSender.ts";
 import { normalizeSesEvents } from "../email-provider-events/events.ts";
 import { openEmail, sealEmail } from "./emailPayload.ts";
 import { drainEmails } from "./emailDispatcher.ts";
 import { renderEmail } from "./emailDelivery.ts";
+import { normalizeNewsletterDraft, renderNewsletter } from "./newsletterEmail.ts";
 import { paymentQrEmailHtml } from "./emailContentCompletion.ts";
 import type { Tone } from "./communicationTone.ts";
 const config: SesConfig = {
@@ -566,4 +568,116 @@ Deno.test("payment QR remains downloadable and only appears inline when enabled"
   const withoutQr = await render();
   assertEquals(withoutQr.attachments, []);
   assertEquals(withoutQr.html, "<main><p>Order instructions</p></main>");
+});
+
+Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {
+  const challenge = "d".repeat(48);
+  const newsletterConfig = { ...config, newsletterSet: "newsletter-fixture", newsletterSender: "newsletter@news.example.invalid" };
+  const draft = normalizeNewsletterDraft({
+    subject: "Novinky pro {{occasionTitle}}",
+    body: "Děkujeme za návštěvu. <script>alert(1)</script>",
+  })!;
+  assertEquals(normalizeNewsletterDraft({ subject: "{{paymentLink}}", body: "body" }), null);
+  const unsubscribe = `https://api.example.invalid/functions/v1/newsletter-unsubscribe?token=${"c".repeat(64)}`;
+  const message = renderNewsletter(draft, {
+    title: "Koncert v zahradě", locale: "cs", tone: "formal", organizer: "Komorní orchestr",
+    from: "info@orchestr.example.invalid", replyTo: "info@orchestr.example.invalid",
+    privacyUrls: ["https://orchestr.example.invalid/soukromi"],
+    wrapperHtml: "<main>{{content}}</main>", customSender: true, senderChallenge: challenge,
+  }, "buyer@example.invalid", unsubscribe);
+  const tags = { message_kind: "newsletter" };
+  const payload = sesBody(message, newsletterConfig, tags, true);
+  assertEquals(payload.FromEmailAddress, "info@orchestr.example.invalid");
+  assertEquals(payload.ConfigurationSetName, "newsletter-fixture");
+  assertEquals(payload.Destination.ToAddresses, ["buyer@example.invalid"]);
+  assertEquals(payload.Content.Simple.Headers, [
+    { Name: "List-Unsubscribe", Value: `<${unsubscribe}>` },
+    { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+  ]);
+  assertMatch(payload.Content.Simple.Body.Text?.Data ?? "", /Odhlásit odběr/);
+  assert(!message.html.includes("<script>"));
+  assertEquals(message.subject, "Novinky pro Koncert v zahradě");
+  assertThrows(() => sesBody(message, newsletterConfig, {}, false), SesFailure);
+  assertThrows(() => sesBody(message, { ...newsletterConfig, newsletterSet: config.securitySet }, tags, true), SesFailure);
+  const topic = "arn:aws:sns:eu-central-1:123456789012:fixture";
+  const request = async (input: string | URL | Request) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("event-destinations")) return Response.json({ EventDestinations: [{
+      Enabled: true,
+      MatchingEventTypes: ["SEND", "DELIVERY", "BOUNCE", "COMPLAINT", "REJECT", "RENDERING_FAILURE", "DELIVERY_DELAY"],
+      SnsDestination: { TopicArn: topic },
+    }] });
+    assertMatch(path, /orchestr[.]example[.]invalid$/);
+    return Response.json({ IdentityType: "DOMAIN", VerifiedForSendingStatus: true,
+      DkimAttributes: { Status: "SUCCESS", SigningEnabled: true } });
+  };
+  await verifySesNewsletterConfiguration(newsletterConfig, message, topic, request, (name) => {
+    assertEquals(name, "_festapp-newsletter.orchestr.example.invalid");
+    return Promise.resolve([[challenge]]);
+  });
+  await assertRejects(() => verifySesNewsletterConfiguration(newsletterConfig, message, topic, request,
+    () => Promise.resolve([["replacement"]])), SesFailure);
+});
+
+Deno.test("verified order senders share the queue, with audited fallback only before SES submission", async () => {
+  const organizer = {
+    id: "approved-sender",
+    address: "info@orchestr.example.invalid",
+    challenge: "e".repeat(48),
+    verifiedAt: "2026-12-12T10:00:00Z",
+    organizerRevision: 7,
+  };
+  const orderConfig = { ...config, organizerOrderSet: "organizer-order-fixture" };
+  const custom = {
+    ...prepared, from: organizer.address,
+    organizerOrderSender: { ...organizer, platformFrom: prepared.from },
+  };
+  async function scenario({
+    sender = organizer as typeof organizer | null,
+    priorResolution = null as string | null,
+    attemptCount = 1,
+    providerUnknown = false,
+    kind = "order_confirmation",
+  } = {}) {
+    const attempts: Array<{ address: unknown; resolution: unknown }> = [];
+    const submissions: Array<{ sender: string; set: unknown }> = [];
+    const result = await sendEmailAttempt("attempt", "lease", {
+      config: orderConfig,
+      rpc: async (name, args) => {
+        if (name === "begin_email_send") return {
+          disposition: "send", message: { message_id: "message", message_kind: kind,
+            recipient: custom.to, tracking_policy: "disabled", attempt_count: attemptCount },
+        };
+        if (name === "get_organizer_order_email_sender") return { sender, priorResolution };
+        if (name === "record_organizer_order_sender_attempt") {
+          attempts.push({ address: args?.p_address, resolution: args?.p_resolution });
+          return true;
+        }
+        assertEquals(name, "finish_email_attempt");
+      },
+      open: async () => custom,
+      verifyOrganizerOrder: async (message) => assertEquals(message.from, organizer.address),
+      send: async (message, tags, sensitive, engagement) => {
+        const payload = sesBody(message, orderConfig, tags, sensitive, engagement);
+        submissions.push({ sender: message.from, set: payload.ConfigurationSetName });
+        if (providerUnknown) throw new SesFailure("unknown", "timeout");
+        return "SES-receipt";
+      },
+    });
+    return { result, attempts, submissions };
+  }
+
+  const direct = await scenario();
+  assertEquals(direct.submissions, [{ sender: organizer.address, set: orderConfig.organizerOrderSet }]);
+  assertEquals(direct.attempts, [{ address: organizer.address, resolution: "organizer" }]);
+  const fallback = await scenario({ sender: null });
+  assertEquals(fallback.submissions, [{ sender: prepared.from, set: config.securitySet }]);
+  assertEquals(fallback.attempts, [{ address: prepared.from, resolution: "platform_fallback" }]);
+  const retry = await scenario({ priorResolution: "platform_fallback", attemptCount: 2 });
+  assertEquals(retry.submissions, fallback.submissions);
+  assertEquals((await scenario({ sender: null, priorResolution: "organizer", attemptCount: 2 })).submissions, []);
+  const unknown = await scenario({ providerUnknown: true });
+  assertEquals(unknown.result.disposition, "unknown");
+  assertEquals(unknown.submissions, direct.submissions);
+  assertEquals((await scenario({ kind: "reset_password" })).submissions, []);
 });

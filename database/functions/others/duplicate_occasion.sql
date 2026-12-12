@@ -47,7 +47,8 @@ BEGIN
          public.copy_occasion_title_internal(title,p_locale), v_organization, services, v_target_unit,
          (SELECT jsonb_agg(CASE WHEN f.item->>'code' = 'services'
                            THEN f.item - 'room_rules_enabled' ELSE f.item END ORDER BY f.position)
-          FROM jsonb_array_elements(features) WITH ORDINALITY AS f(item, position)),
+          FROM jsonb_array_elements(features) WITH ORDINALITY AS f(item, position)
+          WHERE f.item->>'code' IS DISTINCT FROM 'newsletter_collection'),
          NULL, description
   FROM public.occasions
   WHERE id = oc

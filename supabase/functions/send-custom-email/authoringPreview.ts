@@ -28,9 +28,12 @@ export async function authoringPreviewResponse(input: any, authorization: string
   try {
     const resolved = await deps.read(authorization, input);
     if (!resolved?.template || !resolved.context) return reply({error: "Template access denied"}, 403);
+    const senderAddress = typeof resolved.senderAddress === "string" &&
+      /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(resolved.senderAddress)
+      ? resolved.senderAddress : deps.senderAddress;
     const values = sample.values;
     const rendered = await renderEmail({
-      to: "preview@example.invalid", from: deps.senderAddress, context: resolved.context,
+      to: "preview@example.invalid", from: senderAddress, context: resolved.context,
       templateCode: input.code, substitutions: values,
       requiredLinks: sample.requiredLinks,
     }, async () => resolved);

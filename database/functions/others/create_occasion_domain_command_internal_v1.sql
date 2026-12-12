@@ -29,6 +29,12 @@ BEGIN
   v_begin:=public.begin_unit_client_mutation_v1(p_command_id,
     'occasion.create',v_unit,v_actor,v_hash);
   IF v_begin->>'disposition'='replay' THEN RETURN v_begin->'response'; END IF;
+  IF public.newsletter_collection_enabled_internal(p_config->'features') THEN
+    PERFORM 1 FROM public.unit_legal_profiles WHERE unit_id=v_unit FOR SHARE;
+    IF public.get_verified_unit_identity_internal(v_unit) IS NULL THEN
+      RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_organizer_verification_required';
+    END IF;
+  END IF;
   PERFORM public.admit_occasion_creation_v1(v_actor,v_unit,v_organization);
   PERFORM public.update_occasion_internal_v1(p_config);
   SELECT o.id,to_jsonb(o)||jsonb_build_object('aggregate_version',1)

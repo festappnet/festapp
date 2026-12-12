@@ -43,6 +43,18 @@
 	handle @storage {
 		respond "Gone" 410
 	}
+	@newsletter_unsubscribe path /functions/v1/newsletter-unsubscribe
+	log_skip @newsletter_unsubscribe
+	handle @newsletter_unsubscribe {
+		route {
+			request_body {
+				max_size 8KB
+			}
+			request_header X-Festapp-Newsletter-Token {http.request.uri.query.token}
+			uri query -token
+			import festapp_supabase_proxy
+		}
+	}
 	@public_api path \
  /.well-known/* \
  /auth/v1 /auth/v1/* \

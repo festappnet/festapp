@@ -604,6 +604,11 @@
       "is_enabled": {
         "type": "boolean"
       }
+    },
+    "newsletter_collection": {
+      "is_enabled": {
+        "type": "boolean"
+      }
     }
   },
   "appOnly": [

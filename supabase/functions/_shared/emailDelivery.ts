@@ -1,3 +1,4 @@
+import type { OrganizerOrderSender } from "./organizerOrderSender.ts";
 import {
   substituteEmailHtml,
   substituteEmailSubject,
@@ -85,6 +86,14 @@ export class EmailTemplateNotFoundError extends Error {
 }
 
 export type PreparedEmail = {
+  organizerOrderSender?: OrganizerOrderSender & { platformFrom: string };
+  text?: string;
+  newsletter?: {
+    unsubscribe: string | null;
+    test: boolean;
+    customSender: boolean;
+    senderChallenge: string | null;
+  };
   from: string;
   to: string;
   subject: string;

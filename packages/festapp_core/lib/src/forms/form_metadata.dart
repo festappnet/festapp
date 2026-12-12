@@ -42,6 +42,26 @@ abstract final class FormMetadata {
   static const String metaShowPaymentQrInEmail = 'show_payment_qr_in_email';
   static bool showPaymentQrInEmail(Map? data) =>
       data?[metaShowPaymentQrInEmail] != false;
+  static const String metaNewsletter = 'newsletter';
+  static bool isNewsletterPrivacyUrl(String? value) =>
+      value != null &&
+      value.length <= 2048 &&
+      RegExp(
+        r'^https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?(?:[/?#][^\s\x00-\x1f\x7f]*)?$',
+      ).hasMatch(value) &&
+      Uri.tryParse(value)?.hasAuthority == true;
+
+  static String? newsletterPrivacyUrl(Map? data) {
+    final newsletter = data?[metaNewsletter];
+    final url = newsletter is Map ? newsletter['privacy_url'] : null;
+    return newsletter is Map &&
+            newsletter['enabled'] == true &&
+            url is String &&
+            isNewsletterPrivacyUrl(url)
+        ? url
+        : null;
+  }
+
   static const String metaCommunicationTone = "communication_tone";
   static const String metaReplyTo = "reply_to";
   static const String metaDefaultValue = "default_value";
@@ -65,6 +85,7 @@ abstract final class FormMetadata {
     'payment_deadline': ['mode'],
     'analytics': ['enabled', 'purchase_timing'],
     'waitlist': ['show_count'],
+    metaNewsletter: ['enabled', 'privacy_url'],
     'design': [
       'embed_inherit_style',
       'is_card_design',
@@ -90,7 +111,8 @@ abstract final class FormMetadata {
   ) {
     final result = <String, dynamic>{};
     for (final entry in authoringSettings.entries) {
-      if (entry.key == metaShowPaymentQrInEmail &&
+      if ((entry.key == metaShowPaymentQrInEmail ||
+              entry.key == metaNewsletter) &&
           data?.containsKey(entry.key) != true) {
         continue;
       }

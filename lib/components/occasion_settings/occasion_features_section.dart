@@ -3,6 +3,11 @@ import 'dart:math' as math;
 import 'package:auto_route/auto_route.dart';
 import 'package:festapp_core/forms.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../newsletter/newsletter_dialog.dart';
+import '../features/feature_constants.dart';
+
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 
@@ -57,6 +62,37 @@ class OccasionFeaturesSection extends StatefulWidget {
 
 class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   final _search = TextEditingController();
+  bool _newsletterVerified = false;
+
+  bool _canToggle(Feature feature) =>
+      widget.isEditingEnabled &&
+      feature.canBeDisabled &&
+      (feature.code != FeatureConstants.newsletterCollection ||
+          feature.isEnabled ||
+          _newsletterVerified);
+
+  Future<void> _loadNewsletterEligibility() async {
+    final occasion = widget.occasionId;
+    var eligible = false;
+    if (widget.isEditingEnabled &&
+        widget.features.any(
+          (feature) => feature.code == FeatureConstants.newsletterCollection,
+        )) {
+      try {
+        eligible = await Supabase.instance.client.rpc<bool>(
+          'can_enable_newsletter_collection',
+          params: {'p_occasion': occasion},
+        );
+      } catch (_) {
+        // Fail closed until the server confirms the organizer.
+      }
+    }
+    if (mounted && widget.occasionId == occasion) {
+      setState(() => _newsletterVerified = eligible);
+      _refreshDialog?.call(() {});
+    }
+  }
+
   final Set<String> _visited = {};
   // Extension-based editors may construct controllers in their builders. Keep
   // their widget instance stable while a host moves, filters or changes rows.
@@ -141,6 +177,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       _hosts[feature.code] = GlobalKey();
     }
     widget.controller.onReveal = _reveal;
+    _loadNewsletterEligibility();
   }
 
   @override
@@ -223,6 +260,11 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   @override
   void didUpdateWidget(covariant OccasionFeaturesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.occasionId != widget.occasionId ||
+        oldWidget.isEditingEnabled != widget.isEditingEnabled) {
+      _newsletterVerified = false;
+      _loadNewsletterEligibility();
+    }
     if (oldWidget.isEditingEnabled != widget.isEditingEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _dialogAttached) _refreshDialog?.call(() {});
@@ -389,6 +431,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   }
 
   void _toggle(Feature feature, bool value) {
+    if (!_canToggle(feature)) return;
     widget.controller.saveFeature(feature.code);
     setState(() {
       feature.isEnabled = value;
@@ -434,8 +477,14 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
                     ? OccasionSettingsStrings.enabled
                     : OccasionSettingsStrings.disabled,
               ),
+              subtitle:
+                  feature.code == FeatureConstants.newsletterCollection &&
+                      !feature.isEnabled &&
+                      !_newsletterVerified
+                  ? Text(newsletterText('verificationRequired'))
+                  : null,
               value: feature.isEnabled,
-              onChanged: widget.isEditingEnabled && feature.canBeDisabled
+              onChanged: _canToggle(feature)
                   ? (value) => _toggle(feature, value)
                   : null,
             ),
@@ -546,7 +595,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
           child: Switch(
             key: ValueKey('toggle-${feature.code}'),
             value: feature.isEnabled,
-            onChanged: widget.isEditingEnabled && feature.canBeDisabled
+            onChanged: _canToggle(feature)
                 ? (value) => _toggle(feature, value)
                 : null,
           ),

@@ -509,6 +509,42 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "604e255f71904ed240b5df9c0d3b5bd3b722d479b5f5a3b880d3a517b90a209c": {
+      "signature": "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)",
+      "source": "database/functions/organizer_email/order_delivery.sql"
+    },
+    "7e4a52a4ad39b213ff91f0fd22ceb4fb5277fc063fc5af4325a9f344f732630f": {
+      "signature": "public.get_organizer_order_email_sender(uuid,uuid)",
+      "source": "database/functions/organizer_email/order_delivery.sql"
+    },
+    "4a010c60103000c7f95be862becf7b1f3bfb9d380dee12eb1bc7c7924b37d492": {
+      "signature": "public.manage_organizer_email_senders(bigint,text,jsonb)",
+      "source": "database/functions/organizer_email/settings.sql"
+    },
+    "0e2a19278636da861275f05b189281aceef6adb5f1fba51c43040f4b7f529571": {
+      "signature": "public.stage_organizer_email_sender_dkim(uuid,text,jsonb)",
+      "source": "database/functions/organizer_email/provisioning.sql"
+    },
+    "727f598fd6574dac7efa1aec71685b9b1cb14e2d938f9a76bcd1cd0daef2c462": {
+      "signature": "public.verify_organizer_email_sender(uuid,text)",
+      "source": "database/functions/organizer_email/provisioning.sql"
+    },
+    "0de0554c40c1f04ad6060bafc0824419dfa3737b17d4e4e5a2036d85d2bea83e": {
+      "signature": "public.withdraw_newsletter_consent(text)",
+      "source": "database/functions/newsletter/delivery.sql"
+    },
+    "1de916a1c370230d67826db0a81c975af2bb64c092fd50f83a1518d6e4a00393": {
+      "signature": "public.get_newsletter_render_context(uuid,uuid)",
+      "source": "database/functions/newsletter/delivery.sql"
+    },
+    "57a0d2865d5548d6dee9e3f9b5fad562d1b99ea95ed5483b764f4edaff1a5816": {
+      "signature": "public.newsletter_command(uuid,bigint,text,jsonb)",
+      "source": "database/functions/newsletter/commands.sql"
+    },
+    "eaf075ebf3fcf84164d54c5170ce2917511bf6a09d802dd998571c0a0eefd12b": {
+      "signature": "public.can_enable_newsletter_collection(bigint)",
+      "source": "database/functions/eshop_forms/newsletter_consent.sql"
+    },
     "4a937547e6cc06f75db540b48b40c7b0f4ad5de3fccfdf8c71f6ed298571fb98": {
       "signature": "public.get_operator_registration_revision_v1(bigint,bigint,bigint)",
       "source": "database/functions/eshop_orders/registration_revision.sql"
@@ -2810,6 +2846,10 @@
     "314671e55cee4ec6ea7057a43a099a98a664b2fe6d6184533763756c392e2bf6": {
       "signature": "public.get_sale_opening_summary(bigint)",
       "source": "database/functions/sale_opening_notifications/admin.sql"
+    },
+    "8f03b524204eb47a06b74484f649c2bf03de9ecd4288398cffff15b068512e2b": {
+      "signature": "public.get_form_newsletter_contacts(bigint,bigint)",
+      "source": "database/functions/eshop_forms/newsletter_consent.sql"
     },
     "905729da79a18e35dc28c40be9a2660fa3f43718f6afdbad3b32fcdf9a99cc99": {
       "signature": "public.get_sale_opening_subscribers(bigint,uuid,integer)",

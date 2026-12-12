@@ -205,6 +205,11 @@ BEGIN
  context:=public.check_email_template_scope_internal(p_entity_type,p_entity_id,p_organization,p_unit);
  catalog:=public.get_email_template_catalog(p_entity_type,p_entity_id,p_organization,p_unit,p_code);
  result:=public.get_email_template_and_wrapper(p_code,context)||jsonb_build_object('context',context);
+ IF p_code IN ('TICKET_ORDER_CONFIRMATION','TICKET_ORDER_REMINDER','TICKET_ORDER_PAYMENT_DONE','TICKET_ORDER_UPDATE','TICKET_ORDER_STORNO')
+   AND context->>'unit' IS NOT NULL THEN
+  result:=result||jsonb_build_object('senderAddress',public.organizer_order_sender_internal(
+    (context->>'unit')::bigint,(context->>'organization')::bigint)->>'address');
+ END IF;
  IF octet_length(result::text)>1048576 THEN RAISE program_limit_exceeded USING MESSAGE='email preview too large'; END IF;
  PERFORM public.check_email_template_scope_internal(p_entity_type,p_entity_id,p_organization,p_unit);
  RETURN result;

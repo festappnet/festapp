@@ -6,6 +6,10 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 class FormStrings {
+  static String newsletter(String key) => 'FormNewsletter.$key'.tr();
+  static String newsletterConsent(String organizer) =>
+      'FormNewsletter.consent'.tr(namedArgs: {'organizer': organizer});
+
   static String defaultPageTitle(int index) =>
       page('defaultTitle').replaceAll('{0}', '${index + 1}');
   static String page(String key) => 'FormPages.$key'.tr();
