@@ -6377,6 +6377,19 @@
     "privacy": "Informace o ochraně osobních údajů"
   },
   "NewsletterCampaign": {
+    "openCampaigns": "Otevřít newsletterové kampaně",
+    "campaignEntryDescription": "Připravte zprávu, zkontrolujte příjemce a potvrďte rozeslání.",
+    "saveCollectionFirst": "Nejdřív uložte nastavení akce. Potom zde otevřete newsletterové kampaně.",
+    "retryCampaignAccess": "Zkusit znovu načíst přístup ke kampaním",
+    "noForms": "Žádný formulář této akce zatím nenabízí odběr newsletteru. V nastavení formuláře otevřete Newsletter, zapněte nabídku odběru, doplňte odkaz na ochranu osobních údajů a uložte změny. Starší objednávky samy o sobě souhlas nezakládají.",
+    "noRecipients": "Ve vybraných formulářích teď není žádná adresa s platným souhlasem, na kterou lze newsletter doručit.",
+    "chooseForms": "Vyberte alespoň jeden formulář.",
+    "audienceHint": "Newsletter dostanou pouze lidé, kteří se ve vybraných formulářích přihlásili k odběru. Před odesláním zkontrolujete zprávu i seznam příjemců.",
+    "sender": "Odesílatel",
+    "review": "Kontrola příjemců a zprávy",
+    "openForms": "Otevřít formuláře",
+    "editDraft": "Upravit koncept",
+    "compose": "Příprava newsletteru",
     "result_delivery": "Doručeno",
     "result_bounce": "Nedoručeno",
     "result_delay": "Zpožděno",
@@ -6399,7 +6412,7 @@
     "body": "Zpráva",
     "save": "Uložit koncept",
     "saved": "Koncept byl uložen.",
-    "preview": "Náhled",
+    "preview": "Zkontrolovat a pokračovat",
     "test": "Poslat mi test",
     "send": "Rozeslat newsletter",
     "stop": "Zastavit kampaň",
@@ -6442,6 +6455,8 @@
     "automatic": "Zbývající příjemci se automaticky zařadí do fronty, jakmile se uvolní kapacita."
   },
   "OrganizerEmailSender": {
+    "customSenders": "Vlastní odesílatelé",
+    "noCustomSenders": "Zatím nebyla přidána žádná vlastní adresa.",
     "title": "Odesílatelé e-mailů",
     "verificationRequired": "Nejprve ověřte totožnost pořadatele.",
     "invalidAddress": "Zadejte platnou e-mailovou adresu na vlastní doméně.",

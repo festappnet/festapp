@@ -4113,6 +4113,21 @@
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
   },
   "NewsletterCampaign": {
+    "title": "Newsletter-Kampagnen",
+    "openCampaigns": "Newsletter-Kampagnen öffnen",
+    "campaignEntryDescription": "Verfassen Sie eine Nachricht, prüfen Sie den Empfängerkreis und bestätigen Sie den Versand.",
+    "saveCollectionFirst": "Speichern Sie zuerst die Veranstaltungseinstellungen. Öffnen Sie anschließend hier die Newsletter-Kampagnen.",
+    "retryCampaignAccess": "Kampagnenzugriff erneut laden",
+    "noForms": "Keines der Formulare dieser Veranstaltung bietet bisher eine Newsletter-Anmeldung an. Öffnen Sie in den Formulareinstellungen „Newsletter“, aktivieren Sie die Anmeldung, ergänzen Sie den Link zur Datenschutzerklärung und speichern Sie. Frühere Bestellungen gelten nicht als Einwilligung.",
+    "noRecipients": "Die ausgewählten Formulare enthalten aktuell keine erreichbaren Adressen mit gültiger Einwilligung.",
+    "chooseForms": "Wählen Sie mindestens ein Formular aus.",
+    "audienceHint": "Den Newsletter erhalten nur Personen, die sich über die ausgewählten Formulare angemeldet haben. Vor dem Versand können Sie die Nachricht und die Empfängerliste prüfen.",
+    "sender": "Absender",
+    "review": "Empfängerkreis und Nachricht prüfen",
+    "openForms": "Formulare öffnen",
+    "editDraft": "Entwurf bearbeiten",
+    "compose": "Newsletter verfassen",
+    "preview": "Prüfen und fortfahren",
     "capacity": "Jetzt verfügbar für bis zu {} Empfänger",
     "confirm": "Newsletter für {} Empfänger bestätigen? Der Versand erfolgt automatisch in Gruppen, sobald Kapazität frei wird.",
     "queued": "Kampagne bestätigt. Hier können Sie den Fortschritt verfolgen oder den Versand stoppen.",
@@ -4134,6 +4149,8 @@
     "privacy": "Datenschutzhinweise"
   },
   "OrganizerEmailSender": {
+    "customSenders": "Eigene Absender",
+    "noCustomSenders": "Es wurde noch keine eigene Adresse hinzugefügt.",
     "title": "E-Mail-Absender",
     "verificationRequired": "Verifizieren Sie zuerst den Veranstalter.",
     "invalidAddress": "Geben Sie eine gültige E-Mail-Adresse Ihrer Domain ein.",
