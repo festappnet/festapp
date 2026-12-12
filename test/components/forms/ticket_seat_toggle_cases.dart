@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/features/feature.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
+import 'package:fstapp/components/features/services_feature.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
@@ -40,16 +41,33 @@ void main() {
       isTicketField: false,
       isHidden: false,
     );
-    final form = FormEditorDraft(occasionId: 59, relatedFields: [ticket, orderSex]);
+    final services = ServicesFeature(
+      code: FeatureConstants.services,
+      mode: FeatureConstants.servicesModeCapacityGroups,
+    );
+    final form = FormEditorDraft(
+      occasionId: 59,
+      occasionModel: OccasionModel(
+        isOpen: true,
+        isHidden: false,
+        isPromoted: false,
+        features: [services],
+      ),
+      relatedFields: [ticket, orderSex],
+    );
+    late StateSetter refreshEditor;
     await _environment.pumpWidget(
       tester,
       MaterialApp(
         builder: DependencyMaterialBridge.builder,
         home: Scaffold(
           body: StatefulBuilder(
-            builder: (context, setState) => TicketEditorWidgets.buildTicketEditor(
-              context, form, ticket, [], () => setState(() {}),
-            ),
+            builder: (context, setState) {
+              refreshEditor = setState;
+              return TicketEditorWidgets.buildTicketEditor(
+                context, form, ticket, [], () => setState(() {}),
+              );
+            },
           ),
         ),
       ),
@@ -57,6 +75,13 @@ void main() {
     final toggle = find.widgetWithText(
       SwitchListTile, InventoryStrings.roomFormSexPerGuest,
     );
+    expect(toggle, findsNothing);
+    refreshEditor(() => services.isEnabled = true);
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    refreshEditor(() => services.roomRulesEnabled = true);
+    await tester.pumpAndSettle();
+    expect(toggle, findsOneWidget);
     expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
@@ -74,6 +99,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(guestSex.definition.isHidden, isFalse);
     expect(form.relatedFields, [ticket, orderSex, guestSex]);
+    refreshEditor(() => services.mode = FeatureConstants.servicesModeStay);
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    expect(guestSex.definition.isHidden, isFalse);
   });
 
   for (final blueprintEnabled in [false, true]) {

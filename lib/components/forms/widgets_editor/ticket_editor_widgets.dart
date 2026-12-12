@@ -10,6 +10,7 @@ import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:festapp_core/eshop.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
+import 'package:fstapp/components/features/services_feature.dart';
 import 'package:fstapp/components/forms/widgets_view/form_helper.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 import 'package:fstapp/styles/styles_config.dart';
@@ -117,7 +118,16 @@ class TicketEditorWidgets {
       });
     }
 
-    children.add(_buildGuestSexFieldSwitch(form, refresh));
+    final services = FeatureService.getFeatureDetails(
+      FeatureConstants.services,
+      features: form.occasionModel?.features ?? const [],
+    );
+    if (services is ServicesFeature &&
+        services.isEnabled &&
+        services.allowsCapacityGroups &&
+        services.roomRulesEnabled) {
+      children.add(_buildGuestSexFieldSwitch(form, refresh));
+    }
 
     final productTypeFields = form.relatedFields
         .where((f) =>
