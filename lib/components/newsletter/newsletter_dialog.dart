@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../_shared/common_strings.dart';
 import '../_shared/editor_action_bar.dart';
+import '../email_templates/db_email_templates.dart';
 import '../email_templates/email_authoring_provider.dart';
 import '../email_templates/email_preview_html.dart';
 import '../email_templates/email_template_model.dart';
@@ -46,6 +47,7 @@ class NewsletterDialog extends StatefulWidget {
 
 class _NewsletterDialogState extends State<NewsletterDialog> {
   final _title = TextEditingController();
+  final _scroll = ScrollController();
   final _formIds = <int>{};
   bool _includeExternal = false;
   late RichHtmlEditorController _subject;
@@ -57,7 +59,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   bool _senderChosen = false;
   final _excluded = <String>{};
   List<EmailRecipient> _recipients = const [];
-  bool _showRecipients = false;
+  bool? _showRecipients;
 
   bool _selected(EmailRecipient recipient) =>
       !_excluded.contains(recipient.address.toLowerCase());
@@ -139,6 +141,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _title.dispose();
     _subject.dispose();
     _body.dispose();
@@ -203,8 +206,15 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     } catch (_) {
       if (mounted) setState(() => _error = newsletterText('error'));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        if (_error != null || _notice != null) _showFeedback();
+      }
     }
+  }
+
+  void _showFeedback() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _changed({bool dirty = true}) {
@@ -215,7 +225,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _notice = null;
       _preview = null;
       _recipients = const [];
-      _showRecipients = false;
+      _showRecipients = null;
       _confirmRequest = null;
       _testRequest = null;
     });
@@ -278,6 +288,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             ? newsletterText('draftRequired')
             : newsletterContactsText('draftRequired');
       });
+      _showFeedback();
       return;
     }
     await _run(() async {
@@ -305,7 +316,6 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               for (final (index, address) in addresses.indexed)
                 (id: index.toString(), address: address),
             ];
-            _showRecipients = _recipients.isNotEmpty;
             _excluded.retainAll(addresses.map((value) => value.toLowerCase()));
             if (next.containsKey('maxRecipients')) {
               _catalog?['maxRecipients'] = next['maxRecipients'];
@@ -376,414 +386,597 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final forms = _items('forms');
-    final noForms = _catalog != null && forms.isEmpty && _draft;
-    final externalCount = _externalCount;
-    final hasSources = forms.isNotEmpty || (externalCount ?? 0) > 0;
-    final senders = _items('senders');
-    final message = _preview?['preview'] as Map?;
-    final recipientNames = _preview?['recipientNames'] as List?;
-    final capacity = _catalog?['maxRecipients'] as int?;
-    final selectedCount = _selectedCount;
-    final exceedsCapacity = capacity != null && selectedCount > capacity;
-    final unitId = _unitId;
-    final senderMissing =
-        _senderId != null &&
-        !senders.any((s) => s['id'] == _senderId && s['verified'] == true);
-    final canSave = _writable && !senderMissing && _hasAudience;
-    final heading = Theme.of(context).textTheme.titleMedium;
-    return AppAlertDialog(
-      title: Text(newsletterText('title')),
-      onClose: _busy ? null : () => _close(),
-      dismissible: !_busy,
-      content: SizedBox(
-        width: 720,
-        child: SingleChildScrollView(
-          key: ValueKey(message != null),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.occasionTitle?.trim().isNotEmpty == true)
-                Text(
-                  widget.occasionTitle!,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              if (_busy) const LinearProgressIndicator(),
-              if (_error != null)
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              if (_notice != null) Text(_notice!),
-              if (_catalog != null && _catalog?['available'] != true)
-                Text(newsletterText('unavailable')),
-              if (message == null) ...[
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      child: Text(newsletterText('refresh')),
-                    ),
-                    if (_items('campaigns').isNotEmpty && hasSources)
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () async {
-                                if (!await _canLeave() || !mounted) return;
-                                _loadDraft({
-                                  'id': const Uuid().v4(),
-                                  'revision': 0,
-                                  'formIds': _items('forms').length == 1
-                                      ? [_items('forms').single['id']]
-                                      : [],
-                                });
-                              },
-                        child: Text(newsletterText('newDraft')),
-                      ),
-                  ],
-                ),
-                for (final item in _items('campaigns'))
+  Future<void> _campaigns() async {
+    final campaigns = _items('campaigns');
+    final selection = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text(newsletterText('title')),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in campaigns)
                   ListTile(
-                    dense: true,
+                    selected: item['id'] == _campaign['id'],
+                    leading: Icon(
+                      item['state'] == 'draft'
+                          ? Icons.drafts_outlined
+                          : Icons.send_outlined,
+                    ),
                     title: Text(item['title'] as String),
                     subtitle: Text(
                       item['counts']?['waiting'] is int
                           ? "${newsletterText('result_waiting')} ${formatDisplayNumber(item['counts']['waiting'] as int)}"
                           : newsletterText('state_${item['state']}'),
                     ),
-                    onTap: _busy
-                        ? null
-                        : () => _run(() async {
-                            if (!await _canLeave() || !mounted) return;
-                            final data = await _command('get', {
-                              'campaignId': item['id'],
-                            });
-                            if (mounted) _loadDraft(data);
-                          }),
+                    onTap: () => Navigator.pop(context, item),
                   ),
-                if (_catalog != null) ...[
-                  const Divider(),
-                  if (_draft) ...[
-                    Text(
-                      externalCount == null
-                          ? newsletterText('forms')
-                          : newsletterContactsText('audience'),
-                      style: heading,
-                    ),
-                    if (externalCount != null) ...[
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(newsletterContactsText('title')),
-                        subtitle: Text(
-                          'NewsletterContacts.availableCount'.tr(
-                            args: [formatDisplayNumber(externalCount)],
-                          ),
-                        ),
-                        value: _includeExternal,
-                        onChanged:
-                            !_writable ||
-                                (externalCount == 0 && !_includeExternal)
-                            ? null
-                            : (value) {
-                                _includeExternal = value == true;
-                                _changed();
-                              },
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: OutlinedButton.icon(
-                          onPressed: _busy ? null : _openContacts,
-                          icon: const Icon(Icons.people_outline),
-                          label: Text(newsletterContactsText('manage')),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(newsletterText('forms'), style: heading),
-                    ],
-                    if (noForms) ...[
-                      Text(
-                        externalCount == null
-                            ? newsletterText('noForms')
-                            : newsletterContactsText('noForms'),
-                      ),
-                      if (widget.openForms != null)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: FilledButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _close(openForms: true),
-                            icon: const Icon(Icons.settings_outlined),
-                            label: Text(
-                              widget.openFormsLabel ??
-                                  newsletterText('openForms'),
-                            ),
-                          ),
-                        ),
-                    ] else ...[
-                      Text(
-                        externalCount == null
-                            ? newsletterText('audienceHint')
-                            : newsletterContactsText('formsHelp'),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final form in _items('forms'))
-                            FilterChip(
-                              label: Text(
-                                form['title']?.toString() ?? '${form['id']}',
-                              ),
-                              selected: _formIds.contains(form['id']),
-                              onSelected: !_writable
-                                  ? null
-                                  : (selected) {
-                                      final id = form['id'] as int;
-                                      if (selected) {
-                                        _formIds.add(id);
-                                      } else {
-                                        _formIds.remove(id);
-                                      }
-                                      _changed();
-                                    },
-                            ),
-                        ],
-                      ),
-                    ],
-                    if (hasSources && !_hasAudience)
-                      Text(
-                        externalCount == null
-                            ? newsletterText('chooseForms')
-                            : newsletterContactsText('chooseSource'),
-                      ),
-                  ],
-                  if (hasSources ||
-                      !_draft ||
-                      _campaign['revision'] != 0 ||
-                      _dirty) ...[
-                    const SizedBox(height: 12),
-                    if (_draft) Text(newsletterText('compose'), style: heading),
-                    TextField(
-                      controller: _title,
-                      enabled: _writable,
-                      decoration: InputDecoration(
-                        labelText: newsletterText('name'),
-                      ),
-                      onChanged: (_) => _changed(),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(newsletterText('sender'), style: heading),
-                    if (_senderId != null ||
-                        senders.any((s) => s['verified'] == true))
-                      DropdownButton<String>(
-                        value: _senderId ?? '',
-                        hint: Text(
-                          _catalog?['defaultFrom'] as String? ??
-                              newsletterText('defaultSender'),
-                        ),
-                        isExpanded: true,
-                        items: [
-                          DropdownMenuItem(
-                            value: '',
-                            child: Text(
-                              _catalog?['defaultFrom'] as String? ??
-                                  newsletterText('defaultSender'),
-                            ),
-                          ),
-                          if (senderMissing)
-                            DropdownMenuItem(
-                              value: _senderId ?? '',
-                              enabled: false,
-                              child: Text(newsletterText('senderDisabled')),
-                            ),
-                          for (final s in senders.where(
-                            (s) => s['verified'] == true,
-                          ))
-                            DropdownMenuItem(
-                              value: s['id'] as String,
-                              child: Text(s['address'] as String),
-                            ),
-                        ],
-                        onChanged: !_writable
-                            ? null
-                            : (value) {
-                                _senderChosen = true;
-                                _senderId = value == '' ? null : value;
-                                _changed();
-                              },
-                      )
-                    else
-                      Text(
-                        _catalog?['defaultFrom'] as String? ??
-                            newsletterText('defaultSender'),
-                      ),
-                    if (_catalog?['verified'] == true && unitId != null)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  if (_unitId != unitId) return;
-                                  await showOrganizerEmailSenders(
-                                    context,
-                                    unitId,
-                                  );
-                                  if (mounted) await _run(_refresh);
-                                },
-                          child: Text(organizerSenderText('title')),
-                        ),
-                      ),
-                    for (final (label, editor) in [
-                      ('subject', _subject),
-                      ('body', _body),
-                    ]) ...[
-                      const SizedBox(height: 12),
-                      InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: newsletterText(label),
-                          border: const OutlineInputBorder(),
-                        ),
-                        child: RichHtmlEditor(
-                          key: ObjectKey(editor),
-                          controller: editor,
-                          enabled: _writable,
-                        ),
-                      ),
-                    ],
-                  ],
-                ],
-              ] else ...[
-                Text(newsletterText('review'), style: heading),
-                if (_recipients.isEmpty)
-                  Text(
-                    externalCount == null
-                        ? newsletterText('noRecipients')
-                        : newsletterContactsText('noEligibleContacts'),
-                  ),
-                if (capacity != null)
-                  Text(
-                    'NewsletterCampaign.capacity'.tr(
-                      args: [formatDisplayNumber(capacity)],
-                    ),
-                  ),
-                const Divider(),
-                Text(
-                  'NewsletterCampaign.recipientCount'.tr(
-                    args: [
-                      formatDisplayNumber(selectedCount),
-                      formatDisplayNumber(_recipients.length),
-                    ],
-                  ),
-                ),
-                if (selectedCount < _recipients.length)
-                  Text(
-                    BuyerEmailStrings.excluded(
-                      _recipients.length - selectedCount,
-                    ),
-                  ),
-                if (_recipients.isNotEmpty)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(
-                              () => _showRecipients = !_showRecipients,
-                            ),
-                      icon: Icon(
-                        _showRecipients ? Icons.expand_less : Icons.expand_more,
-                      ),
-                      label: Text(
-                        _showRecipients
-                            ? BuyerEmailStrings.hideRecipients
-                            : BuyerEmailStrings.editRecipients,
-                      ),
-                    ),
-                  ),
-                if (_showRecipients)
-                  EmailRecipientList(
-                    recipients: _recipients,
-                    selected: _selected,
-                    enabled: !_busy,
-                    displayName:
-                        recipientNames == null ||
-                            recipientNames.length != _recipients.length ||
-                            recipientNames.every((name) => name == null)
-                        ? null
-                        : (recipient) =>
-                              recipientNames[int.parse(recipient.id)]
-                                  as String?,
-                    onChanged: (changed, selected) => setState(() {
-                      for (final recipient in changed) {
-                        final address = recipient.address.toLowerCase();
-                        if (selected) {
-                          _excluded.remove(address);
-                        } else {
-                          _excluded.add(address);
-                        }
-                      }
-                      _confirmRequest = null;
-                    }),
-                  ),
-                if (exceedsCapacity) Text(newsletterText('automatic')),
-                SelectableText('${message['from']}'),
-                SelectableText(message['subject'] as String),
-                EmailPreviewHtml(html: message['html'] as String),
               ],
-              if (!_draft && _campaign['counts'] is Map)
-                for (final entry in (_campaign['counts'] as Map).entries)
-                  Text(
-                    '${newsletterText('result_${entry.key}')} ${formatDisplayNumber(entry.value as int)}',
-                  ),
-            ],
+            ),
           ),
         ),
       ),
-      actions: [
-        if (_draft && message == null && hasSources) ...[
-          TextButton(
-            onPressed: canSave ? _save : null,
-            child: Text(newsletterText('save')),
+    );
+    if (selection == null || !mounted || !await _canLeave() || !mounted) return;
+    await _run(() async {
+      final data = await _command('get', {'campaignId': selection['id']});
+      if (mounted) _loadDraft(data);
+    });
+  }
+
+  Future<void> _newDraft() async {
+    if (!await _canLeave() || !mounted) return;
+    _loadDraft({
+      'id': const Uuid().v4(),
+      'revision': 0,
+      'formIds': _eligibleIds.length == 1 ? [_eligibleIds.single] : [],
+    });
+  }
+
+  Widget _compose() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        controller: _title,
+        enabled: _writable,
+        decoration: InputDecoration(
+          labelText: newsletterText('name'),
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (_) => _changed(),
+      ),
+      for (final (label, editor) in [
+        ('subject', _subject),
+        ('body', _body),
+      ]) ...[
+        const SizedBox(height: 20),
+        InputDecorator(
+          decoration: InputDecoration(
+            labelText: newsletterText(label),
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            contentPadding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            border: const OutlineInputBorder(),
           ),
-          FilledButton(
-            onPressed: canSave ? () => _save(preview: true) : null,
-            child: Text(newsletterText('preview')),
+          child: RichHtmlEditor(
+            key: ObjectKey(editor),
+            controller: editor,
+            enabled: _writable,
           ),
-        ] else if (message != null) ...[
-          TextButton(
-            onPressed: _busy ? null : () => _changed(dirty: false),
-            child: Text(newsletterText('editDraft')),
-          ),
-          if (_preview?['testAvailable'] == true)
-            TextButton(
-              onPressed: !canSave || capacity == 0 ? null : _test,
-              child: Text(newsletterText('test')),
-            ),
-          FilledButton(
-            onPressed: !canSave || selectedCount == 0 ? null : _confirm,
-            child: Text(newsletterText('send')),
-          ),
+        ),
+      ],
+    ],
+  );
+
+  Widget _delivery(
+    List<Map<String, dynamic>> forms,
+    List<Map<String, dynamic>> senders,
+    bool senderMissing,
+  ) {
+    final heading = Theme.of(context).textTheme.titleMedium;
+    final externalCount = _externalCount;
+    final hasSources = forms.isNotEmpty || (externalCount ?? 0) > 0;
+    final unitId = _unitId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!_draft) ...[
+          Text(newsletterText('state_${_campaign['state']}'), style: heading),
+          if (_campaign['counts'] is Map)
+            for (final entry in (_campaign['counts'] as Map).entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(newsletterText('result_${entry.key}')),
+                    ),
+                    Text(formatDisplayNumber(entry.value as int)),
+                  ],
+                ),
+              ),
+          const Divider(height: 28),
         ],
-        if (_campaign['state'] == 'queued')
-          OutlinedButton(
-            onPressed: _busy
+        if (_draft) ...[
+          Text(
+            externalCount == null
+                ? newsletterText('forms')
+                : newsletterContactsText('audience'),
+            style: heading,
+          ),
+          if (externalCount != null) ...[
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(newsletterContactsText('title')),
+              subtitle: Text(
+                'NewsletterContacts.availableCount'.tr(
+                  args: [formatDisplayNumber(externalCount)],
+                ),
+              ),
+              value: _includeExternal,
+              onChanged: !_writable || (externalCount == 0 && !_includeExternal)
+                  ? null
+                  : (value) {
+                      _includeExternal = value == true;
+                      _changed();
+                    },
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _openContacts,
+                icon: const Icon(Icons.people_outline),
+                label: Text(newsletterContactsText('manage')),
+              ),
+            ),
+            const Divider(height: 24),
+            Text(newsletterText('forms'), style: heading),
+          ],
+          if (forms.isEmpty) ...[
+            Text(
+              externalCount == null
+                  ? newsletterText('noForms')
+                  : newsletterContactsText('noForms'),
+            ),
+            if (widget.openForms != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : () => _close(openForms: true),
+                  icon: const Icon(Icons.settings_outlined),
+                  label: Text(
+                    widget.openFormsLabel ?? newsletterText('openForms'),
+                  ),
+                ),
+              ),
+          ] else ...[
+            Text(
+              externalCount == null
+                  ? newsletterText('audienceHint')
+                  : newsletterContactsText('formsHelp'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final form in forms)
+                  FilterChip(
+                    label: Text(form['title']?.toString() ?? '${form['id']}'),
+                    selected: _formIds.contains(form['id']),
+                    onSelected: !_writable
+                        ? null
+                        : (selected) {
+                            final id = form['id'] as int;
+                            if (selected) {
+                              _formIds.add(id);
+                            } else {
+                              _formIds.remove(id);
+                            }
+                            _changed();
+                          },
+                  ),
+              ],
+            ),
+          ],
+          if (hasSources && !_hasAudience)
+            Text(
+              externalCount == null
+                  ? newsletterText('chooseForms')
+                  : newsletterContactsText('chooseSource'),
+            ),
+          const Divider(height: 28),
+        ],
+        Text(newsletterText('sender'), style: heading),
+        if (_senderId != null || senders.any((s) => s['verified'] == true))
+          DropdownButton<String>(
+            value: _senderId ?? '',
+            hint: Text(
+              _catalog?['defaultFrom'] as String? ??
+                  newsletterText('defaultSender'),
+            ),
+            isExpanded: true,
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(
+                  _catalog?['defaultFrom'] as String? ??
+                      newsletterText('defaultSender'),
+                ),
+              ),
+              if (senderMissing)
+                DropdownMenuItem(
+                  value: _senderId ?? '',
+                  enabled: false,
+                  child: Text(newsletterText('senderDisabled')),
+                ),
+              for (final s in senders.where((s) => s['verified'] == true))
+                DropdownMenuItem(
+                  value: s['id'] as String,
+                  child: Text(
+                    s['address'] as String,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: !_writable
                 ? null
-                : () => _run(() async {
-                    final stopped = await _command('stop', {
-                      'campaignId': _campaign['id'],
-                    });
-                    if (!mounted) return;
-                    setState(() => _campaign = stopped);
-                    await _refresh();
-                  }),
-            child: Text(newsletterText('stop')),
+                : (value) {
+                    _senderChosen = true;
+                    _senderId = value == '' ? null : value;
+                    _changed();
+                  },
+          )
+        else
+          Text(
+            _catalog?['defaultFrom'] as String? ??
+                newsletterText('defaultSender'),
+          ),
+        if (_draft && _catalog?['verified'] == true && unitId != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      if (_unitId != unitId) return;
+                      await showOrganizerEmailSenders(context, unitId);
+                      if (mounted) await _run(_refresh);
+                    },
+              child: Text(organizerSenderText('title')),
+            ),
           ),
       ],
+    );
+  }
+
+  Widget _reviewRecipients(int selectedCount, int? capacity, bool wide) {
+    final showRecipients = _recipients.isNotEmpty && (_showRecipients ?? wide);
+    final recipientNames = _preview?['recipientNames'] as List?;
+    final exceedsCapacity = capacity != null && selectedCount > capacity;
+    final externalCount = _externalCount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'NewsletterCampaign.recipientCount'.tr(
+            args: [
+              formatDisplayNumber(selectedCount),
+              formatDisplayNumber(_recipients.length),
+            ],
+          ),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (_recipients.isEmpty)
+          Text(
+            externalCount == null
+                ? newsletterText('noRecipients')
+                : newsletterContactsText('noEligibleContacts'),
+          ),
+        if (selectedCount < _recipients.length)
+          Text(BuyerEmailStrings.excluded(_recipients.length - selectedCount)),
+        if (_recipients.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() => _showRecipients = !showRecipients),
+              icon: Icon(
+                showRecipients ? Icons.expand_less : Icons.expand_more,
+              ),
+              label: Text(
+                showRecipients
+                    ? BuyerEmailStrings.hideRecipients
+                    : BuyerEmailStrings.editRecipients,
+              ),
+            ),
+          ),
+        if (showRecipients)
+          EmailRecipientList(
+            recipients: _recipients,
+            selected: _selected,
+            enabled: !_busy,
+            displayName:
+                recipientNames == null ||
+                    recipientNames.length != _recipients.length ||
+                    recipientNames.every((name) => name == null)
+                ? null
+                : (recipient) =>
+                      recipientNames[int.parse(recipient.id)] as String?,
+            onChanged: (changed, selected) => setState(() {
+              for (final recipient in changed) {
+                final address = recipient.address.toLowerCase();
+                if (selected) {
+                  _excluded.remove(address);
+                } else {
+                  _excluded.add(address);
+                }
+              }
+              _confirmRequest = null;
+            }),
+          ),
+        if (capacity != null) ...[
+          const Divider(height: 24),
+          Text(
+            'NewsletterCampaign.capacity'.tr(
+              args: [formatDisplayNumber(capacity)],
+            ),
+          ),
+        ],
+        if (exceedsCapacity) Text(newsletterText('automatic')),
+      ],
+    );
+  }
+
+  Widget _message(Map message, int selectedCount) {
+    final authoring = EmailAuthoringContext(
+      senderAddress: message['from'] as String,
+      wrapperHtml: message['wrapperHtml'] as String?,
+    );
+    return EmailReceivedMessage(
+      senderAddress: authoring.senderAddress,
+      recipientLabel: BuyerEmailStrings.recipients(selectedCount),
+      subject: message['subject'] as String,
+      html: message['html'] as String,
+      allowedRemoteImageSources: authoring.bannerImageSources,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final forms = _items('forms');
+    final hasSources = forms.isNotEmpty || (_externalCount ?? 0) > 0;
+    final senders = _items('senders');
+    final message = _preview?['preview'] as Map?;
+    final capacity = _catalog?['maxRecipients'] as int?;
+    final selectedCount = _selectedCount;
+    final senderMissing =
+        _senderId != null &&
+        !senders.any((s) => s['id'] == _senderId && s['verified'] == true);
+    final canSave = _writable && !senderMissing && _hasAudience;
+    final theme = Theme.of(context);
+    final showEditor =
+        hasSources || !_draft || _campaign['revision'] != 0 || _dirty;
+    final title = message != null
+        ? 'review'
+        : _draft && showEditor
+        ? 'compose'
+        : 'title';
+    final actions = <Widget>[
+      if (_draft && message == null && hasSources) ...[
+        TextButton(
+          onPressed: canSave ? _save : null,
+          child: Text(newsletterText('save')),
+        ),
+        FilledButton(
+          onPressed: canSave ? () => _save(preview: true) : null,
+          child: Text(newsletterText('preview')),
+        ),
+      ] else if (message != null) ...[
+        TextButton(
+          onPressed: _busy ? null : () => _changed(dirty: false),
+          child: Text(newsletterText('editDraft')),
+        ),
+        if (_preview?['testAvailable'] == true)
+          TextButton(
+            onPressed: !canSave || capacity == 0 ? null : _test,
+            child: Text(newsletterText('test')),
+          ),
+        FilledButton(
+          onPressed: !canSave || selectedCount == 0 ? null : _confirm,
+          child: Text(newsletterText('send')),
+        ),
+      ],
+      if (_campaign['state'] == 'queued')
+        OutlinedButton(
+          onPressed: _busy
+              ? null
+              : () => _run(() async {
+                  final stopped = await _command('stop', {
+                    'campaignId': _campaign['id'],
+                  });
+                  if (!mounted) return;
+                  setState(() => _campaign = stopped);
+                  await _refresh();
+                }),
+          child: Text(newsletterText('stop')),
+        ),
+    ];
+    return AppDialog(
+      onClose: _close,
+      dismissible: !_busy,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      constraints: BoxConstraints(
+        maxWidth: showEditor ? 1060 : 560,
+        maxHeight: 840,
+      ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final wide = bounds.maxWidth >= 820;
+          final padding = wide ? 24.0 : 16.0;
+          final content = message != null
+              ? _message(message, selectedCount)
+              : showEditor
+              ? _compose()
+              : null;
+          final settings = Material(
+            borderRadius: BorderRadius.circular(12),
+            color: theme.colorScheme.surfaceContainerLow,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: message != null
+                  ? _reviewRecipients(selectedCount, capacity, wide)
+                  : _delivery(forms, senders, senderMissing),
+            ),
+          );
+          final footer = Padding(
+            padding: EdgeInsets.symmetric(horizontal: padding, vertical: 12),
+            child: AppDialogActions(actions: actions),
+          );
+          final short = bounds.maxHeight < 460;
+          final header = Padding(
+            padding: EdgeInsets.fromLTRB(padding, 12, 8, 12),
+            child: AppDialogHeader(
+              onClose: _close,
+              closeEnabled: !_busy,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    newsletterText(title),
+                    textAlign: TextAlign.start,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (widget.occasionTitle?.trim().isNotEmpty == true)
+                    Text(
+                      widget.occasionTitle!,
+                      style: theme.textTheme.bodyMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
+              actions: [
+                if (message == null) ...[
+                  if (_items('campaigns').isNotEmpty)
+                    if (wide)
+                      TextButton.icon(
+                        onPressed: _busy ? null : _campaigns,
+                        icon: const Icon(Icons.history),
+                        label: Text(newsletterText('title')),
+                      )
+                    else
+                      IconButton(
+                        onPressed: _busy ? null : _campaigns,
+                        icon: const Icon(Icons.history),
+                        tooltip: newsletterText('title'),
+                      ),
+                  if (hasSources && (_campaign['revision'] != 0 || _dirty))
+                    IconButton(
+                      onPressed: _busy ? null : _newDraft,
+                      icon: const Icon(Icons.note_add_outlined),
+                      tooltip: newsletterText('newDraft'),
+                    ),
+                  if (wide || (!showEditor && bounds.maxWidth >= 500))
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _run(_refresh),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(newsletterText('refresh')),
+                    )
+                  else
+                    IconButton(
+                      onPressed: _busy ? null : () => _run(_refresh),
+                      icon: const Icon(Icons.refresh),
+                      tooltip: newsletterText('refresh'),
+                    ),
+                ],
+              ],
+            ),
+          );
+          final body = SingleChildScrollView(
+            controller: _scroll,
+            key: ValueKey((_campaign['id'], message != null, _draft)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (short) header,
+                Padding(
+                  key: const ValueKey('newsletter-content'),
+                  padding: EdgeInsets.all(padding),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_notice != null || _error != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              _error ?? _notice!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: _error == null
+                                    ? theme.colorScheme.primary
+                                    : theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_catalog != null && _catalog?['available'] != true)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(newsletterText('unavailable')),
+                        ),
+                      if (_catalog != null)
+                        if (content == null)
+                          settings
+                        else if (wide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: message == null ? 3 : 1,
+                                child: content,
+                              ),
+                              const SizedBox(width: 24),
+                              Expanded(
+                                flex: message == null ? 2 : 1,
+                                child: settings,
+                              ),
+                            ],
+                          )
+                        else ...[
+                          if (message == null && _draft) content else settings,
+                          const SizedBox(height: 20),
+                          if (message == null && _draft) settings else content,
+                        ],
+                    ],
+                  ),
+                ),
+                if (short && actions.isNotEmpty) footer,
+              ],
+            ),
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!short) header,
+              if (_busy)
+                const LinearProgressIndicator()
+              else
+                const Divider(height: 1),
+              Flexible(child: body),
+              if (!short && actions.isNotEmpty) ...[
+                const Divider(height: 1),
+                footer,
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 }

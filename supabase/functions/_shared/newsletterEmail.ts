@@ -1,18 +1,12 @@
-import { completeEmailContent } from "./emailContentCompletion.ts";
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
+import { substituteEmailSubject } from "./emailTemplateComposition.ts";
 import {
-  substituteEmailHtml,
-  substituteEmailSubject,
-} from "./emailTemplateComposition.ts";
-import { styleEmailPlainValues } from "./emailPlainValueStyles.ts";
-import {
-  assertCanonicalEmailTemplate,
   emailVariableContract,
   emailVariablePattern,
 } from "./emailVariables.ts";
 import { resolveCommunicationTone } from "./communicationTone.ts";
-import type { PreparedEmail } from "./emailDelivery.ts";
+import { type PreparedEmail, renderResolvedEmail } from "./emailDelivery.ts";
 
 export type NewsletterDraft = { subject: string; body: string };
 export type NewsletterContext = {
@@ -99,7 +93,6 @@ export function renderNewsletter(
   const [marketing, unsubscribeLabel, privacy] = Object.hasOwn(copy, language)
     ? copy[language]
     : copy.en;
-  assertCanonicalEmailTemplate(context.wrapperHtml);
   const values = {
     occasionTitle: context.title,
     greeting: emailGreeting(
@@ -107,17 +100,8 @@ export function renderNewsletter(
       context.locale,
     ),
   };
-  const expanded = substituteEmailSubject(draft.subject, values).replace(
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    " ",
-  );
-  const subject = `${test ? "[TEST] " : ""}${
-    [...expanded].slice(0, 160).join("")
-  }`;
   const paragraphs = draft.body.split(/\n{2,}/).map((part) =>
-    `<p>${
-      substituteEmailHtml(escapeEmailHtml(part), values).replace(/\n/g, "<br>")
-    }</p>`
+    `<p>${escapeEmailHtml(part).replace(/\n/g, "<br>")}</p>`
   ).join("");
   const privacyUrls = context.privacyUrls.filter((value) => {
     const url = URL.parse(value);
@@ -140,22 +124,25 @@ export function renderNewsletter(
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
   ].join("\n\n");
+  const prepared = renderResolvedEmail(
+    {
+      templateCode: "NEWSLETTER",
+      substitutions: values,
+      from: context.from,
+      to: recipient,
+      replyTo: context.replyTo,
+    },
+    {
+      template: { id: null, subject: draft.subject, html: paragraphs },
+      wrapper: { html: context.wrapperHtml },
+    },
+    footer,
+  );
+  const expanded = prepared.subject.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
   return {
-    from: context.from,
-    to: recipient,
-    replyTo: context.replyTo,
-    subject,
+    ...prepared,
+    subject: `${test ? "[TEST] " : ""}${[...expanded].slice(0, 160).join("")}`,
     text,
-    html: styleEmailPlainValues(
-      completeEmailContent(
-        paragraphs + footer,
-        [],
-        context.wrapperHtml?.includes("{{content}}")
-          ? context.wrapperHtml
-          : null,
-      ),
-    ),
-    attachments: [],
     newsletter: {
       unsubscribe,
       test,

@@ -179,6 +179,9 @@ void main() {
       }
     },
   );
+  test('a wrapper without a content slot cannot hide the message', () {
+    expect(completeEmailContent('<p>Text</p>', [], '<main></main>'), '<p>Text</p>');
+  });
   test('authoring completion preserves slot ownership, duplicates and wrapper padding', () {
     const action = '<a href="https://example.test/order">Order</a>';
     const card = '<section>Card$emailOverviewSlot</section>';

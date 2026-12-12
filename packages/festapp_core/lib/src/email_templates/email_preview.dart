@@ -44,10 +44,11 @@ String completeEmailContent(
   String paymentAction = '',
 ]) => _completeEmailContent(_wrapEmailContent(html, wrapperHtml), links, paymentAction: paymentAction);
 
+String? _usableEmailWrapper(String? html) =>
+    html != null && html.contains('{{content}}') ? html : null;
+
 String _wrapEmailContent(String content, String? wrapperHtml) =>
-    wrapperHtml == null || wrapperHtml.isEmpty
-    ? content
-    : wrapperHtml.replaceFirst('{{content}}', content);
+    _usableEmailWrapper(wrapperHtml)?.replaceFirst('{{content}}', content) ?? content;
 
 bool _missingRequiredLink(String html, EmailRequiredLink link) =>
     link.url.isNotEmpty &&
@@ -443,6 +444,7 @@ class EmailPreviewScenario {
   }) {
     assertCanonicalEmailTemplate(html);
     assertCanonicalEmailTemplate(wrapperHtml);
+    wrapperHtml = _usableEmailWrapper(wrapperHtml);
     final paymentAction = values['paymentAction'] ?? '';
     final separatePaymentAction = html.contains('{{paymentAction}}') || (wrapperHtml?.contains('{{paymentAction}}') ?? false);
     final out = StringBuffer();

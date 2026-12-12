@@ -1330,12 +1330,32 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     });
   }
 
+  void _focusDocumentEnd() {
+    final node = controller.editor.document.lastOrNull;
+    if (node == null) return;
+    controller.editor.execute([
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(nodeId: node.id, nodePosition: node.endPosition),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    controller.focusNode.requestFocus();
+  }
+
   Widget _documentViewport(Widget document) {
+    final viewport = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.enabled ? _focusDocumentEnd : null,
+      child: document,
+    );
     if (controller.authoring?.singleLine == true) {
       return ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Expanded(child: document),
+        Expanded(child: viewport),
         Leader(link: _chooserLink, child: IconButton(
             tooltip: controller.authoring!.insertLabel,
             onPressed: _openMentions,
@@ -1345,7 +1365,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
             icon: const Icon(Icons.alternate_email, size: 20))),
       ]));
     }
-    return widget.fullscreen ? Expanded(child: document) : document;
+    return widget.fullscreen ? Expanded(child: viewport) : viewport;
   }
 
   ExecutionInstruction _cancelShortcut(

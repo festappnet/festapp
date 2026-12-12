@@ -13,6 +13,11 @@ export type EmailPaymentQrBlock = {
 
 const paymentQrSlot = "<!--festapp-payment-qr-->";
 
+/** A malformed wrapper must not discard the message or its required footer. */
+export function usableEmailWrapper(html?: string | null): string | null {
+  return html?.includes("{{content}}") ? html : null;
+}
+
 /** Fill authored action slots, and place any server-issued payment QR. */
 export function completeEmailContent(
   html: string,
@@ -22,8 +27,9 @@ export function completeEmailContent(
   paymentQr?: EmailPaymentQrBlock,
 ): string {
   if (paymentQr) html += paymentQrSlot;
-  if (wrapperHtml) {
-    html = wrapperHtml.replace("{{content}}", () => html);
+  const wrapper = usableEmailWrapper(wrapperHtml);
+  if (wrapper) {
+    html = wrapper.replace("{{content}}", () => html);
   }
   const paymentSlot = "<!--festapp-payment-action-->",
     authoredSlot = "{{paymentAction}}";

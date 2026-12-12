@@ -2285,13 +2285,28 @@
     },
     {
       "migration": "20261212210000_newsletter_external_contacts.sql",
-      "active": true,
+      "sha256": "657aef831aff6a109cd90938c498406208b3ff9b8b1615b9e4ed3d85c527f6cb",
+      "checkSources": true,
       "header": "-- Bind imported newsletter consent to the verified organizer and freeze its source through delivery.",
       "sources": [
         "newsletter/external_contacts.sql",
         "newsletter/commands.sql",
         "newsletter/delivery.sql"
       ]
+    },
+    {
+      "migration": "20261212222000_newsletter_save_contacts.sql",
+      "active": true,
+      "header": "-- Persist staged newsletter contact changes in one organizer-scoped transaction.",
+      "sources": [
+        "newsletter/save_contacts.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_command"
+        ]
+      }
     }
   ]
 }

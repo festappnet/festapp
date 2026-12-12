@@ -6,7 +6,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:trina_grid/trina_grid.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../services/import_file.dart';
 import '../../widgets/app_dialog.dart';
@@ -14,7 +16,11 @@ import '../../widgets/drop_file.dart';
 import '../_shared/common_strings.dart';
 import '../_shared/editor_file_drop_region.dart';
 import '../_shared/editor_file_drop_strings.dart';
-import '../single_data_grid/single_data_grid_header.dart';
+import '../_shared/editor_action_bar.dart';
+import '../single_data_grid/data_grid_action.dart';
+import '../single_data_grid/pluto_abstract.dart';
+import '../single_data_grid/single_data_grid_controller.dart';
+import '../single_data_grid/single_table_data_grid.dart';
 
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
 
@@ -101,12 +107,385 @@ class NewsletterContactsDialog extends StatefulWidget {
       _NewsletterContactsDialogState();
 }
 
+class _NewsletterContact implements ITrinaRowModel {
+  _NewsletterContact(this.data);
+
+  final Map<String, dynamic> data;
+
+  @override
+  String get id => data['id'] as String;
+
+  static String? name(Object? value) {
+    final trimmed = (value as String?)?.trim();
+    return trimmed == '' ? null : trimmed;
+  }
+
+  @override
+  TrinaRow toTrinaRow(BuildContext context) => TrinaRow(
+    cells: {
+      for (final field in [
+        'id',
+        'email',
+        'firstName',
+        'lastName',
+        'consentedAt',
+        'source',
+      ])
+        field: TrinaCell(value: data[field] ?? ''),
+    },
+  );
+
+  @override
+  String toBasicString() => data['email'] as String;
+
+  @override
+  Future<void> deleteMethod(BuildContext context) async =>
+      throw UnsupportedError('Newsletter contacts are saved as a batch');
+
+  @override
+  Future<void> updateMethod(BuildContext context) async =>
+      throw UnsupportedError('Newsletter contacts are saved as a batch');
+}
+
+bool _validContactName(String? value) =>
+    value == null ||
+    value.runes.length <= 100 &&
+        !RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(value);
+
 class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   static const _pageSize = 100;
-  static const _importLimit = 100;
+  SingleDataGridController<_NewsletterContact>? _grid;
+  Map<String, _NewsletterContact> _original = {};
+  late int _revision;
+  bool _busy = false;
+  bool _confirmingClose = false;
+  String? _error;
+  String? _notice;
+
+  Future<void> _close() async {
+    if (_busy || _confirmingClose) return;
+    _confirmingClose = true;
+    try {
+      if (_grid?.hasUnsavedChanges == true &&
+          !await confirmDiscardChanges(context)) {
+        return;
+      }
+      if (mounted) Navigator.pop(context);
+    } finally {
+      _confirmingClose = false;
+    }
+  }
+
+  Future<void> _run(Future<void> Function() task) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await task();
+    } on FormatException catch (error) {
+      if (mounted) {
+        setState(() => _error = newsletterContactsText(error.message));
+      }
+    } on FunctionException catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = newsletterContactsText(
+            error.status == 409 ? 'changed' : 'error',
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = newsletterContactsText('error'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<({int revision, List<Map<String, dynamic>> contacts})>
+  _snapshot() async {
+    final contacts = <Map<String, dynamic>>[];
+    String? cutoff;
+    String? after;
+    int? revision;
+    while (true) {
+      final result = await widget.command('exportContacts', {
+        'afterId': ?after,
+        'asOf': ?cutoff,
+        'organizerRevision': ?revision,
+      });
+      final asOf = result['asOf'] as String;
+      final pageRevision = result['organizerRevision'] as int;
+      if (cutoff != null && (cutoff != asOf || revision != pageRevision)) {
+        throw const FormatException('changed');
+      }
+      cutoff = asOf;
+      revision = pageRevision;
+      final page = (result['contacts'] as List).cast<Map<String, dynamic>>();
+      contacts.addAll(page);
+      if (page.length < _pageSize) {
+        return (revision: revision, contacts: contacts);
+      }
+      final next = page.last['id'] as String;
+      if (next == after) throw const FormatException('error');
+      after = next;
+    }
+  }
+
+  Future<List<_NewsletterContact>> _load() async {
+    final snapshot = await _snapshot();
+    final contacts = snapshot.contacts.map(_NewsletterContact.new).toList();
+    _original = {for (final contact in contacts) contact.id: contact};
+    _revision = snapshot.revision;
+    return contacts;
+  }
+
+  Future<void> _export() => _run(() async {
+    final snapshot = await _snapshot();
+    if (!mounted) return;
+    await FileSaver.instance.saveFile(
+      name: 'newsletter-contacts',
+      bytes: Uint8List.fromList(
+        utf8.encode('\uFEFF${newsletterContactsCsv(snapshot.contacts)}'),
+      ),
+      fileExtension: 'csv',
+      mimeType: MimeType.csv,
+    );
+  });
+
+  Future<void> _stageImport() async {
+    final grid = _grid!;
+    final imported = await showDialog<List<Map<String, String>>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _NewsletterContactImportDialog(
+        limit: _contactSaveLimit - grid.newRows.length,
+      ),
+    );
+    if (!mounted || imported == null) return;
+    final rows = [
+      for (final contact in imported)
+        _NewsletterContact({...contact, 'id': const Uuid().v4()})
+            .toTrinaRow(context)
+          ..cells[grid.firstColumnTypeId] = TrinaCell(value: 'delete'),
+    ];
+    grid.newRows.addAll(rows);
+    grid.stateManager.appendRows(rows);
+  }
+
+  Future<void> _save() => _run(() async {
+    final grid = _grid!;
+    final removals = grid.deletedRows
+        .map((row) => row.cells['id']!.value as String)
+        .toList();
+    final updates = <Map<String, dynamic>>[];
+    final imports = <Map<String, dynamic>>[];
+    for (final row in {
+      ...grid.newRows,
+      ...grid.updatedRows,
+    }.difference(grid.deletedRows)) {
+      final data = row.toJson();
+      final firstName = _NewsletterContact.name(data['firstName']);
+      final lastName = _NewsletterContact.name(data['lastName']);
+      if (!_validContactName(firstName) || !_validContactName(lastName)) {
+        throw const FormatException('invalidName');
+      }
+      final original = _original[data['id']];
+      if (original == null) {
+        imports.add({
+          'email': data['email'],
+          'consentedAt': data['consentedAt'],
+          'source': data['source'],
+          'firstName': ?firstName,
+          'lastName': ?lastName,
+        });
+      } else if (firstName != original.data['firstName'] ||
+          lastName != original.data['lastName']) {
+        updates.add({
+          'contactId': original.id,
+          'firstName': firstName,
+          'lastName': lastName,
+          'previousFirstName': original.data['firstName'],
+          'previousLastName': original.data['lastName'],
+        });
+      }
+    }
+    if ([
+      removals.length,
+      updates.length,
+      imports.length,
+    ].any((count) => count > _contactSaveLimit)) {
+      throw const FormatException('saveLimit');
+    }
+    if (removals.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AppAlertDialog(
+          title: Text(newsletterContactsText('remove')),
+          content: Text(newsletterContactsText('confirmRemoveBatch')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(CommonStrings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(CommonStrings.save),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    final result = await widget.command('saveContacts', {
+      'organizerRevision': _revision,
+      'contacts': imports,
+      'consentConfirmed': imports.isNotEmpty,
+      'updates': updates,
+      'removals': removals,
+    });
+    if (!mounted) return;
+    _notice = imports.isEmpty
+        ? CommonStrings.saved
+        : 'NewsletterContacts.importResult'.tr(
+            args: [result['added'].toString(), result['skipped'].toString()],
+          );
+    try {
+      await grid.reloadData();
+    } catch (_) {
+      if (!mounted) return;
+      // The write succeeded. Retry the read from the grid's normal error screen.
+      setState(() {
+        _grid = null;
+        _error = newsletterContactsText('error');
+      });
+    }
+  });
+
+  SingleDataGridController<_NewsletterContact> _createGrid() {
+    TrinaColumn column(
+      String title,
+      String field,
+      double width, {
+      bool editable = false,
+    }) => TrinaColumn(
+      title: newsletterContactsText(title),
+      field: field,
+      width: width,
+      type: TrinaColumnType.text(),
+      readOnly: !editable,
+      hide: field == 'id',
+    );
+
+    return SingleDataGridController(
+      context: context,
+      loadData: _load,
+      fromPlutoJson: _NewsletterContact.new,
+      firstColumnType: DataGridFirstColumn.delete,
+      idColumn: 'id',
+      refreshOnTabActivation: false,
+      actionsExtended: DataGridActionsController(
+        isAddActionPossible: () => false,
+        areAllActionsEnabled: () => !_busy,
+        saveAction: DataGridAction(
+          name: CommonStrings.save,
+          action: (_, [originalAction]) => _save(),
+        ),
+      ),
+      headerChildren: [
+        DataGridAction(
+          name: newsletterContactsText('add'),
+          isEnabled: () => !_busy && _grid!.newRows.length < _contactSaveLimit,
+          action: (_, [originalAction]) => _stageImport(),
+        ),
+        DataGridAction(
+          name: newsletterContactsText('export'),
+          isEnabled: () => !_busy,
+          afterRowCount: true,
+          action: (_, [originalAction]) => _export(),
+        ),
+      ],
+      exportOptions: ExportOptions(visible: false, fileName: ''),
+      columns: [
+        column('email', 'id', 0),
+        column('email', 'email', 240),
+        column('firstName', 'firstName', 140, editable: true),
+        column('lastName', 'lastName', 140, editable: true),
+        column('consentDateColumn', 'consentedAt', 160)
+          ..formatter = (value) => switch (DateTime.tryParse(value as String)) {
+            final date? => MaterialLocalizations.of(
+              context,
+            ).formatCompactDate(date.toLocal()),
+            null => '',
+          },
+        column('consentSourceColumn', 'source', 200),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grid = _grid ??= _createGrid();
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: AppAlertDialog(
+        title: Text(newsletterContactsText('title')),
+        onClose: _close,
+        dismissible: !_busy,
+        content: SizedBox(
+          width: 940,
+          height: (MediaQuery.sizeOf(context).height * .64).clamp(180.0, 540.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_busy) const LinearProgressIndicator(),
+              if (_notice case final notice?) Text(notice),
+              if (_error case final error?)
+                Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              Expanded(
+                child: FocusScope(
+                  descendantsAreFocusable: !_busy,
+                  child: AbsorbPointer(
+                    absorbing: _busy,
+                    child: SingleTableDataGrid(
+                      grid,
+                      key: ObjectKey(grid),
+                      emptyMessage: newsletterContactsText('empty'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _contactSaveLimit = 100;
+
+class _NewsletterContactImportDialog extends StatefulWidget {
+  const _NewsletterContactImportDialog({required this.limit});
+  final int limit;
+
+  @override
+  State<_NewsletterContactImportDialog> createState() =>
+      _NewsletterContactImportDialogState();
+}
+
+class _NewsletterContactImportDialogState
+    extends State<_NewsletterContactImportDialog> {
   static const _maxFileBytes = 120000;
   static const _allowedExtensions = ['csv', 'tsv'];
-  final _search = TextEditingController();
   final _input = TextEditingController();
   final _date = TextEditingController();
   final _source = TextEditingController();
@@ -114,25 +493,13 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   var _columnCount = 0;
   var _hasHeader = false;
   final _columns = <_ContactColumn, int>{};
-  var _contacts = <Map<String, dynamic>>[];
-  var _total = 0;
-  var _offset = 0;
   var _busy = false;
-  var _adding = false;
   var _consentConfirmed = false;
   String? _error;
-  String? _notice;
   String? _fileName;
 
   @override
-  void initState() {
-    super.initState();
-    _run(() => _load(0));
-  }
-
-  @override
   void dispose() {
-    _search.dispose();
     _input.dispose();
     _date.dispose();
     _source.dispose();
@@ -144,7 +511,6 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     setState(() {
       _busy = true;
       _error = null;
-      _notice = null;
     });
     try {
       await task();
@@ -162,54 +528,6 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _load(int offset) async {
-    final result = await widget.command('contacts', {
-      'offset': offset,
-      'search': _search.text.trim(),
-    });
-    if (!mounted) return;
-    setState(() {
-      _contacts = (result['contacts'] as List)
-          .map((contact) => Map<String, dynamic>.from(contact as Map))
-          .toList();
-      _total = result['total'] as int;
-      _offset = offset;
-    });
-  }
-
-  Future<void> _export() async {
-    final contacts = <Map<String, dynamic>>[];
-    String? cutoff;
-    String? after;
-    while (mounted) {
-      final result = await widget.command('exportContacts', {
-        'afterId': ?after,
-        'asOf': ?cutoff,
-      });
-      if (!mounted) return;
-      final asOf = result['asOf'] as String;
-      if (cutoff != null && cutoff != asOf) {
-        throw StateError('Inconsistent newsletter export cutoff');
-      }
-      cutoff = asOf;
-      final page = (result['contacts'] as List).cast<Map<String, dynamic>>();
-      contacts.addAll(page);
-      if (page.length < _pageSize) break;
-      final next = page.last['id'] as String;
-      if (next == after) throw StateError('Repeated newsletter export cursor');
-      after = next;
-    }
-    if (!mounted) return;
-    await FileSaver.instance.saveFile(
-      name: 'newsletter-contacts',
-      bytes: Uint8List.fromList(
-        utf8.encode('\uFEFF${newsletterContactsCsv(contacts)}'),
-      ),
-      fileExtension: 'csv',
-      mimeType: MimeType.csv,
-    );
   }
 
   Future<void> _chooseFile() async {
@@ -360,8 +678,8 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
           date.isAfter(now) ||
           source.isEmpty ||
           source.runes.length > 200 ||
-          !_validName(firstName) ||
-          !_validName(lastName)) {
+          !_validContactName(firstName) ||
+          !_validContactName(lastName)) {
         throw FormatException('invalidRow', null, index + 1);
       }
       contacts.add({
@@ -371,225 +689,12 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
         'firstName': ?firstName,
         'lastName': ?lastName,
       });
-      if (contacts.length > _importLimit) {
+      if (contacts.length > widget.limit) {
         throw const FormatException('importLimit');
       }
     }
     if (contacts.isEmpty) throw const FormatException('emptyInput');
     return contacts;
-  }
-
-  bool _validName(String? value) =>
-      value == null ||
-      value.runes.length <= 100 &&
-          !RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(value);
-
-  Future<void> _import() async {
-    final contacts = _parseContacts();
-    final data = {'contacts': contacts, 'consentConfirmed': _consentConfirmed};
-    final encoded = jsonEncode(data);
-    if (utf8.encode(encoded).length > 250000) {
-      throw const FormatException('invalidFile');
-    }
-    final result = await widget.command('importContacts', data);
-    if (!mounted) return;
-    setState(() {
-      _adding = false;
-      _consentConfirmed = false;
-      _fileName = null;
-      _input.clear();
-      _date.clear();
-      _source.clear();
-      _search.clear();
-    });
-    _readSheet();
-    await _load(0);
-    if (mounted) {
-      setState(() {
-        _notice = 'NewsletterContacts.importResult'.tr(
-          args: [result['added'].toString(), result['skipped'].toString()],
-        );
-      });
-    }
-  }
-
-  Future<void> _remove(Map<String, dynamic> contact) async {
-    final email = contact['email'] as String;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AppAlertDialog(
-        title: Text(newsletterContactsText('remove')),
-        content: Text('NewsletterContacts.confirmRemove'.tr(args: [email])),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(CommonStrings.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(newsletterContactsText('remove')),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) return;
-    await _run(() async {
-      await widget.command('removeContact', {'contactId': contact['id']});
-      await _load(
-        _contacts.length == 1 && _offset > 0 ? _offset - _pageSize : _offset,
-      );
-    });
-  }
-
-  Widget _contactsGrid(BuildContext context) {
-    final contactsById = {
-      for (final contact in _contacts) contact['id']: contact,
-    };
-    final dateFormat = MaterialLocalizations.of(context);
-
-    TrinaColumn column(String field, double width) => TrinaColumn(
-      title: newsletterContactsText(field),
-      field: field,
-      width: width,
-      type: TrinaColumnType.text(),
-      enableEditingMode: false,
-      enableSorting: false,
-      enableContextMenu: false,
-    );
-
-    return SizedBox(
-      height: (44.0 + _contacts.length * 32).clamp(112.0, 360.0),
-      child: TrinaGrid(
-        key: ObjectKey(_contacts),
-        mode: TrinaGridMode.readOnly,
-        configuration: SingleDataGridHeader.defaultTrinaGridConfiguration(
-          context,
-          Localizations.localeOf(context).languageCode,
-        ),
-        columns: [
-          column('actions', 124)
-            ..frozen = TrinaColumnFrozen.start
-            ..renderer = (cell) {
-              final contact = contactsById[cell.cell.value]!;
-              return Row(
-                children: [
-                  IconButton(
-                    onPressed: _busy ? null : () => _editNames(contact),
-                    tooltip: newsletterContactsText('editNames'),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
-                  ),
-                  IconButton(
-                    onPressed: _busy ? null : () => _remove(contact),
-                    tooltip: newsletterContactsText('remove'),
-                    icon: const Icon(Icons.person_remove_outlined, size: 18),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
-                  ),
-                ],
-              );
-            },
-          column('email', 240),
-          column('firstName', 140),
-          column('lastName', 140),
-          column('consentDateColumn', 150),
-          column('consentSourceColumn', 240),
-        ],
-        rows: [
-          for (final contact in _contacts)
-            TrinaRow(
-              cells: {
-                'actions': TrinaCell(value: contact['id']),
-                'email': TrinaCell(value: contact['email']),
-                'firstName': TrinaCell(value: contact['firstName'] ?? ''),
-                'lastName': TrinaCell(value: contact['lastName'] ?? ''),
-                'consentDateColumn': TrinaCell(
-                  value: switch (DateTime.tryParse(
-                    contact['consentedAt'] as String? ?? '',
-                  )) {
-                    final date? => dateFormat.formatCompactDate(date.toLocal()),
-                    null => '',
-                  },
-                ),
-                'consentSourceColumn': TrinaCell(
-                  value: contact['source'] ?? '',
-                ),
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _editNames(Map<String, dynamic> contact) async {
-    var first = contact['firstName'] as String? ?? '';
-    var last = contact['lastName'] as String? ?? '';
-    final form = GlobalKey<FormState>();
-    final changes = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (context) => AppAlertDialog(
-        title: Text(newsletterContactsText('editNames')),
-        content: SizedBox(
-          width: 420,
-          child: Form(
-            key: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (label, value, update) in [
-                  ('firstName', first, (String value) => first = value),
-                  ('lastName', last, (String value) => last = value),
-                ])
-                  TextFormField(
-                    initialValue: value,
-                    maxLength: 100,
-                    textCapitalization: TextCapitalization.words,
-                    onChanged: update,
-                    validator: (text) => _validName(text?.trim())
-                        ? null
-                        : newsletterContactsText('invalidName'),
-                    decoration: InputDecoration(
-                      labelText: newsletterContactsText(label),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(CommonStrings.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState?.validate() != true) return;
-              Navigator.pop(context, {
-                'contactId': contact['id'],
-                'firstName': first.trim().isEmpty ? null : first.trim(),
-                'lastName': last.trim().isEmpty ? null : last.trim(),
-              });
-            },
-            child: Text(CommonStrings.save),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || changes == null) return;
-    await _run(() async {
-      final result = await widget.command('updateContactNames', changes);
-      await _load(_offset);
-      if (mounted && result['updated'] != true) {
-        setState(() => _error = newsletterContactsText('error'));
-      }
-    });
   }
 
   bool get _showColumnMapping =>
@@ -657,22 +762,22 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     ],
   );
 
-  void _editImport(bool adding) {
-    setState(() {
-      _adding = adding;
-      _error = null;
-      _notice = null;
-    });
+  Future<void> _stage() async {
+    final contacts = _parseContacts();
+    if (utf8.encode(jsonEncode(contacts)).length > 250000) {
+      throw const FormatException('invalidFile');
+    }
+    Navigator.pop(context, contacts);
   }
 
   @override
   Widget build(BuildContext context) {
     return AppAlertDialog(
-      title: Text(newsletterContactsText('title')),
+      title: Text(newsletterContactsText('add')),
       onClose: () => Navigator.pop(context),
       dismissible: !_busy,
       content: SizedBox(
-        width: _adding ? 580 : 940,
+        width: 580,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -689,149 +794,87 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
                     ),
                   ),
                 ),
-              if (_notice case final notice?) Text(notice),
-              if (_adding) ...[
-                Text(newsletterContactsText('instructions')),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 118,
-                  child: EditorFileDropRegion(
-                    enabled: !_busy,
-                    active: true,
-                    hint: EditorFileDropStrings.hint,
-                    allowedExtensions: _allowedExtensions,
-                    onFileDropped: (file) => _run(() => _dropFile(file)),
-                    child: FileDropSurface(
-                      height: 118,
-                      prompt: CommonStrings.dropFileHereOrClick,
-                      hint: 'CSV / TSV',
-                      selectionLabel: _fileName,
-                      onTap: _busy ? null : () => _run(_chooseFile),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _input,
+              Text(newsletterContactsText('instructions')),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 118,
+                child: EditorFileDropRegion(
                   enabled: !_busy,
-                  onChanged: (_) {
-                    _fileName = null;
-                    _consentConfirmed = false;
-                    _readSheet();
-                  },
-                  minLines: 3,
-                  maxLines: 7,
-                  maxLength: _maxFileBytes,
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText: newsletterContactsText('address'),
-                    counterText: '',
+                  active: true,
+                  hint: EditorFileDropStrings.hint,
+                  allowedExtensions: _allowedExtensions,
+                  onFileDropped: (file) => _run(() => _dropFile(file)),
+                  child: FileDropSurface(
+                    height: 118,
+                    prompt: CommonStrings.dropFileHereOrClick,
+                    hint: 'CSV / TSV',
+                    selectionLabel: _fileName,
+                    onTap: _busy ? null : () => _run(_chooseFile),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _input,
+                enabled: !_busy,
+                onChanged: (_) {
+                  _fileName = null;
+                  _consentConfirmed = false;
+                  _readSheet();
+                },
+                minLines: 3,
+                maxLines: 7,
+                maxLength: _maxFileBytes,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: newsletterContactsText('address'),
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_showColumnMapping) ...[
+                _columnMapping(),
                 const SizedBox(height: 12),
-                if (_showColumnMapping) ...[
-                  _columnMapping(),
-                  const SizedBox(height: 12),
-                ],
-                TextField(
-                  controller: _date,
-                  enabled: !_busy,
-                  decoration: InputDecoration(
-                    labelText: newsletterContactsText('date'),
-                    hintText: '2025-03-20',
-                  ),
-                ),
-                TextField(
-                  controller: _source,
-                  enabled: !_busy,
-                  maxLength: 200,
-                  decoration: InputDecoration(
-                    labelText: newsletterContactsText('source'),
-                  ),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(newsletterContactsText('confirmConsent')),
-                  value: _consentConfirmed,
-                  onChanged: _busy
-                      ? null
-                      : (value) =>
-                            setState(() => _consentConfirmed = value == true),
-                ),
-              ] else ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _search,
-                  enabled: !_busy,
-                  maxLength: 200,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _run(() => _load(0)),
-                  decoration: InputDecoration(
-                    labelText: newsletterContactsText('search'),
-                    counterText: '',
-                    suffixIcon: IconButton(
-                      tooltip: newsletterContactsText('search'),
-                      icon: const Icon(Icons.search),
-                      onPressed: _busy ? null : () => _run(() => _load(0)),
-                    ),
-                  ),
-                ),
-                if (_contacts.isEmpty && !_busy && _error == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(newsletterContactsText('empty')),
-                  ),
-                if (_contacts.isNotEmpty) _contactsGrid(context),
-                if (_total > _pageSize)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        tooltip: newsletterContactsText('previous'),
-                        onPressed: _busy || _offset == 0
-                            ? null
-                            : () => _run(() => _load(_offset - _pageSize)),
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      IconButton(
-                        tooltip: newsletterContactsText('next'),
-                        onPressed: _busy || _offset + _pageSize >= _total
-                            ? null
-                            : () => _run(() => _load(_offset + _pageSize)),
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ],
-                  ),
               ],
+              TextField(
+                controller: _date,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: newsletterContactsText('date'),
+                  hintText: '2025-03-20',
+                ),
+              ),
+              TextField(
+                controller: _source,
+                enabled: !_busy,
+                maxLength: 200,
+                decoration: InputDecoration(
+                  labelText: newsletterContactsText('source'),
+                ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(newsletterContactsText('confirmConsent')),
+                value: _consentConfirmed,
+                onChanged: _busy
+                    ? null
+                    : (value) =>
+                          setState(() => _consentConfirmed = value == true),
+              ),
             ],
           ),
         ),
       ),
-      actions: _adding
-          ? [
-              TextButton(
-                onPressed: _busy ? null : () => _editImport(false),
-                child: Text(CommonStrings.cancel),
-              ),
-              FilledButton(
-                onPressed: _busy || !_consentConfirmed
-                    ? null
-                    : () => _run(_import),
-                child: Text(newsletterContactsText('import')),
-              ),
-            ]
-          : [
-              TextButton.icon(
-                onPressed: _busy ? null : () => _run(_export),
-                icon: const Icon(Icons.download_outlined),
-                label: Text(newsletterContactsText('export')),
-              ),
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _editImport(true),
-                icon: const Icon(Icons.person_add_outlined),
-                label: Text(newsletterContactsText('add')),
-              ),
-            ],
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(CommonStrings.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy || !_consentConfirmed ? null : () => _run(_stage),
+          child: Text(newsletterContactsText('import')),
+        ),
+      ],
     );
   }
 }

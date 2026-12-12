@@ -26,7 +26,14 @@ const isUUID = (v: unknown) =>
 const keys: Record<string, string[]> = {
   list: [],
   contacts: ["offset", "search"],
-  exportContacts: ["afterId", "asOf"],
+  exportContacts: ["afterId", "asOf", "organizerRevision"],
+  saveContacts: [
+    "organizerRevision",
+    "contacts",
+    "consentConfirmed",
+    "updates",
+    "removals",
+  ],
   importContacts: ["contacts", "consentConfirmed"],
   updateContactNames: ["contactId", "firstName", "lastName"],
   removeContact: ["contactId"],
@@ -66,6 +73,23 @@ const importFields = [
   "lastName",
 ];
 
+const editFields = [
+  "contactId",
+  "firstName",
+  "lastName",
+  "previousFirstName",
+  "previousLastName",
+];
+
+const validEdit = (row: unknown) =>
+  !!row && typeof row === "object" &&
+  Object.keys(row).every((key) => editFields.includes(key)) &&
+  "contactId" in row && isUUID(row.contactId) &&
+  "firstName" in row && validName(row.firstName) &&
+  "lastName" in row && validName(row.lastName) &&
+  "previousFirstName" in row && validName(row.previousFirstName) &&
+  "previousLastName" in row && validName(row.previousLastName);
+
 async function readInput(req: Request) {
   const reader = req.body?.pipeThrough(
     new TextDecoderStream("utf-8", { fatal: true }),
@@ -76,12 +100,13 @@ async function readInput(req: Request) {
     const entry = await reader.read();
     if (entry.done) {
       const input = JSON.parse(body);
-      return body.length <= 56000 || input?.action === "importContacts"
+      return input?.action === "saveContacts" ||
+          body.length <= (input?.action === "importContacts" ? 256000 : 56000)
         ? input
         : null;
     }
     body += entry.value;
-    if (body.length > 256000) {
+    if (body.length > 512000) {
       await reader.cancel();
       return null;
     }
@@ -138,9 +163,19 @@ Deno.serve(async (req) => {
           payload.asOf.length > 40))) ||
     (action === "updateContactNames" &&
       (!validName(payload.firstName) || !validName(payload.lastName))) ||
-    (action === "importContacts" &&
-      (payload.consentConfirmed !== true || !Array.isArray(payload.contacts) ||
-        payload.contacts.length < 1 || payload.contacts.length > 100 ||
+    ((action === "saveContacts" || "organizerRevision" in payload) &&
+      (!Number.isSafeInteger(payload.organizerRevision) ||
+        payload.organizerRevision < 0)) ||
+    (action === "saveContacts" &&
+      (!Array.isArray(payload.updates) || payload.updates.length > 100 ||
+        !payload.updates.every(validEdit) ||
+        !Array.isArray(payload.removals) || payload.removals.length > 100 ||
+        !payload.removals.every(isUUID))) ||
+    ((action === "importContacts" || action === "saveContacts") &&
+      (!Array.isArray(payload.contacts) || payload.contacts.length > 100 ||
+        (action === "importContacts" && payload.contacts.length < 1) ||
+        typeof payload.consentConfirmed !== "boolean" ||
+        (payload.contacts.length > 0 && !payload.consentConfirmed) ||
         !payload.contacts.every((row: unknown) =>
           !!row && typeof row === "object" &&
           Object.keys(row).every((field) => importFields.includes(field)) &&
@@ -201,6 +236,7 @@ Deno.serve(async (req) => {
         ...result,
         preview: {
           html: preview.html,
+          wrapperHtml: context.wrapperHtml,
           text: preview.text,
           subject: preview.subject,
           from: preview.from,
