@@ -18,6 +18,26 @@ export function usableEmailWrapper(html?: string | null): string | null {
   return html?.includes("{{content}}") ? html : null;
 }
 
+function normalizeLegacyEmailWrapper(html: string): string {
+  // Older generated wrappers have empty banner slots and no content insets.
+  // Keep the styling of authored wrappers and their explicit spacers.
+  const generatedRoot =
+    '<div style="font-family: Arial, sans-serif; font-size: 16px; max-width: 680px; margin: 0 auto;">';
+  const legacySlot =
+    /<div style="margin-top: 10px; margin-bottom: 10px;">\s*(?:&nbsp;\s*)+\{\{content\}\}(?:\s|&nbsp;)*<\/div>/i;
+  if (!html.startsWith(generatedRoot) || !legacySlot.test(html)) return html;
+  return html
+    .replace(
+      legacySlot,
+      '<div style="margin-top: 10px; margin-bottom: 10px; padding: 0 24px;">{{content}}</div>',
+    )
+    .replace(
+      /^[ \t]*(?:&nbsp;[ \t]*)+(?=<\/?(?:div|hr|table)\b)/gim,
+      "",
+    )
+    .replace(/<div style="text-align: center;">(?:\s|&nbsp;)*<\/div>/gi, "");
+}
+
 /** Fill authored action slots, and place any server-issued payment QR. */
 export function completeEmailContent(
   html: string,
@@ -29,7 +49,7 @@ export function completeEmailContent(
   if (paymentQr) html += paymentQrSlot;
   const wrapper = usableEmailWrapper(wrapperHtml);
   if (wrapper) {
-    html = wrapper.replace("{{content}}", () => html);
+    html = normalizeLegacyEmailWrapper(wrapper).replace("{{content}}", () => html);
   }
   const paymentSlot = "<!--festapp-payment-action-->",
     authoredSlot = "{{paymentAction}}";

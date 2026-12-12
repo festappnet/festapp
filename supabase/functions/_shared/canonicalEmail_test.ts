@@ -605,7 +605,8 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     title: "Jazz & {{greeting}}", locale: "cs", tone: "formal",
     organizer: "Orchestr {{occasionTitle}}", from: config.sender, replyTo: config.sender,
     privacyUrls: ["https://example.invalid/privacy", "javascript:alert(1)"],
-    wrapperHtml: '<main><img src="https://img.festapp.net/images/banner">{{content}}</main>',
+    wrapperHtml: '<main><img src="https://img.festapp.net/images/banner">' +
+      '<div style="padding: 0 24px;">{{content}}</div></main>',
   };
   const preview = renderNewsletter(draft, context, "", null);
   const test = renderNewsletter(draft, context, prepared.to, null, true);
@@ -618,11 +619,11 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     wrapper: { html: context.wrapperHtml },
     template: {
       id: null, subject: draft.subject,
-      html: '<div style="padding:8px 20px 0">' +
+      html: '<div style="padding-top:8px">' +
         '<p style="margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;color:#24486b;background-color:#edf3fa;border-left:4px solid #24486b">Newsletter</p>' +
         '<p style="margin:0 0 12px;line-height:1.55">{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p>' +
         '<p style="margin:0 0 12px;line-height:1.55">Další odstavec</p></div>' +
-        '<div style="padding:8px 20px 16px;font-size:13px;line-height:1.4">' +
+        '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
         '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
         `<p style="margin:0 0 8px"><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
         '<p style="margin:0"><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
@@ -644,28 +645,41 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
   assert(!sent.text?.includes("javascript:"));
+  const legacyWrapper = [
+    '<div style="font-family: Arial, sans-serif; font-size: 16px; max-width: 680px; margin: 0 auto;">',
+    '&nbsp; &nbsp; <div style="text-align: center;">',
+    '&nbsp; </div>',
+    '&nbsp; &nbsp; <div style="margin-top: 10px; margin-bottom: 10px;">',
+    '&nbsp; &nbsp; {{content}}',
+    '&nbsp; </div>',
+    '<div style="height:16px"></div>',
+    '<span>Orchestr&nbsp;online</span>',
+    '</div>',
+  ].join("\n");
   const legacy = renderNewsletter(draft, {
     ...context,
-    wrapperHtml: [
-      '<div style="font-family: Arial, sans-serif; font-size: 16px; max-width: 680px; margin: 0 auto;">',
-      '&nbsp; &nbsp; <div style="text-align: center;">',
-      '&nbsp; </div>',
-      '&nbsp; &nbsp; <div style="margin-top: 10px;">',
-      '&nbsp; &nbsp; {{content}}',
-      '&nbsp; </div>',
-      '<div style="height:16px"></div>',
-      '<span>Orchestr&nbsp;online</span>',
-      '</div>',
-    ].join("\n"),
+    wrapperHtml: legacyWrapper,
   }, "", null);
+  const legacyOrder = await renderEmail({
+    context: { organization: 1 }, to: prepared.to, substitutions: {},
+  }, async () => ({
+    wrapper: { html: legacyWrapper },
+    template: { id: null, subject: "Order", html: "<p>Confirmation</p>" },
+  }));
+  assert(legacyOrder.html.includes("padding: 0 24px;"));
+  assert(!legacyOrder.html.includes("&nbsp; &nbsp;"));
   assert(legacy.html.includes("max-width: 680px; margin: 0 auto"));
-  assert(legacy.html.includes("margin-top: 10px"));
+  assert(legacy.html.includes("margin-top: 10px; margin-bottom: 10px; padding: 0 24px;"));
+  assertEquals(preview.html.match(/padding: 0 24px;/g)?.length, 1);
   assert(legacy.html.includes('style="height:16px"'));
   assert(legacy.html.includes("Orchestr&nbsp;online"));
   assert(!legacy.html.includes("&nbsp; &nbsp;"));
   assert(!legacy.html.includes("text-align: center"));
   const broken = renderNewsletter(draft, { ...context, wrapperHtml: "<main></main>" }, prepared.to, unsubscribe);
   assert(broken.html.includes("Další odstavec") && broken.html.includes(unsubscribe));
+  assert(broken.html.includes('style="padding: 0 24px;">'));
+  const inherited = renderNewsletter(draft, { ...context, wrapperHtml: null }, prepared.to, unsubscribe);
+  assertEquals(inherited.html, broken.html);
 });
 
 Deno.test("newsletter layout uses trusted uploaded images and an inert-preview action", () => {

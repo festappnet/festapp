@@ -1,5 +1,6 @@
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
+import { usableEmailWrapper } from "./emailContentCompletion.ts";
 import { substituteEmailSubject } from "./emailTemplateComposition.ts";
 import {
   emailVariableContract,
@@ -158,21 +159,7 @@ function newsletterLayoutHtml(
   const gallery = cells
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`
     : "";
-  return `<div style="padding:8px 20px 0">${heading}${lead}${content}${gallery}${cta}</div>`;
-}
-
-function compactNewsletterWrapper(html: string | null): string | null {
-  // Older generated wrappers indented blocks with non-breaking spaces.
-  // Leave authored content and explicit spacer styling alone.
-  const generatedRoot =
-    '<div style="font-family: Arial, sans-serif; font-size: 16px; max-width: 680px; margin: 0 auto;">';
-  if (!html?.startsWith(generatedRoot)) return html;
-  return html
-    .replace(
-      /^[ \t]*(?:&nbsp;[ \t]*)+(?=<\/?(?:div|hr|table)\b|\{\{content\}\})/gim,
-      "",
-    )
-    .replace(/<div style="text-align: center;">(?:\s|&nbsp;)*<\/div>/gi, "");
+  return `<div style="padding-top:8px">${heading}${lead}${content}${gallery}${cta}</div>`;
 }
 
 export function newsletterUnsubscribeUrl(
@@ -232,7 +219,7 @@ export function renderNewsletter(
   const organizer = escapeEmailHtml(context.organizer);
   const contact = escapeEmailHtml(context.replyTo);
   const footer =
-    '<div style="padding:8px 20px 16px;font-size:13px;line-height:1.4">' +
+    '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
     '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
     `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a href="mailto:${contact}">${contact}</a></p>` +
     `<p style="margin:0">${
@@ -246,6 +233,10 @@ export function renderNewsletter(
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
   ].join("\n\n");
+  // The authored wrapper owns message insets. Keep an inset for
+  // wrapperless newsletters as part of the layout.
+  const wrapper = usableEmailWrapper(context.wrapperHtml) ??
+    '<div style="max-width: 680px; margin: 0 auto;"><div style="padding: 0 24px;">{{content}}</div></div>';
   const prepared = renderResolvedEmail(
     {
       templateCode: "NEWSLETTER",
@@ -260,7 +251,7 @@ export function renderNewsletter(
         subject: draft.subject,
         html: newsletterLayoutHtml(draft, newsletterLabel, paragraphs),
       },
-      wrapper: { html: compactNewsletterWrapper(context.wrapperHtml) },
+      wrapper: { html: wrapper },
     },
     footer,
   );
