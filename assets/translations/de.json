@@ -1,5 +1,7 @@
 {
   "FormContribution": {
+    "preview": "Käuferansicht",
+    "example": "Die beispielhafte Zwischensumme vor Rabatt beträgt {subtotal}.",
     "orderScope": "Der Beitrag wird einmal pro Bestellung hinzugefügt. Die Ticketpreise bleiben gleich.",
     "customSliderHint": "Am oberen Ende des Schiebereglers können Käufer einen höheren Betrag eingeben.",
     "custom": "Eigener Betrag",

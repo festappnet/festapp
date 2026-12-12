@@ -1,5 +1,7 @@
 {
   "FormContribution": {
+    "preview": "Vista previa para el comprador",
+    "example": "El subtotal de ejemplo antes de los descuentos es de {subtotal}.",
     "orderScope": "La aportación se suma una vez por pedido. Los precios de las entradas se mantienen.",
     "customSliderHint": "Al llegar al máximo del control deslizante, el comprador puede introducir un importe mayor.",
     "custom": "Importe personalizado",

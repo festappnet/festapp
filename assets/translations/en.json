@@ -1,5 +1,7 @@
 {
   "FormContribution": {
+    "preview": "Buyer preview",
+    "example": "Sample subtotal before discounts is {subtotal}.",
     "orderScope": "The contribution is added once per order. Ticket prices stay the same.",
     "customSliderHint": "At the slider maximum, buyers can enter a higher amount.",
     "custom": "Custom amount",
