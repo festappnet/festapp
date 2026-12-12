@@ -17,6 +17,8 @@ import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
+import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
+import 'package:fstapp/components/single_data_grid/single_table_data_grid.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:http/http.dart' as http;
@@ -545,6 +547,7 @@ void main() {
     final forms = <Map<String, dynamic>>[];
     var hasRecipients = false;
     var revision = 0;
+    var statusChecks = 0;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       expect(input['occasionId'], 42);
       final data = switch (input['action']) {
@@ -578,10 +581,21 @@ void main() {
           'preview': {
             'from': 'custom@example.invalid',
             'subject': 'New venue',
+            'wrapperHtml':
+                '<img src="https://img.festapp.net/images/banner.png">',
             'html': '<p>The venue has moved.</p>',
           },
         },
-        'confirm' => {'id': input['campaignId'], 'state': 'queued'},
+        'confirm' => {
+          'id': input['campaignId'],
+          'state': 'queued',
+          'counts': {'pending': 7},
+        },
+        'status' => {
+          'id': input['campaignId'],
+          'state': 'queued',
+          'counts': {++statusChecks == 1 ? 'sending' : 'unknown': 7},
+        },
         _ => throw StateError('Unexpected newsletter action'),
       };
       if (input['action'] == 'save') {
@@ -655,6 +669,20 @@ void main() {
     hasRecipients = true;
     await tap(tester, newsletterText('preview'));
     expect(find.text('person0@example.invalid'), findsOneWidget);
+    final received = tester.widget<EmailReceivedMessage>(
+      find.byType(EmailReceivedMessage),
+    );
+    expect(received.senderAddress, 'custom@example.invalid');
+    expect(received.subject, 'New venue');
+    expect(received.allowedRemoteImageSources, {
+      'https://img.festapp.net/images/banner.png',
+    });
+    tester.view.physicalSize = const Size(390, 740);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(1100, 1200);
+    await tester.pumpAndSettle();
+
     await tap(tester, BuyerEmailStrings.excludeAllRecipients);
     expect(
       tester
@@ -679,6 +707,15 @@ void main() {
     expect(confirmation?['excludedRecipientMask'], '0101');
     expect(confirmation?['previewKey'], 'approved');
     expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
+    expect(find.text(newsletterText('result_pending')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(newsletterText('result_sending')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(newsletterText('result_unknown')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    expect(statusChecks, 2);
   });
 
   testWidgets('newsletter imports consent records and previews without forms', (
@@ -713,6 +750,7 @@ void main() {
     final external = <Map<String, dynamic>>[];
     var imports = 0;
     var sends = 0;
+    var testStatusRequests = 0;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       switch (input['action']) {
         case 'list':
@@ -722,31 +760,46 @@ void main() {
             'externalCount': external.length,
             'forms': [],
           };
-        case 'contacts':
-          return {'contacts': external, 'total': external.length};
-        case 'importContacts':
-          imports++;
-          expect(input['consentConfirmed'], isTrue);
-          expect(input['contacts'], [
+        case 'exportContacts':
+          return {
+            'contacts': external,
+            'asOf': '2026-03-20T00:00:00Z',
+            'organizerRevision': 1,
+          };
+        case 'saveContacts':
+          expect(input['organizerRevision'], 1);
+          expect(input['removals'], isEmpty);
+          if ((input['contacts'] as List).isNotEmpty) {
+            imports++;
+            expect(input['updates'], isEmpty);
+            expect(input['consentConfirmed'], isTrue);
+            expect(input['contacts'], [
+              {
+                'email': 'reader@example.invalid',
+                'consentedAt': '2025-03-20T00:00:00.000Z',
+                'source': 'Sign-up archive',
+                'firstName': 'Eva',
+                'lastName': 'Horská',
+              },
+            ]);
+            external.add({
+              ...(input['contacts'] as List).single as Map<String, dynamic>,
+              'id': 'external-contact',
+            });
+            return {'added': 1, 'skipped': 0};
+          }
+          expect(input['consentConfirmed'], isFalse);
+          expect(input['updates'], [
             {
-              'email': 'reader@example.invalid',
-              'consentedAt': '2025-03-20T00:00:00.000Z',
-              'source': 'Sign-up archive',
+              'contactId': 'external-contact',
               'firstName': 'Eva',
-              'lastName': 'Horská',
+              'lastName': 'Nová',
+              'previousFirstName': 'Eva',
+              'previousLastName': 'Horská',
             },
           ]);
-          external.add({
-            ...(input['contacts'] as List).single as Map<String, String>,
-            'id': 'external-contact',
-          });
-          return {'added': 1, 'skipped': 0};
-        case 'updateContactNames':
-          expect(input['contactId'], 'external-contact');
-          expect(input['firstName'], 'Eva');
-          expect(input['lastName'], 'Nová');
-          external.single['lastName'] = input['lastName'];
-          return {'updated': true};
+          external.single['lastName'] = 'Nová';
+          return {'updated': 1};
         case 'save':
           expect(input['includeExternal'], isTrue);
           expect(input['formIds'], isEmpty);
@@ -756,8 +809,14 @@ void main() {
             'state': 'draft',
             'revision': 1,
           };
+        case 'test':
+          return {};
+        case 'status':
+          testStatusRequests++;
+          return {'testState': 'delivery'};
         case 'preview':
           return {
+            'testAvailable': true,
             'recipientList': ['reader@example.invalid'],
             'recipientNames': ['Eva Nová'],
             'count': 1,
@@ -833,18 +892,33 @@ void main() {
     }
     await tap(tester, newsletterContactsText('confirmConsent'));
     await tap(tester, newsletterContactsText('import'));
-    expect(imports, 1);
+    expect(imports, 0);
+    expect(external, isEmpty);
     expect(find.text('Eva'), findsOneWidget);
     expect(find.text('Horská'), findsOneWidget);
-    await tester.tap(find.byTooltip(newsletterContactsText('editNames')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, newsletterContactsText('lastName')),
-      'Nová',
-    );
     await tap(tester, CommonStrings.save);
+    expect(imports, 1);
+    final grid = tester
+        .widget<SingleTableDataGrid>(
+          find.byWidgetPredicate((widget) => widget is SingleTableDataGrid),
+        )
+        .controller;
+    final row = grid.stateManager.rows.single;
+    grid.stateManager.changeCellValue(row.cells['lastName']!, 'Nová');
+    await tester.pumpAndSettle();
+    expect(external.single['lastName'], 'Horská');
+    await tap(tester, CommonStrings.save);
+    expect(external.single['lastName'], 'Nová');
     expect(find.text('Nová'), findsOneWidget);
     expect(find.text('reader@example.invalid'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.delete_forever));
+    await tester.pumpAndSettle();
+    expect(grid.deletedRows, hasLength(1));
+    expect(external, hasLength(1));
+    await tap(tester, DataGridStrings.discardChanges);
+    await tap(tester, CommonStrings.ok);
+    expect(grid.deletedRows, isEmpty);
+    expect(external, hasLength(1));
     await tester.tap(find.byTooltip(CommonStrings.close).last);
     await tester.pumpAndSettle();
     await tap(tester, newsletterContactsText('title'));
@@ -857,10 +931,33 @@ void main() {
       tester,
       subject: false,
     ).controller.pasteHtml('<p>The programme is ready.</p>');
+    final body = editor(tester, subject: false);
+    final bodyWidget = find.byKey(ObjectKey(body.controller));
+    await tester.ensureVisible(bodyWidget);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(bodyWidget);
+    await tester.tapAt(rect.bottomLeft + const Offset(30, -15));
+    await tester.pumpAndSettle();
+    expect(body.controller.focusNode.hasFocus, isTrue);
+    expect(
+      (body.controller.editor.composer.selection?.extent.nodePosition
+              as TextNodePosition?)
+          ?.offset,
+      'The programme is ready.'.length,
+    );
     await tester.pump();
     await tap(tester, newsletterText('preview'));
     expect(find.text('reader@example.invalid'), findsOneWidget);
     expect(find.text('Eva Nová'), findsOneWidget);
+    await tap(tester, newsletterText('test'));
+    expect(find.text('NewsletterCampaign.testStatus'), findsOneWidget);
+    final testButton = find.widgetWithText(TextButton, newsletterText('test'));
+    expect(tester.widget<TextButton>(testButton).onPressed, isNull);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(testStatusRequests, 1);
+    expect(tester.widget<TextButton>(testButton).onPressed, isNotNull);
+
     await tap(tester, 'reader@example.invalid');
     expect(
       tester

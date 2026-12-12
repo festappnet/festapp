@@ -187,6 +187,55 @@ BEGIN
     SELECT to_jsonb(e)-'first_name'-'last_name' INTO STRICT evidence
      FROM public.newsletter_external_contacts e WHERE e.id=contact_id;
     correction:=jsonb_build_object('contactId',contact_id,'firstName','Alena','lastName',NULL);
+    DECLARE staged jsonb; buyer_id uuid;
+    BEGIN
+     SELECT id INTO STRICT buyer_id FROM public.newsletter_external_contacts WHERE unit_id=un AND email='buyer@example.invalid';
+     staged:=jsonb_build_object('organizerRevision',exported->'organizerRevision','consentConfirmed',true,
+       'contacts',jsonb_build_array(batch#>'{contacts,0}',(batch#>'{contacts,0}')||'{"email":"changed@example.invalid"}'),
+       'updates',jsonb_build_array(correction||jsonb_build_object('previousFirstName',result#>'{contacts,0,firstName}',
+         'previousLastName',result#>'{contacts,0,lastName}')),'removals',jsonb_build_array(buyer_id));
+     BEGIN
+      PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'saveContacts',staged);
+      RAISE EXCEPTION 'event editor committed organizer contact changes';
+     EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+     END;
+     BEGIN
+      PERFORM public.newsletter_command(actor,oc,'saveContacts',staged||'{"consentConfirmed":false}');
+      RAISE EXCEPTION 'saved contacts without consent';
+     EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+     END;
+     BEGIN
+      PERFORM public.newsletter_command(actor,oc,'saveContacts',staged||'{"organizerRevision":-1}');
+      RAISE EXCEPTION 'saved contacts against a different organizer revision';
+     EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+     END;
+     BEGIN
+      PERFORM public.newsletter_command(actor,oc,'exportContacts','{"organizerRevision":-1}');
+      RAISE EXCEPTION 'continued reading a different organizer revision';
+     EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+     END;
+     BEGIN
+      PERFORM public.newsletter_command(actor,oc,'saveContacts',jsonb_set(staged,'{updates,0,previousLastName}','null'));
+      RAISE EXCEPTION 'overwrote a concurrent name change';
+     EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+     END;
+     BEGIN
+      PERFORM public.newsletter_command(actor,oc,'saveContacts',jsonb_set(staged,'{contacts,1,source}','""'));
+      RAISE EXCEPTION 'saved invalid evidence';
+     EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+     END;
+     PERFORM assert_eq(public.newsletter_command(actor,oc,'exportContacts','{}')->'contacts',exported->'contacts',
+       'invalid import also rolls back staged withdrawals and name changes');
+     PERFORM assert_eq(public.newsletter_command(actor,oc,'saveContacts',staged),
+       '{"added":1,"skipped":1,"updated":1,"removed":1}'::jsonb,'withdrawal wins over a simultaneous reimport');
+     PERFORM assert_true(EXISTS(SELECT FROM public.newsletter_external_contacts e WHERE e.id=contact_id
+       AND first_name=correction->>'firstName' AND last_name IS NULL AND to_jsonb(e)-'first_name'-'last_name'=evidence),
+       'staged edit retains the original consent evidence');
+     PERFORM assert_eq(public.newsletter_command(actor,oc,'saveContacts',staged),
+       '{"added":0,"skipped":2,"updated":1,"removed":0}'::jsonb,'retry retains suppression and avoids duplicate imports');
+     RAISE SQLSTATE 'ZX002';
+    EXCEPTION WHEN SQLSTATE 'ZX002' THEN NULL;
+    END;
     BEGIN
      PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'updateContactNames',correction);
      RAISE EXCEPTION 'editor corrected external names without manager authority';
@@ -445,7 +494,9 @@ BEGIN
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
    PERFORM public.recover_email_delivery();
    PERFORM public.recover_email_delivery();
-   result:=public.newsletter_command(actor,oc,'get',argument);
+   result:=public.newsletter_command(actor,oc,'status',argument);
+   PERFORM assert_false(result?'content','status does not return the draft payload');
+   PERFORM assert_eq(result->>'testState',NULL::text,'no test status is invented');
    PERFORM assert_eq(result#>>'{counts,skipped}','2'::text,'withdrawn and reassigned accounts never enter the queue');
    PERFORM assert_false((result->'counts')?'waiting','all eligible subscribers have advanced');
    PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id

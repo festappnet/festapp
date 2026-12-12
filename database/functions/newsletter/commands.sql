@@ -157,7 +157,7 @@ DECLARE o public.occasions; c public.newsletter_campaigns; a public.newsletter_d
 BEGIN
  PERFORM public.require_service_role();
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR
-    octet_length(p_input::text)>(CASE WHEN p_action='importContacts' THEN 256000 ELSE 90000 END) THEN
+    octet_length(p_input::text)>(CASE WHEN p_action='saveContacts' THEN 512000 WHEN p_action='importContacts' THEN 256000 ELSE 90000 END) THEN
   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
  END IF;
  SELECT * INTO o FROM public.occasions WHERE id=p_occasion FOR SHARE;
@@ -173,9 +173,18 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(o.unit);
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=o.organization FOR SHARE;
- IF p_action IN ('contacts','exportContacts','importContacts','updateContactNames','removeContact') THEN
+ IF p_action IN ('contacts','exportContacts','saveContacts','importContacts','updateContactNames','removeContact') THEN
   IF identity IS NULL OR NOT public.newsletter_collection_enabled_internal(o.features) THEN
    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
+  END IF;
+  IF p_action='saveContacts' THEN
+   RETURN public.newsletter_save_contacts_internal(p_actor,o.unit,identity,p_input);
+  ELSIF p_action IN ('contacts','exportContacts') THEN
+   IF p_input?'organizerRevision' AND p_input->>'organizerRevision' IS DISTINCT FROM identity->>'revision' THEN
+    RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_contacts_changed';
+   END IF;
+   RETURN public.newsletter_external_command_internal(p_actor,o.unit,identity,p_action,p_input)
+     ||jsonb_build_object('organizerRevision',(identity->>'revision')::bigint);
   END IF;
   RETURN public.newsletter_external_command_internal(p_actor,o.unit,identity,p_action,p_input);
  END IF;
@@ -201,6 +210,18 @@ BEGIN
  END IF;
  v_campaign_id:=(p_input->>'campaignId')::uuid;
  IF v_campaign_id IS NULL THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_campaign'; END IF;
+ IF p_action='status' THEN
+  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
+   AND z.occasion=o.id AND z.organization=o.organization AND z.unit_id=o.unit;
+  IF NOT FOUND THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
+  RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object('testState',(
+   SELECT coalesce(public.email_reporting_state(m),'unavailable')
+   FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id
+   LEFT JOIN public.email_messages m ON m.message_id=r.message_id
+   WHERE r.campaign_id=c.id AND r.test AND rr.actor=p_actor
+   ORDER BY rr.expires_at DESC,rr.id DESC LIMIT 1
+  ));
+ END IF;
  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND z.occasion=o.id AND z.organization=o.organization AND z.unit_id=o.unit FOR UPDATE;
  IF p_action='get' OR p_action='stop' THEN

@@ -7,6 +7,7 @@ import { assertCanonicalEmailTemplate } from "./emailVariables.ts";
 import { styleEmailPlainValues } from "./emailPlainValueStyles.ts";
 import {
   completeEmailContent,
+  usableEmailWrapper,
   paymentQrEmailHtml,
   type EmailPaymentQrBlock,
   type EmailRequiredLink,
@@ -133,6 +134,16 @@ export async function renderEmail(
     resolver = getEmailTemplateAndWrapper;
   }
   const resolved = await resolver(input.templateCode ?? "", input.context);
+  return renderResolvedEmail(input, resolved);
+}
+
+/** Compose both live templates and immutable queue snapshots without another lookup. */
+export function renderResolvedEmail(
+  input: Omit<DeliverEmailInput, "context">,
+  resolved: ResolvedEmail,
+  // Already escaped server data must never be interpreted as template variables.
+  footerHtml = "",
+): PreparedEmail {
   const template = input.template ?? resolved?.template;
   if (
     !template || typeof template.subject !== "string" ||
@@ -141,6 +152,7 @@ export async function renderEmail(
   assertCanonicalEmailTemplate(template.subject);
   assertCanonicalEmailTemplate(template.html);
   assertCanonicalEmailTemplate(resolved?.wrapper?.html);
+  const wrapperHtml = usableEmailWrapper(resolved?.wrapper?.html);
   const subject = substituteEmailSubject(
     template.subject,
     input.subjectSubstitutions ?? input.substitutions,
@@ -161,7 +173,7 @@ export async function renderEmail(
   if (
     paymentAction &&
     (body.includes("{{paymentAction}}") ||
-      resolved?.wrapper?.html?.includes("{{paymentAction}}"))
+      wrapperHtml?.includes("{{paymentAction}}"))
   ) {
     for (const key of ["balanceReasoning", "paymentDetails"]) {
       if (typeof paymentValues[key] === "string") {
@@ -169,12 +181,12 @@ export async function renderEmail(
       }
     }
   }
-  const substitutedBody = substituteEmailHtml(body, paymentValues);
+  const substitutedBody = substituteEmailHtml(body, paymentValues) + footerHtml;
   const composeHtml = (paymentQr?: EmailPaymentQrBlock) =>
     styleEmailPlainValues(completeEmailContent(
       substitutedBody,
       input.requiredLinks ?? [],
-      resolved?.wrapper?.html,
+      wrapperHtml,
       paymentAction,
       paymentQr,
     ));

@@ -95,6 +95,32 @@ Deno.test("SES accepted needs MessageId; ambiguous network and response never re
     SesFailure,
   );
   assertEquals(throttle.outcome, "retry");
+  const denied = await assertRejects(
+    () =>
+      sendSes(
+        prepared,
+        config,
+        {},
+        true,
+        () =>
+          Promise.resolve(Response.json({ __type: "AccessDeniedException" }, {
+            status: 403,
+          })),
+      ),
+    SesFailure,
+  );
+  assertEquals(denied.outcome, "dead");
+  assertEquals(denied.code, "provider_access_denied");
+  const serverError = await assertRejects(
+    () =>
+      sendSes(prepared, config, {}, true, () =>
+        Promise.resolve(Response.json({ __type: "InternalFailure" }, {
+          status: 500,
+        }))),
+    SesFailure,
+  );
+  assertEquals(serverError.outcome, "unknown");
+  assertEquals(serverError.code, "provider_ambiguous_http_500");
 });
 Deno.test("sender replay cannot call provider twice; failed acceptance write never retries SES", async () => {
   let state = "preparing", sent = 0;
@@ -568,6 +594,46 @@ Deno.test("payment QR remains downloadable and only appears inline when enabled"
   const withoutQr = await render();
   assertEquals(withoutQr.attachments, []);
   assertEquals(withoutQr.html, "<main><p>Order instructions</p></main>");
+});
+
+Deno.test("newsletter preview, test and delivery use the inherited template renderer", async () => {
+  const draft = normalizeNewsletterDraft({
+    subject: "{{occasionTitle}}",
+    body: "{{greeting}},\n<program> & {{occasionTitle}}\n\nDalší odstavec",
+  })!;
+  const context = {
+    title: "Jazz & {{greeting}}", locale: "cs", tone: "formal",
+    organizer: "Orchestr {{occasionTitle}}", from: config.sender, replyTo: config.sender,
+    privacyUrls: ["https://example.invalid/privacy", "javascript:alert(1)"],
+    wrapperHtml: '<main><img src="https://img.festapp.net/images/banner">{{content}}</main>',
+  };
+  const preview = renderNewsletter(draft, context, "", null);
+  const test = renderNewsletter(draft, context, prepared.to, null, true);
+  const unsubscribe = "https://example.invalid/unsubscribe?token=abc";
+  const sent = renderNewsletter(draft, context, prepared.to, unsubscribe);
+  const ordinary = await renderEmail({
+    context: { organization: 1 }, to: prepared.to,
+    substitutions: { occasionTitle: context.title, greeting: "Dobrý den" },
+  }, async () => ({
+    wrapper: { html: context.wrapperHtml },
+    template: {
+      id: null, subject: draft.subject,
+      html: "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
+        "<p>Obchodní sdělení · Orchestr {{literal}}<br>" + config.sender + "</p>" +
+        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · <span>Odhlásit odběr</span></p>',
+    },
+  }));
+  assertEquals(preview.html, ordinary.html.replace("{{literal}}", "{{occasionTitle}}"));
+  assertEquals(preview.subject, ordinary.subject);
+  assertEquals(preview.subject, context.title);
+  assertEquals(test.html, preview.html);
+  assertEquals(test.subject, "[TEST] " + preview.subject);
+  assertEquals(sent.html, preview.html.replace("<span>Odhlásit odběr</span>",
+    `<a href="${unsubscribe}">Odhlásit odběr</a>`));
+  assertEquals(sent.text, preview.text + ": " + unsubscribe);
+  assert(!sent.text?.includes("javascript:"));
+  const broken = renderNewsletter(draft, { ...context, wrapperHtml: "<main></main>" }, prepared.to, unsubscribe);
+  assert(broken.html.includes("Další odstavec") && broken.html.includes(unsubscribe));
 });
 
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {
