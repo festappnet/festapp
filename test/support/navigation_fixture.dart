@@ -38,6 +38,7 @@ class FixtureRouter extends RootStackRouter {
   WidgetBuilder? ordersCurrentBuilder;
   WidgetBuilder? ordersHistoryBuilder;
   WidgetBuilder? settingsBuilder;
+  WidgetBuilder? adminSettingsBuilder;
   WidgetBuilder? loadingBuilder;
   bool showHeader = false;
   bool extra = true;
@@ -77,6 +78,9 @@ class FixtureRouter extends RootStackRouter {
 
   @override
   List<AutoRoute> get routes => [
+        if (adminSettingsBuilder != null)
+          page(AdminRoute.name, '/:occasionLink/admin/settings',
+              adminSettingsBuilder!),
         page(
             ReservationsRoute.name,
             '/:{occasionLink}/reservations',
