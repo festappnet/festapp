@@ -4423,7 +4423,7 @@
     "queued": "Kampaň je potvrdená. Tu môžete sledovať priebeh alebo zastaviť ďalšie rozosielanie.",
     "testQueued": "Testovací e-mail je vo fronte.",
     "capacity": "Teraz možno zaradiť až {} príjemcov",
-    "recipientCount": "Príjemcovia so súhlasom: {}",
+    "recipientCount": "Vybraní príjemcovia: {} z {}",
     "defaultSender": "Predvolený odosielateľ",
     "unavailable": "Rozosielanie bude dostupné po overení organizátora a aktivácii doručenia.",
     "draftRequired": "Vyplňte názov, predmet a správu a vyberte aspoň jeden formulár.",

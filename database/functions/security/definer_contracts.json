@@ -541,6 +541,10 @@
       "signature": "public.newsletter_command(uuid,bigint,text,jsonb)",
       "source": "database/functions/newsletter/commands.sql"
     },
+    "37c366b449146c0f0e6007593976ae641ed876cb35774b5009f7ad50852e1c47": {
+      "signature": "public.get_newsletter_campaign_occasions(bigint,bigint)",
+      "source": "database/functions/newsletter/navigation.sql"
+    },
     "eaf075ebf3fcf84164d54c5170ce2917511bf6a09d802dd998571c0a0eefd12b": {
       "signature": "public.can_enable_newsletter_collection(bigint)",
       "source": "database/functions/eshop_forms/newsletter_consent.sql"

@@ -21,8 +21,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../buyer_email_strings.dart';
-
-typedef _Recipient = ({String id, String address});
+import 'email_recipient_list.dart';
 
 typedef BuyerEmailCommand = Future<Map<String, dynamic>> Function(
   Map<String, dynamic> request,
@@ -215,15 +214,15 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   bool get _hasMessage =>
       _body.plainText.replaceAll(_headingToken, '').trim().isNotEmpty;
 
-  List<_Recipient> _recipientsFor(Map<String, dynamic> preview) => [
+  List<EmailRecipient> _recipientsFor(Map<String, dynamic> preview) => [
     for (final row in preview['recipientList'] as List)
       (id: row['id'] as String, address: row['address'] as String),
   ];
 
-  bool _selected(_Recipient recipient) =>
+  bool _selected(EmailRecipient recipient) =>
       !_excludedAddresses.contains(recipient.address.toLowerCase());
 
-  void _selectRecipient(_Recipient recipient, bool selected) {
+  void _selectRecipient(EmailRecipient recipient, bool selected) {
     final address = recipient.address.toLowerCase();
     if (selected) {
       _excludedAddresses.remove(address);
@@ -462,7 +461,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   Widget build(BuildContext context) {
     final preview = _enabled ? _preview : null;
     final recipients = preview == null
-        ? const <_Recipient>[]
+        ? const <EmailRecipient>[]
         : _recipientsFor(preview);
     final count = recipients.where(_selected).length;
     final message = preview?['preview'] as Map?;
@@ -591,7 +590,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                               ),
                             ),
                           if (_showRecipients && recipients.isNotEmpty)
-                            _RecipientList(
+                            EmailRecipientList(
                               recipients: recipients,
                               selected: _selected,
                               enabled: canEdit,
@@ -743,104 +742,6 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
           ],
         ],
       ),
-    );
-  }
-}
-
-class _RecipientList extends StatefulWidget {
-  const _RecipientList({
-    required this.recipients,
-    required this.selected,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final List<_Recipient> recipients;
-  final bool Function(_Recipient) selected;
-  final bool enabled;
-  final void Function(Iterable<_Recipient>, bool) onChanged;
-
-  @override
-  State<_RecipientList> createState() => _RecipientListState();
-}
-
-class _RecipientListState extends State<_RecipientList> {
-  final _scroll = ScrollController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final recipients = widget.recipients
-        .where((recipient) => recipient.address.toLowerCase().contains(_query))
-        .toList(growable: false);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          enabled: widget.enabled,
-          onChanged: (value) => setState(() {
-            _query = value.trim().toLowerCase();
-            if (_scroll.hasClients) _scroll.jumpTo(0);
-          }),
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            labelText: BuyerEmailStrings.findRecipient,
-          ),
-        ),
-        Wrap(
-          children: [
-            TextButton(
-              onPressed:
-                  widget.enabled &&
-                      widget.recipients.any((r) => !widget.selected(r))
-                  ? () => widget.onChanged(widget.recipients, true)
-                  : null,
-              child: Text(BuyerEmailStrings.selectAllRecipients),
-            ),
-            TextButton(
-              onPressed:
-                  widget.enabled && widget.recipients.any(widget.selected)
-                  ? () => widget.onChanged(widget.recipients, false)
-                  : null,
-              child: Text(BuyerEmailStrings.excludeAllRecipients),
-            ),
-          ],
-        ),
-        if (recipients.isEmpty)
-          Text(BuyerEmailStrings.noMatchingRecipients)
-        else
-          SizedBox(
-            height: (recipients.length * 52.0).clamp(52.0, 208.0),
-            child: Scrollbar(
-              controller: _scroll,
-              child: ListView.builder(
-                controller: _scroll,
-                padding: EdgeInsets.zero,
-                itemExtent: 52,
-                itemCount: recipients.length,
-                itemBuilder: (context, index) {
-                  final recipient = recipients[index];
-                  return CheckboxListTile(
-                    dense: true,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(recipient.address),
-                    value: widget.selected(recipient),
-                    onChanged: widget.enabled
-                        ? (value) =>
-                              widget.onChanged([recipient], value == true)
-                        : null,
-                  );
-                },
-              ),
-            ),
-          ),
-      ],
     );
   }
 }
