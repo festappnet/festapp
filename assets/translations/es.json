@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Está editando los importes fijos solo para {currency}. Si elige porcentajes, sustituirán los importes fijos en todas las monedas.",
     "autoPresets": "Recalcular las opciones al cambiar el máximo o el intervalo",
     "duplicateLevels": "Introduzca cada opción una sola vez.",
     "preselect": "Preseleccionar una aportación",

@@ -36,7 +36,9 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
  SELECT EXISTS (
   SELECT 1 FROM public.form_fields WHERE form=p_form AND type='contribution' AND NOT is_hidden
    AND (is_required AND NOT coalesce(p_capabilities ? 'contribution_v1',false)
-        OR data ? 'contribution' AND NOT coalesce(p_capabilities ? 'contribution_settings_v1',false))
+        OR data ? 'contribution' AND NOT coalesce(p_capabilities ? 'contribution_settings_v1',false)
+        OR (data->'contribution') ? 'currencyProfiles'
+           AND NOT coalesce(p_capabilities ? 'contribution_currency_settings_v1',false))
  );
 $$;
 REVOKE ALL ON FUNCTION public.form_requires_contribution_client_internal(bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;

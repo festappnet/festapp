@@ -194,6 +194,19 @@ BEGIN
  UPDATE public.form_fields SET is_required=true WHERE id=contribution_id;
  PERFORM assert_true(public.form_requires_contribution_client_internal(fm,'["contribution_v1"]'),'Configured contribution requires the new read capability');
  PERFORM assert_true(NOT public.form_requires_contribution_client_internal(fm,'["contribution_v1","contribution_settings_v1"]'),'Configured contribution can load for the new client');
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[50,100,150],"max":200,"step":10,"currencyProfiles":{"CZK":{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[50,100,150],"max":200,"step":10},"EUR":{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[3,6,12],"max":16,"step":1,"defaultLevel":6}}}}'
+ WHERE id=contribution_id;
+ PERFORM assert_true(public.form_requires_contribution_client_internal(fm,'["contribution_v1","contribution_settings_v1"]'),'Legacy clients cannot misinterpret fixed currency profiles');
+ PERFORM assert_true(NOT public.form_requires_contribution_client_internal(fm,'["contribution_v1","contribution_settings_v1","contribution_currency_settings_v1"]'),'A currency-aware client can load configured profiles');
+ PERFORM public.validate_contribution_selection_internal(jsonb_build_object('fieldId',contribution_id,'amount',6),25,'EUR');
+ PERFORM public.validate_contribution_selection_internal(jsonb_build_object('fieldId',contribution_id,'amount',50),2800,'CZK');
+ BEGIN
+  PERFORM public.validate_contribution_selection_internal(jsonb_build_object('fieldId',contribution_id,'amount',50),25,'EUR');
+  RAISE EXCEPTION 'A CZK-only value was accepted in the EUR profile';
+ EXCEPTION WHEN raise_exception THEN
+  IF position('CONTRIBUTION_NOT_OFFERED' in SQLERRM)=0 THEN RAISE; END IF;
+ END;
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"presets","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":1,"defaultLevel":10}}' WHERE id=contribution_id;
  result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
  PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Arbitrary amount is refused without custom input');
  result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'140'),gen_random_uuid(),client);

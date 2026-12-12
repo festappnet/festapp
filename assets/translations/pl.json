@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Kwoty stałe edytujesz tylko dla waluty {currency}. Jeśli wybierzesz wartości procentowe, zastąpią one kwoty stałe we wszystkich walutach.",
     "autoPresets": "Przelicz propozycje po zmianie maksimum lub kroku",
     "duplicateLevels": "Każdą wartość wpisz tylko raz.",
     "preselect": "Wybierz domyślną wpłatę",
