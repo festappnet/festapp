@@ -1,5 +1,14 @@
 [
   {
+    "id": "account",
+    "slug": "ucet-a-prihlaseni",
+    "title": "Účet a prihlásenie",
+    "seoTitle": "Prihlásenie do účtu organizátora a jeho zabezpečenie",
+    "description": "Prihláste sa prístupovým kľúčom, pripravte si zálohu a zistite, ako obnoviť prístup k účtu.",
+    "intro": "Nastavenia platia pre váš osobný účet organizátora.",
+    "preview": null
+  },
+  {
     "id": "basics",
     "slug": "zaciname-s-akci",
     "title": "Sprievodca vytvorením nového podujatia",

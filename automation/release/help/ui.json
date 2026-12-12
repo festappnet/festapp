@@ -13,6 +13,7 @@
     "breadcrumb": "Drobečková navigace",
     "skip": "Přejít k obsahu",
     "categories": {
+      "account": "Účet a přihlášení",
       "basics": "Založení akce",
       "administration": "Úpravy hotové akce",
       "tickets": "Vstupenky a plánek",
@@ -89,6 +90,7 @@
     "breadcrumb": "Breadcrumb",
     "skip": "Skip to content",
     "categories": {
+      "account": "Account and sign-in",
       "basics": "Event setup",
       "administration": "Edit an existing event",
       "tickets": "Tickets and seating",

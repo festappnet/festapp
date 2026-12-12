@@ -1,5 +1,16 @@
 {
   "cs": {
+    "account-security": [
+      "passkey",
+      "přístupový klíč",
+      "přihlašovací klíč",
+      "přihlášení bez hesla",
+      "zabezpečení účtu",
+      "nový počítač",
+      "ztracený telefon",
+      "obnova účtu",
+      "dvoufázové ověření"
+    ],
     "getting-started": [
       "založit akci",
       "vytvořit událost",
@@ -192,6 +203,15 @@
     ]
   },
   "en": {
+    "account-security": [
+      "passkey",
+      "account security",
+      "passwordless sign-in",
+      "new computer",
+      "lost phone",
+      "account recovery",
+      "two-factor authentication"
+    ],
     "getting-started": [
       "create an event",
       "organizer registration",
@@ -362,6 +382,17 @@
     ]
   },
   "sk": {
+    "account-security": [
+      "passkey",
+      "prístupový kľúč",
+      "prihlasovací kľúč",
+      "prihlásenie bez hesla",
+      "zabezpečenie účtu",
+      "nový počítač",
+      "stratený telefón",
+      "obnova účtu",
+      "dvojfázové overenie"
+    ],
     "overview": [
       "pomoc pre organizátorov",
       "návod",

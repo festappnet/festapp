@@ -1,5 +1,24 @@
 [
   {
+    "id": "account",
+    "cs": {
+      "slug": "ucet-a-prihlaseni",
+      "title": "Účet a přihlášení",
+      "seoTitle": "Přihlášení do účtu pořadatele a jeho zabezpečení",
+      "description": "Přihlaste se pomocí přístupového klíče, připravte si zálohu a zjistěte, jak obnovit přístup k účtu.",
+      "intro": "Nastavení se vztahuje k vašemu osobnímu účtu pořadatele.",
+      "preview": "cs/account/passkey-added"
+    },
+    "en": {
+      "slug": "account-and-sign-in",
+      "title": "Account and sign-in",
+      "seoTitle": "Sign in to and secure your organizer account",
+      "description": "Sign in with a passkey, set up a backup and find out how to recover access to your account.",
+      "intro": "These settings apply to your personal organizer account.",
+      "preview": null
+    }
+  },
+  {
     "id": "basics",
     "cs": {
       "slug": "zaciname-s-akci",

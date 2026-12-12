@@ -9,6 +9,16 @@
     "category": ""
   },
   {
+    "id": "account-security",
+    "category": "account",
+    "slug": "zabezpeceni-uctu",
+    "title": "Prihlásenie a zabezpečenie účtu",
+    "seoTitle": "Prístupový kľúč (passkey) a zabezpečenie účtu",
+    "description": "Pridajte prístupový kľúč, vyskúšajte prihlásenie bez hesla alebo obnovte prístup po strate zariadenia.",
+    "label": "Zabezpečenie účtu",
+    "preview": null
+  },
+  {
     "id": "getting-started",
     "category": "basics",
     "slug": "zaciname",

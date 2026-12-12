@@ -1,5 +1,18 @@
 [
   {
+    "id": "cs/account/passkey-added",
+    "file": "cs/account/passkey-added.png",
+    "locale": "cs",
+    "capturedAt": "2026-12-12",
+    "source": "Festapp account security panel in isolated Chromium against pinned GoTrue and PostgREST, with a virtual WebAuthn authenticator",
+    "width": 1280,
+    "height": 720,
+    "alt": "Zabezpečení účtu po přidání klíče, s potvrzením a informací, že passkey je při přihlášení volitelná.",
+    "caption": "Po přidání se nový klíč zobrazí v seznamu. Účet u něj zatím uvádí, že je při přihlášení volitelný.",
+    "openLabel": "Zvětšit snímek stavu po přidání klíče",
+    "sha256": "3aad699a8b940867d9cc2336d6116b18c67ddf63bfd4a05a6f8c4e0edc70a18a"
+  },
+  {
     "id": "cs/webnode/01-add-html",
     "file": "cs/webnode/01-add-html.png",
     "locale": "cs",

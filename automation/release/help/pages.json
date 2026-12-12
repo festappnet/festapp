@@ -9,6 +9,16 @@
     "category": ""
   },
   {
+    "id": "account-security",
+    "category": "account",
+    "slug": "zabezpeceni-uctu",
+    "title": "Přihlášení a zabezpečení účtu",
+    "seoTitle": "Přístupový klíč (passkey) a zabezpečení účtu",
+    "description": "Přidejte přístupový klíč, vyzkoušejte přihlášení bez hesla nebo obnovte přístup při ztrátě zařízení.",
+    "label": "Zabezpečení účtu",
+    "preview": "cs/account/passkey-added"
+  },
+  {
     "id": "getting-started",
     "category": "basics",
     "slug": "zaciname",

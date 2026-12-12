@@ -153,7 +153,7 @@ const categoryFor = page => categoryPages.find(category => category.category ===
 const allPages = [...pages, ...categoryPages];
 if (new Set(allPages.map(page => page.slug)).size !== allPages.length) throw new Error('Duplicate help route');
 const previewImage = id => {
-  if (translated && !id) return '';
+  if (id === null || (translated && !id)) return '';
   if (!previewImages.has(id)) throw new Error(`Missing ${locale} guide preview: ${id}`);
   return previewImages.get(id);
 };
