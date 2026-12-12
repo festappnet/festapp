@@ -26,6 +26,13 @@ export function feedbackHandler(
           { redirect: "error", signal: AbortSignal.timeout(10_000) },
         );
         if (!response.ok) return new Response(null, { status: 503 });
+      } else if (
+        envelope.Type === "Notification" &&
+        envelope.Message ===
+          "Successfully validated SNS topic for Amazon SES event publishing."
+      ) {
+        // SES publishes this signed control message when adding an event destination.
+        return new Response(null, { status: 204 });
       } else {
         const events = normalizeSesEvents(
           JSON.parse(envelope.Message),

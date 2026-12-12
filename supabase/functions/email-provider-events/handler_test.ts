@@ -52,3 +52,32 @@ Deno.test("forged SNS never reaches persistence", async () => {
   assertEquals((await handler(request())).status, 403);
   assertEquals(calls, 0);
 });
+
+Deno.test("only a verified SES event destination validation is acknowledged without journaling", async () => {
+  const message =
+    "Successfully validated SNS topic for Amazon SES event publishing.";
+  const notification = (text: string) =>
+    new Request("https://example.invalid", {
+      method: "POST",
+      body: JSON.stringify({ Type: "Notification", Message: text }),
+    });
+  let trusted = true;
+  let calls = 0;
+  const handler = feedbackHandler({
+    topic: "fixture-topic",
+    verify: async () => {
+      if (!trusted) throw new SnsVerificationError("invalid_signature");
+    },
+    rpc: async () => {
+      calls++;
+    },
+  });
+  assertEquals((await handler(notification(message))).status, 204);
+  assertEquals(
+    (await handler(notification("other non-JSON feedback"))).status,
+    503,
+  );
+  trusted = false;
+  assertEquals((await handler(notification(message))).status, 403);
+  assertEquals(calls, 0);
+});
