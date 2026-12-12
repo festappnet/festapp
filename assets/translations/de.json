@@ -323,6 +323,7 @@
     "confirm": "Die Adresse ist korrekt"
   },
   "FormsFeature": {
+    "productSettings": "Produkteinstellungen",
     "saveConflict": "Das Formular wurde zwischenzeitlich geändert. Ihre Änderungen bleiben im Editor erhalten.",
     "savePaymentRequired": "Richten Sie vor Verkaufsbeginn in den Formulareinstellungen mindestens eine verfügbare Zahlungsmethode ein.",
     "selectionOptionsRequired": "Füllen Sie leere Optionen aus oder entfernen Sie sie. Mindestens eine ausgefüllte Option muss im Feld bleiben."

@@ -817,6 +817,7 @@ class FormStrings {
       'FormsFeature.addDescription'.tr(); // "Add description"
   static String get additionalSettings =>
       'FormsFeature.additionalSettings'.tr(); // "Additional Settings"
+  static String get productSettings => 'FormsFeature.productSettings'.tr();
   static String get answerText =>
       'FormsFeature.answerText'.tr(); // "Answer text"
   static String get constraints =>

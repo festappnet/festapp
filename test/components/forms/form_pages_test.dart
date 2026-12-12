@@ -382,9 +382,17 @@ void main() {
 
     await tester.tap(inRow(0, find.byIcon(Icons.more_vert)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byWidgetPredicate(
-      (widget) => widget is PopupMenuItem<String> && widget.value == 'buyer_fields',
-    ));
+    final menuItem = find.byType(PopupMenuItem<String>);
+    expect(menuItem, findsOneWidget);
+    expect(
+      find.descendant(of: menuItem, matching: find.text('Nastavení produktu')),
+      findsOneWidget,
+    );
+    await tester.tap(menuItem);
+    await tester.pumpAndSettle();
+    expect(find.text('Sklad celkem'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Údaje k produktu'));
     await tester.pumpAndSettle();
     expect(find.byType(ProductBuyerFieldsEditor), findsOneWidget);
     expect(tester.takeException(), isNull);

@@ -883,6 +883,7 @@
     "returnedHelp": "Para registrar un pago como reembolsado, devuélvelo con el mismo símbolo variable que el pago original."
   },
   "FormsFeature": {
+    "productSettings": "Configuración del producto",
     "showDepositDescription": "Mostrar nota de anticipo / importe restante en los productos",
     "defaultSelectionHintSingle": "Haz clic en el círculo junto a una opción para establecerla como predeterminada.",
     "defaultSelectionHintMulti": "Marca las casillas junto a las opciones para que aparezcan preseleccionadas.",
