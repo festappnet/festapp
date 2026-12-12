@@ -1,10 +1,16 @@
 import 'package:festapp_core/formatting.dart';
 import 'package:festapp_core/forms.dart';
+import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/services/utilities_all.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../form_strings.dart';
+import '../models/holder_models/field_holder.dart';
+import '../models/holder_models/form_holder.dart';
+import '../widgets_view/form_helper.dart';
 
 String _presentation(ContributionPresentation mode) => switch (mode) {
   ContributionPresentation.presets => FormStrings.contributionPresets,
@@ -21,9 +27,13 @@ class ContributionSettingsEditor extends StatelessWidget {
     super.key,
     required this.settings,
     this.onChanged,
+    this.field,
+    this.currency = 'CZK',
   });
 
   final ContributionSettings settings;
+  final FormFieldDefinition? field;
+  final String currency;
   final ValueChanged<ContributionSettings>? onChanged;
 
   @override
@@ -40,7 +50,7 @@ class ContributionSettingsEditor extends StatelessWidget {
           onPressed: () async {
             final result = await showDialog<ContributionSettings>(
               context: context,
-              builder: (_) => _SettingsDialog(settings),
+              builder: (_) => _SettingsDialog(this),
             );
             if (context.mounted && result != null) onChanged!(result);
           },
@@ -50,8 +60,9 @@ class ContributionSettingsEditor extends StatelessWidget {
 }
 
 class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog(this.initial);
-  final ContributionSettings initial;
+  const _SettingsDialog(this.editor);
+  final ContributionSettingsEditor editor;
+  ContributionSettings get initial => editor.settings;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -64,23 +75,34 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final points = {
     widget.initial.presentation: widget.initial.showSliderPoints,
   };
-  late final impact = Map<int, String>.of(widget.initial.impact);
+  // Keep even unfinished text when the organizer switches units and back.
+  late final drafts = {widget.initial.basis: _Amounts(widget.initial)};
+  bool get smallUnits =>
+      const {'EUR', 'GBP', 'USD'}.contains(widget.editor.currency);
+  late final fixedDefaults = ContributionSettings(
+    basis: ContributionBasis.fixed,
+    presentation: ContributionPresentation.both,
+    allowCustom: true,
+    presets: smallUnits ? [5, 10, 15] : [50, 100, 150],
+    max: smallUnits ? 20 : 200,
+    step: smallUnits ? 1 : 10,
+  );
+  ContributionSettings get defaults => basis == ContributionBasis.percent
+      ? ContributionSettings.defaults
+      : fixedDefaults;
+  _Amounts get amounts => drafts.putIfAbsent(basis, () => _Amounts(defaults));
+  TextEditingController get presets => amounts.presets;
+  TextEditingController get maximum => amounts.maximum;
+  TextEditingController get step => amounts.step;
+  Map<int, String> get impact => amounts.impact;
   bool get showPoints =>
       points[presentation] ?? presentation == ContributionPresentation.both;
   final form = GlobalKey<FormState>();
-  late final presets = TextEditingController(
-    text: widget.initial.presets.join(', '),
-  );
-  late final maximum = TextEditingController(
-    text: widget.initial.max.toString(),
-  );
-  late final step = TextEditingController(text: widget.initial.step.toString());
-
   @override
   void dispose() {
-    presets.dispose();
-    maximum.dispose();
-    step.dispose();
+    for (final draft in drafts.values) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
@@ -88,7 +110,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       presentation != ContributionPresentation.slider || showPoints;
   bool get showSlider => presentation != ContributionPresentation.presets;
   String get limit => formatDisplayNumber(ContributionSettings.limit(basis));
-  String? get suffix => basis == ContributionBasis.percent ? '%' : null;
+  String get suffix => basis == ContributionBasis.percent
+      ? '%'
+      : NumberFormat.simpleCurrency(name: widget.editor.currency)
+            .currencySymbol;
   int parse(String value) => int.tryParse(value.trim(), radix: 10) ?? 0;
   List<int> get levels => presets.text.split(',').map(parse).toList();
   bool get validLevels => ContributionSettings.validLevels(levels, basis);
@@ -98,30 +123,52 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     basis,
   );
 
-  void save() {
-    if (!form.currentState!.validate()) return;
-    // Inactive controls may still contain unfinished edits or values from
-    // another basis. Persist valid values without blocking the active mode.
-    final defaults = ContributionSettings.defaults;
+  String? get rangeError {
+    if (!validRange) return FormStrings.contributionInvalidRange(limit);
+    if (presentation == ContributionPresentation.slider &&
+        showPoints &&
+        validLevels &&
+        !ContributionSettings.validPoints(
+          levels,
+          parse(maximum.text),
+          parse(step.text),
+        )) {
+      return FormStrings.contributionInvalidPoints;
+    }
+    return null;
+  }
+
+  String? get draftError {
+    if (showPresets && !validLevels) {
+      return FormStrings.contributionInvalidLevels(limit);
+    }
+    if (showSlider) return rangeError;
+    return null;
+  }
+
+  ContributionSettings currentSettings() {
+    // Inactive controls may contain unfinished edits. Persist only valid values.
     final savedLevels = validLevels ? levels : defaults.presets;
-    Navigator.pop(
-      context,
-      ContributionSettings(
-        presentation: presentation,
-        basis: basis,
-        allowCustom: custom,
-        presets: savedLevels,
-        showSliderPoints: showSlider && showPoints,
-        impact: {
-          for (final level in savedLevels)
-            if ((impact[level]?.trim().isNotEmpty ?? false) &&
-                impact[level]!.trim().runes.length <= 240)
-              level: impact[level]!.trim(),
-        },
-        max: validRange ? parse(maximum.text) : defaults.max,
-        step: validRange ? parse(step.text) : defaults.step,
-      ),
+    return ContributionSettings(
+      presentation: presentation,
+      basis: basis,
+      allowCustom: custom,
+      presets: savedLevels,
+      showSliderPoints: showSlider && showPoints,
+      impact: {
+        for (final level in savedLevels)
+          if ((impact[level]?.trim().isNotEmpty ?? false) &&
+              impact[level]!.trim().runes.length <= 240)
+            level: impact[level]!.trim(),
+      },
+      max: validRange ? parse(maximum.text) : defaults.max,
+      step: validRange ? parse(step.text) : defaults.step,
     );
+  }
+
+  void save() {
+    if (!form.currentState!.validate() || draftError != null) return;
+    Navigator.pop(context, currentSettings());
   }
 
   Widget choices<T>(
@@ -149,166 +196,301 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     ],
   );
 
+  Widget controls(BuildContext context) {
+    return Form(
+      key: form,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(FormStrings.contributionOrderScope),
+          const SizedBox(height: 12),
+          choices(
+            FormStrings.contributionPresentation,
+            const [
+              ContributionPresentation.both,
+              ContributionPresentation.slider,
+              ContributionPresentation.presets,
+            ],
+            presentation,
+            _presentation,
+            (value) => presentation = value,
+          ),
+          const SizedBox(height: 12),
+          choices(
+            FormStrings.contributionCalculation,
+            ContributionBasis.values,
+            basis,
+            _basis,
+            (value) => basis = value,
+          ),
+          Text(
+            basis == ContributionBasis.percent
+                ? FormStrings.contributionBasis
+                : FormStrings.contributionFixedAmount,
+          ),
+          if (showSlider)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(FormStrings.contributionShowSliderPoints),
+              value: showPoints,
+              onChanged: (value) =>
+                  setState(() => points[presentation] = value),
+            ),
+          const SizedBox(height: 12),
+          if (showPresets)
+            TextFormField(
+              controller: presets,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: FormStrings.contributionLevels,
+                suffixText: suffix,
+                errorMaxLines: 4,
+              ),
+              validator: (_) => validLevels
+                  ? null
+                  : FormStrings.contributionInvalidLevels(limit),
+            ),
+          if (showSlider) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: maximum,
+                    onChanged: (_) => setState(() {}),
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: FormStrings.contributionMax,
+                      suffixText: suffix,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: step,
+                    onChanged: (_) => setState(() {}),
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: FormStrings.contributionStep,
+                      suffixText: suffix,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            FormField<void>(
+              validator: (_) => rangeError,
+              builder: (state) => state.hasError
+                  ? Text(
+                      state.errorText!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+          if (showPresets && validLevels)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(FormStrings.contributionImpact),
+              maintainState: true,
+              key: ValueKey(basis),
+              initiallyExpanded: impact.isNotEmpty,
+              children: [
+                for (final level in levels)
+                  TextFormField(
+                    key: ValueKey(level),
+                    initialValue: impact[level],
+                    decoration: InputDecoration(
+                      labelText: '${formatDisplayNumber(level)} $suffix',
+                    ),
+                    minLines: 1,
+                    maxLines: 3,
+                    maxLength: 240,
+                    onChanged: (text) => setState(() => impact[level] = text),
+                    validator: (value) => (value?.runes.length ?? 0) > 240
+                        ? FormStrings.contributionImpactTooLong
+                        : null,
+                  ),
+              ],
+            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(FormStrings.contributionAllowCustom),
+            subtitle: showSlider
+                ? Text(FormStrings.contributionCustomSliderHint)
+                : null,
+            value: custom,
+            onChanged: (value) => setState(() => custom = value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget preview(BuildContext context) {
+    final error = draftError;
+    final subtotal = smallUnits ? 50.0 : 1000.0;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          FormStrings.contributionPreview,
+          style: theme.textTheme.titleMedium,
+        ),
+        if (error != null)
+          Text(error, style: TextStyle(color: theme.colorScheme.error))
+        else ...[
+          if (basis == ContributionBasis.percent)
+            Text(
+              FormStrings.contributionExample(
+                Utilities.formatPrice(
+                  context,
+                  subtotal,
+                  currencyCode: widget.editor.currency,
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          _BuyerPreview(
+            key: ValueKey((
+              basis,
+              presentation,
+              showPoints,
+              custom,
+              presets.text,
+              maximum.text,
+              step.text,
+            )),
+            settings: currentSettings(),
+            currency: widget.editor.currency,
+            subtotal: subtotal,
+            field: widget.editor.field,
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     void close() => Navigator.of(context).pop();
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     return AppAlertDialog(
       title: Text(FormStrings.contributionSettings),
       onClose: close,
-      scrollable: true,
+      insetPadding: const EdgeInsets.all(16),
+      constraints: const BoxConstraints(maxWidth: 980),
       content: SizedBox(
-        width: 460,
-        child: Form(
-          key: form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(FormStrings.contributionOrderScope),
-              const SizedBox(height: 12),
-              choices(
-                FormStrings.contributionPresentation,
-                const [
-                  ContributionPresentation.both,
-                  ContributionPresentation.slider,
-                  ContributionPresentation.presets,
-                ],
-                presentation,
-                _presentation,
-                (value) => presentation = value,
-              ),
-              const SizedBox(height: 12),
-              choices(
-                FormStrings.contributionCalculation,
-                ContributionBasis.values,
-                basis,
-                _basis,
-                (value) => basis = value,
-              ),
-              Text(
-                basis == ContributionBasis.percent
-                    ? FormStrings.contributionBasis
-                    : FormStrings.contributionFixedAmount,
-              ),
-              if (showSlider)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(FormStrings.contributionShowSliderPoints),
-                  value: showPoints,
-                  onChanged: (value) =>
-                      setState(() => points[presentation] = value),
-                ),
-              const SizedBox(height: 12),
-              if (showPresets)
-                TextFormField(
-                  controller: presets,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: FormStrings.contributionLevels,
-                    suffixText: suffix,
-                    errorMaxLines: 4,
+        width: wide ? 940 : 460,
+        child: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(child: controls(context)),
                   ),
-                  validator: (_) => validLevels
-                      ? null
-                      : FormStrings.contributionInvalidLevels(limit),
-                ),
-              if (showSlider) ...[
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: preview(context),
+                    ),
+                  ),
+                ],
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: maximum,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: FormStrings.contributionMax,
-                          suffixText: suffix,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: step,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: FormStrings.contributionStep,
-                          suffixText: suffix,
-                        ),
-                      ),
-                    ),
+                    controls(context),
+                    const Divider(height: 32),
+                    preview(context),
                   ],
                 ),
-                FormField<void>(
-                  validator: (_) {
-                    if (!validRange) {
-                      return FormStrings.contributionInvalidRange(limit);
-                    }
-                    if (presentation == ContributionPresentation.slider &&
-                        showPoints &&
-                        validLevels &&
-                        !ContributionSettings.validPoints(
-                          levels,
-                          parse(maximum.text),
-                          parse(step.text),
-                        )) {
-                      return FormStrings.contributionInvalidPoints;
-                    }
-                    return null;
-                  },
-                  builder: (state) => state.hasError
-                      ? Text(
-                          state.errorText!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ],
-              if (showPresets && validLevels)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(FormStrings.contributionImpact),
-                  maintainState: true,
-                  initiallyExpanded: widget.initial.impact.isNotEmpty,
-                  children: [
-                    for (final level in levels)
-                      TextFormField(
-                        key: ValueKey(level),
-                        initialValue: impact[level],
-                        decoration: InputDecoration(
-                          labelText:
-                              '${formatDisplayNumber(level)}${suffix == null ? '' : ' %'}',
-                        ),
-                        minLines: 1,
-                        maxLines: 3,
-                        maxLength: 240,
-                        onChanged: (text) => impact[level] = text,
-                        validator: (value) => (value?.runes.length ?? 0) > 240
-                            ? FormStrings.contributionImpactTooLong
-                            : null,
-                      ),
-                  ],
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(FormStrings.contributionAllowCustom),
-                subtitle: showSlider
-                    ? Text(FormStrings.contributionCustomSliderHint)
-                    : null,
-                value: custom,
-                onChanged: (value) => setState(() => custom = value),
               ),
-            ],
-          ),
-        ),
       ),
       actions: [
         TextButton(onPressed: close, child: Text(CommonStrings.cancel)),
         FilledButton(onPressed: save, child: Text(CommonStrings.save)),
       ],
+    );
+  }
+}
+
+class _Amounts {
+  _Amounts(ContributionSettings settings)
+    : presets = TextEditingController(text: settings.presets.join(', ')),
+      maximum = TextEditingController(text: settings.max.toString()),
+      step = TextEditingController(text: settings.step.toString()),
+      impact = Map.of(settings.impact);
+
+  final TextEditingController presets;
+  final TextEditingController maximum;
+  final TextEditingController step;
+  final Map<int, String> impact;
+
+  void dispose() {
+    presets.dispose();
+    maximum.dispose();
+    step.dispose();
+  }
+}
+
+class _BuyerPreview extends StatefulWidget {
+  const _BuyerPreview({
+    super.key,
+    required this.settings,
+    required this.field,
+    required this.currency,
+    required this.subtotal,
+  });
+
+  final ContributionSettings settings;
+  final FormFieldDefinition? field;
+  final String currency;
+  final double subtotal;
+
+  @override
+  State<_BuyerPreview> createState() => _BuyerPreviewState();
+}
+
+class _BuyerPreviewState extends State<_BuyerPreview> {
+  // Buyer input and validation live outside the organizer's settings form.
+  final controller = FormHolderController(
+    globalKey: GlobalKey<FormBuilderState>(),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    controller.currencyCode = widget.currency;
+    controller.itemsSubtotal = widget.subtotal;
+    final field = FieldHolder(
+      id: widget.field?.id ?? 0,
+      fieldType: FormMetadata.fieldTypeContribution,
+      title: widget.field?.title,
+      description: widget.field?.description,
+      isRequired: widget.field?.isRequired ?? false,
+      contributionSettings: widget.settings,
+    );
+    final holder = FormHolder(fields: [field], isCardDesign: true)
+      ..controller = controller;
+    return FormBuilder(
+      key: controller.globalKey,
+      child: FormHelper.createFormField(
+        context,
+        controller.globalKey,
+        holder,
+        field,
+      ),
     );
   }
 }

@@ -76,6 +76,7 @@ void main() {
             builder: (context, update) => Column(
               children: [
                 ContributionSettingsEditor(
+                  field: FormFieldDefinition(title: 'Příspěvek na vodu'),
                   settings: settings,
                   onChanged: (value) => update(() => settings = value),
                 ),
@@ -179,8 +180,44 @@ void main() {
     final defaultMode = tester.widget<ChoiceChip>(find.byType(ChoiceChip).first);
     expect(defaultMode.selected, isTrue);
     expect((defaultMode.label as Text).data, contributionCopy['both']);
+    expect(find.text(contributionCopy['preview']), findsOneWidget);
+    expect(find.text('Příspěvek na vodu'), findsOneWidget);
+    final preview = find.byType(ContributionField).last;
+    final previewSlider = find.descendant(of: preview, matching: find.byType(Slider));
+    final inputs = find.byType(TextFormField);
+    String input(int index) => tester.widget<TextFormField>(inputs.at(index)).controller!.text;
+    await tester.enterText(inputs.first, '4, 8, 12');
+    await tester.pumpAndSettle();
+    final fixed = find.text('Pevné částky');
+    await tester.ensureVisible(fixed);
+    await tester.tap(fixed);
+    await tester.pumpAndSettle();
+    expect(input(0), '50, 100, 150');
+    expect(input(1), '200');
+    expect(input(2), '10');
+    expect(tester.widget<Slider>(previewSlider).max, 200);
+    final previewPreset = find.descendant(of: preview, matching: find.byType(OutlinedButton)).first;
+    await tester.ensureVisible(previewPreset);
+    await tester.tap(previewPreset);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(previewSlider).value, 50);
+    expect(key.currentState!.fields['8']!.value, '');
+    expect(settings.percent, isTrue);
+    await tester.enterText(inputs.at(1), '250');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(previewSlider).max, 250);
+    final percent = find.text(contributionCopy['percentage']);
+    await tester.ensureVisible(percent);
+    await tester.tap(percent);
+    await tester.pumpAndSettle();
+    expect(input(0), '4, 8, 12');
+    expect(input(1), '20');
+    await tester.tap(fixed);
+    await tester.pumpAndSettle();
+    expect(input(1), '250');
+    await tester.enterText(inputs.at(1), '200');
+    await tester.ensureVisible(find.text('Posuvník'));
     await tester.tap(find.text('Posuvník'));
-    await tester.tap(find.text('Pevné částky'));
     await tester.pumpAndSettle();
     final allowCustom = find.text(catalog['FormContribution']['allowCustom']);
     await tester.ensureVisible(allowCustom);
@@ -188,13 +225,14 @@ void main() {
     await tester.enterText(find.byType(TextFormField).last, '3');
     await tester.tap(find.text(catalog['Common']['save']));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Maximum musí'), findsOneWidget);
+    expect(find.textContaining('Maximum musí'), findsWidgets);
+    expect(find.byType(ContributionField), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).last, '5');
     await tester.tap(find.text(catalog['Common']['save']));
     await tester.pumpAndSettle();
     expect(manualAmount, findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
-    expect(tester.widget<Slider>(find.byType(Slider)).divisions, 4);
+    expect(tester.widget<Slider>(find.byType(Slider)).divisions, 40);
     expect(key.currentState!.validate(focusOnInvalid: false), isFalse);
     await tester.pump();
     expect(find.text(catalog['FormContribution']['restricted']), findsOneWidget);
@@ -206,39 +244,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(key.currentState!.validate(focusOnInvalid: false), isFalse);
 
+    tester.view.physicalSize = const Size(1100, 900);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Nastavení příspěvku'));
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text(contributionCopy['preview'])).dx,
+      greaterThan(tester.getTopRight(find.text(contributionCopy['orderScope'])).dx),
+    );
+    expect(tester.widget<Slider>(previewSlider).divisions, 40);
     await tester.tap(find.text(catalog['FormContribution']['showSliderPoints']));
     await tester.pumpAndSettle();
     final notes = find.text(catalog['FormContribution']['impact']);
     await tester.ensureVisible(notes);
     await tester.tap(notes);
     await tester.pumpAndSettle();
-    final firstNote = find.byKey(const ValueKey(5));
+    final firstNote = find.byKey(const ValueKey(50));
     await tester.ensureVisible(firstNote);
     const purpose = 'Pomůžete zajistit vodu pro dobrovolníky.';
+    await tester.tap(previewPreset);
+    await tester.pumpAndSettle();
     await tester.enterText(firstNote, purpose);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: preview, matching: find.text(purpose)), findsOneWidget);
     await tester.tap(find.text(catalog['Common']['save']));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 900);
     await tester.pumpAndSettle();
     final shortcuts = find.descendant(of: find.byType(ContributionField), matching: find.byType(OutlinedButton));
     expect(shortcuts, findsNWidgets(3));
     expect(find.text(purpose), findsNothing);
     await tester.tap(shortcuts.first);
     await tester.pumpAndSettle();
-    expect(key.currentState!.fields['8']!.value, '5');
-    expect(tester.widget<Slider>(find.byType(Slider)).value, 5);
+    expect(key.currentState!.fields['8']!.value, '50');
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 50);
     expect(find.text(purpose), findsOneWidget);
     final track = tester.getRect(find.byType(Slider)).deflate(16);
     Offset point(int level) => Offset(
-      track.left + track.width * level / 20, track.center.dy,
+      track.left + track.width * level / 200, track.center.dy,
     );
-    await tester.tapAt(point(10));
+    await tester.tapAt(point(100));
     await tester.pumpAndSettle();
-    expect(key.currentState!.fields['8']!.value, '10');
+    expect(key.currentState!.fields['8']!.value, '100');
     expect(find.text(purpose), findsNothing);
-    await tester.dragFrom(point(10), point(20) - point(10));
+    await tester.dragFrom(point(100), point(200) - point(100));
     await tester.pumpAndSettle();
-    expect(key.currentState!.fields['8']!.value, '20');
+    expect(key.currentState!.fields['8']!.value, '200');
     expect(manualAmount, findsNothing);
   });
 

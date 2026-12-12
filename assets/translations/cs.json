@@ -1,5 +1,7 @@
 {
   "FormContribution": {
+    "preview": "Náhled pro kupujícího",
+    "example": "Ukázková cena položek před slevou je {subtotal}.",
     "orderScope": "Příspěvek se přičte jednou k celé objednávce. Ceny vstupenek zůstanou stejné.",
     "customSliderHint": "Po výběru maxima na posuvníku může kupující zadat i vyšší částku.",
     "custom": "Vlastní částka",

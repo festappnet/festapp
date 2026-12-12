@@ -1,5 +1,7 @@
 {
   "FormContribution": {
+    "preview": "Podgląd dla kupującego",
+    "example": "Przykładowa suma przed rabatem wynosi {subtotal}.",
     "orderScope": "Wpłata jest doliczana raz do całego zamówienia. Ceny biletów pozostają bez zmian.",
     "customSliderHint": "Po przesunięciu suwaka do końca kupujący może wpisać wyższą kwotę.",
     "custom": "Własna kwota",

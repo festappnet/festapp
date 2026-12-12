@@ -33,6 +33,10 @@ class FormStrings {
       'FormContribution.unavailable'.tr();
   static String get contributionFixedAmount =>
       'FormContribution.fixedAmount'.tr();
+  static String get contributionPreview =>
+      'FormContribution.preview'.tr();
+  static String contributionExample(String subtotal) =>
+      'FormContribution.example'.tr(namedArgs: {'subtotal': subtotal});
   static String get contributionSettings =>
       'FormContribution.settings'.tr();
   static String get contributionPresentation =>
