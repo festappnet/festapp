@@ -22,7 +22,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
     AND (CASE WHEN r.test THEN
       public.buyer_email_test_address_internal(p_message.producer_actor,c.organization)=p_message.recipient
     ELSE c.state='queued' AND EXISTS(
-     SELECT 1 FROM public.newsletter_contact_internal(r.order_id,c.form_ids,c.occasion,c.unit_id,identity.value) answer
+     SELECT 1 FROM public.newsletter_frozen_contact_internal(c,identity.value,r.order_id,r.external_id) answer
       WHERE answer.email=p_message.recipient AND answer.email_digest=r.email_digest
     ) END)
  );
@@ -44,7 +44,9 @@ BEGIN
  PERFORM 1 FROM public.unit_users WHERE unit=c.unit_id AND "user"=p_message.producer_actor FOR SHARE NOWAIT;
  PERFORM 1 FROM public.occasion_users WHERE occasion=c.occasion AND "user"=p_message.producer_actor FOR SHARE NOWAIT;
  PERFORM 1 FROM public.organizer_email_senders WHERE id=(SELECT sender_id FROM public.newsletter_runs WHERE id=r.run_id) FOR SHARE NOWAIT;
- IF NOT r.test THEN
+ IF r.external_id IS NOT NULL THEN
+  PERFORM 1 FROM public.newsletter_external_contacts WHERE id=r.external_id FOR SHARE NOWAIT;
+ ELSIF NOT r.test THEN
   PERFORM 1 FROM public.forms f JOIN eshop.orders o ON o.form=f.id WHERE o.id=r.order_id FOR SHARE OF f,o NOWAIT;
  END IF;
  RETURN pg_try_advisory_xact_lock(public.newsletter_recipient_lock_key_internal(c.unit_id,r.email_digest));
@@ -84,9 +86,7 @@ BEGIN
  UPDATE public.newsletter_unsubscribe_tokens SET redeemed_at=clock_timestamp()
   WHERE token_digest=proof.token_digest AND redeemed_at IS NULL RETURNING redeemed_at INTO redeemed;
  IF NOT FOUND THEN RETURN; END IF;
- INSERT INTO public.newsletter_optouts(unit_id,email_digest,withdrawn_at)
- VALUES(proof.unit_id,proof.email_digest,redeemed)
- ON CONFLICT(unit_id,email_digest) DO UPDATE SET withdrawn_at=greatest(newsletter_optouts.withdrawn_at,excluded.withdrawn_at);
+ PERFORM public.newsletter_suppress_internal(proof.unit_id,proof.email_digest);
 END $$;
 REVOKE ALL ON FUNCTION public.withdraw_newsletter_consent(text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.withdraw_newsletter_consent(text) TO service_role;

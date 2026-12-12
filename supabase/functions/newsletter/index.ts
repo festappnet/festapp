@@ -25,9 +25,22 @@ const isUUID = (v: unknown) =>
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const keys: Record<string, string[]> = {
   list: [],
+  contacts: ["offset", "search"],
+  exportContacts: ["afterId", "asOf"],
+  importContacts: ["contacts", "consentConfirmed"],
+  updateContactNames: ["contactId", "firstName", "lastName"],
+  removeContact: ["contactId"],
   get: ["campaignId"],
   stop: ["campaignId"],
-  save: ["campaignId", "revision", "title", "formIds", "senderId", "draft"],
+  save: [
+    "campaignId",
+    "revision",
+    "title",
+    "formIds",
+    "includeExternal",
+    "senderId",
+    "draft",
+  ],
   preview: ["campaignId", "revision"],
   test: ["campaignId", "revision", "requestId"],
   confirm: [
@@ -40,6 +53,19 @@ const keys: Record<string, string[]> = {
   ],
 };
 
+const validName = (value: unknown) =>
+  value === null ||
+  (typeof value === "string" &&
+    !/\p{Cc}/u.test(value) && [...value.trim()].length <= 100);
+
+const importFields = [
+  "email",
+  "source",
+  "consentedAt",
+  "firstName",
+  "lastName",
+];
+
 async function readInput(req: Request) {
   const reader = req.body?.pipeThrough(
     new TextDecoderStream("utf-8", { fatal: true }),
@@ -48,9 +74,14 @@ async function readInput(req: Request) {
   let body = "";
   for (;;) {
     const entry = await reader.read();
-    if (entry.done) return JSON.parse(body);
+    if (entry.done) {
+      const input = JSON.parse(body);
+      return body.length <= 56000 || input?.action === "importContacts"
+        ? input
+        : null;
+    }
     body += entry.value;
-    if (body.length > 56000) {
+    if (body.length > 256000) {
       await reader.cancel();
       return null;
     }
@@ -93,6 +124,34 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "contacts" &&
+      (("offset" in payload &&
+        (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
+          payload.offset > 2147483647)) ||
+        ("search" in payload &&
+          (typeof payload.search !== "string" ||
+            payload.search.length > 254)))) ||
+    (keys[action].includes("contactId") && !isUUID(payload.contactId)) ||
+    (action === "exportContacts" &&
+      (("afterId" in payload || "asOf" in payload) &&
+        (!isUUID(payload.afterId) || typeof payload.asOf !== "string" ||
+          payload.asOf.length > 40))) ||
+    (action === "updateContactNames" &&
+      (!validName(payload.firstName) || !validName(payload.lastName))) ||
+    (action === "importContacts" &&
+      (payload.consentConfirmed !== true || !Array.isArray(payload.contacts) ||
+        payload.contacts.length < 1 || payload.contacts.length > 100 ||
+        !payload.contacts.every((row: unknown) =>
+          !!row && typeof row === "object" &&
+          Object.keys(row).every((field) => importFields.includes(field)) &&
+          (!("firstName" in row) || validName(row.firstName)) &&
+          (!("lastName" in row) || validName(row.lastName)) &&
+          "email" in row && typeof row.email === "string" &&
+          "source" in row && typeof row.source === "string" &&
+          "consentedAt" in row && typeof row.consentedAt === "string"
+        )))
+  ) return invalid();
+  if (
     action === "confirm" && (!Number.isSafeInteger(payload.confirmedCount) ||
       payload.confirmedCount < 1 ||
       ("excludedRecipientMask" in payload &&
@@ -106,7 +165,10 @@ Deno.serve(async (req) => {
       if (
         !draft || typeof payload.title !== "string" ||
         payload.title.length > 160 ||
-        !Array.isArray(payload.formIds) || payload.formIds.length < 1 ||
+        ("includeExternal" in payload &&
+          typeof payload.includeExternal !== "boolean") ||
+        !Array.isArray(payload.formIds) ||
+        (payload.formIds.length < 1 && payload.includeExternal !== true) ||
         payload.formIds.length > 30 ||
         !payload.formIds.every((id: unknown) =>
           typeof id === "number" && Number.isSafeInteger(id) && id > 0
