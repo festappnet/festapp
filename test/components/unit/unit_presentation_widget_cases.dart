@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +18,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/fixtures/local_app_storage_fixture.dart';
 import '../../support/fixtures/rights_context_fixture.dart';
 import '../../support/fixtures/root_supabase_fixture.dart';
-import '../../support/fixtures/widget_environment_fixture.dart';
 import 'unit_sidebar_overlay_cases.dart' as suite0;
 import 'unit_context_switch_cases.dart' as suite1;
 import 'unit_commands_cases.dart' as suite2;
@@ -31,20 +29,9 @@ void main() {
   group('unit_commands', suite2.main);
 
   group('occasion_catalogue', () {
-    WidgetEnvironmentFixture.register();
-    late WidgetEnvironmentFixture environment;
-    setUpAll(() async {
-      await TimeHelper.initializeTimeZone();
-      environment = WidgetEnvironmentFixture(
-        locale: const Locale('cs'),
-        translations: jsonDecode(
-          File('assets/translations/cs.json').readAsStringSync(),
-        ),
-      );
-    });
+    setUpAll(TimeHelper.initializeTimeZone);
 
-    testWidgetsWithEnvironment(
-      () => environment,
+    testWidgets(
       'nested catalogue preserves the occasion and separates price from the title',
       (tester) async {
         final storage = (await tester.runAsync(LocalAppStorageFixture.open))!;
@@ -117,8 +104,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        await environment.pumpWidget(
-          tester,
+        await tester.pumpWidget(
           MaterialApp.router(
             builder: DependencyMaterialBridge.builder,
             routerConfig: router.config(
@@ -127,7 +113,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(UnitPage), findsOneWidget, reason: '${router.stack}');
+        expect(
+          find.byType(UnitPage),
+          findsOneWidget,
+          reason: '${router.stack}',
+        );
         for (
           var i = 0;
           i < 10 && find.byType(OccasionCard).evaluate().isEmpty;
