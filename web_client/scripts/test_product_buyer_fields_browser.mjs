@@ -275,8 +275,9 @@ try {
     await page.locator('.contribution-option[data-amount="40"]').click();
     assert.equal(await page.locator('.contribution-impact').innerText(), 'Pomůžete s přípravou akce.');
     await page.locator('.btn-submit').click();
-    await page.locator('#order-preview-overlay').getByText(/Podpora/).waitFor();
-    assert.match(await page.locator('#order-preview-overlay').innerText(), /Podpora: 40\s+Kč/);
+    const contributionLine = page.locator('#order-preview-overlay .order-contribution');
+    assert.equal(await contributionLine.locator('dt').innerText(), 'Podpora');
+    assert.match(await contributionLine.locator('dd').innerText(), /^40\s+Kč$/);
     await page.locator('.btn-submit-order').click();
     await page.locator('.result-title.success-color').waitFor();
     assert.equal(Number(await value('SELECT price AS value FROM eshop.orders WHERE id=$1', [submission.result.data.order.id])), basePrice + 40);
