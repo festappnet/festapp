@@ -2200,7 +2200,6 @@
     },
     {
       "migration": "20261212163000_newsletter_capacity.sql",
-      "active": true,
       "header": "-- Share rolling bulk reservations and bound newsletter admission by live queue capacity.",
       "sources": [
         "newsletter/capacity.sql",
@@ -2214,6 +2213,23 @@
         ],
         "emails/email_queue.sql": [
           "recover_email_delivery"
+        ]
+      },
+      "sha256": "f6cf419e1970516789395c3b4b0b79908ee55fca5aa413c7b93dda0fdde37cab",
+      "checkSources": true
+    },
+    {
+      "migration": "20261212180000_newsletter_recipient_review.sql",
+      "active": true,
+      "header": "-- Scope newsletter navigation, prefer verified senders and bind recipient selections to previews.",
+      "sources": [
+        "newsletter/navigation.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_audience_internal",
+          "newsletter_command"
         ]
       }
     }

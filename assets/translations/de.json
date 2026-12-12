@@ -4118,7 +4118,8 @@
     "queued": "Kampagne bestätigt. Hier können Sie den Fortschritt verfolgen oder den Versand stoppen.",
     "result_waiting": "Warten auf freie Kapazität",
     "result_skipped": "Übersprungen",
-    "automatic": "Die übrigen Empfänger werden automatisch eingereiht, sobald Kapazität frei wird."
+    "automatic": "Die übrigen Empfänger werden automatisch eingereiht, sobald Kapazität frei wird.",
+    "recipientCount": "Ausgewählte Empfänger: {} von {}"
   },
   "FormNewsletter": {
     "featureTitle": "Newsletter-Anmeldung",

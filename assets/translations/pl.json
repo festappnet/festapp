@@ -4122,7 +4122,8 @@
     "queued": "Kampania potwierdzona. Tutaj można śledzić postęp lub zatrzymać wysyłkę.",
     "result_waiting": "Oczekują na miejsce w kolejce",
     "result_skipped": "Pominięto",
-    "automatic": "Pozostali odbiorcy zostaną automatycznie dodani do kolejki, gdy zwolni się miejsce."
+    "automatic": "Pozostali odbiorcy zostaną automatycznie dodani do kolejki, gdy zwolni się miejsce.",
+    "recipientCount": "Wybrani odbiorcy: {} z {}"
   },
   "FormNewsletter": {
     "featureTitle": "Zapisy na newsletter",
