@@ -15,7 +15,8 @@ import subprocess
 import sys
 import time
 import signal
-from contextvars import ContextVar
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -423,6 +424,15 @@ def direct_marker(job):
                for step in job['steps']) and any(step['name']=='Lane coverage verified' and step['conclusion']=='success' for step in job['steps'])
 
 
+def read_latest_origin(repository, run, lane):
+    # These requests are independent once the run's attempt is known. Carry
+    # the current lookup deadline into the background job request.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        job = executor.submit(copy_context().run, job_for, repository, run, lane)
+        receipt, artifact = read_artifact(repository, run, lane)
+        return job.result(), receipt, artifact
+
+
 def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_head_sha=None):
     trusted=definition('origin/main')
     if definition(sha)!=trusted: return {'run':True,'reason':'CI policy changes require execution'}
@@ -557,8 +567,8 @@ def verify_plan(plan, lane, sha, repository, contract):
                 run['run_attempt']!=proof['attempt'] or
                 run['path']!='.github/workflows/'+contract['jobs'][lane]['workflow']):
             raise ValueError('Unit source run is stale or foreign')
-        job=cached(('job',proof['runId'],proof['attempt'],lane),lambda:job_for(repository,run,lane))
-        receipt,artifact=cached(('artifact',proof['runId'],proof['attempt'],lane),lambda:read_artifact(repository,run,lane))
+        job,receipt,artifact=cached(('origin',proof['runId'],proof['attempt'],lane),
+                                    lambda:read_latest_origin(repository,run,lane))
         if not recent_execution(job, cutoff, now) or not direct_marker(job) or job['id']!=proof['jobId'] or artifact!=proof['artifact']:
             raise ValueError('Unit origin changed')
         source=verify_execution(receipt,run,job,lane,fingerprint(sha,lane,contract,unit),repository_id,contract,contract,definition(sha),unit)
