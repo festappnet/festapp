@@ -859,6 +859,23 @@ body.dark-mode .surcharge-info {
 .overview-admission-header h3 { margin: 0; overflow-wrap: anywhere; }
 .overview-admission-status { font-size: .875rem; }
 .overview-products > li + li { border-block-start: 1px solid var(--border-color, #8885); }
+.order-contribution {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem 1rem;
+    margin: 1rem auto .875rem;
+    text-align: start;
+    font-size: 1rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+.preview-total-price .order-contribution,
+.discount-summary + .order-contribution { max-inline-size: 480px; }
+.order-contribution dt { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.order-contribution svg { flex: none; color: var(--primary-color, #4263a0); }
+.order-contribution dd { margin: 0; margin-inline-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .overview-order-total { border-block-start: 1px solid var(--border-color, #8885); margin: 16px 0 0; padding-block-start: 20px; }
 .overview-order-total > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 16px; font-size: 1.125rem; font-weight: 700; }
 .overview-order-total dd { margin: 0; }

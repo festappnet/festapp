@@ -5596,6 +5596,11 @@
     "done": "Done"
   },
   "OrderDetail": {
+    "edit_contribution": "Edit contribution",
+    "remove_contribution": "Remove contribution",
+    "edit_contribution_hint": "Saving recalculates the order total. Any overpayment will not be refunded automatically.",
+    "contribution_edit_unavailable": "The contribution for this order can no longer be edited.",
+    "contribution_edit_conflict": "The order has changed. Close it and open it again.",
     "recorded_place": "Recorded place",
     "multiple_admissions": "This entry contains multiple admissions. The recorded place cannot be verified. Ask an administrator to check it.",
     "use_admission_action": "The admission has changed. Refresh the order and use the separate action to change admission.",

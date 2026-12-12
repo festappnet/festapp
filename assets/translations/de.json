@@ -3642,6 +3642,11 @@
     "done": "Fertig"
   },
   "OrderDetail": {
+    "edit_contribution": "Beitrag bearbeiten",
+    "remove_contribution": "Beitrag entfernen",
+    "edit_contribution_hint": "Beim Speichern wird der Gesamtbetrag der Bestellung neu berechnet. Überzahlungen werden nicht automatisch erstattet.",
+    "contribution_edit_unavailable": "Der Beitrag für diese Bestellung kann nicht mehr geändert werden.",
+    "contribution_edit_conflict": "Die Bestellung wurde inzwischen geändert. Schließen Sie sie und öffnen Sie sie erneut.",
     "recorded_place": "Erfasster Platz",
     "multiple_admissions": "Dieser Eintrag enthält mehrere Zutrittsberechtigungen. Die Platzzuweisung ist unklar. Bitten Sie die Verwaltung um Prüfung.",
     "use_admission_action": "Die Zutrittsberechtigung hat sich geändert. Laden Sie die Bestellung neu und verwenden Sie die eigene Aktion für die Änderung.",

@@ -11,6 +11,8 @@ import 'order_detail_strings.dart';
 
 enum ProductBuyerSave { saved, conflict, unavailable }
 
+enum ContributionSave { saved, conflict, unavailable }
+
 typedef OrderResponseDraft = ({
   int fieldId,
   Object? expectedAnswer,
@@ -177,6 +179,38 @@ class OrderDetailController extends ChangeNotifier {
         return await load() ? ProductBuyerSave.conflict : ProductBuyerSave.unavailable;
       }
       return ProductBuyerSave.unavailable;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  Future<ContributionSave> saveContribution({
+    required String revision,
+    required double amount,
+    required String commandId,
+  }) async {
+    if (!validContext || stale || busy || detail?.contributionEdit == null) {
+      return ContributionSave.unavailable;
+    }
+    setBusy(true);
+    try {
+      final result = await _rpc('update_order_contribution_client_sync_v1', {
+        'p_order': orderId,
+        'p_expected_revision': revision,
+        'p_amount': amount,
+        'p_command_id': commandId,
+      });
+      if (result is Map && result['code'] == 200) {
+        await load();
+        return ContributionSave.saved;
+      }
+      if (result is Map &&
+          result['code'] == 409 &&
+          result['data']?['reason'] == 'ORDER_CHANGED_RELOAD_REQUIRED') {
+        await load();
+        return ContributionSave.conflict;
+      }
+      return ContributionSave.unavailable;
     } finally {
       setBusy(false);
     }

@@ -10,13 +10,6 @@ import 'package:fstapp/services/utilities_all.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
-double? parseContribution(Object? value) {
-  final text = value?.toString().trim() ?? '';
-  if (!RegExp(r'^[0-9]+(?:[.,][0-9]{1,2})?$').hasMatch(text)) return null;
-  final amount = double.tryParse(text.replaceAll(',', '.'));
-  return amount != null && amount <= 1000000 ? amount : null;
-}
-
 class ContributionField extends StatefulWidget {
   const ContributionField({
     super.key,

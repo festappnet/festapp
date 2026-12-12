@@ -3,6 +3,17 @@ import { formatPrice } from '../../utils/formatters.js';
 import { html, renderRichHtml } from '../../utils/html.js';
 import { FormStrings } from './form_strings.js';
 
+const contributionIcon = html`<svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M12 21 3.8 12.7C-1 7.6 5.7.2 11 5.2l1 1 1-1C18.3.2 25 7.6 20.2 12.7Z"/>
+</svg>`;
+
+export function contributionSummaryHtml(title, amount) {
+    return html`<dl class="order-contribution">
+        <dt>${contributionIcon}<span>${title?.trim() || FormStrings.contribution}</span></dt>
+        <dd>${amount}</dd>
+    </dl>`;
+}
+
 export function contributionAmount(value, currency) {
     const text = String(value ?? '').trim();
     if (!/^[0-9]+(?:[.,][0-9]{1,2})?$/.test(text)) return null;
@@ -32,9 +43,7 @@ export function buildContribution(field, session, onInteraction) {
     container.innerHTML = html`
         <div class="contribution-heading">
             <div class="form-field-label" id="${id}">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-                    <path d="M12 21 3.8 12.7C-1 7.6 5.7.2 11 5.2l1 1 1-1C18.3.2 25 7.6 20.2 12.7Z"/>
-                </svg>
+                ${contributionIcon}
                 <span>${field.title}${field.isRequired ? html`<span class="required-star"> *</span>` : ''}</span>
             </div>
         </div>

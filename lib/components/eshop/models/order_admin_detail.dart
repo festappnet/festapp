@@ -9,6 +9,12 @@ Map<String, dynamic> detailMap(dynamic value) =>
 List<Map<String, dynamic>> detailRows(dynamic value) =>
     (value as List? ?? const []).map(detailMap).toList();
 
+typedef OrderContributionEdit = ({
+  double amount,
+  String currency,
+  String revision,
+});
+
 typedef OrderProductBuyerEdit = ({
   OrderDataProductModel product,
   String revision,
@@ -43,6 +49,23 @@ class OrderAdminDetail {
     final product = OrderDataProductModel.fromJson(snapshot);
     if (product.buyerFields.isEmpty) return null;
     return (product: product, revision: revision);
+  }
+
+  OrderContributionEdit? get contributionEdit {
+    if (!canWrite || json['capabilities']?['editContribution'] != true) {
+      return null;
+    }
+    final contribution = detailMap(order['data']?['contribution']);
+    final amount = contribution['amount'];
+    final currency = contribution['currency'];
+    final revision = json['orderRevision'];
+    if (amount is! num ||
+        amount <= 0 ||
+        currency is! String ||
+        revision is! String) {
+      return null;
+    }
+    return (amount: amount.toDouble(), currency: currency, revision: revision);
   }
 
   Map<String, dynamic> get payment => detailMap(json['payment']);

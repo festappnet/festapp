@@ -3646,6 +3646,11 @@
     "done": "Gotowe"
   },
   "OrderDetail": {
+    "edit_contribution": "Edytuj wpłatę",
+    "remove_contribution": "Usuń wpłatę",
+    "edit_contribution_hint": "Po zapisaniu zmian łączna kwota zamówienia zostanie przeliczona. Nadpłata nie zostanie zwrócona automatycznie.",
+    "contribution_edit_unavailable": "Nie można już edytować wpłaty w tym zamówieniu.",
+    "contribution_edit_conflict": "Zamówienie uległo zmianie. Zamknij je i otwórz ponownie.",
     "recorded_place": "Zapisane miejsce",
     "multiple_admissions": "Ten wpis zawiera kilka pozycji wstępu. Nie można potwierdzić przypisania miejsca. Poproś administratora o sprawdzenie.",
     "use_admission_action": "Wstęp uległ zmianie. Odśwież zamówienie i skorzystaj z osobnej opcji zmiany wstępu.",

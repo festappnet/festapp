@@ -3909,6 +3909,11 @@
     "done": "Hotovo"
   },
   "OrderDetail": {
+    "edit_contribution": "Upraviť príspevok",
+    "remove_contribution": "Odobrať príspevok",
+    "edit_contribution_hint": "Po uložení sa prepočíta celková cena objednávky. Prípadný preplatok sa nevráti automaticky.",
+    "contribution_edit_unavailable": "V tejto objednávke už nemožno upraviť príspevok.",
+    "contribution_edit_conflict": "Objednávka sa medzitým zmenila. Zatvorte ju a znova otvorte.",
     "recorded_place": "Evidované miesto",
     "multiple_admissions": "Tento záznam obsahuje viac vstupov. Priradenie miesta sa nedá potvrdiť. Požiadajte správcu o kontrolu.",
     "use_admission_action": "Vstup sa zmenil. Obnovte objednávku a použite samostatnú akciu na zmenu vstupu.",

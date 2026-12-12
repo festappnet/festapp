@@ -1,4 +1,5 @@
 import {discountSummaryHtml} from './discount_summary.js';
+import {contributionSummaryHtml} from './contribution.js';
 import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
 import { isEmbed } from '../../services/embed_context.js';
 import { revealEmbedStep, preserveCheckoutScroll } from '../../services/embed_bridge.js';
@@ -707,7 +708,7 @@ export class OrderPreview {
         if (!isWaitlist) html += `
              <div class="preview-total-price">
                  ${data.discount ? discountSummaryHtml(data.discount) : ''}
-                 ${data.contribution ? htmlText`<div>${data.contributionLabel}: ${formatPrice(data.contribution, data.currency, 2, LocalizationService.currentLocale)}</div>` : ''}
+                 ${data.contribution ? contributionSummaryHtml(data.contributionLabel, formatPrice(data.contribution, data.currency, 2, LocalizationService.currentLocale)) : ''}
                  ${!data.discount || data.contribution ? totalPriceString : ''}
                  ${metaHtml}
              </div>

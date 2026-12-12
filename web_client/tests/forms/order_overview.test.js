@@ -430,6 +430,17 @@ test('discounted overview shows original admission then one three-row reduction 
  assert.equal(summary.querySelector('unsafe'),null);
  assert.ok(host.querySelector('.overview-products').compareDocumentPosition(summary)&window.Node.DOCUMENT_POSITION_FOLLOWING);
  assert.equal(data.orders[0].items[0].price,70);
+ data.orders[0].contribution={title:'Podpora <festivalu>',amount:15,currency:'CZK'};
+ data.orders[0].total=85;
+ renderOrderOverview(host,data);
+ const contribution=host.querySelector('.order-contribution');
+ assert.equal(contribution.querySelector('dt span').textContent,'Podpora <festivalu>');
+ assert.equal(contribution.querySelector('festivalu'),null);
+ assert.ok(contribution.querySelector('svg[aria-hidden="true"]'));
+ assert.match(contribution.querySelector('dd').textContent,/15/);
+ assert.ok(host.querySelector('.discount-summary').compareDocumentPosition(contribution)&window.Node.DOCUMENT_POSITION_FOLLOWING);
+ assert.match(host.querySelector('.overview-order-total').textContent,/85/);
+ delete data.orders[0].contribution;
  data.orders[0].state='storno';data.orders[0].total=0;
  renderOrderOverview(host,data);
  assert.match(host.querySelector('.discount-summary-total').textContent,/70/);

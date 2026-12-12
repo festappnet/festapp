@@ -596,8 +596,28 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
           if (widget.discount != null)
             DiscountSummary(discount: widget.discount!),
           if (widget.contribution > 0 && contributionField != null)
-            Text(
-              '${contributionField.title}: ${Utilities.formatPrice(context, widget.contribution, currencyCode: _quotedCurrency, decimalDigits: null)}',
+            Container(
+              constraints: const BoxConstraints(maxWidth: 480),
+              margin: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.favorite_outline, color: Theme.of(context).colorScheme.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      contributionField.title?.trim().isNotEmpty == true
+                          ? contributionField.title!
+                          : FormStrings.contribution,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    Utilities.formatPrice(context, widget.contribution,
+                        currencyCode: _quotedCurrency, decimalDigits: null),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ],
+              ),
             ),
           if (widget.discount == null || widget.contribution > 0)
             Text(

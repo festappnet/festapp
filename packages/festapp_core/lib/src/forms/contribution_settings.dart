@@ -1,3 +1,11 @@
+/// Parse a buyer or staff contribution in major currency units.
+double? parseContribution(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  if (!RegExp(r'^[0-9]+(?:[.,][0-9]{1,2})?$').hasMatch(text)) return null;
+  final amount = double.tryParse(text.replaceAll(',', '.'));
+  return amount != null && amount <= 1000000 ? amount : null;
+}
+
 enum ContributionPresentation { presets, slider, both }
 
 enum ContributionBasis { percent, fixed }

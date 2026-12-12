@@ -5510,6 +5510,11 @@
     "done": "Listo"
   },
   "OrderDetail": {
+    "edit_contribution": "Editar aportación",
+    "remove_contribution": "Eliminar aportación",
+    "edit_contribution_hint": "Al guardar, se recalcula el total del pedido. Si hay un pago en exceso, no se reembolsará automáticamente.",
+    "contribution_edit_unavailable": "Ya no se puede editar la aportación de este pedido.",
+    "contribution_edit_conflict": "El pedido ha cambiado. Ciérrelo y vuelva a abrirlo.",
     "recorded_place": "Plaza registrada",
     "multiple_admissions": "Este registro incluye varias entradas. No se puede verificar la plaza asignada. Solicite una revisión al administrador.",
     "use_admission_action": "La entrada ha cambiado. Actualice el pedido y use la acción específica para cambiar la entrada.",
