@@ -6408,6 +6408,9 @@
     "privacy": "Informace o ochraně osobních údajů"
   },
   "NewsletterCampaign": {
+    "result_open": "Otevřeno",
+    "result_click": "Kliknutí na odkaz",
+    "result_blocked": "Blokováno",
     "openCampaigns": "Otevřít newsletterové kampaně",
     "campaignEntryDescription": "Připravte zprávu, zkontrolujte příjemce a potvrďte rozeslání.",
     "saveCollectionFirst": "Nejdřív uložte nastavení akce. Potom zde otevřete newsletterové kampaně.",

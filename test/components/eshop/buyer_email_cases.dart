@@ -7,6 +7,7 @@ import 'package:csv/csv.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
 import 'package:fstapp/components/eshop/db_orders.dart';
@@ -37,6 +38,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../support/fixtures/localization_log_fixture.dart';
 import '../../support/fixtures/widget_environment_fixture.dart';
+import '../../support/editor_file_drop.dart';
 
 const _batch = {
   'id': 'batch',
@@ -789,7 +791,7 @@ void main() {
     await tap(tester, newsletterContactsText('add'));
     final addresses = find.widgetWithText(
       TextField,
-      newsletterContactsText('addresses'),
+      newsletterContactsText('address'),
     );
     await tester.enterText(
       addresses,
@@ -803,12 +805,21 @@ void main() {
     await tap(tester, newsletterContactsText('confirmConsent'));
     await tap(tester, newsletterContactsText('import'));
     expect(imports, 0);
-    await tester.enterText(
-      addresses,
-      'email,consented_at,consent_source,Given,Family,Ignored\n'
-      'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
-    );
+    final dropRegion = find.byType(EditorFileDropRegion);
+    await tester.ensureVisible(dropRegion);
     await tester.pumpAndSettle();
+    await pluginDrop(tester, tester.getCenter(dropRegion), [
+      droppedFile(
+        'contacts.csv',
+        utf8.encode(
+          'email,consented_at,consent_source,Given,Family,Ignored\n'
+          'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
+        ),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('contacts.csv'), findsOneWidget);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     for (final (field, choice) in [
       ('firstName', '4 · Given'),
       ('lastName', '5 · Family'),
@@ -820,6 +831,7 @@ void main() {
       await tester.tap(find.text(choice).last);
       await tester.pumpAndSettle();
     }
+    await tap(tester, newsletterContactsText('confirmConsent'));
     await tap(tester, newsletterContactsText('import'));
     expect(imports, 1);
     expect(find.text('Eva'), findsOneWidget);
