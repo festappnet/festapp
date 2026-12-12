@@ -14,7 +14,7 @@ def render(source, port):
     source = replace_once(source, 'reverse_proxy 127.0.0.1:8000 {',
                           'reverse_proxy {args[0]} {')
     old_import = '\timport festapp_supabase_proxy'
-    if source.count(old_import + '\n') != 3:
+    if source.count(old_import + '\n') != 4:
         raise ValueError('Caddy proxy imports changed. Review the Auth route before rendering.')
     source = source.replace(old_import + '\n', old_import + ' 127.0.0.1:8000\n')
     source = replace_once(
