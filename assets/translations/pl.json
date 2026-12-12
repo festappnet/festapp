@@ -4174,6 +4174,21 @@
     "requestApproval": "Poproś o zgodę na Meta CAPI",
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
   },
+  "NewsletterLayouts": {
+    "layout": "Układ wiadomości",
+    "classic": "List",
+    "featured": "Zdjęcie główne",
+    "gallery": "Galeria",
+    "removePhotos": "Usuń zdjęcia",
+    "warning": "Zmiana układu usunie zdjęcia, które się w nim nie zmieszczą. Tekst pozostanie bez zmian.",
+    "alt": "Tekst alternatywny (opcjonalny)",
+    "action": "Dodaj przycisk z linkiem",
+    "label": "Tekst przycisku",
+    "url": "Adres docelowy (HTTPS)",
+    "invalidAction": "Wpisz tekst przycisku i link HTTPS bez danych logowania.",
+    "invalidImage": "Najpierw prześlij zdjęcie dla tego wydarzenia.",
+    "footer": "Dane organizatora zostaną dodane automatycznie. Link do rezygnacji z subskrypcji będzie aktywny dopiero w wiadomości dostarczonej odbiorcy."
+  },
   "NewsletterCampaign": {
     "result_open": "Otwarte",
     "result_click": "Kliknięto link",

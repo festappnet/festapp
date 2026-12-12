@@ -339,7 +339,17 @@ BEGIN
      VALUES(un,'aaa@example.invalid',clock_timestamp()) RETURNING id INTO alternate;
    PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'preferredSenderId',sender_id::text,
      'configured verified order sender wins over the alphabetical fallback');
-   result:=public.newsletter_command(actor,oc,'save',(argument-'senderId')||jsonb_build_object('campaignId',draft_id));
+   INSERT INTO public.images(link,unit) VALUES('https://img.festapp.net/images/unit-example.jpg',un);
+   BEGIN
+    PERFORM public.newsletter_command(actor,oc,'save',argument||jsonb_build_object(
+      'campaignId',draft_id,'imageUrls',jsonb_build_array('https://img.festapp.net/images/unit-example.jpg')));
+    RAISE EXCEPTION 'a newsletter draft accepted an image outside its occasion';
+   EXCEPTION WHEN SQLSTATE 'PT400' THEN
+    IF SQLERRM<>'newsletter_invalid_image' THEN RAISE; END IF;
+   END;
+   INSERT INTO public.images(link,occasion) VALUES('https://img.festapp.net/images/occasion-example.jpg',oc);
+   result:=public.newsletter_command(actor,oc,'save',(argument-'senderId')||jsonb_build_object(
+     'campaignId',draft_id,'imageUrls',jsonb_build_array('https://img.festapp.net/images/occasion-example.jpg')));
    PERFORM assert_eq(result->>'senderId',sender_id::text,'a new draft without an explicit sender selects the verified default');
    result:=public.newsletter_command(actor,oc,'save',argument||jsonb_build_object('campaignId',draft_id,'revision',1,'senderId',NULL));
    PERFORM assert_true(result->'senderId'='null'::jsonb,'explicit platform choice persists');

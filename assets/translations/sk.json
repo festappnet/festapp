@@ -4437,6 +4437,21 @@
     "consent": "Súhlasím so zasielaním noviniek a ponúk od organizátora {organizer} e-mailom. Súhlas môžem kedykoľvek odvolať.",
     "privacy": "Informácie o ochrane osobných údajov"
   },
+  "NewsletterLayouts": {
+    "layout": "Rozloženie e-mailu",
+    "classic": "List",
+    "featured": "Úvodná fotka",
+    "gallery": "Galéria",
+    "removePhotos": "Odobrať fotky",
+    "warning": "Pri zmene rozloženia sa odoberú fotky, ktoré sa doň nezmestia. Text zostane nezmenený.",
+    "alt": "Alternatívny text (nepovinný)",
+    "action": "Pridať tlačidlo s odkazom",
+    "label": "Text tlačidla",
+    "url": "Cieľová adresa (HTTPS)",
+    "invalidAction": "Zadajte text tlačidla a odkaz HTTPS bez prihlasovacích údajov.",
+    "invalidImage": "Najprv nahrajte fotku k tomuto podujatiu.",
+    "footer": "Údaje o organizátorovi sa doplnia automaticky. Odkaz na odhlásenie bude fungovať až v e-maile doručenom príjemcovi."
+  },
   "NewsletterCampaign": {
     "result_open": "Otvorené",
     "result_click": "Kliknutie na odkaz",

@@ -197,7 +197,8 @@ Deno.serve(async (req) => {
   ) return invalid();
   try {
     if (action === "save") {
-      const draft = normalizeNewsletterDraft(payload.draft);
+      const submitted = payload.draft;
+      const draft = normalizeNewsletterDraft(submitted);
       if (
         !draft || typeof payload.title !== "string" ||
         payload.title.length > 160 ||
@@ -210,8 +211,30 @@ Deno.serve(async (req) => {
           typeof id === "number" && Number.isSafeInteger(id) && id > 0
         )
       ) return invalid();
+      if (payload.revision > 0 && !Object.hasOwn(submitted, "layout")) {
+        // The previous composer only sends subject and body. Preserve the
+        // design of drafts it edits, using the same scoped revision check.
+        const existing = await supabaseAdmin.rpc("newsletter_command", {
+          p_actor: actor,
+          p_occasion: occasionId,
+          p_action: "get",
+          p_input: { campaignId: payload.campaignId },
+        });
+        if (existing.error && !/^PT(?:403|404)$/.test(existing.error.code)) {
+          throw existing.error;
+        }
+        if (existing.data?.revision === payload.revision) {
+          const saved = await openEmail<NewsletterDraft>(existing.data.content);
+          draft.layout ??= saved.layout;
+          draft.images ??= saved.images;
+          draft.action ??= saved.action;
+        }
+      }
       delete payload.draft;
       payload.content = await sealEmail(draft);
+      if (draft.images?.length) {
+        payload.imageUrls = draft.images.map((image) => image.url);
+      }
       payload.contentHash = await emailPayloadHash(JSON.stringify(draft));
     }
     const { data, error } = await supabaseAdmin.rpc("newsletter_command", {
@@ -238,6 +261,7 @@ Deno.serve(async (req) => {
         preview: {
           html: preview.html,
           wrapperHtml: context.wrapperHtml,
+          imageSources: draft.images?.map((image) => image.url) ?? [],
           text: preview.text,
           subject: preview.subject,
           from: preview.from,

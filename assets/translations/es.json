@@ -6319,6 +6319,21 @@
     "retry": "El envío falló temporalmente; hay otro intento programado.",
     "invalid": "Introduzca un valor válido."
   },
+  "NewsletterLayouts": {
+    "layout": "Diseño del correo",
+    "classic": "Carta",
+    "featured": "Foto de portada",
+    "gallery": "Galería",
+    "removePhotos": "Quitar fotos",
+    "warning": "El cambio de diseño quitará las fotos que no quepan. El texto se conservará.",
+    "alt": "Texto alternativo (opcional)",
+    "action": "Añadir un botón con enlace",
+    "label": "Texto del botón",
+    "url": "Dirección de destino (HTTPS)",
+    "invalidAction": "Introduce el texto del botón y un enlace HTTPS sin credenciales.",
+    "invalidImage": "Primero sube la foto a este evento.",
+    "footer": "Los datos del organizador se añaden automáticamente. El enlace para darse de baja solo funciona en el correo que recibe cada destinatario."
+  },
   "NewsletterCampaign": {
     "result_open": "Abierto",
     "result_click": "Clic en el enlace",

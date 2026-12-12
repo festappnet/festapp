@@ -6420,6 +6420,21 @@
     "consent": "Souhlasím se zasíláním novinek a nabídek od pořadatele {organizer} e-mailem. Souhlas mohu kdykoli odvolat.",
     "privacy": "Informace o ochraně osobních údajů"
   },
+  "NewsletterLayouts": {
+    "layout": "Rozvržení e-mailu",
+    "classic": "Dopis",
+    "featured": "Úvodní fotka",
+    "gallery": "Galerie",
+    "removePhotos": "Odebrat fotky",
+    "warning": "Při změně rozvržení se odeberou fotky, které se do něj nevejdou. Text zůstane beze změny.",
+    "alt": "Alternativní text (nepovinný)",
+    "action": "Přidat tlačítko s odkazem",
+    "label": "Text tlačítka",
+    "url": "Cílová adresa (HTTPS)",
+    "invalidAction": "Zadejte text tlačítka a odkaz HTTPS bez přihlašovacích údajů.",
+    "invalidImage": "Nejdřív nahrajte fotku k této akci.",
+    "footer": "Údaje o pořadateli se doplní automaticky. Odkaz pro odhlášení bude fungovat až v e-mailu doručeném příjemci."
+  },
   "NewsletterCampaign": {
     "result_open": "Otevřeno",
     "result_click": "Kliknutí na odkaz",

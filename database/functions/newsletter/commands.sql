@@ -236,6 +236,17 @@ BEGIN
   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
  END IF;
  IF p_action='save' THEN
+  IF p_input?'imageUrls' THEN
+   IF jsonb_typeof(p_input->'imageUrls') IS DISTINCT FROM 'array' THEN
+    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
+   END IF;
+   IF jsonb_array_length(p_input->'imageUrls')>3 OR EXISTS (
+    SELECT FROM jsonb_array_elements_text(p_input->'imageUrls') image(url)
+    WHERE NOT EXISTS (SELECT FROM public.images i WHERE i.occasion=o.id AND i.link=image.url)
+   ) THEN
+    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
+   END IF;
+  END IF;
   v_title:=btrim(p_input->>'title');
   -- Explicit null means the platform sender. Omitting the field on an edit
   -- must preserve the original choice, including an older platform draft.

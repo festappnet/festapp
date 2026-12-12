@@ -2297,7 +2297,8 @@
     },
     {
       "migration": "20261212222000_newsletter_save_contacts.sql",
-      "active": true,
+      "sha256": "9256a00a49f8da14c13c61eba4986a11b7183e066bf852b1310502e7091ed74e",
+      "checkSources": true,
       "header": "-- Persist staged newsletter contact changes in one organizer-scoped transaction.",
       "sources": [
         "newsletter/save_contacts.sql",
@@ -2324,6 +2325,19 @@
       "privilegeSelectors": {
         "eshop_forms/contribution_settings.sql": [
           "public.validate_contribution_settings_internal(jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261213001000_newsletter_layout_images.sql",
+      "active": true,
+      "header": "-- Restrict newsletter campaign images to the authorized occasion.",
+      "sources": [
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_command"
         ]
       }
     }
