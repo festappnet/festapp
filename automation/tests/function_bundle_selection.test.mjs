@@ -171,6 +171,41 @@ test('exact Meta Purchase sender replacement preserves the installed lock and re
  assert.notEqual(plan().status,0);
 });
 
+test('exact newsletter replacement requires unchanged imports and preserves all other installed bytes', t => {
+    const f = fixture(t), entry = 'newsletter/index.ts';
+    for (const root of [f.base, f.source]) mkdirSync(join(root, 'newsletter'));
+    const dependency = 'import "../_shared/common.ts";';
+    writeFileSync(join(f.base, entry), dependency + ' export const revision = 1;');
+    writeFileSync(join(f.source, '_shared/common.ts'), 'export const value = 2;');
+    const original = JSON.parse(f.run('inventory', []).stdout);
+    const inventory = join(f.root, 'base.json');
+    writeFileSync(inventory, JSON.stringify(original));
+    const plan = modules => spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
+        '--base', inventory, '--shared-modules', modules], { encoding: 'utf8' });
+    const stage = (folder, imports) => {
+        writeFileSync(join(f.source, entry), imports + ' export const revision = 2;');
+        const selected = plan(entry);
+        assert.equal(selected.status, 0, selected.stderr);
+        const target = join(f.root, folder);
+        mkdirSync(join(target, 'newsletter'), { recursive: true });
+        cpSync(join(f.source, entry), join(target, entry));
+        writeFileSync(f.manifest, JSON.stringify({ exact_shared_replacement: JSON.parse(selected.stdout) }));
+        return f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest]);
+    };
+    const accepted = stage('accepted', dependency);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    const after = spawnSync('python3', [script, 'inventory', '--root', join(f.root, 'accepted')], { encoding: 'utf8' });
+    assert.equal(after.status, 0, after.stderr);
+    const files = JSON.parse(after.stdout).files;
+    assert.notEqual(files[entry], original.files[entry]);
+    assert.deepEqual(files, { ...original.files, [entry]: files[entry] });
+    assert.match(stage('removed', '').stderr, /Exact newsletter replacement changes dependencies/);
+    assert.match(stage('added', dependency + ' import "../_shared/unrelated.ts";').stderr,
+        /Exact newsletter replacement changes dependencies/);
+    assert.match(plan(entry + ',_shared/common.ts').stderr, /must be staged alone/);
+    assert.match(plan('beta/index.ts').stderr, /existing allowed runtime file/);
+});
+
 test('exact organizer contact replacement preserves the installed lock and imports', t => {
  const f=fixture(t), intent='organizer-contact/contact_intent.ts';
  for (const root of [f.base, f.source]) mkdirSync(join(root, 'organizer-contact'));
