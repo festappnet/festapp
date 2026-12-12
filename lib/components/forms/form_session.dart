@@ -240,7 +240,10 @@ class FormSession extends ChangeNotifier {
       final options = ContributionOptions(
         settings, (totalPrice * 100).round(), nextCurrency,
       );
-      if (changedCurrency ||
+      if (controller.usesContributionDefault(contributionField)) {
+        controller.syncContributionDefault(contributionField, options);
+        amount = contributionField.getValue(formKey) as double? ?? 0;
+      } else if (changedCurrency ||
           (!settings.allowCustom && !options.accepts((amount * 100).round()))) {
         amount = 0;
         formKey.currentState?.fields[contributionField.id.toString()]

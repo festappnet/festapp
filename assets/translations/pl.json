@@ -1,5 +1,16 @@
 {
   "FormContribution": {
+    "autoPresets": "Przelicz propozycje po zmianie maksimum lub kroku",
+    "duplicateLevels": "Każdą wartość wpisz tylko raz.",
+    "preselect": "Wybierz domyślną wpłatę",
+    "defaultHint": "Kupujący zobaczą tę wartość na początku i mogą ją zmienić.",
+    "noDefault": "Na początku nie wybrano żadnej wpłaty.",
+    "defaultPercent": "Domyślny procent",
+    "defaultAmount": "Domyślna kwota",
+    "midpoint": "Ustaw środkową wartość",
+    "invalidDefault": "Wpisz dodatnią wartość dostępną w podglądzie.",
+    "lastPreview": "Podgląd pokazuje ostatnie prawidłowe ustawienia.",
+    "usePreview": "Ustaw wybór z podglądu jako domyślny",
     "preview": "Podgląd dla kupującego",
     "example": "Przykładowa suma przed rabatem wynosi {subtotal}.",
     "orderScope": "Wpłata jest doliczana raz do całego zamówienia. Ceny biletów pozostają bez zmian.",

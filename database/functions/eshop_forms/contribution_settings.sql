@@ -7,12 +7,13 @@ DECLARE
  v_max numeric;
  v_step numeric;
  v_amount numeric;
+ v_default numeric;
  v_note record;
 BEGIN
  IF p_settings IS NULL THEN RETURN; END IF;
  IF jsonb_typeof(p_settings) IS DISTINCT FROM 'object'
     OR NOT p_settings ?& ARRAY['presentation','basis','allowCustom','presets','max','step']
-    OR (p_settings - ARRAY['presentation','basis','allowCustom','presets','max','step','showSliderPoints','impact']) <> '{}'::jsonb
+    OR (p_settings - ARRAY['presentation','basis','allowCustom','presets','max','step','showSliderPoints','impact','defaultLevel','autoPresets']) <> '{}'::jsonb
     OR coalesce(p_settings->>'presentation','') NOT IN ('presets','slider','both')
     OR coalesce(p_settings->>'basis','') NOT IN ('percent','fixed')
     OR jsonb_typeof(p_settings->'allowCustom') IS DISTINCT FROM 'boolean'
@@ -20,6 +21,8 @@ BEGIN
     OR jsonb_typeof(p_settings->'max') IS DISTINCT FROM 'number'
     OR jsonb_typeof(p_settings->'step') IS DISTINCT FROM 'number'
     OR (p_settings ? 'showSliderPoints' AND jsonb_typeof(p_settings->'showSliderPoints') IS DISTINCT FROM 'boolean')
+    OR (p_settings ? 'autoPresets' AND jsonb_typeof(p_settings->'autoPresets') IS DISTINCT FROM 'boolean')
+    OR (p_settings ? 'defaultLevel' AND jsonb_typeof(p_settings->'defaultLevel') IS DISTINCT FROM 'number')
     OR (p_settings ? 'impact' AND jsonb_typeof(p_settings->'impact') IS DISTINCT FROM 'object') THEN
   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
    'message','Invalid contribution settings')::text;
@@ -50,6 +53,20 @@ BEGIN
   END IF;
   v_previous := v_amount;
  END LOOP;
+ IF p_settings ? 'defaultLevel' THEN
+  v_default := (p_settings->>'defaultLevel')::numeric;
+  IF v_default NOT BETWEEN 1 AND v_limit OR v_default <> trunc(v_default)
+     OR NOT (
+      (p_settings->>'presentation' IN ('presets','both') AND EXISTS (
+       SELECT 1 FROM jsonb_array_elements_text(p_settings->'presets') level
+       WHERE level::numeric=v_default
+      ))
+      OR (p_settings->>'presentation' IN ('slider','both') AND v_default <= v_max AND mod(v_default,v_step)=0)
+     ) THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Choose an offered default contribution level')::text;
+  END IF;
+ END IF;
  FOR v_note IN SELECT key,value FROM jsonb_each(p_settings->'impact') LOOP
   IF jsonb_typeof(v_note.value) IS DISTINCT FROM 'string'
      OR length(btrim(v_note.value #>> '{}')) NOT BETWEEN 1 AND 240

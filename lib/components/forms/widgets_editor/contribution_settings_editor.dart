@@ -138,15 +138,46 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return null;
   }
 
+  String? get levelsError {
+    if (validLevels) return null;
+    if (levels.every((value) => value > 0) &&
+        levels.toSet().length < levels.length) {
+      return FormStrings.contributionDuplicateLevels;
+    }
+    return FormStrings.contributionInvalidLevels(limit);
+  }
+
   String? get draftError {
     if (showPresets && !validLevels) {
-      return FormStrings.contributionInvalidLevels(limit);
+      return levelsError;
     }
     if (showSlider) return rangeError;
     return null;
   }
 
-  ContributionSettings currentSettings() {
+  String? get defaultError {
+    if (!amounts.defaultEnabled || draftError != null) return null;
+    final value = parse(amounts.initialLevel.text);
+    return currentSettings(includeDefault: false).acceptsDefaultLevel(value)
+        ? null
+        : FormStrings.contributionInvalidDefault;
+  }
+
+  void updateSuggestions({bool rangeChanged = false}) {
+    if (rangeChanged && validRange && amounts.automatic) {
+      presets.text = ContributionSettings.recommendedLevels(
+        parse(maximum.text),
+        parse(step.text),
+      ).join(', ');
+    }
+    if (draftError == null && amounts.followMidpoint) {
+      amounts.initialLevel.text = currentSettings(includeDefault: false)
+          .suggestedDefaultLevel
+          .toString();
+    }
+  }
+
+  ContributionSettings currentSettings({bool includeDefault = true}) {
     // Inactive controls may contain unfinished edits. Persist only valid values.
     final savedLevels = validLevels ? levels : defaults.presets;
     return ContributionSettings(
@@ -154,6 +185,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       basis: basis,
       allowCustom: custom,
       presets: savedLevels,
+      autoPresets: amounts.autoPresets,
+      defaultLevel: includeDefault && amounts.defaultEnabled
+          ? parse(amounts.initialLevel.text)
+          : null,
       showSliderPoints: showSlider && showPoints,
       impact: {
         for (final level in savedLevels)
@@ -167,7 +202,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   void save() {
-    if (!form.currentState!.validate() || draftError != null) return;
+    if (!form.currentState!.validate() ||
+        draftError != null ||
+        defaultError != null) {
+      return;
+    }
     Navigator.pop(context, currentSettings());
   }
 
@@ -215,7 +254,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             ],
             presentation,
             _presentation,
-            (value) => presentation = value,
+            (value) {
+              presentation = value;
+              updateSuggestions();
+            },
           ),
           const SizedBox(height: 12),
           choices(
@@ -235,22 +277,35 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               contentPadding: EdgeInsets.zero,
               title: Text(FormStrings.contributionShowSliderPoints),
               value: showPoints,
-              onChanged: (value) =>
-                  setState(() => points[presentation] = value),
+              onChanged: (value) => setState(() {
+                points[presentation] = value;
+                updateSuggestions();
+              }),
             ),
           const SizedBox(height: 12),
+          if (showSlider && showPresets)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(FormStrings.contributionAutoPresets),
+              value: amounts.automatic,
+              onChanged: (enabled) => setState(() {
+                amounts.autoPresets = enabled;
+                updateSuggestions(rangeChanged: enabled);
+              }),
+            ),
           if (showPresets)
             TextFormField(
               controller: presets,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                amounts.autoPresets = false;
+                updateSuggestions();
+              }),
               decoration: InputDecoration(
                 labelText: FormStrings.contributionLevels,
                 suffixText: suffix,
                 errorMaxLines: 4,
               ),
-              validator: (_) => validLevels
-                  ? null
-                  : FormStrings.contributionInvalidLevels(limit),
+              validator: (_) => levelsError,
             ),
           if (showSlider) ...[
             const SizedBox(height: 12),
@@ -260,7 +315,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 Expanded(
                   child: TextFormField(
                     controller: maximum,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) =>
+                        setState(() => updateSuggestions(rangeChanged: true)),
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: FormStrings.contributionMax,
@@ -272,7 +328,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 Expanded(
                   child: TextFormField(
                     controller: step,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) =>
+                        setState(() => updateSuggestions(rangeChanged: true)),
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: FormStrings.contributionStep,
@@ -294,6 +351,44 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   : const SizedBox.shrink(),
             ),
           ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(FormStrings.contributionPreselect),
+            subtitle: Text(
+              amounts.defaultEnabled
+                  ? FormStrings.contributionDefaultHint
+                  : FormStrings.contributionNoDefault,
+            ),
+            value: amounts.defaultEnabled,
+            onChanged: (enabled) => setState(() {
+              amounts.defaultEnabled = enabled;
+              updateSuggestions();
+            }),
+          ),
+          if (amounts.defaultEnabled)
+            TextFormField(
+              controller: amounts.initialLevel,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() => amounts.followMidpoint = false),
+              decoration: InputDecoration(
+                labelText: basis == ContributionBasis.percent
+                    ? FormStrings.contributionDefaultPercent
+                    : FormStrings.contributionDefaultAmount,
+                suffixText: suffix,
+                errorMaxLines: 4,
+                suffixIcon: IconButton(
+                  tooltip: FormStrings.contributionMidpoint,
+                  icon: const Icon(Icons.restore),
+                  onPressed: draftError != null
+                      ? null
+                      : () => setState(() {
+                          amounts.followMidpoint = true;
+                          updateSuggestions();
+                        }),
+                ),
+              ),
+              validator: (_) => defaultError,
+            ),
           if (showPresets && validLevels)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -312,7 +407,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     minLines: 1,
                     maxLines: 3,
                     maxLength: 240,
-                    onChanged: (text) => setState(() => impact[level] = text),
+                    onChanged: (text) => setState(() {
+                      impact[level] = text;
+                      if (text.trim().isNotEmpty) amounts.autoPresets = false;
+                    }),
                     validator: (value) => (value?.runes.length ?? 0) > 240
                         ? FormStrings.contributionImpactTooLong
                         : null,
@@ -334,7 +432,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget preview(BuildContext context) {
-    final error = draftError;
+    final valid = draftError == null;
+    if (valid) {
+      amounts.preview = currentSettings(includeDefault: defaultError == null);
+    }
+    final settings = amounts.preview;
     final subtotal = smallUnits ? 50.0 : 1000.0;
     final theme = Theme.of(context);
     return Column(
@@ -345,36 +447,47 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           FormStrings.contributionPreview,
           style: theme.textTheme.titleMedium,
         ),
-        if (error != null)
-          Text(error, style: TextStyle(color: theme.colorScheme.error))
-        else ...[
-          if (basis == ContributionBasis.percent)
-            Text(
-              FormStrings.contributionExample(
-                Utilities.formatPrice(
-                  context,
-                  subtotal,
-                  currencyCode: widget.editor.currency,
-                ),
+        if (!valid)
+          Text(
+            FormStrings.contributionLastPreview,
+            style: theme.textTheme.bodySmall,
+          ),
+        if (settings.percent)
+          Text(
+            FormStrings.contributionExample(
+              Utilities.formatPrice(
+                context,
+                subtotal,
+                currencyCode: widget.editor.currency,
               ),
             ),
-          const SizedBox(height: 8),
-          _BuyerPreview(
-            key: ValueKey((
-              basis,
-              presentation,
-              showPoints,
-              custom,
-              presets.text,
-              maximum.text,
-              step.text,
-            )),
-            settings: currentSettings(),
-            currency: widget.editor.currency,
-            subtotal: subtotal,
-            field: widget.editor.field,
           ),
-        ],
+        const SizedBox(height: 8),
+        _BuyerPreview(
+          key: ValueKey((
+            basis,
+            settings.presentation,
+            settings.showSliderPoints,
+            settings.allowCustom,
+            settings.presets.join(','),
+            settings.max,
+            settings.step,
+            settings.defaultLevel,
+          )),
+          settings: settings,
+          onSetDefault: valid
+              ? (level) => setState(() {
+                  amounts.defaultEnabled = level > 0;
+                  if (level > 0) {
+                    amounts.followMidpoint = false;
+                    amounts.initialLevel.text = level.toString();
+                  }
+                })
+              : null,
+          currency: widget.editor.currency,
+          subtotal: subtotal,
+          field: widget.editor.field,
+        ),
       ],
     );
   }
@@ -431,7 +544,24 @@ class _Amounts {
     : presets = TextEditingController(text: settings.presets.join(', ')),
       maximum = TextEditingController(text: settings.max.toString()),
       step = TextEditingController(text: settings.step.toString()),
-      impact = Map.of(settings.impact);
+      impact = Map.of(settings.impact),
+      autoPresets = settings.autoPresets,
+      inferredAutomatic = settings.automaticPresets,
+      preview = settings,
+      initialLevel = TextEditingController(
+        text: (settings.defaultLevel ?? settings.suggestedDefaultLevel)
+            .toString(),
+      ),
+      defaultEnabled = settings.defaultLevel != null,
+      followMidpoint = settings.defaultLevel == null;
+
+  bool? autoPresets;
+  final bool inferredAutomatic;
+  bool get automatic => autoPresets ?? inferredAutomatic;
+  ContributionSettings preview;
+  final TextEditingController initialLevel;
+  bool defaultEnabled;
+  bool followMidpoint;
 
   final TextEditingController presets;
   final TextEditingController maximum;
@@ -439,6 +569,7 @@ class _Amounts {
   final Map<int, String> impact;
 
   void dispose() {
+    initialLevel.dispose();
     presets.dispose();
     maximum.dispose();
     step.dispose();
@@ -452,18 +583,22 @@ class _BuyerPreview extends StatefulWidget {
     required this.field,
     required this.currency,
     required this.subtotal,
+    required this.onSetDefault,
   });
 
   final ContributionSettings settings;
   final FormFieldDefinition? field;
   final String currency;
   final double subtotal;
+  final ValueChanged<int>? onSetDefault;
 
   @override
   State<_BuyerPreview> createState() => _BuyerPreviewState();
 }
 
 class _BuyerPreviewState extends State<_BuyerPreview> {
+  int? selectedLevel;
+
   // Buyer input and validation live outside the organizer's settings form.
   final controller = FormHolderController(
     globalKey: GlobalKey<FormBuilderState>(),
@@ -483,14 +618,31 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
     );
     final holder = FormHolder(fields: [field], isCardDesign: true)
       ..controller = controller;
-    return FormBuilder(
-      key: controller.globalKey,
-      child: FormHelper.createFormField(
-        context,
-        controller.globalKey,
-        holder,
-        field,
-      ),
+    final selection = selectedLevel;
+    return Column(
+      children: [
+        FormBuilder(
+          key: controller.globalKey,
+          child: FormHelper.createFormField(
+            context,
+            controller.globalKey,
+            holder,
+            field,
+            onContributionLevelChanged: (level) =>
+                setState(() => selectedLevel = level),
+          ),
+        ),
+        TextButton.icon(
+          icon: const Icon(Icons.check_circle_outline),
+          label: Text(FormStrings.contributionUsePreview),
+          onPressed:
+              selection == null ||
+                  widget.onSetDefault == null ||
+                  selection == (widget.settings.defaultLevel ?? 0)
+              ? null
+              : () => widget.onSetDefault!(selection),
+        ),
+      ],
     );
   }
 }

@@ -383,7 +383,9 @@ class FormHelper {
       BuildContext context,
       GlobalKey<FormBuilderState> formKey,
       FormHolder formHolder,
-      FieldHolder field) {
+      FieldHolder field, {
+      ValueChanged<int?>? onContributionLevelChanged,
+    }) {
     final bool isRequiredField = field.isRequired;
     switch (field.fieldType) {
       case FormMetadata.fieldTypeContribution:
@@ -396,7 +398,11 @@ class FormHelper {
         return buildCardWrapperDesign(
           context: context,
           fieldHolder: field,
-          content: ContributionField(field: field, controller: formHolder.controller!),
+          content: ContributionField(
+            field: field,
+            controller: formHolder.controller!,
+            onLevelChanged: onContributionLevelChanged,
+          ),
         );
       case FormMetadata.fieldTypeText:
         field.title = Utilities.replaceIfNullOrEmpty(field.title, textLabel());

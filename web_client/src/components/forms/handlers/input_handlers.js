@@ -35,7 +35,10 @@ export class StandardInputHandler extends InputHandler {
         }
 
         // UPDATE STATE
-        if (['select_one', 'select_many'].includes(field.type)) {
+        if (field.type === 'contribution') {
+            session.markContributionEdited(fieldId);
+            session.state.fields.set(String(fieldId), val ?? '');
+        } else if (['select_one', 'select_many'].includes(field.type)) {
             session.state.fields.set(String(fieldId), val ?? (field.type === 'select_many' ? [] : ''));
         } else if (val) {
             session.state.fields.set(String(fieldId), val);

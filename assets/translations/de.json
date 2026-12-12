@@ -1,5 +1,16 @@
 {
   "FormContribution": {
+    "autoPresets": "Vorgaben bei Änderung des Höchstwerts oder der Schrittweite neu berechnen",
+    "duplicateLevels": "Geben Sie jeden Wert nur einmal ein.",
+    "preselect": "Beitrag vorauswählen",
+    "defaultHint": "Käufer sehen zuerst diesen Wert und können ihn ändern.",
+    "noDefault": "Zu Beginn ist kein Beitrag ausgewählt.",
+    "defaultPercent": "Voreingestellter Prozentsatz",
+    "defaultAmount": "Voreingestellter Betrag",
+    "midpoint": "Mittleren Wert verwenden",
+    "invalidDefault": "Geben Sie einen positiven Wert aus der Vorschau ein.",
+    "lastPreview": "Die Vorschau zeigt die letzten gültigen Einstellungen.",
+    "usePreview": "Auswahl in der Vorschau als Standard übernehmen",
     "preview": "Käuferansicht",
     "example": "Die beispielhafte Zwischensumme vor Rabatt beträgt {subtotal}.",
     "orderScope": "Der Beitrag wird einmal pro Bestellung hinzugefügt. Die Ticketpreise bleiben gleich.",

@@ -31,6 +31,25 @@ const defaultSettings = {
     allowCustom: true,
 };
 
+function levelAmount(level, percentBased, subtotalMinor, currency) {
+    if (!level) return 0;
+    if (!percentBased) return level;
+    if (subtotalMinor <= 0) return 0;
+    return currency === 'CZK'
+        ? Math.max(1, Math.round(subtotalMinor * level / 10_000))
+        : Math.round(subtotalMinor * level / 100) / 100;
+}
+
+export function defaultContributionAmount(settings, subtotal, currency) {
+    const level = settings?.defaultLevel;
+    if (!Number.isInteger(level) || level <= 0) return 0;
+    const onPreset = settings.presentation !== 'slider' && settings.presets?.includes(level);
+    const onSlider = settings.presentation !== 'presets' && level <= settings.max && level % settings.step === 0;
+    if (!onPreset && !onSlider) return 0;
+    const amount = levelAmount(level, settings.basis === 'percent', Math.round(subtotal * 100), currency);
+    return amount > 0 && amount <= 1_000_000 ? amount : 0;
+}
+
 export function buildContribution(field, session, onInteraction) {
     const settings = field.data?.contribution ?? defaultSettings;
     const percentBased = settings.basis === 'percent';
@@ -92,6 +111,7 @@ export function buildContribution(field, session, onInteraction) {
     const bounds = adjustment.querySelector('.contribution-bounds');
     const result = summary.querySelector('output');
     let editing = false;
+    session.registerContributionDefault(field);
     input.value = field.value ?? '';
     slider.step = String(settings.step);
     const percent = new Intl.NumberFormat(LocalizationService.currentLocale, {style: 'percent'});
@@ -99,14 +119,7 @@ export function buildContribution(field, session, onInteraction) {
     let subtotal;
     let chosenLevel = 0;
     let offered = [];
-    const amountFor = rate => {
-        if (rate === 0) return 0;
-        if (!percentBased) return rate;
-        if (subtotal <= 0) return 0;
-        return currency === 'CZK'
-            ? Math.max(1, Math.round(subtotal * rate / 10_000))
-            : Math.round(subtotal * rate / 100) / 100;
-    };
+    const amountFor = rate => levelAmount(rate, percentBased, subtotal, currency);
     const money = amount => formatPrice(amount, currency, 2, LocalizationService.currentLocale);
     const rateText = rate => percentBased
         ? `${percent.format(rate / 100)} · ${money(amountFor(rate))}`
@@ -199,10 +212,20 @@ export function buildContribution(field, session, onInteraction) {
         });
         return button;
     };
+    const syncAutomaticAmount = () => {
+        if (!session.usesContributionDefault(field.id)) return false;
+        input.value = session.state.fields.get(String(field.id)) ?? '';
+        chosenLevel = input.value ? settings.defaultLevel : 0;
+        slider.value = String(chosenLevel);
+        return true;
+    };
     const updatePresets = () => {
         const {currency: nextCurrency, totalPrice, contribution = 0} = session.state;
         const nextSubtotal = Math.round((totalPrice - contribution) * 100);
-        if (nextCurrency === currency && nextSubtotal === subtotal) return;
+        if (nextCurrency === currency && nextSubtotal === subtotal) {
+            if (syncAutomaticAmount()) validate();
+            return;
+        }
 
         const currencyChanged = currency != null && currency !== nextCurrency;
         currency = nextCurrency;
@@ -248,13 +271,14 @@ export function buildContribution(field, session, onInteraction) {
         choices.replaceChildren(...offered.map(buttonFor));
         choices.hidden = offered.length === 0;
 
+        const automatic = syncAutomaticAmount();
         const amount = contributionAmount(input.value, currency);
         const permitted = amount == null || amount === 0 || offered.some(option => option.amount === amount)
             || (maxRate > 0 && (percentBased
                 ? Array.from({length: maxRate / settings.step}, (_, i) => (i + 1) * settings.step)
                     .some(rate => amountFor(rate) === amount)
                 : amount <= maxRate && amount % settings.step === 0));
-        if ((currencyChanged || (!settings.allowCustom && !permitted)) && input.value !== '') setAmount(0);
+        if (!automatic && (currencyChanged || (!settings.allowCustom && !permitted)) && input.value !== '') setAmount(0);
         validate();
     };
     const finishEditing = () => {

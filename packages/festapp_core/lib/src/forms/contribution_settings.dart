@@ -20,6 +20,8 @@ class ContributionSettings {
   final int step;
   final bool showSliderPoints;
   final Map<int, String> impact;
+  final int? defaultLevel;
+  final bool? autoPresets;
 
   static const defaults = ContributionSettings._(
     ContributionPresentation.both,
@@ -30,6 +32,8 @@ class ContributionSettings {
     1,
     true,
     {},
+    null,
+    null,
   );
 
   const ContributionSettings._(
@@ -41,6 +45,8 @@ class ContributionSettings {
     this.step,
     this.showSliderPoints,
     this.impact,
+    this.defaultLevel,
+    this.autoPresets,
   );
 
   bool get showPresets =>
@@ -51,6 +57,43 @@ class ContributionSettings {
       step > 0 && levels.every((value) => value <= max && value % step == 0);
   bool get showSlider => presentation != ContributionPresentation.presets;
   bool get percent => basis == ContributionBasis.percent;
+
+  bool get automaticPresets {
+    if (autoPresets != null) return autoPresets!;
+    if (impact.isNotEmpty) return false;
+    final recommended = recommendedLevels(max, step);
+    return presets.length == recommended.length &&
+        presets.indexed.every((entry) => entry.$2 == recommended[entry.$1]);
+  }
+
+  /// Up to three balanced, distinct positions inside the slider range.
+  static List<int> recommendedLevels(int max, int step) {
+    if (step <= 0 || max < step || max % step != 0) return const [];
+    final divisions = max ~/ step;
+    if (divisions <= 3) {
+      return [
+        for (var index = 1; index < divisions; index++) index * step,
+        if (divisions == 1) step,
+      ];
+    }
+    final quarter = (divisions + 2) ~/ 4;
+    return [
+      quarter * step,
+      ((divisions + 1) ~/ 2) * step,
+      (divisions - quarter) * step,
+    ];
+  }
+
+  int get suggestedDefaultLevel {
+    if (showSlider) return ((max ~/ step + 1) ~/ 2) * step;
+    return presets[presets.length ~/ 2];
+  }
+
+  bool acceptsDefaultLevel(int level) =>
+      level > 0 &&
+      ((presentation != ContributionPresentation.slider &&
+              presets.contains(level)) ||
+          (showSlider && level <= max && level % step == 0));
 
   static int limit(ContributionBasis basis) =>
       basis == ContributionBasis.percent ? 100 : 1000000;
@@ -77,6 +120,8 @@ class ContributionSettings {
     required int step,
     bool? showSliderPoints,
     Map<int, String> impact = const {},
+    int? defaultLevel,
+    bool? autoPresets,
   }) {
     final points =
         showSliderPoints ?? presentation == ContributionPresentation.both;
@@ -93,7 +138,7 @@ class ContributionSettings {
         )) {
       throw const FormatException('Invalid contribution settings');
     }
-    return ContributionSettings._(
+    final settings = ContributionSettings._(
       presentation,
       basis,
       allowCustom,
@@ -102,7 +147,13 @@ class ContributionSettings {
       step,
       points,
       Map.unmodifiable(impact),
+      defaultLevel,
+      autoPresets,
     );
+    if (defaultLevel != null && !settings.acceptsDefaultLevel(defaultLevel)) {
+      throw const FormatException('Invalid default contribution level');
+    }
+    return settings;
   }
 
   factory ContributionSettings.fromData(dynamic data) {
@@ -123,6 +174,10 @@ class ContributionSettings {
       max: integer(raw['max']),
       step: integer(raw['step']),
       showSliderPoints: raw['showSliderPoints'],
+      defaultLevel: raw['defaultLevel'] == null
+          ? null
+          : integer(raw['defaultLevel'] as num),
+      autoPresets: raw['autoPresets'] as bool?,
       impact: Map<String, String>.from(
         raw['impact'] ?? {},
       ).map((key, value) => MapEntry(int.parse(key), value)),
@@ -138,6 +193,8 @@ class ContributionSettings {
         max == defaults.max &&
         step == defaults.step &&
         showSliderPoints == defaults.showSliderPoints &&
+        defaultLevel == null &&
+        autoPresets == null &&
         impact.isEmpty &&
         presets.length == defaults.presets.length &&
         presets.indexed.every(
@@ -161,6 +218,8 @@ class ContributionSettings {
       'showSliderPoints': showSliderPoints,
     if (impact.isNotEmpty)
       'impact': impact.map((key, value) => MapEntry(key.toString(), value)),
+    if (defaultLevel != null) 'defaultLevel': defaultLevel,
+    if (autoPresets != null) 'autoPresets': autoPresets,
   };
 }
 
@@ -207,6 +266,14 @@ class ContributionOptions {
   }
 
   bool get available => sliderMax > 0 || levels.isNotEmpty;
+
+  int get defaultAmountMinor {
+    final level = settings.defaultLevel;
+    if (level == null) return 0;
+    final amount = amountFor(level);
+    if (amount <= 0 || amount > 100000000) return 0;
+    return amount;
+  }
 
   bool accepts(int minor) {
     if (minor < 0 ||

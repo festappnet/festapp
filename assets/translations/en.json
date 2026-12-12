@@ -1,5 +1,16 @@
 {
   "FormContribution": {
+    "autoPresets": "Recalculate presets when the maximum or step changes",
+    "duplicateLevels": "Enter each preset only once.",
+    "preselect": "Preselect a contribution",
+    "defaultHint": "Buyers see this value first and can change it.",
+    "noDefault": "Buyers start with no contribution.",
+    "defaultPercent": "Default percentage",
+    "defaultAmount": "Default amount",
+    "midpoint": "Use the middle value",
+    "invalidDefault": "Enter a positive value available in the preview.",
+    "lastPreview": "The preview shows the last valid settings.",
+    "usePreview": "Use preview selection as default",
     "preview": "Buyer preview",
     "example": "Sample subtotal before discounts is {subtotal}.",
     "orderScope": "The contribution is added once per order. Ticket prices stay the same.",

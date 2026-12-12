@@ -6,6 +6,28 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 class FormStrings {
+  static String get contributionAutoPresets =>
+      'FormContribution.autoPresets'.tr();
+  static String get contributionDuplicateLevels =>
+      'FormContribution.duplicateLevels'.tr();
+  static String get contributionPreselect =>
+      'FormContribution.preselect'.tr();
+  static String get contributionDefaultHint =>
+      'FormContribution.defaultHint'.tr();
+  static String get contributionNoDefault =>
+      'FormContribution.noDefault'.tr();
+  static String get contributionDefaultPercent =>
+      'FormContribution.defaultPercent'.tr();
+  static String get contributionDefaultAmount =>
+      'FormContribution.defaultAmount'.tr();
+  static String get contributionMidpoint =>
+      'FormContribution.midpoint'.tr();
+  static String get contributionInvalidDefault =>
+      'FormContribution.invalidDefault'.tr();
+  static String get contributionLastPreview =>
+      'FormContribution.lastPreview'.tr();
+  static String get contributionUsePreview =>
+      'FormContribution.usePreview'.tr();
   static String get contributionCustom => 'FormContribution.custom'.tr();
   static String get contributionDone => 'FormContribution.done'.tr();
   static String contributionRateOf(String percent, String subtotal) =>

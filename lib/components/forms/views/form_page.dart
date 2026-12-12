@@ -1780,6 +1780,10 @@ class _FormPageState extends State<FormPage> {
             (candidate) => candidate.id == field.id,
           );
           if (old == null || old.fieldType != field.fieldType) continue;
+          if (field.fieldType == FormMetadata.fieldTypeContribution) {
+            field.defaultValue = previousController.contributionForRefresh(old);
+            continue;
+          }
           final value = old.getValue(key);
           if (field is OptionsFieldProductHolder) {
             final values = value is List ? value : [value];

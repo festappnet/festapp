@@ -1,5 +1,16 @@
 {
   "FormContribution": {
+    "autoPresets": "Prepočítať predvoľby pri zmene maxima alebo kroku",
+    "duplicateLevels": "Každú predvoľbu zadajte iba raz.",
+    "preselect": "Predvybrať príspevok",
+    "defaultHint": "Kupujúci uvidí túto hodnotu a môže ju zmeniť.",
+    "noDefault": "Kupujúci začne bez príspevku.",
+    "defaultPercent": "Predvolené percento",
+    "defaultAmount": "Predvolená suma",
+    "midpoint": "Nastaviť strednú hodnotu",
+    "invalidDefault": "Zadajte kladnú hodnotu dostupnú v náhľade.",
+    "lastPreview": "Náhľad zobrazuje posledné platné nastavenie.",
+    "usePreview": "Použiť výber z náhľadu ako predvolený",
     "preview": "Náhľad pre kupujúceho",
     "example": "Ukážková cena položiek pred zľavou je {subtotal}.",
     "orderScope": "Príspevok sa pripočíta raz k celej objednávke. Ceny vstupeniek zostanú rovnaké.",
