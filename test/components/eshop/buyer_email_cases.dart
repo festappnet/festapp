@@ -17,6 +17,7 @@ import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
 import 'package:fstapp/components/newsletter/newsletter_layout_strings.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
+import 'package:fstapp/components/organizer_email/sender_dns_guide.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
 import 'package:fstapp/components/single_data_grid/single_table_data_grid.dart';
@@ -1010,6 +1011,109 @@ void main() {
     );
     expect(sends, 0);
   });
+
+  testWidgets(
+    'sender DNS guide copies exact records and prepares a mail draft',
+    (tester) async {
+      const txt = '_festapp-newsletter.news.example.invalid';
+      const proof = 'proof+change=1&test';
+      const dkim = {
+        'name': 'abc._domainkey.news.example.invalid',
+        'value': 'abc.dkim.amazonses.com',
+      };
+      final sender = <String, dynamic>{
+        'address': 'info@news.example.invalid',
+        'dnsName': txt,
+        'dnsValue': proof,
+        'dkimRecords': <Map<String, String>>[],
+      };
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? copied;
+      String? opened;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      tester.view.physicalSize = const Size(390, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final environment = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ) as Map<String, dynamic>,
+      );
+      Future<void> pumpGuide() => environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SenderDnsGuide(
+                sender: {...sender},
+                openDraft: (url) async {
+                  opened = url;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> press(String route) async {
+        final button = find.byKey(ValueKey(route));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await pumpGuide();
+      expect(find.text(txt), findsOneWidget);
+      expect(find.text(dkim['name']!), findsNothing);
+      await press('dns-copy-name-0');
+      expect(copied, txt);
+      await press('dns-copy-value-0');
+      expect(copied, proof);
+
+      sender['dkimRecords'] = [dkim];
+      await pumpGuide();
+      expect(find.text(txt), findsOneWidget);
+      expect(find.text(dkim['name']!), findsOneWidget);
+      await press('dns-copy-value-1');
+      expect(copied, dkim['value']);
+      await press('dns-copy-all');
+      final instructions = senderDnsInstructions(sender);
+      expect(copied, instructions);
+      expect(instructions, contains('news.example.invalid'));
+      expect(instructions, contains(proof));
+      expect(instructions, contains(dkim['value']));
+      expect(opened, isNull);
+
+      await press('dns-email');
+      final draft = Uri.parse(opened!);
+      expect(draft.scheme, 'mailto');
+      expect(draft.path, isEmpty);
+      expect(
+        draft.queryParameters['subject'],
+        'Nastavení DNS pro odesílání e-mailů z domény news.example.invalid',
+      );
+      expect(instructions, contains('DNS only'));
+      expect(instructions, contains('CNAME'));
+      expect(
+        draft.queryParameters['body']?.replaceAll('\r\n', '\n'),
+        instructions,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
 
   test('Orders read retains a standalone product without a ticket', () async {
     await Supabase.initialize(

@@ -1,10 +1,11 @@
-import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../widgets/app_dialog.dart';
+import 'organizer_email_sender_strings.dart';
+import 'sender_dns_guide.dart';
 
-String organizerSenderText(String key) => 'OrganizerEmailSender.$key'.tr();
+export 'organizer_email_sender_strings.dart';
 
 Future<void> showOrganizerEmailSenders(BuildContext context, int unitId) =>
     showDialog<void>(
@@ -127,7 +128,7 @@ class _OrganizerEmailSendersDialogState
                     : () => _run('disable', {'senderId': id}),
               ),
             ),
-            if (verified)
+            if (verified) ...[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(organizerSenderText('newsletter')),
@@ -140,15 +141,21 @@ class _OrganizerEmailSendersDialogState
                         'senderId': id,
                         'enabled': enabled,
                       }),
-              )
-            else ...[
-              SelectableText(
-                [
-                  "TXT ${sender['dnsName']}\n${sender['dnsValue']}",
-                  for (final record in records)
-                    "CNAME ${record['name']}\n${record['value']}",
-                ].join('\n\n'),
               ),
+              if (records.isNotEmpty &&
+                  sender['dnsName'] is String &&
+                  sender['dnsValue'] is String)
+                ExpansionTile(
+                  key: ValueKey('sender-dns-$id'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(organizerSenderText('dnsRecords')),
+                  children: [
+                    SenderDnsGuide(sender: sender),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+            ] else ...[
+              SenderDnsGuide(sender: sender),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton(
