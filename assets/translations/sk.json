@@ -3423,6 +3423,9 @@
     "dashboard": "Otvoriť Stripe Dashboard"
   },
   "AccountSecurity": {
+    "additionalVerification": "Ďalšie metódy overenia",
+    "noMethods": "Pre tento účet tu nie sú dostupné ďalšie metódy overenia.",
+    "methodsLoadFailed": "Metódy overenia sa nepodarilo načítať.",
     "requirePasskey": "Vyžadovať passkey",
     "allowOtherSignIn": "Povoliť iné spôsoby prihlásenia",
     "passkeyRequiredOn": "Passkey je pri prihlásení povinná.",

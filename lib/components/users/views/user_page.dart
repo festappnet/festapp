@@ -1,13 +1,11 @@
 import 'package:fstapp/components/users/widgets/account_connections_link.dart';
 import 'package:fstapp/components/users/widgets/account_mfa_settings.dart';
-import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 import 'package:fstapp/components/users/user_strings.dart';
-import 'package:fstapp/components/users/password_reset_request.dart';
 import 'package:fstapp/components/users/account_deletion_service.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
@@ -67,7 +65,6 @@ class UserPage extends StatefulWidget {
 
 class _UserPageState extends State<UserPage> {
   bool _didStartLoading = false;
-  bool _isPasswordResetPending = false;
 
   @override
   void initState() {
@@ -84,65 +81,6 @@ class _UserPageState extends State<UserPage> {
   void _onProjectionChanged() {
     if (mounted && _didStartLoading && ClientSyncRuntime.isV1Selected) {
       unawaited(loadData());
-    }
-  }
-
-  Future<void> _requestPasswordReset(String? accountEmail) async {
-    final answer = await DialogHelper.showConfirmationDialog(
-      context,
-      UserStrings.changePasswordInstructions,
-      UserStrings.resetPasswordProceedConfirm,
-      confirmButtonMessage: CommonStrings.proceed,
-    );
-    if (!answer || !mounted) return;
-
-    setState(() => _isPasswordResetPending = true);
-    final email = accountEmail?.trim();
-    final result = await requestPasswordReset(
-      email: email,
-      send: (address) async {
-        await AuthService.resetPasswordForEmail(address);
-      },
-    );
-    if (!mounted) return;
-    setState(() => _isPasswordResetPending = false);
-
-    switch (result) {
-      case PasswordResetRequestResult.sent:
-        await ToastHelper.Show(context, UserStrings.passwordResetSent);
-        if (!mounted) return;
-        await DialogHelper.showInformationDialog(
-          context,
-          UserStrings.changePasswordInstructions,
-          UserStrings.passwordResetLinkSent(email: email!),
-        );
-        break;
-      case PasswordResetRequestResult.missingEmail:
-        await ToastHelper.Show(
-          context,
-          UserStrings.passwordResetEmailMissing,
-          severity: ToastSeverity.NotOk,
-        );
-        if (!mounted) return;
-        await DialogHelper.showInformationDialog(
-          context,
-          UserStrings.changePasswordInstructions,
-          UserStrings.passwordResetEmailMissing,
-        );
-        break;
-      case PasswordResetRequestResult.failed:
-        await ToastHelper.Show(
-          context,
-          UserStrings.passwordResetFailed,
-          severity: ToastSeverity.NotOk,
-        );
-        if (!mounted) return;
-        await DialogHelper.showInformationDialog(
-          context,
-          UserStrings.changePasswordInstructions,
-          UserStrings.passwordResetFailed,
-        );
-        break;
     }
   }
 
@@ -464,12 +402,12 @@ class _UserPageState extends State<UserPage> {
                     ),
                   ),
                 const SizedBox(height: 15),
-                buildTextField(CommonStrings.name, userData?.name ?? ""),
-                buildTextField(
+                _profileDetail(CommonStrings.name, userData?.name ?? ""),
+                _profileDetail(
                     PersonFieldsStrings.surname, userData?.surname ?? ""),
-                buildTextField(
+                _profileDetail(
                     PersonFieldsStrings.email, userData?.email ?? ""),
-                buildTextField(PersonFieldsStrings.sexLabel,
+                _profileDetail(PersonFieldsStrings.sexLabel,
                     UserInfoModel.sexToLocale(userData?.sex)),
                 if (FeatureService.isFeatureEnabled(FeatureConstants.services))
                   _buildStaySection(context),
@@ -527,73 +465,41 @@ class _UserPageState extends State<UserPage> {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Column(children: [
-                      ListTile(
-                        leading: Icon(Icons.logout,
-                            color: Theme.of(context).colorScheme.primary),
-                        title: Text(
-                          UserStrings.signOut,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.arrow_forward_ios,
-                          size: 16,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        onTap: _logout,
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      ListTile(
-                        leading: Icon(Icons.lock_reset,
-                            color: Theme.of(context).colorScheme.primary),
-                        title: Text(
-                          UserStrings.changePassword,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.arrow_forward_ios,
-                          size: 16,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        onTap: _isPasswordResetPending
-                            ? null
-                            : () => _requestPasswordReset(userData?.email),
-                      ),
-                      const Divider(height: 1, indent: 56),
-                      if (AccountMfaSettingsService.supportsChannel) ...[
+                    child: Column(
+                      children: [
                         ListTile(
                           leading: const Icon(Icons.security_outlined),
                           title: Text(UserStrings.accountSecurity('title')),
-                          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                          trailing: const Icon(Icons.chevron_right),
                           onTap: () async {
-                            final signedOut = await showAccountMfaSettings(context);
+                            final signedOut = await showAccountSecuritySettings(
+                              context,
+                              accountEmail: userData?.email,
+                            );
                             if (mounted && signedOut) await _logout();
                           },
                         ),
                         const Divider(height: 1, indent: 56),
+                        const AccountConnectionsLink(),
                       ],
-                      const AccountConnectionsLink(),
-                      const Divider(height: 1, indent: 56),
-                      ListTile(
-                        leading: Icon(Icons.delete_outline,
-                            color: Theme.of(context).colorScheme.error),
-                        title: Text(
-                          UserStrings.deleteAccount,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.error),
-                        ),
-                        onTap: _requestAccountDeletion,
-                      ),
-                    ]),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 72),
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  onPressed: _logout,
+                  icon: const Icon(Icons.logout),
+                  label: Text(UserStrings.signOut),
+                ),
+                const SizedBox(height: 16),
+                const Divider(indent: 32, endIndent: 32),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: _requestAccountDeletion,
+                  child: Text(UserStrings.deleteAccount),
+                ),
                 const Divider(indent: 32, endIndent: 32),
                 const SizedBox(height: 12),
                 const AppLegalLinks(),
@@ -618,21 +524,18 @@ class _UserPageState extends State<UserPage> {
     loadData();
   }
 
-  Widget buildTextField(String labelText, String placeholder) {
+  Widget _profileDetail(String label, String value) {
+    if (value.trim().isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.all(12.0),
-      child: TextField(
-        readOnly: true,
-        focusNode: AlwaysDisabledFocusNode(),
-        decoration: InputDecoration(
-            suffixIcon: null,
-            contentPadding: const EdgeInsets.only(bottom: 3),
-            labelText: labelText,
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            hintText: placeholder,
-            hintStyle: const TextStyle(
-              fontSize: 17,
-            )),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(label, style: theme.textTheme.labelLarge),
+          const SizedBox(height: 4),
+          SelectableText(value, style: theme.textTheme.bodyLarge),
+        ],
       ),
     );
   }
@@ -840,9 +743,4 @@ class _UserPageState extends State<UserPage> {
           .addAll(c.schedule!.map((e) => TimeBlockItem.forCompanion(e)));
     });
   }
-}
-
-class AlwaysDisabledFocusNode extends FocusNode {
-  @override
-  bool get hasFocus => false;
 }

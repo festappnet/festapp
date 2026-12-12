@@ -5035,6 +5035,9 @@
     "dashboard": "Otevřít Stripe Dashboard"
   },
   "AccountSecurity": {
+    "additionalVerification": "Další metody ověření",
+    "noMethods": "Pro tento účet zde nejsou dostupné další metody ověření.",
+    "methodsLoadFailed": "Metody ověření se nepodařilo načíst.",
     "requirePasskey": "Vyžadovat passkey",
     "allowOtherSignIn": "Povolit jiné způsoby přihlášení",
     "passkeyRequiredOn": "Passkey je při přihlášení povinná.",

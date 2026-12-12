@@ -3156,6 +3156,9 @@
     "dashboard": "Stripe Dashboard öffnen"
   },
   "AccountSecurity": {
+    "additionalVerification": "Weitere Verifizierungsmethoden",
+    "noMethods": "Für dieses Konto sind hier keine weiteren Verifizierungsmethoden verfügbar.",
+    "methodsLoadFailed": "Die Verifizierungsmethoden konnten nicht geladen werden.",
     "requirePasskey": "Passkey verlangen",
     "allowOtherSignIn": "Andere Anmeldemethoden erlauben",
     "passkeyRequiredOn": "Für die Anmeldung ist ein Passkey erforderlich.",

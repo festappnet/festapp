@@ -3160,6 +3160,9 @@
     "dashboard": "Otwórz Stripe Dashboard"
   },
   "AccountSecurity": {
+    "additionalVerification": "Dodatkowe metody weryfikacji",
+    "noMethods": "Dla tego konta nie ma tutaj dodatkowych metod weryfikacji.",
+    "methodsLoadFailed": "Nie udało się wczytać metod weryfikacji.",
     "requirePasskey": "Wymagaj klucza dostępu",
     "allowOtherSignIn": "Zezwól na inne metody logowania",
     "passkeyRequiredOn": "Klucz dostępu jest wymagany do zalogowania.",
