@@ -334,6 +334,13 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
   );
 
   Widget _buildFieldItemNonSelected(FormFieldDraft field) {
+    if (field.definition.type == FormMetadata.fieldTypeContribution) {
+      // The buyer card already includes the question title and description.
+      // Let the first tap select the editor, including taps on the slider.
+      return ExcludeFocus(
+        child: IgnorePointer(child: _buildAnswerWidget(context, field, false)),
+      );
+    }
     final icon = FormHelper.fieldTypeIcons[field.definition.type];
     final bool hidden =
         field.definition.type != FormMetadata.fieldTypeTicket &&
@@ -467,6 +474,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
             initialValue: field.definition.title,
             onChanged: (value) {
               field.definition = field.definition.copyWith(title: value);
+              if (isContribution) setState(() {});
               _publishNavigation();
               widget.onChanged?.call();
             },
@@ -757,7 +765,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
       case FormMetadata.fieldTypeContribution:
         return ContributionSettingsEditor(
           field: field.definition,
-          currency: contributionCurrency(form),
+          currencies: contributionCurrencies(form),
           settings: ContributionSettings.fromData(field.definition.data),
           onChanged: isEditable
               ? (settings) => _refresh(() {

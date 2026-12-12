@@ -839,8 +839,9 @@ class _FormEditorContentState extends State<FormEditorContent>
       isHidden: false,
       isTicketField: false,
       data: type == FormMetadata.fieldTypeContribution
-          ? ContributionSettings.fixedDefaults(contributionCurrency(form))
-              .applyTo(null)
+          ? ContributionSettings.fixedDefaultsForCurrencies(
+              contributionCurrencies(form),
+            ).applyTo(null)
           : null,
     );
 

@@ -198,7 +198,7 @@ export class FormSession extends EventTarget {
     }
 
     registerContributionDefault(field) {
-        if (!field.data?.contribution?.defaultLevel) return;
+        if (!field.data?.contribution?.defaultLevel && !field.data?.contribution?.currencyProfiles) return;
         this._defaultContributionId = String(field.id);
         if (field.value != null && !this.state.fields.has(this._defaultContributionId)) {
             this.markContributionEdited(field.id);

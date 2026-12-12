@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "You are editing fixed amounts for {currency} only. Choosing percentages replaces fixed amounts in all currencies.",
     "autoPresets": "Recalculate presets when the maximum or step changes",
     "duplicateLevels": "Enter each preset only once.",
     "preselect": "Preselect a contribution",

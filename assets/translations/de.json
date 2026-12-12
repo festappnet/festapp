@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Sie bearbeiten feste Beträge nur für {currency}. Wenn Sie Prozentsätze auswählen, ersetzen diese die festen Beträge in allen Währungen.",
     "autoPresets": "Vorgaben bei Änderung des Höchstwerts oder der Schrittweite neu berechnen",
     "duplicateLevels": "Geben Sie jeden Wert nur einmal ein.",
     "preselect": "Beitrag vorauswählen",

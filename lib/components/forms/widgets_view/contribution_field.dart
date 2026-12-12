@@ -49,12 +49,12 @@ class _ContributionFieldState extends State<ContributionField> {
         controller.globalKey.currentState?.fields[name]?.value ??
         field.defaultValue;
     final selected = parseContribution(rawAmount);
-    final settings = field.contributionSettings;
     final options = ContributionOptions(
-      settings,
+      field.contributionSettings,
       (controller.itemsSubtotal * 100).round(),
       currency,
     );
+    final settings = options.settings;
     if (controller.usesContributionDefault(field)) {
       // The form session handles subtotal changes. On first mount the field
       // is only registered after this build, including in the live preview.
@@ -67,7 +67,7 @@ class _ContributionFieldState extends State<ContributionField> {
         if (controller.syncContributionDefault(
           field,
           ContributionOptions(
-            settings,
+            field.contributionSettings,
             (controller.itemsSubtotal * 100).round(),
             controller.currencyCode ?? 'CZK',
           ),

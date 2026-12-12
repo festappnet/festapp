@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Pevné částky upravujete jen pro {currency}. Pokud vyberete procenta, nahradí pevné částky ve všech měnách.",
     "autoPresets": "Přepočítat předvolby při změně maxima nebo kroku",
     "duplicateLevels": "Každou předvolbu zadejte jen jednou.",
     "preselect": "Předvybrat příspěvek",

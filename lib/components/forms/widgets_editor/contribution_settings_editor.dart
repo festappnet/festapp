@@ -14,10 +14,12 @@ import '../models/holder_models/form_holder.dart';
 import '../views/form_bank_account_picker.dart';
 import '../widgets_view/form_helper.dart';
 
-String contributionCurrency(FormEditorDraft form) =>
-    formBankTransferCurrencies(form).firstOrNull ??
-    form.getSupportedCurrencies().firstOrNull ??
-    'CZK';
+List<String> contributionCurrencies(FormEditorDraft form) {
+  final paid = formBankTransferCurrencies(form);
+  if (paid.isNotEmpty) return paid.toList();
+  final supported = form.getSupportedCurrencies().toSet();
+  return supported.isEmpty ? const ['CZK'] : supported.toList();
+}
 
 String _presentation(ContributionPresentation mode) => switch (mode) {
   ContributionPresentation.presets => FormStrings.contributionPresets,
@@ -29,46 +31,109 @@ String _basis(ContributionBasis basis) => basis == ContributionBasis.percent
     ? FormStrings.contributionPercentage
     : FormStrings.contributionFixed;
 
-class ContributionSettingsEditor extends StatelessWidget {
+class ContributionSettingsEditor extends StatefulWidget {
   const ContributionSettingsEditor({
     super.key,
     required this.settings,
+    required this.field,
+    required this.currencies,
     this.onChanged,
-    this.field,
-    this.currency = 'CZK',
   });
 
   final ContributionSettings settings;
-  final FormFieldDefinition? field;
-  final String currency;
+  final FormFieldDefinition field;
+  final List<String> currencies;
   final ValueChanged<ContributionSettings>? onChanged;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        '${_presentation(settings.presentation)} · ${_basis(settings.basis)}',
-      ),
-      if (onChanged != null)
-        TextButton.icon(
-          icon: const Icon(Icons.tune),
-          label: Text(FormStrings.contributionSettings),
-          onPressed: () async {
-            final result = await showDialog<ContributionSettings>(
-              context: context,
-              builder: (_) => _SettingsDialog(this),
-            );
-            if (context.mounted && result != null) onChanged!(result);
-          },
-        ),
-    ],
+  State<ContributionSettingsEditor> createState() =>
+      _ContributionSettingsEditorState();
+}
+
+class _ContributionSettingsEditorState
+    extends State<ContributionSettingsEditor> {
+  String? _previewCurrency;
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = widget.currencies.contains(_previewCurrency)
+        ? _previewCurrency!
+        : widget.currencies.first;
+    final settings = widget.settings.forCurrency(currency);
+    final onChanged = widget.onChanged;
+    return _BuyerPreview(
+      field: widget.field,
+      settings: settings,
+      currency: currency,
+      actions: [
+        if (widget.currencies.length > 1)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final code in widget.currencies)
+                ChoiceChip(
+                  label: Text(code),
+                  selected: code == currency,
+                  onSelected: (_) => setState(() => _previewCurrency = code),
+                ),
+            ],
+          ),
+        if (onChanged != null)
+          ContributionSettingsButton(
+            field: widget.field,
+            currency: currency,
+            settings: settings,
+            multipleCurrencies: widget.currencies.length > 1,
+            onChanged: (draft) => onChanged(
+              widget.settings.withCurrencyProfile(
+                currency,
+                draft,
+                widget.currencies,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class ContributionSettingsButton extends StatelessWidget {
+  const ContributionSettingsButton({
+    super.key,
+    required this.settings,
+    required this.onChanged,
+    required this.field,
+    this.currency = 'CZK',
+    this.multipleCurrencies = false,
+  });
+
+  final ContributionSettings settings;
+  final FormFieldDefinition field;
+  final String currency;
+  final bool multipleCurrencies;
+  final ValueChanged<ContributionSettings> onChanged;
+
+  String get title => multipleCurrencies
+      ? '${FormStrings.contributionSettings} · $currency'
+      : FormStrings.contributionSettings;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    icon: const Icon(Icons.tune),
+    label: Text(title),
+    onPressed: () async {
+      final result = await showDialog<ContributionSettings>(
+        context: context,
+        builder: (_) => _SettingsDialog(this),
+      );
+      if (context.mounted && result != null) onChanged(result);
+    },
   );
 }
 
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog(this.editor);
-  final ContributionSettingsEditor editor;
+  final ContributionSettingsButton editor;
   ContributionSettings get initial => editor.settings;
 
   @override
@@ -84,8 +149,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   };
   // Keep even unfinished text when the organizer switches units and back.
   late final drafts = {widget.initial.basis: _Amounts(widget.initial)};
-  bool get smallUnits =>
-      const {'EUR', 'GBP', 'USD'}.contains(widget.editor.currency);
   late final fixedDefaults = ContributionSettings.fixedDefaults(
     widget.editor.currency,
   );
@@ -246,6 +309,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(FormStrings.contributionOrderScope),
+          if (widget.editor.multipleCurrencies)
+            Text(
+              FormStrings.contributionCurrencyScope(widget.editor.currency),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           const SizedBox(height: 12),
           choices(
             FormStrings.contributionPresentation,
@@ -433,64 +501,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  Widget preview(BuildContext context) {
+  Widget preview() {
     final valid = draftError == null;
     if (valid) {
       amounts.preview = currentSettings(includeDefault: defaultError == null);
     }
-    final settings = amounts.preview;
-    final subtotal = smallUnits ? 50.0 : 1000.0;
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          FormStrings.contributionPreview,
-          style: theme.textTheme.titleMedium,
-        ),
-        if (!valid)
-          Text(
-            FormStrings.contributionLastPreview,
-            style: theme.textTheme.bodySmall,
-          ),
-        if (settings.percent)
-          Text(
-            FormStrings.contributionExample(
-              Utilities.formatPrice(
-                context,
-                subtotal,
-                currencyCode: widget.editor.currency,
-              ),
-            ),
-          ),
-        const SizedBox(height: 8),
-        _BuyerPreview(
-          key: ValueKey((
-            basis,
-            settings.presentation,
-            settings.showSliderPoints,
-            settings.allowCustom,
-            settings.presets.join(','),
-            settings.max,
-            settings.step,
-            settings.defaultLevel,
-          )),
-          settings: settings,
-          onSetDefault: valid
-              ? (level) => setState(() {
-                  amounts.defaultEnabled = level > 0;
-                  if (level > 0) {
-                    amounts.followMidpoint = false;
-                    amounts.initialLevel.text = level.toString();
-                  }
-                })
-              : null,
-          currency: widget.editor.currency,
-          subtotal: subtotal,
-          field: widget.editor.field,
-        ),
-      ],
+    return _BuyerPreview(
+      settings: amounts.preview,
+      currency: widget.editor.currency,
+      field: widget.editor.field,
+      valid: valid,
+      onSetDefault: (level) => setState(() {
+        amounts.defaultEnabled = level > 0;
+        if (level > 0) {
+          amounts.followMidpoint = false;
+          amounts.initialLevel.text = level.toString();
+        }
+      }),
     );
   }
 
@@ -499,7 +526,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     void close() => Navigator.of(context).pop();
     final wide = MediaQuery.sizeOf(context).width >= 900;
     return AppAlertDialog(
-      title: Text(FormStrings.contributionSettings),
+      title: Text(widget.editor.title),
       onClose: close,
       insetPadding: const EdgeInsets.all(16),
       constraints: const BoxConstraints(maxWidth: 980),
@@ -516,7 +543,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   Expanded(
                     child: SingleChildScrollView(
                       primary: false,
-                      child: preview(context),
+                      child: preview(),
                     ),
                   ),
                 ],
@@ -528,7 +555,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   children: [
                     controls(context),
                     const Divider(height: 32),
-                    preview(context),
+                    preview(),
                   ],
                 ),
               ),
@@ -579,19 +606,34 @@ class _Amounts {
 }
 
 class _BuyerPreview extends StatefulWidget {
-  const _BuyerPreview({
-    super.key,
+  _BuyerPreview({
     required this.settings,
     required this.field,
     required this.currency,
-    required this.subtotal,
-    required this.onSetDefault,
-  });
+    this.actions = const [],
+    this.valid = true,
+    this.onSetDefault,
+  }) : super(
+         // Changing the available choices starts a fresh buyer session.
+         key: ValueKey((
+           field.id,
+           currency,
+           settings.basis,
+           settings.presentation,
+           settings.showSliderPoints,
+           settings.allowCustom,
+           settings.presets.join(','),
+           settings.max,
+           settings.step,
+           settings.defaultLevel,
+         )),
+       );
 
   final ContributionSettings settings;
-  final FormFieldDefinition? field;
+  final FormFieldDefinition field;
   final String currency;
-  final double subtotal;
+  final List<Widget> actions;
+  final bool valid;
   final ValueChanged<int>? onSetDefault;
 
   @override
@@ -608,21 +650,53 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     controller.currencyCode = widget.currency;
-    controller.itemsSubtotal = widget.subtotal;
+    controller.itemsSubtotal =
+        const {'EUR', 'GBP', 'USD'}.contains(widget.currency) ? 50.0 : 1000.0;
     final field = FieldHolder(
-      id: widget.field?.id ?? 0,
+      id: widget.field.id ?? 0,
       fieldType: FormMetadata.fieldTypeContribution,
-      title: widget.field?.title,
-      description: widget.field?.description,
-      isRequired: widget.field?.isRequired ?? false,
+      title: widget.field.title,
+      description: widget.field.description,
+      isRequired: widget.field.isRequired ?? false,
       contributionSettings: widget.settings,
     );
     final holder = FormHolder(fields: [field], isCardDesign: true)
       ..controller = controller;
     final selection = selectedLevel;
     return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(
+              FormStrings.contributionPreview,
+              style: theme.textTheme.titleMedium,
+            ),
+            ...widget.actions,
+          ],
+        ),
+        if (!widget.valid)
+          Text(
+            FormStrings.contributionLastPreview,
+            style: theme.textTheme.bodySmall,
+          ),
+        if (widget.settings.percent)
+          Text(
+            FormStrings.contributionExample(
+              Utilities.formatPrice(
+                context,
+                controller.itemsSubtotal,
+                currencyCode: widget.currency,
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
         FormBuilder(
           key: controller.globalKey,
           child: FormHelper.createFormField(
@@ -630,20 +704,22 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
             controller.globalKey,
             holder,
             field,
-            onContributionLevelChanged: (level) =>
-                setState(() => selectedLevel = level),
+            onContributionLevelChanged: widget.onSetDefault == null
+                ? null
+                : (level) => setState(() => selectedLevel = level),
           ),
         ),
-        TextButton.icon(
-          icon: const Icon(Icons.check_circle_outline),
-          label: Text(FormStrings.contributionUsePreview),
-          onPressed:
-              selection == null ||
-                  widget.onSetDefault == null ||
-                  selection == (widget.settings.defaultLevel ?? 0)
-              ? null
-              : () => widget.onSetDefault!(selection),
-        ),
+        if (widget.onSetDefault != null)
+          TextButton.icon(
+            icon: const Icon(Icons.check_circle_outline),
+            label: Text(FormStrings.contributionUsePreview),
+            onPressed:
+                selection == null ||
+                    !widget.valid ||
+                    selection == (widget.settings.defaultLevel ?? 0)
+                ? null
+                : () => widget.onSetDefault!(selection),
+          ),
       ],
     );
   }
