@@ -1,0 +1,85 @@
+-- Validate explicitly configured buyer defaults for form contributions.
+
+-- SOURCE: eshop_forms/contribution_settings.sql
+CREATE OR REPLACE FUNCTION public.validate_contribution_settings_internal(p_settings jsonb)
+RETURNS void LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+DECLARE
+ v_limit integer;
+ v_level jsonb;
+ v_previous integer := 0;
+ v_max numeric;
+ v_step numeric;
+ v_amount numeric;
+ v_default numeric;
+ v_note record;
+BEGIN
+ IF p_settings IS NULL THEN RETURN; END IF;
+ IF jsonb_typeof(p_settings) IS DISTINCT FROM 'object'
+    OR NOT p_settings ?& ARRAY['presentation','basis','allowCustom','presets','max','step']
+    OR (p_settings - ARRAY['presentation','basis','allowCustom','presets','max','step','showSliderPoints','impact','defaultLevel','autoPresets']) <> '{}'::jsonb
+    OR coalesce(p_settings->>'presentation','') NOT IN ('presets','slider','both')
+    OR coalesce(p_settings->>'basis','') NOT IN ('percent','fixed')
+    OR jsonb_typeof(p_settings->'allowCustom') IS DISTINCT FROM 'boolean'
+    OR jsonb_typeof(p_settings->'presets') IS DISTINCT FROM 'array'
+    OR jsonb_typeof(p_settings->'max') IS DISTINCT FROM 'number'
+    OR jsonb_typeof(p_settings->'step') IS DISTINCT FROM 'number'
+    OR (p_settings ? 'showSliderPoints' AND jsonb_typeof(p_settings->'showSliderPoints') IS DISTINCT FROM 'boolean')
+    OR (p_settings ? 'autoPresets' AND jsonb_typeof(p_settings->'autoPresets') IS DISTINCT FROM 'boolean')
+    OR (p_settings ? 'defaultLevel' AND jsonb_typeof(p_settings->'defaultLevel') IS DISTINCT FROM 'number')
+    OR (p_settings ? 'impact' AND jsonb_typeof(p_settings->'impact') IS DISTINCT FROM 'object') THEN
+  RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+   'message','Invalid contribution settings')::text;
+ END IF;
+ v_limit := CASE WHEN p_settings->>'basis'='percent' THEN 100 ELSE 1000000 END;
+ v_max := (p_settings->>'max')::numeric;
+ v_step := (p_settings->>'step')::numeric;
+ IF v_max NOT BETWEEN 1 AND v_limit OR v_step NOT BETWEEN 1 AND v_max
+    OR v_max <> trunc(v_max) OR v_step <> trunc(v_step) OR mod(v_max,v_step) <> 0
+    OR jsonb_array_length(p_settings->'presets') NOT BETWEEN 1 AND 6 THEN
+  RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+   'message','Invalid contribution levels or slider range')::text;
+ END IF;
+ FOR v_level IN SELECT value FROM jsonb_array_elements(p_settings->'presets') LOOP
+  IF jsonb_typeof(v_level) IS DISTINCT FROM 'number' THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Contribution levels must be numbers')::text;
+  END IF;
+  v_amount := (v_level #>> '{}')::numeric;
+  IF v_amount <= v_previous OR v_amount > v_limit OR v_amount <> trunc(v_amount) THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Contribution levels must be increasing whole values')::text;
+  END IF;
+  IF p_settings->>'presentation'='slider' AND p_settings->'showSliderPoints'='true'::jsonb
+     AND (v_amount > v_max OR mod(v_amount,v_step) <> 0) THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Slider points must be offered steps')::text;
+  END IF;
+  v_previous := v_amount;
+ END LOOP;
+ IF p_settings ? 'defaultLevel' THEN
+  v_default := (p_settings->>'defaultLevel')::numeric;
+  IF v_default NOT BETWEEN 1 AND v_limit OR v_default <> trunc(v_default)
+     OR NOT (
+      (p_settings->>'presentation' IN ('presets','both') AND EXISTS (
+       SELECT 1 FROM jsonb_array_elements_text(p_settings->'presets') level
+       WHERE level::numeric=v_default
+      ))
+      OR (p_settings->>'presentation' IN ('slider','both') AND v_default <= v_max AND mod(v_default,v_step)=0)
+     ) THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Choose an offered default contribution level')::text;
+  END IF;
+ END IF;
+ FOR v_note IN SELECT key,value FROM jsonb_each(p_settings->'impact') LOOP
+  IF jsonb_typeof(v_note.value) IS DISTINCT FROM 'string'
+     OR length(btrim(v_note.value #>> '{}')) NOT BETWEEN 1 AND 240
+     OR NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(p_settings->'presets') level
+      WHERE level::numeric::integer::text=v_note.key
+     ) THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Each contribution impact note needs an offered preset and up to 240 characters')::text;
+  END IF;
+ END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION public.validate_contribution_settings_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;

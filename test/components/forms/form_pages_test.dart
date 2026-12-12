@@ -7,6 +7,9 @@ import 'package:festapp_core/eshop.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
+import 'package:fstapp/components/forms/form_session.dart';
+import 'package:fstapp/components/forms/models/form_bundle.dart';
+import 'package:fstapp/components/forms/models/holder_models/field_holder.dart';
 import 'package:fstapp/components/forms/models/holder_models/form_holder.dart';
 import 'package:fstapp/components/forms/widgets_editor/contribution_settings_editor.dart';
 import 'package:fstapp/components/forms/widgets_view/contribution_field.dart';
@@ -186,7 +189,22 @@ void main() {
     final previewSlider = find.descendant(of: preview, matching: find.byType(Slider));
     final inputs = find.byType(TextFormField);
     String input(int index) => tester.widget<TextFormField>(inputs.at(index)).controller!.text;
+    await tester.enterText(inputs.at(1), '40');
+    await tester.pumpAndSettle();
+    expect(input(0), '10, 20, 30');
+    await tester.enterText(inputs.at(1), '20');
+    await tester.pumpAndSettle();
+    expect(input(0), '5, 10, 15');
+    await tester.enterText(inputs.first, '4, 4, 12');
+    await tester.pumpAndSettle();
+    expect(find.text(contributionCopy['duplicateLevels']), findsOneWidget);
+    expect(tester.widget<Slider>(previewSlider).max, 20);
     await tester.enterText(inputs.first, '4, 8, 12');
+    await tester.pumpAndSettle();
+    await tester.enterText(inputs.at(1), '32');
+    await tester.pumpAndSettle();
+    expect(input(0), '4, 8, 12');
+    await tester.enterText(inputs.at(1), '20');
     await tester.pumpAndSettle();
     final fixed = find.text('Pevné částky');
     await tester.ensureVisible(fixed);
@@ -196,11 +214,30 @@ void main() {
     expect(input(1), '200');
     expect(input(2), '10');
     expect(tester.widget<Slider>(previewSlider).max, 200);
+    final preselect = find.text(contributionCopy['preselect']);
+    await tester.ensureVisible(preselect);
+    await tester.tap(preselect);
+    await tester.pumpAndSettle();
+    expect(input(3), '100');
+    expect(tester.widget<Slider>(previewSlider).value, 100);
     final previewPreset = find.descendant(of: preview, matching: find.byType(OutlinedButton)).first;
     await tester.ensureVisible(previewPreset);
     await tester.tap(previewPreset);
     await tester.pumpAndSettle();
     expect(tester.widget<Slider>(previewSlider).value, 50);
+    final usePreview = find.text(contributionCopy['usePreview']);
+    await tester.ensureVisible(usePreview);
+    await tester.tap(usePreview);
+    await tester.pumpAndSettle();
+    expect(input(3), '50');
+    tester.widget<Slider>(previewSlider).onChanged!(70);
+    await tester.pumpAndSettle();
+    await tester.tap(usePreview);
+    await tester.pumpAndSettle();
+    expect(input(3), '70');
+    await tester.ensureVisible(preselect);
+    await tester.tap(preselect);
+    await tester.pumpAndSettle();
     expect(key.currentState!.fields['8']!.value, '');
     expect(settings.percent, isTrue);
     await tester.enterText(inputs.at(1), '250');
@@ -226,7 +263,7 @@ void main() {
     await tester.tap(find.text(catalog['Common']['save']));
     await tester.pumpAndSettle();
     expect(find.textContaining('Maximum musí'), findsWidgets);
-    expect(find.byType(ContributionField), findsOneWidget);
+    expect(find.byType(ContributionField), findsNWidgets(2));
     await tester.enterText(find.byType(TextFormField).last, '5');
     await tester.tap(find.text(catalog['Common']['save']));
     await tester.pumpAndSettle();
@@ -291,6 +328,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(key.currentState!.fields['8']!.value, '200');
     expect(manualAmount, findsNothing);
+
+    final defaultField = FormHolder.createFieldHolder(FormFieldDefinition(
+      id: 9,
+      type: FormMetadata.fieldTypeContribution,
+      data: {
+        'contribution': {...ContributionSettings.defaults.toJson(), 'defaultLevel': 10},
+      },
+    ));
+    final liveKey = GlobalKey<FormBuilderState>();
+    final live = FormHolderController(globalKey: liveKey);
+    final product = FieldHolder(
+      id: 10,
+      fieldType: FormMetadata.fieldTypeProductType,
+      isRequired: false,
+    );
+    final session = FormSession(
+      form: FormBundle(definition: FormDefinition()),
+      formHolder: FormHolder(fields: [product, defaultField], isCardDesign: true)
+        ..controller = live,
+      formKey: liveKey,
+    );
+    addTearDown(session.dispose);
+    live.updateTotalPrice = session.recalculateTotals;
+    await env.pumpWidget(
+      tester,
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: FormBuilder(
+            key: liveKey,
+            child: Column(
+              children: [
+                FormBuilderField<FormOptionProductModel>(
+                  name: '10',
+                  builder: (_) => const SizedBox.shrink(),
+                ),
+                ListenableBuilder(
+                  listenable: session,
+                  builder: (_, _) => ContributionField(field: defaultField, controller: live),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> price(double subtotal) async {
+      liveKey.currentState!.fields['10']!.didChange(
+        FormOptionProductModel('1', 'Vstupné', price: subtotal, currencyCode: 'CZK'),
+      );
+      session.recalculateTotals();
+      await tester.pumpAndSettle();
+    }
+    expect(defaultField.getValue(liveKey), isNull);
+    await price(450);
+    expect(defaultField.getValue(liveKey), 45);
+    expect(session.totalPrice, 495);
+    await price(600);
+    expect(defaultField.getValue(liveKey), 60);
+    expect(session.totalPrice, 660);
+    expect(live.contributionForRefresh(defaultField), isNull);
+    await tester.tap(find.text(contributionCopy['skip']));
+    await tester.pumpAndSettle();
+    await price(800);
+    expect(defaultField.getValue(liveKey), isNull);
+    expect(session.totalPrice, 800);
+    expect(live.contributionForRefresh(defaultField), '');
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(15);
+    await tester.pumpAndSettle();
+    expect(live.contributionForRefresh(defaultField), '120');
+    await price(1000);
+    expect(session.totalPrice, 1120);
   });
 
 

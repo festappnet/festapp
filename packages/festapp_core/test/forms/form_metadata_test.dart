@@ -74,6 +74,51 @@ void main() {
     () {
       final defaults = ContributionSettings.fromData(null);
       expect(defaults.applyTo(null), isNull);
+      expect(defaults.defaultLevel, isNull);
+      expect(defaults.automaticPresets, isTrue);
+      expect(defaults.suggestedDefaultLevel, 10);
+      expect(ContributionOptions(defaults, 45000, 'CZK').defaultAmountMinor, 0);
+      expect(ContributionSettings.recommendedLevels(300, 10), [80, 150, 220]);
+      for (final divisions in [1, 2, 3]) {
+        final levels = ContributionSettings.recommendedLevels(
+          divisions * 10,
+          10,
+        );
+        expect(
+          ContributionSettings.validLevels(levels, ContributionBasis.fixed),
+          isTrue,
+        );
+        expect(
+          ContributionSettings.validPoints(levels, divisions * 10, 10),
+          isTrue,
+        );
+      }
+      ContributionSettings withDefault(Map<String, Object> fields) =>
+          ContributionSettings.fromData({
+            'contribution': {...defaults.toJson(), ...fields},
+          });
+      final suggested = withDefault({'defaultLevel': 5, 'autoPresets': false});
+      final restored = ContributionSettings.fromData(suggested.applyTo(null));
+      expect(restored.defaultLevel, 5);
+      expect(restored.automaticPresets, isFalse);
+      expect(
+        ContributionOptions(restored, 45000, 'CZK').defaultAmountMinor,
+        2300,
+      );
+      expect(ContributionOptions(restored, 0, 'CZK').defaultAmountMinor, 0);
+      expect(
+        ContributionOptions(restored, 20000, 'CZK').defaultAmountMinor,
+        1000,
+      );
+      expect(() => withDefault({'defaultLevel': 0}), throwsFormatException);
+      expect(
+        () => withDefault({'defaultLevel': 9, 'step': 5}),
+        throwsFormatException,
+      );
+      expect(
+        () => withDefault({'presentation': 'presets', 'defaultLevel': 12}),
+        throwsFormatException,
+      );
       expect(
         defaults.applyTo({'contribution': defaults.toJson(), 'other': true}),
         {'other': true},

@@ -1,5 +1,16 @@
 {
   "FormContribution": {
+    "autoPresets": "Recalcular las opciones al cambiar el máximo o el intervalo",
+    "duplicateLevels": "Introduzca cada opción una sola vez.",
+    "preselect": "Preseleccionar una aportación",
+    "defaultHint": "Los compradores verán este valor inicial y podrán cambiarlo.",
+    "noDefault": "Al principio no hay ninguna aportación seleccionada.",
+    "defaultPercent": "Porcentaje inicial",
+    "defaultAmount": "Importe inicial",
+    "midpoint": "Usar el valor central",
+    "invalidDefault": "Introduzca un valor positivo disponible en la vista previa.",
+    "lastPreview": "La vista previa muestra la última configuración válida.",
+    "usePreview": "Usar la selección de la vista previa como valor inicial",
     "preview": "Vista previa para el comprador",
     "example": "El subtotal de ejemplo antes de los descuentos es de {subtotal}.",
     "orderScope": "La aportación se suma una vez por pedido. Los precios de las entradas se mantienen.",

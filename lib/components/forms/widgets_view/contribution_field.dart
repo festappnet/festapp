@@ -15,10 +15,12 @@ class ContributionField extends StatefulWidget {
     super.key,
     required this.field,
     required this.controller,
+    this.onLevelChanged,
   });
 
   final FieldHolder field;
   final FormHolderController controller;
+  final ValueChanged<int?>? onLevelChanged;
 
   @override
   State<ContributionField> createState() => _ContributionFieldState();
@@ -53,6 +55,28 @@ class _ContributionFieldState extends State<ContributionField> {
       (controller.itemsSubtotal * 100).round(),
       currency,
     );
+    if (controller.usesContributionDefault(field)) {
+      // The form session handles subtotal changes. On first mount the field
+      // is only registered after this build, including in the live preview.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            controller != widget.controller ||
+            field != widget.field) {
+          return;
+        }
+        if (controller.syncContributionDefault(
+          field,
+          ContributionOptions(
+            settings,
+            (controller.itemsSubtotal * 100).round(),
+            controller.currencyCode ?? 'CZK',
+          ),
+        )) {
+          setState(() {});
+          controller.updateTotalPrice?.call();
+        }
+      });
+    }
     final wholeCzk = currency == 'CZK';
     final unavailable = !settings.allowCustom && !options.available;
     String? validate(String? value) {
@@ -77,6 +101,8 @@ class _ContributionFieldState extends State<ContributionField> {
     }
 
     void changed(String? _) {
+      if (controller.applyingContributionDefault) return;
+      controller.contributionEdited = true;
       setState(() {});
       controller.updateTotalPrice?.call();
     }
@@ -86,9 +112,13 @@ class _ContributionFieldState extends State<ContributionField> {
         validate(rawAmount.toString()) != null;
     final selectedMinor = ((selected ?? 0) * 100).round();
     final maxRate = options.sliderMax;
+    final chosenRate =
+        selectedMinor > 0 && controller.usesContributionDefault(field)
+        ? settings.defaultLevel ?? 0
+        : _chosenRate;
     final shownRate = invalid
         ? 0
-        : options.sliderPosition(selectedMinor, _chosenRate);
+        : options.sliderPosition(selectedMinor, chosenRate);
     final suggestions = options.levels.toList();
     final amountFor = options.amountFor;
     final hasChoices = maxRate > 0 || suggestions.isNotEmpty;
@@ -116,14 +146,14 @@ class _ContributionFieldState extends State<ContributionField> {
       maxRate,
     ];
     final exactChoice =
-        _chosenRate > 0 && amountFor(_chosenRate) == selectedMinor;
+        chosenRate > 0 && amountFor(chosenRate) == selectedMinor;
     final selectedLevel = invalid
         ? null
         : suggestions
               .where(
                 (level) =>
                     amountFor(level) == selectedMinor &&
-                    (!exactChoice || level == _chosenRate),
+                    (!exactChoice || level == chosenRate),
               )
               .firstOrNull;
     final note = settings.impact[selectedLevel];
@@ -139,6 +169,7 @@ class _ContributionFieldState extends State<ContributionField> {
       _amountFocus.unfocus();
       _editing = false;
       _chosenRate = rate;
+      widget.onLevelChanged?.call(rate);
       controller.globalKey.currentState?.fields[name]?.didChange(
         amount == 0 ? '' : '$amount',
       );
@@ -158,8 +189,8 @@ class _ContributionFieldState extends State<ContributionField> {
         ? price(selected)
         : rateLabel(shownRate);
 
-    final exactRate = _chosenRate > 0 && amountFor(_chosenRate) == selectedMinor
-        ? _chosenRate
+    final exactRate = chosenRate > 0 && amountFor(chosenRate) == selectedMinor
+        ? chosenRate
         : selectedLevel ??
               (amountFor(shownRate) == selectedMinor ? shownRate : 0);
     final theme = Theme.of(context);
@@ -301,6 +332,7 @@ class _ContributionFieldState extends State<ContributionField> {
                 onChanged: (value) {
                   _editing = true;
                   _chosenRate = 0;
+                  widget.onLevelChanged?.call(null);
                   state.didChange(value);
                 },
                 onSubmitted: (_) {

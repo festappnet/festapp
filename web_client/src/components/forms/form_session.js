@@ -3,7 +3,7 @@ import { ReservationCapabilityStore } from './reservation_capability_store.js';
 import { SupabaseService } from '../../services/supabase_service.js';
 import { OptionBuilderHelper } from './fields/option_builder_helper.js';
 import { AppConfig } from '../../app_config.js';
-import { contributionAmount } from './contribution.js';
+import { contributionAmount, defaultContributionAmount } from './contribution.js';
 import { FormHelper } from './form_helper.js';
 import { FormDataReader } from './form_data_reader.js';
 import { DbForms } from './db_forms.js';
@@ -130,6 +130,7 @@ export class FormSession extends EventTarget {
             const old = previousFields.get(String(id));
             if (def && old?.type === def.type) this.state.fields.set(id, restoreValue(def, value));
         }
+        this._editedContributionId = previous._editedContributionId;
         this.spotModels = new Map(freshSpots.map(spot => [String(spot.id), spot]));
         const areaQuantities = new Map();
         this.state.tickets = previous.state.tickets.flatMap(ticket => {
@@ -194,6 +195,23 @@ export class FormSession extends EventTarget {
 
     setComponentState(key, value) {
         this.uiState.set(key, value);
+    }
+
+    registerContributionDefault(field) {
+        if (!field.data?.contribution?.defaultLevel) return;
+        this._defaultContributionId = String(field.id);
+        if (field.value != null && !this.state.fields.has(this._defaultContributionId)) {
+            this.markContributionEdited(field.id);
+        }
+    }
+
+    usesContributionDefault(fieldId) {
+        const id = String(fieldId);
+        return this._defaultContributionId === id && this._editedContributionId !== id;
+    }
+
+    markContributionEdited(fieldId) {
+        this._editedContributionId = String(fieldId);
     }
 
     /**
@@ -645,7 +663,7 @@ export class FormSession extends EventTarget {
     }
 
     // --- Critical: Sync Payload from State ---
-    _syncPayloadFromState() {
+    _syncPayloadFromState(contributionCurrency = this.state.currency) {
         // Rebuilds this.payload.ticket from this.state.tickets
         // Never relies on DOM scraping for tickets.
         
@@ -785,7 +803,7 @@ export class FormSession extends EventTarget {
             if (!fieldDef) continue; // Should not happen
             if (value === '' && !['select_one', 'select_many'].includes(fieldDef.type)) continue;
 
-            const answer = fieldDef.type === 'contribution' ? contributionAmount(value, this.state.currency) : value;
+            const answer = fieldDef.type === 'contribution' ? contributionAmount(value, contributionCurrency) : value;
             if (answer == null || (fieldDef.type === 'contribution' && answer === 0)) continue;
             const entry = { [fieldId]: answer };
             
@@ -1076,11 +1094,21 @@ export class FormSession extends EventTarget {
 
     _recalculate() {
         // Debug Logging
-        const priceData = FormHelper.calculatePrice(this.payload, this.formModel);
-
+        let priceData = FormHelper.calculatePrice(this.payload, this.formModel);
         const hasBoundCurrency = this._payloadHasBoundCurrency();
-
-
+        const defaultField = this._defaultContributionId &&
+            this.formModel.visibleFields.find(field => this.usesContributionDefault(field.id));
+        if (defaultField) {
+            const currency = (hasBoundCurrency && priceData.currency) || this.state.currency;
+            const amount = defaultContributionAmount(defaultField.data.contribution,
+                priceData.totalPrice - priceData.contribution, currency);
+            const current = this.state.fields.get(this._defaultContributionId);
+            if (Number(current || 0) !== amount || priceData.contribution !== amount) {
+                this.state.fields.set(this._defaultContributionId, amount ? String(amount) : '');
+                this._syncPayloadFromState(currency);
+                priceData = FormHelper.calculatePrice(this.payload, this.formModel);
+            }
+        }
 
         if (!hasBoundCurrency && this.state.currency) {
             // Force keep session currency if payload doesn't care

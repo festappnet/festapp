@@ -137,6 +137,53 @@ test('CZK percentage suggestions round half korunas up', t => {
     assert.deepEqual([...form.querySelectorAll('.contribution-option[data-rate]')].map(button => Number(button.dataset.amount)), [23, 45, 68]);
 });
 
+test('a configured percentage starts at the selected level and stays editable', t => {
+    const { session, form, input } = setup(t, false, {
+        presentation: 'both', basis: 'percent', allowCustom: true,
+        presets: [5, 10, 15], max: 20, step: 1, defaultLevel: 10,
+    });
+    session.initialize(form);
+    assert.equal(input.value, '');
+    assert.deepEqual(session.payload.fields, []);
+    session.addTicket({ fields: [{ price: 455, currency_code: 'CZK' }] });
+    assert.equal(input.value, '46');
+    assert.equal(form.querySelector('input[type="range"]').value, '10');
+    assert.equal(session.state.totalPrice, 501);
+    assert.equal(form.querySelector('[data-rate="10"]').getAttribute('aria-pressed'), 'true');
+    session.addTicket({ fields: [{ price: 40, currency_code: 'CZK' }] });
+    assert.equal(input.value, '50');
+    assert.deepEqual(session.payload.fields, [{ 1: 50 }]);
+
+    form.querySelector('[data-amount="0"]').click();
+    assert.equal(input.value, '');
+    assert.deepEqual(session.payload.fields, []);
+    session.removeTicket(1);
+    assert.equal(input.value, '');
+    assert.equal(session.state.totalPrice, 455);
+    const restored = new FormSession(session.formModel);
+    restored.restoreDraft(session);
+    const restoredForm = document.createElement('form');
+    restoredForm.append(buildContribution(session.formModel.visibleFields[0], restored));
+    restored.initialize(restoredForm);
+    assert.equal(restoredForm.querySelector('input[name="1"]').value, '');
+    assert.deepEqual(restored.payload.fields, []);
+});
+
+test('a fixed default is available before ticket selection and can be overridden', t => {
+    const { session, form, input } = setup(t, false, {
+        presentation: 'both', basis: 'fixed', allowCustom: false,
+        presets: [80, 150, 220], max: 300, step: 10, defaultLevel: 150,
+    });
+    session.initialize(form);
+    assert.equal(input.value, '150');
+    assert.equal(form.querySelector('input[type="range"]').value, '150');
+    assert.deepEqual(session.payload.fields, [{ 1: 150 }]);
+    form.querySelector('[data-rate="80"]').click();
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    assert.equal(input.value, '80');
+    assert.equal(session.state.totalPrice, 530);
+});
+
 test('fixed level-only field offers configured amounts without custom input or slider', t => {
     const { session, form, input } = setup(t, true, {
         presentation: 'presets', basis: 'fixed', allowCustom: false,

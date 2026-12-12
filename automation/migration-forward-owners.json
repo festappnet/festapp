@@ -2238,7 +2238,8 @@
     },
     {
       "migration": "20261212153000_contribution_settings.sql",
-      "active": true,
+      "sha256": "aea4b732cd615299fe15e24647267ffc1da569d722493a214e9dd40093a3d886",
+      "checkSources": true,
       "header": "-- Configure contribution presentation and validate the offered amount in checkout.",
       "sources": [
         "eshop_forms/contribution_settings.sql",
@@ -2305,6 +2306,24 @@
       "selectors": {
         "newsletter/commands.sql": [
           "newsletter_command"
+        ]
+      }
+    },
+    {
+      "migration": "20261212231500_contribution_defaults.sql",
+      "active": true,
+      "header": "-- Validate explicitly configured buyer defaults for form contributions.",
+      "sources": [
+        "eshop_forms/contribution_settings.sql"
+      ],
+      "selectors": {
+        "eshop_forms/contribution_settings.sql": [
+          "validate_contribution_settings_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_forms/contribution_settings.sql": [
+          "public.validate_contribution_settings_internal(jsonb)"
         ]
       }
     }

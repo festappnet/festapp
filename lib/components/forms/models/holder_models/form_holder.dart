@@ -43,6 +43,47 @@ class FormHolderController {
   final String? formKey;
   String? currencyCode;
   double itemsSubtotal = 0;
+
+  // Keep the buyer's decision, including an explicit skip, across form pages.
+  bool contributionEdited = false;
+  bool _applyingContributionDefault = false;
+  bool get applyingContributionDefault => _applyingContributionDefault;
+  String? _lastContributionDefault;
+
+  bool usesContributionDefault(FieldHolder field) =>
+      field.contributionSettings.defaultLevel != null &&
+      !contributionEdited &&
+      field.defaultValue == null &&
+      globalKey.currentState?.fields[field.id.toString()]?.value ==
+          _lastContributionDefault;
+
+  // Submission omits empty answers. Keep an explicit skip on refresh and
+  // reprice an untouched default using the refreshed order instead.
+  String? contributionForRefresh(FieldHolder field) {
+    if (usesContributionDefault(field)) return null;
+    final value = globalKey.currentState?.fields[field.id.toString()]?.value;
+    return value?.toString() ??
+        (contributionEdited ? '' : field.defaultValue?.toString());
+  }
+
+  bool syncContributionDefault(FieldHolder field, ContributionOptions options) {
+    final input = globalKey.currentState?.fields[field.id.toString()];
+    if (input == null || !usesContributionDefault(field)) return false;
+    final minor = options.defaultAmountMinor;
+    final next = minor == 0
+        ? null
+        : minor % 100 == 0 ? '${minor ~/ 100}' : '${minor / 100}';
+    if (input.value == next) return false;
+    _applyingContributionDefault = true;
+    try {
+      _lastContributionDefault = next;
+      input.didChange(next);
+    } finally {
+      _applyingContributionDefault = false;
+    }
+    return true;
+  }
+
   void Function()? updateTotalPrice;
   Future<List<BlueprintSeat>?> Function(List<BlueprintSeat>)?
       showSeatReservation;
