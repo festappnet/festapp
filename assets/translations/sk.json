@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Pevné sumy upravujete len pre {currency}. Ak vyberiete percentá, nahradia pevné sumy vo všetkých menách.",
     "autoPresets": "Prepočítať predvoľby pri zmene maxima alebo kroku",
     "duplicateLevels": "Každú predvoľbu zadajte iba raz.",
     "preselect": "Predvybrať príspevok",

@@ -35,6 +35,8 @@ class FormStrings {
   static String newsletter(String key) => 'FormNewsletter.$key'.tr();
   static String newsletterConsent(String organizer) =>
       'FormNewsletter.consent'.tr(namedArgs: {'organizer': organizer});
+  static String contributionCurrencyScope(String currency) =>
+      'FormContribution.currencyScope'.tr(namedArgs: {'currency': currency});
   static String get contributionOrderScope =>
       'FormContribution.orderScope'.tr();
   static String get contributionCustomSliderHint =>

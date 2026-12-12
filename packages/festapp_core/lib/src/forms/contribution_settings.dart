@@ -22,6 +22,7 @@ class ContributionSettings {
   final Map<int, String> impact;
   final int? defaultLevel;
   final bool? autoPresets;
+  final Map<String, ContributionSettings> currencyProfiles;
 
   static const defaults = ContributionSettings._(
     ContributionPresentation.both,
@@ -34,7 +35,30 @@ class ContributionSettings {
     {},
     null,
     null,
+    {},
   );
+
+  static ContributionSettings fixedDefaults(String currency) {
+    final smallUnits = const {'EUR', 'GBP', 'USD'}.contains(currency);
+    return ContributionSettings(
+      presentation: ContributionPresentation.both,
+      basis: ContributionBasis.fixed,
+      allowCustom: true,
+      presets: smallUnits ? [5, 10, 15] : [50, 100, 150],
+      max: smallUnits ? 20 : 200,
+      step: smallUnits ? 1 : 10,
+    );
+  }
+
+  static ContributionSettings fixedDefaultsForCurrencies(
+    List<String> currencies,
+  ) {
+    final initial = fixedDefaults(currencies.firstOrNull ?? 'CZK');
+    if (currencies.length < 2) return initial;
+    return initial._withCurrencyProfiles({
+      for (final currency in currencies) currency: fixedDefaults(currency),
+    });
+  }
 
   const ContributionSettings._(
     this.presentation,
@@ -47,6 +71,46 @@ class ContributionSettings {
     this.impact,
     this.defaultLevel,
     this.autoPresets,
+    this.currencyProfiles,
+  );
+
+  ContributionSettings forCurrency(String currency) {
+    if (currencyProfiles.isEmpty) return this;
+    return currencyProfiles[currency] ?? fixedDefaults(currency);
+  }
+
+  ContributionSettings withCurrencyProfile(
+    String currency,
+    ContributionSettings draft,
+    List<String> currencies,
+  ) {
+    if (draft.percent || (currencies.length < 2 && currencyProfiles.isEmpty)) {
+      return draft;
+    }
+    final profiles = {
+      ...currencyProfiles,
+      for (final code in currencies)
+        code: percent ? fixedDefaults(code) : forCurrency(code),
+      currency: draft,
+    };
+    final initial = profiles[currencies.firstOrNull] ?? draft;
+    return initial._withCurrencyProfiles(profiles);
+  }
+
+  ContributionSettings _withCurrencyProfiles(
+    Map<String, ContributionSettings> profiles,
+  ) => ContributionSettings(
+    presentation: presentation,
+    basis: basis,
+    allowCustom: allowCustom,
+    presets: presets,
+    max: max,
+    step: step,
+    showSliderPoints: showSliderPoints,
+    impact: impact,
+    defaultLevel: defaultLevel,
+    autoPresets: autoPresets,
+    currencyProfiles: profiles,
   );
 
   bool get showPresets =>
@@ -122,6 +186,7 @@ class ContributionSettings {
     Map<int, String> impact = const {},
     int? defaultLevel,
     bool? autoPresets,
+    Map<String, ContributionSettings> currencyProfiles = const {},
   }) {
     final points =
         showSliderPoints ?? presentation == ContributionPresentation.both;
@@ -130,6 +195,14 @@ class ContributionSettings {
         (presentation == ContributionPresentation.slider &&
             points &&
             !validPoints(presets, max, step)) ||
+        currencyProfiles.length > 16 ||
+        (currencyProfiles.isNotEmpty && basis != ContributionBasis.fixed) ||
+        currencyProfiles.entries.any(
+          (entry) =>
+              !RegExp(r'^[A-Z]{3}$').hasMatch(entry.key) ||
+              entry.value.percent ||
+              entry.value.currencyProfiles.isNotEmpty,
+        ) ||
         impact.entries.any(
           (entry) =>
               !presets.contains(entry.key) ||
@@ -149,6 +222,7 @@ class ContributionSettings {
       Map.unmodifiable(impact),
       defaultLevel,
       autoPresets,
+      Map.unmodifiable(currencyProfiles),
     );
     if (defaultLevel != null && !settings.acceptsDefaultLevel(defaultLevel)) {
       throw const FormatException('Invalid default contribution level');
@@ -178,6 +252,12 @@ class ContributionSettings {
           ? null
           : integer(raw['defaultLevel'] as num),
       autoPresets: raw['autoPresets'] as bool?,
+      currencyProfiles: {
+        for (final entry in (raw['currencyProfiles'] as Map? ?? {}).entries)
+          entry.key as String: ContributionSettings.fromData({
+            'contribution': entry.value,
+          }),
+      },
       impact: Map<String, String>.from(
         raw['impact'] ?? {},
       ).map((key, value) => MapEntry(int.parse(key), value)),
@@ -195,6 +275,7 @@ class ContributionSettings {
         showSliderPoints == defaults.showSliderPoints &&
         defaultLevel == null &&
         autoPresets == null &&
+        currencyProfiles.isEmpty &&
         impact.isEmpty &&
         presets.length == defaults.presets.length &&
         presets.indexed.every(
@@ -220,6 +301,10 @@ class ContributionSettings {
       'impact': impact.map((key, value) => MapEntry(key.toString(), value)),
     if (defaultLevel != null) 'defaultLevel': defaultLevel,
     if (autoPresets != null) 'autoPresets': autoPresets,
+    if (currencyProfiles.isNotEmpty)
+      'currencyProfiles': currencyProfiles.map(
+        (currency, profile) => MapEntry(currency, profile.toJson()),
+      ),
   };
 }
 
@@ -230,7 +315,11 @@ class ContributionOptions {
   final int subtotalMinor;
   final String currency;
 
-  ContributionOptions(this.settings, this.subtotalMinor, this.currency);
+  ContributionOptions(
+    ContributionSettings settings,
+    this.subtotalMinor,
+    this.currency,
+  ) : settings = settings.forCurrency(currency);
 
   int amountFor(int level) {
     if (!settings.percent) return level * 100;

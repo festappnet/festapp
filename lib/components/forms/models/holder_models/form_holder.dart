@@ -50,12 +50,15 @@ class FormHolderController {
   bool get applyingContributionDefault => _applyingContributionDefault;
   String? _lastContributionDefault;
 
-  bool usesContributionDefault(FieldHolder field) =>
-      field.contributionSettings.defaultLevel != null &&
-      !contributionEdited &&
-      field.defaultValue == null &&
-      globalKey.currentState?.fields[field.id.toString()]?.value ==
-          _lastContributionDefault;
+  bool usesContributionDefault(FieldHolder field) {
+    final settings = field.contributionSettings.forCurrency(currencyCode ?? 'CZK');
+    // A currency with no preselection must also clear an untouched old default.
+    return (settings.defaultLevel != null || _lastContributionDefault != null) &&
+        !contributionEdited &&
+        field.defaultValue == null &&
+        globalKey.currentState?.fields[field.id.toString()]?.value ==
+            _lastContributionDefault;
+  }
 
   // Submission omits empty answers. Keep an explicit skip on refresh and
   // reprice an untouched default using the refreshed order instead.
@@ -155,6 +158,7 @@ class FormHolder {
         'product_buyer_fields_v1',
         'contribution_v1',
         'contribution_settings_v1',
+        'contribution_currency_settings_v1',
       ],
       if (formRevision != null) 'form_revision': formRevision,
     };
