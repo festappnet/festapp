@@ -34,12 +34,20 @@ function setup(t, required = false) {
 test('optional contribution adds one amount, stays outside the discount, and can be cleared', t => {
     const { session, form, input, enter } = setup(t);
     assert.deepEqual(session.payload.fields, []);
-    const preset = form.querySelector('[data-amount="30"]');
-    preset.click();
-    assert.equal(preset.getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(session.payload.fields, [{ 1: 30 }]);
+    assert.equal(form.querySelector('[data-rate]'), null);
     session.addTicket({ fields: [{ price: 200, currency_code: 'CZK' }] });
+    const firstSuggestion = form.querySelector('[data-rate="10"]');
+    assert.equal(firstSuggestion.dataset.amount, '20');
+    firstSuggestion.click();
+    assert.equal(firstSuggestion.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(session.payload.fields, [{ 1: 20 }]);
     session.addTicket({ fields: [{ price: 100, currency_code: 'CZK' }] });
+    const updatedSuggestion = form.querySelector('[data-rate="10"]');
+    assert.equal(updatedSuggestion.dataset.amount, '30');
+    assert.equal(updatedSuggestion.getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(session.payload.fields, [{ 1: 20 }]);
+    updatedSuggestion.click();
+    assert.deepEqual(session.payload.fields, [{ 1: 30 }]);
     enter('30,25');
     assert.equal(session.state.totalPrice, 330.25);
     assert.equal(session.state.totalItems, 2);
@@ -53,7 +61,9 @@ test('optional contribution adds one amount, stays outside the discount, and can
     enter('30');
     session.setCurrency('EUR');
     assert.equal(input.value, '');
-    assert.equal(form.querySelector('[data-amount="30"]'), null);
+    assert.equal(form.querySelector('[data-rate]'), null);
+    session.addTicket({ fields: [{ price: 49.99, currency_code: 'EUR' }] });
+    assert.equal(form.querySelector('[data-rate="15"]').dataset.amount, '7.5');
     assert.deepEqual(session.payload.fields, []);
 });
 

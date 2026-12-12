@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Die Vorschläge basieren auf dem Warenwert vor Rabatten.",
     "label": "Beitrag",
     "optionalLabel": "Freiwilliger Beitrag",
     "amount": "Beitragshöhe",

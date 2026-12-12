@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Předvolby vycházejí z ceny položek před slevou.",
     "label": "Příspěvek",
     "optionalLabel": "Dobrovolný příspěvek",
     "amount": "Částka příspěvku",

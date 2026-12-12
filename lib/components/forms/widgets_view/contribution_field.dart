@@ -3,6 +3,7 @@ import 'package:fstapp/components/forms/form_strings.dart';
 import 'package:fstapp/components/forms/models/holder_models/field_holder.dart';
 import 'package:fstapp/components/forms/models/holder_models/form_holder.dart';
 import 'package:fstapp/services/utilities_all.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 double? parseContribution(Object? value) {
@@ -31,7 +32,19 @@ class ContributionField extends StatelessWidget {
           field.defaultValue,
     );
 
-    void choose(int amount) {
+    final subtotalMinor = (controller.itemsSubtotal * 100).round();
+    final suggestions = <(int, int)>[];
+    for (final rate in [5, 10, 15]) {
+      final amountMinor = (subtotalMinor * rate / 100).round();
+      if (amountMinor > 0 &&
+          amountMinor <= 100000000 &&
+          (suggestions.isEmpty || amountMinor != suggestions.last.$2)) {
+        suggestions.add((rate, amountMinor));
+      }
+    }
+    final formatPercent = NumberFormat.percentPattern();
+
+    void choose(num amount) {
       controller.globalKey.currentState?.fields[name]?.didChange(
         amount == 0 ? '' : '$amount',
       );
@@ -40,27 +53,31 @@ class ContributionField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (currency == 'CZK' || !field.isRequired)
+        if (suggestions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(FormStrings.contributionBasis),
+          ),
+        if (suggestions.isNotEmpty || !field.isRequired)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (currency == 'CZK')
-                  for (final amount in [20, 30, 50])
-                    ChoiceChip(
-                      label: Text(
-                        Utilities.formatPrice(
-                          context,
-                          amount.toDouble(),
-                          currencyCode: currency,
-                          decimalDigits: 0,
-                        ),
-                      ),
-                      selected: selected == amount,
-                      onSelected: (_) => choose(amount),
+                for (final (rate, amountMinor) in suggestions)
+                  ChoiceChip(
+                    label: Text(
+                      '${formatPercent.format(rate / 100)} · '
+                      '${Utilities.formatPrice(context, amountMinor / 100, currencyCode: currency, decimalDigits: null)}',
                     ),
+                    selected: selected == amountMinor / 100,
+                    onSelected: (_) => choose(
+                      amountMinor % 100 == 0
+                          ? amountMinor ~/ 100
+                          : amountMinor / 100,
+                    ),
+                  ),
                 if (!field.isRequired)
                   ChoiceChip(
                     label: Text(FormStrings.contributionSkip),

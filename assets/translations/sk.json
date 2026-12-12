@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Predvoľby vychádzajú z ceny položiek pred zľavou.",
     "label": "Príspevok",
     "optionalLabel": "Dobrovoľný príspevok",
     "amount": "Suma príspevku",

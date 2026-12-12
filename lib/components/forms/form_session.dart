@@ -233,6 +233,7 @@ class FormSession extends ChangeNotifier {
         controller.currencyCode != null && controller.currencyCode != nextCurrency;
     currencyCode = nextCurrency;
     controller.currencyCode = nextCurrency;
+    controller.itemsSubtotal = totalPrice;
     if (changedCurrency && contributionField != null) {
       formKey.currentState?.fields[contributionField.id.toString()]
           ?.didChange('');

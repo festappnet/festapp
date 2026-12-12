@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Suggested amounts are based on the item subtotal before discounts.",
     "label": "Contribution",
     "optionalLabel": "Optional contribution",
     "amount": "Contribution amount",

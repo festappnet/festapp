@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Sugerowane kwoty obliczamy od wartości pozycji przed rabatami.",
     "label": "Wsparcie",
     "optionalLabel": "Dobrowolne wsparcie",
     "amount": "Kwota wsparcia",

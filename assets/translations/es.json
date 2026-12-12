@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "basis": "Los importes sugeridos se calculan sobre el subtotal antes de descuentos.",
     "label": "Aportación",
     "optionalLabel": "Aportación voluntaria",
     "amount": "Importe de la aportación",

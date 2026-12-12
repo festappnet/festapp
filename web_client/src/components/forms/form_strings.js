@@ -1,6 +1,8 @@
 import { LocalizationService } from '../../services/localization_service.js';
 
 export class FormStrings {
+    static get contributionBasis() { return LocalizationService.tr('FormContribution.basis'); }
+    static get contributionAmount() { return LocalizationService.tr('FormContribution.amount'); }
     static get contribution() { return LocalizationService.tr('FormContribution.label'); }
     static get contributionOptionalLabel() { return LocalizationService.tr('FormContribution.optionalLabel'); }
     static get contributionOptional() { return LocalizationService.tr('FormContribution.optional'); }

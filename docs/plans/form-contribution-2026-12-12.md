@@ -3,16 +3,20 @@
 ## Nákupní tok
 
 Fair Play Events má po zadání údajů samostatný krok Podpora. U akce Cesta za
-kometou šlo zvolit 20, 30 nebo 50 Kč. Vlastní částku určoval posuvník od 0 do
-100 Kč s krokem 5 Kč. Výchozí volba byla 20 Kč a potvrzovací tlačítko zobrazovalo
-zvolenou částku. Pozorování končí před odesláním objednávky.
+kometou se nabídka měnila s cenou košíku. Při 150 Kč byly předvolby 20, 30 a
+50 Kč a vlastní posuvník do 100 Kč. Při 300 a 450 Kč byly předvolby 5, 10 a
+15 % a vlastní posuvník od 0 do 25 % s krokem 1 %. U procentní varianty byl
+předvyplněn příspěvek 10 %. Pozorování končí před odesláním objednávky.
 [Nákupní tok akce Cesta za kometou](https://www.fairplay.events/cs/cesta-za-kometou-2026-e408/order/tickets)
 
 Festapp nabídne jedno pole Příspěvek za objednávku. Pořadatel může změnit titulek,
 přidat vysvětlení a zapnout Povinné. V editoru stránek může pole umístit i na
-samostatný krok. Pole začíná prázdné. U CZK lze rychle vybrat 20, 30 či 50 Kč.
-Přímé zadání částky funguje s desetinnou čárkou i tečkou. Nepovinný příspěvek
-lze vynechat. Povinný příspěvek vyžaduje kladnou částku.
+samostatný krok. Pole začíná prázdné. Při výběru placených položek jsou k dispozici
+předvolby 5 %, 10 % a 15 % z jejich ceny před slevou. Každá zobrazuje vypočtenou
+částku v měně objednávky. Při změně položek se přepočítají předvolby. Již zadaná
+částka zůstává stejná, dokud ji kupující nezmění nebo nepřepne měnu. Přímé zadání
+funguje s desetinnou čárkou i tečkou a je dostupné také u objednávky zdarma.
+Nepovinný příspěvek lze vynechat. Povinný příspěvek vyžaduje kladnou částku.
 
 ## Cena a životní cyklus
 

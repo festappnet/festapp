@@ -1070,3 +1070,33 @@ fieldset.product-customization-field {
     background: var(--primary-color);
     color: var(--primary-text-color, #fff);
 }
+
+.contribution-option strong,
+.contribution-option span {
+    display: block;
+}
+
+.contribution-option span {
+    font-size: .85em;
+}
+
+.contribution-amount-label {
+    display: block;
+    margin-bottom: .35rem;
+}
+
+.contribution-input {
+    position: relative;
+}
+
+.contribution-input .form-control {
+    padding-inline-end: 4.5rem;
+}
+
+.contribution-currency {
+    position: absolute;
+    inset-inline-end: .85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}

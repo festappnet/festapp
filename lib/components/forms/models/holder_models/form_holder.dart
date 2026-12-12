@@ -42,6 +42,7 @@ class FormHolderController {
   final GlobalKey<FormBuilderState> globalKey;
   final String? formKey;
   String? currencyCode;
+  double itemsSubtotal = 0;
   void Function()? updateTotalPrice;
   Future<List<BlueprintSeat>?> Function(List<BlueprintSeat>)?
       showSeatReservation;

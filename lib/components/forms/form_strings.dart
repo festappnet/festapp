@@ -13,6 +13,7 @@ class FormStrings {
       'FormContribution.label'.tr();
   static String get contributionOptionalLabel =>
       'FormContribution.optionalLabel'.tr();
+  static String get contributionBasis => 'FormContribution.basis'.tr();
   static String get contributionAmount =>
       'FormContribution.amount'.tr();
   static String get contributionOptional =>

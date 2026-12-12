@@ -204,9 +204,12 @@ try {
     await page.getByLabel('Barva').filter({visible:true}).selectOption('blue');
     const contribution = page.locator(`input[name="${contributionId}"]`);
     const basePrice = await page.evaluate(() => window.giftPage.currentSession.state.totalPrice);
-    await page.locator('.contribution-option[data-amount="30"]').click();
-    assert.equal(await contribution.inputValue(), '30');
-    assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + 30);
+    const tenPercent = page.locator('.contribution-option[data-rate="10"]');
+    const suggestedAmount = Math.round(basePrice * 10) / 100;
+    assert.equal(Number(await tenPercent.getAttribute('data-amount')), suggestedAmount);
+    await tenPercent.click();
+    assert.equal(Number(await contribution.inputValue()), suggestedAmount);
+    assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + suggestedAmount);
     await contribution.fill('42,50');
     assert.equal(await page.evaluate(() => window.giftPage.currentSession.state.totalPrice), basePrice + 42.5);
     await page.locator('.btn-submit').click();
