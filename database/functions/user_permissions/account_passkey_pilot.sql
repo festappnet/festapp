@@ -38,7 +38,8 @@ BEGIN
     JOIN auth.sessions s ON s.id = NEW.session_id
     WHERE m.client_id = NEW.client_id AND m.method = 'passkey'
       AND m.sign_in_enabled AND m.sign_in_revision = NEW.sign_in_revision
-      AND (m.registration_pilot_user IS NULL OR m.registration_pilot_user = s.user_id)
+      AND (m.registration_pilot_user IS NULL OR m.registration_pilot_user = s.user_id
+        OR s.user_id = ANY(m.additional_passkey_pilot_users))
   ) THEN RETURN NULL; END IF;
   RETURN NEW;
 END $$;

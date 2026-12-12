@@ -40,6 +40,7 @@ BEGIN
         'offer', coalesce(policy.offer_enabled, false),
         'registration', coalesce(policy.registration_enabled, false),
         'registrationPilotUser', policy.registration_pilot_user,
+        'additionalPasskeyPilotUsers', to_jsonb(policy.additional_passkey_pilot_users),
         'signIn', coalesce(policy.sign_in_enabled, false),
         'registrationRevision', coalesce(policy.registration_revision, 0),
         'signInRevision', coalesce(policy.sign_in_revision, 0)))
@@ -108,7 +109,8 @@ REVOKE ALL ON FUNCTION public.set_totp_pilot_user_v1(text,uuid)
 CREATE OR REPLACE FUNCTION public.mfa_registration_actor_matches_v1(p_method jsonb, p_user uuid)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = public, extensions AS $$
   SELECT p_method->>'registrationPilotUser' IS NULL
-    OR p_method->>'registrationPilotUser' = p_user::text;
+    OR p_method->>'registrationPilotUser' = p_user::text
+    OR coalesce((p_method->'additionalPasskeyPilotUsers') ? p_user::text, false);
 $$;
 
 REVOKE ALL ON FUNCTION public.mfa_registration_actor_matches_v1(jsonb,uuid)
