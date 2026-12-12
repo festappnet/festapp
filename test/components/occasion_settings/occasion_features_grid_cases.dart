@@ -95,22 +95,24 @@ void main() {
           'payment_deadline': {'mode': 'custom'},
         },
       );
-      final router = FixtureRouter(Access())
-        ..settingsBuilder = ((_) => Scaffold(
-          body: SingleChildScrollView(
-            child: OccasionFeaturesSection(
-              features: [feature],
-              isEditingEnabled: true,
-              occasionId: 991,
-              controller: OccasionFeaturesController(),
-              loadPaymentTimingForms: (id, link) async {
-                expect(id, 991);
-                expect(link, 'occasion-a');
-                return [draft.definition];
-              },
-            ),
+      Widget buildSettings(BuildContext context) => Scaffold(
+        body: SingleChildScrollView(
+          child: OccasionFeaturesSection(
+            features: [feature],
+            isEditingEnabled: true,
+            occasionId: 991,
+            controller: OccasionFeaturesController(),
+            loadPaymentTimingForms: (id, link) async {
+              expect(id, 991);
+              expect(link, 'occasion-a');
+              return [draft.definition];
+            },
           ),
-        ))
+        ),
+      );
+      final router = FixtureRouter(Access())
+        ..settingsBuilder = buildSettings
+        ..adminSettingsBuilder = buildSettings
         ..formSettingsBuilder = (context) => FormSettingsContent(
           formLink: context.routeData.inheritedPathParams.getString('formLink'),
           bankConnectionChanges: changes,
@@ -131,7 +133,7 @@ void main() {
           builder: DependencyMaterialBridge.builder,
           routerConfig: router.config(
             deepLinkBuilder: (_) =>
-                DeepLink.path('$base/settings?feature=form'),
+                DeepLink.path('/occasion-a/admin/settings?feature=form'),
           ),
         ),
       );
