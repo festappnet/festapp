@@ -231,7 +231,11 @@ EXCEPTION WHEN raise_exception THEN
 END $$;
 CREATE OR REPLACE FUNCTION public.get_customer_order_overview(p_token text,p_order_id bigint)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
- SELECT public.get_customer_order_overview(jsonb_build_object('token',p_token,'order_id',p_order_id));
+ -- Ticket document authorization uses order membership, independent of payment UI support.
+ SELECT CASE WHEN auth.role() = 'service_role'
+  THEN public.get_customer_order_overview_internal(p_token,p_order_id)
+  ELSE public.get_customer_order_overview(jsonb_build_object('token',p_token,'order_id',p_order_id))
+ END;
 $$;
 REVOKE ALL ON FUNCTION public.get_customer_order_overview(jsonb),public.get_customer_order_overview(text,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_customer_order_overview(jsonb),public.get_customer_order_overview(text,bigint) TO anon,authenticated,service_role;

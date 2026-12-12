@@ -262,6 +262,7 @@ BEGIN
 END $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(NULL); o eshop.orders; first_source jsonb; replay jsonb; payment_before eshop.payment_info; token text:=encode(extensions.gen_random_bytes(32),'hex');
+ issued_ticket bigint; issued_symbol text;
  delivery jsonb:=jsonb_build_object('tokenHash',encode(extensions.digest(token,'sha256'),'hex'),'contentHash',repeat('f',64),'sealed',jsonb_build_object('ciphertext','synthetic'));
 BEGIN
  PERFORM public.create_ticket_order_internal_v1(pg_temp.checkout(x));
@@ -272,21 +273,40 @@ BEGIN
  replay:=public.get_order_email_overview_source_v1(o.id,current_setting('festapp.test_overview_email'),gen_random_uuid(),delivery);
  PERFORM assert_eq(replay->'source',first_source->'source','ordinary email retry preserves exact source');
  PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'code','200'::text,'ordinary order has public overview');
- -- Exercise both released RPC signatures with the same genuinely issued view capability.
+ -- Use the same paid ticket and genuinely issued capability for both payment variants.
+ SELECT t.id,t.ticket_symbol INTO STRICT issued_ticket,issued_symbol
+ FROM public.get_order_tickets_internal(o.id) t;
+ UPDATE public.occasions SET features='[{"code":"ticket","is_enabled":true}]' WHERE id=o.occasion;
+ UPDATE eshop.orders SET state='paid' WHERE id=o.id;
+ UPDATE eshop.tickets SET state='paid' WHERE id=issued_ticket;
  SELECT * INTO STRICT payment_before FROM eshop.payment_info WHERE id=o.payment_info;
  UPDATE eshop.payment_info SET data=coalesce(data,'{}')||'{"payment_policy":{"mode":"none"}}',deadline=NULL,deposit_deadline=NULL WHERE id=o.payment_info;
+ PERFORM set_config('request.jwt.claim.role','anon',true);
  SET LOCAL ROLE anon;
  PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'errorCode','PAYMENT_CLIENT_UPDATE_REQUIRED','legacy overview refuses bank none');
  replay:=public.get_customer_order_overview(jsonb_build_object('token',token,'order_id',o.id,'client_capabilities','["no_payment_deadline","cash_reservations"]'::jsonb));
  RESET ROLE;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM assert_eq(replay->>'code','200','capable anonymous reader accepts bank none');
+ SET LOCAL ROLE service_role;
+ PERFORM assert_eq(public.get_customer_ticket_document_data_v1(token,o.id,issued_ticket)#>>'{ticket,ticket_symbol}',
+  issued_symbol,'paid bank none order returns the correct ticket for PDF rendering');
+ RESET ROLE;
  UPDATE eshop.payment_info SET payment_method='cash',bank_account=NULL,variable_symbol=NULL,creditor_reference=NULL,
   data='{"payment_policy":{"mode":"none","cashInstructions":"U vstupu"}}' WHERE id=o.payment_info;
+ PERFORM set_config('request.jwt.claim.role','anon',true);
  SET LOCAL ROLE anon;
  PERFORM assert_eq(public.get_customer_order_overview(token,o.id)->>'errorCode','PAYMENT_CLIENT_UPDATE_REQUIRED','legacy overview refuses cash');
  replay:=public.get_customer_order_overview(jsonb_build_object('token',token,'order_id',o.id,'client_capabilities','["no_payment_deadline","cash_reservations"]'::jsonb));
  RESET ROLE;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM assert_eq(replay->>'code','200','capable anonymous reader accepts cash');
+ SET LOCAL ROLE service_role;
+ PERFORM assert_eq(public.get_customer_ticket_document_data_v1(token,o.id,issued_ticket)#>>'{ticket,ticket_symbol}',
+  issued_symbol,'paid cash order returns the correct ticket for PDF rendering');
+ PERFORM assert_true(public.get_customer_ticket_document_data_v1(token,o.id+1,issued_ticket) IS NULL,
+  'customer document service denies the ticket for an unrelated order');
+ RESET ROLE;
  PERFORM assert_true(NOT has_function_privilege('anon','public.get_customer_order_overview_internal(text,bigint)','EXECUTE'),'anonymous reader cannot bypass capability fence');
  UPDATE eshop.payment_info SET payment_method=payment_before.payment_method,bank_account=payment_before.bank_account,
   variable_symbol=payment_before.variable_symbol,creditor_reference=payment_before.creditor_reference,
