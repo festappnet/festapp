@@ -1,10 +1,10 @@
 # Passkeys on Hvězda Mořská and Absolventský Velehrad
 
-The Flutter websites use the existing WebAuthn relying party ID
+Both websites use the existing WebAuthn relying party ID
 `vstupenky.online`. The two web origins appear in its public discovery response
 and in GoTrue's exact origin allowlist. Authentication and registration still
 use each site's own client ID, callback, and organization. The optional
-passkey method applies to the two Flutter web channels.
+passkey method applies to the web and Flutter web channels at both sites.
 
 ## Release
 
@@ -20,8 +20,8 @@ passkey method applies to the two Flutter web channels.
    Compose model, updates the Auth origins, and checks Auth health. Restore
    the previous queue state through the release procedure when Auth is healthy.
 4. On the verified canonical database, apply
-   `hvezdamorska-velehrad-flutter-web-passkeys.sql` as one transaction. Verify
-   both channels report passkey offer, registration, and sign-in. Verify the
+   `hvezdamorska-velehrad-web-passkeys.sql` as one transaction. Verify
+   all four channels report passkey offer, registration, and sign-in. Verify the
    account security and sign-in UI on both sites. Include a browser that
    implements WebAuthn Related Origin Requests.
 
