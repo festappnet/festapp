@@ -466,6 +466,50 @@ Deno.test("customer-order-access distinguishes unavailable overview from invalid
   }
 });
 
+Deno.test("customer ticket download returns a readable one-page PDF", async () => {
+  const handler = await loadHandler("download-ticket");
+  const { supabaseAdmin } = await import("./supabaseUtil.ts");
+  const { PDFDocument } = await import("npm:pdf-lib");
+  const originalRpc = supabaseAdmin.rpc;
+  const token = "a".repeat(64);
+  try {
+    supabaseAdmin.rpc = ((name: string, args: unknown) => {
+      if (name === "get_products_and_types") {
+        assertEquals(args, { p_occasion_id: 3 });
+        return Promise.resolve({ data: { products: [], product_types: [] }, error: null });
+      }
+      assertEquals(name, "get_customer_ticket_document_data_v1");
+      assertEquals(args, { p_token: token, p_order_id: 1, p_ticket: 7 });
+      return Promise.resolve({
+        error: null,
+        data: {
+          ticket: { id: 7, ticket_symbol: "TESTTICKET", state: "paid", currency_code: "CZK", price: 500 },
+          occasion: { id: 3, title: "Test concert" },
+          order_data: {},
+          abuseLimits: {
+            "document.input.bytes": 1024 * 1024,
+            "document.asset.bytes": 1024 * 1024,
+            "document.output.bytes": 1024 * 1024,
+            "document.output.pages": 1,
+          },
+        },
+      });
+    }) as unknown as typeof supabaseAdmin.rpc;
+    const response = await handler(new Request("https://edge-test.invalid", {
+      method: "POST",
+      body: JSON.stringify({ token, orderId: 1, ticketId: 7 }),
+    }));
+    assertEquals(response.status, 200);
+    assertEquals(response.headers.get("Cache-Control"), "no-store");
+    const { file, filename } = await response.json();
+    assertEquals(filename, "ticket_TESTTICKET.pdf");
+    const pdf = await PDFDocument.load(file);
+    assertEquals(pdf.getPageCount(), 1);
+  } finally {
+    supabaseAdmin.rpc = originalRpc;
+  }
+});
+
 Deno.test("customer ticket download rejects foreign tickets before details or PDF work", async () => {
  const handler=await loadHandler("download-ticket");
  const {supabaseAdmin}=await import('./supabaseUtil.ts');
