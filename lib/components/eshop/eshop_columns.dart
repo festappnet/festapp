@@ -352,7 +352,8 @@ class EshopColumns {
                             .cells[EshopColumnIds.PRODUCT_MODEL_REFERENCE]
                             ?.value as ProductGridRecord?)
                         ?.product
-                        .occasion,
+                        .occasion ??
+                        data[EshopColumnIds.PRODUCT_DESCRIPTION] as int?,
                     field: EshopColumnIds.PRODUCT_DESCRIPTION,
                     title: title,
                     rendererContext: ctx,
