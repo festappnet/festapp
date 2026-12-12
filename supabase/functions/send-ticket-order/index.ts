@@ -4,6 +4,7 @@ import { executeConfirmedFormOrder } from "./confirmedFormOrder.ts";
 import { withOrderIdentity } from "../_shared/orderOverview.ts";
 import { createUserClient, supabaseAdmin } from "../_shared/supabaseUtil.ts";
 import { presentPayment } from "../_shared/paymentPresentation.ts";
+import { checkoutPaymentQr, paymentQrResponse } from "../_shared/qrCodePayment.ts";
 import {
   hasSingleTicketOrderPayload,
   resolveTicketOrderCommandIdentity,
@@ -360,23 +361,27 @@ Deno.serve(async (req) => {
     }
 
     const paymentInfo = ticketOrder.order?.payment_info;
-    const payment = paymentInfo?.payment_method === "bank" && paymentInfo &&
-        Number(paymentInfo.amount) > 0
-      ? presentPayment(paymentInfo)
-      : null;
-    const paymentQr = payment
-      ? {
-        format: payment.qrFormat,
-        payload: payment.qrPayload,
-        reference_kind: payment.referenceKind,
-        reference: payment.referenceDisplay,
-        account_number: paymentInfo.account_number,
-        account_number_human_readable:
-          paymentInfo.account_number_human_readable,
-        amount: payment.amount,
-        currency_code: payment.currency,
+    let paymentQr: (ReturnType<typeof paymentQrResponse> & { png_base64?: string }) | null = null;
+    if (paymentInfo?.payment_method === "bank" && Number(paymentInfo.amount) > 0) {
+      if (payload.paymentQrArtwork === true && !replacement) {
+        try {
+          const { data: details, error } = await supabaseAdmin.rpc(
+            "get_order_details_for_email",
+            { p_order_id: order.id },
+          );
+          if (error || details?.code !== 200) {
+            throw new Error("checkout_payment_details_unavailable");
+          }
+          const locale = preparedOrder?.lang || details.data.occasion?.locale;
+          paymentQr = await checkoutPaymentQr(order, details.data.payment_info, locale);
+        } catch {
+          // A committed order remains successful if the QR cannot be issued.
+          console.warn("Could not prepare checkout payment QR");
+        }
+      } else {
+        paymentQr = paymentQrResponse(paymentInfo, presentPayment(paymentInfo));
       }
-      : null;
+    }
 
     // The successful RPC has authorized this command (including receipt replay).
     // Reuse the existing sealed buyer source used by order email. The receipt
