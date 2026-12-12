@@ -6,6 +6,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:csv/csv.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
@@ -397,6 +398,31 @@ void main() {
       );
       expect(preview.html, contains('Rendered notice'));
       expect(preview.allowedRemoteImageSources, isEmpty);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          theme: ThemeData.dark(),
+          home: const Scaffold(
+            body: EmailPreviewHtml(
+              preserveMessageColors: true,
+              html: '<div bgcolor="#edf3fa" style="padding:20px">'
+                  '<p style="color:#24486b">Rendered newsletter</p>'
+                  '<a href="https://example.invalid" '
+                  'style="background:#40336d;color:white">Action</a>'
+                  '<div style="background-image:url(https://example.invalid/pixel)"></div>'
+                  '</div>',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final messageHtml = tester.widget<HtmlWidget>(find.byType(HtmlWidget)).html;
+      expect(messageHtml, contains('background-color: #edf3fa'));
+      expect(messageHtml, contains('color:#24486b'));
+      expect(messageHtml, contains('background-color: #40336d'));
+      expect(messageHtml, contains('padding:20px'));
+      expect(messageHtml, isNot(contains('https://example.invalid')));
     },
   );
 
@@ -713,6 +739,7 @@ void main() {
       'url': 'https://example.invalid/spring',
     });
     expect(received.html, '<p>The venue has moved.</p>');
+    expect(received.preserveMessageColors, isTrue);
     expect(received.senderAddress, 'custom@example.invalid');
     expect(received.subject, 'New venue');
     expect(received.allowedRemoteImageSources, {

@@ -618,12 +618,15 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     wrapper: { html: context.wrapperHtml },
     template: {
       id: null, subject: draft.subject,
-      html: '<p style="font-size:13px;font-weight:600">Newsletter</p>' +
-        "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
-        '<div style="border-top:1px solid #d0d5dd;margin-top:24px;padding-top:12px;font-size:13px">' +
-        `<p><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
-        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
-        '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span></p></div>',
+      html: '<div style="padding:8px 20px 0">' +
+        '<p style="margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;color:#24486b;background-color:#edf3fa;border-left:4px solid #24486b">Newsletter</p>' +
+        '<p style="margin:0 0 12px;line-height:1.55">{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p>' +
+        '<p style="margin:0 0 12px;line-height:1.55">Další odstavec</p></div>' +
+        '<div style="padding:8px 20px 16px;font-size:13px;line-height:1.4">' +
+        '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
+        `<p style="margin:0 0 8px"><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
+        '<p style="margin:0"><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
+        '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span></p></div></div>',
     },
   }));
   assertEquals(preview.html, ordinary.html.replace("{{literal}}", "{{occasionTitle}}"));
@@ -641,6 +644,26 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
   assert(!sent.text?.includes("javascript:"));
+  const legacy = renderNewsletter(draft, {
+    ...context,
+    wrapperHtml: [
+      '<div style="font-family: Arial, sans-serif; font-size: 16px; max-width: 680px; margin: 0 auto;">',
+      '&nbsp; &nbsp; <div style="text-align: center;">',
+      '&nbsp; </div>',
+      '&nbsp; &nbsp; <div style="margin-top: 10px;">',
+      '&nbsp; &nbsp; {{content}}',
+      '&nbsp; </div>',
+      '<div style="height:16px"></div>',
+      '<span>Orchestr&nbsp;online</span>',
+      '</div>',
+    ].join("\n"),
+  }, "", null);
+  assert(legacy.html.includes("max-width: 680px; margin: 0 auto"));
+  assert(legacy.html.includes("margin-top: 10px"));
+  assert(legacy.html.includes('style="height:16px"'));
+  assert(legacy.html.includes("Orchestr&nbsp;online"));
+  assert(!legacy.html.includes("&nbsp; &nbsp;"));
+  assert(!legacy.html.includes("text-align: center"));
   const broken = renderNewsletter(draft, { ...context, wrapperHtml: "<main></main>" }, prepared.to, unsubscribe);
   assert(broken.html.includes("Další odstavec") && broken.html.includes(unsubscribe));
 });
@@ -686,6 +709,15 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
   const gallery = normalizeNewsletterDraft({
     ...opening, layout: "gallery", images: assets, action,
   })!;
+  for (const [layout, color] of [
+    ["featured", "#40336d"],
+    ["gallery", "#ecf6f0"],
+  ] as const) {
+    const draftWithoutImages = normalizeNewsletterDraft({ ...opening, layout })!;
+    const message = renderNewsletter(draftWithoutImages, context, "", null);
+    assert(message.html.includes(`background-color:${color}`));
+    assert(!message.html.includes("<img "));
+  }
   const openingPhoto = renderNewsletter(featured, context, "", null);
   const photoStrip = renderNewsletter(gallery, context, "", null);
   assert(openingPhoto.html.indexOf(assets[0].url) < openingPhoto.html.indexOf(opening.body));

@@ -1126,6 +1126,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           recipientLabel: BuyerEmailStrings.recipients(selectedCount),
           subject: message['subject'] as String,
           html: message['html'] as String,
+          preserveMessageColors: true,
           allowedRemoteImageSources: {
             ...authoring.bannerImageSources,
             ...?(message['imageSources'] as List?)?.whereType<String>(),

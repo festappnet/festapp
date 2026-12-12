@@ -45,7 +45,8 @@ class _EmailWidgetFactory extends WidgetFactory {
   Widget buildBodyWidget(BuildContext context, Widget child) => child;
 }
 
-/// Inert email content adapted to the current app theme, with only explicitly approved wrapper images.
+/// Inert email content with the app theme or original message colors.
+/// Only explicitly approved remote images are loaded.
 /// Removing action attributes also removes tap semantics and keyboard targets.
 class EmailPreviewHtml extends StatelessWidget {
   const EmailPreviewHtml(
@@ -54,8 +55,10 @@ class EmailPreviewHtml extends StatelessWidget {
       this.paymentQrSample,
       this.embeddedBlock,
       this.allowedRemoteImageSources = const {},
+      this.preserveMessageColors = false,
       super.key});
   final String html;
+  final bool preserveMessageColors;
   final HtmlEmbeddedBlock? embeddedBlock;
   final Set<String> allowedRemoteImageSources;
   final Uint8List? Function(String)? imageBytesResolver;
@@ -65,36 +68,67 @@ class EmailPreviewHtml extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     String css(Color color) =>
         '#${color.toARGB32().toRadixString(16).substring(2)}';
+    final background = preserveMessageColors ? Colors.white : colors.surface;
+    final foreground =
+        preserveMessageColors ? const Color(0xff202124) : colors.onSurface;
+    final defaultLink =
+        preserveMessageColors ? const Color(0xff1a4c86) : colors.primary;
+    final plainColor = RegExp(
+      r'^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,% /]+\))$',
+      caseSensitive: false,
+    );
     final document = parser.parse(html);
     for (final element in document.querySelectorAll('*')) {
       final styles = (element.attributes['style'] ?? '').split(';');
       final isButton = element.localName == 'a' &&
           styles.any((s) => s.trimLeft().startsWith('background'));
-      final themed = <String>[];
+      final legacyBackground = element.attributes['bgcolor']?.trim();
+      final legacyColor = element.attributes['color']?.trim();
+      final displayStyles = <String>[
+        if (preserveMessageColors &&
+            legacyBackground != null &&
+            plainColor.hasMatch(legacyBackground))
+          'background-color: $legacyBackground',
+        if (preserveMessageColors &&
+            legacyColor != null &&
+            plainColor.hasMatch(legacyColor))
+          'color: $legacyColor',
+      ];
       for (final declaration in styles) {
         final colon = declaration.indexOf(':');
         if (colon < 0) continue;
         final property = declaration.substring(0, colon).trim().toLowerCase();
         final value = declaration.substring(colon + 1).trim();
+        if (preserveMessageColors) {
+          if (property == 'background' || property == 'background-color') {
+            if (plainColor.hasMatch(value)) {
+              displayStyles.add('background-color: $value');
+            }
+          } else if (property != 'background-image' &&
+              !value.toLowerCase().contains('url(')) {
+            displayStyles.add(declaration);
+          }
+          continue;
+        }
         if (property == 'color') {
-          themed.add(
+          displayStyles.add(
               'color: ${css(isButton ? colors.onPrimary : colors.onSurface)}');
         } else if (property == 'background' || property == 'background-color') {
-          themed.add(
+          displayStyles.add(
               'background-color: ${css(isButton ? colors.primary : colors.surfaceContainerLow)}');
         } else if (property == 'border-color') {
-          themed.add('border-color: ${css(colors.outlineVariant)}');
+          displayStyles.add('border-color: ${css(colors.outlineVariant)}');
         } else if (property.startsWith('border') && value.contains('solid')) {
-          themed.add(
+          displayStyles.add(
               '$property: ${value.replaceAll(RegExp(r'#[0-9a-fA-F]{3,8}|rgb[a]?\([^)]*\)'), css(colors.outlineVariant))}');
         } else {
-          themed.add(declaration);
+          displayStyles.add(declaration);
         }
       }
-      if (isButton) {
-        themed.add('color: ${css(colors.onPrimary)}');
+      if (isButton && !preserveMessageColors) {
+        displayStyles.add('color: ${css(colors.onPrimary)}');
       }
-      element.attributes['style'] = themed.join(';');
+      element.attributes['style'] = displayStyles.join(';');
       element.attributes.remove('bgcolor');
       element.attributes.remove('color');
       for (final attribute in element.attributes.keys.toList()) {
@@ -110,18 +144,18 @@ class EmailPreviewHtml extends StatelessWidget {
       element.remove();
     }
     return ColoredBox(
-        color: colors.surface,
+        color: background,
         child: DefaultTextStyle(
-          style: emailContentTextStyle.copyWith(color: colors.onSurface),
+          style: emailContentTextStyle.copyWith(color: foreground),
           child: ExcludeFocus(
               child: HtmlWidget(
             document.outerHtml,
             factoryBuilder: _EmailWidgetFactory.new,
-            textStyle: emailContentTextStyle.copyWith(color: colors.onSurface),
+            textStyle: emailContentTextStyle.copyWith(color: foreground),
             onTapUrl: (_) async => true,
             customStylesBuilder: (element) => element.localName == 'a' &&
                     (element.attributes['style'] ?? '').isEmpty
-                ? {'color': css(colors.primary), 'text-decoration': 'underline'}
+                ? {'color': css(defaultLink), 'text-decoration': 'underline'}
                 : null,
             customWidgetBuilder: (element) {
               final block = embeddedBlock;
@@ -282,9 +316,11 @@ class EmailReceivedMessage extends StatelessWidget {
     this.senderAddress,
     this.recipientLabel,
     this.allowedRemoteImageSources = const {},
+    this.preserveMessageColors = false,
     super.key,
   });
   final String subject;
+  final bool preserveMessageColors;
   final String? senderAddress;
   final String? recipientLabel;
   final String html;
@@ -350,6 +386,7 @@ class EmailReceivedMessage extends StatelessWidget {
             Divider(height: 1, color: colors.outlineVariant),
             EmailPreviewHtml(
               html: html,
+              preserveMessageColors: preserveMessageColors,
               embeddedBlock: embeddedBlock,
               imageBytesResolver: imageBytesResolver,
               paymentQrSample: paymentQrSample,
