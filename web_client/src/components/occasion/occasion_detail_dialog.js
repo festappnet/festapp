@@ -5,7 +5,7 @@ import { TimeHelper } from '../../services/time_helper.js';
 import { FeatureService } from '../features/feature_service.js';
 import { FeatureConstants } from '../features/feature_constants.js';
 import { CommonStrings } from '../shared/common_strings.js';
-import { html, sanitizeHtml } from '../../utils/html.js';
+import { html, renderRichHtml } from '../../utils/html.js';
 import { getOccasionHref } from './occasion_link.js';
 
 export class OccasionDetailDialog {
@@ -104,7 +104,7 @@ export class OccasionDetailDialog {
                         line-height: 1.6;
                         color: var(--text-color, inherit);
                     ">
-                        ${sanitizeHtml(description)}
+                        ${renderRichHtml(description)}
                     </div>
                     
                     <button class="btn btn-primary btn-reserve" style="width: 100%; padding: 12px;">${reserveTitle}</button>

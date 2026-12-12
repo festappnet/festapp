@@ -1540,6 +1540,18 @@
     "noResults": "Brak wyników."
   },
   "HtmlEditor": {
+    "gallery": "Galeria",
+    "previousImage": "Poprzednie zdjęcie",
+    "nextImage": "Następne zdjęcie",
+    "galleryImage": "Zdjęcie {current} z {total}",
+    "gallery": "Galeria",
+    "insertGallery": "Wstaw galerię",
+    "editGallery": "Edytuj galerię",
+    "addGalleryImages": "Dodaj zdjęcia",
+    "galleryAltText": "Tekst alternatywny",
+    "previousImage": "Poprzednie zdjęcie",
+    "nextImage": "Następne zdjęcie",
+    "galleryImage": "Zdjęcie {current} z {total}",
     "removeLink": "Usuń link",
     "moveUp": "Przesuń w górę",
     "moveDown": "Przesuń w dół",

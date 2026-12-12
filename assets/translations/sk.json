@@ -1795,6 +1795,18 @@
     "noResults": "Žiadne výsledky."
   },
   "HtmlEditor": {
+    "gallery": "Galéria",
+    "previousImage": "Predchádzajúca fotka",
+    "nextImage": "Ďalšia fotka",
+    "galleryImage": "Fotka {current} z {total}",
+    "gallery": "Galéria",
+    "insertGallery": "Vložiť galériu",
+    "editGallery": "Upraviť galériu",
+    "addGalleryImages": "Pridať fotky",
+    "galleryAltText": "Alternatívny text",
+    "previousImage": "Predchádzajúca fotka",
+    "nextImage": "Ďalšia fotka",
+    "galleryImage": "Fotka {current} z {total}",
     "removeLink": "Odstrániť odkaz",
     "moveUp": "Posunúť hore",
     "moveDown": "Posunúť dole",

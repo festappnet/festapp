@@ -11,6 +11,7 @@ import 'package:super_editor/super_editor.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'html_editor_document.dart';
+import 'html_gallery_markup.dart';
 import 'html_embedded_block.dart';
 import 'template_authoring.dart';
 import 'html_document_codec.dart';
@@ -586,13 +587,29 @@ class RichHtmlEditorController extends ChangeNotifier {
     final anchor = atEnd
         ? null
         : afterNodeId ?? editor.composer.selection?.extent.nodeId;
-    final index = anchor == null ? editor.document.nodeCount : editor.document.getNodeIndexById(anchor) + 1;
-    final node = PreservedHtmlNode(id: Editor.createNodeId(), html: block.html);
-    editor.execute([InsertNodeAtIndexRequest(nodeIndex: index, newNode: node),
-      ChangeSelectionRequest(DocumentSelection(base: DocumentPosition(nodeId: node.id, nodePosition: node.beginningPosition),
-       extent: DocumentPosition(nodeId: node.id, nodePosition: node.endPosition)), SelectionChangeType.insertContent, SelectionReason.userInteraction)]);
-    focusNode.requestFocus();
+    _insertPreservedBlock(
+      PreservedHtmlNode(id: Editor.createNodeId(), html: block.html),
+      afterNodeId: anchor,
+    );
     return true;
+  }
+
+  void _insertPreservedBlock(PreservedHtmlNode node, {String? afterNodeId}) {
+    final index = afterNodeId == null
+        ? editor.document.nodeCount
+        : editor.document.getNodeIndexById(afterNodeId) + 1;
+    editor.execute([
+      InsertNodeAtIndexRequest(nodeIndex: index, newNode: node),
+      ChangeSelectionRequest(
+        DocumentSelection(
+          base: DocumentPosition(nodeId: node.id, nodePosition: node.beginningPosition),
+          extent: DocumentPosition(nodeId: node.id, nodePosition: node.endPosition),
+        ),
+        SelectionChangeType.insertContent,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    focusNode.requestFocus();
   }
 
   bool canMoveBlock(String nodeId, int offset) => _codec.canMoveNode(
@@ -652,6 +669,41 @@ class RichHtmlEditorController extends ChangeNotifier {
     do {
       editor.redo();
     } while (--remaining > 0 && html == before);
+  }
+
+  bool get canAuthorGallery =>
+      profile == HtmlContentProfile.appContent && owner.canImport && !plainTextOnly;
+
+  Future<void> editGallery(
+    Future<List<HtmlGalleryImage>?> Function(List<HtmlGalleryImage>) open, {
+    PreservedHtmlNode? existing,
+  }) async {
+    if (!canAuthorGallery) return;
+    final selection = editor.composer.selection;
+    final generation = _generation;
+    final version = revision;
+    final original = existing == null ? null : HtmlGallery.parse(existing.html);
+    final images = await open(original ?? const []);
+    if (images == null) return;
+    _checkPending(generation, version);
+    if (images.isEmpty) {
+      if (existing != null) removeAtomic(existing.id);
+      return;
+    }
+    final node = PreservedHtmlNode(
+      id: existing?.id ?? Editor.createNodeId(),
+      html: HtmlGallery.encode(images),
+      metadata: existing?.metadata,
+    );
+    if (existing != null) {
+      if (node.html == existing.html) return;
+      editor.execute([
+        ReplaceNodeRequest(existingNodeId: existing.id, newNode: node),
+      ]);
+    } else {
+      _insertPreservedBlock(node, afterNodeId: selection?.extent.nodeId);
+    }
+    focusNode.requestFocus();
   }
 
   Future<void> insertImage(Uint8List bytes) async {
@@ -805,7 +857,8 @@ class RichHtmlEditorController extends ChangeNotifier {
     final complex = fragment.querySelector(
             'table,ul,ol,pre,img,hr,blockquote,h1,h2,h3,h4,h5,h6,p[style],p[class],div[style]') !=
         null;
-    if (complex && authoring == null && !registered)
+    if (complex && authoring == null && !registered &&
+        fragment.querySelector('figure.${HtmlGallery.cssClass}') == null)
       return [PreservedHtmlNode(id: Editor.createNodeId(), html: html)];
     final incoming = HtmlEditorDocument(html,
         embeddedClasses: embeddedBlocks.map((b) => b.cssClass).toSet(),

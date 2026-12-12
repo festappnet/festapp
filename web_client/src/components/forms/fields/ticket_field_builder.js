@@ -1,6 +1,6 @@
 import { OrderItemStrings } from '../../eshop/order_item_strings.js';
 import { OrdersStrings } from '../../eshop/orders_strings.js';
-import { html, sanitizeHtml } from '../../../utils/html.js';
+import { html, renderRichHtml } from '../../../utils/html.js';
 import * as FormFieldBuilderModule from './form_field_builder.js';
 import { FormStrings } from '../form_strings.js';
 import { CommonStrings } from '../../shared/common_strings.js';
@@ -238,7 +238,7 @@ export class TicketFieldBuilder {
             if (field.description) {
                 const desc = document.createElement('div');
                 desc.className = 'form-field-description';
-                desc.innerHTML = sanitizeHtml(field.description);
+                desc.innerHTML = renderRichHtml(field.description);
                 container.appendChild(desc);
             }
 

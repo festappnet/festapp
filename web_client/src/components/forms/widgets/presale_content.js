@@ -1,5 +1,5 @@
 import { LocalizationService } from '../../../services/localization_service.js';
-import { sanitizeHtml } from '../../../utils/html.js';
+import { renderRichHtml } from '../../../utils/html.js';
 import { CountdownWidget } from './countdown_widget.js';
 import { FormStrings } from '../form_strings.js';
 import { saleOpeningText, renderSaleOpening } from '../sale_opening_notifications.js';
@@ -9,7 +9,7 @@ export function renderPresaleContent(container, model, onFinished, {preview = fa
     if (!preview && !model.enableCountdown) CountdownWidget.waitForOpening(model.startTime, onFinished);
     const doc = container.ownerDocument;
     const content = doc.createElement('div'); content.className = 'form-header form-presale-content';
-    content.innerHTML = sanitizeHtml(model.presaleContent ?? model.countdownTitle ?? (model.enableCountdown ? `<p>${FormStrings.registrationStart}</p>` : ''));
+    content.innerHTML = renderRichHtml(model.presaleContent ?? model.countdownTitle ?? (model.enableCountdown ? `<p>${FormStrings.registrationStart}</p>` : ''));
     // The editor retains empty paragraphs and inactive countdown slots around blocks.
     content.querySelectorAll('.form-presale-system-title').forEach(el => { el.textContent = FormStrings.registrationStart; });
     content.querySelectorAll('.form-presale-legacy-secondary').forEach(el => {

@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { sanitizeHtml, SafeHtml, html } from '../../src/utils/html.js';
 
 const dom = new JSDOM('', { url: 'https://forms.example/' });
@@ -14,7 +15,7 @@ const render = value => {
 };
 
 test('app HTML adapters are generated from the canonical policy', () => {
-    execFileSync(process.execPath, [new URL('../../../automation/generate_html_content_policy.mjs', import.meta.url).pathname, '--check']);
+    execFileSync(process.execPath, [fileURLToPath(new URL('../../../automation/generate_html_content_policy.mjs', import.meta.url)), '--check']);
 });
 
 test('rich HTML retains editor formatting, links, images and layout attributes', () => {

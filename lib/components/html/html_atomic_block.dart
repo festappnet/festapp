@@ -27,6 +27,7 @@ class HtmlAtomicBlock extends StatefulWidget {
     this.selected = false,
     this.onSelect,
     this.onDelete,
+    this.onEdit,
     this.onMoveUp,
     this.onMoveDown,
   });
@@ -34,7 +35,7 @@ class HtmlAtomicBlock extends StatefulWidget {
   final String description;
   final Widget child;
   final bool selected;
-  final VoidCallback? onSelect, onDelete, onMoveUp, onMoveDown;
+  final VoidCallback? onSelect, onDelete, onEdit, onMoveUp, onMoveDown;
   @override
   State<HtmlAtomicBlock> createState() => _HtmlAtomicBlockState();
 }
@@ -86,9 +87,10 @@ class _HtmlAtomicBlockState extends State<HtmlAtomicBlock> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          tooltip: widget.label,
-                          icon: const Icon(Icons.info_outline, size: 18),
-                          onPressed: () => showHtmlAtomicBlockInfo(
+                          tooltip: widget.onEdit == null ? widget.label : HtmlStrings.editGallery,
+                          icon: Icon(widget.onEdit == null ? Icons.info_outline : Icons.edit_outlined, size: 18),
+                          onPressed: widget.onEdit ?? () => showHtmlAtomicBlockInfo(
+
                             context,
                             label: widget.label,
                             description: widget.description,

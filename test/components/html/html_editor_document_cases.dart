@@ -1,4 +1,5 @@
 import 'package:fstapp/components/html/html_embedded_block.dart';
+import 'package:fstapp/components/html/html_gallery_markup.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:fstapp/components/html/html_document_codec.dart';
@@ -15,6 +16,45 @@ String fixture(String name) =>
     File('test/components/html/fixtures/$name.html').readAsStringSync();
 
 void main() {
+  test(
+    'gallery edits survive editor round trips beside inline images',
+    () async {
+      const first = HtmlGalleryImage(
+        'https://example.com/first.png',
+        alt: 'First & second',
+      );
+      const second = HtmlGalleryImage('https://example.com/second.png');
+      const inline = '<img src="https://example.com/inline.png">';
+      final controller = RichHtmlEditorController(
+        initialHtml: '<p>Intro</p>$inline',
+        owner: const HtmlMediaOwner.occasion(1),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.editGallery((_) async => [first, second]);
+      final node = controller.editor.document
+          .whereType<PreservedHtmlNode>()
+          .single;
+      await controller.editGallery((current) async {
+        expect(current.first.alt, first.alt);
+        return current.reversed.toList();
+      }, existing: node);
+
+      final saved = controller.html;
+      expect(saved, contains('<p>Intro</p>$inline'));
+      expect(
+        HtmlDocumentCodec.decode(saved).imageSlots.map((slot) => slot.source),
+        ['https://example.com/inline.png', second.source, first.source],
+      );
+      final reopened = HtmlEditorDocument(saved);
+      expect(reopened.document.whereType<PreservedHtmlNode>().length, 1);
+      expect(reopened.encode(), saved);
+
+      controller.undo();
+      expect(controller.html, contains(HtmlGallery.encode([first, second])));
+    },
+  );
+
   for (final type in ['form-countdown', 'form-sale-opening-notification']) {
     test('registered atomic $type moves, deletes, undoes and reloads in the same document', () {
       final block = HtmlEmbeddedBlock(cssClass: type, builder: (_) => const SizedBox.shrink());

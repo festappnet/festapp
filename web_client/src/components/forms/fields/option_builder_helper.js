@@ -1,5 +1,5 @@
 import { WaitlistStrings } from '../waitlist_strings.js';
-import { html, sanitizeHtml } from '../../../utils/html.js';
+import { html, renderRichHtml } from '../../../utils/html.js';
 import { formatPrice } from '../../../utils/formatters.js';
 import { FormStrings } from '../form_strings.js';
 import { FeatureService, DEFAULT_META_SURCHARGE_CURRENCY } from '../../features/feature_service.js';
@@ -35,7 +35,7 @@ export class OptionBuilderHelper {
     static buildFieldDescription(field) {
         const desc = document.createElement('div');
         desc.className = 'form-field-description';
-        desc.innerHTML = sanitizeHtml(field.description);
+        desc.innerHTML = renderRichHtml(field.description);
         return desc;
     }
 
@@ -76,7 +76,7 @@ export class OptionBuilderHelper {
 
         // Full wrapper clickability
         wrapper.onclick = (e) => {
-            if (e.target !== input && !e.target.closest('label, [data-product-customization]')) {
+            if (e.target !== input && !e.target.closest('label, [data-product-customization], button.html-gallery-thumbnail')) {
                 input.click();
             }
         };
@@ -115,7 +115,7 @@ export class OptionBuilderHelper {
         const metaSurchargeHtml = OptionBuilderHelper.buildMetaSurchargeHtml(opt, formModel);
 
         if (opt.description || hasDeposit || metaSurchargeHtml) {
-            const optDesc = document.createElement('span');
+            const optDesc = document.createElement('div');
             optDesc.className = 'option-description';
 
             let descHtml = html``;
@@ -126,11 +126,11 @@ export class OptionBuilderHelper {
                 if (metaSurchargeHtml || opt.description) descHtml = html`${descHtml}<br>`;
             }
             if (metaSurchargeHtml) {
-                descHtml = html`${descHtml}${sanitizeHtml(metaSurchargeHtml)}`;
+                descHtml = html`${descHtml}${renderRichHtml(metaSurchargeHtml)}`;
                 if (opt.description) descHtml = html`${descHtml}<br>`;
             }
             if (opt.description) {
-                descHtml = html`${descHtml}${sanitizeHtml(opt.description)}`;
+                descHtml = html`${descHtml}${renderRichHtml(opt.description)}`;
             }
 
             optDesc.innerHTML = descHtml;

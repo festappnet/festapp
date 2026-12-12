@@ -1550,6 +1550,18 @@
     "noResults": "Немає результатів."
   },
   "HtmlEditor": {
+    "gallery": "Галерея",
+    "previousImage": "Попереднє фото",
+    "nextImage": "Наступне фото",
+    "galleryImage": "Фото {current} з {total}",
+    "gallery": "Галерея",
+    "insertGallery": "Вставити галерею",
+    "editGallery": "Редагувати галерею",
+    "addGalleryImages": "Додати фото",
+    "galleryAltText": "Альтернативний текст",
+    "previousImage": "Попереднє фото",
+    "nextImage": "Наступне фото",
+    "galleryImage": "Фото {current} з {total}",
     "removeLink": "Видалити посилання",
     "moveUp": "Перемістити вгору",
     "moveDown": "Перемістити вниз",

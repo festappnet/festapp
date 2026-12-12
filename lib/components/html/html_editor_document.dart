@@ -7,6 +7,7 @@ import 'package:html/parser.dart' as parser;
 import 'package:super_editor/super_editor.dart';
 
 import 'html_document_codec.dart';
+import 'html_gallery_markup.dart';
 import 'template_authoring.dart';
 
 /// Maps editable leaf blocks to Super Editor while retaining the surrounding
@@ -51,7 +52,8 @@ class HtmlEditorDocument {
         if (child is dom.Element) {
           final tag = child.localName!;
           if (tag == 'head' || tag == 'style' || tag == 'title') continue;
-          if (tag == 'div' && child.classes.contains('html-editor-block')) {
+          if (HtmlGallery.matches(child) ||
+              (tag == 'div' && child.classes.contains('html-editor-block'))) {
             add(
                 [child],
                 PreservedHtmlNode(

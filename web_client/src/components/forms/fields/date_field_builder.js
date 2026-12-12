@@ -1,4 +1,4 @@
-import { sanitizeHtml } from '../../../utils/html.js';
+import { renderRichHtml } from '../../../utils/html.js';
 import flatpickr from "flatpickr";
 // import 'flatpickr/dist/flatpickr.min.css'; // Commented out for Node.js test runner (JSDOM) compatibility
 import { dateFieldDisplay } from './date_field_display.js';
@@ -28,7 +28,7 @@ export class DateFieldBuilder {
         if (field.description) {
             const desc = document.createElement('div');
             desc.className = 'form-field-description';
-            desc.innerHTML = sanitizeHtml(field.description);
+            desc.innerHTML = renderRichHtml(field.description);
             container.appendChild(desc);
         }
 

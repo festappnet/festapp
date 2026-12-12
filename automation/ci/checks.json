@@ -3701,6 +3701,7 @@
     "web_client/tests/core/help_action.test.js",
     "web_client/tests/core/help_navigation.test.js",
     "web_client/tests/core/home_startup.test.js",
+    "web_client/tests/core/html_gallery.test.js",
     "web_client/tests/core/host_complianz.test.js",
     "web_client/tests/core/host_consent_export.test.js",
     "web_client/tests/core/host_consent_mode.test.js",

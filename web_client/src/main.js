@@ -1,6 +1,7 @@
 import './startup/consent_link_prepare.js';
 import { isEmbed, applyEmbedContext } from './services/embed_context.js';
 import './embed.css';
+import './html_gallery.css';
 import { handleHelpAction } from './startup/help_action.js';
 import { handleOrganizerIntent } from './startup/organizer_intent.js';
 import { GoogleAuthService, takePasskeySignInHandoff } from './services/google_auth_service.js';

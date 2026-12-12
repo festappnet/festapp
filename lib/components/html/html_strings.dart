@@ -11,6 +11,15 @@ class HtmlStrings {
   static String get removeLink => 'HtmlEditor.removeLink'.tr();
   static String get link => 'HtmlEditor.link'.tr();
   static String get image => 'HtmlEditor.image'.tr();
+  static String get gallery => 'HtmlEditor.gallery'.tr();
+  static String get insertGallery => 'HtmlEditor.insertGallery'.tr();
+  static String get editGallery => 'HtmlEditor.editGallery'.tr();
+  static String get addGalleryImages => 'HtmlEditor.addGalleryImages'.tr();
+  static String get galleryAltText => 'HtmlEditor.galleryAltText'.tr();
+  static String get previousImage => 'HtmlEditor.previousImage'.tr();
+  static String get nextImage => 'HtmlEditor.nextImage'.tr();
+  static String galleryImage(int current, int total) => 'HtmlEditor.galleryImage'
+      .tr(namedArgs: {'current': '$current', 'total': '$total'});
   static String get paste => 'HtmlEditor.paste'.tr();
   static String get undo => 'HtmlEditor.undo'.tr();
   static String get redo => 'HtmlEditor.redo'.tr();

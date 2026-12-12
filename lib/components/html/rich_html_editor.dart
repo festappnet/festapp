@@ -20,6 +20,9 @@ import 'package:super_editor_clipboard/super_editor_clipboard.dart';
 import 'html_editor_document.dart';
 import 'template_authoring.dart';
 import 'html_image_preview.dart';
+import 'html_gallery.dart';
+import 'html_gallery_editor.dart';
+import 'html_gallery_markup.dart';
 import 'html_strings.dart';
 import 'html_text_style.dart';
 import 'html_view.dart';
@@ -660,6 +663,19 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     super.dispose();
   }
 
+  Future<void> _gallery([PreservedHtmlNode? node]) => controller.editGallery(
+    (images) => showDialog<List<HtmlGalleryImage>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => HtmlGalleryEditor(
+        images: images,
+        media: controller.media,
+        owner: controller.owner,
+      ),
+    ),
+    existing: node,
+  );
+
   Future<void> _image() async {
     final selection = controller.editor.composer.selection;
     final revision = controller.revision;
@@ -954,6 +970,9 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                               available:
                                                   controller.owner.canImport),
                                           ],
+                                          if (controller.canAuthorGallery)
+                                            _tool(Icons.collections_outlined, HtmlStrings.insertGallery,
+                                                () => _async(_gallery)),
                                           _tool(
                                               Icons.content_paste,
                                               HtmlStrings.paste,
@@ -1261,7 +1280,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                 })
                                                       ]),
                                               componentBuilders: [
-                                                _AtomicBlockBuilder(controller),
+                                                _AtomicBlockBuilder(controller, widget.enabled ? (node) => _async(() => _gallery(node)) : null),
                                                 _DraftImageBuilder(controller),
                                                 ...defaultComponentBuilders
                                               ],
@@ -1437,8 +1456,9 @@ class _AuthorizedImagePreviewState extends State<_AuthorizedImagePreview> {
 /// Both persisted formats resolve into one atomic editor component. Unknown
 /// safe decorations remain preserved HTML, without functional controls.
 class _AtomicBlockBuilder implements ComponentBuilder {
-  _AtomicBlockBuilder(this.controller);
+  _AtomicBlockBuilder(this.controller, this.editGallery);
   final RichHtmlEditorController controller;
+  final ValueChanged<PreservedHtmlNode>? editGallery;
   @override
   SingleColumnLayoutComponentViewModel? createViewModel(Document document, DocumentNode node) =>
     node is TemplateTokenBlock || node is PreservedHtmlNode
@@ -1447,6 +1467,27 @@ class _AtomicBlockBuilder implements ComponentBuilder {
   Widget? createComponent(SingleColumnDocumentComponentContext context, SingleColumnLayoutComponentViewModel model) {
     final node = controller.editor.document.getNodeById(model.nodeId);
     if (node == null) return null;
+    if (node is PreservedHtmlNode && controller.canAuthorGallery && editGallery != null) {
+      final images = HtmlGallery.parse(node.html);
+      if (images != null) {
+        return BoxComponent(
+          key: context.componentKey,
+          child: HtmlAtomicBlock(
+            label: HtmlStrings.gallery,
+            selected: (model as HorizontalRuleComponentViewModel).selection != null,
+            onSelect: () => controller.selectAtomic(node),
+            onEdit: () => editGallery!(node),
+            onDelete: () => controller.removeAtomic(node.id),
+            onMoveUp: controller.canMoveBlock(node.id, -1) ? () => controller.moveBlock(node.id, -1) : null,
+            onMoveDown: controller.canMoveBlock(node.id, 1) ? () => controller.moveBlock(node.id, 1) : null,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 48),
+              child: HtmlGalleryStrip(images: images, previewBytes: controller.media.previewBytes),
+            ),
+          ),
+        );
+      }
+    }
     final embedded = controller.embeddedBlockFor(node);
     final entry = node is TemplateTokenBlock ? controller.authoring?.entry(node.code) : null;
     if (embedded == null && node is! TemplateTokenBlock) {
