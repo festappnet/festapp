@@ -562,6 +562,10 @@ installRuntimeState(window);
       }
     function setBodyBackgroundColor(color) {
       document.body.style.backgroundColor = color;
+      if (window.__FESTAPP_APP_READY__) {
+        // Chrome on Android can use the document canvas for system navigation.
+        document.documentElement.style.backgroundColor = color;
+      }
     }
   </script>
   <!--
@@ -724,6 +728,8 @@ installRuntimeState(window);
   // FestappBootstrap calls this only after the first usable app frame.
   window.markFestappAppReady = function() {
     if (!window.FestappRuntime.markReady()) return;
+    const appBackground = document.body.style.backgroundColor;
+    if (appBackground) setBodyBackgroundColor(appBackground);
     document.getElementById('public-seo-summary')?.remove();
     const loader = document.getElementById('loader-content');
     if (loader) {

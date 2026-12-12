@@ -198,6 +198,31 @@ for (const [mode, systemDark, expected] of [
     });
 }
 
+test('Flutter canvas adopts the navigation bar color when light startup finishes', async t => {
+    const source = await readFile(new URL('../../../web/index.html', import.meta.url), 'utf8');
+    const dom = new JSDOM(source, { url: 'https://app.test/', runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    const { document } = window;
+    window.localStorage.setItem('theme', 'light');
+    for (const script of document.scripts) {
+        if (['festapp-runtime-startup', 'festapp-startup-theme'].includes(script.id) ||
+            /function setBodyBackgroundColor|window\.markFestappAppReady =/.test(script.textContent)) {
+            window.eval(script.textContent);
+        }
+    }
+
+    window.setBodyBackgroundColor('#261713');
+    window.dispatchEvent(new window.Event('pageshow'));
+    assert.equal(document.documentElement.style.backgroundColor, 'rgb(255, 255, 255)');
+
+    window.markFestappAppReady();
+    window.dispatchEvent(new window.Event('pageshow'));
+    assert.equal(document.documentElement.style.backgroundColor, 'rgb(38, 23, 19)');
+    assert.equal(document.body.style.backgroundColor, 'rgb(38, 23, 19)');
+    assert.equal(document.documentElement.style.colorScheme, 'light');
+});
+
 test('Flutter loader migrates legacy theme and tolerates blocked storage', async t => {
     const source = await readFile(new URL('../../../web/index.html', import.meta.url), 'utf8');
     const dom = new JSDOM(source, { url: 'https://app.test/', runScripts: 'outside-only' });
