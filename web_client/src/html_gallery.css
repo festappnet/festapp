@@ -1,0 +1,85 @@
+figure.html-image-gallery {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: .5rem 0;
+}
+figure.html-image-gallery > .html-gallery-thumbnail {
+    width: 5.5rem;
+    height: 4.5rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: .5rem;
+    overflow: hidden;
+    background: transparent;
+    cursor: zoom-in;
+}
+figure.html-image-gallery > .html-gallery-thumbnail > img {
+    display: block;
+    width: 100%;
+    /* Form descriptions force automatic height on ordinary inline images. */
+    height: 100% !important;
+    margin: 0;
+    object-fit: cover;
+}
+.html-gallery-viewer {
+    position: fixed;
+    box-sizing: border-box;
+    width: min(94vw, 56rem);
+    max-height: 92vh;
+    max-height: 92dvh;
+    padding: .75rem;
+    border: 0;
+    border-radius: .75rem;
+    background: var(--surface-color, Canvas);
+    color: var(--text-color, CanvasText);
+    text-align: center;
+}
+.html-gallery-viewer[open] {
+    display: flex;
+    flex-direction: column;
+}
+.html-gallery-thumbnail:focus-visible,
+.html-gallery-viewer button:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+}
+.html-gallery-viewer::backdrop {
+    background: rgb(0 0 0 / 72%);
+}
+.html-gallery-viewer > img {
+    display: block;
+    width: 100%;
+    height: min(68vh, 40rem);
+    min-height: 0;
+    object-fit: contain;
+    touch-action: pan-y pinch-zoom;
+}
+.html-gallery-viewer button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 1.65rem;
+    cursor: pointer;
+}
+.html-gallery-viewer button:disabled {
+    opacity: .35;
+    cursor: default;
+}
+.html-gallery-close {
+    display: block;
+    margin-inline-start: auto;
+}
+.html-gallery-navigation {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: .75rem;
+}

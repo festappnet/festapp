@@ -2,6 +2,8 @@ import 'dart:async';
 import 'html_document_codec.dart';
 import 'html_embedded_block.dart';
 import 'html_image_preview.dart';
+import 'html_gallery.dart';
+import 'html_gallery_markup.dart';
 import 'html_text_style.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -176,6 +178,14 @@ class _HtmlViewState extends State<HtmlView> {
             renderedEmbeddedBlocks[block.cssClass] = el;
             return block.builder(context);
           }
+        }
+
+        if (widget.profile == HtmlContentProfile.appContent &&
+            HtmlGallery.matches(el)) {
+          return HtmlGalleryStrip(
+            images: HtmlGallery.read(el),
+            previewBytes: widget.imageBytesResolver,
+          );
         }
 
         if (el.localName == 'img') {

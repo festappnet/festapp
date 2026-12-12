@@ -24,6 +24,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/html/editable_html_field.dart';
 import 'package:fstapp/components/html/html_media_service.dart';
+import 'package:fstapp/components/html/html_gallery.dart';
+import 'package:fstapp/components/html/html_gallery_markup.dart';
 import 'package:fstapp/components/html/html_view.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/components/html/rich_html_editor_dialog.dart';
@@ -51,6 +53,7 @@ class _LazyImagePicker extends Fake
     with MockPlatformInterfaceMixin
     implements FilePickerPlatform {
   PlatformFile? selected;
+  List<PlatformFile> selectedGallery = const [];
   int calls = 0;
   @override
   dynamic noSuchMethod(Invocation invocation) {
@@ -59,6 +62,9 @@ class _LazyImagePicker extends Fake
       expect(invocation.namedArguments[#type], FileType.custom);
       expect(invocation.namedArguments[#allowedExtensions], contains('png'));
       return Future<PlatformFile?>.value(selected);
+    }
+    if (invocation.memberName == #pickFiles) {
+      return Future<List<PlatformFile>>.value(selectedGallery);
     }
     return super.noSuchMethod(invocation);
   }
@@ -86,6 +92,84 @@ base class _LazyImageFile extends PlatformFile {
 }
 
 void main() {
+  testWidgets('gallery toolbar imports photos and reopens the block for edits', (tester) async {
+    final original = FilePickerPlatform.instance;
+    final picker = _LazyImagePicker();
+    FilePickerPlatform.instance = picker;
+    addTearDown(() => FilePickerPlatform.instance = original);
+    final controller = RichHtmlEditorController(
+      initialHtml: '<p>Introduction</p>',
+      owner: const HtmlMediaOwner.unit(3),
+    );
+    addTearDown(controller.dispose);
+    final bytes = Uint8List.fromList(
+      test_image.encodePng(test_image.Image(width: 1, height: 1)),
+    );
+    await tester.runAsync(() => controller.media.addBytes(bytes, controller.owner));
+    picker.selectedGallery = [
+      _LazyImageFile(Future.value(bytes)),
+      _LazyImageFile(Future.value(bytes)),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(body: RichHtmlEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(HtmlStrings.insertGallery));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(HtmlStrings.addGalleryImages));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'A first photo');
+    await tester.tap(find.text(CommonStrings.save));
+    await tester.pumpAndSettle();
+    final block = html_parser.parseFragment(controller.html)
+        .querySelector('figure.${HtmlGallery.cssClass}')!;
+    expect(HtmlGallery.read(block).map((photo) => photo.alt), ['A first photo', '']);
+
+    await tester.tap(find.byTooltip(HtmlStrings.editGallery));
+    await tester.pumpAndSettle();
+    expect(find.text('A first photo'), findsOneWidget);
+  });
+
+  testWidgets('gallery opens the tapped photo, navigates and closes', (tester) async {
+    final photo = Uri.dataFromBytes(
+      test_image.encodePng(test_image.Image(width: 1, height: 1)),
+      mimeType: 'image/png',
+    ).toString();
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: HtmlView(
+            offlineOverride: true,
+            html: HtmlGallery.encode([
+              HtmlGalleryImage(photo, alt: 'First photo'),
+              HtmlGalleryImage(photo, alt: 'Second photo'),
+            ]),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final gallery = find.byType(HtmlGalleryStrip);
+    expect(gallery, findsOneWidget);
+    final thumbnails = find.descendant(of: gallery, matching: find.byType(InkWell));
+    await tester.tap(thumbnails.last);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsNothing);
+  });
+
   for (final scenario in [
     (name: 'caret inside', start: 10, end: 10),
     (name: 'caret at end', start: 14, end: 14),

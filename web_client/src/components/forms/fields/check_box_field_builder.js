@@ -1,4 +1,4 @@
-import { sanitizeHtml } from '../../../utils/html.js';
+import { renderRichHtml } from '../../../utils/html.js';
 import { OptionBuilderHelper } from './option_builder_helper.js';
 
 export class CheckBoxFieldBuilder {
@@ -63,7 +63,7 @@ export class CheckBoxFieldBuilder {
                 const desc = document.createElement('div');
                 desc.className = 'form-field-description';
                 desc.style.marginLeft = '1.5em';
-                desc.innerHTML = sanitizeHtml(field.description);
+                desc.innerHTML = renderRichHtml(field.description);
                 container.appendChild(desc);
             }
         }

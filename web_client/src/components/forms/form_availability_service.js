@@ -1,5 +1,5 @@
 import { renderPresaleContent } from './widgets/presale_content.js';
-import { sanitizeHtml } from '../../utils/html.js';
+import { renderRichHtml } from '../../utils/html.js';
 import { WaitlistStrings } from './waitlist_strings.js';
 import { CountdownWidget } from './widgets/countdown_widget.js';
 import { NotAvailableWidget } from './widgets/not_available_widget.js';
@@ -57,7 +57,7 @@ export class FormAvailabilityService {
             container.replaceChildren();
             if (formModel.header) {
                 const intro = document.createElement('div');
-                intro.className = 'form-header'; intro.innerHTML = sanitizeHtml(formModel.header); container.appendChild(intro);
+                intro.className = 'form-header'; intro.innerHTML = renderRichHtml(formModel.header); container.appendChild(intro);
             }
             const message = document.createElement('p');
             message.textContent = WaitlistStrings.full;

@@ -3098,6 +3098,18 @@
     "noResults": "Žádné výsledky."
   },
   "HtmlEditor": {
+    "gallery": "Galerie",
+    "previousImage": "Předchozí fotka",
+    "nextImage": "Další fotka",
+    "galleryImage": "Fotka {current} z {total}",
+    "gallery": "Galerie",
+    "insertGallery": "Vložit galerii",
+    "editGallery": "Upravit galerii",
+    "addGalleryImages": "Přidat fotky",
+    "galleryAltText": "Alternativní text",
+    "previousImage": "Předchozí fotka",
+    "nextImage": "Další fotka",
+    "galleryImage": "Fotka {current} z {total}",
     "bold": "Tučně",
     "italic": "Kurzíva",
     "underline": "Podtržení",

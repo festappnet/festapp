@@ -1,5 +1,5 @@
 import { FormStrings } from '../form_strings.js';
-import { sanitizeHtml } from '../../../utils/html.js';
+import { renderRichHtml } from '../../../utils/html.js';
 
 export class CountdownWidget {
     static timer = null;
@@ -19,7 +19,7 @@ export class CountdownWidget {
         const targetDate = new Date(formModel.startTime);
 
         widget.innerHTML = `
-            <div class="countdown-title form-header">${sanitizeHtml(title)}</div>
+            <div class="countdown-title form-header">${renderRichHtml(title)}</div>
             <div class="countdown-timer-row">
                 <div class="time-block"><div class="time-value" id="cd-days">00</div><div class="time-label">${FormStrings.days}</div></div>
                 <div class="time-block"><div class="time-value" id="cd-hours">00</div><div class="time-label">${FormStrings.hours}</div></div>

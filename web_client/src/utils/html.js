@@ -1,5 +1,6 @@
 import createDOMPurify from 'dompurify';
 import * as cssTree from 'css-tree';
+import { addHtmlGalleryControls } from './html_gallery.js';
 
 /**
  * Lightweight HTML Tagged Template Literal Helper
@@ -81,6 +82,13 @@ export function sanitizeHtml(str) {
         purifiers.set(renderingWindow, purifier);
     }
     return new SafeHtml(purifier.sanitize(String(str), RICH_HTML_CONFIG));
+}
+
+/** Render app rich text with gallery controls after filtering the stored HTML. */
+export function renderRichHtml(value) {
+    const sanitized = sanitizeHtml(value);
+    const document = globalThis.document ?? globalThis.window?.document;
+    return new SafeHtml(addHtmlGalleryControls(sanitized.toString(), document));
 }
 
 /**

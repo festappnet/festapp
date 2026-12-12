@@ -1536,6 +1536,18 @@
     "noResults": "Keine Ergebnisse."
   },
   "HtmlEditor": {
+    "gallery": "Galerie",
+    "previousImage": "Vorheriges Foto",
+    "nextImage": "Nächstes Foto",
+    "galleryImage": "Foto {current} von {total}",
+    "gallery": "Galerie",
+    "insertGallery": "Galerie einfügen",
+    "editGallery": "Galerie bearbeiten",
+    "addGalleryImages": "Fotos hinzufügen",
+    "galleryAltText": "Alternativtext",
+    "previousImage": "Vorheriges Foto",
+    "nextImage": "Nächstes Foto",
+    "galleryImage": "Foto {current} von {total}",
     "removeLink": "Link entfernen",
     "moveUp": "Nach oben verschieben",
     "moveDown": "Nach unten verschieben",

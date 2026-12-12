@@ -1,7 +1,7 @@
 import { FormStrings } from '../form_strings.js';
 import { PhoneFormatter } from '../../../utils/phone_formatter.js';
 import { PhoneCountryCodes } from '../../../logic/phone_country_codes.js';
-import { html, sanitizeHtml } from '../../../utils/html.js';
+import { html, renderRichHtml } from '../../../utils/html.js';
 
 
 export class TextFieldBuilder {
@@ -22,7 +22,7 @@ export class TextFieldBuilder {
                     ${field.isRequired ? html`<span class="required-star"> *</span>` : ''}
                 </label>
                 
-                ${field.description ? html`<div class="form-field-description">${sanitizeHtml(field.description)}</div>` : ''}
+                ${field.description ? html`<div class="form-field-description">${renderRichHtml(field.description)}</div>` : ''}
                 
                 <div class="input-wrapper">
                     <input type="${inputType}" 

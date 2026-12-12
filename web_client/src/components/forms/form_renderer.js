@@ -6,7 +6,7 @@ import { FormFieldBuilder } from './fields/form_field_builder.js';
 import { isEmbed } from '../../services/embed_context.js';
 import { revealEmbedStep } from '../../services/embed_bridge.js';
 import { FormValidator } from './form_validator.js';
-import { html, sanitizeHtml } from '../../utils/html.js';
+import { html, renderRichHtml } from '../../utils/html.js';
 
 export class FormRenderer {
     
@@ -24,9 +24,9 @@ export class FormRenderer {
                 ${formModel.demoSimulation ? html`<p role="status" class="demo-form-notice">${FormStrings.demoNotice}</p>` : ''}
                 ${showPreview ? html`<div style="width:100%; color:black; background:orange; padding:8px; margin-bottom:16px; text-align:center; font-weight:bold; font-size:13px;">${FormStrings.previewMode}</div>` : ''}
                 
-                ${formModel.header ? html`<div class="form-header">${sanitizeHtml(this._optimizeLcp(formModel.header))}</div>` : ''}
+                ${formModel.header ? html`<div class="form-header">${renderRichHtml(this._optimizeLcp(formModel.header))}</div>` : ''}
                 
-                ${formModel.description ? html`<div class="form-description">${sanitizeHtml(formModel.description)}</div>` : ''}
+                ${formModel.description ? html`<div class="form-description">${renderRichHtml(formModel.description)}</div>` : ''}
 
                 <form id="dynamic-form" novalidate>
                     <!-- Fields will be appended here -->

@@ -3096,6 +3096,18 @@
     "noResults": "No results."
   },
   "HtmlEditor": {
+    "gallery": "Gallery",
+    "previousImage": "Previous photo",
+    "nextImage": "Next photo",
+    "galleryImage": "Photo {current} of {total}",
+    "gallery": "Gallery",
+    "insertGallery": "Insert gallery",
+    "editGallery": "Edit gallery",
+    "addGalleryImages": "Add photos",
+    "galleryAltText": "Alternative text",
+    "previousImage": "Previous photo",
+    "nextImage": "Next photo",
+    "galleryImage": "Photo {current} of {total}",
     "bold": "Bold",
     "italic": "Italic",
     "underline": "Underline",
