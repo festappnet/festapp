@@ -4,7 +4,52 @@ import { Buffer } from "node:buffer";
 import { buildSpdPayload } from "./paymentPresentation.ts";
 import { generatePaymentDetails } from "./translations/payment-details.helpers.ts";
 import assert from "node:assert/strict";
-import { generatePlainPaymentQr, generateQrCode } from "./qrCodePayment.ts";
+import {
+  checkoutPaymentQr,
+  confirmationQrPayment,
+  generatePlainPaymentQr,
+  generateQrCode,
+} from "./qrCodePayment.ts";
+
+Deno.test("checkout QR matches the confirmation email PNG and charges only the deposit", async () => {
+  const paymentInfo = {
+    id: 1,
+    payment_method: "bank",
+    amount: 490,
+    deposit_amount: 150,
+    currency_code: "CZK",
+    variable_symbol: "123456789",
+    account_number: "CZ6508000000192000145399",
+    creditor_name: "Spolek pořadatelů",
+  };
+  const current = {
+    id: paymentInfo.id,
+    payment_method: "bank",
+    collectionAction: { method: "bank", purpose: "collect_payment", allowed: true },
+  };
+  const order = {
+    payment_info: paymentInfo,
+    occasion: { title: "Žďárský ples" },
+    form: { data: { payment_message: { type: "occasion_title" } } },
+  };
+  const qr = await checkoutPaymentQr(order, current, "cs");
+  assert.ok(qr?.png_base64);
+  assert.equal(qr.amount, 150);
+  assert.match(qr.payload, /\*AM:150\.00\*/);
+  assert.equal(
+    decodeURIComponent(qr.payload.split("*MSG:")[1]),
+    order.occasion.title,
+  );
+  const email = await generateQrCode(
+    confirmationQrPayment({ ...paymentInfo, ...current }),
+    order,
+    order.occasion.title,
+    "cs",
+  );
+  assert.equal(qr.png_base64, Buffer.from(email).toString("base64"));
+  assert.equal(await checkoutPaymentQr(order, { ...current, paid: 150 }, "cs"), null);
+  assert.equal(await checkoutPaymentQr(order, { ...current, collectionAction: null }, "cs"), null);
+});
 Deno.test("direct collection QR owner refuses missing purpose, disabled and gateway sources before rendering", async () => {
   const bank = {
     payment_method: "bank",

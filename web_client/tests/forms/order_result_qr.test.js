@@ -102,6 +102,25 @@ for (const payment of cases) {
   });
 }
 
+test('checkout uses the supplied payment artwork for display and download', async () => {
+  const dom = new JSDOM('<div id="host"></div>', { url: 'http://localhost/' });
+  global.document = dom.window.document;
+  LocalizationService.translations = cs;
+  const host = document.querySelector('#host');
+  const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
+  try {
+    OrderResult.render(host, true, {
+      payment_qr: { ...cases[0], png_base64: pngBase64 },
+    }, { visibleFields: [] }, () => {});
+    await Promise.resolve();
+    const artwork = `data:image/png;base64,${pngBase64}`;
+    assert.equal(host.querySelector('.result-payment-qr.is-artwork')?.src, artwork);
+    assert.equal(host.querySelector('.result-download')?.href, artwork);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('free or failed orders do not show a payment card', () => {
   const dom = new JSDOM('<div id="host"></div>', { url: 'http://localhost/' });
   global.document = dom.window.document;

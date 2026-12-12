@@ -25,7 +25,7 @@ export class DbOrders {
             const transport = useGuest ? SupabaseService.getGuestClient() : client;
             response = await transport.functions.invoke('send-ticket-order', {
                 ...(!useGuest && account?.access_token && {headers: {Authorization: `Bearer ${account.access_token}`}}),
-                body: { orderDetails: intent.orderDetails, commandId: intent.commandId, clientId: intent.clientId },
+                body: { orderDetails: intent.orderDetails, commandId: intent.commandId, clientId: intent.clientId, paymentQrArtwork: true },
             });
         } catch {
             return { success: false, code: 503, errorCode: 'ORDER_OUTCOME_UNKNOWN' };

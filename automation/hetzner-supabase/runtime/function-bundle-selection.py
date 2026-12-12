@@ -21,6 +21,15 @@ APPLE_WALLET_MODULE = '_shared/appleWallet.ts'
 ORDER_SEATING_CONSUMERS = {'_shared/orderOverview.ts', '_shared/changeOverview.ts'}
 TICKET_RENDER_MODULE = '_shared/ticketRenderData.ts'
 EMAIL_PREVIEW_FIXTURE = '_shared/emailPreviewScenarios.json'
+PAYMENT_QR_ARTWORK = '_shared/paymentQrArtwork.ts'
+PAYMENT_QR_FONT = './ticket-assets/roboto.ttf'
+PAYMENT_QR_FONT_LOADER = (
+    'Deno.readFile(\n'
+    f'      new URL("{PAYMENT_QR_FONT}", import.meta.url),\n'
+    '    )'
+)
+EDGE_FONTKIT = '_shared/vendor/fontkit/fontkit.mjs'
+EDGE_FONTKIT_SHA256 = '259666821da8a1c7a5d12c80fe3c4e591a0e84cf89840d004a2de90d50ed5bcb'
 APPLE_ICON_ASSETS = tuple(
     f'_shared/ticket-assets/apple-wallet/{name}'
     for name in ('icon.png', 'icon@2x.png', 'icon@3x.png')
@@ -50,7 +59,7 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def imports(path, *, pinned_apple_icons=False):
+def imports(path, *, pinned_apple_icons=False, pinned_payment_qr_font=False):
     if path.suffix not in ('.ts', '.js', '.mjs'):
         return []
     text = path.read_text()
@@ -58,11 +67,18 @@ def imports(path, *, pinned_apple_icons=False):
         require(text.splitlines().count('  ' + APPLE_ICON_LOADER) == 1,
                 'Exact Apple Wallet replacement must retain the pinned icon loader')
         text = text.replace('  ' + APPLE_ICON_LOADER, '', 1)
+    if pinned_payment_qr_font:
+        require(text.count(PAYMENT_QR_FONT_LOADER) == 1,
+                'Payment QR artwork must retain the pinned Roboto loader')
+        text = text.replace(PAYMENT_QR_FONT_LOADER, '', 1)
     require(not re.search(r'\b(?:import|require)\s*\(\s*[^\s\"\']', text),
             'Non-literal module dependency requires a full release')
     require(not re.search(r'\b(?:readFile(?:Sync)?|readTextFile(?:Sync)?|readDir(?:Sync)?|createWorker|Worker)\s*\(', text),
             'Filesystem/worker dependency requires a full release')
-    return sorted(set(re.findall(r'(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)[\"\']([^\"\']+)[\"\']', text)))
+    modules = set(re.findall(r'(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)[\"\']([^\"\']+)[\"\']', text))
+    if pinned_payment_qr_font:
+        modules.add(PAYMENT_QR_FONT)
+    return sorted(modules)
 
 
 def inventory(root):
@@ -87,7 +103,12 @@ def module_closure(root, functions, shared_modules):
         if relative in seen:
             continue
         seen.add(relative)
-        for target in imports(path):
+        if relative == EDGE_FONTKIT:
+            # The pinned browser bundle has no external module dependencies.
+            require(digest(path.read_bytes()) == EDGE_FONTKIT_SHA256,
+                    'Changed vendored Fontkit bundle requires a full release')
+            continue
+        for target in imports(path, pinned_payment_qr_font=relative == PAYMENT_QR_ARTWORK):
             if target.startswith('.'):
                 pending.append(path.parent / target)
             else:

@@ -8,8 +8,12 @@ import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trina_grid/trina_grid.dart';
 
+import '../../services/import_file.dart';
 import '../../widgets/app_dialog.dart';
+import '../../widgets/drop_file.dart';
 import '../_shared/common_strings.dart';
+import '../_shared/editor_file_drop_region.dart';
+import '../_shared/editor_file_drop_strings.dart';
 import '../single_data_grid/single_data_grid_header.dart';
 
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
@@ -101,6 +105,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   static const _pageSize = 100;
   static const _importLimit = 100;
   static const _maxFileBytes = 120000;
+  static const _allowedExtensions = ['csv', 'tsv'];
   final _search = TextEditingController();
   final _input = TextEditingController();
   final _date = TextEditingController();
@@ -117,6 +122,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   var _consentConfirmed = false;
   String? _error;
   String? _notice;
+  String? _fileName;
 
   @override
   void initState() {
@@ -209,7 +215,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
   Future<void> _chooseFile() async {
     final selected = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: const ['csv', 'tsv'],
+      allowedExtensions: _allowedExtensions,
     );
     if (!mounted || selected == null) return;
     if ((selected.lengthSync() ?? 0) > _maxFileBytes) {
@@ -223,12 +229,32 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
       }
       bytes.add(chunk);
     }
+    if (mounted) _readImportBytes(bytes.takeBytes(), selected.name);
+  }
+
+  Future<void> _dropFile(ImportFile file) async {
+    if (await file.length() > _maxFileBytes) {
+      throw const FormatException('invalidFile');
+    }
+    if (!mounted) return;
+    final bytes = await file.readAsBytes();
+    if (mounted) _readImportBytes(bytes, file.name);
+  }
+
+  void _readImportBytes(Uint8List bytes, String name) {
+    if (bytes.length > _maxFileBytes) {
+      throw const FormatException('invalidFile');
+    }
+    final String text;
     try {
-      _input.text = utf8.decode(bytes.takeBytes());
-      _readSheet();
+      text = utf8.decode(bytes);
     } on FormatException {
       throw const FormatException('invalidFile');
     }
+    _input.text = text;
+    _fileName = name;
+    _consentConfirmed = false;
+    _readSheet();
   }
 
   DateTime? _consentDate(String value) {
@@ -370,6 +396,7 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
     setState(() {
       _adding = false;
       _consentConfirmed = false;
+      _fileName = null;
       _input.clear();
       _date.clear();
       _source.clear();
@@ -666,25 +693,38 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
               if (_adding) ...[
                 Text(newsletterContactsText('instructions')),
                 const SizedBox(height: 8),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _run(_chooseFile),
-                    icon: const Icon(Icons.upload_file),
-                    label: Text(newsletterContactsText('chooseFile')),
+                SizedBox(
+                  height: 118,
+                  child: EditorFileDropRegion(
+                    enabled: !_busy,
+                    active: true,
+                    hint: EditorFileDropStrings.hint,
+                    allowedExtensions: _allowedExtensions,
+                    onFileDropped: (file) => _run(() => _dropFile(file)),
+                    child: FileDropSurface(
+                      height: 118,
+                      prompt: CommonStrings.dropFileHereOrClick,
+                      hint: 'CSV / TSV',
+                      selectionLabel: _fileName,
+                      onTap: _busy ? null : () => _run(_chooseFile),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _input,
                   enabled: !_busy,
-                  onChanged: (_) => _readSheet(),
+                  onChanged: (_) {
+                    _fileName = null;
+                    _consentConfirmed = false;
+                    _readSheet();
+                  },
                   minLines: 3,
                   maxLines: 7,
                   maxLength: _maxFileBytes,
                   decoration: InputDecoration(
                     border: const OutlineInputBorder(),
-                    labelText: newsletterContactsText('addresses'),
+                    labelText: newsletterContactsText('address'),
                     counterText: '',
                   ),
                 ),

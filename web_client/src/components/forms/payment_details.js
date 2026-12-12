@@ -16,7 +16,8 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
                 .result-payment-qr-area { text-align: center; padding: 8px 0 18px; }
                 .result-payment-qr-title { margin: 0 0 6px; font-size: 1.05rem; }
                 .result-payment-hint { margin: 0 0 12px; color: var(--text-color); line-height: 1.4; }
-                .result-payment-qr { display: block; width: 220px; height: 220px; margin: 0 auto 14px; background: white; image-rendering: pixelated; }
+                .result-payment-qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 auto 14px; background: white; image-rendering: pixelated; }
+                .result-payment-qr.is-artwork { width: 275px; image-rendering: auto; }
                 .result-payment-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--input-border, #ddd); text-align: left; }
                 .result-payment-value { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
                 .result-copy { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 40px; width: 40px; height: 40px; box-sizing: border-box; border: 0; border-radius: 50%; background: transparent; color: var(--primary-color); cursor: pointer; padding: 0; }
@@ -35,6 +36,9 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
             // Keep the confirmation outside the card; one disclosure reveals every payment option.
             paymentHost.classList.add('result-payment-card', 'result-payment-details');
             const payload = typeof paymentQr.payload === 'string' ? paymentQr.payload : '';
+            const artwork = typeof paymentQr.png_base64 === 'string' && /^iVBOR[A-Za-z0-9+/]*={0,2}$/.test(paymentQr.png_base64)
+                ? `data:image/png;base64,${paymentQr.png_base64}`
+                : null;
             const currency = String(paymentQr.currency_code || '');
             const amount = Number(paymentQr.amount);
             const displayedAmount = Number.isFinite(amount)
@@ -60,7 +64,7 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
             more.addEventListener('toggle', () => {
                 summary.textContent = more.open ? PublicOrderStrings.hidePaymentOptions : PublicOrderStrings.showPaymentOptions;
             });
-            if (payload) {
+            if (artwork || payload) {
                 const qrArea = document.createElement('div');
                 qrArea.className = 'result-payment-qr-area';
                 const heading = document.createElement('h3');
@@ -71,9 +75,12 @@ export function renderPaymentDetails(paymentHost, paymentQr, { occasionTitle = '
                 hint.textContent = PublicOrderStrings.paymentQrSubtitle;
                 qrArea.append(heading, hint);
                 more.appendChild(qrArea);
-                QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 3, width: 512 }).then(url => {
+                const imageUrl = artwork ? Promise.resolve(artwork)
+                    : QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 4, width: 512 });
+                imageUrl.then(url => {
                     const qr = document.createElement('img');
                     qr.className = 'result-payment-qr';
+                    if (artwork) qr.classList.add('is-artwork');
                     qr.src = url;
                     qr.alt = PublicOrderStrings.paymentQrTitle;
                     hint.after(qr);
