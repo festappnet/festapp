@@ -223,6 +223,11 @@ exact replacement. This preserves the pinned runtime tree, including its Deno
 lock and the installed `index.ts`. Install the matching SQL finalizer first when
 adding a receipt outcome accepted by the sender.
 
+The Fakturoid invoice payload can be released with
+`FESTAPP_FUNCTION_BUNDLE_EXACT_SHARED_MODULES=_shared/orderOverview.ts,send-ticket-order/fakturoidPayload.ts`.
+The Fakturoid module must keep its installed imports. The package pins the
+remaining Functions tree and preserves all unselected files.
+
 ### Deliberate Functions environment changes
 
 The normal restart command preserves the existing environment. A reviewed
