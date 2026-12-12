@@ -20,6 +20,7 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = 'automation/ci/checks.json'
+ACTIVE_RUN_STATUSES = {'queued', 'in_progress', 'requested', 'waiting', 'pending'}
 
 
 LOOKUP = ContextVar('ci_lookup', default=None)
@@ -398,9 +399,11 @@ def validate_checkout(source, run):
         git('merge-base', '--is-ancestor', source, 'origin/main')
 
 
-def lane_job(repository, run, lane):
+def lane_job(repository, run, lane, *, allow_missing=False):
     jobs=api(repository,f'actions/runs/{run["id"]}/attempts/{run["run_attempt"]}/jobs?per_page=100')['jobs']
     matches=[job for job in jobs if job['name']==lane]
+    if not matches and allow_missing:
+        return None
     if len(matches)!=1: raise ValueError('Execution job identity unavailable')
     job=matches[0]
     if job['run_id'] != run['id'] or job['run_attempt'] != run['run_attempt']:
@@ -420,7 +423,7 @@ def direct_marker(job):
                for step in job['steps']) and any(step['name']=='Lane coverage verified' and step['conclusion']=='success' for step in job['steps'])
 
 
-def reusable(lane, sha, repository, contract, policy):
+def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_head_sha=None):
     trusted=definition('origin/main')
     if definition(sha)!=trusted: return {'run':True,'reason':'CI policy changes require execution'}
     units=contract['jobs'][lane]['steps']
@@ -431,6 +434,7 @@ def reusable(lane, sha, repository, contract, policy):
     workflow=contract['jobs'][lane]['workflow']
     cutoff, now = evidence_window(policy)
     stop_reason = None
+    current_pr = os.environ.get('GITHUB_HEAD_REF')
     try:
         for run in candidate_runs(repository, workflow):
             if str(run['id'])==os.environ.get('GITHUB_RUN_ID'): continue
@@ -447,20 +451,29 @@ def reusable(lane, sha, repository, contract, policy):
             if (run['id']!=expected_id or run['repository']['id']!=repository_id or run['head_repository']['id']!=repository_id or run['event'] not in ('push','workflow_dispatch','pull_request') or run['path']!=f'.github/workflows/{workflow}'):
                 raise ValueError('Fresh run binding changed')
             if timestamp(run.get('updated_at') or run['created_at'])<cutoff: continue
+            active = run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None
+            pr_branch = run.get('head_branch') if run['event'] == 'pull_request' else None
+            other_active_pr = (active and pr_branch and run['head_sha'] != (pr_head_sha or sha) and
+                               (main_push or (current_pr and pr_branch != current_pr)))
             if run['status'] == 'completed' and run['conclusion'] == 'skipped':
                 job = lane_job(repository, run, lane)
                 if job['status'] == 'completed' and job['conclusion'] == 'skipped' and job['steps'] == []:
                     # Draft workflows never entered the regression job.
                     continue
-            ensure_commit(run['head_sha'])
-            # For main the API SHA is the checkout. Reject mismatches before ZIP
-            # download. PRs MUST use the receipt's validated synthetic merge tree.
-            candidates=remaining if run['event']=='pull_request' else {
-                u for u in remaining if fingerprint(run['head_sha'],lane,policy,u)==current[u]}
+            # For main the API SHA is the checkout. PRs must use the receipt's
+            # validated synthetic merge tree. An active PR may have no receipt.
+            candidates = remaining
+            if run['event'] != 'pull_request':
+                ensure_commit(run['head_sha'])
+                candidates = {u for u in remaining if fingerprint(run['head_sha'],lane,policy,u)==current[u]}
             if not candidates: continue
             job = None
-            if run['status'] == 'completed' and run['conclusion'] in ('success','failure'):
-                job = lane_job(repository, run, lane)
+            if active or (run['status'] == 'completed' and run['conclusion'] in ('success','failure')):
+                job = lane_job(repository, run, lane, allow_missing=active)
+            if other_active_pr and (job is None or (job['status'] in ACTIVE_RUN_STATUSES and job['conclusion'] is None)):
+                # A pending lane on a separate ref gives no result about these
+                # inputs. Still check a terminal lane, including any failure.
+                continue
             if job is None or job['status'] != 'completed' or job['conclusion'] != 'success':
                 # Block older evidence only for unresolved inputs this run may
                 # have tested. Evidence from newer runs is already verified.
@@ -538,8 +551,10 @@ def verify_plan(plan, lane, sha, repository, contract):
     for unit,proof in reuse.items():
         run=cached(('run',proof['runId']),lambda:api(repository,f'actions/runs/{proof["runId"]}'))
         if (run['repository']['id']!=repository_id or run['head_repository']['id']!=repository_id or
-                run['event'] not in ('push','workflow_dispatch','pull_request') or run['status']!='completed' or
-                run['conclusion'] not in ('success','failure') or run['run_attempt']!=proof['attempt'] or
+                run['event'] not in ('push','workflow_dispatch','pull_request') or
+                not ((run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None) or
+                     (run['status'] == 'completed' and run['conclusion'] in ('success','failure'))) or
+                run['run_attempt']!=proof['attempt'] or
                 run['path']!='.github/workflows/'+contract['jobs'][lane]['workflow']):
             raise ValueError('Unit source run is stale or foreign')
         job=cached(('job',proof['runId'],proof['attempt'],lane),lambda:job_for(repository,run,lane))
@@ -578,7 +593,7 @@ def read_verified_plan(path, digest, lane, sha, contract):
     return plan
 
 
-def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=1, budget=20):
+def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=1, budget=20, pr_head_sha=None):
     if attempt > 1:
         return {'run': True, 'reason': 'Reruns require a fresh execution'}
     if event == 'pull_request' and action == 'ready_for_review':
@@ -587,7 +602,7 @@ def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=
         return {'run': True, 'reason': 'Explicit, merge-queue or non-main verification'}
     try:
         with lookup(seconds=budget) as metrics:
-            result=reusable(lane,sha,repository,contract,policy)
+            result=reusable(lane,sha,repository,contract,policy,main_push=event == 'push', pr_head_sha=pr_head_sha)
             result['metrics']={k:v for k,v in metrics.items() if k not in ('cache','deadline')}
             return result
     except BudgetExpired:
@@ -636,7 +651,9 @@ def main():
         result = decide(args.lane, os.environ.get('GITHUB_EVENT_NAME'), event.get('action'),
                         os.environ.get('GITHUB_REF'), git('rev-parse', 'HEAD').decode().strip(),
                         os.environ.get('GITHUB_REPOSITORY'), contract, policy,
-                        attempt=int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')),budget=max(.001,20-(time.monotonic()-started)))
+                        attempt=int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')),
+                        budget=max(.001,20-(time.monotonic()-started)),
+                        pr_head_sha=event.get('pull_request', {}).get('head', {}).get('sha'))
     from telemetry import emit
     sha=git('rev-parse','HEAD').decode().strip()
     units=contract['jobs'][args.lane]['steps']

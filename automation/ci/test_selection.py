@@ -26,6 +26,40 @@ class CanonicalTranslationOwnershipTest(unittest.TestCase):
         for locale in ['cs','en','sk','de','pl','uk']:
             self.assertTrue(consumers.issubset(selection.owners(f'assets/translations/{locale}.json',CONTRACT)))
 
+    def test_ui_catalogs_skip_audited_sql_units_but_invalidate_their_real_consumers(self):
+        path = 'assets/translations/cs.json'
+        self.assertNotIn('seat-authorization', selection.unit_owners(path, 'seat-checkout', CONTRACT))
+        self.assertTrue({'seat-browser', 'seat-delivery'}.issubset(
+            selection.unit_owners(path, 'seat-checkout', CONTRACT)))
+        self.assertTrue({'seat-google-auth', 'occasion-lifecycle'}.isdisjoint(
+            selection.unit_owners(path, 'database-regressions', CONTRACT)))
+
+
+class HelpDependencyOwnershipTest(unittest.TestCase):
+    def test_regular_help_content_only_invalidates_the_web_release_group(self):
+        path = 'automation/release/help/en/orders.html'
+        self.assertEqual(selection.owners(path, CONTRACT), {'server-policy'})
+        self.assertEqual(selection.unit_owners(path, 'server-policy', CONTRACT),
+                         {'web-install', 'web-startup', 'web-measurement', 'renderer-install', 'deploy-contract'})
+
+    def test_shared_help_is_kept_for_all_of_its_consumers(self):
+        for path, owners in (
+            ('en/wordpress.html', {'wix-quick'}),
+            ('embed-generator.html', {'wix-quick'}),
+            ('en/embed-generator.html', {'wix-quick', 'wix-cms'}),
+            ('help.js', {'wix-quick', 'wix-cms'}),
+        ):
+            with self.subTest(path=path):
+                path = f'automation/release/help/{path}'
+                self.assertEqual(selection.unit_owners(path, 'wix-checkout-compatibility', CONTRACT), owners)
+        for path in ('help.js', 'en/embed-generator.html'):
+            self.assertEqual(selection.unit_owners(f'automation/release/help/{path}',
+                                                  'wordpress-checkout-compatibility', CONTRACT), {'wordpress-cms'})
+        for path, unit in (('en/ai-agents.html', 'mcp-auth-contract'), ('mcp-reference.json', 'mcp-api-contract')):
+            units = selection.unit_owners(f'automation/release/help/{path}', 'server-policy', CONTRACT)
+            self.assertIn(unit, units)
+            self.assertIn('deploy-contract', units)
+
 
 class CmsDependencyOwnershipTest(unittest.TestCase):
     def test_combined_server_job_retains_independent_input_groups(self):
@@ -422,7 +456,8 @@ class ReusePolicyTest(unittest.TestCase):
         self.original_contract=copy.deepcopy(self.contract)
 
     def evaluate(self, fingerprint=None, runs=None, definition=None, consume=False,
-                 expire_endpoint=None, expire_unit=None, jobs=None, artifacts=None, before_consume=None):
+                 expire_endpoint=None, expire_unit=None, jobs=None, artifacts=None, before_consume=None,
+                 event='push', pr_head_sha=None):
         import hashlib, io, zipfile
         archive = io.BytesIO()
         with zipfile.ZipFile(archive,'w') as bundle:
@@ -476,8 +511,8 @@ class ReusePolicyTest(unittest.TestCase):
              patch.object(selection,'toolchain',return_value=self.tools), \
              patch.object(selection,'api',side_effect=api), \
              patch.object(selection,'command',return_value=payload+(b'changed' if self.corrupt else b'')):
-            result=selection.decide('server-policy','push',None,'refs/heads/main',SHA,
-                                    'fixture/repo',self.contract,self.contract)
+            result=selection.decide('server-policy',event,None,'refs/heads/main',SHA,
+                                    'fixture/repo',self.contract,self.contract,pr_head_sha=pr_head_sha)
             if consume:
                 if before_consume:
                     before_consume()
@@ -603,6 +638,41 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(set(result['reuse']), set(self.receipt['units']))
         self.job['conclusion'] = 'failure'
         self.assertTrue(self.evaluate(jobs={123: [self.job, sibling]})['run'])
+
+    def test_pending_pr_on_another_ref_does_not_hide_verified_evidence(self):
+        pending = dict(self.run, id=124, run_number=2, event='pull_request',
+                       head_branch='other-pr', head_sha='d'*40, status='in_progress', conclusion=None)
+        job = dict(self.job, run_id=124, status='in_progress', conclusion=None)
+        for jobs in ([], [job]):
+            with self.subTest(jobs=jobs):
+                result = self.evaluate(runs=[pending, self.run], jobs={124: jobs}, consume=True)
+                self.assertFalse(result['run'])
+                self.assertEqual(result['runId'], self.run['id'])
+        with patch.dict(selection.os.environ, {'GITHUB_HEAD_REF': 'this-pr'}):
+            self.assertFalse(self.evaluate(runs=[pending, self.run], jobs={124: [job]}, event='pull_request')['run'])
+            self.assertTrue(self.evaluate(runs=[pending, self.run], jobs={124: [job]},
+                                          event='pull_request', pr_head_sha=pending['head_sha'])['run'])
+        with patch.dict(selection.os.environ, {'GITHUB_HEAD_REF': 'other-pr'}):
+            self.assertTrue(self.evaluate(runs=[pending, self.run], jobs={124: [job]}, event='pull_request')['run'])
+        for binding in ({'head_sha': SHA}, {'head_branch': None}, {'event': 'push', 'head_branch': 'main'}):
+            self.assertTrue(self.evaluate(runs=[{**pending, **binding}, self.run], jobs={124: [job]})['run'])
+
+    def test_failed_pr_lane_blocks_older_evidence_while_siblings_are_running(self):
+        pending = dict(self.run, id=124, run_number=2, event='pull_request',
+                       head_branch='other-pr', status='in_progress', conclusion=None)
+        failed = dict(self.job, run_id=124, conclusion='failure')
+        result = self.evaluate(runs=[pending, self.run], jobs={124: [failed]})
+        self.assertTrue(result['run'])
+        self.assertFalse(result['reuse'])
+
+    def test_completed_lane_can_supply_evidence_before_workflow_finishes(self):
+        self.run.update(status='in_progress', conclusion=None)
+        self.assertFalse(self.evaluate(consume=True)['run'])
+
+        def rerun():
+            self.run['run_attempt'] = 2
+        with self.assertRaises(ValueError):
+            self.evaluate(consume=True, before_consume=rerun)
 
     def test_skipped_pr_without_regression_steps_does_not_block_valid_evidence(self):
         draft = {**self.run, 'id':124, 'run_number':2, 'event':'pull_request',
