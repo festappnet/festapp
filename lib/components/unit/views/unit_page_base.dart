@@ -373,21 +373,23 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
             final rowCards = occasions.skip(row * columns).take(columns);
             return Padding(
               padding: const EdgeInsets.only(bottom: gap),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (column, occasion) in rowCards.indexed) ...[
-                    if (column > 0) const SizedBox(width: gap),
-                    SizedBox(
-                      width: cardWidth,
-                      child: OccasionCard(
-                        occasion: occasion,
-                        isPast: isPast,
-                        isPresent: isPresent,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (column, occasion) in rowCards.indexed) ...[
+                      if (column > 0) const SizedBox(width: gap),
+                      SizedBox(
+                        width: cardWidth,
+                        child: OccasionCard(
+                          occasion: occasion,
+                          isPast: isPast,
+                          isPresent: isPresent,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             );
           },

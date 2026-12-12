@@ -90,20 +90,20 @@ class OccasionCard extends StatelessWidget {
     final footer = Row(
       children: [
         Expanded(
-          child: price.isEmpty
-              ? title
-              : Text(
-                  price.replaceAllMapped(
+          child: Text(
+            price.isEmpty
+                ? '\u00a0'
+                : price.replaceAllMapped(
                     _currencySpace,
                     (match) => '${match[1]}\u00a0',
                   ),
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    height: 1.35,
-                  ),
-                ),
+            style: TextStyle(
+              color: accent,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
         ),
         if (canOpen) ...[
           const SizedBox(width: 12),
@@ -174,10 +174,8 @@ class OccasionCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                       ],
-                      if (price.isNotEmpty) ...[
-                        title,
-                        const SizedBox(height: 10),
-                      ],
+                      title,
+                      const SizedBox(height: 10),
                       footer,
                     ],
                   ),
