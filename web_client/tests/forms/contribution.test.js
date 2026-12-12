@@ -184,6 +184,36 @@ test('a fixed default is available before ticket selection and can be overridden
     assert.equal(session.state.totalPrice, 530);
 });
 
+test('switching order currency loads its fixed presets, range and default', t => {
+    const czk = {
+        presentation: 'both', basis: 'fixed', allowCustom: false,
+        presets: [50, 100, 150], max: 200, step: 10, defaultLevel: 100,
+    };
+    const eur = {
+        ...czk, presets: [3, 6, 12], max: 16, step: 1, defaultLevel: 6,
+    };
+    const { session, form, input } = setup(t, false, {
+        ...czk, currencyProfiles: { CZK: czk, EUR: eur },
+    });
+    const presets = () => [...form.querySelectorAll('[data-rate]')].map(button => Number(button.dataset.amount));
+    session.initialize(form);
+    assert.deepEqual(presets(), [50, 100, 150]);
+    assert.equal(input.value, '100');
+    session.setCurrency('EUR');
+    assert.deepEqual(presets(), [3, 6, 12]);
+    assert.equal(form.querySelector('input[type="range"]').max, '16');
+    assert.equal(input.value, '6');
+    session.addTicket({ fields: [{ price: 25, currency_code: 'EUR' }] });
+    assert.equal(session.state.totalPrice, 31);
+
+    form.querySelector('[data-rate="12"]').click();
+    assert.deepEqual(session.payload.fields, [{ 1: 12 }]);
+    session.setCurrency('CZK');
+    assert.deepEqual(presets(), [50, 100, 150]);
+    assert.equal(input.value, '');
+    assert.deepEqual(session.payload.fields, []);
+});
+
 test('fixed level-only field offers configured amounts without custom input or slider', t => {
     const { session, form, input } = setup(t, true, {
         presentation: 'presets', basis: 'fixed', allowCustom: false,

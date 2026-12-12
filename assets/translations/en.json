@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "You are editing fixed amounts for {currency} only. Choosing percentages replaces fixed amounts in all currencies.",
     "autoPresets": "Recalculate presets when the maximum or step changes",
     "duplicateLevels": "Enter each preset only once.",
     "preselect": "Preselect a contribution",
@@ -6416,6 +6417,21 @@
     "export": "Download contacts as CSV",
     "consent": "I agree to receive news and offers by email from {organizer}. I can withdraw my consent at any time.",
     "privacy": "Privacy notice"
+  },
+  "NewsletterLayouts": {
+    "layout": "Email layout",
+    "classic": "Letter",
+    "featured": "Cover photo",
+    "gallery": "Gallery",
+    "removePhotos": "Remove photos",
+    "warning": "Switching layouts will remove photos that don’t fit. The text will stay the same.",
+    "alt": "Alt text (optional)",
+    "action": "Add a link button",
+    "label": "Button text",
+    "url": "Destination URL (HTTPS)",
+    "invalidAction": "Enter button text and an HTTPS link without login details.",
+    "invalidImage": "Upload the photo for this event before using it.",
+    "footer": "Organizer details are added automatically. The unsubscribe link is active only in the email each recipient receives."
   },
   "NewsletterCampaign": {
     "result_open": "Opened",

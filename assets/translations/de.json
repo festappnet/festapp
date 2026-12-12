@@ -1,5 +1,6 @@
 {
   "FormContribution": {
+    "currencyScope": "Sie bearbeiten feste Beträge nur für {currency}. Wenn Sie Prozentsätze auswählen, ersetzen diese die festen Beträge in allen Währungen.",
     "autoPresets": "Vorgaben bei Änderung des Höchstwerts oder der Schrittweite neu berechnen",
     "duplicateLevels": "Geben Sie jeden Wert nur einmal ein.",
     "preselect": "Beitrag vorauswählen",
@@ -4169,6 +4170,21 @@
     "invalid": "Geben Sie einen gültigen Wert ein.",
     "requestApproval": "Freigabe für Meta CAPI anfragen",
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
+  },
+  "NewsletterLayouts": {
+    "layout": "E-Mail-Layout",
+    "classic": "Brief",
+    "featured": "Titelbild",
+    "gallery": "Galerie",
+    "removePhotos": "Fotos entfernen",
+    "warning": "Beim Wechsel werden Fotos entfernt, die nicht ins neue Layout passen. Der Text bleibt erhalten.",
+    "alt": "Alternativtext (optional)",
+    "action": "Schaltfläche mit Link hinzufügen",
+    "label": "Beschriftung",
+    "url": "Zieladresse (HTTPS)",
+    "invalidAction": "Geben Sie eine Beschriftung und einen HTTPS-Link ohne Anmeldedaten ein.",
+    "invalidImage": "Laden Sie das Foto zuerst für diese Veranstaltung hoch.",
+    "footer": "Die Angaben zum Veranstalter werden automatisch ergänzt. Der Abmeldelink ist erst in der zugestellten E-Mail aktiv."
   },
   "NewsletterCampaign": {
     "result_open": "Geöffnet",

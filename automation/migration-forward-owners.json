@@ -2297,7 +2297,8 @@
     },
     {
       "migration": "20261212222000_newsletter_save_contacts.sql",
-      "active": true,
+      "sha256": "9256a00a49f8da14c13c61eba4986a11b7183e066bf852b1310502e7091ed74e",
+      "checkSources": true,
       "header": "-- Persist staged newsletter contact changes in one organizer-scoped transaction.",
       "sources": [
         "newsletter/save_contacts.sql",
@@ -2311,7 +2312,8 @@
     },
     {
       "migration": "20261212231500_contribution_defaults.sql",
-      "active": true,
+      "sha256": "42a45bb15b287401d681f8ce87aae1682e6d53eb8900fe560d2ff146c785549e",
+      "checkSources": true,
       "header": "-- Validate explicitly configured buyer defaults for form contributions.",
       "sources": [
         "eshop_forms/contribution_settings.sql"
@@ -2324,6 +2326,46 @@
       "privilegeSelectors": {
         "eshop_forms/contribution_settings.sql": [
           "public.validate_contribution_settings_internal(jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261213001000_newsletter_layout_images.sql",
+      "active": true,
+      "header": "-- Restrict newsletter campaign images to the authorized occasion.",
+      "sources": [
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_command"
+        ]
+      }
+    },
+    {
+      "migration": "20261213002500_contribution_currency_profiles.sql",
+      "active": true,
+      "header": "-- Resolve fixed contribution settings in the authoritative order currency.",
+      "sources": [
+        "eshop_forms/contribution_settings.sql",
+        "eshop_forms/contribution.sql"
+      ],
+      "selectors": {
+        "eshop_forms/contribution_settings.sql": [
+          "validate_contribution_settings_internal",
+          "validate_contribution_selection_internal"
+        ],
+        "eshop_forms/contribution.sql": [
+          "form_requires_contribution_client_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_forms/contribution_settings.sql": [
+          "public.validate_contribution_settings_internal(jsonb)",
+          "public.validate_contribution_selection_internal(jsonb,numeric,text)"
+        ],
+        "eshop_forms/contribution.sql": [
+          "public.form_requires_contribution_client_internal(bigint,jsonb)"
         ]
       }
     }

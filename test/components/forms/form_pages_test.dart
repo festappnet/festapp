@@ -24,6 +24,7 @@ import 'package:fstapp/components/forms/widgets_editor/ticket_product_editor_row
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/components/forms/waitlist_commands.dart';
 import 'package:fstapp/components/forms/waitlist_strings.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -78,7 +79,7 @@ void main() {
           body: StatefulBuilder(
             builder: (context, update) => Column(
               children: [
-                ContributionSettingsEditor(
+                ContributionSettingsButton(
                   field: FormFieldDefinition(title: 'Příspěvek na vodu'),
                   settings: settings,
                   onChanged: (value) => update(() => settings = value),
@@ -329,59 +330,67 @@ void main() {
     expect(key.currentState!.fields['8']!.value, '200');
     expect(manualAmount, findsNothing);
 
-    final defaultField = FormHolder.createFieldHolder(FormFieldDefinition(
-      id: 9,
-      type: FormMetadata.fieldTypeContribution,
-      data: {
-        'contribution': {...ContributionSettings.defaults.toJson(), 'defaultLevel': 10},
-      },
-    ));
-    final liveKey = GlobalKey<FormBuilderState>();
-    final live = FormHolderController(globalKey: liveKey);
-    final product = FieldHolder(
-      id: 10,
-      fieldType: FormMetadata.fieldTypeProductType,
-      isRequired: false,
-    );
-    final session = FormSession(
-      form: FormBundle(definition: FormDefinition()),
-      formHolder: FormHolder(fields: [product, defaultField], isCardDesign: true)
-        ..controller = live,
-      formKey: liveKey,
-    );
-    addTearDown(session.dispose);
-    live.updateTotalPrice = session.recalculateTotals;
-    await env.pumpWidget(
-      tester,
-      MaterialApp(
-        builder: DependencyMaterialBridge.builder,
-        home: Scaffold(
-          body: FormBuilder(
-            key: liveKey,
-            child: Column(
-              children: [
-                FormBuilderField<FormOptionProductModel>(
-                  name: '10',
-                  builder: (_) => const SizedBox.shrink(),
-                ),
-                ListenableBuilder(
-                  listenable: session,
-                  builder: (_, _) => ContributionField(field: defaultField, controller: live),
-                ),
-              ],
+    late FieldHolder defaultField;
+    late GlobalKey<FormBuilderState> liveKey;
+    late FormHolderController live;
+    late FormSession session;
+    Future<void> mountCheckout(ContributionSettings settings) async {
+      defaultField = FormHolder.createFieldHolder(FormFieldDefinition(
+        id: 9,
+        type: FormMetadata.fieldTypeContribution,
+        data: settings.applyTo(null),
+      ));
+      liveKey = GlobalKey<FormBuilderState>();
+      live = FormHolderController(globalKey: liveKey);
+      final product = FieldHolder(
+        id: 10,
+        fieldType: FormMetadata.fieldTypeProductType,
+        isRequired: false,
+      );
+      session = FormSession(
+        form: FormBundle(definition: FormDefinition()),
+        formHolder: FormHolder(fields: [product, defaultField], isCardDesign: true)
+          ..controller = live,
+        formKey: liveKey,
+      );
+      addTearDown(session.dispose);
+      live.updateTotalPrice = session.recalculateTotals;
+      await env.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: FormBuilder(
+              key: liveKey,
+              child: Column(
+                children: [
+                  FormBuilderField<FormOptionProductModel>(
+                    name: '10',
+                    builder: (_) => const SizedBox.shrink(),
+                  ),
+                  ListenableBuilder(
+                    listenable: session,
+                    builder: (_, _) => ContributionField(field: defaultField, controller: live),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    Future<void> price(double subtotal) async {
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> price(double subtotal, [String currency = 'CZK']) async {
       liveKey.currentState!.fields['10']!.didChange(
-        FormOptionProductModel('1', 'Vstupné', price: subtotal, currencyCode: 'CZK'),
+        FormOptionProductModel('1', 'Vstupné', price: subtotal, currencyCode: currency),
       );
       session.recalculateTotals();
       await tester.pumpAndSettle();
     }
+    await mountCheckout(ContributionSettings.fromData({
+      'contribution': {...ContributionSettings.defaults.toJson(), 'defaultLevel': 10},
+    }));
     expect(defaultField.getValue(liveKey), isNull);
     await price(450);
     expect(defaultField.getValue(liveKey), 45);
@@ -401,6 +410,32 @@ void main() {
     expect(live.contributionForRefresh(defaultField), '120');
     await price(1000);
     expect(session.totalPrice, 1120);
+
+    const currencies = ['CZK', 'EUR'];
+    final profiles = ContributionSettings.fixedDefaultsForCurrencies(currencies);
+    ContributionSettings preselected(String currency, int amount) =>
+        ContributionSettings.fromData({
+          'contribution': {
+            ...profiles.forCurrency(currency).toJson(),
+            'defaultLevel': amount,
+          },
+        });
+    await mountCheckout(profiles
+        .withCurrencyProfile('CZK', preselected('CZK', 50), currencies)
+        .withCurrencyProfile('EUR', preselected('EUR', 5), currencies));
+    await price(450);
+    expect(defaultField.getValue(liveKey), 50);
+    expect(tester.widget<Slider>(slider).max, 200);
+    await price(18, 'EUR');
+    expect(defaultField.getValue(liveKey), 5);
+    expect(tester.widget<Slider>(slider).max, 20);
+    expect(session.totalPrice, 23);
+    await tester.tap(find.byType(OutlinedButton).last);
+    await tester.pumpAndSettle();
+    expect(defaultField.getValue(liveKey), 15);
+    await price(450);
+    expect(defaultField.getValue(liveKey), isNull);
+    expect(session.totalPrice, 450);
   });
 
 
@@ -491,6 +526,98 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Potvrdit otevření formuláře?'), findsNothing);
       expect(savedOpenStates, [true, false]);
+
+      form.relatedFields.add(FormFieldDraft(
+        type: FormMetadata.fieldTypeProductType,
+        productType: ProductTypeModel(
+          id: 40,
+          title: 'Vstupné',
+          products: [
+            ProductModel(id: 1, title: 'Dítě', price: 0, currencyCode: 'USD'),
+            ProductModel(id: 2, title: 'Dospělý', price: 450, currencyCode: 'CZK'),
+            ProductModel(id: 3, title: 'Dospělý', price: 18, currencyCode: 'EUR'),
+          ],
+        ),
+      ));
+      final addField = find.text('Přidat pole').first;
+      await tester.ensureVisible(addField);
+      await tester.tap(addField);
+      await tester.pumpAndSettle();
+      final contributionOption = find.text('Dobrovolný příspěvek').last;
+      await tester.ensureVisible(contributionOption);
+      await tester.tap(contributionOption);
+      await tester.pumpAndSettle();
+      final addedField = form.rootFields.singleWhere(
+        (field) => field.definition.type == FormMetadata.fieldTypeContribution,
+      );
+      final contribution = ContributionSettings.fromData(addedField.definition.data);
+      expect(contribution.basis, ContributionBasis.fixed);
+      expect(contribution.presets, [50, 100, 150]);
+      expect(contribution.defaultLevel, isNull);
+      expect(ContributionSettings.fromData(null).basis, ContributionBasis.percent);
+      expect(contribution.currencyProfiles.keys, ['CZK', 'EUR']);
+      final editor = find.byType(ContributionSettingsEditor);
+      Finder inline(Finder matching) => find.descendant(of: editor, matching: matching);
+      expect(inline(find.text('Náhled pro kupujícího')), findsOneWidget);
+      expect(inline(find.text('Použít výběr z náhledu jako výchozí')), findsNothing);
+      final slider = inline(find.byType(Slider));
+      expect(tester.widget<Slider>(slider).max, 200);
+      final title = find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == 'Text otázky',
+      );
+      await tester.enterText(title, 'Podpořte kapelu');
+      await tester.pumpAndSettle();
+      expect(inline(find.text('Podpořte kapelu')), findsOneWidget);
+      final beforePreview = jsonEncode(form.toEditedJson());
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(inline(find.byType(OutlinedButton)).first);
+      expect(tester.widget<Slider>(slider).value, 50);
+      await tap(inline(find.text('EUR')));
+      expect(tester.widget<Slider>(slider).max, 20);
+      expect(tester.widget<Slider>(slider).value, 0);
+      await tap(inline(find.byType(OutlinedButton)).first);
+      expect(tester.widget<Slider>(slider).value, 5);
+      expect(jsonEncode(form.toEditedJson()), beforePreview);
+      await tap(inline(find.byType(ContributionSettingsButton)));
+      final dialog = find.byType(AppAlertDialog);
+      final presets = find.descendant(of: dialog, matching: find.byType(TextFormField)).first;
+      expect(tester.widget<TextFormField>(presets).controller!.text, '5, 10, 15');
+      await tester.enterText(presets, '3, 6, 9');
+      await tap(find.descendant(of: dialog, matching: find.text('Uložit')));
+      final updated = ContributionSettings.fromData(addedField.definition.data);
+      expect(updated.forCurrency('CZK').presets, [50, 100, 150]);
+      expect(updated.forCurrency('EUR').presets, [3, 6, 9]);
+      await tap(inline(find.byType(OutlinedButton)).first);
+      expect(tester.widget<Slider>(slider).value, 3);
+      tester.view.physicalSize = const Size(320, 900);
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ContributionSettingsEditor(
+                field: addedField.definition.copyWith(isRequired: true),
+                settings: ContributionSettings.defaults,
+                currencies: const ['CZK', 'EUR'],
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(inline(find.text('Podpořte kapelu *')), findsOneWidget);
+      expect(inline(find.text('Bez příspěvku')), findsNothing);
+      expect(inline(find.textContaining('Ukázková cena položek')), findsOneWidget);
+      await tap(inline(find.text('EUR')));
+      expect(tester.widget<Slider>(slider).max, 20);
       expect(tester.takeException(), isNull);
     },
   );

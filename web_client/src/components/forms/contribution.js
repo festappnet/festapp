@@ -31,6 +31,19 @@ const defaultSettings = {
     allowCustom: true,
 };
 
+export function contributionSettingsForCurrency(settings, currency) {
+    if (!settings?.currencyProfiles) return settings ?? defaultSettings;
+    if (Object.hasOwn(settings.currencyProfiles, currency)) return settings.currencyProfiles[currency];
+    const smallUnits = ['EUR', 'GBP', 'USD'].includes(currency);
+    return {
+        ...defaultSettings,
+        basis: 'fixed',
+        presets: smallUnits ? [5, 10, 15] : [50, 100, 150],
+        max: smallUnits ? 20 : 200,
+        step: smallUnits ? 1 : 10,
+    };
+}
+
 function levelAmount(level, percentBased, subtotalMinor, currency) {
     if (!level) return 0;
     if (!percentBased) return level;
@@ -41,6 +54,7 @@ function levelAmount(level, percentBased, subtotalMinor, currency) {
 }
 
 export function defaultContributionAmount(settings, subtotal, currency) {
+    settings = contributionSettingsForCurrency(settings, currency);
     const level = settings?.defaultLevel;
     if (!Number.isInteger(level) || level <= 0) return 0;
     const onPreset = settings.presentation !== 'slider' && settings.presets?.includes(level);
@@ -51,11 +65,8 @@ export function defaultContributionAmount(settings, subtotal, currency) {
 }
 
 export function buildContribution(field, session, onInteraction) {
-    const settings = field.data?.contribution ?? defaultSettings;
-    const percentBased = settings.basis === 'percent';
-    const showPresets = settings.presentation !== 'slider';
-    const showSlider = settings.presentation !== 'presets';
-    const showSliderPoints = showSlider && (settings.showSliderPoints ?? settings.presentation === 'both');
+    let settings = contributionSettingsForCurrency(field.data?.contribution, session.state.currency);
+    let percentBased = settings.basis === 'percent';
     const container = document.createElement('div');
     container.className = 'form-field-container contribution-field';
     const id = `form-input-${field.id}`;
@@ -230,6 +241,14 @@ export function buildContribution(field, session, onInteraction) {
         const currencyChanged = currency != null && currency !== nextCurrency;
         currency = nextCurrency;
         subtotal = nextSubtotal;
+        settings = contributionSettingsForCurrency(field.data?.contribution, currency);
+        percentBased = settings.basis === 'percent';
+        const showPresets = settings.presentation !== 'slider';
+        const showSlider = settings.presentation !== 'presets';
+        const showSliderPoints = showSlider && (settings.showSliderPoints ?? settings.presentation === 'both');
+        input.type = settings.allowCustom ? 'text' : 'hidden';
+        slider.step = String(settings.step);
+        slider.setAttribute('aria-label', percentBased ? FormStrings.contributionPercent : FormStrings.contributionFixedAmount);
         currencyLabel.textContent = currency;
         input.inputMode = currency === 'CZK' ? 'numeric' : 'decimal';
         let maxRate = showSlider && (!percentBased || subtotal > 0) ? settings.max : 0;

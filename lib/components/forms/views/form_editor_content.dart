@@ -39,6 +39,7 @@ import 'package:easy_localization/easy_localization.dart';
 import '../form_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import '../widgets_editor/form_fields_generator.dart';
+import '../widgets_editor/contribution_settings_editor.dart';
 import 'package:fstapp/components/html/html_embedded_block.dart';
 
 const double kHiddenOpacity = 0.5;
@@ -837,6 +838,11 @@ class _FormEditorContentState extends State<FormEditorContent>
       isRequired: FormMetadata.isAlwaysRequired(type),
       isHidden: false,
       isTicketField: false,
+      data: type == FormMetadata.fieldTypeContribution
+          ? ContributionSettings.fixedDefaultsForCurrencies(
+              contributionCurrencies(form),
+            ).applyTo(null)
+          : null,
     );
 
     setState(() {

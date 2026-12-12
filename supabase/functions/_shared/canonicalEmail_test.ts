@@ -618,9 +618,12 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     wrapper: { html: context.wrapperHtml },
     template: {
       id: null, subject: draft.subject,
-      html: "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
-        "<p>Obchodní sdělení · Orchestr {{literal}}<br>" + config.sender + "</p>" +
-        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · <span>Odhlásit odběr</span></p>',
+      html: '<p style="font-size:13px;font-weight:600">Newsletter</p>' +
+        "<p>{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p><p>Další odstavec</p>" +
+        '<div style="border-top:1px solid #d0d5dd;margin-top:24px;padding-top:12px;font-size:13px">' +
+        `<p><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
+        '<p><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
+        '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span></p></div>',
     },
   }));
   assertEquals(preview.html, ordinary.html.replace("{{literal}}", "{{occasionTitle}}"));
@@ -628,12 +631,77 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   assertEquals(preview.subject, context.title);
   assertEquals(test.html, preview.html);
   assertEquals(test.subject, "[TEST] " + preview.subject);
-  assertEquals(sent.html, preview.html.replace("<span>Odhlásit odběr</span>",
-    `<a href="${unsubscribe}">Odhlásit odběr</a>`));
+  const unsubscribeStyle = 'style="font-weight:600;text-decoration:underline"';
+  assertEquals(sent.html, preview.html.replace(
+    `<span ${unsubscribeStyle}>Odhlásit odběr</span>`,
+    `<a href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
+  ));
+  assert(preview.html.indexOf("Newsletter") < preview.html.indexOf("Další odstavec"));
+  assert(preview.html.indexOf("Další odstavec") < preview.html.indexOf("Orchestr"));
+  assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
   assert(!sent.text?.includes("javascript:"));
   const broken = renderNewsletter(draft, { ...context, wrapperHtml: "<main></main>" }, prepared.to, unsubscribe);
   assert(broken.html.includes("Další odstavec") && broken.html.includes(unsubscribe));
+});
+
+Deno.test("newsletter layout uses trusted uploaded images and an inert-preview action", () => {
+  const opening = {
+    subject: "Novinky pro {{occasionTitle}}",
+    body: "Program v zahradě",
+  };
+  const assets = [
+    { url: "https://img.festapp.net/images/concert-01.jpg", alt: "Scéna & publikum" },
+    { url: "https://a.img.festapp.net/images/concert-02.jpg", alt: "" },
+  ];
+  const action = { label: 'Prohlédnout <program>', url: "https://example.invalid/koncert" };
+  const context = {
+    title: "Koncert v zahradě", locale: "cs", tone: "formal",
+    organizer: "Komorní orchestr", from: prepared.from, replyTo: prepared.replyTo,
+    privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+  };
+  assertEquals(normalizeNewsletterDraft(opening), opening);
+  assertEquals(normalizeNewsletterDraft({ ...opening, layout: "two-columns" }), null);
+  assertEquals(normalizeNewsletterDraft({ ...opening, images: assets }), null);
+  assertEquals(normalizeNewsletterDraft({ ...opening, layout: "featured", images: assets }), null);
+  for (const url of [
+    "https://tracker.example.invalid/spy.gif",
+    "https://img.festapp.net/images/cover.jpg?tracking=1",
+    "https://img.festapp.net/images/../assets/cover.jpg",
+  ]) {
+    assertEquals(normalizeNewsletterDraft({
+      ...opening, layout: "featured", images: [{ url, alt: "" }],
+    }), null);
+  }
+  assertEquals(normalizeNewsletterDraft({
+    ...opening, action: { ...action, url: "javascript:alert(1)" },
+  }), null);
+  assertEquals(normalizeNewsletterDraft({
+    ...opening, layout: "featured", images: [{ ...assets[0], alt: "{{greeting}}" }],
+  }), null);
+
+  const featured = normalizeNewsletterDraft({
+    ...opening, layout: "featured", images: [assets[0]], action,
+  })!;
+  const gallery = normalizeNewsletterDraft({
+    ...opening, layout: "gallery", images: assets, action,
+  })!;
+  const openingPhoto = renderNewsletter(featured, context, "", null);
+  const photoStrip = renderNewsletter(gallery, context, "", null);
+  assert(openingPhoto.html.indexOf(assets[0].url) < openingPhoto.html.indexOf(opening.body));
+  assert(photoStrip.html.indexOf(assets[0].url) > photoStrip.html.indexOf(opening.body));
+  assert(photoStrip.html.includes(assets[1].url));
+  assert(photoStrip.html.includes("Scéna &amp; publikum"));
+  assertEquals(photoStrip.html.match(/<img /g)?.length, 2);
+  assert(photoStrip.html.includes("Prohlédnout &lt;program&gt;"));
+  assert(photoStrip.text?.includes(action.url));
+  assert(photoStrip.html.indexOf(action.url) < photoStrip.html.indexOf(context.organizer));
+  const unsubscribe = "https://example.invalid/unsubscribe";
+  const delivered = renderNewsletter(gallery, context, prepared.to, unsubscribe);
+  assertEquals(delivered.html, photoStrip.html.replace(
+    '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span>',
+    `<a href="${unsubscribe}" style="font-weight:600;text-decoration:underline">Odhlásit odběr</a>`,
+  ));
 });
 
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {

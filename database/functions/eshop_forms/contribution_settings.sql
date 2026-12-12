@@ -9,11 +9,12 @@ DECLARE
  v_amount numeric;
  v_default numeric;
  v_note record;
+ v_profile record;
 BEGIN
  IF p_settings IS NULL THEN RETURN; END IF;
  IF jsonb_typeof(p_settings) IS DISTINCT FROM 'object'
     OR NOT p_settings ?& ARRAY['presentation','basis','allowCustom','presets','max','step']
-    OR (p_settings - ARRAY['presentation','basis','allowCustom','presets','max','step','showSliderPoints','impact','defaultLevel','autoPresets']) <> '{}'::jsonb
+    OR (p_settings - ARRAY['presentation','basis','allowCustom','presets','max','step','showSliderPoints','impact','defaultLevel','autoPresets','currencyProfiles']) <> '{}'::jsonb
     OR coalesce(p_settings->>'presentation','') NOT IN ('presets','slider','both')
     OR coalesce(p_settings->>'basis','') NOT IN ('percent','fixed')
     OR jsonb_typeof(p_settings->'allowCustom') IS DISTINCT FROM 'boolean'
@@ -78,6 +79,26 @@ BEGIN
     'message','Each contribution impact note needs an offered preset and up to 240 characters')::text;
   END IF;
  END LOOP;
+ IF p_settings ? 'currencyProfiles' THEN
+  IF p_settings->>'basis' <> 'fixed'
+     OR jsonb_typeof(p_settings->'currencyProfiles') IS DISTINCT FROM 'object'
+     OR p_settings->'currencyProfiles' = '{}'::jsonb THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Currency profiles require fixed contribution amounts')::text;
+  END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_settings->'currencyProfiles')) > 16 THEN
+   RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+    'message','Too many contribution currency profiles')::text;
+  END IF;
+  FOR v_profile IN SELECT key,value FROM jsonb_each(p_settings->'currencyProfiles') LOOP
+   IF v_profile.key !~ '^[A-Z]{3}$' OR jsonb_typeof(v_profile.value) <> 'object'
+      OR v_profile.value ? 'currencyProfiles' OR v_profile.value->>'basis' IS DISTINCT FROM 'fixed' THEN
+    RAISE EXCEPTION '%', jsonb_build_object('code',400,'errorCode','INVALID_CONTRIBUTION_SETTINGS',
+     'message','Invalid contribution currency profile')::text;
+   END IF;
+   PERFORM public.validate_contribution_settings_internal(v_profile.value);
+  END LOOP;
+ END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.validate_contribution_settings_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -106,6 +127,15 @@ BEGIN
  WHERE id=(p_contribution->>'fieldId')::bigint;
  IF v_settings IS NULL THEN RETURN; END IF;
  PERFORM public.validate_contribution_settings_internal(v_settings);
+ IF v_settings ? 'currencyProfiles' THEN
+  v_settings := coalesce(
+   v_settings #> ARRAY['currencyProfiles',trim(p_currency)],
+   CASE WHEN trim(p_currency) IN ('EUR','GBP','USD')
+    THEN '{"presentation":"both","basis":"fixed","allowCustom":true,"presets":[5,10,15],"max":20,"step":1}'::jsonb
+    ELSE '{"presentation":"both","basis":"fixed","allowCustom":true,"presets":[50,100,150],"max":200,"step":10}'::jsonb
+   END
+  );
+ END IF;
  IF (v_settings->>'allowCustom')::boolean THEN RETURN; END IF;
  v_presentation := v_settings->>'presentation';
  v_percent := v_settings->>'basis'='percent';

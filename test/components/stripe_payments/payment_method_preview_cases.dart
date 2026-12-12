@@ -178,6 +178,7 @@ void main() {
     'product_buyer_fields_v1',
     'contribution_v1',
     'contribution_settings_v1',
+    'contribution_currency_settings_v1',
   ];
   Future<FormHolder> confirm(
     WidgetTester tester, {
