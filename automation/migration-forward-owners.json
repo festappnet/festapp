@@ -904,7 +904,7 @@
     },
     {
       "migration": "20261121152000_account_passkey_pilot.sql",
-      "active": true,
+      "sha256": "7aee4526b3d2e5d39a95992ef0c79f98d0038324861f495a9ea0cd3a75099883",
       "header": "-- Scope discoverable passkey registration and sign-in to an optional pilot account.",
       "sources": [
         "user_permissions/account_passkey_pilot.sql"
@@ -1851,7 +1851,7 @@
     },
     {
       "migration": "20261208115000_account_passkey_required.sql",
-      "active": true,
+      "sha256": "582c7f2b1c09f3a0c584233e96ed492e5ef54e9bb7731822132b925df166543e",
       "header": "-- Opt-in account policy requiring a verified Festapp passkey sign-in.",
       "sources": [
         "user_permissions/account_passkey_required.sql",
@@ -1943,6 +1943,29 @@
       "sources": [
         "eshop/get_report_ws.sql"
       ]
+    },
+    {
+      "migration": "20261212120000_account_passkey_pilot_members.sql",
+      "active": true,
+      "header": "-- Allow specific additional passkey pilot accounts on a provisioned channel.",
+      "sources": [
+        "user_permissions/account_passkey_pilot_members.sql",
+        "user_permissions/account_mfa_channel_policy.sql",
+        "user_permissions/account_passkey_pilot.sql",
+        "user_permissions/account_passkey_required.sql"
+      ],
+      "selectors": {
+        "user_permissions/account_mfa_channel_policy.sql": [
+          "resolve_mfa_channel_policy_v1",
+          "mfa_registration_actor_matches_v1"
+        ],
+        "user_permissions/account_passkey_pilot.sql": [
+          "enforce_passkey_pilot_session_v1"
+        ],
+        "user_permissions/account_passkey_required.sql": [
+          "set_account_passkey_required_v1"
+        ]
+      }
     }
   ]
 }

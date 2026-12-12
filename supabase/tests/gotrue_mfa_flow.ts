@@ -1170,7 +1170,7 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         const outsideResult = await signIn('verify', { challengeId: outsideOptions.challenge_id, credential: outsideAssertion });
         ensure(outsideResult.status === 403 && !(await outsideResult.json()).callback &&
             await activeSessions() === beforeOutsidePilot, 'Outside-pilot passkeys must issue no handoff or retained session');
-        await sql(`SELECT public.set_passkey_pilot_user_v1('${webClientId}', '${user.data.user.id}');`);
+        await sql(`SELECT public.set_additional_passkey_pilot_users_v1('${webClientId}', ARRAY['${user.data.user.id}'::uuid]);`);
         const webProof = await ceremony('client_sign_in', {auth: new URL(strict).origin, rest: base, organization, anonKey});
         ensure(webProof.passkeySatisfiesMfa,
             'The normal web auth service must accept verified passkey MFA through the pinned Auth stack');
@@ -1184,7 +1184,8 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         await sql(`INSERT INTO public.user_info(id, organization, email_readonly)
             VALUES ('${settingsUser}', ${organization}, '${settingsEmail.split('+')[1]}');
             SELECT public.set_totp_pilot_user_v1('${webClientId}', '${settingsUser}');
-            SELECT public.set_passkey_pilot_user_v1('${webClientId}', '${settingsUser}');
+            SELECT public.set_passkey_pilot_user_v1('${webClientId}', '${user.data.user.id}');
+            SELECT public.set_additional_passkey_pilot_users_v1('${webClientId}', ARRAY['${settingsUser}'::uuid]);
             SELECT public.set_mfa_channel_method_v1('${webClientId}', 'totp', true, true, false);
             SELECT public.set_mfa_channel_method_v1('${webClientId}', 'webauthn', true, true, false);`);
         const channelUrl = new URL(strict + 'festapp/mfa/channel');
@@ -1202,6 +1203,21 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
             const policy = await requireJson(await fetch(channelUrl, {headers}), 'TOTP pilot visibility');
             ensure(!policy.methods.totp.offer && !policy.methods.totp.registration &&
                 !('registrationPilotUser' in policy.methods.totp), 'Only the pilot subject may discover the TOTP offer');
+        }
+        const additionalPilotLogin = await client(anonKey).auth.signInWithPassword(settingsCredentials);
+        ensure(!additionalPilotLogin.error && additionalPilotLogin.data.session, 'Sign in normally after expanding the passkey pilot');
+        const additionalPilotToken = additionalPilotLogin.data.session!.access_token;
+        ensure(await requireJson(await rest('rpc/get_account_passkey_required_v1', additionalPilotToken, {
+            method: 'POST', body: {},
+        }), 'Check the additional pilot policy') === false, 'Joining the pilot must not require a passkey');
+        for (const token of [upgraded.access_token, additionalPilotToken]) {
+            const policy = await requireJson(await fetch(channelUrl, {
+                headers: {Origin: origin, Authorization: `Bearer ${token}`},
+            }), 'Passkey pilot visibility');
+            ensure(policy.methods.passkey.offer && policy.methods.passkey.registration &&
+                !('registrationPilotUser' in policy.methods.passkey) &&
+                !('additionalPasskeyPilotUsers' in policy.methods.passkey),
+                'Both pilot accounts may discover passkey registration without exposing the cohort');
         }
         const outsidePilot = await request('start', { ...startInfo, clientId: webClientId, method: 'totp' }, upgraded.access_token);
         ensure(outsidePilot.status === 403 && (await outsidePilot.json()).code === 'registration_unavailable',
@@ -1227,6 +1243,16 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         const primaryLogin = await client(anonKey).auth.signInWithPassword({ email: primaryEmail, password: primaryPassword });
         ensure(!primaryLogin.error && primaryLogin.data.session, 'Get the primary enrollment proof');
         const primaryJwt = primaryLogin.data.session.access_token;
+        const nonMemberPolicy = await requireJson(await fetch(channelUrl, {
+            headers: {Origin: origin, Authorization: `Bearer ${primaryJwt}`},
+        }), 'Passkey registration outside the expanded pilot');
+        ensure(!nonMemberPolicy.methods.passkey.offer && !nonMemberPolicy.methods.passkey.registration,
+            'Adding a pilot account must not open the registration offer to other authenticated users');
+        const nonMemberRegistration = await request('start', {
+            ...startInfo, clientId: webClientId, method: 'passkey',
+        }, primaryJwt);
+        ensure(nonMemberRegistration.status === 403 && (await nonMemberRegistration.json()).code === 'registration_unavailable',
+            'Adding a pilot account must not open the registration endpoint to other authenticated users');
         const registrationCode = await start('passkey', primaryJwt);
         const registration = await requireJson(await request('claim', {
             ...claim, code: registrationCode,

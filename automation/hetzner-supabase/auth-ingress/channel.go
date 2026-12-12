@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -12,11 +13,16 @@ import (
 const mfaChannelRoute = publicAuthPrefix + "/festapp/mfa/channel"
 
 type channelMethod struct {
-	Offer                 bool   `json:"offer"`
-	Registration          bool   `json:"registration"`
-	SignIn                bool   `json:"signIn"`
-	SignInRevision        int64  `json:"signInRevision,omitempty"`
-	RegistrationPilotUser string `json:"registrationPilotUser,omitempty"`
+	Offer                       bool     `json:"offer"`
+	Registration                bool     `json:"registration"`
+	SignIn                      bool     `json:"signIn"`
+	SignInRevision              int64    `json:"signInRevision,omitempty"`
+	RegistrationPilotUser       string   `json:"registrationPilotUser,omitempty"`
+	AdditionalPasskeyPilotUsers []string `json:"additionalPasskeyPilotUsers,omitempty"`
+}
+
+func (method channelMethod) isPilot(userID string) bool {
+	return userID == method.RegistrationPilotUser || slices.Contains(method.AdditionalPasskeyPilotUsers, userID)
 }
 
 type channelPolicy struct {
@@ -92,22 +98,23 @@ func (store *channelStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if status == http.StatusOK {
 					_ = json.Unmarshal(body, &actor)
 				}
-				if actor.ID != "" && actor.ID != method.RegistrationPilotUser {
+				if actor.ID != "" && !method.isPilot(actor.ID) {
 					var proof registrationActor
 					recovery = store.rpc(r.Context(), "get_mfa_recovery_registration_actor_v1", bearer,
 						map[string]any{"p_organization": organization}, &proof) == nil &&
 						proof.Decision == "allowed" && proof.UserID == actor.ID
 				}
 			}
-			if actor.ID != method.RegistrationPilotUser && !recovery {
+			if !method.isPilot(actor.ID) && !recovery {
 				// At sign-in the account is discovered by the authenticator.
 				// An optional login action reveals no account eligibility.
 				method.Offer = method.Offer && name == "passkey" && method.SignIn &&
 					r.Header.Get("Authorization") == ""
 				method.Registration = false
 			}
-			method.RegistrationPilotUser = ""
 		}
+		method.RegistrationPilotUser = ""
+		method.AdditionalPasskeyPilotUsers = nil
 		method.SignInRevision = 0
 		policy.Methods[name] = method
 	}

@@ -45,7 +45,8 @@ BEGIN
         SELECT FROM public.external_login_clients c
         JOIN public.account_mfa_channel_methods m ON m.client_id = c.client_id AND m.method = 'passkey'
         WHERE c.organization = v_organization AND c.provisioned AND m.offer_enabled AND m.sign_in_enabled
-          AND (m.registration_pilot_user IS NULL OR m.registration_pilot_user = v_user)
+          AND (m.registration_pilot_user IS NULL OR m.registration_pilot_user = v_user
+            OR v_user = ANY(m.additional_passkey_pilot_users))
       ) THEN
       RAISE insufficient_privilege USING MESSAGE = 'passkey_sign_in_unavailable';
     END IF;
