@@ -32,7 +32,7 @@ class TicketProductEditorRow extends StatefulWidget {
     super.key,
     required this.readProduct,
     required this.replaceProduct,
-    required this.occasionId,
+    this.occasionId,
     required this.onDelete,
     this.onChanged,
     required this.availableCurrencies,
@@ -295,7 +295,7 @@ class _TicketProductEditorRowState extends State<TicketProductEditorRow> {
               builder: (context) => ProductDetailEditorDialog(
                 readProduct: widget.readProduct,
                 replaceProduct: widget.replaceProduct,
-                occasionId: widget.occasionId,
+                occasionId: widget.occasionId ?? widget.product.occasion,
                 coordinator: coordinator,
               ),
             );
