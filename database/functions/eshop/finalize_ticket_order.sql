@@ -69,6 +69,7 @@ DECLARE
     v_payment_policy jsonb;
     v_discount jsonb;
     v_contribution jsonb;
+    v_contribution_subtotal numeric;
 BEGIN
     PERFORM public.lock_blueprint_scope_internal(ARRAY[(SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid)]);
     PERFORM public.check_occasion_writable((SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid));
@@ -258,6 +259,7 @@ BEGIN
               'note',ticket_note,'products',result->'products');
         END LOOP;
 
+        v_contribution_subtotal:=calculated_price;
         IF input_data ? 'discount' THEN
           v_discount:=public.apply_order_discount_internal(order_id,input_data,ticket_details);
           calculated_price:=(v_discount->>'price')::numeric;
@@ -270,6 +272,7 @@ BEGIN
             RAISE EXCEPTION '%',jsonb_build_object('code',400,'errorCode','CONTRIBUTION_WHOLE_CZK',
               'fieldId',v_contribution->'fieldId','message','CZK contributions must be whole korunas')::text;
           END IF;
+          PERFORM public.validate_contribution_selection_internal(v_contribution,v_contribution_subtotal,first_currency_code);
           v_contribution:=v_contribution||jsonb_build_object('currency',first_currency_code);
           calculated_price:=calculated_price+(v_contribution->>'amount')::numeric;
           input_data:=input_data||jsonb_build_object('contribution',v_contribution);

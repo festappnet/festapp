@@ -11,18 +11,18 @@
     "test:lifecycle": "vitest run tests/integration/occasion-lifecycle-runtime.test.ts"
   },
   "dependencies": {
-    "jose": "^6.2.19"
+    "jose": "^6.3.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261201.1",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "@types/node": "^25.9.12",
     "@types/pg": "^8.23.1",
     "esbuild": "0.28.2",
-    "miniflare": "5.20261019.2-beta",
+    "miniflare": "5.20261207.1",
     "pg": "^8.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.170.0"
+    "wrangler": "^4.172.1"
   },
   "packageManager": "pnpm@11.24.0",
   "engines": {

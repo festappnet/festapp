@@ -19,6 +19,7 @@ import '../html/rich_html_editor_controller.dart';
 import '../organizer_email/organizer_email_senders_dialog.dart';
 import '../../data_services/rights_service.dart';
 import '../../widgets/app_dialog.dart';
+import 'newsletter_contacts_dialog.dart';
 
 String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
@@ -46,6 +47,7 @@ class NewsletterDialog extends StatefulWidget {
 class _NewsletterDialogState extends State<NewsletterDialog> {
   final _title = TextEditingController();
   final _formIds = <int>{};
+  bool _includeExternal = false;
   late RichHtmlEditorController _subject;
   late RichHtmlEditorController _body;
   Map<String, dynamic>? _catalog;
@@ -97,6 +99,12 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   Set<int> get _eligibleIds =>
       _items('forms').map((form) => form['id'] as int).toSet();
+
+  int? get _externalCount => _catalog?['verified'] == true
+      ? (_catalog?['externalCount'] as int?)
+      : null;
+  bool get _hasAudience =>
+      _formIds.isNotEmpty || (_includeExternal && (_externalCount ?? 0) > 0);
 
   bool get _draft =>
       _campaign['state'] == null || _campaign['state'] == 'draft';
@@ -228,6 +236,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _formIds
         ..clear()
         ..addAll((data['formIds'] as List? ?? []).cast<int>());
+      _includeExternal = data['includeExternal'] == true;
       if (_draft) _formIds.retainAll(_eligibleIds);
       _excluded.clear();
       _senderChosen = data['revision'] != 0;
@@ -250,12 +259,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     'revision': _campaign['revision'],
   };
 
+  Future<void> _openContacts() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => NewsletterContactsDialog(command: _command),
+    );
+    if (mounted) await _run(_refresh);
+  }
+
   Future<void> _save({bool preview = false}) async {
     if (_title.text.trim().isEmpty ||
         _subject.plainText.trim().isEmpty ||
         _body.plainText.trim().isEmpty ||
-        _formIds.isEmpty) {
-      setState(() => _error = newsletterText('draftRequired'));
+        !_hasAudience) {
+      setState(() {
+        _error = _externalCount == null
+            ? newsletterText('draftRequired')
+            : newsletterContactsText('draftRequired');
+      });
       return;
     }
     await _run(() async {
@@ -263,6 +285,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ..._target,
         'title': _title.text,
         'formIds': _formIds.toList(),
+        if (_externalCount != null) 'includeExternal': _includeExternal,
         'senderId': _senderId,
         'draft': {'subject': _subject.plainText, 'body': _body.plainText},
       });
@@ -357,8 +380,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Widget build(BuildContext context) {
     final forms = _items('forms');
     final noForms = _catalog != null && forms.isEmpty && _draft;
+    final externalCount = _externalCount;
+    final hasSources = forms.isNotEmpty || (externalCount ?? 0) > 0;
     final senders = _items('senders');
     final message = _preview?['preview'] as Map?;
+    final recipientNames = _preview?['recipientNames'] as List?;
     final capacity = _catalog?['maxRecipients'] as int?;
     final selectedCount = _selectedCount;
     final exceedsCapacity = capacity != null && selectedCount > capacity;
@@ -366,7 +392,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final senderMissing =
         _senderId != null &&
         !senders.any((s) => s['id'] == _senderId && s['verified'] == true);
-    final canSave = _writable && !senderMissing && _formIds.isNotEmpty;
+    final canSave = _writable && !senderMissing && _hasAudience;
     final heading = Theme.of(context).textTheme.titleMedium;
     return AppAlertDialog(
       title: Text(newsletterText('title')),
@@ -402,7 +428,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                       onPressed: _busy ? null : () => _run(_refresh),
                       child: Text(newsletterText('refresh')),
                     ),
-                    if (_items('campaigns').isNotEmpty && forms.isNotEmpty)
+                    if (_items('campaigns').isNotEmpty && hasSources)
                       TextButton(
                         onPressed: _busy
                             ? null
@@ -442,9 +468,48 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 if (_catalog != null) ...[
                   const Divider(),
                   if (_draft) ...[
-                    Text(newsletterText('forms'), style: heading),
+                    Text(
+                      externalCount == null
+                          ? newsletterText('forms')
+                          : newsletterContactsText('audience'),
+                      style: heading,
+                    ),
+                    if (externalCount != null) ...[
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(newsletterContactsText('title')),
+                        subtitle: Text(
+                          'NewsletterContacts.availableCount'.tr(
+                            args: [formatDisplayNumber(externalCount)],
+                          ),
+                        ),
+                        value: _includeExternal,
+                        onChanged:
+                            !_writable ||
+                                (externalCount == 0 && !_includeExternal)
+                            ? null
+                            : (value) {
+                                _includeExternal = value == true;
+                                _changed();
+                              },
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _openContacts,
+                          icon: const Icon(Icons.people_outline),
+                          label: Text(newsletterContactsText('manage')),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(newsletterText('forms'), style: heading),
+                    ],
                     if (noForms) ...[
-                      Text(newsletterText('noForms')),
+                      Text(
+                        externalCount == null
+                            ? newsletterText('noForms')
+                            : newsletterContactsText('noForms'),
+                      ),
                       if (widget.openForms != null)
                         Align(
                           alignment: AlignmentDirectional.centerStart,
@@ -460,7 +525,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                           ),
                         ),
                     ] else ...[
-                      Text(newsletterText('audienceHint')),
+                      Text(
+                        externalCount == null
+                            ? newsletterText('audienceHint')
+                            : newsletterContactsText('formsHelp'),
+                      ),
                       Wrap(
                         spacing: 8,
                         children: [
@@ -484,11 +553,18 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                             ),
                         ],
                       ),
-
-                      if (_formIds.isEmpty) Text(newsletterText('chooseForms')),
                     ],
+                    if (hasSources && !_hasAudience)
+                      Text(
+                        externalCount == null
+                            ? newsletterText('chooseForms')
+                            : newsletterContactsText('chooseSource'),
+                      ),
                   ],
-                  if (!noForms || _campaign['revision'] != 0 || _dirty) ...[
+                  if (hasSources ||
+                      !_draft ||
+                      _campaign['revision'] != 0 ||
+                      _dirty) ...[
                     const SizedBox(height: 12),
                     if (_draft) Text(newsletterText('compose'), style: heading),
                     TextField(
@@ -583,7 +659,12 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ],
               ] else ...[
                 Text(newsletterText('review'), style: heading),
-                if (_recipients.isEmpty) Text(newsletterText('noRecipients')),
+                if (_recipients.isEmpty)
+                  Text(
+                    externalCount == null
+                        ? newsletterText('noRecipients')
+                        : newsletterContactsText('noEligibleContacts'),
+                  ),
                 if (capacity != null)
                   Text(
                     'NewsletterCampaign.capacity'.tr(
@@ -629,6 +710,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                     recipients: _recipients,
                     selected: _selected,
                     enabled: !_busy,
+                    displayName:
+                        recipientNames == null ||
+                            recipientNames.length != _recipients.length ||
+                            recipientNames.every((name) => name == null)
+                        ? null
+                        : (recipient) =>
+                              recipientNames[int.parse(recipient.id)]
+                                  as String?,
                     onChanged: (changed, selected) => setState(() {
                       for (final recipient in changed) {
                         final address = recipient.address.toLowerCase();
@@ -656,7 +745,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
       ),
       actions: [
-        if (_draft && message == null && forms.isNotEmpty) ...[
+        if (_draft && message == null && hasSources) ...[
           TextButton(
             onPressed: canSave ? _save : null,
             child: Text(newsletterText('save')),

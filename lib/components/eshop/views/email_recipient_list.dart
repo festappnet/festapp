@@ -11,12 +11,14 @@ class EmailRecipientList extends StatefulWidget {
     required this.selected,
     required this.enabled,
     required this.onChanged,
+    this.displayName,
   });
 
   final List<EmailRecipient> recipients;
   final bool Function(EmailRecipient) selected;
   final bool enabled;
   final void Function(Iterable<EmailRecipient>, bool) onChanged;
+  final String? Function(EmailRecipient)? displayName;
 
   @override
   State<EmailRecipientList> createState() => _EmailRecipientListState();
@@ -35,8 +37,17 @@ class _EmailRecipientListState extends State<EmailRecipientList> {
   @override
   Widget build(BuildContext context) {
     final recipients = widget.recipients
-        .where((recipient) => recipient.address.toLowerCase().contains(_query))
+        .where(
+          (recipient) =>
+              recipient.address.toLowerCase().contains(_query) ||
+              widget.displayName
+                      ?.call(recipient)
+                      ?.toLowerCase()
+                      .contains(_query) ==
+                  true,
+        )
         .toList(growable: false);
+    final itemExtent = widget.displayName == null ? 52.0 : 64.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -74,20 +85,25 @@ class _EmailRecipientListState extends State<EmailRecipientList> {
           Text(BuyerEmailStrings.noMatchingRecipients)
         else
           SizedBox(
-            height: (recipients.length * 52.0).clamp(52.0, 208.0),
+            height: (recipients.length * itemExtent).clamp(
+              itemExtent,
+              4 * itemExtent,
+            ),
             child: Scrollbar(
               controller: _scroll,
               child: ListView.builder(
                 controller: _scroll,
                 padding: EdgeInsets.zero,
-                itemExtent: 52,
+                itemExtent: itemExtent,
                 itemCount: recipients.length,
                 itemBuilder: (context, index) {
                   final recipient = recipients[index];
+                  final name = widget.displayName?.call(recipient);
                   return CheckboxListTile(
                     dense: true,
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(recipient.address),
+                    title: Text(name ?? recipient.address),
+                    subtitle: name == null ? null : Text(recipient.address),
                     value: widget.selected(recipient),
                     onChanged: widget.enabled
                         ? (value) =>

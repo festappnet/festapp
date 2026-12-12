@@ -151,16 +151,27 @@ export function generateFullOrder(orderData: any, tickets: any[], occasionFeatur
     // --- 3. Total Price ---
     const contributionAmount = Number(contribution?.amount ?? 0);
     const formattedOverallTotal = currencyFormat(overallTotal + contributionAmount, currencyCode);
-    const contributionHtml = contributionAmount > 0
-        ? `<div style="margin-top:8px;">${escapeEmailHtml(contribution.title || (lang === 'cs' ? 'Příspěvek' : 'Contribution'))}: ${currencyFormat(contributionAmount, contribution.currency)}</div>`
-        : '';
+    const contributionTitle = String(contribution?.title ?? '').trim() || (lang === 'cs' ? 'Příspěvek' : 'Contribution');
+    const contributionHtml = contributionAmount > 0 ? `
+        <table role="presentation" class="order-contribution-summary" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:16px;line-height:1.45;">
+            <tr>
+                <td style="padding:12px 12px 14px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;">
+                    <span aria-hidden="true" style="color:#4263a0;font-family:Arial,sans-serif;">&#9829;</span>&nbsp; ${escapeEmailHtml(contributionTitle)}
+                </td>
+                <td style="padding:12px 0 14px;text-align:right;vertical-align:top;white-space:nowrap;"><strong>${currencyFormat(contributionAmount, contribution.currency || currencyCode)}</strong></td>
+            </tr>
+            <tr>
+                <td style="border-top:1px solid #cbd5e1;padding:14px 12px 0 0;text-align:left;font-size:18px;"><strong>${tr.totalPrice}</strong></td>
+                <td style="border-top:1px solid #cbd5e1;padding:14px 0 0;text-align:right;font-size:18px;white-space:nowrap;"><strong>${formattedOverallTotal}</strong></td>
+            </tr>
+        </table>` : '';
     const discount = orderData.discount;
     const historicalDiscount = discount && (tickets.length === 0 || Math.round(overallTotal * 100) !== Math.round(Number(discount.net) * 100));
     const discountLabels = lang === 'cs'
         ? {code: 'Slevový kód', base: 'Původní cena', discount: 'Sleva', net: 'Cena po slevě'}
         : {code: 'Discount code', base: 'Original price', discount: 'Discount', net: 'Discounted price'};
     const discountHtml = discount ? `
-        <div class="order-discount-summary" style="max-width:480px;margin:16px auto 0;text-align:left;font-size:16px;font-weight:400;line-height:1.5;">
+        <div class="order-discount-summary" style="max-width:${contributionAmount > 0 ? '100%' : '480px'};margin:16px auto 0;text-align:left;font-size:16px;font-weight:400;line-height:1.5;">
             ${historicalDiscount ? `<p>${lang === 'cs' ? 'Původní prodej před stornem' : 'Original sale before cancellation'}</p>` : ''}
             <p style="margin:0 0 16px;overflow-wrap:anywhere;">${discountLabels.code}: <strong>${escapeEmailHtml(discount.code)}</strong></p>
             <table role="presentation" style="width:100%;border-collapse:collapse;">
@@ -185,8 +196,8 @@ export function generateFullOrder(orderData: any, tickets: any[], occasionFeatur
         : '';
 
     const totalSection = `
-        <div style="text-align: right; padding-top: 16px; margin-top: 8px;">
-            ${discountHtml}${contributionHtml}${!discount || historicalDiscount || contributionAmount > 0 ? `<div style="margin-top:16px;font-size:18px;font-weight:bold;">${tr.totalPrice}: ${formattedOverallTotal}</div>` : ''}
+        <div style="text-align: right;${contributionAmount > 0 ? '' : ' padding-top: 16px; margin-top: 8px;'}">
+            ${discountHtml}${contributionHtml || (!discount || historicalDiscount ? `<div style="margin-top:16px;font-size:18px;font-weight:bold;">${tr.totalPrice}: ${formattedOverallTotal}</div>` : '')}
             ${metaSumHtml}
         </div>`;
 

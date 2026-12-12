@@ -53,7 +53,6 @@ class FormHelper {
   static String productTypeLabel() => FormStrings.productType;
 
   static const Map<String, IconData> fieldTypeIcons = {
-    FormMetadata.fieldTypeContribution: Icons.volunteer_activism_outlined,
     FormMetadata.fieldTypeText: Icons.text_fields,
     FormMetadata.fieldTypeSelectOne: Icons.radio_button_checked,
     FormMetadata.fieldTypeSelectMany: Icons.check_box_outlined,
@@ -72,6 +71,7 @@ class FormHelper {
     FormMetadata.fieldTypeProductType: Icons.category,
     FormMetadata.fieldTypeTicket: Icons.confirmation_number,
     FormMetadata.fieldTypePhone: Icons.phone,
+    FormMetadata.fieldTypeContribution: Icons.volunteer_activism_outlined,
   };
 
   static String fieldTypeToLocale(String fieldType) {
@@ -554,6 +554,7 @@ class FormHelper {
     required Widget content,
     bool hasError = false,
   }) {
+    final centered = fieldHolder.fieldType == FormMetadata.fieldTypeContribution;
     return Card(
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -566,18 +567,37 @@ class FormHelper {
       child: Padding(
         padding: const EdgeInsets.all(12.0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: centered
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
           children: [
-            // Title for all
-            buildLabel(context, fieldHolder.title ?? '',
-                isRequired: fieldHolder.isRequired),
+            if (centered)
+              Text.rich(
+                TextSpan(
+                  text: fieldHolder.title ?? '',
+                  children: [
+                    if (fieldHolder.isRequired)
+                      TextSpan(
+                        text: ' *',
+                        style: TextStyle(color: ThemeConfig.redColor(context)),
+                      ),
+                  ],
+                ),
+                style: labelTextStyle(context),
+                textAlign: TextAlign.center,
+              )
+            else
+              buildLabel(context, fieldHolder.title ?? '',
+                  isRequired: fieldHolder.isRequired),
             // Optional description rendered via HtmlView if provided
             if (!HtmlHelper.isHtmlEmptyOrNull(fieldHolder.description))
               Column(
                 children: [
                   HtmlView(
                     color: ThemeConfig.grey600(context),
-                    html: fieldHolder.description!,
+                    html: centered
+                        ? '<div class="ql-align-center">${fieldHolder.description!}</div>'
+                        : fieldHolder.description!,
                     fontSize: optionDescriptionFontSize(),
                     isSelectable: true,
                   ),
@@ -585,7 +605,15 @@ class FormHelper {
                 ],
               ),
             // Widget content that fills remaining space
-            content,
+            if (centered)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 416),
+                  child: content,
+                ),
+              )
+            else
+              content,
           ],
         ),
       ),

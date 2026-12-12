@@ -120,6 +120,157 @@ BEGIN
    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
    END;
    PERFORM set_config('request.jwt.claim.role','service_role',true);
+   -- Isolate queue reservations from the rolling-capacity checks below.
+   DECLARE
+    external_campaign uuid:=gen_random_uuid(); snapshot jsonb; contact_id uuid; evidence jsonb; correction jsonb;
+    result jsonb; exported jsonb; argument jsonb; queued public.email_messages; recipient_id uuid;
+    batch jsonb:='{"consentConfirmed":true,"contacts":[
+      {"email":"buyer@example.invalid","source":"Subscription register","consentedAt":"2020-03-01T10:00:00Z"},
+      {"email":"outside@example.invalid","firstName":"  Anna ","lastName":" Nováková ","source":"Signed list","consentedAt":"2020-04-02T09:00:00Z"},
+      {"email":"OUTSIDE@example.invalid","source":"Duplicate","consentedAt":"2020-04-02T09:00:00Z"}
+    ]}';
+   BEGIN
+    PERFORM assert_false(has_table_privilege('authenticated','public.newsletter_external_contacts','SELECT')
+      OR has_table_privilege('service_role','public.newsletter_external_contacts','INSERT'),
+      'external contacts are private to the checked command');
+    BEGIN
+     PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'contacts','{}');
+     RAISE EXCEPTION 'event editor accessed the organizer list';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'exportContacts','{}');
+     RAISE EXCEPTION 'event editor exported the organizer list';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'importContacts',batch-'consentConfirmed');
+     RAISE EXCEPTION 'unconfirmed import';
+    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'importContacts',
+       jsonb_set(batch,'{contacts,1,consentedAt}','"2999-01-01T00:00:00Z"'));
+     RAISE EXCEPTION 'future consent accepted';
+    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'importContacts',
+       jsonb_set(batch,'{contacts,1,firstName}',to_jsonb(E'Anna\nMarie'::text)));
+     RAISE EXCEPTION 'imported a control character';
+    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+    END;
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'externalCount','0'::text,
+      'invalid batch rolls back all rows');
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'importContacts',batch),
+      '{"added":2,"skipped":1}'::jsonb,'deduplicated import');
+    exported:=public.newsletter_command(actor,oc,'exportContacts','{}');
+    PERFORM assert_eq(jsonb_array_length(exported->'contacts'),2,'export contains all active contacts');
+    PERFORM assert_true(EXISTS(SELECT FROM jsonb_array_elements(exported->'contacts') c
+      WHERE c->>'email'='outside@example.invalid' AND c->>'firstName'='Anna'
+       AND c->>'lastName'='Nováková' AND c->>'source'='Signed list'
+       AND (c->>'consentedAt')::timestamptz='2020-04-02T09:00:00Z'::timestamptz),
+      'export includes the consent record and optional names');
+    PERFORM assert_eq(jsonb_array_length(public.newsletter_command(actor,oc,'exportContacts',
+      jsonb_build_object('afterId',exported#>'{contacts,0,id}','asOf',exported->'asOf'))->'contacts'),
+      1,'continue export after a contact exactly once');
+    result:=public.newsletter_command(actor,oc,'contacts','{"search":"OUTSIDE","offset":0}');
+    PERFORM assert_eq(result->>'total','1'::text,'search and count are scoped');
+    PERFORM assert_eq(result#>>'{contacts,0,source}','Signed list'::text,'duplicate cannot overwrite evidence');
+    contact_id:=(result#>>'{contacts,0,id}')::uuid;
+    PERFORM assert_true(result#>>'{contacts,0,firstName}'='Anna' AND result#>>'{contacts,0,lastName}'='Nováková',
+      'contact names are trimmed and retained on duplicate import');
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'contacts','{"search":"Nováková Anna"}')->>'total',
+      '1'::text,'contacts can be found by surname followed by given name');
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'contacts','{"search":"Anna Nováková"}')->>'total',
+      '1'::text,'contacts can be found by given name followed by surname');
+    SELECT to_jsonb(e)-'first_name'-'last_name' INTO STRICT evidence
+     FROM public.newsletter_external_contacts e WHERE e.id=contact_id;
+    correction:=jsonb_build_object('contactId',contact_id,'firstName','Alena','lastName',NULL);
+    BEGIN
+     PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'updateContactNames',correction);
+     RAISE EXCEPTION 'editor corrected external names without manager authority';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'updateContactNames',correction||jsonb_build_object('lastName',repeat('X',101)));
+     RAISE EXCEPTION 'oversize name accepted';
+    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
+    END;
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'updateContactNames',
+      correction||jsonb_build_object('contactId',gen_random_uuid())),'{"updated":false}'::jsonb,
+      'unknown contact cannot be updated');
+    argument:=jsonb_build_object('campaignId',external_campaign,'revision',0,'title','External subscribers',
+      'formIds',jsonb_build_array(f),'includeExternal',true,'contentHash',repeat('c',64),'content','{}'::jsonb);
+    PERFORM public.newsletter_command(actor,oc,'save',argument);
+    result:=public.newsletter_command(actor,oc,'preview',argument||'{"revision":1}');
+    PERFORM assert_eq(result->'recipientList','["buyer@example.invalid","outside@example.invalid"]'::jsonb,
+      'mixed sources are deduplicated and sorted');
+    PERFORM assert_eq(result->'recipientNames','[null,"Anna Nováková"]'::jsonb,
+      'optional preview names align with the sorted addresses');
+    result:=public.newsletter_command(actor,oc,'save',(argument-'includeExternal')||'{"revision":1}');
+    PERFORM assert_eq(result->'includeExternal','true'::jsonb,'legacy edits preserve the external source');
+    result:=public.newsletter_command(actor,oc,'save',argument||'{"revision":2,"includeExternal":false}');
+    PERFORM assert_eq(result->'includeExternal','false'::jsonb,'explicit deselection removes the external source');
+    argument:=argument||'{"revision":3,"formIds":[]}';
+    PERFORM public.newsletter_command(actor,oc,'save',argument);
+    argument:=jsonb_build_object('campaignId',external_campaign,'revision',4);
+    result:=public.newsletter_command(actor,oc,'preview',argument);
+    PERFORM assert_eq(result->>'count','2'::text,'external consent alone is sufficient');
+    snapshot:=argument||jsonb_build_object('previewKey',result->'previewKey','requestId',gen_random_uuid(),
+      'confirmedCount',1,'excludedRecipientMask','01');
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'updateContactNames',correction),'{"updated":true}'::jsonb,
+      'manager corrects names without changing the approved audience');
+    PERFORM assert_true((SELECT first_name='Alena' AND last_name IS NULL
+      AND to_jsonb(e)-'first_name'-'last_name'=evidence FROM public.newsletter_external_contacts e WHERE e.id=contact_id),
+      'clearing a surname preserves the consent evidence');
+    UPDATE public.email_capacity SET paused=true;
+    PERFORM public.newsletter_command(actor,oc,'confirm',snapshot);
+    PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients WHERE campaign_id=external_campaign
+      AND order_id IS NULL AND external_id=contact_id AND message_id IS NULL),1::bigint,'deferred recipient binds external proof');
+    UPDATE public.email_capacity SET paused=false;
+    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=external_campaign;
+    PERFORM public.recover_email_delivery();
+    SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=external_campaign;
+    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
+    PERFORM assert_true(public.try_lock_newsletter_intent_internal(queued) AND public.email_intent_valid(queued),
+      'deferred external recipient passes the send fence');
+    PERFORM assert_false(to_jsonb(queued)::text ~ 'Anna|Nováková|Alena'
+      OR EXISTS(SELECT FROM public.newsletter_runs rr WHERE rr.campaign_id=external_campaign
+        AND to_jsonb(rr)::text ~ 'Anna|Nováková|Alena'),'names stay outside the delivery queue and render context');
+    argument:=jsonb_build_object('campaignId',gen_random_uuid(),'revision',0,'title','Second external campaign',
+      'formIds','[]'::jsonb,'includeExternal',true,'contentHash',repeat('c',64),'content','{}'::jsonb);
+    PERFORM public.newsletter_command(actor,oc,'save',argument);
+    argument:=jsonb_build_object('campaignId',argument->'campaignId','revision',1);
+    result:=public.newsletter_command(actor,oc,'preview',argument);
+    PERFORM assert_eq(result->'recipientNames','[null,"Alena"]'::jsonb,'new previews see the corrected name');
+    PERFORM public.withdraw_newsletter_consent(public.newsletter_token_internal(recipient_id));
+    PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_external_contacts WHERE id=contact_id),
+      'signed withdrawal erases the external contact including names');
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'confirm',argument||jsonb_build_object(
+       'previewKey',result->'previewKey','requestId',gen_random_uuid(),'confirmedCount',1));
+     RAISE EXCEPTION 'subscriber withdrawal did not invalidate the original preview';
+    EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
+    END;
+    PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks external delivery');
+    result:=public.newsletter_command(actor,oc,'contacts','{}');
+    PERFORM assert_eq(result->>'total','1'::text,'withdrawal removes the external address');
+    PERFORM assert_eq(jsonb_array_length(public.newsletter_command(actor,oc,'exportContacts','{}')->'contacts'),
+      1,'withdrawn contacts are excluded from CSV export');
+    PERFORM assert_true(result#>'{contacts,0,firstName}'='null'::jsonb AND result#>'{contacts,0,lastName}'='null'::jsonb,
+      'unnamed contacts remain supported');
+    PERFORM public.newsletter_command(actor,oc,'updateContactNames',correction||jsonb_build_object('contactId',result#>'{contacts,0,id}'));
+    PERFORM public.newsletter_command(actor,oc,'removeContact',jsonb_build_object('contactId',result#>'{contacts,0,id}'));
+    PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_external_contacts WHERE unit_id=un),
+      'manager removal erases previously added names');
+    PERFORM assert_eq(public.newsletter_command(actor,oc,'importContacts',batch),
+      '{"added":0,"skipped":3}'::jsonb,'import cannot reverse removal or a signed unsubscribe');
+    PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
+    PERFORM assert_eq(public.get_form_newsletter_contacts(f),'[]'::jsonb,'removal also suppresses prior form consent');
+    RAISE SQLSTATE 'ZX001';
+   EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL;
+   END;
    argument:=jsonb_build_object('campaignId',campaign,'revision',0,'title','Newsletter fixture',
      'formIds',jsonb_build_array(f),'senderId',result->'id','contentHash',repeat('c',64),'content','{}'::jsonb);
    BEGIN

@@ -91,10 +91,13 @@ SHA-256 digest of the downloaded archive. It reads bounded JSON without extracti
 ZIP paths. Receipt claims alone never authorize reuse. Missing/deleted artifacts,
 API errors, unknown origins and malformed evidence cause unresolved units to
 execute. A completed workflow with a failed sibling can still supply direct
-evidence from a successful job. Verification checks that job's current attempt
-and receipt during selection and again before provisioning the lane. A failed or pending matching main
-job blocks older evidence only for matching units. An unresolved PR can have an
-unknown merge checkout and blocks older evidence for all unresolved units. A completed skipped workflow
+evidence from a successful job. A finished job can also supply evidence while
+its siblings are still running. Verification checks the job's current attempt
+and receipt during selection and again before provisioning the lane. A failed or
+pending matching main job blocks older evidence only for matching units. A
+pending lane on a different internal PR branch does not block earlier direct
+proofs. A newer PR lane failure or a pending lane on the current PR branch still
+blocks older proof for unresolved units when its checkout is unknown. A completed skipped workflow
 whose lane job is confirmed skipped with no steps does not block older evidence.
 Units already verified against newer runs retain that evidence. Reuse never turns a reused row into direct execution and never changes the direct job's completion time. Mixed aggregates can supply their executed rows only. `All lane tests executed` marks a full execution; `Some lane tests executed` marks a mixed run; `Lane coverage verified` is emitted only after the canonical runner admits complete coverage. Reuse-only jobs have no execution marker and are ignored before ZIP downloads.
 

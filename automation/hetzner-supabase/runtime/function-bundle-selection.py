@@ -12,6 +12,7 @@ import re
 import shutil
 
 
+NEWSLETTER_ENTRYPOINT = 'newsletter/index.ts'
 AUTHORING_CONTEXT = 'send-custom-email/authoringContext.ts'
 META_PURCHASE_SENDER = 'process-meta-purchases/metaPurchase.ts'
 ORGANIZER_CONTACT_INTENT = 'organizer-contact/contact_intent.ts'
@@ -163,11 +164,13 @@ def exact_shared_plan(source, base, modules):
             digest(json.dumps(base['files'], sort_keys=True, separators=(',', ':')).encode()),
             'Invalid base inventory')
     require(modules and len(set(modules)) == len(modules), 'Invalid exact shared selection')
+    if NEWSLETTER_ENTRYPOINT in modules:
+        require(len(modules) == 1, 'Exact newsletter replacement must be staged alone')
     planned = {}
     for name in sorted(modules):
         path = source / name
         require((name in {AUTHORING_CONTEXT, EMAIL_PREVIEW_FIXTURE, META_PURCHASE_SENDER,
-                          ORGANIZER_CONTACT_INTENT, FAKTUROID_PAYLOAD} or re.fullmatch(
+                          ORGANIZER_CONTACT_INTENT, FAKTUROID_PAYLOAD, NEWSLETTER_ENTRYPOINT} or re.fullmatch(
                     r'_shared/(?:[A-Za-z][A-Za-z0-9_.-]*\.(?:ts|js|mjs)|translations/translations\.[a-z]{2}\.ts)', name))
                 and name in base['files'] and path.is_file()
                 and path.resolve() == source.resolve() / name,
@@ -210,6 +213,8 @@ def stage_exact_shared(current, stage, manifest):
                     'Exact authoring replacement changes dependencies')
         elif name == META_PURCHASE_SENDER:
             require(not before and not after, 'Exact Meta Purchase replacement changes dependencies')
+        elif name == NEWSLETTER_ENTRYPOINT:
+            require(after == before, 'Exact newsletter replacement changes dependencies')
         elif name == ORGANIZER_CONTACT_INTENT:
             require(after == before, 'Exact organizer contact replacement changes dependencies')
         elif name == FAKTUROID_PAYLOAD:

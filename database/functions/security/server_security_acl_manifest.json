@@ -4164,6 +4164,11 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.update_order_contribution_client_sync_v1(bigint,text,numeric,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {

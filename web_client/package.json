@@ -1,6 +1,6 @@
 {
   "name": "festapp-web-client",
-  "version": "0.20.705",
+  "version": "0.20.707",
   "description": "Standalone Web Client for Festapp",
   "type": "module",
   "scripts": {
@@ -31,7 +31,7 @@
     "dompurify": "^3.5.1",
     "dotenv": "^18.0.10",
     "flatpickr": "^4.6.13",
-    "glob": "^14.0.7",
+    "glob": "^14.0.9",
     "klaro": "0.7.21",
     "node-localstorage": "^3.0.5",
     "pg": "^8.23.1",
@@ -40,12 +40,12 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^30.1.3",
     "parse5": "^8.1.1",
     "playwright": "1.65.2",
-    "vanilla-cookieconsent": "3.3.0",
-    "vite": "^8.4.1"
+    "vanilla-cookieconsent": "3.3.1",
+    "vite": "^8.4.2"
   },
   "packageManager": "pnpm@11.24.0",
   "engines": {

@@ -212,18 +212,24 @@ BEGIN
  offer:=pg_temp.offer(x,source,1,offer_token);ids:=ARRAY[(pg_temp.ticket_ids(source))[1]];
  r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,NULL);
  PERFORM assert_eq(r->>'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED','Active offers require a contribution-capable client');
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"slider","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":5.0}}' WHERE id=gift;
  r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,'["contribution_v1"]'::jsonb);
+ PERFORM assert_eq(r->>'errorCode','CONTRIBUTION_CLIENT_UPDATE_REQUIRED','Configured offers require the settings-capable client');
+ r:=public.get_waitlist_offer_form(offer_token,(offer->>'id')::uuid,source,'["contribution_v1","contribution_settings_v1"]'::jsonb);
  PERFORM assert_eq(r->>'code','200','Updated clients can load the offer: '||r::text);
  p:=pg_temp.checkout(x,ids)||jsonb_build_object('fields',jsonb_build_array(jsonb_build_object(gift,5)))||'{"discount":{"code":"WAIT10"}}';q:=public.quote_order_discount(p);p:=jsonb_set(p,'{discount,fingerprint}',q#>'{quote,fingerprint}');
  r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),
    'token',offer_token,'orderDetails',jsonb_set(p,ARRAY['fields','0',gift::text],'5.01')),gen_random_uuid(),acceptance_client,NULL);
  PERFORM assert_eq(r#>>'{data,errorCode}','CONTRIBUTION_WHOLE_CZK','Reject fractional CZK before consuming the offer');
+ r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),
+   'token',offer_token,'orderDetails',jsonb_set(p,ARRAY['fields','0',gift::text],'7')),gen_random_uuid(),acceptance_client,NULL);
+ PERFORM assert_eq(r#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Invalid slider level cannot consume an offer');
  PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),0::bigint,'Rejected contribution does not consume discount');
  r:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object('offerId',offer->'id','ticketIds',to_jsonb(ids),'token',offer_token,'orderDetails',p),acceptance_command,acceptance_client,NULL);
  PERFORM assert_eq(r#>>'{data,code}','200','partial waitlist accept: '||r::text);oid:=(r#>>'{data,order,id}')::bigint;
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),95::numeric,'Offer adds the contribution once after the product discount');
  PERFORM assert_eq((SELECT net_amount FROM eshop.order_discounts WHERE order_id=oid),90::numeric,'Contribution excluded from discount');
- UPDATE public.form_fields SET is_required=false WHERE id=gift;
+ UPDATE public.form_fields SET is_required=false,data=NULL WHERE id=gift;
  PERFORM assert_true(NOT public.form_requires_contribution_client_internal((x->>'form')::bigint,NULL),'Optional contributions support older clients');
  PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts WHERE code_id=(c->>'id')::bigint),1::bigint,'partial acceptance uses once');
  UPDATE public.occasions SET features='[]' WHERE id=(x->>'occasion')::bigint;

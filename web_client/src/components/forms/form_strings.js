@@ -1,7 +1,13 @@
 import { LocalizationService } from '../../services/localization_service.js';
 
 export class FormStrings {
-    static get contributionAdjustPercent() { return LocalizationService.tr('FormContribution.adjustPercent'); }
+    static get contributionCustom() { return LocalizationService.tr('FormContribution.custom'); }
+    static get contributionDone() { return LocalizationService.tr('FormContribution.done'); }
+    static contributionRateOf(percent, subtotal) { return LocalizationService.tr('FormContribution.rateOf', {percent, subtotal}, `${percent} · ${subtotal}`); }
+    static get contributionPresets() { return LocalizationService.tr('FormContribution.presets'); }
+    static get contributionRestricted() { return LocalizationService.tr('FormContribution.restricted'); }
+    static get contributionUnavailable() { return LocalizationService.tr('FormContribution.unavailable'); }
+    static get contributionFixedAmount() { return LocalizationService.tr('FormContribution.fixedAmount'); }
     static get contributionPercent() { return LocalizationService.tr('FormContribution.percent'); }
     static get contributionWholeCzk() { return LocalizationService.tr('FormContribution.wholeCzk'); }
     static get contributionBasis() { return LocalizationService.tr('FormContribution.basis'); }

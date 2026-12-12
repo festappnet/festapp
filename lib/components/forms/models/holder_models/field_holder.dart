@@ -12,6 +12,7 @@ class FieldHolder {
   final bool isHidden;
   final bool isRequired;
   final String fieldType;
+  final ContributionSettings contributionSettings;
   dynamic defaultValue;
 
   String? title;
@@ -20,6 +21,7 @@ class FieldHolder {
   FieldHolder({
     this.isHidden = false,
     required this.fieldType,
+    this.contributionSettings = ContributionSettings.defaults,
     required this.isRequired,
     required this.id,
     this.defaultValue,
