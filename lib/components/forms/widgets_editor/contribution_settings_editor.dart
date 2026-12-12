@@ -8,9 +8,16 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../form_strings.dart';
+import '../models/form_editor_draft.dart';
 import '../models/holder_models/field_holder.dart';
 import '../models/holder_models/form_holder.dart';
+import '../views/form_bank_account_picker.dart';
 import '../widgets_view/form_helper.dart';
+
+String contributionCurrency(FormEditorDraft form) =>
+    formBankTransferCurrencies(form).firstOrNull ??
+    form.getSupportedCurrencies().firstOrNull ??
+    'CZK';
 
 String _presentation(ContributionPresentation mode) => switch (mode) {
   ContributionPresentation.presets => FormStrings.contributionPresets,
@@ -79,13 +86,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   late final drafts = {widget.initial.basis: _Amounts(widget.initial)};
   bool get smallUnits =>
       const {'EUR', 'GBP', 'USD'}.contains(widget.editor.currency);
-  late final fixedDefaults = ContributionSettings(
-    basis: ContributionBasis.fixed,
-    presentation: ContributionPresentation.both,
-    allowCustom: true,
-    presets: smallUnits ? [5, 10, 15] : [50, 100, 150],
-    max: smallUnits ? 20 : 200,
-    step: smallUnits ? 1 : 10,
+  late final fixedDefaults = ContributionSettings.fixedDefaults(
+    widget.editor.currency,
   );
   ContributionSettings get defaults => basis == ContributionBasis.percent
       ? ContributionSettings.defaults

@@ -491,6 +491,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Potvrdit otevření formuláře?'), findsNothing);
       expect(savedOpenStates, [true, false]);
+
+      final addField = find.text('Přidat pole').first;
+      await tester.ensureVisible(addField);
+      await tester.tap(addField);
+      await tester.pumpAndSettle();
+      final contributionOption = find.text('Dobrovolný příspěvek').last;
+      await tester.ensureVisible(contributionOption);
+      await tester.tap(contributionOption);
+      await tester.pumpAndSettle();
+      final addedField = form.rootFields.singleWhere(
+        (field) => field.definition.type == FormMetadata.fieldTypeContribution,
+      );
+      final contribution = ContributionSettings.fromData(addedField.definition.data);
+      expect(contribution.basis, ContributionBasis.fixed);
+      expect(contribution.presets, [50, 100, 150]);
+      expect(contribution.defaultLevel, isNull);
+      expect(ContributionSettings.fromData(null).basis, ContributionBasis.percent);
       expect(tester.takeException(), isNull);
     },
   );

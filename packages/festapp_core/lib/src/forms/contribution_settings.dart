@@ -36,6 +36,18 @@ class ContributionSettings {
     null,
   );
 
+  static ContributionSettings fixedDefaults(String currency) {
+    final smallUnits = const {'EUR', 'GBP', 'USD'}.contains(currency);
+    return ContributionSettings(
+      presentation: ContributionPresentation.both,
+      basis: ContributionBasis.fixed,
+      allowCustom: true,
+      presets: smallUnits ? [5, 10, 15] : [50, 100, 150],
+      max: smallUnits ? 20 : 200,
+      step: smallUnits ? 1 : 10,
+    );
+  }
+
   const ContributionSettings._(
     this.presentation,
     this.basis,

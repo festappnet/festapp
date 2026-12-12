@@ -17,7 +17,6 @@ import 'birth_date_editor.dart';
 import 'contribution_settings_editor.dart';
 import 'form_fields_navigation_controller.dart';
 import '../views/form_editor_pages.dart';
-import '../views/form_bank_account_picker.dart';
 import '../../_shared/editor_scroll.dart';
 import 'description_with_edit.dart';
 import 'sex_editor.dart';
@@ -758,9 +757,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
       case FormMetadata.fieldTypeContribution:
         return ContributionSettingsEditor(
           field: field.definition,
-          currency: formBankTransferCurrencies(form).firstOrNull ??
-              form.getSupportedCurrencies().firstOrNull ??
-              'CZK',
+          currency: contributionCurrency(form),
           settings: ContributionSettings.fromData(field.definition.data),
           onChanged: isEditable
               ? (settings) => _refresh(() {
