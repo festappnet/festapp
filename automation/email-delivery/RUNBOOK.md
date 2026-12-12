@@ -210,3 +210,24 @@ the existing platform identities. The worker audits the chosen From. An
 unavailable custom identity can fall back to the platform before the first
 outbound attempt. The worker preserves the platform sender if the fallback
 needs a retry and uses existing unknown-outcome reconciliation after SES.
+
+### Newsletter admission
+
+The activation row sets operator ceilings per campaign and per rolling 24 hours.
+The capacity migration preserves all existing values. To use the full tested
+range for an authorized tenant, set `max_recipients=1000` and `max_daily=86400`
+on that row only. The latter is the theoretical 24-hour bound at one start per
+second. Neither value grants delivery capacity. A tighter reviewed ceiling wins.
+The atomic transaction supports 1000 unique contacts from at most 5000 consent
+records. Exceeding either bound rejects the entire audience.
+
+List and preview report the smaller allowance from the activation, actor,
+organization and unit rolling budgets, ordinary backlog, rate and provider
+headroom. The unit budget uses fresh verified order evidence. Quota older than
+15 minutes, missing shared allocation, pause, open circuit or a recent complaint
+can reduce newsletter capacity to zero. Confirmation and tests share the buyer
+notice admission lock. Both producers reserve outstanding bulk work against
+the same provider ceiling, including attempts since the quota snapshot.
+The displayed number is an estimate. Per-recipient and byte checks still run
+at enqueue. Any failure rolls back the batch. The worker rechecks consent,
+priority, rate and quota before delivery. Runs expire after 24 hours.

@@ -4422,6 +4422,7 @@
     "confirm": "Zaradiť newsletter do frontu pre {} príjemcov?",
     "queued": "Kampaň je vo fronte. Výsledky doručenia nájdete v detaile kampane.",
     "testQueued": "Testovací e-mail je vo fronte.",
+    "capacity": "Aktuálny limit kampane: {} príjemcov",
     "recipientCount": "Príjemcovia so súhlasom: {}",
     "defaultSender": "Predvolený odosielateľ",
     "unavailable": "Rozosielanie bude dostupné po overení organizátora a aktivácii doručenia.",

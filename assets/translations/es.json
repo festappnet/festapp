@@ -6275,6 +6275,9 @@
     "retry": "El envío falló temporalmente; hay otro intento programado.",
     "invalid": "Introduzca un valor válido."
   },
+  "NewsletterCampaign": {
+    "capacity": "Límite actual de la campaña: {} destinatarios"
+  },
   "FormNewsletter": {
     "featureTitle": "Suscripción al boletín",
     "featureDescription": "Permite ofrecer la suscripción al boletín en la configuración de cada formulario de pedido.",

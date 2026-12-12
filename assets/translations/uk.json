@@ -4211,6 +4211,9 @@
     "requestApproval": "Надіслати запит на дозвіл Meta CAPI",
     "approvedByPlatform": "Платформа дозволила Meta CAPI. Підключення налаштує адміністратор організації."
   },
+  "NewsletterCampaign": {
+    "capacity": "Поточний ліміт одержувачів кампанії: {}"
+  },
   "FormNewsletter": {
     "featureTitle": "Підписка на розсилку",
     "featureDescription": "Дає змогу запропонувати підписку на розсилку в налаштуваннях окремих форм замовлення.",

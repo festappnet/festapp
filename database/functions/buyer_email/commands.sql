@@ -31,7 +31,7 @@ DECLARE o public.occasions; identity jsonb; v_render_context jsonb; v_render_has
  excluded_ids text[]:='{}'; selected_hash text;
  request uuid:=(p_input->>'requestId')::uuid; preview_id uuid:=(p_input->>'previewId')::uuid;
  draft_hash text:=p_input->>'contentHash'; input_hash text; address text; total integer;
- scopes jsonb; batch_kind text; cap public.email_capacity; used bigint;
+ scopes jsonb; batch_kind text; cap public.email_capacity;
 BEGIN
  PERFORM public.require_service_role();
  -- Denied actors must not take locks on another tenant's resources.
@@ -206,13 +206,7 @@ BEGIN
  PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('buyer_email.'||batch_kind,o.unit,o.organization),scopes);
  PERFORM pg_advisory_xact_lock(hashtextextended('buyer-email:capacity',0));
  SELECT * INTO STRICT cap FROM public.email_capacity;
- SELECT count(*) INTO used FROM public.email_attempts WHERE began_at>now()-interval '24 hours'
-  AND (began_at>cap.quota_at OR state IN ('sending','unknown')) AND state IN ('sending','accepted','unknown');
- IF cap.quota_at IS NULL OR cap.quota_at<now()-interval '15 minutes' OR cap.daily_quota IS NULL
-  OR (cap.shared_account AND cap.allocated_daily IS NULL)
-  OR cap.provider_sent_24h+used+total+(SELECT count(*) FROM public.email_messages
-    WHERE message_kind='buyer_notice' AND workflow_state IN ('pending','retry_wait','preparing','blocked') AND expires_at>now())
-     > public.buyer_email_daily_ceiling_internal(cap)
+ IF total>public.bulk_email_remaining_internal(cap,clock_timestamp())
  THEN RAISE SQLSTATE 'PT429' USING MESSAGE='buyer_email_capacity'; END IF;
  INSERT INTO public.buyer_email_batches(occasion,unit_id,organization,actor,revision,generation,kind,content_hash,audience_hash,content,render_context,render_context_hash,total)
  VALUES(o.id,o.unit,o.organization,p_actor,rev,activation_generation,batch_kind,draft_hash,selected_hash,p_input->'content',v_render_context,v_render_hash,total)

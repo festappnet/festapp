@@ -4112,6 +4112,9 @@
     "requestApproval": "Freigabe für Meta CAPI anfragen",
     "approvedByPlatform": "Die Plattform hat Meta CAPI freigegeben. Die Verbindung richtet ein Organisationsadministrator ein."
   },
+  "NewsletterCampaign": {
+    "capacity": "Aktuelles Kampagnenlimit: {} Empfänger"
+  },
   "FormNewsletter": {
     "featureTitle": "Newsletter-Anmeldung",
     "featureDescription": "Ermöglicht die Newsletter-Anmeldung in den Einstellungen einzelner Bestellformulare.",

@@ -6403,6 +6403,7 @@
     "confirm": "Queue this newsletter for {} recipients?",
     "queued": "Campaign queued. Check the campaign for delivery results.",
     "testQueued": "Test email queued.",
+    "capacity": "Current campaign limit: {} recipients",
     "recipientCount": "Eligible recipients: {}",
     "defaultSender": "Default sender",
     "unavailable": "Sending is available after organizer verification and delivery activation.",

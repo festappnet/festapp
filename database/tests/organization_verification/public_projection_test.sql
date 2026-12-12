@@ -84,6 +84,9 @@ BEGIN
    sender_id uuid; challenge text; lease uuid:=gen_random_uuid(); order_message uuid;
  BEGIN
    INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(oc,actor,true);
+   PERFORM set_config('festapp.email_wake','scheduled',true);
+   UPDATE public.email_capacity SET paused=false,quota_at=clock_timestamp(),daily_quota=50000,max_rate=14,
+    provider_sent_24h=0,shared_account=true,allocated_daily=10000,allocated_rate=2,circuit_until=NULL,rate_factor=1;
    INSERT INTO public.newsletter_delivery_activation(organization,default_from,max_recipients,max_daily)
    VALUES((x->>'organization')::bigint,'news@news.example.invalid',5,10);
    PERFORM set_config('request.jwt.claim.sub',x->>'outsider',true);
@@ -141,6 +144,20 @@ BEGIN
    result:=public.newsletter_command(actor,oc,'preview',argument);
    PERFORM assert_eq(result->>'count','1'::text,'only the opted-in address is counted');
    argument:=argument||jsonb_build_object('requestId',request_id,'previewKey',result->'previewKey','confirmedCount',1);
+   PERFORM assert_eq(result->>'maxRecipients','5'::text,'reviewed campaign cap constrains headroom');
+   UPDATE public.email_capacity SET quota_at=clock_timestamp()-interval '16 minutes';
+   BEGIN
+     PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+     RAISE EXCEPTION 'stale quota admitted a confirmed campaign';
+   EXCEPTION WHEN SQLSTATE 'PT429' THEN PERFORM assert_eq(SQLERRM,'newsletter_send_budget','stale quota fails closed');
+   END;
+   UPDATE public.email_capacity SET quota_at=clock_timestamp(),allocated_rate=NULL;
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','0'::text,
+     'missing shared allocation cannot fall back to provider rate');
+   UPDATE public.email_capacity SET allocated_rate=0.00004;
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','3'::text,
+     'slow shared rate bounds work within the run lifetime');
+   UPDATE public.email_capacity SET allocated_rate=2,provider_sent_24h=7199;
    result:=public.newsletter_command(actor,oc,'confirm',argument);
    PERFORM assert_eq(result->>'state','queued'::text,'approved preview queues campaign');
    PERFORM public.newsletter_command(actor,oc,'confirm',argument);
@@ -148,6 +165,10 @@ BEGIN
    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
    PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
    PERFORM assert_true(public.email_intent_valid(queued),'newsletter is sendable before withdrawal');
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','0'::text,
+     'pending newsletter reserves the last bulk slot');
+   PERFORM assert_eq((SELECT public.bulk_email_remaining_internal(cap,clock_timestamp()) FROM public.email_capacity cap),
+     0::numeric,'buyer notices share the same reservation');
    token_text:=public.newsletter_token_internal(recipient_id);
    PERFORM public.withdraw_newsletter_consent(token_text);
    PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks a prepared or queued newsletter');
@@ -161,6 +182,50 @@ BEGIN
    PERFORM assert_false(public.email_intent_valid(queued),'stopped campaign cannot send');
    PERFORM set_config('request.jwt.claim.role','',true);
    PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);
+   -- Prove the full atomic guard under the normal queue policy, with verified growth.
+   PERFORM set_config('request.jwt.claim.role','service_role',true);
+   UPDATE public.newsletter_delivery_activation SET max_recipients=1000,max_daily=86400
+    WHERE organization=(x->>'organization')::bigint;
+   UPDATE public.email_capacity SET provider_sent_24h=0;
+   campaign:=gen_random_uuid();
+   argument:=jsonb_build_object('campaignId',campaign,'revision',0,'title','Newsletter capacity',
+     'formIds',jsonb_build_array(f),'contentHash',repeat('d',64),'content','{}'::jsonb);
+   PERFORM public.newsletter_command(actor,oc,'save',argument);
+   argument:=jsonb_build_object('campaignId',campaign,'revision',1);
+   WITH inserted AS (
+     INSERT INTO eshop.orders(occasion,form,order_symbol,order_sequence,state,price,data)
+     SELECT oc,f,public.generate_order_symbol(),n+10,'ordered',0,jsonb_build_object('email','recipient-'||n||'@example.invalid')
+     FROM generate_series(1,1000) n RETURNING id,data
+   )
+   INSERT INTO public.form_newsletter_consents(order_id,form_id,unit_id,email_digest,consent_version,locale,organizer_revision,organizer_name,privacy_url)
+   SELECT id,f,un,extensions.digest(data->>'email','sha256'),1,'cs',(identity->>'revision')::bigint,
+     identity->>'legalName','https://example.invalid/privacy' FROM inserted;
+   BEGIN
+     PERFORM public.newsletter_command(actor,oc,'preview',argument);
+     RAISE EXCEPTION 'oversized audience was silently truncated';
+   EXCEPTION WHEN SQLSTATE 'PT422' THEN PERFORM assert_eq(SQLERRM,'newsletter_audience_limit','all or nothing');
+   END;
+   DELETE FROM public.form_newsletter_consents WHERE unit_id=un AND email_digest=extensions.digest('recipient-1000@example.invalid','sha256');
+   result:=public.newsletter_command(actor,oc,'preview',argument);
+   PERFORM assert_eq(result->>'count','1000'::text,'full campaign preview');
+   argument:=argument||jsonb_build_object('requestId',gen_random_uuid(),'previewKey',result->'previewKey','confirmedCount',1000);
+   BEGIN
+     PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+     RAISE EXCEPTION 'unit allowance ignored';
+   EXCEPTION WHEN SQLSTATE 'PT429' THEN NULL;
+   END;
+   PERFORM assert_eq(result->>'maxRecipients','497'::text,'ordinary queue usage reduces the base unit allowance');
+   INSERT INTO public.abuse_unit_evidence VALUES(un,200,clock_timestamp());
+   UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','1000'::text,
+     'earned growth remains bounded by the atomic and backlog limits');
+   PERFORM public.newsletter_command(actor,oc,'confirm',argument);
+   PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
+      1000::bigint,'all recipients reached the shared queue');
+   PERFORM assert_eq(public.newsletter_command(actor,oc,'list','{}')->>'maxRecipients','0'::text,
+     'active ordinary backlog consumes the available queue slots');
+   DELETE FROM public.form_newsletter_consents WHERE form_id=f AND order_id<>newsletter_order;
+   PERFORM set_config('request.jwt.claim.role','',true);
  END;
  UPDATE public.occasions SET features=public.apply_occasion_settings_intent_internal_v1(oc,
    '{"feature_changes":[{"code":"newsletter_collection","is_enabled":false}]}')->'features' WHERE id=oc;

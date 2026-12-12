@@ -4116,6 +4116,9 @@
     "requestApproval": "Poproś o zgodę na Meta CAPI",
     "approvedByPlatform": "Platforma zatwierdziła Meta CAPI. Połączenie skonfiguruje administrator organizacji."
   },
+  "NewsletterCampaign": {
+    "capacity": "Aktualny limit odbiorców kampanii: {}"
+  },
   "FormNewsletter": {
     "featureTitle": "Zapisy na newsletter",
     "featureDescription": "Umożliwia włączenie zapisu na newsletter w ustawieniach poszczególnych formularzy zamówień.",

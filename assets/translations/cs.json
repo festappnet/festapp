@@ -6406,6 +6406,7 @@
     "confirm": "Zařadit newsletter do fronty pro {} příjemců?",
     "queued": "Kampaň je ve frontě. Výsledky doručení najdete v detailu kampaně.",
     "testQueued": "Testovací e-mail je ve frontě.",
+    "capacity": "Aktuální limit kampaně: {} příjemců",
     "recipientCount": "Příjemci se souhlasem: {}",
     "defaultSender": "Výchozí odesílatel",
     "unavailable": "Rozesílka bude dostupná po ověření pořadatele a aktivaci doručení.",

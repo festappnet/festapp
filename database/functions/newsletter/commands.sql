@@ -9,7 +9,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   FROM sources s CROSS JOIN LATERAL
    public.newsletter_contact_internal(s.order_id,c.form_ids,c.occasion,c.unit_id,p_identity) contact
   WHERE (SELECT count(*)<=5000 FROM sources)
-  ORDER BY contact.email_digest,contact.consented_at DESC,s.order_id DESC LIMIT 101
+  ORDER BY contact.email_digest,contact.consented_at DESC,s.order_id DESC LIMIT 1001
  )
  SELECT CASE WHEN (SELECT count(*)>5000 FROM sources) THEN NULL
   ELSE coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.digest) FROM candidates r),'[]'::jsonb) END;
@@ -56,7 +56,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extension
 DECLARE o public.occasions; c public.newsletter_campaigns; a public.newsletter_delivery_activation;
  v_campaign_id uuid; command_id uuid; forms bigint[]; sender uuid; recipient text; item jsonb; audience jsonb;
  render_context jsonb; identity jsonb; binding text; v_title text; run public.newsletter_runs;
- count_sent bigint;
+ remaining integer;
 BEGIN
  PERFORM public.require_service_role();
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>90000 THEN
@@ -77,7 +77,7 @@ BEGIN
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=o.organization FOR SHARE;
  IF p_action='list' THEN
   RETURN jsonb_build_object('available',a.organization IS NOT NULL AND identity IS NOT NULL AND public.newsletter_collection_enabled_internal(o.features),
-   'verified',identity IS NOT NULL,'maxRecipients',a.max_recipients,'defaultFrom',a.default_from,
+   'verified',identity IS NOT NULL,'maxRecipients',public.newsletter_remaining_internal(a,p_actor,o.unit),'defaultFrom',a.default_from,
    'forms',coalesce((SELECT jsonb_agg(jsonb_build_object('id',f.id,'title',f.title) ORDER BY f.id) FROM public.forms f
     WHERE f.occasion=o.id AND public.normalize_form_metadata_internal(f.data)#>'{newsletter,enabled}'='true'::jsonb),'[]'),
    'campaigns',coalesce((SELECT jsonb_agg(public.newsletter_campaign_summary_internal(camp) ORDER BY camp.created_at DESC) FROM
@@ -152,7 +152,7 @@ BEGIN
   IF p_action='preview' THEN
    UPDATE public.newsletter_campaigns z SET preview_hash=binding,previewed_at=clock_timestamp() WHERE z.id=c.id;
    RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object(
-    'count',jsonb_array_length(audience),'previewKey',binding,'content',c.content,'context',render_context,
+    'maxRecipients',public.newsletter_remaining_internal(a,p_actor,o.unit),'count',jsonb_array_length(audience),'previewKey',binding,'content',c.content,'context',render_context,
     'testAvailable',public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL);
   END IF;
   IF command_id IS NULL OR binding IS DISTINCT FROM p_input->>'previewKey' OR c.preview_hash IS DISTINCT FROM binding
@@ -166,12 +166,10 @@ BEGIN
   audience:=jsonb_build_array(jsonb_build_object('email',recipient));
  ELSE RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_action';
  END IF;
- -- Serialize budget allocation per tenant as well as respecting the global email send gate.
- PERFORM pg_advisory_xact_lock(hashtextextended('newsletter-budget:'||o.organization,0));
- SELECT count(*) INTO count_sent FROM public.newsletter_recipients r
-  JOIN public.newsletter_runs rr ON rr.id=r.run_id JOIN public.newsletter_campaigns z ON z.id=r.campaign_id
-  WHERE z.organization=o.organization AND rr.expires_at>now() AND r.message_id IS NOT NULL;
- IF count_sent+jsonb_array_length(audience)>a.max_daily
+ -- Serialize with buyer notices across organizations. Never lock the worker capacity row.
+ PERFORM pg_advisory_xact_lock(hashtextextended('buyer-email:capacity',0));
+ remaining:=public.newsletter_remaining_internal(a,p_actor,o.unit);
+ IF remaining IS NULL OR jsonb_array_length(audience)>remaining
   OR (p_action='test' AND (SELECT count(*) FROM public.newsletter_recipients r
    JOIN public.newsletter_runs rr ON rr.id=r.run_id WHERE rr.actor=p_actor AND r.test AND rr.expires_at>now())>=3) THEN
   RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_send_budget';
