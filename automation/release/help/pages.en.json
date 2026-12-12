@@ -9,6 +9,16 @@
     "label": "All guides"
   },
   {
+    "id": "account-security",
+    "category": "account",
+    "slug": "account-security",
+    "title": "Sign-in and account security",
+    "seoTitle": "Passkeys and organizer account security",
+    "description": "Add a passkey, try passwordless sign-in or recover access after losing a device.",
+    "label": "Account security",
+    "preview": null
+  },
+  {
     "id": "getting-started",
     "category": "basics",
     "slug": "getting-started",

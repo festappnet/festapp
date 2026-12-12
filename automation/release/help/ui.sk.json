@@ -12,6 +12,7 @@
   "breadcrumb": "Navigácia v hierarchii stránok",
   "skip": "Prejsť na obsah",
   "categories": {
+    "account": "Účet a prihlásenie",
     "basics": "Vytvorenie podujatia",
     "administration": "Úprava podujatia",
     "tickets": "Vstupenky a plán sály",

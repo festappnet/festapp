@@ -32,7 +32,7 @@ test('public guides render crawlable linked documents, code generator without un
  const pages=JSON.parse(fs.readFileSync(path.join(root,'automation/release/help/pages.json')));
  const coreTopics=['getting-started','form','ticket-pricing','seating','ticket-design','payments','orders','check-in','scanner-settings'];
  for(const id of [...coreTopics,'event-settings','bank-accounts','fio-token']) assert.ok(pages.some(page=>page.id===id),`Missing core organizer guide: ${id}`);
- assert.deepEqual([...new Set(pages.filter(page=>page.category).map(page=>page.category))],['basics','administration','tickets','banking','integrations','orders','check-in','troubleshooting']);
+ assert.deepEqual([...new Set(pages.filter(page=>page.category).map(page=>page.category))],['account','basics','administration','tickets','banking','integrations','orders','check-in','troubleshooting']);
  const categories=JSON.parse(fs.readFileSync(path.join(root,'automation/release/help/categories.json'))).map(c=>({...c.cs,id:'category.'+c.id}));
  for(const page of [...pages,...categories]){
   const html=fs.readFileSync(path.join(target,page.slug,'index.html'),'utf8');
@@ -74,12 +74,12 @@ test('public guides render crawlable linked documents, code generator without un
  assert.ok(home.indexOf('href="/napoveda/zaciname-s-akci/"')<home.indexOf('href="/napoveda/integrace/"'));
  for(const category of categories){
   const listing=fs.readFileSync(path.join(target,category.slug,'index.html'),'utf8');
-  const expected=pages.filter(p=>p.category===category.id.replace('category.','')).length;
-  assert.equal((listing.match(/class="guide-preview(?:[^"]*)"/g)||[]).length,expected,'every listed guide has a preview');
+  const expected=pages.filter(p=>p.preview!==null && p.category===category.id.replace('category.','')).length;
+  assert.equal((listing.match(/class="guide-preview(?:[^"]*)"/g)||[]).length,expected,'listed guides render their configured previews');
  }
- assert.equal((home.match(/class="guide-preview(?:[^"]*)"/g)||[]).length,categories.length+3,'overview has category and entry-point previews');
+ assert.equal((home.match(/class="guide-preview(?:[^"]*)"/g)||[]).length,categories.filter(category=>category.preview!==null).length+3,'overview has the configured category and entry-point previews');
  const mediaById=new Map(JSON.parse(fs.readFileSync(path.join(root,'automation/release/help/media.json'))).map(item=>[item.id,item]));
- for(const page of pages.filter(p=>p.category)) assert.equal(mediaById.get(page.preview)?.locale,'cs','previews use real media from their own locale');
+ for(const page of pages.filter(p=>p.category && p.preview!==null)) assert.equal(mediaById.get(page.preview)?.locale,'cs','previews use real media from their own locale');
  for(const slug of ['odbaveni-navstevniku','pomoc-a-reseni-potizi']){
   const directoryHtml=fs.readFileSync(path.join(target,slug,'index.html'),'utf8');
   assert.match(directoryHtml,/class="guide-device"/,'portrait previews use a complete phone frame');
@@ -90,6 +90,15 @@ test('public guides render crawlable linked documents, code generator without un
  assert.match(bank,/class="guide-video-player"/);
  const wizard=fs.readFileSync(path.join(target,'zaciname/index.html'),'utf8');
  assert.match(wizard,/data-help-workflow="wizard"/);
+ assert.match(wizard,/<p id="passkey"><a href="\/napoveda\/zabezpeceni-uctu\/">/);
+ assert.match(home,/<a href="\/napoveda\/zabezpeceni-uctu\/">Přihlášení a zabezpečení účtu<\/a>/);
+ const accountHelp=fs.readFileSync(path.join(target,'zabezpeceni-uctu/index.html'),'utf8');
+ assert.match(accountHelp, /<h1>Přihlášení a zabezpečení účtu<\/h1>/);
+ assert.match(accountHelp, /<figure class="guide-screenshot">/);
+ assert.match(wizard, /id="app-account-security"/);
+ assert.match(accountHelp, /<h2 id="app-account-security">Zabezpečení účtu v aplikaci<\/h2>/);
+ assert.match(accountHelp, /<strong>Změnit heslo<\/strong>/);
+ assert.doesNotMatch(accountHelp, /data-help-workflow/);
  const existing=fs.readFileSync(path.join(target,'planek-salu/index.html'),'utf8');
  assert.match(existing,/data-help-workflow="administration"/);
  assert.doesNotMatch(existing,/cs-seating-saved|cs-seating-templates/,'wizard-only captures do not illustrate administration');
