@@ -79,6 +79,20 @@ class ContributionSettings {
     return currencyProfiles[currency] ?? fixedDefaults(currency);
   }
 
+  /// Seeds an explicit editor draft with the given currency's amounts.
+  ContributionSettings recommendedFixedProfile(String currency) {
+    final recommended = fixedDefaults(currency);
+    return ContributionSettings(
+      presentation: presentation,
+      basis: ContributionBasis.fixed,
+      allowCustom: allowCustom,
+      presets: recommended.presets,
+      max: recommended.max,
+      step: recommended.step,
+      showSliderPoints: showSliderPoints,
+    );
+  }
+
   ContributionSettings withCurrencyProfile(
     String currency,
     ContributionSettings draft,
@@ -89,11 +103,15 @@ class ContributionSettings {
     }
     final profiles = {
       ...currencyProfiles,
-      for (final code in currencies)
-        code: percent ? fixedDefaults(code) : forCurrency(code),
+      // When splitting a previously shared fixed setting, preserve what each
+      // other active currency was already offering. In a profiled field,
+      // leave unconfigured currencies on their recommendations until edited.
+      if (!percent && currencyProfiles.isEmpty)
+        for (final code in currencies) code: this,
       currency: draft,
     };
-    final initial = profiles[currencies.firstOrNull] ?? draft;
+    final primary = currencies.firstOrNull ?? currency;
+    final initial = profiles[primary] ?? fixedDefaults(primary);
     return initial._withCurrencyProfiles(profiles);
   }
 

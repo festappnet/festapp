@@ -1,5 +1,9 @@
 {
   "FormContribution": {
+    "sharedAmounts": "Spoločné pevné sumy pre všetky meny",
+    "currencyProfile": "Vlastné nastavenie pre {currency}",
+    "suggestedAmounts": "Odporúčané sumy pre {currency}",
+    "suggestAmounts": "Navrhnúť samostatné sumy pre {currency}",
     "currencyScope": "Pevné sumy upravujete len pre {currency}. Ak vyberiete percentá, nahradia pevné sumy vo všetkých menách.",
     "autoPresets": "Prepočítať predvoľby pri zmene maxima alebo kroku",
     "duplicateLevels": "Každú predvoľbu zadajte iba raz.",

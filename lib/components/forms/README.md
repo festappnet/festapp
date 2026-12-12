@@ -279,6 +279,17 @@ contract transactionally. Partial settings saves do not revalidate omitted
 fields. Public readers tolerate legacy missing options so one malformed field
 cannot turn the whole form into an unavailable page.
 
+## Contribution settings by currency
+
+The ordinary field draft saves configuration in `form_fields.data.contribution`.
+Fixed settings without `currencyProfiles` keep their shared amounts. Splitting
+them into profiles preserves the effective values for the other active currencies.
+Once profiles exist, a currency without an entry uses the standard fixed
+suggestions until an organizer saves a profile for it. Opening or trying a
+suggestion leaves the field draft unchanged. Confirming the settings updates the
+draft, and the normal form save persists it. Checkout and SQL resolve settings by
+the order currency. Completed orders retain their recorded contribution.
+
 ## Admin authoring: canonical UI/MCP path
 
 Public runtime form submission remains a separate lifecycle from administrative

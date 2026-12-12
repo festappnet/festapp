@@ -140,6 +140,39 @@ void main() {
       expect(smallOrder.levels.map(smallOrder.amountFor), [100, 100, 100]);
       expect(ContributionOptions(defaults, 0, 'CZK').available, isFalse);
       expect(ContributionOptions(defaults, 0, 'CZK').accepts(100), isTrue);
+
+      final shared = ContributionSettings(
+        presentation: ContributionPresentation.presets,
+        basis: ContributionBasis.fixed,
+        allowCustom: false,
+        presets: const [75, 150],
+        max: 150,
+        step: 25,
+        defaultLevel: 75,
+        impact: const {75: 'Support for the venue'},
+      );
+      final eur = shared.recommendedFixedProfile('EUR');
+      expect(eur.presets, [5, 10, 15]);
+      expect(eur.step, 1);
+      expect(eur.presentation, shared.presentation);
+      expect(eur.allowCustom, isFalse);
+      expect(eur.defaultLevel, isNull);
+      expect(eur.impact, isEmpty);
+      final separate = shared.withCurrencyProfile('EUR', eur, ['CZK', 'EUR']);
+      expect(separate.forCurrency('CZK').toJson(), shared.toJson());
+      final edited = separate.withCurrencyProfile('EUR', eur, [
+        'CZK',
+        'EUR',
+        'GBP',
+      ]);
+      final reopened = ContributionSettings.fromData(
+        edited.applyTo({'other': true}),
+      );
+      expect(edited.applyTo({'other': true})?['other'], isTrue);
+      expect(reopened.currencyProfiles.keys, ['CZK', 'EUR']);
+      expect(reopened.forCurrency('CZK').toJson(), shared.toJson());
+      expect(reopened.forCurrency('EUR').toJson(), eur.toJson());
+      expect(reopened.forCurrency('GBP').presets, [5, 10, 15]);
     },
   );
 

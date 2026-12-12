@@ -61,12 +61,38 @@ class _ContributionSettingsEditorState
         : widget.currencies.first;
     final settings = widget.settings.forCurrency(currency);
     final onChanged = widget.onChanged;
+    final multipleCurrencies = widget.currencies.length > 1;
+    final showCurrencyStatus = multipleCurrencies && !settings.percent;
+    final hasProfile = widget.settings.currencyProfiles.containsKey(currency);
+    final isShared = widget.settings.currencyProfiles.isEmpty;
+
+    void saveProfile(ContributionSettings draft) => onChanged!(
+      widget.settings.withCurrencyProfile(currency, draft, widget.currencies),
+    );
+
     return _BuyerPreview(
       field: widget.field,
       settings: settings,
       currency: currency,
+      currencyStatus: showCurrencyStatus
+          ? switch ((isShared, hasProfile)) {
+              (true, _) => FormStrings.contributionSharedAmounts,
+              (_, true) => FormStrings.contributionCurrencyProfile(currency),
+              _ => FormStrings.contributionSuggestedAmounts(currency),
+            }
+          : null,
+      currencyAction: showCurrencyStatus && !hasProfile && onChanged != null
+          ? ContributionSettingsButton(
+              field: widget.field,
+              currency: currency,
+              settings: settings.recommendedFixedProfile(currency),
+              multipleCurrencies: true,
+              actionLabel: FormStrings.contributionSuggestAmounts(currency),
+              onChanged: saveProfile,
+            )
+          : null,
       actions: [
-        if (widget.currencies.length > 1)
+        if (multipleCurrencies)
           Wrap(
             spacing: 6,
             children: [
@@ -83,14 +109,8 @@ class _ContributionSettingsEditorState
             field: widget.field,
             currency: currency,
             settings: settings,
-            multipleCurrencies: widget.currencies.length > 1,
-            onChanged: (draft) => onChanged(
-              widget.settings.withCurrencyProfile(
-                currency,
-                draft,
-                widget.currencies,
-              ),
-            ),
+            multipleCurrencies: multipleCurrencies,
+            onChanged: saveProfile,
           ),
       ],
     );
@@ -105,12 +125,14 @@ class ContributionSettingsButton extends StatelessWidget {
     required this.field,
     this.currency = 'CZK',
     this.multipleCurrencies = false,
+    this.actionLabel,
   });
 
   final ContributionSettings settings;
   final FormFieldDefinition field;
   final String currency;
   final bool multipleCurrencies;
+  final String? actionLabel;
   final ValueChanged<ContributionSettings> onChanged;
 
   String get title => multipleCurrencies
@@ -119,8 +141,8 @@ class ContributionSettingsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    icon: const Icon(Icons.tune),
-    label: Text(title),
+    icon: Icon(actionLabel == null ? Icons.tune : Icons.playlist_add),
+    label: Text(actionLabel ?? title),
     onPressed: () async {
       final result = await showDialog<ContributionSettings>(
         context: context,
@@ -611,6 +633,8 @@ class _BuyerPreview extends StatefulWidget {
     required this.field,
     required this.currency,
     this.actions = const [],
+    this.currencyStatus,
+    this.currencyAction,
     this.valid = true,
     this.onSetDefault,
   }) : super(
@@ -633,6 +657,8 @@ class _BuyerPreview extends StatefulWidget {
   final FormFieldDefinition field;
   final String currency;
   final List<Widget> actions;
+  final String? currencyStatus;
+  final Widget? currencyAction;
   final bool valid;
   final ValueChanged<int>? onSetDefault;
 
@@ -681,6 +707,15 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
             ...widget.actions,
           ],
         ),
+        if (widget.currencyStatus case final status?)
+          Wrap(
+            spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(status, style: theme.textTheme.bodySmall),
+              if (widget.currencyAction case final action?) action,
+            ],
+          ),
         if (!widget.valid)
           Text(
             FormStrings.contributionLastPreview,

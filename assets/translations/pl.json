@@ -1,5 +1,9 @@
 {
   "FormContribution": {
+    "sharedAmounts": "Wspólne kwoty stałe dla wszystkich walut",
+    "currencyProfile": "Osobne ustawienia dla {currency}",
+    "suggestedAmounts": "Sugerowane kwoty dla {currency}",
+    "suggestAmounts": "Zaproponuj osobne kwoty dla {currency}",
     "currencyScope": "Kwoty stałe edytujesz tylko dla waluty {currency}. Jeśli wybierzesz wartości procentowe, zastąpią one kwoty stałe we wszystkich walutach.",
     "autoPresets": "Przelicz propozycje po zmianie maksimum lub kroku",
     "duplicateLevels": "Każdą wartość wpisz tylko raz.",
