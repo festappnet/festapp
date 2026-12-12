@@ -21,7 +21,7 @@ import 'package:fstapp/components/information/information_strings.dart';
 import 'package:fstapp/components/occasion/occasion_home_strings.dart';
 import 'package:fstapp/components/information/song/song_page.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
-import 'package:fstapp/services/js/js_stub.dart';
+import 'package:fstapp/services/js/js_interop.dart';
 import 'package:fstapp/styles/styles_config.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/theme_config.dart';
