@@ -6407,7 +6407,7 @@
     "queued": "Kampaň je potvrzená. Zde můžete sledovat průběh nebo zastavit další rozesílání.",
     "testQueued": "Testovací e-mail je ve frontě.",
     "capacity": "Nyní lze zařadit až {} příjemců",
-    "recipientCount": "Příjemci se souhlasem: {}",
+    "recipientCount": "Vybraní příjemci: {} z {}",
     "defaultSender": "Výchozí odesílatel",
     "unavailable": "Rozesílka bude dostupná po ověření pořadatele a aktivaci doručení.",
     "draftRequired": "Vyplňte název, předmět a zprávu a vyberte alespoň jeden formulář.",

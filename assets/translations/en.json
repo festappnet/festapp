@@ -6404,7 +6404,7 @@
     "queued": "Campaign confirmed. You can track progress or stop further delivery here.",
     "testQueued": "Test email queued.",
     "capacity": "Available now: up to {} recipients",
-    "recipientCount": "Eligible recipients: {}",
+    "recipientCount": "Recipients selected: {} of {}",
     "defaultSender": "Default sender",
     "unavailable": "Sending is available after organizer verification and delivery activation.",
     "draftRequired": "Enter a name, subject and message and select at least one form.",

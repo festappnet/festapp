@@ -85,6 +85,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.get_newsletter_campaign_occasions(bigint,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.can_enable_newsletter_collection(bigint)": {
       "anon": false,
       "authenticated": true,
@@ -4168,6 +4173,7 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/newsletter/navigation.sql",
     "database/functions/organizer_email/order_delivery.sql",
     "database/functions/organizer_email/settings.sql",
     "database/functions/organizer_email/provisioning.sql",

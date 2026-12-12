@@ -6281,7 +6281,8 @@
     "queued": "Campaña confirmada. Aquí puede consultar el progreso o detener el envío.",
     "result_waiting": "En espera de capacidad",
     "result_skipped": "Omitidos",
-    "automatic": "Los destinatarios restantes se añadirán automáticamente a la cola cuando haya capacidad."
+    "automatic": "Los destinatarios restantes se añadirán automáticamente a la cola cuando haya capacidad.",
+    "recipientCount": "Destinatarios seleccionados: {} de {}"
   },
   "FormNewsletter": {
     "featureTitle": "Suscripción al boletín",
