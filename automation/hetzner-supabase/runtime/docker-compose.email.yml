@@ -1,5 +1,5 @@
 # Reviewed opt-in email cutover overlay. No sends while email_capacity.paused=true.
-# SES credentials are filtered by the host router to process-email-queue only.
+# The host router exposes separate SES credentials to the queue and provisioning workers.
 services:
   functions:
     environment:
@@ -11,6 +11,9 @@ services:
       EMAIL_SES_ACCESS_KEY_ID: ${EMAIL_SES_ACCESS_KEY_ID:?configure the sender SES credential}
       EMAIL_SES_SECRET_ACCESS_KEY: ${EMAIL_SES_SECRET_ACCESS_KEY:?configure the sender SES credential}
       EMAIL_SES_SESSION_TOKEN: ${EMAIL_SES_SESSION_TOKEN:-}
+      EMAIL_SES_PROVISIONER_ACCESS_KEY_ID: ${EMAIL_SES_PROVISIONER_ACCESS_KEY_ID:-}
+      EMAIL_SES_PROVISIONER_SECRET_ACCESS_KEY: ${EMAIL_SES_PROVISIONER_SECRET_ACCESS_KEY:-}
+      EMAIL_SES_PROVISIONER_SESSION_TOKEN: ${EMAIL_SES_PROVISIONER_SESSION_TOKEN:-}
       EMAIL_SES_TRANSACTIONAL_SET: ${EMAIL_SES_TRANSACTIONAL_SET:?configure safe provider feedback}
       EMAIL_SES_ENGAGEMENT_SET: ${EMAIL_SES_ENGAGEMENT_SET:-}
       EMAIL_SES_ORGANIZER_ORDER_SET: ${EMAIL_SES_ORGANIZER_ORDER_SET:-}

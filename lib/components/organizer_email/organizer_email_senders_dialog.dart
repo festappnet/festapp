@@ -27,6 +27,7 @@ class _OrganizerEmailSendersDialogState
   final _address = TextEditingController();
   Map<String, dynamic>? _data;
   String? _error;
+  final _verificationStatus = <String, String>{};
   bool _busy = false;
 
   @override
@@ -51,9 +52,30 @@ class _OrganizerEmailSendersDialogState
       _error = null;
     });
     try {
+      if (action == 'verify') {
+        final senderId = input['senderId'] as String;
+        final check = await Supabase.instance.client.functions.invoke(
+          'organizer-email-sender',
+          body: {'unitId': widget.unitId, 'senderId': senderId},
+        );
+        final status = (check.data as Map)['status'] as String?;
+        final key = switch (status) {
+          'txt_pending' => 'txtPending',
+          'dkim_pending' => 'dkimPending',
+          'domain_in_use' => 'domainInUse',
+          'verified' => 'verified',
+          _ => 'error',
+        };
+        if (!mounted) return;
+        setState(() => _verificationStatus[senderId] = key);
+      }
       final result = await Supabase.instance.client.rpc<Map<String, dynamic>>(
         'manage_organizer_email_senders',
-        params: {'p_unit': widget.unitId, 'p_action': action, 'p_input': input},
+        params: {
+          'p_unit': widget.unitId,
+          'p_action': action == 'verify' ? 'list' : action,
+          'p_input': input,
+        },
       );
       if (!mounted) return;
       setState(() {
@@ -164,7 +186,13 @@ class _OrganizerEmailSendersDialogState
                       ? Text(organizerSenderText('verified'))
                       : SelectableText(
                           [
-                            organizerSenderText('pending'),
+                            organizerSenderText(
+                              _verificationStatus[sender['id']] ??
+                                  ((sender['dkimRecords'] as List? ?? [])
+                                          .isEmpty
+                                      ? 'txtPending'
+                                      : 'dkimPending'),
+                            ),
                             "TXT ${sender['dnsName']}\n${sender['dnsValue']}",
                             for (final record
                                 in (sender['dkimRecords'] as List? ?? []))
@@ -179,6 +207,16 @@ class _OrganizerEmailSendersDialogState
                         : () => _run('disable', {'senderId': sender['id']}),
                   ),
                 ),
+                if (sender['verified'] != true)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: canConfigure
+                          ? () => _run('verify', {'senderId': sender['id']})
+                          : null,
+                      child: Text(organizerSenderText('verifyDns')),
+                    ),
+                  ),
                 if (sender['verified'] == true)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,

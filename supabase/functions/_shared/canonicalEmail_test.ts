@@ -609,6 +609,7 @@ Deno.test("newsletter uses the verified custom From, its SES set and one-click h
     }] });
     assertMatch(path, /orchestr[.]example[.]invalid$/);
     return Response.json({ IdentityType: "DOMAIN", VerifiedForSendingStatus: true,
+      Tags: [{ Key: "FestappPurpose", Value: "organizer-email" }],
       DkimAttributes: { Status: "SUCCESS", SigningEnabled: true } });
   };
   await verifySesNewsletterConfiguration(newsletterConfig, message, topic, request, (name) => {

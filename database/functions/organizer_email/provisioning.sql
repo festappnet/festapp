@@ -1,4 +1,4 @@
--- Operators call this only after checking the exact published challenge and SES identity.
+-- The provisioning worker calls this after checking the exact DNS proof and SES identity.
 CREATE OR REPLACE FUNCTION public.verify_organizer_email_sender(p_sender uuid,p_challenge text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE s public.organizer_email_senders;
@@ -30,7 +30,7 @@ BEGIN
    token:=split_part(value->>'name','.',1);
    IF token IS NULL OR token !~ '^[a-z0-9]{20,64}$'
      OR (value->>'name') IS DISTINCT FROM token||'._domainkey.'||s.domain
-     OR (value->>'value') !~ ('^'||token||'[.][a-z0-9.-]*dkim[.]amazonses[.]com$')
+     OR (value->>'value') !~ ('^'||token||'[.]dkim([.][a-z0-9-]+)*[.]amazonses[.]com$')
      OR (value->>'value') IS NULL THEN RETURN false; END IF;
  END LOOP;
  UPDATE public.organizer_email_senders SET dkim_records=p_records WHERE id=s.id;

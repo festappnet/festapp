@@ -317,8 +317,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                             final unit = RightsService.currentUnit()?.id;
                             if (unit == null ||
                                 RightsService.currentOccasionId() !=
-                                    widget.occasionId)
+                                    widget.occasionId) {
                               return;
+                            }
                             await showOrganizerEmailSenders(context, unit);
                             if (mounted) await _run(_refresh);
                           },

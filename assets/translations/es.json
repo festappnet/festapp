@@ -6289,7 +6289,10 @@
     "orderDefault": "Remitente de los correos de pedidos",
     "platform": "Dirección de Festapp",
     "verified": "Verificado",
-    "pending": "Publica estos registros DNS y espera la verificación.",
+    "verifyDns": "Verificar DNS",
+    "txtPending": "Añade el registro TXT al DNS y selecciona Verificar DNS.",
+    "dkimPending": "Añade los registros CNAME indicados. Cuando se publiquen, selecciona Verificar DNS de nuevo.",
+    "domainInUse": "Este dominio ya está en uso por otra configuración de remitente.",
     "remove": "Eliminar remitente",
     "newsletter": "Permitir para boletines",
     "refresh": "Actualizar"

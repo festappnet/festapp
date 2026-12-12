@@ -4122,7 +4122,10 @@
     "orderDefault": "Absender für Bestell-E-Mails",
     "platform": "Festapp-Adresse",
     "verified": "Verifiziert",
-    "pending": "Veröffentlichen Sie diese DNS-Einträge und warten Sie auf die Bestätigung.",
+    "verifyDns": "DNS prüfen",
+    "txtPending": "Fügen Sie den TXT-Eintrag zum DNS hinzu und wählen Sie DNS prüfen.",
+    "dkimPending": "Fügen Sie die aufgeführten CNAME-Einträge hinzu und wählen Sie nach der Veröffentlichung erneut DNS prüfen.",
+    "domainInUse": "Diese Domain wird bereits von einer anderen Absenderkonfiguration verwendet.",
     "remove": "Absender entfernen",
     "newsletter": "Für Newsletter zulassen",
     "refresh": "Aktualisieren"

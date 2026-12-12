@@ -1,0 +1,51 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadDomainIdentity",
+      "Effect": "Allow",
+      "Action": "ses:GetEmailIdentity",
+      "Resource": "arn:aws:ses:eu-central-1:274371802740:identity/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1"
+        }
+      }
+    },
+    {
+      "Sid": "CreateManagedDomainIdentities",
+      "Effect": "Allow",
+      "Action": [
+        "ses:CreateEmailIdentity",
+        "ses:TagResource"
+      ],
+      "Resource": "arn:aws:ses:eu-central-1:274371802740:identity/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1",
+          "aws:RequestTag/FestappPurpose": "organizer-email"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "FestappPurpose"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ProtectPlatformIdentitiesAndDisallowMailboxVerification",
+      "Effect": "Deny",
+      "Action": [
+        "ses:CreateEmailIdentity",
+        "ses:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:ses:eu-central-1:274371802740:identity/festapp.net",
+        "arn:aws:ses:eu-central-1:274371802740:identity/*.festapp.net",
+        "arn:aws:ses:eu-central-1:274371802740:identity/vstupenky.online",
+        "arn:aws:ses:eu-central-1:274371802740:identity/*.vstupenky.online",
+        "arn:aws:ses:eu-central-1:274371802740:identity/*@*"
+      ]
+    }
+  ]
+}

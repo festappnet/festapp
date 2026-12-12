@@ -6432,7 +6432,10 @@
     "orderDefault": "Sender for order emails",
     "platform": "Festapp address",
     "verified": "Verified",
-    "pending": "Publish these DNS records and wait for verification.",
+    "verifyDns": "Verify DNS",
+    "txtPending": "Add the TXT record to DNS and select Verify DNS.",
+    "dkimPending": "Add the listed CNAME records. After they are published, select Verify DNS again.",
+    "domainInUse": "This domain is already in use by another sender configuration.",
     "remove": "Remove sender",
     "newsletter": "Allow for newsletters",
     "refresh": "Refresh"

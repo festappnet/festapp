@@ -110,6 +110,12 @@ BEGIN
      RAISE EXCEPTION 'unverified sender was selectable';
    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
    END;
+   PERFORM assert_true(public.stage_organizer_email_sender_dkim(sender_id,challenge,
+      (SELECT jsonb_agg(jsonb_build_object(
+        'name',repeat(prefix,24)||'._domainkey.example.invalid',
+        'value',repeat(prefix,24)||'.dkim.eu-central-1.amazonses.com'))
+       FROM unnest(ARRAY['a','b','c']) AS prefix)),
+      'regional Easy DKIM records can be staged');
    PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
    PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
    result:=public.enqueue_email('order_update',jsonb_build_object('organization',x->>'organization','occasion',oc,'unit',un),

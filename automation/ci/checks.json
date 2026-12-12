@@ -1780,7 +1780,7 @@
       ]
     },
     "seat-delivery": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n\npython3 automation/assemble-buyer-email-migration.py --check\nnode automation/email-delivery/rehearse-buyer-email.mjs\nnode automation/email-delivery/buyer-email-concurrency.mjs\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/organizer-email-sender/index.ts supabase/functions/newsletter/index.ts supabase/functions/newsletter-unsubscribe/index.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY,DEFAULT_EMAIL supabase/functions/organizer-email-sender/provision_test.ts supabase/functions/_shared/canonicalEmail_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n\npython3 automation/assemble-buyer-email-migration.py --check\nnode automation/email-delivery/rehearse-buyer-email.mjs\nnode automation/email-delivery/buyer-email-concurrency.mjs\n",
       "after": [
         "seat-database"
       ],
@@ -3454,6 +3454,7 @@
     "supabase/functions/notify/webhookAuth_test.ts",
     "supabase/functions/occasion-setup-email-preview/preview_test.ts",
     "supabase/functions/organizer-contact/handler_test.ts",
+    "supabase/functions/organizer-email-sender/provision_test.ts",
     "supabase/functions/preview-ticket-layout/draftProducts_test.ts",
     "supabase/functions/preview-ticket-layout/entrypoint_test.ts",
     "supabase/functions/preview-ticket-layout/preview_test.ts",

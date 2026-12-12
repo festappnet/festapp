@@ -1,11 +1,13 @@
 import { isOrganizerOrderEmailKind } from "./organizerOrderSender.ts";
 // SES credentials are scoped to the authenticated process-email-queue worker.
 import type { PreparedEmail } from "./emailDelivery.ts";
-export type SesConfig = {
+export type SesCredentials = {
   region: string;
   accessKey: string;
   secretKey: string;
   sessionToken?: string;
+};
+export type SesConfig = SesCredentials & {
   sender: string;
   transactionalSet: string;
   securitySet: string;
@@ -122,7 +124,7 @@ export function sesBody(
   };
 }
 export async function sesRequest(
-  config: SesConfig,
+  config: SesCredentials,
   method: "GET" | "POST",
   path: string,
   payload: unknown,
@@ -228,6 +230,7 @@ export async function sesRequest(
         "MailFromDomainNotVerifiedException",
         "MessageRejected",
         "NotFoundException",
+        "AlreadyExistsException",
         "SendingPausedException",
       ].includes(code ?? "")
     ) throw new SesFailure("dead", code!);
@@ -257,7 +260,7 @@ export async function sendSes(
 }
 
 export async function verifySesAccount(
-  config: SesConfig,
+  config: SesCredentials,
   expected: string,
   sendFetch: typeof fetch = fetch,
 ) {
@@ -384,16 +387,45 @@ async function verifySesDomainIdentity(
   resolveTxt: (name: string) => Promise<string[][]>,
 ) {
   const domain = from.split("@")[1];
-  if (challenge !== null) {
-    const records = await resolveTxt(`_festapp-newsletter.${domain}`);
-    if (!records.some((parts) => parts.join("") === challenge)) {
-      throw new SesFailure("dead", "organizer_sender_dns_unverified");
-    }
+  if (challenge !== null && !await organizerSenderDnsMatches(domain, challenge, resolveTxt)) {
+    throw new SesFailure("dead", "organizer_sender_dns_unverified");
   }
   const response = await sesRequest(config, "GET", `/v2/email/identities/${encodeURIComponent(domain)}`, null, sendFetch);
-  if (response.IdentityType !== "DOMAIN" || response.VerifiedForSendingStatus !== true ||
-      response.DkimAttributes?.Status !== "SUCCESS" || response.DkimAttributes.SigningEnabled !== true ||
-      (response.MailFromAttributes?.MailFromDomain && response.MailFromAttributes.MailFromDomainStatus !== "SUCCESS")) {
+  if (!sesDomainCanSend(response) ||
+      (challenge !== null && !isFestappOrganizerSesIdentity(response))) {
     throw new SesFailure("dead", "organizer_sender_identity_not_verified");
   }
+}
+
+export const organizerSesIdentityTag = {
+  Key: "FestappPurpose",
+  Value: "organizer-email",
+};
+
+export function isFestappOrganizerSesIdentity(response: Record<string, unknown>) {
+  return Array.isArray(response.Tags) && response.Tags.some((tag) =>
+    tag?.Key === organizerSesIdentityTag.Key && tag?.Value === organizerSesIdentityTag.Value
+  );
+}
+
+export async function organizerSenderDnsMatches(
+  domain: string,
+  challenge: string,
+  resolveTxt = (name: string) => Deno.resolveDns(name, "TXT"),
+) {
+  try {
+    const records = await resolveTxt(`_festapp-newsletter.${domain}`);
+    return records.some((parts) => parts.join("") === challenge);
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) return false;
+    throw error;
+  }
+}
+
+export function sesDomainCanSend(response: Record<string, any>) {
+  return response.IdentityType === "DOMAIN" && response.VerifiedForSendingStatus === true &&
+    response.DkimAttributes?.Status === "SUCCESS" &&
+    response.DkimAttributes.SigningEnabled === true &&
+    (!response.MailFromAttributes?.MailFromDomain ||
+      response.MailFromAttributes.MailFromDomainStatus === "SUCCESS");
 }

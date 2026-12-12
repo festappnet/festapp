@@ -4126,7 +4126,10 @@
     "orderDefault": "Nadawca e-maili o zamówieniach",
     "platform": "Adres Festapp",
     "verified": "Zweryfikowano",
-    "pending": "Opublikuj te rekordy DNS i poczekaj na weryfikację.",
+    "verifyDns": "Sprawdź DNS",
+    "txtPending": "Dodaj rekord TXT w DNS i wybierz Sprawdź DNS.",
+    "dkimPending": "Dodaj wskazane rekordy CNAME. Po ich opublikowaniu ponownie wybierz Sprawdź DNS.",
+    "domainInUse": "Ta domena jest już używana w innej konfiguracji nadawcy.",
     "remove": "Usuń nadawcę",
     "newsletter": "Zezwól na wysyłkę newslettera",
     "refresh": "Odśwież"

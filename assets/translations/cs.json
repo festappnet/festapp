@@ -6435,7 +6435,10 @@
     "orderDefault": "Odesílatel objednávkových e-mailů",
     "platform": "Adresa Festappu",
     "verified": "Ověřeno",
-    "pending": "Vložte tyto záznamy do DNS a počkejte na ověření.",
+    "verifyDns": "Ověřit DNS",
+    "txtPending": "Vložte TXT záznam do DNS a klikněte na Ověřit DNS.",
+    "dkimPending": "Vložte také uvedené záznamy CNAME. Po jejich zveřejnění klikněte na Ověřit DNS znovu.",
+    "domainInUse": "Tuto doménu už používá jiné nastavení odesílatele.",
     "remove": "Odebrat odesílatele",
     "newsletter": "Povolit pro newslettery",
     "refresh": "Obnovit"

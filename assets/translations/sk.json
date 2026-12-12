@@ -4451,7 +4451,10 @@
     "orderDefault": "Odosielateľ e-mailov k objednávkam",
     "platform": "Adresa Festappu",
     "verified": "Overené",
-    "pending": "Pridajte tieto záznamy do DNS a počkajte na overenie.",
+    "verifyDns": "Overiť DNS",
+    "txtPending": "Pridajte záznam TXT do DNS a kliknite na Overiť DNS.",
+    "dkimPending": "Pridajte aj uvedené záznamy CNAME. Po ich zverejnení znova kliknite na Overiť DNS.",
+    "domainInUse": "Túto doménu už používa iné nastavenie odosielateľa.",
     "remove": "Odobrať odosielateľa",
     "newsletter": "Povoliť pre newslettery",
     "refresh": "Obnoviť"
