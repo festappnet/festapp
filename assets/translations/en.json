@@ -3103,7 +3103,7 @@
     "gallery": "Gallery",
     "insertGallery": "Insert gallery",
     "editGallery": "Edit gallery",
-    "addGalleryImages": "Add photos",
+    "addGalleryImages": "Drop photos here or click to choose",
     "dropGalleryImages": "Drop photos here",
     "galleryAltText": "Alternative text",
     "previousImage": "Previous photo",

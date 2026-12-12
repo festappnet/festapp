@@ -170,11 +170,7 @@ class _DropFileState extends State<DropFile> {
 
   @override
   Widget build(BuildContext context) {
-    bool isClickable = widget.pickFile != null || PlatformHelper.isWeb;
-    bool isCompact = widget.height < 160;
-    double iconSize = isCompact ? 24 : 50;
-    double iconSpacing = isCompact ? 6 : 12;
-
+    final isClickable = widget.pickFile != null || PlatformHelper.isWeb;
     return DropTarget(
       enabled: widget.dropEnabled,
       operation: DropOperation.copy,
@@ -220,89 +216,115 @@ class _DropFileState extends State<DropFile> {
           offset = null;
         });
       },
-      child: InkWell(
+      child: FileDropSurface(
+        height: widget.height,
+        margin: widget.margin,
+        highlighted: _dragging,
         onTap: isClickable ? _pickFile : null,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          constraints: BoxConstraints(minHeight: widget.height),
-          width: double.infinity,
-          margin: widget.margin,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            color: _dragging
-                ? Colors.blue.withValues(alpha: 0.2)
-                : ThemeConfig.grey200(context),
-            border: Border.all(
-              color: _dragging ? Colors.blue : ThemeConfig.grey380(context),
-              width: 2,
-            ),
+        prompt: isClickable
+            ? CommonStrings.dropFileHereOrClick
+            : CommonStrings.dropFileHere,
+        hint: widget.hint,
+        selectionLabel: file == null
+            ? null
+            : _fileCount > 1
+            ? '${file!.name} (+${_fileCount - 1})'
+            : file!.name,
+      ),
+    );
+  }
+}
+
+/// Shared upload surface. The host owns file selection and drop handling.
+class FileDropSurface extends StatelessWidget {
+  const FileDropSurface({
+    super.key,
+    required this.prompt,
+    required this.height,
+    this.onTap,
+    this.hint,
+    this.selectionLabel,
+    this.margin = EdgeInsets.zero,
+    this.highlighted = false,
+  });
+
+  final String prompt;
+  final double height;
+  final VoidCallback? onTap;
+  final String? hint;
+  final String? selectionLabel;
+  final EdgeInsetsGeometry margin;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = height < 160;
+    final color = highlighted ? Colors.blue : ThemeConfig.grey600(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        constraints: BoxConstraints(minHeight: height),
+        width: double.infinity,
+        margin: margin,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: highlighted
+              ? Colors.blue.withValues(alpha: 0.2)
+              : ThemeConfig.grey200(context),
+          border: Border.all(
+            color: highlighted ? Colors.blue : ThemeConfig.grey380(context),
+            width: 2,
           ),
-          child: Center(
-            heightFactor: 1,
-            child: file == null
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.cloud_upload,
-                        size: iconSize,
-                        color: _dragging
-                            ? Colors.blue
-                            : ThemeConfig.grey600(context),
-                      ),
-                      SizedBox(height: iconSpacing),
-                      Text(
-                        isClickable
-                            ? CommonStrings.dropFileHereOrClick
-                            : CommonStrings.dropFileHere,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: isCompact ? 14 : 16,
-                          fontWeight: FontWeight.w600,
-                          color: _dragging
-                              ? Colors.blue
-                              : ThemeConfig.grey600(context),
-                        ),
-                      ),
-                      if (widget.hint != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            widget.hint!,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: isCompact ? 13 : 14,
-                              color: _dragging
-                                  ? Colors.blue
-                                  : ThemeConfig.grey600(context),
-                            ),
-                          ),
-                        ),
-                    ],
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.insert_drive_file,
-                        size: iconSize,
-                        color: Colors.green,
-                      ),
-                      SizedBox(height: iconSpacing),
-                      Text(
-                        _fileCount > 1
-                            ? '${file!.name} (+${_fileCount - 1})'
-                            : file!.name,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: ThemeConfig.grey800(context),
-                        ),
-                      ),
-                    ],
+        ),
+        child: Center(
+          heightFactor: 1,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selectionLabel == null
+                    ? Icons.cloud_upload
+                    : Icons.insert_drive_file,
+                size: compact ? 24 : 50,
+                color: selectionLabel == null ? color : Colors.green,
+              ),
+              SizedBox(height: compact ? 6 : 12),
+              if (selectionLabel case final label?)
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: ThemeConfig.grey800(context),
                   ),
+                )
+              else ...[
+                Text(
+                  prompt,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: compact ? 14 : 16,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+                if (hint case final text?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      text,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: compact ? 13 : 14,
+                        color: color,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
           ),
         ),
       ),
