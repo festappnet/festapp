@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -88,6 +89,87 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   String? _testRequest;
   bool _busy = false;
   bool _dirty = false;
+  Timer? _statusTimer;
+  int _statusGeneration = 0;
+  bool _checkingStatus = false;
+  String? _testState;
+
+  static const _activeDelivery = {
+    'waiting',
+    'pending',
+    'retry_wait',
+    'preparing',
+    'sending',
+    'accepted',
+    'delay',
+  };
+
+  Map<String, dynamic> get _deliveryCounts =>
+      (_campaign['counts'] as Map<String, dynamic>?) ?? const {};
+
+  bool get _testInFlight => _activeDelivery.contains(_testState);
+
+  bool get _campaignInFlight =>
+      !_draft && _deliveryCounts.keys.any(_activeDelivery.contains);
+
+  String get _campaignStateLabel {
+    if (_campaign['state'] == 'stopped') return newsletterText('state_stopped');
+    final counts = _deliveryCounts;
+    if (counts.containsKey('sending') || counts.containsKey('preparing')) {
+      return newsletterText('result_sending');
+    }
+    for (final state in [
+      'pending',
+      'retry_wait',
+      'waiting',
+      'delay',
+      'unknown',
+    ]) {
+      if (counts.containsKey(state)) return _deliveryLabel(state);
+    }
+    return newsletterText('state_processed');
+  }
+
+  String _deliveryLabel(String state) => newsletterText(
+    'result_${switch (state) {
+      'delivery' || 'open' || 'click' => 'delivered',
+      'delay' => 'delayed',
+      _ => state,
+    }}',
+  );
+
+  void _scheduleStatus() {
+    _statusTimer?.cancel();
+    if (_busy || _checkingStatus || !(_testInFlight || _campaignInFlight))
+      return;
+    final onlyWaiting =
+        !_testInFlight &&
+        _deliveryCounts.keys
+            .where(_activeDelivery.contains)
+            .every((state) => state == 'waiting');
+    _statusTimer = Timer(Duration(seconds: onlyWaiting ? 30 : 5), _pollStatus);
+  }
+
+  Future<void> _pollStatus() async {
+    final generation = _statusGeneration;
+    _checkingStatus = true;
+    try {
+      final result = await _command('status', {'campaignId': _campaign['id']});
+      if (!mounted || generation != _statusGeneration) return;
+      setState(() {
+        if (!_draft) _campaign = result;
+        if (_testState != null && result['testState'] is String) {
+          _testState = result['testState'] as String;
+          if (!_testInFlight) _testRequest = null;
+        }
+      });
+    } catch (_) {
+      // Keep the last confirmed state visible during a transient read failure.
+    } finally {
+      _checkingStatus = false;
+      if (mounted) _scheduleStatus();
+    }
+  }
 
   Future<bool> _canLeave() async =>
       !_dirty || await confirmDiscardChanges(context);
@@ -141,6 +223,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   @override
   void dispose() {
+    _statusTimer?.cancel();
     _scroll.dispose();
     _title.dispose();
     _subject.dispose();
@@ -185,6 +268,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   Future<void> _run(Future<void> Function() task) async {
     if (_busy) return;
+    _statusGeneration++;
+    _statusTimer?.cancel();
     setState(() {
       _busy = true;
       _error = null;
@@ -208,6 +293,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
+        _scheduleStatus();
         if (_error != null || _notice != null) _showFeedback();
       }
     }
@@ -219,6 +305,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   void _changed({bool dirty = true}) {
     if (!mounted) return;
+    _statusGeneration++;
+    _statusTimer?.cancel();
     setState(() {
       _dirty = dirty;
       _error = null;
@@ -228,6 +316,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _showRecipients = null;
       _confirmRequest = null;
       _testRequest = null;
+      _testState = null;
     });
   }
 
@@ -381,8 +470,10 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     _testRequest ??= const Uuid().v4();
     await _run(() async {
       await _command('test', {..._target, 'requestId': _testRequest});
+      if (!mounted) return;
+      setState(() => _testState = 'pending');
+      _showFeedback();
       await _refresh();
-      if (mounted) setState(() => _notice = newsletterText('testQueued'));
     });
   }
 
@@ -483,20 +574,20 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!_draft) ...[
-          Text(newsletterText('state_${_campaign['state']}'), style: heading),
-          if (_campaign['counts'] is Map)
-            for (final entry in (_campaign['counts'] as Map).entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(newsletterText('result_${entry.key}')),
-                    ),
-                    Text(formatDisplayNumber(entry.value as int)),
-                  ],
-                ),
+          Semantics(
+            liveRegion: true,
+            child: Text(_campaignStateLabel, style: heading),
+          ),
+          for (final entry in _deliveryCounts.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(_deliveryLabel(entry.key))),
+                  Text(formatDisplayNumber(entry.value as int)),
+                ],
               ),
+            ),
           const Divider(height: 28),
         ],
         if (_draft) ...[
@@ -781,7 +872,9 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
         if (_preview?['testAvailable'] == true)
           TextButton(
-            onPressed: !canSave || capacity == 0 ? null : _test,
+            onPressed: !canSave || capacity == 0 || _testInFlight
+                ? null
+                : _test,
             child: Text(newsletterText('test')),
           ),
         FilledButton(
@@ -920,6 +1013,18 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                                 color: _error == null
                                     ? theme.colorScheme.primary
                                     : theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_testState case final testState?)
+                        Semantics(
+                          liveRegion: true,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              'NewsletterCampaign.testStatus'.tr(
+                                args: [_deliveryLabel(testState)],
                               ),
                             ),
                           ),

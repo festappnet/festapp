@@ -38,6 +38,7 @@ const keys: Record<string, string[]> = {
   updateContactNames: ["contactId", "firstName", "lastName"],
   removeContact: ["contactId"],
   get: ["campaignId"],
+  status: ["campaignId"],
   stop: ["campaignId"],
   save: [
     "campaignId",

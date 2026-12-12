@@ -547,6 +547,7 @@ void main() {
     final forms = <Map<String, dynamic>>[];
     var hasRecipients = false;
     var revision = 0;
+    var statusChecks = 0;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       expect(input['occasionId'], 42);
       final data = switch (input['action']) {
@@ -585,7 +586,16 @@ void main() {
             'html': '<p>The venue has moved.</p>',
           },
         },
-        'confirm' => {'id': input['campaignId'], 'state': 'queued'},
+        'confirm' => {
+          'id': input['campaignId'],
+          'state': 'queued',
+          'counts': {'pending': 7},
+        },
+        'status' => {
+          'id': input['campaignId'],
+          'state': 'queued',
+          'counts': {++statusChecks == 1 ? 'sending' : 'unknown': 7},
+        },
         _ => throw StateError('Unexpected newsletter action'),
       };
       if (input['action'] == 'save') {
@@ -697,6 +707,15 @@ void main() {
     expect(confirmation?['excludedRecipientMask'], '0101');
     expect(confirmation?['previewKey'], 'approved');
     expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
+    expect(find.text(newsletterText('result_pending')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(newsletterText('result_sending')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(newsletterText('result_unknown')), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
+    expect(statusChecks, 2);
   });
 
   testWidgets('newsletter imports consent records and previews without forms', (
@@ -731,6 +750,7 @@ void main() {
     final external = <Map<String, dynamic>>[];
     var imports = 0;
     var sends = 0;
+    var testStatusRequests = 0;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       switch (input['action']) {
         case 'list':
@@ -789,8 +809,14 @@ void main() {
             'state': 'draft',
             'revision': 1,
           };
+        case 'test':
+          return {};
+        case 'status':
+          testStatusRequests++;
+          return {'testState': 'delivery'};
         case 'preview':
           return {
+            'testAvailable': true,
             'recipientList': ['reader@example.invalid'],
             'recipientNames': ['Eva Nová'],
             'count': 1,
@@ -923,6 +949,15 @@ void main() {
     await tap(tester, newsletterText('preview'));
     expect(find.text('reader@example.invalid'), findsOneWidget);
     expect(find.text('Eva Nová'), findsOneWidget);
+    await tap(tester, newsletterText('test'));
+    expect(find.text('NewsletterCampaign.testStatus'), findsOneWidget);
+    final testButton = find.widgetWithText(TextButton, newsletterText('test'));
+    expect(tester.widget<TextButton>(testButton).onPressed, isNull);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(testStatusRequests, 1);
+    expect(tester.widget<TextButton>(testButton).onPressed, isNotNull);
+
     await tap(tester, 'reader@example.invalid');
     expect(
       tester

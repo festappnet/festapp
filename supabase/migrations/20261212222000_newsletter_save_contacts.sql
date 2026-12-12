@@ -136,6 +136,18 @@ BEGIN
  END IF;
  v_campaign_id:=(p_input->>'campaignId')::uuid;
  IF v_campaign_id IS NULL THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_campaign'; END IF;
+ IF p_action='status' THEN
+  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
+   AND z.occasion=o.id AND z.organization=o.organization AND z.unit_id=o.unit;
+  IF NOT FOUND THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
+  RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object('testState',(
+   SELECT coalesce(public.email_reporting_state(m),'unavailable')
+   FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id
+   LEFT JOIN public.email_messages m ON m.message_id=r.message_id
+   WHERE r.campaign_id=c.id AND r.test AND rr.actor=p_actor
+   ORDER BY rr.expires_at DESC,rr.id DESC LIMIT 1
+  ));
+ END IF;
  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND z.occasion=o.id AND z.organization=o.organization AND z.unit_id=o.unit FOR UPDATE;
  IF p_action='get' OR p_action='stop' THEN

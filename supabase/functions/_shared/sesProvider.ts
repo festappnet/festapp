@@ -223,6 +223,16 @@ export async function sesRequest(
     if (res.status === 429 && code === "TooManyRequestsException") {
       throw new SesFailure("retry", "throttled");
     }
+    // An explicit authorization rejection happened before provider acceptance.
+    if (
+      res.status === 403 && [
+        "AccessDenied",
+        "AccessDeniedException",
+        "ForbiddenException",
+      ].includes(code ?? "")
+    ) {
+      throw new SesFailure("dead", "provider_access_denied");
+    }
     if (
       [
         "AccountSuspendedException",
@@ -234,7 +244,7 @@ export async function sesRequest(
         "SendingPausedException",
       ].includes(code ?? "")
     ) throw new SesFailure("dead", code!);
-    throw new SesFailure("unknown", "provider_ambiguous");
+    throw new SesFailure("unknown", `provider_ambiguous_http_${res.status}`);
   }
   return result;
 }

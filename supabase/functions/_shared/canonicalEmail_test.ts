@@ -95,6 +95,32 @@ Deno.test("SES accepted needs MessageId; ambiguous network and response never re
     SesFailure,
   );
   assertEquals(throttle.outcome, "retry");
+  const denied = await assertRejects(
+    () =>
+      sendSes(
+        prepared,
+        config,
+        {},
+        true,
+        () =>
+          Promise.resolve(Response.json({ __type: "AccessDeniedException" }, {
+            status: 403,
+          })),
+      ),
+    SesFailure,
+  );
+  assertEquals(denied.outcome, "dead");
+  assertEquals(denied.code, "provider_access_denied");
+  const serverError = await assertRejects(
+    () =>
+      sendSes(prepared, config, {}, true, () =>
+        Promise.resolve(Response.json({ __type: "InternalFailure" }, {
+          status: 500,
+        }))),
+    SesFailure,
+  );
+  assertEquals(serverError.outcome, "unknown");
+  assertEquals(serverError.code, "provider_ambiguous_http_500");
 });
 Deno.test("sender replay cannot call provider twice; failed acceptance write never retries SES", async () => {
   let state = "preparing", sent = 0;

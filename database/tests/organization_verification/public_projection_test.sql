@@ -494,7 +494,9 @@ BEGIN
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
    PERFORM public.recover_email_delivery();
    PERFORM public.recover_email_delivery();
-   result:=public.newsletter_command(actor,oc,'get',argument);
+   result:=public.newsletter_command(actor,oc,'status',argument);
+   PERFORM assert_false(result?'content','status does not return the draft payload');
+   PERFORM assert_eq(result->>'testState',NULL::text,'no test status is invented');
    PERFORM assert_eq(result#>>'{counts,skipped}','2'::text,'withdrawn and reassigned accounts never enter the queue');
    PERFORM assert_false((result->'counts')?'waiting','all eligible subscribers have advanced');
    PERFORM assert_eq((SELECT count(*) FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id
