@@ -1,3 +1,4 @@
+export 'src/forms/contribution_settings.dart';
 export 'src/forms/form_metadata.dart';
 export 'src/forms/default_value_helper.dart';
 export 'src/forms/form_field_definition.dart';

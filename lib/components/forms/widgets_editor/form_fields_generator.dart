@@ -14,6 +14,7 @@ import 'package:fstapp/components/html/html_view.dart';
 import '../models/form_field_draft.dart';
 import '../widgets_view/form_helper.dart';
 import 'birth_date_editor.dart';
+import 'contribution_settings_editor.dart';
 import 'form_fields_navigation_controller.dart';
 import '../views/form_editor_pages.dart';
 import '../../_shared/editor_scroll.dart';
@@ -470,12 +471,14 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
               widget.onChanged?.call();
             },
           ),
-          if (!HtmlHelper.isHtmlEmptyOrNull(field.definition.description))
+          if (isContribution || !HtmlHelper.isHtmlEmptyOrNull(field.definition.description))
             Column(
               children: [
                 DescriptionWithEdit(
-                  description: field.definition.description!,
-                  defaultDescription: defaultDescription,
+                  description: field.definition.description ?? '',
+                  defaultDescription: isContribution
+                      ? FormStrings.contributionPurpose
+                      : defaultDescription,
                   onDescriptionChanged: (newDescription) {
                     _refresh(() {
                       field.definition = field.definition.copyWith(
@@ -483,7 +486,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                       );
                     });
                   },
-                  occasionId: form.definition.occasionId!,
+                  occasionId: form.definition.occasionId,
                 ),
                 const SizedBox(height: 16),
               ],
@@ -639,8 +642,8 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
             buildActions: (isCompact) => Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Popup Menu (Description & Deposit)
-                PopupMenuButton<String>(
+                // Contributions already expose the description inline.
+                if (!isContribution) PopupMenuButton<String>(
                   onSelected: (value) {
                     if (value == "add_description") {
                       _refresh(() {
@@ -727,7 +730,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
                   },
                   icon: const Icon(Icons.more_vert),
                 ),
-                if (!isCompact)
+                if (!isCompact || isContribution)
                   IconButton(
                     tooltip: form.canDeleteField(field)
                         ? CommonStrings.delete
@@ -752,9 +755,16 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
     final form = widget.bundle.form;
     switch (field.definition.type) {
       case FormMetadata.fieldTypeContribution:
-        return Text(field.definition.isRequired == true
-            ? FormStrings.contributionRequired
-            : FormStrings.contributionOptional);
+        return ContributionSettingsEditor(
+          settings: ContributionSettings.fromData(field.definition.data),
+          onChanged: isEditable
+              ? (settings) => _refresh(() {
+                  field.definition = field.definition.copyWith(
+                    data: settings.applyTo(field.definition.data),
+                  );
+                })
+              : null,
+        );
       case FormMetadata.fieldTypeTicket:
         return isEditable
             ? TicketEditorWidgets.buildTicketEditor(

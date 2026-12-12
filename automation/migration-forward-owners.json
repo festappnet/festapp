@@ -2051,7 +2051,7 @@
     },
     {
       "migration": "20261212130000_form_contribution.sql",
-      "active": true,
+      "active": false,
       "header": "-- Validate and charge a buyer contribution once per order, after product discounts.",
       "sources": [
         "eshop_forms/contribution.sql",
@@ -2105,7 +2105,9 @@
         "customer_order_changes/preview.sql": [
           "preview_customer_order_change_internal"
         ]
-      }
+      },
+      "sha256": "27f4c2315135fd82bb61c03b12ebc839b91a2457998cfb6599113c693ace4895",
+      "checkSources": true
     },
     {
       "migration": "20261212135000_form_newsletter_consent.sql",
@@ -2230,6 +2232,34 @@
         "newsletter/commands.sql": [
           "newsletter_audience_internal",
           "newsletter_command"
+        ]
+      }
+    },
+    {
+      "migration": "20261212153000_contribution_settings.sql",
+      "active": true,
+      "header": "-- Configure contribution presentation and validate the offered amount in checkout.",
+      "sources": [
+        "eshop_forms/contribution_settings.sql",
+        "eshop_forms/contribution.sql",
+        "eshop_forms/update_form.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_forms/admin_form_commands.sql"
+      ],
+      "selectors": {
+        "eshop_forms/contribution.sql": [
+          "form_requires_contribution_client_internal"
+        ],
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ],
+        "eshop/finalize_ticket_order.sql": [
+          "finalize_ticket_order_internal_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_forms/contribution.sql": [
+          "public.form_requires_contribution_client_internal(bigint,jsonb)"
         ]
       }
     }

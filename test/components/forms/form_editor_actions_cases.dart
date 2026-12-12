@@ -116,6 +116,8 @@ void main() {
         await tester.ensureVisible(add);
         await tester.tap(add);
         await tester.pumpAndSettle();
+        final lastItem = tester.widget<ListTile>(find.byType(ListTile).last);
+        expect((lastItem.title as Text).data, FormStrings.contributionOptionalLabel);
         await tester.tap(find.widgetWithText(ListTile, FormStrings.textFieldType));
         await tester.pumpAndSettle();
         final generator = tester.widget<FormFieldsGenerator>(

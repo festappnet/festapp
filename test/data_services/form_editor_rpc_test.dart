@@ -133,6 +133,7 @@ void main() {
               'form_pages_v1',
               'product_buyer_fields_v1',
               'contribution_v1',
+              'contribution_settings_v1',
             ],
           },
         });

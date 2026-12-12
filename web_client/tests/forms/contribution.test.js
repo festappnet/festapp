@@ -7,7 +7,7 @@ import { FormValidator } from '../../src/components/forms/form_validator.js';
 import { buildContribution, contributionAmount } from '../../src/components/forms/contribution.js';
 import { DiscountCode } from '../../src/components/forms/discount_code.js';
 
-function setup(t, required = false) {
+function setup(t, required = false, settings) {
     const dom = new JSDOM('<form></form>');
     t.after(() => dom.window.close());
     global.document = dom.window.document;
@@ -16,7 +16,7 @@ function setup(t, required = false) {
     global.Event = dom.window.Event;
     dom.window.HTMLElement.prototype.scrollIntoView = () => {};
 
-    const field = { id: 1, title: 'Support the festival', type: 'contribution', isRequired: required };
+    const field = { id: 1, title: 'Support the festival', type: 'contribution', isRequired: required, data: { contribution: settings } };
     const session = new FormSession({ visibleFields: [field], relatedFields: [field] });
     session.maxTickets = 2;
 
@@ -36,6 +36,12 @@ test('optional contribution adds one amount, stays outside the discount, and can
     assert.deepEqual(session.payload.fields, []);
     assert.equal(form.querySelector('[data-rate]'), null);
     session.addTicket({ fields: [{ price: 200, currency_code: 'CZK' }] });
+    const rate = form.querySelector('input[type="range"]');
+    const output = form.querySelector('.contribution-summary output');
+    assert.equal(rate.closest('details, [hidden]'), null);
+    assert.equal(rate.value, '0');
+    assert.equal(input.value, '');
+    assert.deepEqual(session.payload.fields, []);
     const firstSuggestion = form.querySelector('[data-rate="10"]');
     assert.equal(firstSuggestion.dataset.amount, '20');
     firstSuggestion.click();
@@ -46,18 +52,33 @@ test('optional contribution adds one amount, stays outside the discount, and can
     assert.equal(updatedSuggestion.dataset.amount, '30');
     assert.equal(updatedSuggestion.getAttribute('aria-pressed'), 'false');
     assert.deepEqual(session.payload.fields, [{ 1: 20 }]);
+    assert.equal(rate.value, '7');
+    assert.match(output.value, /20/);
+    assert.doesNotMatch(output.value, /%/);
     updatedSuggestion.click();
     assert.deepEqual(session.payload.fields, [{ 1: 30 }]);
-    const rate = form.querySelector('input[type="range"]');
+    assert.equal(rate.value, '10');
     assert.equal(rate.step, '1');
-    assert.equal(rate.max, '25');
+    assert.equal(rate.max, '20');
+    assert.deepEqual([...form.querySelectorAll('.contribution-ticks span')].map(tick =>
+        Number(tick.style.getPropertyValue('--contribution-position'))), [0, .25, .5, .75, 1]);
+    assert.deepEqual([...form.querySelectorAll('.contribution-bounds span')].map(label =>
+        Number(label.textContent.match(/\d+/)[0])), [0, 5, 10, 15, 20]);
     rate.value = '7';
     rate.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(input.value, '21');
+    assert.match(output.value, /21/);
+    assert.match(rate.getAttribute('aria-valuetext'), /7.*%.*21/);
+    assert.match(form.querySelector('.contribution-basis').textContent, /7.*%.*300/);
+    form.querySelector('.contribution-edit').click();
+    assert.equal(document.activeElement, input);
     enter('30,25');
     assert.equal(input.checkValidity(), false);
     assert.deepEqual(session.payload.fields, []);
+    assert.equal(output.value, '');
     enter('31');
+    assert.match(output.value, /31/);
+    assert.doesNotMatch(output.value, /%/);
     assert.equal(session.state.totalPrice, 331);
     assert.equal(session.state.totalItems, 2);
     const discount = new DiscountCode(session);
@@ -67,6 +88,9 @@ test('optional contribution adds one amount, stays outside the discount, and can
     form.querySelector('[data-amount="0"]').click();
     assert.deepEqual(session.payload.fields, []);
     assert.equal(discount.priceData(session.state).totalPrice, 250);
+    assert.equal(rate.value, '0');
+    assert.match(output.value, /0/);
+    assert.equal(input.closest('.contribution-custom').hidden, true);
     enter('30');
     session.setCurrency('EUR');
     assert.equal(input.value, '');
@@ -110,5 +134,182 @@ test('purchase measurement preserves a contribution without changing product qua
 test('CZK percentage suggestions round half korunas up', t => {
     const { session, form } = setup(t);
     session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
-    assert.deepEqual([...form.querySelectorAll('[data-rate]')].map(button => Number(button.dataset.amount)), [23, 45, 68]);
+    assert.deepEqual([...form.querySelectorAll('.contribution-option[data-rate]')].map(button => Number(button.dataset.amount)), [23, 45, 68]);
+});
+
+test('fixed level-only field offers configured amounts without custom input or slider', t => {
+    const { session, form, input } = setup(t, true, {
+        presentation: 'presets', basis: 'fixed', allowCustom: false,
+        presets: [25, 50, 100], max: 100, step: 10,
+    });
+    assert.equal(form.querySelector('.contribution-rate').hidden, true);
+    assert.equal(input.type, 'hidden');
+    assert.equal(FormValidator.validateAndShowErrors(form, session.formModel, session), false);
+    form.querySelector('[data-amount="50"]').click();
+    assert.equal(FormValidator.validateAndShowErrors(form, session.formModel, session), true);
+    assert.deepEqual(session.payload.fields, [{ 1: 50 }]);
+});
+
+test('configured percentage slider clears a selection no longer offered after a cart change', t => {
+    const { session, form, input } = setup(t, false, {
+        presentation: 'slider', basis: 'percent', allowCustom: false,
+        presets: [5, 10, 15], max: 40, step: 5,
+    });
+    const slider = form.querySelector('input[type="range"]');
+    assert.equal(form.querySelector('.contribution-unavailable').hidden, false);
+    assert.equal(form.querySelector('[data-rate]'), null);
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    assert.equal(slider.step, '5');
+    assert.equal(slider.max, '40');
+    slider.value = slider.max;
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(input.closest('.contribution-custom').hidden, true);
+    assert.equal(input.value, '180');
+    slider.value = '10';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(input.value, '45');
+    session.addTicket({ fields: [{ price: 550, currency_code: 'CZK' }] });
+    assert.equal(input.value, '');
+    assert.deepEqual(session.payload.fields, []);
+});
+
+test('slider points select exact amounts and show only the selected point explanation', async t => {
+    const { session, form, input } = setup(t, false, {
+        presentation: 'slider', basis: 'percent', allowCustom: false,
+        presets: [5, 10, 15], max: 25, step: 1, showSliderPoints: true,
+        impact: { 10: 'Pomůžete uhradit <pronájem sálu>.' },
+    });
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    const slider = form.querySelector('input[type="range"]');
+    assert.deepEqual([...form.querySelectorAll('[data-rate]')].map(button => button.dataset.rate), ['5', '10', '15']);
+    assert.equal(slider.max, '25');
+    const point = form.querySelector('.contribution-options [data-rate="10"]');
+    assert.deepEqual([...form.querySelectorAll('.contribution-ticks span')].map(tick =>
+        tick.style.getPropertyValue('--contribution-position')), ['0', '0.2', '0.4', '0.6', '0.8', '1']);
+    assert.equal(form.querySelector('.contribution-rate button'), null);
+    assert.deepEqual([...form.querySelectorAll('.contribution-bounds span')].map(label =>
+        Number(label.textContent.match(/\d+/)[0])), [0, 5, 10, 15, 20, 25]);
+    const note = form.querySelector('.contribution-impact');
+    assert.equal(note.hidden, true);
+    point.click();
+    assert.equal(slider.value, '10');
+    assert.equal(input.value, '45');
+    assert.equal(point.getAttribute('aria-pressed'), 'true');
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, 'Pomůžete uhradit <pronájem sálu>.');
+    assert.equal(note.childElementCount, 0);
+    slider.value = '11';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(input.value, '50');
+    assert.equal(note.hidden, true);
+    await session.removeTicket(0, true);
+    session.addTicket({ fields: [{ price: 5, currency_code: 'CZK' }] });
+    const marks = form.querySelectorAll('.contribution-options button');
+    assert.equal(marks.length, 3);
+    slider.value = '9';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(input.value, '1');
+    assert.equal(slider.value, '9');
+    assert.equal(note.hidden, true);
+    assert.equal(form.querySelector('.contribution-options [aria-pressed="true"]'), null);
+});
+
+test('both mode keeps off-step or out-of-range levels selectable as separate buttons', t => {
+    const { form, input } = setup(t, false, {
+        presentation: 'both', basis: 'fixed', allowCustom: false,
+        presets: [25, 70, 200], max: 150, step: 25, showSliderPoints: true,
+        impact: { 70: 'Pomůžete s materiálem.' },
+    });
+    assert.deepEqual([...form.querySelectorAll('[data-rate]')].map(button => button.dataset.rate), ['25', '70', '200']);
+    const ticks = form.querySelectorAll('.contribution-ticks span');
+    assert.equal(ticks.length, 3);
+    assert.equal(Number(ticks[1].style.getPropertyValue('--contribution-position')), 25 / 150);
+    form.querySelector('[data-rate="70"]').click();
+    assert.equal(input.value, '70');
+    assert.equal(form.querySelector('.contribution-impact').textContent, 'Pomůžete s materiálem.');
+});
+
+test('required contribution focuses visible choices and keeps manual editing stable', t => {
+    const { session, form, input, enter } = setup(t, true);
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    const slider = form.querySelector('input[type="range"]');
+    const edit = form.querySelector('.contribution-edit');
+    const custom = input.closest('.contribution-custom');
+    assert.equal(input.required, false);
+    assert.equal(custom.hidden, true);
+    assert.equal(FormValidator.validateAndShowErrors(form, session.formModel, session), false);
+    assert.equal(document.activeElement, slider);
+    edit.click();
+    assert.equal(document.activeElement, input);
+    assert.equal(input.required, true);
+    enter('43,5');
+    edit.click();
+    assert.equal(custom.hidden, false);
+    enter('43');
+    assert.equal(session.state.totalPrice, 493);
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert.equal(document.activeElement, edit);
+    assert.equal(custom.hidden, true);
+    assert.match(form.querySelector('output').value, /43/);
+    edit.click();
+    assert.equal(input.value, '43');
+    slider.value = '10';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(custom.hidden, true);
+    assert.equal(session.state.totalPrice, 495);
+});
+
+test('only committing a customizable slider maximum opens and selects the amount', t => {
+    const { session, form, input, enter } = setup(t, true);
+    session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
+    const slider = form.querySelector('input[type="range"]');
+    const custom = input.closest('.contribution-custom');
+    const move = value => {
+        slider.value = String(value);
+        slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    const commit = () => slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+    move(20);
+    assert.equal(input.value, '90');
+    assert.equal(custom.hidden, true);
+    move(19);
+    commit();
+    assert.equal(custom.hidden, true);
+    move(20);
+    commit();
+    assert.equal(custom.hidden, false);
+    assert.equal(input.required, true);
+    assert.equal(document.activeElement, input);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 2]);
+    enter('120');
+    form.querySelector('.contribution-edit').click();
+    assert.equal(session.state.totalPrice, 570);
+    assert.equal(custom.hidden, true);
+    move(10);
+    move(20);
+    commit();
+    assert.equal(document.activeElement, input);
+    assert.equal(input.value, '90');
+});
+
+test('a fixed preset at the maximum stays a preset until the slider is committed', t => {
+    const { form, input } = setup(t, false, {
+        presentation: 'both', basis: 'fixed', allowCustom: true,
+        presets: [25, 50], max: 50, step: 5, showSliderPoints: true,
+    });
+    const slider = form.querySelector('input[type="range"]');
+    const custom = input.closest('.contribution-custom');
+    form.querySelector('[data-rate="50"]').click();
+    assert.equal(input.value, '50');
+    assert.equal(custom.hidden, true);
+    form.querySelector('[data-rate="25"]').click();
+    slider.value = '50';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(input.value, '50');
+    assert.equal(document.activeElement, input);
+    form.querySelector('.contribution-skip').click();
+    assert.equal(input.value, '');
+    assert.equal(custom.hidden, true);
 });

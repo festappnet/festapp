@@ -101,6 +101,36 @@ BEGIN
    WHERE o.id=oid AND o.price=12 AND o.currency_code='CZK' AND x.ticket IS NOT NULL AND x.product IS NULL),
    'Productless applications keep their identity and use the checkout currency fallback');
  UPDATE public.form_fields SET is_required=true WHERE form=fm AND product_type=pt;
+ PERFORM public.validate_contribution_settings_internal(
+  '{"presentation":"slider","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":5,"showSliderPoints":true,"impact":{"10":"Help with the hall"}}');
+ FOREACH invalid_value IN ARRAY ARRAY[
+  '{"presentation":"slider","basis":"percent","allowCustom":false,"presets":[5,11,15],"max":25,"step":5,"showSliderPoints":true}'::jsonb,
+  '{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":30,"step":10,"impact":{"11":"Missing level"}}'::jsonb,
+  '{"presentation":"presets","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":30,"step":10,"impact":{"10":{"value":"Not plain text"}}}'::jsonb
+ ] LOOP
+  BEGIN
+   PERFORM public.validate_contribution_settings_internal(invalid_value);
+   RAISE EXCEPTION 'Invalid contribution configuration was accepted';
+  EXCEPTION WHEN raise_exception THEN
+   IF position('INVALID_CONTRIBUTION_SETTINGS' in SQLERRM)=0 THEN RAISE; END IF;
+  END;
+ END LOOP;
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"presets","basis":"percent","allowCustom":false,"presets":[5,10,15],"max":25,"step":1}}' WHERE id=contribution_id;
+ PERFORM assert_true(public.form_requires_contribution_client_internal(fm,'["contribution_v1"]'),'Configured contribution requires the new read capability');
+ PERFORM assert_true(NOT public.form_requires_contribution_client_internal(fm,'["contribution_v1","contribution_settings_v1"]'),'Configured contribution can load for the new client');
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Arbitrary amount is refused without custom input');
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'140'),gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Five percent of 2800 CZK is accepted: '||result::text);
+ UPDATE public.form_fields SET data='{"contribution":{"presentation":"slider","basis":"fixed","allowCustom":false,"presets":[10,20,30],"max":100,"step":10}}' WHERE id=contribution_id;
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,errorCode}','CONTRIBUTION_NOT_OFFERED','Fixed slider refuses an off-step amount');
+ result:=public.create_ticket_order_client_sync_v1(jsonb_set(charged,ARRAY['fields','0',contribution_id::text],'20'),gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Fixed slider accepts an offered step: '||result::text);
+ UPDATE public.form_fields SET data=jsonb_set(data,'{contribution,allowCustom}','true') WHERE id=contribution_id;
+ result:=public.create_ticket_order_client_sync_v1(charged,gen_random_uuid(),client);
+ PERFORM assert_eq(result#>>'{data,code}','200','Custom amount is accepted when configured: '||result::text);
+ UPDATE public.form_fields SET data=NULL WHERE id=contribution_id;
  UPDATE public.form_fields SET is_required=false WHERE id=contribution_id;
  PERFORM assert_true(public.form_contribution_internal(fm,NULL) IS NULL,'Optional contribution may be omitted');
  PERFORM assert_true(public.form_contribution_internal(fm,jsonb_build_array(jsonb_build_object(contribution_id,0))) IS NULL,'Zero skips optional contribution');

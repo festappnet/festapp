@@ -6,15 +6,67 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/inventory/views/inventory_strings.dart';
 
 class FormStrings {
+  static String get contributionCustom => 'FormContribution.custom'.tr();
+  static String get contributionDone => 'FormContribution.done'.tr();
+  static String contributionRateOf(String percent, String subtotal) =>
+      'FormContribution.rateOf'.tr(namedArgs: {'percent': percent, 'subtotal': subtotal});
   static String newsletter(String key) => 'FormNewsletter.$key'.tr();
   static String newsletterConsent(String organizer) =>
       'FormNewsletter.consent'.tr(namedArgs: {'organizer': organizer});
+  static String get contributionOrderScope =>
+      'FormContribution.orderScope'.tr();
+  static String get contributionCustomSliderHint =>
+      'FormContribution.customSliderHint'.tr();
+  static String get contributionShowSliderPoints =>
+      'FormContribution.showSliderPoints'.tr();
+  static String get contributionImpact =>
+      'FormContribution.impact'.tr();
+  static String get contributionPurpose =>
+      'FormContribution.purpose'.tr();
+  static String get contributionInvalidPoints =>
+      'FormContribution.invalidPoints'.tr();
+  static String get contributionImpactTooLong =>
+      'FormContribution.impactTooLong'.tr();
+  static String get contributionRestricted =>
+      'FormContribution.restricted'.tr();
+  static String get contributionUnavailable =>
+      'FormContribution.unavailable'.tr();
+  static String get contributionFixedAmount =>
+      'FormContribution.fixedAmount'.tr();
+  static String get contributionSettings =>
+      'FormContribution.settings'.tr();
+  static String get contributionPresentation =>
+      'FormContribution.presentation'.tr();
+  static String get contributionPresets =>
+      'FormContribution.presets'.tr();
+  static String get contributionSlider =>
+      'FormContribution.slider'.tr();
+  static String get contributionBoth =>
+      'FormContribution.both'.tr();
+  static String get contributionCalculation =>
+      'FormContribution.calculation'.tr();
+  static String get contributionPercentage =>
+      'FormContribution.percentage'.tr();
+  static String get contributionFixed =>
+      'FormContribution.fixed'.tr();
+  static String get contributionAllowCustom =>
+      'FormContribution.allowCustom'.tr();
+  static String get contributionLevels =>
+      'FormContribution.levels'.tr();
+  static String get contributionMax =>
+      'FormContribution.max'.tr();
+  static String get contributionStep =>
+      'FormContribution.step'.tr();
+  static String contributionInvalidLevels(String limit) =>
+      'FormContribution.invalidLevels'.tr(namedArgs: {'limit': limit});
+  static String contributionInvalidRange(String limit) =>
+      'FormContribution.invalidRange'.tr(namedArgs: {'limit': limit});
   static String get contribution =>
       'FormContribution.label'.tr();
   static String get contributionOptionalLabel =>
       'FormContribution.optionalLabel'.tr();
-  static String get contributionAdjustPercent =>
-      'FormContribution.adjustPercent'.tr();
+  static String get contributionPercent =>
+      'FormContribution.percent'.tr();
   static String get contributionWholeCzk => 'FormContribution.wholeCzk'.tr();
   static String get contributionBasis => 'FormContribution.basis'.tr();
   static String get contributionAmount =>

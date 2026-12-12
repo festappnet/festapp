@@ -113,6 +113,7 @@ class FormHolder {
         'form_pages_v1',
         'product_buyer_fields_v1',
         'contribution_v1',
+        'contribution_settings_v1',
       ],
       if (formRevision != null) 'form_revision': formRevision,
     };
@@ -344,6 +345,9 @@ class FormHolder {
       );
     } else {
       return FieldHolder(
+        contributionSettings: fieldType == FormMetadata.fieldTypeContribution
+            ? ContributionSettings.fromData(ffm.data)
+            : ContributionSettings.defaults,
         isHidden: ffm.isHidden == true,
         id: ffm.id!,
         fieldType: ffm.type!,

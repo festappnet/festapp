@@ -8,7 +8,7 @@ class DescriptionWithEdit extends StatelessWidget {
     this.defaultDescription, required this.onDescriptionChanged, required this.occasionId});
   final String description;
   final String? defaultDescription;
-  final int occasionId;
+  final int? occasionId;
   final ValueChanged<String> onDescriptionChanged;
   @override Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
