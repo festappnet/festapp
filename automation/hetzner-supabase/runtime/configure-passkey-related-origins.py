@@ -5,6 +5,7 @@ import argparse
 import copy
 import fcntl
 import importlib.util
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -44,10 +45,14 @@ class RejectRedirect(urllib.request.HTTPRedirectHandler):
 
 def verify_discovery():
     url = RP_ORIGIN + '/.well-known/webauthn'
-    with urllib.request.build_opener(RejectRedirect()).open(url, timeout=10) as response:
-        guard.require(response.geturl() == url and response.headers.get_content_type() == 'application/json',
-                      'Passkey discovery must be on the existing relying party domain.')
-        payload = json.loads(response.read(4096))
+    request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    try:
+        with urllib.request.build_opener(RejectRedirect()).open(request, timeout=10) as response:
+            guard.require(response.geturl() == url and response.headers.get_content_type() == 'application/json',
+                          'Passkey discovery must be on the existing relying party domain.')
+            payload = json.loads(response.read(4096))
+    except (OSError, ValueError):
+        raise RuntimeError('Could not verify the public relying party discovery document.') from None
     guard.require(payload == {'origins': list(ORIGINS)}, 'Public passkey discovery does not match the reviewed origins.')
 
 
@@ -69,10 +74,14 @@ def verify_container(model, container):
                   'Unexpected Auth relying party or database.')
 
 
-def probe_auth():
+def probe_auth(container):
+    networks = container['NetworkSettings']['Networks']
+    guard.require(len(networks) == 1, 'Expected one network for the canonical Auth container.')
+    address = IPv4Address(next(iter(networks.values()))['IPAddress'])
+    health = f'http://{address}:9999/health'
     for _ in range(25):
         try:
-            with urllib.request.urlopen('http://127.0.0.1:8000/auth/v1/health', timeout=2) as response:
+            with urllib.request.urlopen(health, timeout=2) as response:
                 if response.status == 200:
                     return
         except OSError:
@@ -127,20 +136,20 @@ def run(apply):
                 os.fchmod(pending.fileno(), stat.S_IMODE(metadata.st_mode))
             os.replace(pending.name, env_path)
 
-        def recreate():
+        def recreate(model):
             guard.command(compose + ['up', '-d', '--no-deps', '--no-build', '--pull', 'never', '--force-recreate', 'auth'], environment)
-            probe_auth()
+            running = auth_container()
+            verify_container(model, running)
+            probe_auth(running)
 
         try:
             write_env(updated)
             guard.require(json.loads(guard.command(model_command, environment)) == expected, 'Installed model changed unexpectedly.')
-            recreate()
-            verify_container(expected, auth_container())
+            recreate(expected)
         except Exception:
             write_env(original)
             try:
-                recreate()
-                verify_container(before, auth_container())
+                recreate(before)
             except Exception:
                 raise RuntimeError('Auth rollback needs operator recovery. Email remains paused.') from None
             raise RuntimeError('Auth configuration was restored. Email remains paused.') from None
