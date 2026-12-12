@@ -1,11 +1,16 @@
 CREATE OR REPLACE FUNCTION public.newsletter_audience_internal(c public.newsletter_campaigns,p_identity jsonb)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- WITH candidates AS (
-  SELECT DISTINCT ON (contact.email_digest) x.order_id,contact.email AS address,encode(contact.email_digest,'hex') digest
+ WITH sources AS (
+  SELECT x.order_id,NULL::uuid external_id,contact.email,contact.email_digest,contact.consented_at
   FROM public.form_newsletter_consents x CROSS JOIN LATERAL
    public.newsletter_contact_internal(x.order_id,c.form_ids,c.occasion,c.unit_id,p_identity) contact
   WHERE x.form_id=ANY(c.form_ids) AND x.unit_id=c.unit_id
-  ORDER BY contact.email_digest,contact.consented_at DESC,x.order_id DESC
+  UNION ALL
+  SELECT NULL,e.id,e.email,e.email_digest,e.consented_at
+  FROM public.newsletter_external_eligible_internal(c.unit_id,p_identity) e WHERE c.include_external
+ ), candidates AS (
+  SELECT DISTINCT ON (email_digest) order_id,external_id,email AS address,encode(email_digest,'hex') digest
+  FROM sources ORDER BY email_digest,consented_at DESC,order_id DESC NULLS LAST
  )
  SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY lower(r.address),r.digest),'[]'::jsonb) FROM candidates r;
 $$;
@@ -14,7 +19,7 @@ REVOKE ALL ON FUNCTION public.newsletter_audience_internal(public.newsletter_cam
 CREATE OR REPLACE FUNCTION public.newsletter_campaign_summary_internal(c public.newsletter_campaigns)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('id',c.id,'title',c.title,'revision',c.revision,'state',c.state,
-  'formIds',c.form_ids,'senderId',c.sender_id,'queuedAt',c.queued_at,
+  'formIds',c.form_ids,'includeExternal',c.include_external,'senderId',c.sender_id,'queuedAt',c.queued_at,
   'counts',coalesce((
    SELECT jsonb_object_agg(state,total) FROM (
     SELECT CASE WHEN r.message_id IS NOT NULL THEN coalesce(public.email_reporting_state(m),'unavailable')
@@ -38,7 +43,7 @@ BEGIN
   VALUES(c.id,run.id,extensions.digest(lower(p_email),'sha256'),true,run.id) RETURNING * INTO r;
  ELSE
   UPDATE public.newsletter_recipients SET run_id=run.id
-   WHERE campaign_id=c.id AND NOT test AND order_id=p_order AND email_digest=extensions.digest(lower(p_email),'sha256')
+   WHERE campaign_id=c.id AND NOT test AND order_id IS NOT DISTINCT FROM p_order AND email_digest=extensions.digest(lower(p_email),'sha256')
     AND message_id IS NULL AND skipped_at IS NULL RETURNING * INTO STRICT r;
   INSERT INTO public.newsletter_unsubscribe_tokens(token_digest,unit_id,email_digest)
   VALUES(extensions.digest(public.newsletter_token_internal(r.id),'sha256'),c.unit_id,r.email_digest);
@@ -80,13 +85,13 @@ BEGIN
  IF p_first THEN wave:=original; END IF;
  FOR candidate IN
   WITH pending AS MATERIALIZED (
-   SELECT id,order_id,email_digest FROM public.newsletter_recipients
+   SELECT id,order_id,external_id,email_digest FROM public.newsletter_recipients
    WHERE campaign_id=c.id AND NOT test AND message_id IS NULL AND skipped_at IS NULL
      AND retry_at<=statement_timestamp()
    ORDER BY retry_at,id LIMIT slots
   )
   SELECT r.id,r.order_id,contact.email FROM pending r
-  LEFT JOIN LATERAL public.newsletter_contact_internal(r.order_id,c.form_ids,c.occasion,c.unit_id,identity) contact
+  LEFT JOIN LATERAL public.newsletter_frozen_contact_internal(c,identity,r.order_id,r.external_id) contact
     ON contact.email_digest=r.email_digest
  LOOP
   IF candidate.email IS NULL THEN
@@ -146,7 +151,7 @@ REVOKE ALL ON FUNCTION public.continue_newsletters_internal() FROM PUBLIC,anon,a
 CREATE OR REPLACE FUNCTION public.newsletter_command(p_actor uuid,p_occasion bigint,p_action text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE o public.occasions; c public.newsletter_campaigns; a public.newsletter_delivery_activation;
- v_campaign_id uuid; command_id uuid; forms bigint[]; sender uuid; recipient text; audience jsonb;
+ v_campaign_id uuid; command_id uuid; forms bigint[]; use_external boolean; sender uuid; recipient text; audience jsonb;
  render_context jsonb; identity jsonb; binding text; v_title text; run public.newsletter_runs;
  remaining integer; preferred_sender uuid; mask bytea; audience_count integer; confirmation_key text;
 BEGIN
@@ -167,6 +172,12 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(o.unit);
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=o.organization FOR SHARE;
+ IF p_action IN ('contacts','importContacts','removeContact') THEN
+  IF identity IS NULL OR NOT public.newsletter_collection_enabled_internal(o.features) THEN
+   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
+  END IF;
+  RETURN public.newsletter_external_command_internal(p_actor,o.unit,identity,p_action,p_input);
+ END IF;
  IF p_action='list' OR (p_action='save' AND NOT p_input?'senderId') THEN
   SELECT d.id INTO preferred_sender FROM public.organizer_email_senders d
    LEFT JOIN public.organizer_email_sender_defaults prefs ON prefs.unit_id=d.unit_id
@@ -176,6 +187,8 @@ BEGIN
  IF p_action='list' THEN
   RETURN jsonb_build_object('available',a.organization IS NOT NULL AND identity IS NOT NULL AND public.newsletter_collection_enabled_internal(o.features),
    'preferredSenderId',preferred_sender,'verified',identity IS NOT NULL,'maxRecipients',public.newsletter_remaining_internal(a,p_actor,o.unit),'defaultFrom',a.default_from,
+   'externalCount',CASE WHEN identity IS NOT NULL AND public.newsletter_collection_enabled_internal(o.features)
+     THEN (SELECT count(*) FROM public.newsletter_external_eligible_internal(o.unit,identity)) ELSE 0 END,
    'forms',coalesce((SELECT jsonb_agg(jsonb_build_object('id',f.id,'title',f.title) ORDER BY f.id) FROM public.forms f
     WHERE f.occasion=o.id AND public.normalize_form_metadata_internal(f.data)#>'{newsletter,enabled}'='true'::jsonb),'[]'),
    'campaigns',coalesce((SELECT jsonb_agg(public.newsletter_campaign_summary_internal(camp) ORDER BY camp.created_at DESC) FROM
@@ -206,9 +219,16 @@ BEGIN
   -- must preserve the original choice, including an older platform draft.
   sender:=CASE WHEN p_input?'senderId' THEN (p_input->>'senderId')::uuid
     WHEN c.id IS NULL THEN preferred_sender ELSE c.sender_id END;
-  SELECT array_agg(DISTINCT value::bigint ORDER BY value::bigint) INTO forms
+  IF jsonb_typeof(p_input->'formIds') IS DISTINCT FROM 'array'
+    OR (p_input?'includeExternal' AND jsonb_typeof(p_input->'includeExternal')<>'boolean') THEN
+   RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_draft';
+  END IF;
+  -- Older clients omit the external source when editing a mixed campaign.
+  use_external:=coalesce((p_input->>'includeExternal')::boolean,c.include_external,false);
+  SELECT coalesce(array_agg(DISTINCT value::bigint ORDER BY value::bigint),'{}'::bigint[]) INTO forms
    FROM jsonb_array_elements_text(p_input->'formIds') x(value);
-  IF v_title IS NULL OR length(v_title) NOT BETWEEN 1 AND 160 OR coalesce(cardinality(forms),0) NOT BETWEEN 1 AND 30
+  IF v_title IS NULL OR length(v_title) NOT BETWEEN 1 AND 160 OR cardinality(forms)>30
+   OR (cardinality(forms)=0 AND NOT use_external)
    OR EXISTS(SELECT 1 FROM unnest(forms) f(id) WHERE NOT EXISTS(SELECT 1 FROM public.forms z WHERE z.id=f.id AND z.occasion=o.id))
    OR (sender IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.organizer_email_senders d
       WHERE d.id=sender AND d.unit_id=o.unit AND d.verified_at IS NOT NULL AND d.disabled_at IS NULL AND d.allow_newsletter))
@@ -218,14 +238,14 @@ BEGIN
   END IF;
   IF c.id IS NULL THEN
    IF coalesce((p_input->>'revision')::int,0)<>0 THEN RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft'; END IF;
-   INSERT INTO public.newsletter_campaigns(id,occasion,organization,unit_id,actor,title,form_ids,sender_id,content_hash,content)
-   VALUES(v_campaign_id,o.id,o.organization,o.unit,p_actor,v_title,forms,sender,p_input->>'contentHash',p_input->'content')
+   INSERT INTO public.newsletter_campaigns(id,occasion,organization,unit_id,actor,title,form_ids,include_external,sender_id,content_hash,content)
+   VALUES(v_campaign_id,o.id,o.organization,o.unit,p_actor,v_title,forms,use_external,sender,p_input->>'contentHash',p_input->'content')
    ON CONFLICT DO NOTHING RETURNING * INTO c;
    IF c.id IS NULL THEN RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft'; END IF;
   ELSIF c.state<>'draft' OR c.revision IS DISTINCT FROM (p_input->>'revision')::int THEN
    RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft';
   ELSE
-   UPDATE public.newsletter_campaigns z SET title=v_title,form_ids=forms,sender_id=sender,
+   UPDATE public.newsletter_campaigns z SET title=v_title,form_ids=forms,include_external=use_external,sender_id=sender,
     content_hash=p_input->>'contentHash',content=p_input->'content',revision=c.revision+1,
     preview_hash=NULL,previewed_at=NULL WHERE z.id=c.id RETURNING * INTO c;
   END IF;
@@ -263,7 +283,7 @@ BEGIN
  IF render_context IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_delivery_disabled'; END IF;
  IF p_action IN ('preview','confirm') THEN
   audience:=public.newsletter_audience_internal(c,identity);
-  binding:=encode(extensions.digest(jsonb_build_array(p_actor,c.id,c.revision,c.content_hash,c.form_ids,
+  binding:=encode(extensions.digest(jsonb_build_array(p_actor,c.id,c.revision,c.content_hash,c.form_ids,c.include_external,
     c.sender_id,render_context,audience)::text,'sha256'),'hex');
   IF p_action='preview' THEN
    UPDATE public.newsletter_campaigns z SET preview_hash=binding,previewed_at=clock_timestamp() WHERE z.id=c.id;
@@ -312,8 +332,8 @@ BEGIN
  ELSE
   UPDATE public.newsletter_campaigns z SET state='queued',queued_at=clock_timestamp(),confirm_id=command_id,
    actor=p_actor,preview_hash=confirmation_key,next_batch_at=clock_timestamp() WHERE z.id=c.id RETURNING * INTO c;
-  INSERT INTO public.newsletter_recipients(campaign_id,run_id,order_id,email_digest)
-   SELECT c.id,run.id,x.order_id,decode(x.digest,'hex') FROM jsonb_to_recordset(audience) AS x(order_id bigint,digest text);
+  INSERT INTO public.newsletter_recipients(campaign_id,run_id,order_id,external_id,email_digest)
+   SELECT c.id,run.id,x.order_id,x.external_id,decode(x.digest,'hex') FROM jsonb_to_recordset(audience) AS x(order_id bigint,external_id uuid,digest text);
   PERFORM public.advance_newsletter_internal(c,true);
   SELECT * INTO STRICT c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id;
  END IF;

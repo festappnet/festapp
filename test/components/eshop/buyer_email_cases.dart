@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
 import 'package:fstapp/components/eshop/db_orders.dart';
@@ -12,6 +13,7 @@ import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
+import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -674,6 +676,131 @@ void main() {
     expect(confirmation?['excludedRecipientMask'], '0101');
     expect(confirmation?['previewKey'], 'approved');
     expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
+  });
+
+  testWidgets('newsletter imports consent records and previews without forms', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final external = <Map<String, dynamic>>[];
+    var imports = 0;
+    var sends = 0;
+    Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
+      switch (input['action']) {
+        case 'list':
+          return {
+            'available': true,
+            'verified': true,
+            'externalCount': external.length,
+            'forms': [],
+          };
+        case 'contacts':
+          return {'contacts': external, 'total': external.length};
+        case 'importContacts':
+          imports++;
+          expect(input['consentConfirmed'], isTrue);
+          expect(input['contacts'], [
+            {
+              'email': 'reader@example.invalid',
+              'consentedAt': '2025-03-20T00:00:00.000Z',
+              'source': 'Sign-up archive',
+            },
+          ]);
+          external.add({
+            ...(input['contacts'] as List).single as Map<String, String>,
+            'id': 'external-contact',
+          });
+          return {'added': 1, 'skipped': 0};
+        case 'save':
+          expect(input['includeExternal'], isTrue);
+          expect(input['formIds'], isEmpty);
+          return {
+            ...input,
+            'id': input['campaignId'],
+            'state': 'draft',
+            'revision': 1,
+          };
+        case 'preview':
+          return {
+            'recipientList': ['reader@example.invalid'],
+            'count': 1,
+            'previewKey': 'external-preview',
+            'preview': {
+              'from': 'platform@example.invalid',
+              'subject': 'Concert programme',
+              'html': '<p>The programme is ready.</p>',
+            },
+          };
+        case 'confirm':
+          sends++;
+          throw StateError('The test must not send a newsletter');
+        default:
+          throw StateError('Unexpected newsletter action');
+      }
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: NewsletterDialog(occasionId: 42, command: command),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(newsletterContactsText('noForms')), findsOneWidget);
+    await tap(tester, newsletterContactsText('manage'));
+    await tap(tester, newsletterContactsText('add'));
+    final addresses = find.widgetWithText(
+      TextField,
+      newsletterContactsText('addresses'),
+    );
+    await tester.enterText(
+      addresses,
+      'email,consented_at,consent_source\nreader@example.invalid,2025-02-31,Sign-up archive',
+    );
+    final submit = find.widgetWithText(
+      FilledButton,
+      newsletterContactsText('import'),
+    );
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tap(tester, newsletterContactsText('confirmConsent'));
+    await tap(tester, newsletterContactsText('import'));
+    expect(imports, 0);
+    await tester.enterText(
+      addresses,
+      'email,consented_at,consent_source\nreader@example.invalid,2025-03-20,Sign-up archive',
+    );
+    await tap(tester, newsletterContactsText('import'));
+    expect(imports, 1);
+    expect(find.text('reader@example.invalid'), findsOneWidget);
+    await tester.tap(find.byTooltip(CommonStrings.close).last);
+    await tester.pumpAndSettle();
+    await tap(tester, newsletterContactsText('title'));
+    await tester.enterText(find.byType(TextField).first, 'Concert programme');
+    await editor(
+      tester,
+      subject: true,
+    ).controller.pasteHtml('<p>Concert programme</p>');
+    await editor(
+      tester,
+      subject: false,
+    ).controller.pasteHtml('<p>The programme is ready.</p>');
+    await tester.pump();
+    await tap(tester, newsletterText('preview'));
+    expect(find.text('reader@example.invalid'), findsOneWidget);
+    await tap(tester, 'reader@example.invalid');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, newsletterText('send')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(sends, 0);
   });
 
   test('Orders read retains a standalone product without a ticket', () async {

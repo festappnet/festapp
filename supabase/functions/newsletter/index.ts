@@ -25,9 +25,20 @@ const isUUID = (v: unknown) =>
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const keys: Record<string, string[]> = {
   list: [],
+  contacts: ["offset", "search"],
+  importContacts: ["contacts", "consentConfirmed"],
+  removeContact: ["contactId"],
   get: ["campaignId"],
   stop: ["campaignId"],
-  save: ["campaignId", "revision", "title", "formIds", "senderId", "draft"],
+  save: [
+    "campaignId",
+    "revision",
+    "title",
+    "formIds",
+    "includeExternal",
+    "senderId",
+    "draft",
+  ],
   preview: ["campaignId", "revision"],
   test: ["campaignId", "revision", "requestId"],
   confirm: [
@@ -93,6 +104,26 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "contacts" &&
+      (("offset" in payload &&
+        (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
+          payload.offset > 2147483647)) ||
+        ("search" in payload &&
+          (typeof payload.search !== "string" ||
+            payload.search.length > 254)))) ||
+    (action === "removeContact" && !isUUID(payload.contactId)) ||
+    (action === "importContacts" &&
+      (payload.consentConfirmed !== true || !Array.isArray(payload.contacts) ||
+        payload.contacts.length < 1 || payload.contacts.length > 100 ||
+        !payload.contacts.every((row: unknown) =>
+          !!row && typeof row === "object" &&
+          Object.keys(row).length === 3 &&
+          "email" in row && typeof row.email === "string" &&
+          "source" in row && typeof row.source === "string" &&
+          "consentedAt" in row && typeof row.consentedAt === "string"
+        )))
+  ) return invalid();
+  if (
     action === "confirm" && (!Number.isSafeInteger(payload.confirmedCount) ||
       payload.confirmedCount < 1 ||
       ("excludedRecipientMask" in payload &&
@@ -106,7 +137,10 @@ Deno.serve(async (req) => {
       if (
         !draft || typeof payload.title !== "string" ||
         payload.title.length > 160 ||
-        !Array.isArray(payload.formIds) || payload.formIds.length < 1 ||
+        ("includeExternal" in payload &&
+          typeof payload.includeExternal !== "boolean") ||
+        !Array.isArray(payload.formIds) ||
+        (payload.formIds.length < 1 && payload.includeExternal !== true) ||
         payload.formIds.length > 30 ||
         !payload.formIds.every((id: unknown) =>
           typeof id === "number" && Number.isSafeInteger(id) && id > 0

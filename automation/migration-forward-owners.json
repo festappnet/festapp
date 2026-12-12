@@ -2222,7 +2222,8 @@
     },
     {
       "migration": "20261212180000_newsletter_recipient_review.sql",
-      "active": true,
+      "sha256": "c0e35e95bc948f29e8ad183e47ee769fbc1baaf10806e8425f5738ec238320df",
+      "checkSources": true,
       "header": "-- Scope newsletter navigation, prefer verified senders and bind recipient selections to previews.",
       "sources": [
         "newsletter/navigation.sql",
@@ -2281,6 +2282,16 @@
           "public.get_order_admin_detail(bigint,bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261212210000_newsletter_external_contacts.sql",
+      "active": true,
+      "header": "-- Bind imported newsletter consent to the verified organizer and freeze its source through delivery.",
+      "sources": [
+        "newsletter/external_contacts.sql",
+        "newsletter/commands.sql",
+        "newsletter/delivery.sql"
+      ]
     }
   ]
 }
