@@ -46,6 +46,7 @@ import 'package:fstapp/widgets/buttons_helper.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/person_fields_strings.dart';
 import 'package:fstapp/components/timeline/schedule_timeline.dart';
+import 'package:fstapp/components/users/widgets/profile_field.dart';
 import 'package:fstapp/components/users/widgets/profile_place_field.dart';
 import 'package:fstapp/components/users/widgets/profile_legal_link.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -526,18 +527,7 @@ class _UserPageState extends State<UserPage> {
 
   Widget _profileDetail(String label, String value) {
     if (value.trim().isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(label, style: theme.textTheme.labelLarge),
-          const SizedBox(height: 4),
-          SelectableText(value, style: theme.textTheme.bodyLarge),
-        ],
-      ),
-    );
+    return ProfileField(label: label, value: value);
   }
 
   Future<void> _logout() async {
@@ -612,10 +602,7 @@ class _UserPageState extends State<UserPage> {
     return _buildStayDetailsCard(context);
   }
 
-  /// Simple accommodation field, rendered as a normal read-only profile row
-  /// (label + value with an underline, matching "I am" / "E-mail"). When a
-  /// place is assigned the value is a clickable link to it on the map;
-  /// otherwise it shows a "not specified" note.
+  /// Shows the assigned accommodation with a link to the map when available.
   Widget _buildAccommodationField(BuildContext context) {
     final place = userData?.accommodationPlace;
     return ProfilePlaceField(
