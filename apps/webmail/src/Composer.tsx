@@ -8,6 +8,7 @@ import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
 import { ScheduleSendPanel } from './ScheduleSendPanel';
+import { imageContentType } from './raster';
 import type { DraftMode, OpenDraftMode } from './draftWindows';
 import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
 
@@ -23,10 +24,11 @@ const LocalImage = Image.extend({
 
 type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
+type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
-  mobile: boolean;
+  mobile: boolean; timeZone?: string;
 };
 const recoveryEpochs = new Map<string, number>();
 const noRecipientQueries = { to: '', cc: '', bcc: '' };
@@ -52,7 +54,7 @@ export function clearRecoveries(userId: string) {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile, timeZone }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState<Message>(() => {
@@ -92,7 +94,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
   const dirty = useRef(Boolean(restored));
-  const uploadAction = useRef<(files: File[], inline: boolean) => Promise<void>>(async () => {});
+  const uploadInProgress = useRef(false);
+  const uploadAction = useRef<(files: File[], placement: UploadPlacement, position?: number) => Promise<void>>(async () => {});
   const imagePreviews = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -191,16 +194,19 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       handlePaste(_view, event) {
         const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
         if (!images.length) return false;
-        void uploadAction.current(images, true);
+        void uploadAction.current(images, 'inline');
         return true;
       },
-      handleDrop(_view, event) {
-        const files = Array.from(event.dataTransfer?.files ?? []);
-        if (!files.length) return false;
-        event.preventDefault();
-        event.stopPropagation();
-        void uploadAction.current(files, files.every((file) => file.type.startsWith('image/')));
-        return true;
+      handleDOMEvents: {
+        drop(view, event) {
+          const files = Array.from(event.dataTransfer?.files ?? []);
+          if (view.dragging || !files.length) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          void uploadAction.current(files, 'body-drop', target?.pos);
+          return true;
+        },
       },
     },
     onUpdate({ editor: body }) {
@@ -233,31 +239,42 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   }, [api, editor, mailbox.id, draft.id, draft.attachments]);
 
   useEffect(() => {
-    uploadAction.current = async (files, inline) => {
-      if (uploading || terminal.current || discardRevision.current !== null) return;
+    uploadAction.current = async (files, placement, position) => {
+      if (!files.length || uploadInProgress.current || fieldsDisabled || discardConfirmationOpen.current || terminal.current || !isActive()) return;
       const attachments = [...latest.current.attachments, ...files];
       if (attachments.length > MAX_ATTACHMENTS || attachments.reduce((total, file) => total + file.size, 0) > MAX_ATTACHMENT_BYTES) {
         setError(m.attachmentLimit);
         return;
       }
       setError();
+      uploadInProgress.current = true;
       setUploading(true);
+      let insertionDocument = editor?.state.doc;
+      let nextPosition = position;
       try {
         for (const file of files) {
           if (!isActive()) return;
+          const inline = placement === 'inline' || (placement === 'body-drop'
+            && Boolean(imageContentType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))));
+          if (!isActive()) return;
           const attachment = await api.upload(mailbox.id, file, inline);
           if (!isActive()) return;
-          const url = inline && attachment.cid ? await asDataUrl(file) : undefined;
+          const url = inline && attachment.cid ? await asDataUrl(file.slice(0, file.size, attachment.type)) : undefined;
           if (!isActive()) return;
           if (url && attachment.cid) imagePreviews.current.set(attachment.cid, url);
           update({ attachments: [...latest.current.attachments, attachment] });
           if (url && editor && !editor.isDestroyed) {
-            editor.chain().setTextSelection(editor.state.selection.to)
-              .setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
+            const at = editor.state.doc === insertionDocument ? nextPosition ?? editor.state.selection.to : editor.state.selection.to;
+            editor.commands.insertContentAt(at, { type: 'image', attrs: { src: url, alt: attachment.name, attachmentId: attachment.id } });
+            insertionDocument = editor.state.doc;
+            nextPosition = editor.state.selection.to;
           }
         }
       } catch (reason) { reportError(reason); }
-      finally { setUploading(false); }
+      finally {
+        uploadInProgress.current = false;
+        setUploading(false);
+      }
     };
   });
 
@@ -304,7 +321,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (terminal.current || uploading || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
+    if (terminal.current || uploadInProgress.current || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
         !canSendFrom || !finishRecipientQueries()) return;
     const sendAt = scheduleOpen ? scheduled : null;
     if (scheduleOpen && (!sendAt || sendAt.getTime() <= Date.now())) {
@@ -368,7 +385,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   }
 
   async function saveAndClose() {
-    if (uploading || terminal.current || discardRevision.current !== null || !finishRecipientQueries()) return;
+    if (uploadInProgress.current || terminal.current || discardRevision.current !== null || !finishRecipientQueries()) return;
     if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
       if (minimized) modeChanged(restoreMode);
       setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
@@ -392,7 +409,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   }
 
   async function discard() {
-    if (terminal.current || copying.current || uploading || conflict || missingDraft || !isActive()) return;
+    if (terminal.current || copying.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
     terminal.current = 'discarding';
     setDiscarding(true);
     discardConfirmationOpen.current = false;
@@ -481,10 +498,12 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   <form className="composer panel" onSubmit={send} onFocusCapture={(event) => {
     if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
         event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
-  }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
-    if (fieldsDisabled || uploading || minimized || !isActive() || !event.dataTransfer.files.length) return;
+  }} onDragOver={(event) => {
+    if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+  }} onDrop={(event) => {
+    if (event.defaultPrevented || !event.dataTransfer.files.length) return;
     event.preventDefault();
-    void uploadAction.current(Array.from(event.dataTransfer.files), false);
+    if (!minimized) void uploadAction.current(Array.from(event.dataTransfer.files), 'attachment');
   }}>
     <header className="panel-heading compose-heading">
       {minimized ? <button type="button" className="compose-title-action quiet" ref={restore}
@@ -553,8 +572,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       </div>
       <EditorContent editor={editor} className="editor-content" />
     </div>
-    <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = ''; }} />
-    <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ''; }} />
+    <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'attachment'); event.currentTarget.value = ''; }} />
+    <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'inline'); event.currentTarget.value = ''; }} />
     <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
@@ -579,7 +598,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
                 else setScheduleOpen(true);
               }}>
               <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m7 14 5-5 5 5" />
+                <path d="m7 10 5 5 5-5" />
               </svg>
             </button>
           </div>
@@ -614,7 +633,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
           )}
         </button>
       </div>
-      {scheduleOpen && <ScheduleSendPanel id={scheduleId} selection={scheduled} disabled={sendDisabled} busy={sending}
+      {scheduleOpen && <ScheduleSendPanel id={scheduleId} selection={scheduled} disabled={sendDisabled} busy={sending} configuredTimeZone={timeZone}
         expired={scheduleExpired} cancel={() => closeSchedule(true)} select={(value) => {
           setScheduled(value);
           setScheduleExpired(false);

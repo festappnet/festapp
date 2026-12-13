@@ -45,7 +45,7 @@ test('public config does not leak service credentials and invalid storage auth f
 
 test('a configured mail origin identifies only its own organization', async () => {
   const organizations = [
-    { id: 8, name: 'Velehrad', mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+    { id: 8, name: 'Velehrad', mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org', timeZone: 'Europe/Prague' },
     { id: 3, name: 'Vstupenky', mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
   ];
   const env = { SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public',

@@ -21,6 +21,9 @@ try {
   }
   if (brandName) matchingHost[0].brandName = brandName;
   else delete matchingHost[0].brandName;
+  const timeZone = process.env.WEBMAIL_TIME_ZONE?.trim();
+  if (timeZone) matchingHost[0].timeZone = new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
+  else delete matchingHost[0].timeZone;
 
   // Read the same generated colors used by Flutter administration, including its resolved light background.
   const theme = readFileSync(new URL('../../lib/theme_config.dart', import.meta.url), 'utf8');
