@@ -324,16 +324,15 @@ try {
     await activeEditor.getByLabel('Text zprávy').fill('Podklady pro sobotní setkání.');
     if (viewport.width >= 500) {
       assert.equal(await page.locator('main.workspace').getAttribute('inert'), null);
-      await activeEditor.getByRole('button', { name: 'Přesunout koncept vlevo' }).click();
-      await page.locator('.dock-left').waitFor();
-      await activeEditor.getByRole('button', { name: 'Přesunout koncept vpravo' }).click();
-      await activeEditor.getByRole('button', { name: 'Zvětšit koncept' }).click();
+      assert.equal(await activeEditor.getByRole('button', { name: /Přesunout koncept/ }).count(), 0);
+      const titleBar = activeEditor.getByRole('button', { name: 'Zvětšit koncept Poznámky k programu' });
+      assert.ok((await titleBar.boundingBox()).width > 350);
+      await titleBar.click({ position: { x: 20, y: 15 } });
       const enlarged = page.getByRole('dialog', { name: 'Poznámky k programu' });
       await enlarged.getByRole('button', { name: 'Sbalit koncept' }).click();
       await page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).click();
-      await enlarged.getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
-      await activeEditor.getByRole('heading', { name: 'Poznámky k programu' }).dblclick();
-      await enlarged.getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
+      await enlarged.getByRole('button', { name: 'Zmenšit koncept Poznámky k programu' }).click({ position: { x: 20, y: 15 } });
+      await activeEditor.waitFor();
     } else {
       const mobileEditor = page.getByRole('dialog', { name: 'Poznámky k programu' });
       await mobileEditor.waitFor();

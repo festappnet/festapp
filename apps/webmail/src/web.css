@@ -196,9 +196,7 @@ textarea { min-height: 80px; resize: vertical; }
 .settings .rule { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .settings fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .settings-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.compose-dock { position: fixed; bottom: 0; z-index: 5; width: min(600px, calc(100% - 24px)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; align-items: end; }
-.dock-right { right: 12px; }
-.dock-left { left: 12px; }
+.compose-dock { position: fixed; right: 12px; bottom: 0; z-index: 5; width: min(600px, calc(100% - 24px)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; align-items: end; }
 .draft-window { width: 100%; pointer-events: auto; order: -1; }
 .draft-window[hidden], .compose-body[hidden], .compose-footer[hidden] { display: none; }
 .draft-window.minimized { order: 0; flex: 1 1 min(140px, 100%); min-width: 0; }
@@ -206,9 +204,10 @@ textarea { min-height: 80px; resize: vertical; }
 .compose-heading { min-width: 0; padding: 7px 12px; background: var(--primary); color: var(--on-primary); }
 .compose-heading h2 { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draft-window.minimized .compose-heading { gap: 2px; padding: 3px 4px; }
-.compose-heading .restore-draft { flex: 1; min-width: 0; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: 4px; color: inherit; padding: 5px 7px; text-align: start; font-size: 14px; font-weight: 650; }
-.restore-draft > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.compose-heading .restore-draft:hover:not(:disabled) { background: color-mix(in srgb, var(--on-primary) 12%, var(--primary)); }
+.compose-heading .compose-title-action { flex: 1; min-width: 0; min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 4px; color: inherit; padding: 5px 7px; text-align: start; font-size: 14px; font-weight: 650; }
+.compose-heading h2 .compose-title-action { width: 100%; }
+.compose-title-action > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-heading .compose-title-action:hover:not(:disabled) { background: color-mix(in srgb, var(--on-primary) 12%, var(--primary)); }
 .compose-controls { display: flex; gap: 2px; flex: none; }
 .compose-controls button { display: grid; place-items: center; padding: 0; min-width: 40px; min-height: 40px; line-height: 1; font-size: 19px; }
 .compose-controls .quiet { color: inherit; }
@@ -238,8 +237,7 @@ textarea { min-height: 80px; resize: vertical; }
   .desk { display: block; } .rail { display: none; } .rail-open { display: flex; }
   .topbar { flex-wrap: wrap; padding: 9px 12px; gap: 8px; } .search { order: 2; width: 100%; }
   .mobile-only { display: inline-block; }
-  .compose-controls .desktop-compose { display: none; }
-  .compose-controls button, .compose-heading .restore-draft { min-height: 44px; }
+  .compose-controls button { min-height: 44px; }
   .compose-controls button { min-width: 44px; }
   .compose-dock.compose-modal { padding: 0; }
   .compose-modal .draft-window { width: 100%; }

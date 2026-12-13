@@ -80,7 +80,6 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [hasMore, setHasMore] = useState(false);
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
-  const [dockSide, setDockSide] = useState<'left' | 'right'>('right');
   const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
   const [checked, setChecked] = useState<string[]>([]);
@@ -387,14 +386,14 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             </article>)}
         </section>)}
     </main>
-    <div className={`compose-dock dock-${dockSide}${modalCompose ? ' compose-modal' : ''}`}>
+    <div className={`compose-dock${modalCompose ? ' compose-modal' : ''}`}>
       {drafts.map(({ initial, mode, restoreMode }) => {
         const owner = authorizedDrafts?.find(({ id }) => id === initial.mailboxId);
         if (!owner) return null;
         const key = draftKey(initial);
         const visible = owner.id === mailbox?.id && (!modalCompose || key === activeKey);
         return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
-          visible={visible} modal={modalCompose && key === activeKey} dockSide={dockSide} moveDock={() => setDockSide((side) => side === 'right' ? 'left' : 'right')}
+          visible={visible} modal={modalCompose && key === activeKey} mobile={mobile}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
           close={() => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));

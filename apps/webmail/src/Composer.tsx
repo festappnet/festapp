@@ -24,7 +24,7 @@ type Conflict = { conflict: true; current: Message | null };
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void;
-  dockSide: 'left' | 'right'; moveDock: () => void;
+  mobile: boolean;
 };
 const recoveryEpochs = new Map<string, number>();
 const noRecipientQueries = { to: '', cc: '', bcc: '' };
@@ -50,7 +50,7 @@ export function clearRecoveries(userId: string) {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modal, visible, modeChanged, dockSide, moveDock }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modal, visible, modeChanged, mobile }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState(restored ?? initial);
@@ -363,24 +363,22 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     void uploadAction.current(Array.from(event.dataTransfer.files), false);
   }}>
     <header className="panel-heading compose-heading">
-      {minimized ? <button type="button" className="restore-draft quiet" id={headingId} ref={restore}
+      {minimized ? <button type="button" className="compose-title-action quiet" ref={restore}
         aria-label={m.openNamedDraft({ subject: title })} aria-controls={bodyId} aria-expanded={false}
         title={m.openNamedDraft({ subject: title })} onClick={() => modeChanged(restoreMode)}>
-        <span>{title}</span><span aria-hidden>⌃</span>
+        <span id={headingId}>{title}</span><span aria-hidden>⌃</span>
       </button> :
-        <h2 id={headingId} ref={heading} tabIndex={-1} onDoubleClick={() => {
-          if (!modal || mode === 'expanded') resize();
-        }}>{title}</h2>}
+        <h2 ref={heading} tabIndex={-1}>
+          {mobile ? <span id={headingId}>{title}</span> :
+            <button type="button" className="compose-title-action quiet"
+              aria-label={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })}
+              title={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })} onClick={resize}>
+              <span id={headingId}>{title}</span><span aria-hidden>{mode === 'expanded' ? '⤡' : '⤢'}</span>
+            </button>}
+        </h2>}
       <div className="compose-controls">
-        {!minimized && <>{mode === 'docked' && <button type="button" className="quiet desktop-compose"
-            aria-label={dockSide === 'right' ? m.moveDraftLeft() : m.moveDraftRight()}
-            title={dockSide === 'right' ? m.moveDraftLeft() : m.moveDraftRight()} onClick={moveDock}>
-            {dockSide === 'right' ? '←' : '→'}
-          </button>}
-            <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
-              aria-controls={bodyId} aria-expanded={true} onClick={minimize}>−</button>
-            <button type="button" className="quiet desktop-compose" aria-label={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()}
-              title={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()} onClick={resize}>{mode === 'expanded' ? '⤡' : '⤢'}</button></>}
+        {!minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
+          aria-controls={bodyId} aria-expanded={true} onClick={minimize}>−</button>}
         <button type="button" className="quiet" aria-label={m.close()} title={m.close()} disabled={sending || uploading || closing} onClick={() => void saveAndClose()}>×</button>
       </div>
     </header>
