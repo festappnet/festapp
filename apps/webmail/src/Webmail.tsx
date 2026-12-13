@@ -11,6 +11,7 @@ import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
+import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -66,9 +67,10 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   const [folder, setFolder] = useState<string>('inbox');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState({ unread: false, hasAttachments: false, after: '', before: '' });
+  const [filters, setFilters] = useState(clearMessageFilters);
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Message[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [thread, setThread] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Message | null>(null);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
@@ -110,11 +112,23 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     return () => { active = false; clearInterval(timer); };
   }, [api, organizationId, tenant]);
 
+  const dayAfter = (value: string) => {
+    const date = new Date(value + 'T00:00:00');
+    date.setDate(date.getDate() + 1);
+    return date.toISOString();
+  };
   const listInput = { mailboxId, ...(query ? { query } : { folder }),
     ...(filters.unread ? { unread: true } : {}), ...(filters.hasAttachments ? { hasAttachments: true } : {}),
     ...(filters.after ? { after: new Date(filters.after + 'T00:00:00').toISOString() } : {}),
-    ...(filters.before ? { before: new Date(filters.before + 'T00:00:00').toISOString() } : {}),
-    offset: page * PAGE_SIZE, limit: PAGE_SIZE };
+    ...(filters.before ? { before: dayAfter(filters.before) } : {}),
+    offset: page * PAGE_SIZE, limit: PAGE_SIZE + 1 };
+
+  function applyRows(messages: Message[]) {
+    setHasMore(messages.length > PAGE_SIZE);
+    const visible = messages.slice(0, PAGE_SIZE);
+    setRows(visible);
+    setChecked((current) => current.filter((id) => visible.some((message) => message.id === id)));
+  }
 
   async function refreshRows() {
     if (currentNavigation.current !== navigation) return;
@@ -122,7 +136,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     setLoading(true);
     try {
       const messages = await api.call<Message[]>('list', listInput);
-      if (currentNavigation.current === navigation) setRows(messages);
+      if (currentNavigation.current === navigation) applyRows(messages);
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
     finally { if (currentNavigation.current === navigation) setLoading(false); }
   }
@@ -132,11 +146,12 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     if (!mailboxId || !organization?.enabled) { setRows([]); return; }
     setRows([]);
     setChecked([]);
+    setHasMore(false);
     const read = async () => {
       setLoading(true);
       try {
         const messages = await api.call<Message[]>('list', listInput);
-        if (live) setRows(messages);
+        if (live) applyRows(messages);
       } catch (reason) { if (live) reportError(reason); }
       finally { if (live) setLoading(false); }
     };
@@ -157,7 +172,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   function navigateFolder(next: string) {
     if (next !== folder) setRows([]);
     setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setDraft(null); setShowFolders(false);
-    setError(); setQuery(''); setSearch(''); setFilters({ unread: false, hasAttachments: false, after: '', before: '' });
+    setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
   }
 
   async function update(ids: string[], fields: object, closeThread = false) {
@@ -205,11 +220,15 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     finally { setCopying(false); }
   }
 
-  function searchMail(event: FormEvent) { event.preventDefault(); setQuery(search.trim()); setPage(0); setThread([]); setSelected(''); }
+  function changePage(next: number) { setPage(next); setThread([]); setSelected(''); setChecked([]); }
+  function changeFilters(next: MessageFilterState) { setFilters(next); changePage(0); }
+  function searchMail(event: FormEvent) { event.preventDefault(); setQuery(search.trim()); changePage(0); }
+  const filtered = Boolean(query || filters.after || filters.before || filters.unread || filters.hasAttachments);
   const folderLabels = new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const rowIds = rows.map((row) => row.id);
   const recovered = mailbox && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
-  const selectedIds = checked.length ? checked : selected ? [selected] : [];
+  const selectedIds = checked.filter((id) => rowIds.includes(id));
+  const activeMessage = thread.find(({ id }) => id === selected);
   const canSend = Boolean(mailbox?.sendAs.length);
 
   return <div className="desk">
@@ -219,8 +238,9 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
         {mailboxes.length > 0 && <label><span>{m.mailbox()}</span><select aria-label={m.mailbox()} value={mailboxId} onChange={(event) => { setMailboxId(event.target.value); navigateFolder('inbox'); }}>{mailboxes.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.address}</option>)}</select></label>}
       </div>}
       <form className="search" onSubmit={searchMail}>
-      <input placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
+      <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
       <button disabled={!mailbox}>{m.search()}</button>
+      {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
     </form><div className="actions"><LanguagePicker /><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button><button className="quiet" onClick={signOut}>{m.signOut()}</button></div></header>
     <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()}>
       {canSend && mailbox && <button className="primary new-mail" onClick={() => { setDraft(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
@@ -230,22 +250,20 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     </aside>
     <main className="workspace">
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
-      {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} change={refreshContext} /> :
+      {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext} /> :
       view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} /> :
-      !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1><p>{!context ? m.loading() : !organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p></section> :
+      !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1><p>{!context ? m.loading() : !organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>
+        {context && organization?.enabled && !mailbox && (organization.admin
+          ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
+          : <p>{m.askForMailbox()}</p>)}</section> :
       <div className={`mail-grid ${thread.length ? 'has-thread' : ''}`}>
         <section className="panel messages" aria-label={m.messagesList()}>
-          <header className="panel-heading"><div><h1>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
-          <details className="filter-box"><summary>{m.filters()}</summary><div className="actions">
-            <label className="check"><input type="checkbox" checked={filters.unread} onChange={(event) => { setFilters({ ...filters, unread: event.target.checked }); setPage(0); }} />{m.unread()}</label>
-            <label className="check"><input type="checkbox" checked={filters.hasAttachments} onChange={(event) => { setFilters({ ...filters, hasAttachments: event.target.checked }); setPage(0); }} />{m.hasAttachments()}</label>
-            <label>{m.afterDate()}<input type="date" value={filters.after} onChange={(event) => { setFilters({ ...filters, after: event.target.value }); setPage(0); }} /></label>
-            <label>{m.beforeDate()}<input type="date" value={filters.before} onChange={(event) => { setFilters({ ...filters, before: event.target.value }); setPage(0); }} /></label>
-          </div></details>
-          {folder === 'trash' && mailbox.manage && rows.length > 0 && <div className="actions bulk"><button onClick={() => {
+          <header className="panel-heading"><div><h1>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
+          <MessageFilters filters={filters} change={changeFilters} />
+          {folder === 'trash' && !filtered && mailbox.manage && rows.length > 0 && <div className="actions bulk"><button onClick={() => {
             if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
           }}>{m.emptyTrash()}</button></div>}
-          {rows.length > 0 && <div className="actions bulk"><label className="check"><input type="checkbox" checked={checked.length > 0 && checked.length === rows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>
+          {rows.length > 0 && <div className="actions bulk"><label className="check"><input type="checkbox" checked={selectedIds.length === rows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>
             {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button><button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
               <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{[...folderLabels].filter(([key]) => !['drafts', 'outbox', 'sent'].includes(key)).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
@@ -254,7 +272,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(rows.find((item) => item.id === id)?.labels ?? []), label])] })));
               }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
           </div>}
-          {!loading && rows.length === 0 && !recovered?.length && <p className="empty">{m.emptyList()}</p>}
+          {!loading && rows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
           <ul className="message-list">{recovered?.map((row) => <li key={row.id}><button className="message-open" onClick={() => setDraft(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></li>)}
             {rows.map((row) => <li className={`${row.read ? '' : 'unread'} ${selected === row.id ? 'selected' : ''}`} key={row.id}>
               <input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} />
@@ -264,10 +282,14 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
               <button className="star" aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred })}>{row.starred ? '★' : '☆'}</button>
             </li>)}
           </ul>
-          {(page > 0 || rows.length === PAGE_SIZE) && <footer className="actions pagination"><button disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>{m.previous()}</button><button disabled={rows.length < PAGE_SIZE || loading} onClick={() => setPage(page + 1)}>{m.next()}</button></footer>}
+          {(page > 0 || hasMore) && <footer className="actions pagination"><button disabled={page === 0 || loading} onClick={() => changePage(page - 1)}>{m.previous()}</button><button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button></footer>}
         </section>
         <section className="panel thread" aria-label={m.thread()}>
-          {thread.length ? <><header className="panel-heading"><h2>{thread[0].subject || m.noSubject()}</h2><button className="quiet" onClick={() => { setThread([]); setSelected(''); }}>{m.back()}</button></header>
+          {thread.length ? <><header className="panel-heading thread-heading"><h2>{thread[0].subject || m.noSubject()}</h2><div className="actions">
+            <button type="button" className="quiet" onClick={() => { setThread([]); setSelected(''); }}>{m.back()}</button>
+            {activeMessage && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
+            {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
+          </div></header>
             {thread.map((mail) => <article key={mail.id} className="thread-mail">
               <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
               {mail.to.length > 0 && <p>{m.to()} {mail.to.join(', ')}</p>}{mail.cc.length > 0 && <p>{m.cc()} {mail.cc.join(', ')}</p>}

@@ -122,6 +122,19 @@ try {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const filterBar = page.getByRole('group', { name: 'Filtry', exact: true });
+    const filteredList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.unread === true);
+    await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).click();
+    await filteredList;
+    await filterBar.getByText('Období', { exact: true }).click();
+    const dateList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.before);
+    await filterBar.getByLabel('Do data').fill('2026-12-13');
+    assert.equal((await dateList).postDataJSON().p_data.before, await page.evaluate(() => new Date('2026-12-14T00:00:00').toISOString()));
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
+    assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const releaseFile = Promise.withResolvers();
     const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
@@ -236,10 +249,15 @@ try {
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
-    await page.getByRole('group', { name: /Registrace/ }).getByLabel('Číst schránku').check();
+    await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    const firstGrant = page.getByRole('group', { name: /Registrace/ }).getByLabel('Přístup ke zprávám');
     const assigned = page.getByRole('group', { name: /Přednášky/ });
-    await assigned.getByLabel('Číst schránku').check();
+    assert.equal(await firstGrant.isChecked(), true);
+    assert.equal(await assigned.getByLabel('Přístup ke zprávám').isChecked(), true);
     await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
+    await firstGrant.uncheck();
+    await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    assert.equal(await assigned.getByLabel(`Odesílat jako ${second.address}`).isChecked(), true);
     await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
     await row.getByText(second.address, { exact: true }).waitFor();
     assert.deepEqual(assignedUser.mailboxes.map((item) => item.id), [first.id, second.id]);
