@@ -22,6 +22,45 @@ function loadRuntime() {
   return loadingRuntime;
 }
 
+function naturalPageSize(page: PDFPageProxy) {
+  const natural = page.getViewport({ scale: 1 });
+  if (!Number.isFinite(natural.width) || !Number.isFinite(natural.height) || natural.width <= 0 || natural.height <= 0) {
+    throw new Error('Invalid PDF page size');
+  }
+  return natural;
+}
+
+export async function pdfThumbnail(blob: Blob, signal: AbortSignal) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  signal.throwIfAborted();
+  const runtime = await loadRuntime();
+  signal.throwIfAborted();
+  const loading = runtime.open(bytes);
+  let render: RenderTask | undefined;
+  const destroy = () => loading.destroy().catch(() => undefined);
+  const abort = () => { render?.cancel(); void destroy(); };
+  signal.addEventListener('abort', abort, { once: true });
+
+  try {
+    const pdf = await loading.promise;
+    signal.throwIfAborted();
+    const page = await pdf.getPage(1);
+    signal.throwIfAborted();
+    const natural = naturalPageSize(page);
+    const viewport = page.getViewport({ scale: Math.min(384 / natural.width, 256 / natural.height) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    render = runtime.render(page, canvas, viewport);
+    await render.promise;
+    signal.throwIfAborted();
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+  } finally {
+    signal.removeEventListener('abort', abort);
+    if (!signal.aborted) await destroy();
+  }
+}
+
 export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
   const [pdf, setPdf] = useState<{ document: PDFDocumentProxy; runtime: PdfRuntime }>();
   const [number, selectPage] = useState(1);
@@ -47,10 +86,7 @@ export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
     let task: RenderTask | undefined;
     void pdf.document.getPage(number).then(async (page) => {
       if (!active) return;
-      const natural = page.getViewport({ scale: 1 });
-      if (!Number.isFinite(natural.width) || !Number.isFinite(natural.height) || natural.width <= 0 || natural.height <= 0) {
-        throw new Error('Invalid PDF page size');
-      }
+      const natural = naturalPageSize(page);
       const width = Math.max(300, target.parentElement?.clientWidth ?? 600);
       const scale = Math.min(width * Math.min(window.devicePixelRatio || 1, 2) / natural.width,
         2048 / Math.max(natural.width, natural.height));
