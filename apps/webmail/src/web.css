@@ -64,6 +64,7 @@ textarea { min-height: 80px; resize: vertical; }
 .recipient-suggestions li > span > small { display: block; }
 .recipient-suggestions small { color: var(--muted); }
 .brand { display: flex; gap: 10px; align-items: center; flex-shrink: 0; font-size: 18px; font-weight: 750; letter-spacing: -.025em; }
+.brand img { flex: none; object-fit: contain; }
 .brand i { display: grid; place-items: center; font-style: normal; color: var(--on-primary); background: var(--primary); border-radius: 8px; width: 34px; height: 34px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 18px; border-bottom: 1px solid var(--line); }

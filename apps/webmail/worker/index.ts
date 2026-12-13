@@ -200,12 +200,33 @@ async function handleWorkspace(request: Request, env: Env, url: URL, token?: str
   return response({ error: 'Cesta nebyla nalezena.' }, 404);
 }
 
+async function brandLogo(appOrigin?: string) {
+  if (!appOrigin || !URL.canParse(appOrigin)) return new Response(null, { status: 404 });
+  const origin = new URL(appOrigin);
+  if (origin.protocol !== 'https:' || origin.origin !== appOrigin) return new Response(null, { status: 404 });
+  const logo = await fetch(new URL('/brand-logo-light.svg', origin), {
+    redirect: 'manual', signal: AbortSignal.timeout(5000),
+  });
+  const type = logo.headers.get('content-type')?.split(';')[0]?.trim();
+  if (!logo.ok || type !== 'image/svg+xml') {
+    await logo.body?.cancel();
+    return new Response(null, { status: 404 });
+  }
+  return new Response(logo.body, { headers: {
+    'content-type': 'image/svg+xml',
+    'cache-control': 'public, max-age=300',
+    'content-security-policy': "default-src 'none'; img-src data:; sandbox",
+    'x-content-type-options': 'nosniff',
+  } });
+}
+
 async function handle(request: Request, env: Env) {
   const url = new URL(request.url);
-  if (request.method === 'GET' && url.pathname === '/mail-api/config') {
+  if (request.method === 'GET' && ['/mail-api/config', '/mail-api/brand-logo'].includes(url.pathname)) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
     const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
     if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
+    if (url.pathname === '/mail-api/brand-logo') return await brandLogo(dedicated[0]?.appOrigin);
     const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
       organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette }) => ({
