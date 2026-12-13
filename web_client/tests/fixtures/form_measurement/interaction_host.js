@@ -31,7 +31,7 @@ window.resetFixture = ({consent = true, restored = false} = {}) => {
 window.resetFixture();
 window.fixtureReady = true;
 
-window.openContributionLayout = async ({card, dark}) => {
+window.openContributionLayout = async ({card, dark, described}) => {
     const [{LocalizationService}, {default: catalog}] = await Promise.all([
         import('../../../src/services/localization_service.js'),
         import('../../../../assets/translations/cs.json'),
@@ -47,9 +47,9 @@ window.openContributionLayout = async ({card, dark}) => {
         data: {design: {is_card_design: card}},
         fields: [
             {id: 19, type: 'address'},
-            {id: 20, type: 'text', title: 'Poznámka'},
+            {id: 20, type: 'text', title: 'Poznámka', description: 'Napište, pokud nám chcete něco sdělit.'},
             {id: 21, type: 'contribution', title: 'Příspěvek na zázemí festivalu',
-                description: 'Příspěvek pomůže zajistit pitnou vodu pro návštěvníky.', data: {
+                description: described ? 'Příspěvek pomůže zajistit pitnou vodu pro návštěvníky.' : undefined, data: {
                 contribution: {
                     presentation: 'both', basis: 'fixed', allowCustom: true,
                     presets: [50, 100, 150], max: 200, step: 10,

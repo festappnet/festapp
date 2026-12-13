@@ -116,7 +116,7 @@ export class FormFieldBuilder {
     }
 
     static isCardDesign(formModel, field) {
-        if (field.type === 'contribution') return formModel.isCardDesign;
+        if (field.type === 'contribution') return true;
         if (formModel.isCardDesign) return true;
         if (field.description && field.description.trim().length > 0) return true;
         

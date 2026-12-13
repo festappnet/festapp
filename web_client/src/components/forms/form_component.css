@@ -1150,7 +1150,7 @@ fieldset.product-customization-field {
 .contribution-rate {
     container-type: inline-size;
     --contribution-thumb: 2rem;
-    --contribution-rail: 1.5rem;
+    --contribution-rail: 1.25rem;
     --contribution-touch: 3rem;
     --thumb-shadow: 0 2px 6px #0003, 0 0 0 1px #0002;
     position: relative;

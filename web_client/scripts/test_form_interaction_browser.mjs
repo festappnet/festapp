@@ -272,15 +272,15 @@ try {
     console.log('PASS: five-gift UI, quantities, independent answers and removal');
     await page.goto(`${origin}/form/test`);
     await page.waitForFunction('window.fixtureReady');
-    for (const {card, dark, width} of [
-        {card: false, dark: false, width: 800},
-        {card: false, dark: true, width: 320},
-        {card: true, dark: false, width: 320},
-        {card: true, dark: true, width: 800},
+    for (const {card, dark, width, described} of [
+        {card: false, dark: false, width: 800, described: true},
+        {card: false, dark: false, width: 320, described: false},
+        {card: false, dark: true, width: 320, described: true},
+        {card: true, dark: true, width: 800, described: false},
     ]) {
         await page.setViewportSize({width, height: 720});
         await owner.setTopLevelColorScheme(page, dark ? 'dark' : 'light');
-        await page.evaluate(options => window.openContributionLayout(options), {card, dark});
+        await page.evaluate(options => window.openContributionLayout(options), {card, dark, described});
         const contribution = page.getByRole('group', {name: 'Příspěvek na zázemí festivalu'});
         const geometry = await contribution.evaluate(field => {
             const label = field.querySelector('.form-field-label');
@@ -293,21 +293,22 @@ try {
                 centered: Math.abs(rail.left + rail.right - bounds.left - bounds.right) <= 2 &&
                     rail.width <= bounds.width,
                 fits: document.documentElement.scrollWidth <= innerWidth,
-                card: Boolean(field.closest('.form-field-card')),
+                contributionCard: Boolean(field.closest('.form-field-card')),
+                addressCard: Boolean(document.querySelector('[for="form-input-19"]').closest('.form-field-card')),
             };
         });
-        assert.deepEqual(geometry, {aligned: true, centered: true, fits: true, card});
+        assert.deepEqual(geometry, {aligned: true, centered: true, fits: true, contributionCard: true, addressCard: card});
         await contribution.getByRole('button', {name: '100 Kč', exact: true}).click();
         assert.match(await contribution.locator('output').textContent(), /100/);
         assert.equal(await contribution.getByRole('slider').inputValue(), '100');
         if (!dark && process.env.FESTAPP_FORM_TEST_SCREENSHOT_DIR) {
             await page.locator('#form-page-container').screenshot({path: path.join(
                 process.env.FESTAPP_FORM_TEST_SCREENSHOT_DIR,
-                card ? 'Prispevek-web-mobil.png' : 'Prispevek-web-formular.png',
+                width === 320 ? 'Prispevek-web-mobil.png' : 'Prispevek-web-formular.png',
             )});
         }
     }
-    console.log('PASS: contribution matches surrounding field labels and fits narrow forms in both themes');
+    console.log('PASS: contribution uses a card with and without a description and fits narrow forms in both themes');
     console.log('PASS: room feedback and ordinary product availability');
     console.log('PASS: trusted form interactions, silent initialization/blur/synthetic input, and consent boundary');
 } finally {
