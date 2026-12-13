@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {postgresApi} from './api-postgres-fixture.mjs';
-import {connect} from './api-fixture.mjs';
+import {apiRequest,connect} from './api-fixture.mjs';
+import {fixture as formSale,executor as formSaleExecutor,input as formSaleInput} from './form-completion-fixtures.mjs';
+import {formPatch} from './form-fixtures.mjs';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {READ_SCOPE} from '../src/remote/config.mjs';
 const options={skip:!process.env.FESTAPP_MCP_TEST_DATABASE_URL};
@@ -332,4 +334,96 @@ test('HTTP SQL: revocation after artwork commit cannot erase the replay identity
  const calls=s.rpcCalls.filter(c=>c.name==='save_delegated_ticket_layout');assert.equal(calls.length,2);
  assert.deepEqual(calls[0].args,calls[1].args);
  await s.db.query('RESET ROLE');assert.equal((await s.db.query('select count(*)::int n from client_mutation_receipts where command_id=$1',[recovered.commandId])).rows[0].n,1);
+});
+
+test('HTTP and MCP SQL: configure, quote and correct an order contribution with shared permissions',options,async t=>{
+ const s=await postgresApi(t,{sqlSetup:async task=>{
+  const fixture=await formSale(task);
+  await fixture.db.query('SET LOCAL ROLE authenticated');
+  return fixture;
+ }});
+ const {f,made}=s;
+ const scope={occasionId:f.occasion,formId:made.formId};
+ const fixed={basis:'fixed',presentation:'both',presets:[50,100,150],max:200,step:10,allowCustom:true,defaultLevel:100};
+ const contribution={...fixed,currencyProfiles:{EUR:{...fixed,presets:[5,10,15],max:20,step:1,defaultLevel:10}}};
+ const field={type:'contribution',title:'Support the workshop',description:null,order:20,is_required:true,is_hidden:false,is_ticket_field:false,data:{contribution}};
+ const save={occasionId:f.occasion,commandId:randomUUID(),form:formPatch(made.authoring,{form_fields:[field]})};
+ const readScopes=[READ_SCOPE,'festapp:forms:read','festapp:orders:read'];
+ const writeScopes=[...readScopes,'festapp:forms:write','festapp:orders:write','festapp:orders:create'];
+ const credentials=async(scopes,mcp=false)=>{
+  s.service.clearBrowserCookies();
+  return (await connect(s.service,{visibleOccasionId:f.occasion,occasionIds:[f.occasion],scope:scopes.join(' '),
+   ...(mcp?{clientId:'chatgpt-fixture',resources:[s.service.config.resource]}:{})})).tokens;
+ };
+ const mcpToken=await credentials(writeScopes,true);
+ const sdk=new Client({name:'contribution-fixture',version:'1'});
+ t.after(()=>sdk.close());
+ await sdk.connect(new StreamableHTTPClientTransport(new URL(s.service.config.resource),{
+  requestInit:{headers:{authorization:'Bearer '+mcpToken.access_token}},
+ }));
+ const mcp=async(name,args)=>{
+  const reply=(await sdk.callTool({name,arguments:args})).structuredContent;
+  assert.equal(reply?.ok,true,JSON.stringify(reply));
+  return reply.data;
+ };
+ const saved=await mcp('festapp_forms_save',save);
+ assert.deepEqual(await s.invoke('forms.save',save),saved);
+ const form=await s.invoke('forms.inspect',scope);
+ const storedField=form.authoring.fields.find(row=>row.type==='contribution');
+ assert.deepEqual(storedField.data.contribution,contribution);
+
+ const purchase=formSaleInput(s);
+ const previewRequest={...scope,input:{...purchase,fields:[{[storedField.id]:110}]}};
+ const preview=await s.invoke('forms.previewOrder',previewRequest);
+ assert.equal(preview.code,200,JSON.stringify(preview));
+ assert.equal(Number(preview.quote.newOrder.amount),Number(made.authoring.products[0].price)+110);
+ assert.deepEqual((await mcp('festapp_forms_preview_order',previewRequest)).quote,preview.quote);
+ assert.equal((await s.invoke('forms.previewOrder',{...scope,input:purchase})).code,422);
+ const created=await formSaleExecutor(s).invoke('forms.createOrder',{
+  ...previewRequest,actorId:f.actor,confirmationHash:preview.confirmationHash,commandId:randomUUID(),
+ });
+ assert.equal(created.ok,true,JSON.stringify(created));
+ const target={occasionId:f.occasion,orderId:created.data.orderId};
+ const inspect=async()=>(await s.invoke('orders.inspect',target)).orders[0];
+ const contributionDetail=()=>s.invoke('orders.contribution.inspect',target);
+ const order=await inspect();
+ const original=await contributionDetail();
+ assert.deepEqual(original.contribution,{fieldId:storedField.id,title:field.title,amount:'110',currency:'CZK'});
+ assert.equal(original.editable,true);
+ assert.deepEqual(await mcp('festapp_orders_contribution_inspect',target),original);
+
+ const edit={...target,expectedRevision:order.revision,commandId:randomUUID(),changes:{contributionAmount:'90.00'}};
+ const readApi=await credentials(readScopes),readMcp=await credentials(readScopes,true);
+ const readOrder=await apiRequest(s.service,readApi,'orders.contribution.inspect',target);
+ assert.equal(readOrder.status,200);
+ assert.equal((await readOrder.json()).data.editable,false);
+ const beforeDenied=s.rpcCalls.length;
+ for(const [operation,name,args] of [['forms.save','festapp_forms_save',save],['orders.update','festapp_orders_update',edit]]){
+  const http=await apiRequest(s.service,readApi,operation,args);
+  const rpc=await fetch(s.service.config.resource,{method:'POST',
+   headers:{authorization:'Bearer '+readMcp.access_token,'content-type':'application/json',accept:'application/json, text/event-stream','mcp-protocol-version':'2025-06-18'},
+   body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}),
+  });
+  assert.equal(http.status,403);
+  assert.equal(rpc.status,403);
+  assert.equal((await http.json()).code,(await rpc.json()).code);
+ }
+ assert.equal(s.rpcCalls.length,beforeDenied);
+
+ const changed=await mcp('festapp_orders_update',edit);
+ assert.equal(changed.replayed,false);
+ assert.deepEqual(await s.invoke('orders.update',edit),{...changed,replayed:true});
+ const updated=await inspect();
+ assert.equal((await contributionDetail()).contribution.amount,'90');
+ assert.equal(Number(updated.payment.amount),Number(order.payment.amount)-20);
+ await assert.rejects(s.command('orders.update',{...edit,commandId:randomUUID()}),error=>error.code==='ORDER_CHANGED_RELOAD_REQUIRED');
+ const removed=await s.command('orders.update',{...target,expectedRevision:updated.revision,changes:{contributionAmount:'0'}});
+ const final=await inspect();
+ assert.equal(final.revision,removed.revision);
+ const removedContribution=await contributionDetail();
+ assert.equal(removedContribution.contribution,null);
+ assert.equal(removedContribution.editable,false);
+ assert.equal(Number(final.payment.amount),Number(made.authoring.products[0].price));
+ await assert.rejects(s.command('orders.update',{...target,expectedRevision:final.revision,changes:{contributionAmount:'50'}}),
+  error=>error.code==='CONTRIBUTION_EDIT_UNAVAILABLE');
 });

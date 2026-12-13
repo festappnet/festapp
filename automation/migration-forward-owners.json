@@ -2530,6 +2530,24 @@
           "assert_room_form_internal"
         ]
       }
+    },
+    {
+      "migration": "20261213054000_operator_order_contribution.sql",
+      "active": true,
+      "header": "-- Expose order contributions through the scoped operator projection and canonical mutation.",
+      "sources": [
+        "eshop_orders/update_order_contribution.sql",
+        "eshop_orders/operator_orders.sql"
+      ],
+      "selectors": {
+        "eshop_orders/update_order_contribution.sql": [
+          "update_order_contribution_client_sync_v1"
+        ],
+        "eshop_orders/operator_orders.sql": [
+          "operator_order_snapshot_internal_v1",
+          "manage_operator_order_v1"
+        ]
+      }
     }
   ]
 }

@@ -33,7 +33,15 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
  SELECT public.operator_order_facts_internal_v1(o.id) || jsonb_build_object(
    'createdAt',o.created_at,'updatedAt',o.updated_at,'revision',public.operator_order_revision_internal_v1(o.id),
    'customer',jsonb_build_object('name',o.data->>'name','surname',o.data->>'surname','email',o.data->>'email'),
-   'payment',CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object('method',p.payment_method,'amount',p.amount::text,'paid',p.paid::text,'returned',p.returned::text,'net',(coalesce(p.paid,0)-coalesce(p.returned,0))::text,'pending',(SELECT coalesce(sum(r.amount),0)::text FROM eshop.refund_requests r WHERE r.payment_info=p.id AND r.status IN ('pending','processing','unknown')),'policy',p.data->'payment_policy','variableSymbol',p.variable_symbol::text,'deadline',p.deadline) END)
+   'payment',CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object('method',p.payment_method,'amount',p.amount::text,'paid',p.paid::text,'returned',p.returned::text,'net',(coalesce(p.paid,0)-coalesce(p.returned,0))::text,'pending',(SELECT coalesce(sum(r.amount),0)::text FROM eshop.refund_requests r WHERE r.payment_info=p.id AND r.status IN ('pending','processing','unknown')),'policy',p.data->'payment_policy','variableSymbol',p.variable_symbol::text,'deadline',p.deadline)
+     || CASE WHEN p_detail AND jsonb_typeof(o.data#>'{contribution,amount}')='number'
+                    AND jsonb_typeof(o.data#>'{contribution,fieldId}')='number'
+                    AND (o.data#>>'{contribution,currency}') ~ '^[A-Z]{3}$'
+       THEN jsonb_build_object('contribution',jsonb_build_object(
+           'fieldId',o.data#>'{contribution,fieldId}','title',o.data#>>'{contribution,title}',
+           'amount',trim_scale((o.data#>>'{contribution,amount}')::numeric)::text,'currency',o.data#>>'{contribution,currency}'),
+         'contributionEditable',public.can_write_orders(o.occasion) IS TRUE AND public.can_edit_order_contribution_internal(o.id))
+       ELSE '{}'::jsonb END END)
    || CASE WHEN p_detail THEN jsonb_build_object('note',o.note_hidden,'responses',coalesce(o.data->'fields','[]'),
      'formFields',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',f.id,'title',f.title,'type',f.type) ORDER BY f.id),'[]') FROM public.form_fields f WHERE f.form=o.form),
      'tickets',public.order_tickets_with_seating_internal(o.id,(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'state',t.state,
@@ -130,6 +138,19 @@ BEGIN
    RAISE invalid_parameter_value USING MESSAGE='invalid order command'; END IF;
  IF p_action NOT IN('update','record_payment') AND p_changes<>'{}'::jsonb THEN RAISE invalid_parameter_value USING MESSAGE='unexpected order changes'; END IF;
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND occasion=p_occasion) THEN RAISE insufficient_privilege USING MESSAGE='order unavailable'; END IF;
+ -- The contribution command owns payment fences, its revision check and replay.
+ IF p_action='update' AND p_changes ? 'contributionAmount' THEN
+   IF p_changes-'contributionAmount'<>'{}'::jsonb
+      OR jsonb_typeof(p_changes->'contributionAmount') IS DISTINCT FROM 'string'
+      OR (p_changes->>'contributionAmount') !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$' THEN
+     RAISE invalid_parameter_value USING MESSAGE='invalid order contribution change'; END IF;
+   v_result:=public.update_order_contribution_client_sync_v1(
+     p_order,p_expected_revision,(p_changes->>'contributionAmount')::numeric,p_command_id);
+   IF (v_result->>'code')::integer=200 THEN
+     v_result:=jsonb_set(v_result,'{data,occasionId}',to_jsonb(p_occasion));
+   END IF;
+   RETURN v_result;
+ END IF;
  v_hash:=encode(extensions.digest(convert_to(jsonb_build_object('order',p_order,'occasion',p_occasion,'organization',p_organization,'unit',p_unit,'revision',p_expected_revision,'action',p_action,'changes',p_changes)::text,'UTF8'),'sha256'),'hex');
  PERFORM public.lock_blueprint_scope_internal(ARRAY[p_occasion]);
  v_begin:=public.begin_client_mutation_v1(p_command_id,'orders.operator.'||p_action,p_occasion,auth.uid(),v_hash);
