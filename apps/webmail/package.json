@@ -5,10 +5,11 @@
   "main": "expo-router/entry",
   "packageManager": "pnpm@11.24.0",
   "scripts": {
-    "dev": "expo start --web",
-    "build": "expo export --platform web --output-dir dist",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json",
-    "test": "tsx --test worker/*.test.ts src/*.test.ts",
+    "build:catalog": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy globalVariable baseLocale --emit-ts-declarations",
+    "dev": "pnpm run build:catalog && expo start --web",
+    "build": "pnpm run build:catalog && expo export --platform web --output-dir dist",
+    "typecheck": "pnpm run build:catalog && tsc --noEmit && tsc -p tsconfig.worker.json",
+    "test": "pnpm run build:catalog && tsx --test worker/*.test.ts src/*.test.ts",
     "worker:check": "wrangler deploy --dry-run --outdir .wrangler/check",
     "import:workspace": "tsx scripts/import-workspace.ts"
   },
@@ -33,6 +34,8 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
+    "@inlang/paraglide-js": "2.18.1",
+    "@inlang/plugin-icu1": "1.3.12",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.2",
     "tsx": "^4.20.6",

@@ -87,6 +87,13 @@ try {
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
+    await page.getByRole('heading', { name: 'Přihlášení', exact: true }).waitFor();
     await page.getByLabel('E-mail').fill('tester@example.org');
     await page.getByLabel('Heslo').fill('fixture-password');
     await page.getByRole('button', { name: 'Přihlásit se' }).click();
@@ -131,7 +138,7 @@ try {
     await page.close();
   }
   assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop and mobile mailbox switching, draft recovery, sending and organization grants passed.');
+  console.log('Expo webmail: desktop and mobile mailbox switching, draft recovery, sending, organization grants and persisted Czech/English locale passed.');
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));

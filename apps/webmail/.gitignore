@@ -4,3 +4,6 @@ dist/
 node_modules/
 .dev.vars*
 .env*
+src/paraglide/
+project.inlang/*
+!project.inlang/settings.json

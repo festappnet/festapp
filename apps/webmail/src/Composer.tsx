@@ -1,3 +1,5 @@
+import { MailError, useNotice } from './notice';
+import { m } from './paraglide/messages.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -45,8 +47,8 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   const [draft, setDraft] = useState(restored ?? initial);
   const latest = useRef(draft);
   const revision = useRef(draft.revision);
-  const [status, setStatus] = useState(restored ? 'Obnovené změny z tohoto zařízení' : '');
-  const [error, setError] = useState('');
+  const [status, setStatus] = useNotice(restored ? m.restored : undefined);
+  const [error, setError, reportError] = useNotice();
   const [conflict, setConflict] = useState<Message | null>(null);
   const [missingDraft, setMissingDraft] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -69,9 +71,9 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     latest.current = next;
     dirty.current = true;
     try { localStorage.setItem(key, JSON.stringify(next)); }
-    catch { setError('Nepodařilo se vytvořit místní zálohu konceptu.'); }
+    catch { setError(m.backupFailed); }
     setDraft(next);
-    setStatus('Čeká na uložení');
+    setStatus(m.pendingSave);
   }
 
   const editor = useEditor({
@@ -79,7 +81,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), LocalImage.configure({ allowBase64: true })],
     content: draft.html ? mailMarkup(draft.html, new Map(), false) : textMarkup(draft.text),
     editorProps: {
-      attributes: { 'aria-label': 'Text zprávy' },
+      attributes: { 'aria-label': m.messageBody() },
       handlePaste(_view, event) {
         const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
         if (!images.length) return false;
@@ -111,7 +113,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
         try {
           const bytes = await api.attachment(mailbox.id, content.id, attachment.id, true);
           imagePreviews.current.set(attachment.cid, await asDataUrl(bytes));
-        } catch { if (active) setError('Některé vložené obrázky zatím nelze načíst.'); }
+        } catch { if (active) setError(m.imagesUnavailable); }
       }
       if (active && latest.current === content && content.html) {
         editor.commands.setContent(mailMarkup(content.html, imagePreviews.current, false), { emitUpdate: false });
@@ -124,10 +126,10 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     uploadAction.current = async (files, inline) => {
       if (uploading || sending) return;
       if (files.reduce((total, file) => total + file.size, 0) + latest.current.attachments.reduce((total, file) => total + file.size, 0) > MAX_FILES) {
-        setError('Přílohy mohou mít dohromady nejvýše 7 MiB.');
+        setError(m.attachmentLimit);
         return;
       }
-      setError('');
+      setError();
       setUploading(true);
       try {
         for (const file of files) {
@@ -139,7 +141,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
             editor.chain().focus().setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
           }
         }
-      } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+      } catch (reason) { reportError(reason); }
       finally { setUploading(false); }
     };
   });
@@ -149,23 +151,23 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     if (!dirty.current || conflict || missingDraft) return;
     const snapshot = latest.current;
     const task = (async () => {
-      setStatus('Ukládá se…');
+      setStatus(m.saving);
       const result = await api.call<Message | Conflict>('save', { ...snapshot, revision: revision.current });
       if ('conflict' in result) {
         setConflict(result.current);
         setMissingDraft(!result.current || result.current.status !== 'draft');
-        setStatus('Koncept byl upraven jinde');
-        throw new Error('Zvolte, kterou verzi konceptu chcete použít.');
+        setStatus(m.draftChanged);
+        throw new MailError(m.chooseDraft);
       }
       revision.current = result.revision;
       if (latest.current === snapshot) {
         dirty.current = false;
         try { localStorage.removeItem(key); } catch { /* The server has saved the draft. */ }
-        setStatus('Uloženo');
+        setStatus(m.saved);
       } else {
         try { localStorage.setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
         catch { /* The editor retains the pending changes. */ }
-        setStatus('Čeká na uložení');
+        setStatus(m.pendingSave);
       }
     })();
     pending.current = task;
@@ -175,7 +177,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
 
   useEffect(() => {
     if (!dirty.current || conflict || missingDraft || sending) return;
-    const synchronize = () => { void save().catch(() => setStatus('Změny čekají na uložení')); };
+    const synchronize = () => { void save().catch(() => setStatus(m.changesPending)); };
     const timer = window.setTimeout(synchronize, 650);
     window.addEventListener('online', synchronize);
     return () => { window.clearTimeout(timer); window.removeEventListener('online', synchronize); };
@@ -185,22 +187,22 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     event.preventDefault();
     if (sending || uploading || conflict || missingDraft) return;
     setSending(true);
-    setError('');
+    setError();
     try {
-      if (!latest.current.from || !latest.current.to.length) throw new Error('Vyberte odesílatele a zadejte příjemce.');
+      if (!latest.current.from || !latest.current.to.length) throw new MailError(m.missingRecipients);
       if (revision.current === 0) dirty.current = true;
       await save();
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(scheduled ? { sendAt: new Date(scheduled).toISOString() } : {}) });
       try { localStorage.removeItem(key); } catch { /* The send is durable. */ }
       close();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    } catch (reason) { reportError(reason); }
     finally { setSending(false); }
   }
 
   async function saveCopy(content: Message) {
     const result = await api.call<Message | Conflict>('save', { ...content, id: crypto.randomUUID(), revision: 0 });
-    if ('conflict' in result) throw new Error('Druhou verzi se nepodařilo uložit jako kopii.');
+    if ('conflict' in result) throw new MailError(m.copyFailed);
   }
 
   async function chooseVersion(useLocal: boolean) {
@@ -218,11 +220,11 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
         dirty.current = false;
         try { localStorage.removeItem(key); } catch { /* The server version is available. */ }
         editor?.commands.setContent(conflict.html ? mailMarkup(conflict.html, imagePreviews.current, false) : textMarkup(conflict.text), { emitUpdate: false });
-        setStatus('Uloženo');
+        setStatus(m.saved);
       }
-      setError('');
+      setError();
       setConflict(null);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    } catch (reason) { reportError(reason); }
   }
 
   return <form className="composer panel" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
@@ -230,40 +232,40 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     event.preventDefault();
     void uploadAction.current(Array.from(event.dataTransfer.files), false);
   }}>
-    <header className="panel-heading"><h2>Nová zpráva</h2><button type="button" className="quiet" disabled={sending} onClick={() => { void save().catch(() => undefined).finally(close); }}>Zavřít</button></header>
-    <label>Od<select aria-label="Od" value={draft.from} onChange={(event) => update({ from: event.target.value })}>{mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}</select></label>
-    <label>Komu<input value={toRaw} inputMode="email" onChange={(event) => { setToRaw(event.target.value); update({ to: addresses(event.target.value) }); }} /></label>
-    {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>Přidat kopii</button>}
-    {extraRecipients && <><label>Kopie<input value={ccRaw} inputMode="email" onChange={(event) => { setCcRaw(event.target.value); update({ cc: addresses(event.target.value) }); }} /></label><label>Skrytá kopie<input value={bccRaw} inputMode="email" onChange={(event) => { setBccRaw(event.target.value); update({ bcc: addresses(event.target.value) }); }} /></label></>}
-    <label>Předmět<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={998} /></label>
+    <header className="panel-heading"><h2>{m.newMessage()}</h2><button type="button" className="quiet" disabled={sending} onClick={() => { void save().catch(() => undefined).finally(close); }}>{m.close()}</button></header>
+    <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>{mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}</select></label>
+    <label>{m.to()}<input value={toRaw} inputMode="email" onChange={(event) => { setToRaw(event.target.value); update({ to: addresses(event.target.value) }); }} /></label>
+    {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
+    {extraRecipients && <><label>{m.cc()}<input value={ccRaw} inputMode="email" onChange={(event) => { setCcRaw(event.target.value); update({ cc: addresses(event.target.value) }); }} /></label><label>{m.bcc()}<input value={bccRaw} inputMode="email" onChange={(event) => { setBccRaw(event.target.value); update({ bcc: addresses(event.target.value) }); }} /></label></>}
+    <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={998} /></label>
     <div className="editor-shell">
-      <div className="toolbar" role="toolbar" aria-label="Formátování zprávy">
-        <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>Tučně</strong></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>Kurzíva</em></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>Podtrženo</u></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>Nadpis</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>Odrážky</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>Číslování</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>Citace</button>
+      <div className="toolbar" role="toolbar" aria-label={m.formatting()}>
+        <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>{m.heading()}</button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>{m.bullets()}</button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>{m.numbering()}</button>
+        <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>{m.quote()}</button>
         <button type="button" onClick={() => {
-          const href = window.prompt('Adresa odkazu (https://)');
+          const href = window.prompt(m.linkAddress());
           if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
-        }}>Odkaz</button>
-        <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>Obrázek</button>
+        }}>{m.link()}</button>
+        <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
       </div>
       <EditorContent editor={editor} />
     </div>
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = ''; }} />
     <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ''; }} />
-    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={`Odebrat ${file.name}`} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
-    {missingDraft && <div role="alert" className="notice">Původní koncept už není k dispozici. Změny můžete uložit jako nový koncept.
-      <button type="button" onClick={() => void saveCopy(latest.current).then(() => { localStorage.removeItem(key); close(); }).catch((reason) => setError(String(reason)))}>Uložit jako nový koncept</button></div>}
-    {conflict && !missingDraft && <div role="alert" className="notice">Koncept má novější verzi na serveru. Vaše změny jsou uložené v tomto prohlížeči.
-      <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>Použít moji verzi</button><button type="button" onClick={() => chooseVersion(false)}>Načíst serverovou verzi</button></div></div>}
+    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
+    {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
+      <button type="button" onClick={() => void saveCopy(latest.current).then(() => { localStorage.removeItem(key); close(); }).catch((reason) => reportError(reason))}>{m.saveNewDraft()}</button></div>}
+    {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
+      <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
-    <footer className="actions"><button className="primary" disabled={uploading || sending || (Boolean(conflict) || missingDraft)}>{scheduled ? 'Naplánovat odeslání' : 'Odeslat'}</button>
-      <button type="button" disabled={uploading || sending} onClick={() => fileInput.current?.click()}>{uploading ? 'Nahrává se…' : 'Přiložit soubory'}</button>
-      <label className="inline">Odeslat později<input aria-label="Odeslat později" type="datetime-local" value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
+    <footer className="actions"><button className="primary" disabled={uploading || sending || (Boolean(conflict) || missingDraft)}>{scheduled ? m.scheduleSend() : m.send()}</button>
+      <button type="button" disabled={uploading || sending} onClick={() => fileInput.current?.click()}>{uploading ? m.uploading() : m.attachFiles()}</button>
+      <label className="inline">{m.sendLater()}<input aria-label={m.sendLater()} type="datetime-local" value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
       <output aria-live="polite">{status}</output>
     </footer>
   </form>;

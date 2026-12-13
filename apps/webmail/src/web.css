@@ -102,3 +102,5 @@ textarea { min-height: 80px; resize: vertical; }
 .user-mailbox-grid td small { display: block; padding-top: 3px; color: var(--muted); overflow-wrap: anywhere; }
 .grant-editor h4 { margin: 0; }
 @media (max-width: 700px) { .user-mailbox-grid th, .user-mailbox-grid td { font-size: 13px; } .user-mailbox-grid td button { padding: 5px; } }
+
+select.language-picker { width: auto; justify-self: end; font-size: 13px; }

@@ -14,6 +14,10 @@ pnpm run worker:check
 
 Celý export vystavuje Cloudflare Worker přes binding `ASSETS`. Veřejné JS prostředí dostane jen URL kanonického API, jeho veřejný anon/publishable klíč a mapu přihlašovacích organizací. Přílohy vyžadují relaci uživatele a explicitní oprávnění k uložené schránce a zprávě.
 
+## Překlady
+
+Texty Pošty upravujte v `messages/cs.json` a `messages/en.json`. Oba katalogy používají stejné klíče a parametry ICU1. Paraglide je před spuštěním, testy, kontrolou typů a exportem zkompiluje do ignorovaného adresáře `src/paraglide`. Samostatnou kompilaci spustíte přes `pnpm run build:catalog`. Výchozím jazykem je čeština. Změnu jazyka na přihlašovací stránce nebo v záhlaví schránky si prohlížeč pamatuje.
+
 ## Provozní konfigurace
 
 | Hodnota | Kde se používá |

@@ -1,3 +1,5 @@
+import { MailError } from './notice';
+import { m } from './paraglide/messages.js';
 import type { Connection } from './api';
 
 const PATH = '/auth/v1/festapp/';
@@ -16,7 +18,7 @@ async function request<T>(connection: Connection, operation: string, value?: obj
     method: value ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
     ...(value ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) } : {}),
   });
-  if (!result.ok) throw new Error('Přihlášení pomocí přístupového klíče se nezdařilo.');
+  if (!result.ok) throw new MailError(m.passkeyFailed);
   return result.json() as Promise<T>;
 }
 
@@ -40,7 +42,7 @@ export async function signInWithPasskey(connection: Connection, organization: nu
   const publicKey: PublicKeyCredentialRequestOptions = { ...options, challenge: bytes(options.challenge),
     allowCredentials: options.allowCredentials?.map((item) => ({ ...item, id: bytes(item.id) })), userVerification: 'required' };
   const credential = await navigator.credentials.get({ publicKey }) as PublicKeyCredential | null;
-  if (!credential) throw new Error('Výběr přístupového klíče byl zrušen.');
+  if (!credential) throw new MailError(m.passkeyCancelled);
   const proof = credential.response as AuthenticatorAssertionResponse;
   const payload = typeof credential.toJSON === 'function' ? credential.toJSON() : {
     id: credential.id, rawId: base64(credential.rawId), type: credential.type,
@@ -51,15 +53,15 @@ export async function signInWithPasskey(connection: Connection, organization: nu
   const { callback } = await request<{ callback: string }>(connection, 'passkey/sign-in/verify', { challengeId: challenge_id, credential: payload });
   const returned = new URL(callback);
   const code = returned.searchParams.get('passkey_code');
-  if (!code || !/^[A-Za-z0-9_-]{43}$/.test(code) || [...returned.searchParams].length !== 1) throw new Error('Neplatné přihlášení.');
+  if (!code || !/^[A-Za-z0-9_-]{43}$/.test(code) || [...returned.searchParams].length !== 1) throw new MailError(m.invalidLogin);
   returned.search = '';
-  if (returned.href !== config.redirectUri) throw new Error('Neplatné přihlášení.');
+  if (returned.href !== config.redirectUri) throw new MailError(m.invalidLogin);
   const result = await request<{ organization: number; userId: string; session: { access_token: string; refresh_token: string } }>(connection,
     'passkey/sign-in/exchange', { clientId: config.clientId, organization: config.organization, code, codeVerifier });
-  if (result.organization !== organization || !result.userId || (expectedUser && result.userId !== expectedUser)) throw new Error('Přístupový klíč patří jinému účtu.');
+  if (result.organization !== organization || !result.userId || (expectedUser && result.userId !== expectedUser)) throw new MailError(m.passkeyMismatch);
   const installed = await connection.client.auth.setSession(result.session);
   if (installed.error || installed.data.user?.id !== result.userId) {
     await connection.client.auth.signOut({ scope: 'local' });
-    throw new Error('Neplatné přihlášení.');
+    throw new MailError(m.invalidLogin);
   }
 }

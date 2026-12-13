@@ -1,3 +1,5 @@
+import { MailError } from './notice';
+import { m } from './paraglide/messages.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number };
@@ -26,9 +28,9 @@ type Config = { url: string; anonKey: string; organizations: LoginOrganization[]
 
 export async function connect() {
   const result = await fetch('/mail-api/config', { cache: 'no-store' });
-  if (!result.ok) throw new Error('Konfigurace pošty není dostupná.');
+  if (!result.ok) throw new MailError(m.configUnavailable);
   const config = await result.json() as Config;
-  if (!config.url || !config.anonKey) throw new Error('Pošta není nakonfigurovaná.');
+  if (!config.url || !config.anonKey) throw new MailError(m.configMissing);
   return { client: createClient(config.url, config.anonKey), organizations: config.organizations, origin: config.url };
 }
 
@@ -45,18 +47,18 @@ export class MailApi {
   async call<T>(action: string, data: object = {}) {
     const result = await this.client.rpc('webmail', { p_action: action, p_data: data });
     if (result.error) {
-      if (result.error.message === 'webmail_revision_conflict') throw new Error('Oprávnění mezitím změnil někdo jiný. Načtěte aktuální stav.');
-      if (result.error.code === '42501') throw new Error('K této operaci nemáte oprávnění nebo je Pošta vypnutá.');
-      if (result.error.code === '23505') throw new Error('Tato adresa nebo položka už existuje.');
-      if (result.error.code === '22023') throw new Error('Zkontrolujte zadané údaje.');
-      throw new Error('Operaci se nepodařilo dokončit.');
+      if (result.error.message === 'webmail_revision_conflict') throw new MailError(m.permissionsChanged);
+      if (result.error.code === '42501') throw new MailError(m.permissionDenied);
+      if (result.error.code === '23505') throw new MailError(m.alreadyExists);
+      if (result.error.code === '22023') throw new MailError(m.invalidInput);
+      throw new MailError(m.operationFailed);
     }
     return result.data as T;
   }
 
   async accessToken() {
     const { data: { session } } = await this.client.auth.getSession();
-    if (!session) throw new Error('Přihlaste se znovu.');
+    if (!session) throw new MailError(m.sessionExpired);
     return session.access_token;
   }
 
@@ -65,7 +67,13 @@ export class MailApi {
     const result = await fetch(`/mail-api/files/${mailboxId}?${url}`, {
       method: 'POST', headers: { authorization: `Bearer ${await this.accessToken()}` }, body: file,
     });
-    if (!result.ok) throw new Error((await result.json().catch(() => null))?.error || 'Nahrání přílohy se nezdařilo.');
+    if (!result.ok) {
+      const errors: Record<number, () => string> = {
+        400: m.uploadIncomplete, 401: m.sessionExpired, 403: m.accessDenied,
+        413: m.uploadLimit, 415: m.uploadImage, 503: m.unavailable,
+      };
+      throw new MailError(errors[result.status] ?? m.uploadFailed);
+    }
     return await result.json() as Attachment;
   }
 
@@ -73,7 +81,7 @@ export class MailApi {
     const result = await fetch(`/mail-api/files/${mailboxId}/${messageId}/${attachmentId}${inline ? '?inline=1' : ''}`, {
       headers: { authorization: `Bearer ${await this.accessToken()}` },
     });
-    if (!result.ok) throw new Error('Přílohu se nepodařilo stáhnout.');
+    if (!result.ok) throw new MailError(m.downloadFailed);
     return await result.blob();
   }
 }
@@ -103,6 +111,6 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
   const prefix = mode === 'forward' ? 'Fwd' : 'Re';
   return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
-    text: `${mailbox.signature || ''}\n\n${message.from} napsal/a:\n${message.text || ''}`,
+    text: `${mailbox.signature || ''}\n\n${m.replyAttribution({ sender: message.from })}\n${message.text || ''}`,
   };
 }
