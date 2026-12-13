@@ -3754,6 +3754,54 @@
     "c354fb8995d14606a9708a502f5df598f482dce7703d6a3f62ec5fcc0f95cae2": {
       "signature": "public.can_open_unit_newsletters(bigint)",
       "source": "database/functions/newsletter/navigation.sql"
+    },
+    "76871969ffe53d8bbe2339955645d00cb99901fa9b06a317bfcd474b84691b26": {
+      "signature": "public.get_webmail_render_context(uuid,uuid)",
+      "source": "database/functions/webmail/delivery.sql"
+    },
+    "e7408548f0f85ca2dd2ba51da6f4c4ccf621dbf43c0d83f51e03e410780de2a1": {
+      "signature": "public.webmail(text,jsonb)",
+      "source": "database/functions/webmail/rpc.sql"
+    },
+    "68c5309d720c260db8781947efe28b7df4565a50451b56372e0fbb8cf5330cb1": {
+      "signature": "public.webmail_purge_batch(integer)",
+      "source": "database/functions/webmail/storage.sql"
+    },
+    "6d1e982f532e2af92d7d9b8f00d689465635cbf70848ec2fa40a137c278fa06d": {
+      "signature": "public.webmail_purge_ack(uuid[])",
+      "source": "database/functions/webmail/storage.sql"
+    },
+    "962c41b6a8be6b2856c75ef0dadb335077dbad71e3466af3834169c18f89e7de": {
+      "signature": "public.webmail_verify_domain(bigint,text,boolean,boolean)",
+      "source": "database/functions/webmail/transport.sql"
+    },
+    "95ea188f4c31d1a596965d52e760baab33b794d55ca825d3458a3d787559d9ba": {
+      "signature": "public.webmail_resolve_recipient(text)",
+      "source": "database/functions/webmail/transport.sql"
+    },
+    "3de822439451391b4cbc15b4ea62b01aab8a6d2d3fee72ef44066057ad5cce01": {
+      "signature": "public.webmail_register_upload(jsonb)",
+      "source": "database/functions/webmail/transport.sql"
+    },
+    "f90d994666bb2e7ad05d15dfcb9e7787141430acb0f948b801fe050141a8d89e": {
+      "signature": "public.webmail_receive(jsonb)",
+      "source": "database/functions/webmail/transport.sql"
+    },
+    "44d88b36d2c5793d6125ee3e4956ce69dac3066238e454e7ac9ab9a1ecda5597": {
+      "signature": "public.webmail_workspace_target(bigint,text)",
+      "source": "database/functions/webmail/workspace.sql"
+    },
+    "b5a2ac169986bdf2546ece38fda86ccf12fee469a37093b6c14a86bf8f9fc423": {
+      "signature": "public.webmail_workspace_receipts(bigint,text,text[])",
+      "source": "database/functions/webmail/workspace.sql"
+    },
+    "8f819914cb08cc13611772104e28828a5c85f04c10227886d7716b004e55cc4e": {
+      "signature": "public.webmail_workspace_counts(bigint,text)",
+      "source": "database/functions/webmail/workspace.sql"
+    },
+    "675bc6bd7aaa8c1ac80252d421573bbd71681d0072af6facff86bfb0adda617d": {
+      "signature": "public.webmail_import_workspace(jsonb)",
+      "source": "database/functions/webmail/workspace.sql"
     }
   }
 }

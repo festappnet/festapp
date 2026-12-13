@@ -1,3 +1,4 @@
+import { webmailMime } from "./webmailDelivery.ts";
 import { isOrganizerOrderEmailKind } from "./organizerOrderSender.ts";
 // SES credentials are scoped to the authenticated process-email-queue worker.
 import type { PreparedEmail } from "./emailDelivery.ts";
@@ -254,6 +255,22 @@ export async function sesRequest(
   }
   return result;
 }
+export function sesTransportBody(
+  message: PreparedEmail, config: SesConfig, tags: Record<string, string>, sensitive: boolean, engagement = false,
+) {
+  if (tags.message_kind !== "webmail") {
+    if (message.webmail) throw new SesFailure("dead", "invalid_webmail_kind");
+    return sesBody(message, config, tags, sensitive, engagement);
+  }
+  if (!sensitive || engagement || !message.webmail) throw new SesFailure("dead", "invalid_webmail_policy");
+  return {
+    FromEmailAddress: message.from,
+    Destination: { ToAddresses: [message.to] },
+    ConfigurationSetName: config.securitySet,
+    EmailTags: Object.entries(tags).map(([Name, Value]) => ({ Name, Value })),
+    Content: { Raw: { Data: webmailMime(message, config.maxBytes) } },
+  };
+}
 export async function sendSes(
   message: PreparedEmail,
   config: SesConfig,
@@ -266,7 +283,7 @@ export async function sendSes(
     config,
     "POST",
     "/v2/email/outbound-emails",
-    sesBody(message, config, tags, sensitive, engagement),
+    sesTransportBody(message, config, tags, sensitive, engagement),
     sendFetch,
   );
   if (typeof result.MessageId !== "string" || !result.MessageId) {

@@ -27,7 +27,7 @@ BEGIN
  p_recipient:=public.normalize_order_email_contact(p_recipient);
  PERFORM public.check_occasion_writable(v_occ);
  IF current_user NOT IN ('postgres','service_role') THEN PERFORM public.require_service_role(); END IF;
- IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('newsletter','buyer_notice','admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
+ IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('webmail','newsletter','buyer_notice','admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
  OR p_dedupe IS NULL OR length(p_dedupe)>512 OR (p_recipient IS NOT NULL AND (length(p_recipient)>320 OR position('@' in p_recipient)=0)) THEN RAISE EXCEPTION 'invalid_email_intent'; END IF;
  IF (v_org IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=v_org)) OR
  (v_occ IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.occasions WHERE id=v_occ AND organization=v_org AND (NOT p_context ? 'unit' OR unit IS NOT DISTINCT FROM v_unit))) THEN RAISE EXCEPTION 'email_scope_mismatch'; END IF;
@@ -89,7 +89,7 @@ BEGIN
  ELSE
  INSERT INTO public.email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash,recipient,recipient_user,order_id,source_version,expires_at,producer_actor,priority,workflow_state,post_action,tracking_policy,notification_dispatch_id,buyer_email_batch_id)
  VALUES(p_not_before,p_code,p_data,v_org,v_occ,v_unit,p_kind,p_dedupe,v_hash,p_recipient,(p_context->>'recipient_user')::uuid,p_order,p_version,p_expires,coalesce((p_context->>'actor_id')::uuid,auth.uid()),
- CASE WHEN p_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue') THEN 0 WHEN p_kind='order_confirmation' THEN 10 WHEN p_kind='buyer_notice' THEN 90 WHEN p_kind='newsletter' THEN 95 ELSE 50 END,
+ CASE WHEN p_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue') THEN 0 WHEN p_kind='order_confirmation' THEN 10 WHEN p_kind='webmail' THEN 85 WHEN p_kind='buyer_notice' THEN 90 WHEN p_kind='newsletter' THEN 95 ELSE 50 END,
  CASE WHEN p_not_before='infinity' THEN 'blocked' ELSE 'pending' END,p_post_action,v_tracking_policy,CASE WHEN p_kind='admin_notification_digest' THEN (p_data->>'dispatchId')::uuid END,CASE WHEN p_kind='buyer_notice' THEN (p_context->>'buyer_email_batch_id')::uuid END)
  ON CONFLICT(organization,message_kind,dedupe_key) DO NOTHING RETURNING * INTO v_row;
  END IF;
@@ -109,6 +109,10 @@ CREATE OR REPLACE FUNCTION public.email_intent_valid(p_message public.email_mess
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_order eshop.orders; v_pi eshop.payment_info; v_occ public.occasions; v_form public.forms; v_feature jsonb; v_deposit jsonb; v_template_epoch bigint; template_audit jsonb; bank_enabled boolean;
 BEGIN
+ IF p_message.message_kind='webmail' THEN
+  PERFORM public.require_service_role();
+  RETURN public.webmail_intent_valid_internal(p_message);
+ END IF;
  IF p_message.message_kind='newsletter' THEN
   PERFORM public.require_service_role();
   RETURN public.newsletter_intent_valid_internal(p_message);
@@ -304,12 +308,12 @@ BEGIN
  AND (m.prepared IS NOT NULL OR m.message_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue','order_confirmation')
   OR (SELECT count(*) FROM public.email_messages heavy WHERE heavy.workflow_state='preparing' AND heavy.lease_until>now() AND heavy.prepared IS NULL
    AND heavy.message_kind NOT IN ('registration','sign_in','reset_password','google_mailbox','gotrue','order_confirmation'))<greatest(1,v_cap.max_preparing-1))
- AND (m.message_kind NOT IN ('buyer_notice','newsletter') OR NOT EXISTS(
-  SELECT 1 FROM public.email_messages bulk WHERE bulk.message_kind IN ('buyer_notice','newsletter')
+ AND (m.message_kind NOT IN ('webmail','buyer_notice','newsletter') OR NOT EXISTS(
+  SELECT 1 FROM public.email_messages bulk WHERE bulk.message_kind IN ('webmail','buyer_notice','newsletter')
    AND bulk.workflow_state='preparing' AND bulk.lease_until>now()))
  AND NOT EXISTS(SELECT 1 FROM public.email_messages prior WHERE prior.order_id=m.order_id AND prior.message_kind='order_confirmation'
   AND m.message_kind<>'order_confirmation' AND prior.workflow_state NOT IN ('accepted','cancelled','expired'))
- ORDER BY CASE WHEN m.message_kind='newsletter' THEN 95 WHEN m.message_kind='buyer_notice' THEN 90 WHEN m.message_kind='admin_notification_digest' THEN 80 WHEN m.created_at<=now()-make_interval(secs=>v_wait) THEN 0 ELSE priority END,
+ ORDER BY CASE WHEN m.message_kind='webmail' THEN 85 WHEN m.message_kind='newsletter' THEN 95 WHEN m.message_kind='buyer_notice' THEN 90 WHEN m.message_kind='admin_notification_digest' THEN 80 WHEN m.created_at<=now()-make_interval(secs=>v_wait) THEN 0 ELSE priority END,
  (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.last_claimed_at IS NOT NULL) NULLS FIRST,
  CASE WHEN m.unit IS NULL THEN (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.unit IS NULL AND served.last_claimed_at IS NOT NULL)
  ELSE (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.unit=m.unit AND served.last_claimed_at IS NOT NULL) END NULLS FIRST,target_time,id FOR UPDATE SKIP LOCKED LIMIT 1;
@@ -429,9 +433,9 @@ BEGIN
  SELECT count(*) INTO v_used FROM public.email_attempts WHERE began_at>now()-interval '24 hours' AND (began_at>v_cap.quota_at OR state IN ('sending','unknown')) AND state IN ('sending','accepted','unknown');
  IF v_cap.paused OR v_cap.quota_at IS NULL OR v_cap.quota_at<now()-interval '15 minutes' OR v_rate IS NULL OR v_rate<=0 OR v_daily IS NULL
  OR (v_cap.shared_account AND (v_cap.allocated_rate IS NULL OR v_cap.allocated_daily IS NULL)) OR v_cap.provider_sent_24h+v_used>=v_daily
- OR (v_row.message_kind IN ('buyer_notice','newsletter') AND (
+ OR (v_row.message_kind IN ('webmail','buyer_notice','newsletter') AND (
      v_cap.provider_sent_24h+v_used>=public.buyer_email_daily_ceiling_internal(v_cap)
-     OR EXISTS(SELECT 1 FROM public.email_messages m WHERE m.message_kind IN ('buyer_notice','newsletter')
+     OR EXISTS(SELECT 1 FROM public.email_messages m WHERE m.message_kind IN ('webmail','buyer_notice','newsletter')
        AND m.workflow_state='sending' AND m.lease_until>now())
      OR EXISTS(SELECT 1 FROM public.email_messages m WHERE m.admission_class IN ('auth','commitment','transactional')
        AND ((m.workflow_state IN ('pending','retry_wait') AND m.target_time<=now())

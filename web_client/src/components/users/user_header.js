@@ -5,6 +5,8 @@ import { RouterService } from '../../services/router_service.js';
 import { CommonStrings } from '../shared/common_strings.js';
 import { ToastHelper } from '../ui/toast.js';
 import './user_header.css';
+import { webmailTitles } from './webmail_copy.g.js';
+import { webmailLauncher } from './webmail_link.js';
 import { RightsService } from '../../services/rights_service.js';
 import { SupabaseService } from '../../services/supabase_service.js';
 import { AppConfig } from '../../app_config.js';
@@ -17,6 +19,8 @@ export class UserHeader extends HTMLElement {
         this.user = null;
         this.context = null;
         this._adminNavigationPending = false;
+        this._mailRevision = 0;
+        this._refreshMail = () => this._updateWebmailLink();
         this._onPageShow = (event) => {
             if (event.persisted) this._setAdminNavigationPending(false);
         };
@@ -46,6 +50,7 @@ export class UserHeader extends HTMLElement {
         
         window.addEventListener('scroll', this._onScroll, { passive: true });
         window.addEventListener('pageshow', this._onPageShow);
+        if (AppConfig.webmailEnabled) window.addEventListener('focus', this._refreshMail);
         
         // Main owns backend activation and the initial rights fetch. Starting a
         // request from custom-element upgrade would race Supabase initialization
@@ -56,6 +61,7 @@ export class UserHeader extends HTMLElement {
         RightsService.removeListener(this._handleContextChange);
         window.removeEventListener('scroll', this._onScroll);
         window.removeEventListener('pageshow', this._onPageShow);
+        window.removeEventListener('focus', this._refreshMail);
         this.querySelector('#user-popover-wrapper')?.remove();
     }
 
@@ -340,6 +346,29 @@ export class UserHeader extends HTMLElement {
 
         container.appendChild(actions);
         this.appendChild(container); // Append once
+        if (AppConfig.webmailEnabled) this._updateWebmailLink();
+    }
+
+    async _updateWebmailLink() {
+        const revision = ++this._mailRevision;
+        const avatar = this.querySelector('.user-info-container');
+        const userId = this.user?.id;
+        const organization = AppConfig.organization;
+        if (!avatar || !userId) return;
+        const launch = await webmailLauncher(userId, organization).catch(() => null);
+        if (revision !== this._mailRevision || !this.contains(avatar)) return;
+        this.querySelector('.webmail-link')?.remove();
+        if (!launch || RightsService.currentUser?.id !== userId || AppConfig.organization !== organization) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'settings-icon-btn material-icons webmail-link';
+        button.textContent = 'mail_outline';
+        button.title = webmailTitles[document.documentElement.lang] ?? webmailTitles.cs;
+        button.setAttribute('aria-label', button.title);
+        button.onclick = () => {
+            if (RightsService.currentUser?.id === userId && this.contains(button)) launch();
+        };
+        avatar.before(button);
     }
     
     togglePopover(target) {

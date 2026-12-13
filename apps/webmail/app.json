@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Festapp Pošta",
+    "slug": "festapp-webmail",
+    "platforms": ["web"],
+    "plugins": ["expo-router"],
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

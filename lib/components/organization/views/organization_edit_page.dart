@@ -3,6 +3,9 @@ import 'package:fstapp/components/forms/form_strings.dart';
 
 import '../../unit/verification/verification_queue.dart';
 import '../../unit/verification/verification_strings.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:fstapp/app_config.dart';
+import 'organization_webmail_settings.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
@@ -298,6 +301,9 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
                                         builder: (_) => VerificationQueue(
                                             organizationId: orgId)))),
                             PaymentPolicySettings(organizationId: orgId),
+                            if (kIsWeb && AppConfig.webmailEnabled &&
+                                orgId == AppConfig.organization)
+                              OrganizationWebmailSettings(organizationId: orgId),
                             const SizedBox(height: 24),
                             Text("Organization Settings",
                                 style:

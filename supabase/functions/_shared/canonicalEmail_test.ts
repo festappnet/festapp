@@ -1,7 +1,9 @@
+import { renderWebmail } from "./webmailDelivery.ts";
 import { assert, assertEquals, assertMatch, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import {
   sendSes,
   sesBody,
+  sesTransportBody,
   type SesConfig,
   SesFailure,
   sesRequest,
@@ -885,4 +887,55 @@ Deno.test("verified order senders share the queue, with audited fallback only be
   assertEquals(unknown.result.disposition, "unknown");
   assertEquals(unknown.submissions, direct.submissions);
   assertEquals((await scenario({ kind: "reset_password" })).submissions, []);
+});
+
+Deno.test("webmail separates the SES envelope from visible To/Cc, preserves CID and rejects header injection", async () => {
+  const mail = await renderWebmail({
+    mailboxId: crypto.randomUUID(), from: "team@example.invalid",
+    to: ["visible@example.invalid"], cc: ["copy@example.invalid"],
+    subject: "Příloha", text: "Hello", html: '<img src="cid:test@inline">',
+    attachments: [], inReplyTo: "incoming@example.invalid", automatic: true,
+  }, "private@example.invalid");
+  mail.attachments.push({
+    filename: "žluť.png", contentType: "image/png", content: "aGk=", encoding: "base64",
+    disposition: "INLINE", contentId: "test@inline",
+  });
+  const tags = { message_kind: "webmail" };
+  const payload = sesTransportBody(mail, config, tags, true);
+  assert("Raw" in payload.Content);
+  assertEquals(payload.Destination.ToAddresses, ["private@example.invalid"]);
+  const mime = atob(payload.Content.Raw.Data);
+  assert(!mime.includes("private@example.invalid") && !mime.includes("Bcc:"));
+  assert(mime.includes("To: visible@example.invalid\r\nCc: copy@example.invalid"));
+  assert(mime.includes("Content-ID: <test@inline>"));
+  assert(mime.includes("In-Reply-To: <incoming@example.invalid>"));
+  assert(mime.includes("Auto-Submitted: auto-replied"));
+  assertThrows(() => sesTransportBody({ ...mail, subject: "X\r\nBcc: x@test.invalid" }, config, tags, true));
+  assertThrows(() => sesTransportBody(mail, config, { message_kind: "custom" }, true));
+  assertThrows(() => sesTransportBody(mail, config, tags, false));
+  assertThrows(() => sesBody({ ...mail, webmail: undefined }, config, { message_kind: "custom" }, true));
+});
+
+Deno.test("webmail sender fails closed when send-as was revoked between preparation and delivery", async () => {
+  const message = await renderWebmail({
+    mailboxId: crypto.randomUUID(), from: "team@example.invalid", to: ["one@test.invalid"],
+    cc: [], subject: "Message", text: "Hello", html: "", attachments: [],
+  }, "one@test.invalid");
+  let sent = false;
+  const calls: string[] = [];
+  const result = await sendEmailAttempt("attempt", "token", {
+    config,
+    open: async () => message,
+    send: async () => { sent = true; return "unexpected"; },
+    rpc: async (name) => {
+      calls.push(name);
+      if (name === "begin_email_send") return {
+        disposition: "send", message: { recipient: message.to, message_kind: "webmail", tracking_policy: "disabled" },
+      };
+      return null;
+    },
+  });
+  assertEquals(result.disposition, "dead");
+  assertEquals(sent, false);
+  assertEquals(calls, ["begin_email_send", "get_webmail_render_context", "finish_email_attempt"]);
 });

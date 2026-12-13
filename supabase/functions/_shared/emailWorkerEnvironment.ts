@@ -45,6 +45,8 @@ export function emailWorkerEnvironment(
     if (service === 'buyer-email' && (name === 'AUTH_EMAIL_HOOK_SECRET' || name === 'EMAIL_SNS_TOPIC_ARN')) return false;
     if (name.startsWith('EMAIL_SES_PROVISIONER_')) return service === 'organizer-email-sender';
     if (service === 'organizer-email-sender' && ['EMAIL_SES_REGION', 'EMAIL_SES_ACCOUNT_ID'].includes(name)) return true;
+    if (['WEBMAIL_TRANSPORT_TOKEN', 'WEBMAIL_WORKSPACE_ORGANIZATION'].includes(name)) return service === 'webmail-transport';
+    if (name.startsWith('WEBMAIL_STORAGE_')) return service === 'process-email-queue';
     if (name.startsWith('EMAIL_SES_') || name === 'NEWSLETTER_UNSUBSCRIBE_URL') {
       return service === 'process-email-queue';
     }

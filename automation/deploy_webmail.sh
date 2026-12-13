@@ -1,0 +1,72 @@
+#!/bin/bash
+# Build and publish the shared mail Worker only from an enabled tenant source.
+set -euo pipefail
+
+MODE="${1:---check-config}"
+case "$MODE" in
+  --check-config|--build|--deploy) ;;
+  *) printf 'Usage: %s [--check-config|--build|--deploy]\n' "$0" >&2; exit 2 ;;
+esac
+cd "$(dirname "$0")/.."
+unset WEBMAIL_ENABLED
+source automation/lib/web_project_environment.sh
+load_web_project_environment automation/project.conf
+case "${WEBMAIL_ENABLED:-false}" in
+  false) printf 'Webmail is disabled for this branch.\n'; exit 0 ;;
+  true) ;;
+  *) printf 'WEBMAIL_ENABLED must be true or false.\n' >&2; exit 1 ;;
+esac
+if [[ "$MODE" == --check-config ]]; then
+  printf 'Webmail is enabled for this branch.\n'
+  exit 0
+fi
+
+BRANCH="$(git branch --show-current)"
+if [[ "$BRANCH" != "prod/${BACKEND_ACTIVATION_TENANT_ID:-}" || "${BACKEND_ACTIVATION_PHASE:-}" != canonical ||
+      ! "${BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID:-}" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'An activated tenant branch matching the configured organization is required.\n' >&2
+  exit 1
+fi
+
+# The server-side organization flag is independent of the compile-time branch
+# flag. Confirm it through the scoped organization administrator session first.
+if node --input-type=module <<'JS'
+const {
+  BACKEND_ACTIVATION_CANONICAL_SUPABASE_URL: api,
+  BACKEND_ACTIVATION_CANONICAL_SUPABASE_ANON_KEY: key,
+  BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID: id,
+  FESTAPP_WEBMAIL_ADMIN_JWT: token,
+} = process.env;
+if (api !== 'https://api.festapp.net' || !key || !token) {
+  console.error('Canonical API and an organization administrator session are required.');
+  process.exit(1);
+}
+try {
+  const response = await fetch(new URL('/rest/v1/rpc/webmail', api), {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { apikey: key, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_action: 'context', p_data: {} }),
+  });
+  if (!response.ok) throw new Error('Unable to verify mail settings.');
+  const state = (await response.json()).organizations.find((row) => row.id === Number(id) && row.admin === true);
+  if (!state) throw new Error('Mail settings are outside this administrator session.');
+  if (state.enabled !== true) { console.log('Webmail is disabled for this organization.'); process.exit(3); }
+} catch (error) { console.error(error.message); process.exit(1); }
+JS
+then
+  :
+else
+  status=$?
+  if [[ "$status" == 3 ]]; then exit 0; fi
+  exit "$status"
+fi
+unset FESTAPP_WEBMAIL_ADMIN_JWT
+
+python3 automation/ci/release_gate.py
+pnpm --dir apps/webmail install --frozen-lockfile
+pnpm --dir apps/webmail run build
+pnpm --dir apps/webmail run worker:check
+if [[ "$MODE" == --deploy ]]; then
+  python3 automation/ci/release_gate.py
+  pnpm --dir apps/webmail exec wrangler deploy --keep-vars
+fi

@@ -47,10 +47,14 @@ if [ ! -f "$CONFIG_FILE" ]; then
 fi
 
 # Source the config (DOMAIN)
-unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL
+unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL WEBMAIL_ENABLED
 source "$CONFIG_FILE"
 # VERSION in older tenant inputs is ignored. Main owns the software generation.
 VERSION="$(node "$PROJECT_ROOT/automation/release/project_version.mjs" --full)"
+WEBMAIL_ENABLED="${WEBMAIL_ENABLED:-false}"
+case "$WEBMAIL_ENABLED" in true|false) ;; *)
+    echo "Error: WEBMAIL_ENABLED must be true or false"; exit 1 ;;
+esac
 MAX_TICKETS_PER_ORDER="${MAX_TICKETS_PER_ORDER:-20}"
 INFORMATION_SECTION_LABEL="${INFORMATION_SECTION_LABEL:-information}"
 case "$INFORMATION_SECTION_LABEL" in information|prayers) ;; *)
@@ -611,6 +615,8 @@ PY
         sed_inplace "s|static organization = .*;|static organization = $ORGANIZATION_ID;|g" "$APP_CONFIG"
     fi
     
+    sed_inplace "s|static webmailEnabled = .*;|static webmailEnabled = $WEBMAIL_ENABLED;|g" "$APP_CONFIG"
+
     # Update Flutter App URL
     if [ ! -z "${FLUTTER_APP_URL+x}" ]; then
          sed_inplace "s|static flutterAppUrl = '.*';|static flutterAppUrl = '$FLUTTER_APP_URL';|g" "$APP_CONFIG"
@@ -763,6 +769,8 @@ PY
     if [ ! -z "$IS_APP_SUPPORTED" ]; then
         sed_inplace "s|static const bool isAppSupported = .*;|static const bool isAppSupported = bool.fromEnvironment('FESTAPP_APP_SUPPORTED', defaultValue: $IS_APP_SUPPORTED);|g" "$FLUTTER_CONFIG"
     fi
+
+    sed_inplace "s|static const bool webmailEnabled = .*;|static const bool webmailEnabled = $WEBMAIL_ENABLED;|g" "$FLUTTER_CONFIG"
 
     # Keep Flutter's unit-level startup mode on the same canonical tenant flag
     # as the web client. Missing this propagation makes an all-unit deployment

@@ -16,6 +16,7 @@ export class AppConfig {
     static backendActivationCanonicalOrganizationId = 0;
     static backendActivationCanonicalProfileSha256 = '';
     static organization = 1;
+    static webmailEnabled = false;
     static forceOccasionLink = null;
     static isAllUnit = false;
     static isAppSupported = true;

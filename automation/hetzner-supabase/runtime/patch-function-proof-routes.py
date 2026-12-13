@@ -19,6 +19,10 @@ if marker not in source:
     replacement = 'if (req.method !== "OPTIONS" && VERIFY_JWT && !["google-auth-start", "google-auth-callback", "google-auth-complete", "auth-email-hook", "email-provider-events", "email-confirmation-status", "process-email-queue", "bank-sync-webhook", "bank-sync-reconcile"].includes(new URL(req.url).pathname.split("/")[1])) ' + marker
     source = source[:match.start()] + replacement + source[match.end():]
 
+# Webmail transport authenticates its dedicated credential inside the handler.
+if '"webmail-transport"' not in source:
+    source = source.replace('"bank-sync-webhook",', '"webmail-transport", "bank-sync-webhook",', 1)
+
 # First-party MCP consent is protected by exact Origin, live actor proof and
 # a one-use issuer request; anonymous cancellation must reach that owner too.
 source = source.replace('"bank-sync-reconcile"].includes', '"bank-sync-reconcile", "mcp-session-exchange"].includes')
