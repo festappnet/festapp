@@ -2625,6 +2625,14 @@
         "webmail/recipient_suggestions.sql",
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261213144500_webmail_recipient_directory.sql",
+      "active": true,
+      "header": "-- Match Webmail recipients without diacritics and show only authorized directory roles.",
+      "sources": [
+        "webmail/recipient_suggestions.sql"
+      ]
     }
   ]
 }

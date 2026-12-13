@@ -176,10 +176,13 @@ const server = createServer(async (request, response) => {
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
-        const suggestions = [{ name: 'Jana Nováková', email: 'jana@example.org', source: 'participant' },
+        const suggestions = [{ name: 'Jana Nováková', email: 'jana@example.org', source: 'participant',
+          organizationAdmin: true, units: [{ title: 'Program', role: 'manager' }] },
           { email: 'eva@example.org', source: 'history' }, { email: 'karel@example.org', source: 'history' }];
-        return json(response, suggestions.filter((contact) => contact.email.startsWith(data.query) ||
-          contact.name?.toLowerCase().startsWith(data.query)));
+        const fold = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+        return json(response, suggestions.filter((contact) => fold(data.query).split(/\s+/).every(
+          (token) => fold(`${contact.name || ''} ${contact.email}`).includes(token),
+        )));
       }
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
       if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
@@ -321,14 +324,27 @@ try {
     await activeEditor.getByLabel('Text zprávy').fill('Podklady pro sobotní setkání.');
     if (viewport.width >= 500) {
       assert.equal(await page.locator('main.workspace').getAttribute('inert'), null);
-      await activeEditor.getByRole('button', { name: 'Přesunout koncept na druhou stranu' }).click();
-      await page.locator('.dock-left').waitFor();
-      await activeEditor.getByRole('button', { name: 'Přesunout koncept na druhou stranu' }).click();
-      await activeEditor.getByRole('button', { name: 'Zvětšit koncept' }).click();
-      await page.getByRole('dialog', { name: 'Poznámky k programu' }).getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
+      assert.equal(await activeEditor.getByRole('button', { name: /Přesunout koncept/ }).count(), 0);
+      const titleBar = activeEditor.getByRole('button', { name: 'Zvětšit koncept Poznámky k programu' });
+      assert.ok((await titleBar.boundingBox()).width > 350);
+      await titleBar.click({ position: { x: 20, y: 15 } });
+      const enlarged = page.getByRole('dialog', { name: 'Poznámky k programu' });
+      await enlarged.getByRole('button', { name: 'Sbalit koncept' }).click();
+      await page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).click();
+      await enlarged.getByRole('button', { name: 'Zmenšit koncept Poznámky k programu' }).click({ position: { x: 20, y: 15 } });
+      await activeEditor.waitFor();
     } else {
-      await page.getByRole('dialog', { name: 'Poznámky k programu' }).waitFor();
+      const mobileEditor = page.getByRole('dialog', { name: 'Poznámky k programu' });
+      await mobileEditor.waitFor();
       assert.notEqual(await page.locator('main.workspace').getAttribute('inert'), null);
+      assert.equal(await mobileEditor.getByRole('button', { name: 'Zvětšit koncept' }).count(), 0);
+      await page.setViewportSize({ width: 320, height: 640 });
+      await mobileEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
+      const compactTab = page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' });
+      assert.ok((await compactTab.boundingBox()).width > 200);
+      await compactTab.click();
+      await mobileEditor.waitFor();
+      await page.setViewportSize(viewport);
     }
     await activeEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
     const firstDraft = page.locator('.draft-window.minimized').filter({ hasText: 'Poznámky k programu' });
@@ -339,21 +355,25 @@ try {
     await activeEditor.getByLabel('Text zprávy').fill('Dobrý den, registrace bude otevřená od devíti hodin.');
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-koncept-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
-    await firstDraft.getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
+    await firstDraft.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).press('Enter');
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
     assert.equal(await activeEditor.getByLabel('Text zprávy').textContent(), 'Podklady pro sobotní setkání.');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
     await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
-    await to.fill('jana novák');
+    await to.fill('novak jana');
     await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Správce organizace', { exact: true }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Program · Správce jednotky', { exact: true }).waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await to.press('ArrowDown');
     await to.press('Enter');
     assert.equal(await to.inputValue(), '');
     await activeEditor.getByRole('button', { name: 'Odebrat jana@example.org' }).waitFor();
+    assert.equal(await activeEditor.getByText('Správce organizace', { exact: true }).count(), 0);
     await to.evaluate((field) => {
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', 'Petr Dvořák <petr@example.org>; kontrola@example.org');

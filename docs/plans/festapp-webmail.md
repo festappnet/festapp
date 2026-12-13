@@ -1,5 +1,15 @@
 # Festapp Pošta v Expo
 
+## Import historie Absolventského Velehradu
+
+**Převod celé dostupné historie je podmínkou dokončení webmailu Velehradu.** Oprávnění uživatelé musí v AV poště otevřít původní schránky a vidět v nich odeslané i doručené zprávy, přílohy a skupinové archivy. Před importem spárujeme každý zdrojový účet a relevantní skupinový archiv s konkrétní cílovou schránkou. Zjišťujeme i archivované či přesměrované schránky a historie uložené pod dřívější adresou. Skupinová adresa se samostatně eviduje jako skupinová historie nebo alias podle skutečné funkce.
+
+Google Admin připravuje individuální exporty pro dva potvrzené účty na doméně Velehradu. Pro import se použijí jen poštovní soubory MBOX. Původní Google schránky, zprávy a směrování se při importu zachovají. Převod uloží originální MIME, přílohy včetně vložených obrázků, datum, informace o vláknu, původní štítky, složku, stav přečtení a hvězdičky. Původní koncepty lze otevřít a zkopírovat do upravitelné verze. Import sám poštu neodesílá, nespouští automatické odpovědi a neposílá upozornění na historické zprávy.
+
+Převod běží po schránkách přes privátní importní rozhraní omezené na organizaci Velehradu. Lze ho opakovat se stejným exportem bez duplicit. Dokončení vyžaduje soupis všech relevantních zdrojů, porovnání počtu zpráv v každé schránce a ověření kontrolních součtů importovaných originálů v evidenci. Rozdíly a případné nedostupné zdroje zůstanou v souhrnu. Při pozdějším přepnutí příjmu porovnáme i poštu došlou od pořízení exportu.
+
+Poštovní doména `absolventskyvelehrad.cz` používá DNS Cloudflare a produkční Google MX. Před zavedením příjmu pro živé adresy ověříme Cloudflare trasu na samostatné poštovní subdoméně a zkontrolujeme, jak budou fungovat existující Google skupiny, směrování a aliasy. Pokrytí stávajících adres je součástí ověření před změnou MX. `akhcr.cz` je mimo rozsah webmailu a importu. Její samostatná oprava chybějícího SPF byla provedena u Hukotu a ověřena na všech autoritativních serverech.
+
 ## Architektura
 
 Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový export obsluhuje konfigurované subdomény jednotlivých organizací, pro Absolventský Velehrad `mail.absolventskyvelehrad.cz`. Každá povolená větev nastaví `WEBMAIL_ORIGIN`, svou adresu přidá mezi vlastní domény Workeru a propojí ji s organizací a adresou aplikace v `LOGIN_ORGANIZATIONS`. Webmail určí organizaci z adresy a přímé přihlášení vede na existující přihlašovací obrazovku Festappu. Povolené metody včetně passkey, Googlu a vícefaktorového ověření určuje její stávající konfigurace. Po dokončení webmailu otevře tentýž build stávající Flutter aplikace v sekci Pošta přes systémový WebView na iOS a Androidu. Editor používá webovou komponentu s přístupem k DOM, schránce a souborům. Odkazy na schránky a vlákna budou stabilní a web poběží i v mobilním prohlížeči. [Expo pro web](https://docs.expo.dev/workflow/web/) · [Flutter WebView](https://pub.dev/packages/webview_flutter)
@@ -30,7 +40,7 @@ První vydání je kompletní webmail. Integrace do Flutteru naváže na hotový
 
 ## Pošta v administraci organizace a nasazení podle větve
 
-V běžném webovém Festappu nabídnout tlačítko Pošta pouze přihlášeným uživatelům s přístupem k povolené schránce. Otevřít `mail.festapp.net` ve stejné ověřené relaci včetně stávajícího ověření účtu. Původní okno Festappu spravuje obnovu relace a předává krátkodobý přístupový token pouze ověřené kartě Pošty. Ověřit přechod bez zadávání hesla, odmítnutí jiného původu a odpojení po odhlášení nebo změně účtu.
+V běžném webovém Festappu nabídnout tlačítko Pošta pouze přihlášeným uživatelům s přístupem k povolené schránce. Otevřít nakonfigurovanou subdoménu Pošty ve stejné ověřené relaci včetně stávajícího ověření účtu. Původní okno Festappu spravuje obnovu relace a předává krátkodobý přístupový token pouze ověřené kartě Pošty. Ověřit přechod bez zadávání hesla, odmítnutí jiného původu a odpojení po odhlášení nebo změně účtu.
 
 Stávající webová administrace organizace má sekci Pošta. Oprávněný správce v ní zapíná službu a otevře přehled Uživatelé a jejich schránky pro stejnou organizaci. Přehled je tabulka s vyhledáváním, se sloupcem E-mailové schránky a úpravou po uživatelích. Najednou lze přiřadit více schránek, odděleně nastavit čtení, správu a odesílání jako konkrétní adresy či aliasy. Změny jsou atomické a auditované. Při souběžné úpravě dbá editor na revizi a správce načte aktuální stav před dalším uložením. Stejná správa je použitelná na úzkém mobilním displeji.
 
@@ -60,16 +70,6 @@ Opakované doručení nesmí vytvořit stejný záznam ve stejné schránce ani 
 
 Správa ukládání zahrne kvóty, retenční pravidla, vyprazdňování koše, audit správy a odeslání, zálohy i ověřenou obnovu dat, objektů a vazeb mezi nimi. Provoz sleduje zpoždění příjmu, stáří čekajících zpráv, opakovaná selhání zpracování, nedoručení a dopad ruční pošty na transakční frontu.
 
-## Import historie Absolventského Velehradu
-
-Cílem je převést úplnou dostupnou poštu z Google Workspace pro Absolventský Velehrad do odpovídajících schránek Festappu. Před importem spárujeme každý zdrojový účet a relevantní skupinový archiv s konkrétní cílovou schránkou. Zjišťujeme i archivované či přesměrované schránky a historie uložené pod dřívější adresou. Skupinová adresa se samostatně eviduje jako skupinová historie nebo alias podle skutečné funkce.
-
-Google Admin připravuje individuální exporty pro dva potvrzené účty na doméně Velehradu. Pro import se použijí jen poštovní soubory MBOX. Původní Google schránky, zprávy a směrování se při importu zachovají. Převod uloží originální MIME, přílohy včetně vložených obrázků, datum, informace o vláknu, původní štítky, složku, stav přečtení a hvězdičky. Původní koncepty lze otevřít a zkopírovat do upravitelné verze. Import sám poštu neodesílá, nespouští automatické odpovědi a neposílá upozornění na historické zprávy.
-
-Převod běží po schránkách přes privátní importní rozhraní omezené na organizaci Velehradu. Lze ho opakovat se stejným exportem bez duplicit. Dokončení vyžaduje soupis všech relevantních zdrojů, porovnání počtu zpráv v každé schránce a ověření kontrolních součtů importovaných originálů v evidenci. Rozdíly a případné nedostupné zdroje zůstanou v souhrnu. Při pozdějším přepnutí příjmu porovnáme i poštu došlou od pořízení exportu.
-
-Poštovní doména `absolventskyvelehrad.cz` používá DNS Cloudflare a produkční Google MX. Před zavedením příjmu pro živé adresy ověříme Cloudflare trasu na samostatné poštovní subdoméně a zkontrolujeme, jak budou fungovat existující Google skupiny, směrování a aliasy. Pokrytí stávajících adres je součástí ověření před změnou MX. `akhcr.cz` je mimo rozsah webmailu a importu. Její samostatná oprava chybějícího SPF byla provedena u Hukotu a ověřena na všech autoritativních serverech.
-
 ## Společné ověření hotového webmailu
 
 Schránka zobrazuje zprávy v tabulce. Otevření zprávy nahradí tabulku samostatným čtecím pohledem a návrat zachová složku, hledání, filtry i pozici v seznamu. Obrázky, PDF a textové přílohy mají náhled v přístupném modálu ze stejné soukromé cesty jako stažení. Přiložený kód HTML a SVG zůstává souborem ke stažení.
@@ -78,7 +78,11 @@ Pole Komu, Kopie a Skrytá kopie nabízí adresy z nedávné historie vybrané s
 
 Potvrzené adresáty zobrazují samostatné štítky se jménem a adresou. Každý štítek jde odebrat samostatně myší, dotykem nebo klávesnicí. Více adres lze vložit najednou. Rozepsané hledání zůstává oddělené od potvrzených adresátů. Opakovaná adresa ve Skryté kopii zůstává v původním poli a nedostane se do viditelných adresátů.
 
-Velehrad používá název AV pošta nastavený v `WEBMAIL_BRAND_NAME` na své produkční větvi. Název se promítne do přihlášení, záhlaví a titulku karty. Při psaní zůstává na desktopu dostupný seznam nebo čtená zpráva. Editor konceptu lze sbalit, obnovit, zvětšit a přesunout k levému či pravému okraji. Rozpracované koncepty mají vlastní stav a průběžné ukládání. Na mobilu se aktivní editor otevře přes celou obrazovku a sbalené koncepty jsou dostupné ze spodní lišty.
+Našeptávání hledá jméno i samostatné příjmení bez ohledu na diakritiku a pořadí slov. U jednoznačného kontaktu z adresáře zobrazí roli správce organizace a členství v jednotce s rolí podle stávajících oprávnění přihlášeného uživatele. U adres z historie pošty se zobrazí jen poštovní údaje. Popisky rolí se nepřenášejí do konceptu ani do odeslané zprávy.
+
+Velehrad používá název AV pošta nastavený v `WEBMAIL_BRAND_NAME` na své produkční větvi. Název se promítne do přihlášení, záhlaví a titulku karty. Při psaní zůstává na desktopu dostupný seznam nebo čtená zpráva. Editor je na desktopu ukotvený vpravo dole. Kliknutím na jeho pruh s předmětem se zvětší nebo vrátí do původní velikosti. Rozpracované koncepty mají vlastní stav a průběžné ukládání. Na mobilu se aktivní editor otevře přes celou obrazovku a sbalené koncepty jsou dostupné ze spodní lišty.
+
+Celý pruh sbaleného konceptu otevře příslušnou zprávu v její předchozí velikosti. Ověření pokrývá obnovení místa psaní, přepínání mezi koncepty, změnu velikosti jedním kliknutím kamkoli na pruh s předmětem na desktopu a dostupné cíle pro dotyk na úzkém mobilním displeji.
 
 Z barev konfigurace používá Pošta primární odstín pro tlačítka a záhlaví konceptů, akcent pro označené zprávy a teplý odstín pro upozornění. Jemný podklad a neutrální dělicí čáry pomáhají odlišit navigaci, seznam a editor. Pole, aktivní složka a klávesový fokus mají samostatně ověřený kontrast.
 

@@ -259,13 +259,19 @@
   "recipientFromParticipants": "Účastníci",
   "recipientFromHistory": "Historie pošty",
   "minimizeDraft": "Sbalit koncept",
-  "restoreDraft": "Obnovit velikost konceptu",
-  "expandDraft": "Zvětšit koncept",
-  "moveDraftDock": "Přesunout koncept na druhou stranu",
+  "restoreNamedDraft": "Zmenšit koncept {subject}",
+  "expandNamedDraft": "Zvětšit koncept {subject}",
+  "openNamedDraft": "Otevřít koncept {subject}",
   "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít.",
   "removeRecipient": "Odebrat {email}",
   "clearRecipientInput": "Vymazat rozepsaného adresáta v poli {field}",
   "recipientInvalid": "Vyberte kontakt nebo zadejte platnou e-mailovou adresu.",
   "recipientDuplicate": "Tato adresa už je mezi adresáty.",
-  "recipientLimit": "Zpráva může mít nejvýše 50 adresátů."
+  "recipientLimit": "Zpráva může mít nejvýše 50 adresátů.",
+  "recipientOrganizationAdmin": "Správce organizace",
+  "recipientUnitManager": "Správce jednotky",
+  "recipientUnitEditor": "Editor",
+  "recipientUnitViewer": "Pouze čtení",
+  "recipientUnitMember": "Člen",
+  "recipientUnitRole": "{unit} · {role}"
 }
