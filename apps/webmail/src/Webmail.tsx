@@ -18,6 +18,7 @@ import { AccountMenu } from './AccountMenu';
 import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type DraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
+import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -79,6 +80,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [filters, setFilters] = useState(clearMessageFilters);
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Message[]>([]);
+  const [unread, setUnread] = useState<{ organization: number | null; counts?: ReadonlyMap<string, number>; unavailable?: boolean }>();
   const [hasMore, setHasMore] = useState(false);
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
@@ -125,6 +127,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [context, view, organization?.admin]);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  const mailboxCounts = unread?.organization === organizationId && organization?.enabled ? unread : undefined;
   const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
     (org) => org.id === item.organization && org.enabled,
   ));
@@ -133,6 +136,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     && (mobile || activeWindow.mode === 'expanded'));
   const activeKey = activeWindow ? draftKey(activeWindow.initial) : '';
   const modalTitleId = useId();
+  const inboxUnreadId = useId();
   useEffect(() => {
     if (!context) return;
     setDrafts((current) => {
@@ -195,9 +199,18 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     MESSAGE_REFRESH_MS, async (signal, interactive) => {
       if (interactive) setLoading(true);
       try {
-        const messages = await api.call<Message[]>('list', listInput, signal);
-        if (!signal.aborted) applyRows(messages);
-      } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
+        const snapshot = await api.call<{ rows: Message[]; inboxUnread: { mailboxId: string; count: number }[] }>(
+          'list_snapshot', listInput, signal);
+        if (!signal.aborted) {
+          applyRows(snapshot.rows);
+          setUnread({ organization: organizationId, counts: new Map(snapshot.inboxUnread.map(({ mailboxId, count }) => [mailboxId, count])) });
+        }
+      } catch (reason) {
+        if (!signal.aborted) {
+          setUnread({ organization: organizationId, unavailable: true });
+          if (interactive) reportError(reason);
+        }
+      }
       finally { if (!signal.aborted && interactive) setLoading(false); }
     });
 
@@ -315,7 +328,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     <header className="topbar" inert={modalCompose || undefined}><MailBrandLabel />
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
         {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); setMailboxId(''); navigateFolder('inbox'); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
-        {mailboxes.length > 0 && <label><span>{m.mailbox()}</span><select aria-label={m.mailbox()} value={mailboxId} onChange={(event) => { setMailboxId(event.target.value); navigateFolder('inbox'); }}>{mailboxes.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.address}</option>)}</select></label>}
+        <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
+          unavailable={mailboxCounts?.unavailable} change={(id) => { setMailboxId(id); navigateFolder('inbox'); }} />
       </div>}
       <form className="search" onSubmit={searchMail}>
       <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
@@ -327,7 +341,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     </div></header>
     <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()} inert={modalCompose || undefined}>
       {canSend && mailbox && <button ref={composeButton} className="primary new-mail" onClick={() => { compose(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
-      {mailbox && <nav>{[...folderLabels].map(([value, name]) => <button key={value} aria-current={folder === value && view === 'mail' ? 'page' : undefined} onClick={() => navigateFolder(value)}>{name}</button>)}</nav>}
+      {mailbox && <nav>{[...folderLabels].map(([value, name]) => <button key={value} className="folder-option"
+        aria-current={folder === value && view === 'mail' ? 'page' : undefined} aria-label={value === 'inbox' ? name : undefined}
+        aria-describedby={value === 'inbox' ? inboxUnreadId : undefined} onClick={() => navigateFolder(value)}>{name}
+        {value === 'inbox' && <span id={inboxUnreadId}><UnreadCount count={mailboxCounts?.counts?.get(mailbox.id)}
+          unavailable={mailboxCounts?.unavailable} /></span>}
+      </button>)}</nav>}
       <nav className="settings-links">{mailbox && <button onClick={() => { setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
       {organization?.admin && <button onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
@@ -377,8 +396,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         </section> : <section className="panel thread" aria-labelledby="thread-heading">
           <header className="panel-heading thread-heading"><div className="actions">
             <button type="button" className="quiet" onClick={closeReader}>{m.backToMail()}</button>
-            {activeMessage && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
+            {activeMessage && activeMessage.status !== 'draft' && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
             {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
+            {activeMessage?.folder === 'trash' && activeMessage.status === 'draft' && <button type="button" onClick={() =>
+              void update([activeMessage.id], { folder: 'inbox' }, true)}>{m.restoreToDrafts()}</button>}
           </div><h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{activeMessage?.subject || thread[0].subject || m.noSubject()}</h1></header>
             {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail">
               <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
