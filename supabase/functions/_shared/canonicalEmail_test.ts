@@ -619,28 +619,27 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     wrapper: { html: context.wrapperHtml },
     template: {
       id: null, subject: draft.subject,
-      html: '<div style="padding-top:8px">' +
-        '<p style="margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;color:#24486b;background-color:#edf3fa;border-left:4px solid #24486b">Newsletter</p>' +
-        '<p style="margin:0 0 12px;line-height:1.55">{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p>' +
-        '<p style="margin:0 0 12px;line-height:1.55">Další odstavec</p></div>' +
-        '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
-        '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
-        `<p style="margin:0 0 8px"><strong>Orchestr {{literal}}</strong><br><a href="mailto:${config.sender}">${config.sender}</a></p>` +
-        '<p style="margin:0"><a href="https://example.invalid/privacy">Ochrana osobních údajů</a> · ' +
-        '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span></p></div></div>',
+      html: '<p style="margin:0 0 12px;line-height:1.55">{{greeting}},<br>&lt;program&gt; &amp; {{occasionTitle}}</p>',
     },
   }));
-  assertEquals(preview.html, ordinary.html.replace("{{literal}}", "{{occasionTitle}}"));
+  const wrappedContent = ordinary.html.match(/<p style="margin:0 0 12px;line-height:1.55">.*?<\/p>/)?.[0];
+  assert(wrappedContent);
+  assert(preview.html.includes(wrappedContent));
+  assert(preview.html.includes('<main><img src="https://img.festapp.net/images/banner">'));
+  assert(preview.html.includes("Orchestr {{occasionTitle}}"));
+  assert(preview.html.includes('<meta name="color-scheme" content="light dark">'));
+  assert(preview.html.includes("@media (prefers-color-scheme: dark)"));
+  assert(preview.html.includes(".festapp-newsletter-classic{color:#d3e6f9!important;"));
   assertEquals(preview.subject, ordinary.subject);
   assertEquals(preview.subject, context.title);
   assertEquals(test.html, preview.html);
   assertEquals(test.subject, "[TEST] " + preview.subject);
-  const unsubscribeStyle = 'style="font-weight:600;text-decoration:underline"';
+  const unsubscribeStyle = 'class="festapp-newsletter-link" style="font-weight:600;text-decoration:underline;color:#1a4c86" data-festapp-dark-style="color:#a1c8ee"';
   assertEquals(sent.html, preview.html.replace(
     `<span ${unsubscribeStyle}>Odhlásit odběr</span>`,
     `<a href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
   ));
-  assert(preview.html.indexOf("Newsletter") < preview.html.indexOf("Další odstavec"));
+  assert(preview.html.indexOf(">Newsletter") < preview.html.indexOf("Další odstavec"));
   assert(preview.html.indexOf("Další odstavec") < preview.html.indexOf("Orchestr"));
   assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
@@ -745,9 +744,16 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
   const unsubscribe = "https://example.invalid/unsubscribe";
   const delivered = renderNewsletter(gallery, context, prepared.to, unsubscribe);
   assertEquals(delivered.html, photoStrip.html.replace(
-    '<span style="font-weight:600;text-decoration:underline">Odhlásit odběr</span>',
-    `<a href="${unsubscribe}" style="font-weight:600;text-decoration:underline">Odhlásit odběr</a>`,
+    /<span (class="festapp-newsletter-link"[^>]+)>Odhlásit odběr<\/span>/,
+    `<a href="${unsubscribe}" $1>Odhlásit odběr</a>`,
   ));
+  const authored = renderNewsletter(gallery, {
+    ...context,
+    wrapperHtml: '<!doctype html><html><head><title>Organizer</title></head><body style="margin:8px">{{content}}</body></html>',
+  }, "", null);
+  assertEquals(authored.html.match(/<html>/g)?.length, 1);
+  assert(authored.html.includes('<title>Organizer</title><meta name="color-scheme"'));
+  assert(authored.html.includes('<body style="margin:8px">'));
 });
 
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {

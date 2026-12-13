@@ -399,30 +399,44 @@ void main() {
       expect(preview.html, contains('Rendered notice'));
       expect(preview.allowedRemoteImageSources, isEmpty);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: DependencyMaterialBridge.builder,
-          theme: ThemeData.dark(),
-          home: const Scaffold(
-            body: EmailPreviewHtml(
-              preserveMessageColors: true,
-              html: '<div bgcolor="#edf3fa" style="padding:20px">'
-                  '<p style="color:#24486b">Rendered newsletter</p>'
-                  '<a href="https://example.invalid" '
-                  'style="background:#40336d;color:white">Action</a>'
-                  '<div style="background-image:url(https://example.invalid/pixel)"></div>'
-                  '</div>',
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: DependencyMaterialBridge.builder,
+            theme: dark ? ThemeData.dark() : ThemeData.light(),
+            home: const Scaffold(
+              body: EmailPreviewHtml(
+                preserveMessageColors: true,
+                html:
+                    '<body data-festapp-dark-style="background-color:#15171b;color:#f2f4f8">'
+                    '<div bgcolor="#edf3fa" style="padding:20px">'
+                    '<p style="color:#24486b" data-festapp-dark-style="color:#d3e6f9;'
+                    'display:none;background-image:url(https://example.invalid/pixel)">Rendered newsletter</p>'
+                    '<a href="https://example.invalid" '
+                    'style="background:#40336d;color:white">Action</a>'
+                    '<div style="background-image:url(https://example.invalid/pixel)"></div>'
+                    '</div></body>',
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final messageHtml = tester.widget<HtmlWidget>(find.byType(HtmlWidget)).html;
-      expect(messageHtml, contains('background-color: #edf3fa'));
-      expect(messageHtml, contains('color:#24486b'));
-      expect(messageHtml, contains('background-color: #40336d'));
-      expect(messageHtml, contains('padding:20px'));
-      expect(messageHtml, isNot(contains('https://example.invalid')));
+        );
+        await tester.pumpAndSettle();
+        final rendered = tester.widget<HtmlWidget>(find.byType(HtmlWidget));
+        expect(
+          rendered.textStyle?.color,
+          dark ? const Color(0xfff2f4f8) : const Color(0xff202124),
+        );
+        expect(rendered.html, contains('background-color: #edf3fa'));
+        expect(rendered.html, contains('color:#24486b'));
+        expect(
+          rendered.html,
+          dark ? contains('color:#d3e6f9') : isNot(contains('color:#d3e6f9')),
+        );
+        expect(rendered.html, contains('background-color: #40336d'));
+        expect(rendered.html, contains('padding:20px'));
+        expect(rendered.html, isNot(contains('display:none')));
+        expect(rendered.html, isNot(contains('https://example.invalid')));
+      }
     },
   );
 
@@ -653,7 +667,9 @@ void main() {
       {'id': 12, 'title': 'Spring concert'},
       {'id': 13, 'title': 'Summer concert'},
     ]);
-    await tap(tester, newsletterText('refresh'));
+    expect(find.text(newsletterText('refresh')), findsNothing);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
     expect(find.text(newsletterText('chooseForms')), findsOneWidget);
     expect(
       tester

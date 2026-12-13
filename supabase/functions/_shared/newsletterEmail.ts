@@ -121,6 +121,69 @@ function newsletterImage(image: NewsletterImage, width: number): string {
   }" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0">`;
 }
 
+const colorVariants = {
+  canvas: [
+    "background-color:#ffffff;color:#202124",
+    "background-color:#15171b;color:#f2f4f8",
+  ],
+  classic: [
+    "color:#24486b;background-color:#edf3fa;border-left-color:#24486b",
+    "color:#d3e6f9;background-color:#243547;border-left-color:#91bde6",
+  ],
+  featured: [
+    "color:#ffffff;background-color:#40336d",
+    "color:#f3ecff;background-color:#463776",
+  ],
+  gallery: [
+    "color:#24614b;background-color:#ecf6f0;border-bottom-color:#24614b",
+    "color:#c7efde;background-color:#213d33;border-bottom-color:#8ad0b4",
+  ],
+  classicAction: [
+    "background-color:#24486b;color:#ffffff",
+    "background-color:#a1c8ee;color:#142637",
+  ],
+  featuredAction: [
+    "background-color:#40336d;color:#ffffff",
+    "background-color:#c5b6f9;color:#241943",
+  ],
+  galleryAction: [
+    "background-color:#24614b;color:#ffffff",
+    "background-color:#9cdbc0;color:#142d23",
+  ],
+  link: ["color:#1a4c86", "color:#a1c8ee"],
+  divider: ["border-top-color:#d0d5dd", "border-top-color:#555d69"],
+} as const;
+
+function colorAttributes(variant: keyof typeof colorVariants, style = "") {
+  const [light, dark] = colorVariants[variant];
+  return `class="festapp-newsletter-${variant}" style="${style}${light}" data-festapp-dark-style="${dark}"`;
+}
+
+const darkRules = Object.entries(colorVariants).map(([variant, [, dark]]) =>
+  `.festapp-newsletter-${variant}{${
+    dark.split(";").join("!important;")
+  }!important;}`
+).join("");
+const themeHead =
+  '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">' +
+  `<style>:root{color-scheme:light dark;}@media (prefers-color-scheme: dark){${darkRules}}</style>`;
+
+function withNewsletterColorScheme(html: string): string {
+  // A custom wrapper may already own the HTML document.
+  if (/<\/head\s*>/i.test(html)) {
+    return html.replace(/<\/head\s*>/i, (end) => themeHead + end);
+  }
+  if (/<html(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(
+      /<html(?:\s[^>]*)?>/i,
+      (start) => `${start}<head>${themeHead}</head>`,
+    );
+  }
+  return `<!doctype html><html><head>${themeHead}</head><body ${
+    colorAttributes("canvas", "margin:0;")
+  }>${html}</body></html>`;
+}
+
 function newsletterLayoutHtml(
   draft: NewsletterDraft,
   label: string,
@@ -128,23 +191,26 @@ function newsletterLayoutHtml(
 ): string {
   const images = draft.images ?? [];
   const layout = draft.layout ?? "classic";
-  const accent =
-    { classic: "#24486b", featured: "#40336d", gallery: "#24614b" }[layout];
-  const labelStyle = {
-    classic:
-      "color:#24486b;background-color:#edf3fa;border-left:4px solid #24486b",
-    featured: "color:#ffffff;background-color:#40336d",
-    gallery:
-      "color:#24614b;background-color:#ecf6f0;border-bottom:2px solid #24614b",
+  const headingBorder = {
+    classic: "border-left:4px solid;",
+    featured: "",
+    gallery: "border-bottom:2px solid;",
   }[layout];
-  const heading =
-    `<p style="margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;${labelStyle}">${label}</p>`;
+  const heading = `<p ${
+    colorAttributes(
+      layout,
+      `margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;${headingBorder}`,
+    )
+  }>${label}</p>`;
   const cta = draft.action
     ? `<p style="margin:16px 0 4px"><a href="${
       escapeEmailHtml(draft.action.url)
-    }" style="display:inline-block;background-color:${accent};color:#ffffff;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none">${
-      escapeEmailHtml(draft.action.label)
-    }</a></p>`
+    }" ${
+      colorAttributes(
+        `${layout}Action`,
+        "display:inline-block;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none;",
+      )
+    }>${escapeEmailHtml(draft.action.label)}</a></p>`
     : "";
   const lead = layout === "featured" && images[0]
     ? `<div style="margin:0 0 16px">${newsletterImage(images[0], 600)}</div>`
@@ -208,9 +274,14 @@ export function renderNewsletter(
     return url?.protocol === "https:" && !url.username && !url.password;
   });
   const linkHtml = privacyUrls.map((url) =>
-    `<a href="${escapeEmailHtml(url)}">${privacy}</a>`
+    `<a href="${escapeEmailHtml(url)}" ${
+      colorAttributes("link")
+    }>${privacy}</a>`
   ).join(" · ");
-  const unsubscribeStyle = 'style="font-weight:600;text-decoration:underline"';
+  const unsubscribeStyle = colorAttributes(
+    "link",
+    "font-weight:600;text-decoration:underline;",
+  );
   const unsubscribeHtml = unsubscribe
     ? `<a href="${
       escapeEmailHtml(unsubscribe)
@@ -220,8 +291,12 @@ export function renderNewsletter(
   const contact = escapeEmailHtml(context.replyTo);
   const footer =
     '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
-    '<div style="border-top:1px solid #d0d5dd;padding-top:12px">' +
-    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a href="mailto:${contact}">${contact}</a></p>` +
+    `<div ${
+      colorAttributes("divider", "border-top:1px solid;padding-top:12px;")
+    }>` +
+    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a href="mailto:${contact}" ${
+      colorAttributes("link")
+    }>${contact}</a></p>` +
     `<p style="margin:0">${
       [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
     }</p></div></div>`;
@@ -261,6 +336,7 @@ export function renderNewsletter(
   );
   return {
     ...prepared,
+    html: withNewsletterColorScheme(prepared.html),
     subject: `${test ? "[TEST] " : ""}${[...expanded].slice(0, 160).join("")}`,
     text,
     newsletter: {

@@ -149,23 +149,35 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     }}',
   );
 
+  bool get _needsAudience =>
+      _draft && !_dirty && _eligibleIds.isEmpty && (_externalCount ?? 0) == 0;
+
   void _scheduleStatus() {
     _statusTimer?.cancel();
-    if (_busy || _checkingStatus || !(_testInFlight || _campaignInFlight)) {
-      return;
+    if (_busy || _checkingStatus) return;
+    if (_testInFlight || _campaignInFlight) {
+      final onlyWaiting =
+          !_testInFlight &&
+          _deliveryCounts.keys
+              .where(_activeDelivery.contains)
+              .every((state) => state == 'waiting');
+      _statusTimer = Timer(
+        Duration(seconds: onlyWaiting ? 30 : 5),
+        _pollStatus,
+      );
+    } else if (_needsAudience) {
+      _statusTimer = Timer(const Duration(seconds: 30), _pollStatus);
     }
-    final onlyWaiting =
-        !_testInFlight &&
-        _deliveryCounts.keys
-            .where(_activeDelivery.contains)
-            .every((state) => state == 'waiting');
-    _statusTimer = Timer(Duration(seconds: onlyWaiting ? 30 : 5), _pollStatus);
   }
 
   Future<void> _pollStatus() async {
     final generation = _statusGeneration;
     _checkingStatus = true;
     try {
+      if (!_testInFlight && !_campaignInFlight) {
+        await _refresh(generation: generation);
+        return;
+      }
       final result = await _command('status', {'campaignId': _campaign['id']});
       if (!mounted || generation != _statusGeneration) return;
       setState(() {
@@ -258,10 +270,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     return Map<String, dynamic>.from(result.data as Map);
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({int? generation}) async {
     final result = await _command('list');
-    if (!mounted) return;
+    if (!mounted || (generation != null && generation != _statusGeneration)) {
+      return;
+    }
     setState(() {
+      if (_catalog == null && generation != null) _error = null;
       _catalog = result;
       if (_campaign['revision'] == 0 && !_senderChosen) {
         _senderId = result['preferredSenderId'] as String?;
@@ -338,6 +353,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _testRequest = null;
       _testState = null;
     });
+    _scheduleStatus();
   }
 
   void _loadDraft(Map<String, dynamic> data) {
@@ -534,6 +550,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   }
 
   Future<void> _campaigns() async {
+    await _run(_refresh);
+    if (!mounted) return;
     final campaigns = _items('campaigns');
     final selection = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -1273,18 +1291,6 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                       onPressed: _busy ? null : _newDraft,
                       icon: const Icon(Icons.note_add_outlined),
                       tooltip: newsletterText('newDraft'),
-                    ),
-                  if (wide || (!showEditor && bounds.maxWidth >= 500))
-                    TextButton.icon(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      icon: const Icon(Icons.refresh),
-                      label: Text(newsletterText('refresh')),
-                    )
-                  else
-                    IconButton(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      icon: const Icon(Icons.refresh),
-                      tooltip: newsletterText('refresh'),
                     ),
                 ],
               ],
