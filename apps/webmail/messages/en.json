@@ -255,6 +255,8 @@
   "draftConflict": "A newer draft exists on the server. Your changes are saved in this browser.",
   "useMine": "Use my version",
   "useServer": "Load server version",
+  "scheduleReview": "Schedule",
+  "scheduleAddRecipient": "Add recipient",
   "scheduleSend": "Schedule send",
   "send": "Send",
   "uploading": "Uploading…",

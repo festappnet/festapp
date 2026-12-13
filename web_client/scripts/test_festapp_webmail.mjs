@@ -644,9 +644,32 @@ try {
     assert.equal(uploads.at(-1).target, second.id);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
+    const schedulePanel = activeEditor.getByRole('group', { name: 'Odeslat později', exact: true });
+    const afternoon = schedulePanel.getByRole('button', { name: /^Zítra odpoledne/ });
+    const scheduleDate = schedulePanel.getByLabel('Datum odeslání', { exact: true });
+    const scheduleClock = schedulePanel.getByLabel('Čas odeslání', { exact: true });
+    const confirmSchedule = schedulePanel.getByRole('button', { name: 'Naplánovat odeslání' });
+    const sendsBeforeRecipient = sends.length;
+    await scheduleToggle.click();
+    await afternoon.click();
+    await schedulePanel.getByRole('button', { name: 'Vybrat vlastní termín' }).click();
+    await scheduleClock.fill('1430');
+    await schedulePanel.getByRole('button', { name: 'Doplnit příjemce' }).click();
+    assert.equal(await schedulePanel.isVisible(), false);
+    await page.waitForFunction(() => document.activeElement?.labels?.[0]?.textContent === 'Komu');
+    const reviewSchedule = activeEditor.getByRole('button', { name: 'Naplánovat', exact: true });
+    assert.match(await activeEditor.locator('.compose-schedule-summary time').innerText(), /14:30/);
+    assert.equal(sends.length, sendsBeforeRecipient);
     await page.getByRole('button', { name: 'Přidat kopii' }).click();
     await page.waitForFunction(() => document.activeElement?.labels?.[0]?.textContent === 'Kopie');
     await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    await reviewSchedule.click();
+    assert.equal(await scheduleClock.inputValue(), '14:30');
+    assert.equal(await confirmSchedule.isEnabled(), true);
+    assert.equal(sends.length, sendsBeforeRecipient);
+    await scheduleClock.press('Escape');
+
     await page.getByLabel('Předmět', { exact: true }).fill('Potvrzení účasti');
     await body.evaluate((element, base64) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -675,12 +698,6 @@ try {
     }, preview);
     await page.getByText('mapa.png', { exact: true }).waitFor();
     assert.equal(await body.getByAltText('mapa.png').count(), 0);
-    const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
-    const schedulePanel = activeEditor.getByRole('group', { name: 'Odeslat později', exact: true });
-    const afternoon = schedulePanel.getByRole('button', { name: /^Zítra odpoledne/ });
-    const scheduleDate = schedulePanel.getByLabel('Datum odeslání', { exact: true });
-    const scheduleClock = schedulePanel.getByLabel('Čas odeslání', { exact: true });
-    const confirmSchedule = schedulePanel.getByRole('button', { name: 'Naplánovat odeslání' });
     await scheduleToggle.click();
     await schedulePanel.getByRole('button', { name: /^Za hodinu/ }).waitFor();
     await schedulePanel.getByRole('button', { name: /^Zítra ráno/ }).waitFor();

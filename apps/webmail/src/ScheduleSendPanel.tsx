@@ -5,13 +5,18 @@ import { atHour, localClock, localDay, parseClock, resolveScheduleTimeZone, sche
 
 const suggestedHours = [8, 9, 12, 13, 16, 18];
 
-export function ScheduleSendPanel({ id, selection, select, cancel, disabled, busy, expired, configuredTimeZone }: {
+export function ScheduleSendPanel({
+  id, open, selection, select, cancel, confirm, disabled, confirmDisabled, needsRecipient, expired, configuredTimeZone,
+}: {
   id: string;
+  open: boolean;
   selection: Date | null;
   select: (date: Date | null) => void;
   cancel: () => void;
+  confirm: (date: Date) => void;
   disabled: boolean;
-  busy: boolean;
+  confirmDisabled: boolean;
+  needsRecipient: boolean;
   expired: boolean;
   configuredTimeZone?: string;
 }) {
@@ -51,7 +56,9 @@ export function ScheduleSendPanel({ id, selection, select, cancel, disabled, bus
   const invalidTime = custom && clock.trim() && (!parseClock(clock) || (day && !selection));
   const pastSelection = selection !== null && selection.getTime() <= Date.now();
 
-  useLayoutEffect(() => { heading.current?.focus(); }, [custom]);
+  useLayoutEffect(() => {
+    if (open) heading.current?.focus({ preventScroll: true });
+  }, [custom, open]);
 
   function chooseCustom() {
     const date = selection ?? options[0].date;
@@ -136,9 +143,10 @@ export function ScheduleSendPanel({ id, selection, select, cancel, disabled, bus
       {invalidTime ? m.scheduleInvalidTime() : pastSelection || expired ? m.scheduleFuture() : ''}
     </div>
     <div className="actions compose-schedule-actions">
-      {custom && <button className="quiet schedule-back" type="button" disabled={busy} onClick={() => { setCustom(false); select(preset); }}>{m.back()}</button>}
-      <button type="button" className="quiet" disabled={busy} onClick={cancel}>{m.cancel()}</button>
-      <button type="submit" className="primary" disabled={disabled || !selection || pastSelection || expired}>{m.scheduleSend()}</button>
+      {custom && <button className="quiet schedule-back" type="button" disabled={disabled} onClick={() => { setCustom(false); select(preset); }}>{m.back()}</button>}
+      <button type="button" className="quiet" disabled={disabled} onClick={cancel}>{m.cancel()}</button>
+      <button type="button" className="primary" disabled={confirmDisabled || !selection || pastSelection || expired}
+        onClick={() => { if (selection) confirm(selection); }}>{needsRecipient ? m.scheduleAddRecipient() : m.scheduleSend()}</button>
     </div>
   </div>;
 }
