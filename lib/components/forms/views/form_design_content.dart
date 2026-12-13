@@ -1,3 +1,4 @@
+import 'package:festapp_core/forms.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
@@ -18,7 +19,7 @@ class FormDesignContent extends StatefulWidget {
   final Future<FormEditBundle?> Function(String)? loadBundle;
   final Future<FormEditorDraft> Function(FormEditorDraft)? saveForm;
   final VoidCallback? onActionCompleted;
-  final VoidCallback? onDataUpdated;
+  final ValueChanged<FormDefinition>? onSaved;
 
   const FormDesignContent({
     super.key,
@@ -26,7 +27,7 @@ class FormDesignContent extends StatefulWidget {
     this.loadBundle,
     this.saveForm,
     this.onActionCompleted,
-    this.onDataUpdated,
+    this.onSaved,
   });
 
   @override
@@ -93,7 +94,7 @@ class _FormDesignContentState extends State<FormDesignContent> {
         "${CommonStrings.saved}: ${_form?.definition.title ?? ""}",
         severity: ToastSeverity.Ok,
       );
-      widget.onDataUpdated?.call();
+      widget.onSaved?.call(saved.definition);
       setState(() {
         _form = saved;
         _snapshot.accept(_draft);

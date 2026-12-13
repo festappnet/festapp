@@ -48,7 +48,7 @@ class FormEditorContent extends StatefulWidget {
   final String formLink;
   final Future<FormEditBundle?> Function(String)? loadBundle;
   final Future<FormEditorDraft> Function(FormEditorDraft)? saveForm;
-  final VoidCallback? onDataUpdated;
+  final ValueChanged<FormDefinition>? onSaved;
   final FormEditBundle? prototypeBundle;
   final ValueChanged<FormEditBundle>? onPrototypeSave;
   final ValueChanged<FormEditBundle>? onPrototypeHydrated;
@@ -56,7 +56,7 @@ class FormEditorContent extends StatefulWidget {
   const FormEditorContent({
     super.key,
     required this.formLink,
-    this.onDataUpdated,
+    this.onSaved,
     this.loadBundle,
     this.saveForm,
   }) : prototypeBundle = null,
@@ -73,7 +73,7 @@ class FormEditorContent extends StatefulWidget {
   })  : loadBundle = null,
         saveForm = null,
         formLink = '',
-        onDataUpdated = null,
+        onSaved = null,
         prototypeBundle = bundle;
 
   @override
@@ -331,7 +331,7 @@ class _FormEditorContentState extends State<FormEditorContent>
         _snapshot.accept(saved.toEditedJson());
         _acceptRenderedDraft(_bundle!);
       });
-      widget.onDataUpdated?.call();
+      widget.onSaved?.call(saved.definition);
     } catch (e) {
       if (!mounted) return;
       String? capacityError;

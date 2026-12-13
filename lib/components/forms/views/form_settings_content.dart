@@ -74,7 +74,7 @@ class FormSettingsContent extends StatefulWidget {
   final Future<FormEditBundle?> Function(String)? loadBundle;
   final Future<void> Function(FormEditorDraft)? saveForm;
   final VoidCallback? onActionCompleted;
-  final VoidCallback? onDataUpdated;
+  final ValueChanged<FormDefinition>? onSaved;
   final VoidCallback? onOpenEditor;
   const FormSettingsContent({
     super.key,
@@ -84,7 +84,7 @@ class FormSettingsContent extends StatefulWidget {
     this.loadPaymentRecipient,
     this.bankConnectionChanges,
     this.onActionCompleted,
-    this.onDataUpdated,
+    this.onSaved,
     this.onOpenEditor,
     this.loadBundle,
     this.saveForm,
@@ -757,7 +757,7 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
           ),
         );
       } else {
-        widget.onDataUpdated?.call();
+        widget.onSaved?.call(saved.definition);
       }
     } catch (e) {
       if (!mounted || generation != _formReadGeneration) return;
