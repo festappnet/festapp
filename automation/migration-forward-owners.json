@@ -2645,7 +2645,7 @@
       ]
     },
     {
-      "migration": "20261213153000_shared_email_composition.sql",
+      "migration": "20261213221000_shared_email_composition.sql",
       "active": true,
       "header": "-- Authorize structured email drafts and resolve public links within their stored tenant.",
       "sources": [
