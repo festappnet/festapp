@@ -1,17 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
 
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/webmail_request_web.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
-
-const _origin = 'https://mail.festapp.net';
-final _nonce = RegExp(
-  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-);
 
 // Compare the session as well as the user, including after logout and re-login.
 // JWT verification and authorization remain on the server.
@@ -44,7 +39,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
   }
 
   // Open synchronously from the click. Only this WindowProxy can request tokens.
-  final url = Uri.parse('$_origin/').replace(
+  final url = Uri.parse('$webmailOrigin/').replace(
     queryParameters: {
       'organization': organization.toString(),
       'festapp': '1',
@@ -73,15 +68,9 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
   }
 
   requests = web.window.onMessage.listen((event) async {
-    if (event.origin != _origin || event.source != popup || stopped) return;
-    final data = event.data;
-    if (data == null || !data.isA<JSObject>()) return;
-    final object = data as JSObject;
-    if (object['type'] != 'festapp-mail:token-request'.toJS) return;
-    final rawNonce = object['nonce'];
-    if (rawNonce == null || !rawNonce.isA<JSString>()) return;
-    final nonce = (rawNonce as JSString).toDart;
-    if (!_nonce.hasMatch(nonce)) return;
+    if (stopped) return;
+    final nonce = webmailRequestNonce(event, popup);
+    if (nonce == null) return;
 
     // Match AuthService's freshness rule, including GoTrue's expiry margin.
     // Leave time to send a negative response before the child's 6s timeout.
@@ -105,7 +94,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
             !session.isExpired)
           'accessToken': session.accessToken,
       }.jsify(),
-      _origin.toJS,
+      webmailOrigin.toJS,
     );
     if (!sameSession()) stop();
   });
