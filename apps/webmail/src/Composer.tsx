@@ -1,5 +1,6 @@
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
+import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -8,6 +9,7 @@ import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
 import { ScheduleSendPanel } from './ScheduleSendPanel';
+import { resolveScheduleTimeZone } from './scheduleTime';
 import { imageContentType } from './raster';
 import type { DraftMode, OpenDraftMode } from './draftWindows';
 import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
@@ -113,6 +115,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
+  const needsRecipient = !recipientFields.some((field) => draft[field].length || recipientQueries[field].trim());
+  const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
@@ -319,22 +323,36 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     return () => { window.clearTimeout(timer); window.removeEventListener('online', synchronize); };
   }, [draft, conflict, missingDraft, sending, confirmingDiscard, discarding, discardUncertain, canSendFrom]);
 
-  async function send(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    if (sendDisabled || scheduleOpen) return;
+    if (scheduled) setScheduleOpen(true);
+    else void send(null);
+  }
+
+  async function send(sendAt: Date | null) {
     if (terminal.current || uploadInProgress.current || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
-        !canSendFrom || !finishRecipientQueries()) return;
-    const sendAt = scheduleOpen ? scheduled : null;
-    if (scheduleOpen && (!sendAt || sendAt.getTime() <= Date.now())) {
+        !canSendFrom) return;
+    if (sendAt && sendAt.getTime() <= Date.now()) {
       setScheduleExpired(true);
+      return;
+    }
+    if (!finishRecipientQueries()) {
+      if (sendAt) setScheduleOpen(false);
+      return;
+    }
+    const { from, to, cc, bcc } = latest.current;
+    const recipients = [...to, ...cc, ...bcc];
+    if (sendAt && recipients.length === 0) {
+      setScheduleOpen(false);
+      requestAnimationFrame(() => recipientInputs.current.to?.focus());
       return;
     }
     terminal.current = 'sending';
     setSending(true);
     setError();
     try {
-      const { from, to, cc, bcc } = latest.current;
-      if (!from || to.length + cc.length + bcc.length === 0) throw new MailError(m.missingRecipients);
-      const recipients = [...to, ...cc, ...bcc];
+      if (!from || recipients.length === 0) throw new MailError(m.missingRecipients);
       const issue = recipientIssue(recipients);
       if (issue === 'limit') throw new MailError(m.recipientLimit);
       if (issue === 'duplicate') throw new MailError(m.recipientDuplicate);
@@ -491,11 +509,12 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         if (confirmingDiscard) cancelDiscard();
-        else if (scheduleOpen) closeSchedule(true);
-        else if (!discarding) minimize();
+        else if (scheduleOpen) {
+          if (!sending) closeSchedule(true);
+        } else if (!discarding) minimize();
       }
     }}>
-  <form className="composer panel" onSubmit={send} onFocusCapture={(event) => {
+  <form className="composer panel" onSubmit={submit} onFocusCapture={(event) => {
     if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
         event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
   }} onDragOver={(event) => {
@@ -587,13 +606,24 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
+    {(scheduleOpen || scheduled) && <div className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
+      <ScheduleSendPanel id={scheduleId} open={scheduleOpen && !minimized && visible} selection={scheduled}
+        disabled={fieldsDisabled} confirmDisabled={sendDisabled} needsRecipient={needsRecipient} configuredTimeZone={timeZone}
+        expired={scheduleExpired} cancel={() => closeSchedule(true)} confirm={(date) => void send(date)} select={(value) => {
+          setScheduled(value);
+          setScheduleExpired(false);
+        }} />
+    </div>}
     <footer className="compose-footer" hidden={minimized}>
       <div className="compose-footer-row">
         <div className="actions compose-send-actions">
           <div className="compose-send-group">
-            <button type="submit" className="primary compose-send" disabled={sendDisabled || scheduleOpen}>{m.send()}</button>
+            <button type={scheduled ? 'button' : 'submit'} className="primary compose-send" disabled={sendDisabled || scheduleOpen}
+              aria-describedby={showScheduleSummary ? `${scheduleId}-summary` : undefined}
+              onClick={scheduled ? () => setScheduleOpen(true) : undefined}>{scheduled ? m.scheduleReview() : m.send()}</button>
             <button ref={scheduleToggle} type="button" className="primary compose-schedule-toggle" aria-label={m.sendLater()} title={m.sendLater()}
-              aria-expanded={scheduleOpen} aria-controls={scheduleOpen ? scheduleId : undefined} disabled={sendDisabled} onClick={() => {
+              aria-expanded={scheduleOpen} aria-controls={scheduleOpen || scheduled ? scheduleId : undefined}
+              disabled={fieldsDisabled} onClick={() => {
                 if (scheduleOpen) closeSchedule(true);
                 else setScheduleOpen(true);
               }}>
@@ -633,12 +663,14 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
           )}
         </button>
       </div>
-      {scheduleOpen && <ScheduleSendPanel id={scheduleId} selection={scheduled} disabled={sendDisabled} busy={sending} configuredTimeZone={timeZone}
-        expired={scheduleExpired} cancel={() => closeSchedule(true)} select={(value) => {
-          setScheduled(value);
-          setScheduleExpired(false);
-        }} />}
-      <output aria-live="polite">{status}</output>
+      <div className="compose-footer-meta">
+        {showScheduleSummary && <p className="compose-schedule-summary" id={`${scheduleId}-summary`} role="status">
+          <time dateTime={scheduled.toISOString()}>{new Intl.DateTimeFormat(getLocale(), {
+            timeZone: resolveScheduleTimeZone(timeZone), dateStyle: 'medium', timeStyle: 'short',
+          }).format(scheduled)}</time>
+        </p>}
+        <output aria-live="polite">{status}</output>
+      </div>
       {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
         <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
         <div className="actions">
