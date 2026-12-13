@@ -197,7 +197,9 @@ canonical Functions configuration procedure, use
 `configure-newsletter-email.py --activity-tracking open` with the protected
 provisioning credentials and verify the exact set and SNS destination. Check
 the SES dashboard engagement settings and verify the delivery-only set does
-not inherit open or click tracking.
+not inherit open or click tracking. For an existing activation, turn on
+`activity_tracking_enabled` only for the verified organization after its
+worker configuration has passed verification.
 
 The optional `engagement` mode additionally provisions
 `festapp-marketing-engagement`. Enable it only once a test message confirms
