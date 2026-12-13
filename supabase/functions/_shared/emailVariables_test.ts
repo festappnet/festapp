@@ -139,3 +139,66 @@ Deno.test("actual rendering substitutes once regardless of value ordering or ins
     assert.equal(prepared.html, "<p>{{orderSymbol}} / ABC</p>");
   }
 });
+
+Deno.test("sealed compositions preserve preview content for independent queue recipients", async () => {
+  const fixtures: Record<string, string> = {
+    SUPABASE_URL: "http://127.0.0.1:1",
+    SUPABASE_SERVICE_ROLE_KEY: "fixture",
+    DEFAULT_EMAIL: "sender@example.invalid",
+    EMAIL_PAYLOAD_KEY: btoa("s".repeat(32)),
+    NEWSLETTER_UNSUBSCRIBE_URL: "https://example.invalid/newsletter-unsubscribe",
+  };
+  const original = Object.keys(fixtures).map((key) => [key, Deno.env.get(key)] as const);
+  try {
+    for (const [key, value] of Object.entries(fixtures)) Deno.env.set(key, value);
+    const { renderQueuedEmail } = await import("./emailRenderer.ts");
+    const { sealEmail } = await import("./emailPayload.ts");
+    const { normalizeBuyerDraft, renderBuyerEmail } = await import("./buyerEmail.ts");
+    const { normalizeNewsletterDraft, renderNewsletter, newsletterUnsubscribeUrl } = await import("./newsletterEmail.ts");
+    const base = { subject: "Příjezd", body: "Zastavte se u registrace." };
+    const fields = { heading: "Setkání", summary: "Společný víkend", when: "17 hodin", where: "Sál A" };
+    const buyer = normalizeBuyerDraft({ ...base, bodyFormat: "template", composition: { kind: "arrival", ...fields } })!;
+    const newsletter = normalizeNewsletterDraft({
+      ...base, composition: { kind: "invitation", occasionId: 7, ...fields },
+      action: { label: "Přihlásit se", url: "https://example.invalid/form/vikend" },
+    })!;
+    const event = { title: "Koncert", tone: "formal", locale: "cs", replyTo: "reply@example.invalid" };
+    const campaign = {
+      ...event, organizer: "Festival", from: fixtures.DEFAULT_EMAIL,
+      privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+    };
+    const notice = renderBuyerEmail(buyer, event);
+    const sealed = { buyer_notice: await sealEmail(buyer), newsletter: await sealEmail(newsletter) };
+    for (const kind of ["newsletter", "buyer_notice"] as const) {
+      for (const index of [1, 2]) {
+        const recipient = `reader${index}@example.invalid`;
+        const token = String(index).repeat(64);
+        const row = {
+          message_id: crypto.randomUUID(), message_kind: kind, code: "", data: {}, recipient,
+          organization: 1, occasion: 7, unit: 4, order_id: 0, attempt_id: crypto.randomUUID(),
+          lease_token: crypto.randomUUID(), prepared: null,
+        };
+        const { prepared, postAction } = await renderQueuedEmail(row, async (name, args) => {
+          assert.equal(name, kind === "newsletter" ? "get_newsletter_render_context" : "get_buyer_email_render_context");
+          assert.deepEqual(args, { p_message: row.message_id, p_token: row.lease_token });
+          return { ...(kind === "newsletter" ? campaign : event), test: false,
+            content: sealed[kind], token, activityAllowed: false };
+        });
+        const expected = kind === "newsletter" ? renderNewsletter(
+          newsletter, campaign, recipient, newsletterUnsubscribeUrl(token, "cs"),
+        ) : notice;
+        assert.equal(prepared.html, expected.html);
+        assert.equal(prepared.text, expected.text);
+        assert.equal(prepared.to, recipient);
+        assert.equal(prepared.replyTo, event.replyTo);
+        assert.equal(postAction.tracking_policy, "disabled");
+        assert.equal(prepared.html.includes(token), kind === "newsletter");
+      }
+    }
+  } finally {
+    for (const [key, value] of original) {
+      if (value === undefined) Deno.env.delete(key);
+      else Deno.env.set(key, value);
+    }
+  }
+});

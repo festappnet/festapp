@@ -51,6 +51,11 @@ BEGIN
  activation_generation:=(identity->>'generation')::uuid;
  scopes:=jsonb_build_object('actor',p_actor,'unit',o.unit,'organization',o.organization,'global','all');
 
+ IF p_action='catalog' THEN
+  RETURN CASE WHEN public.email_composition_enabled_internal(o.organization)
+   THEN public.email_composition_event_internal(o)||'{"compositionKinds":["arrival"]}'::jsonb
+   ELSE '{"compositionKinds":[]}'::jsonb END;
+ END IF;
  IF p_action IN ('history','status') THEN
   IF p_action='status' THEN
    SELECT * INTO b FROM public.buyer_email_batches z WHERE z.occasion=o.id AND z.organization=o.organization
@@ -120,6 +125,10 @@ BEGIN
   END IF;
  END IF;
 
+ IF p_input?'compositionKind' AND (p_input->>'compositionKind' IS DISTINCT FROM 'arrival'
+   OR NOT public.email_composition_enabled_internal(o.organization)) THEN
+  RAISE SQLSTATE 'PT403' USING MESSAGE='buyer_email_composition_unavailable';
+ END IF;
  IF p_action='preview' THEN
   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('buyer_email.preview',o.unit,o.organization),scopes);
  ELSIF p_action='send' THEN

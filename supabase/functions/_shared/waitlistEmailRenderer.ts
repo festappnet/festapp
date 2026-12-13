@@ -1,7 +1,8 @@
 import { waitlistCountPhrase } from "./waitlistEmailCopy.ts";
 import { orderIdentityValues } from "./emailCommunication.ts";
 import type { Tone } from "./communicationTone.ts";
-import { escapeEmailHtml, overviewRequiredLinks, waitlistActionLink } from './emailActionLink.ts';
+import { emailActionBlock } from "./emailCompositionBlocks.ts";
+import { overviewRequiredLinks, waitlistActionLink } from './emailActionLink.ts';
 import { overviewEmailSubstitutions } from './orderEmailOverview.ts';
 import { openOrderOverviewUrl } from "./customerOrderAccess.ts";
 import {
@@ -202,7 +203,7 @@ export async function renderWaitlistEmail(
     participant_phrase: waitlistCountPhrase(offer ? context.participantCount! : source.participantCount, "person"),
     manage_waitlist_url: manageUrl,
     manage_waitlist_button: manageUrl
-      ? waitlistActionLink(escapeEmailHtml(manageUrl), escapeEmailHtml(context.toneSubstitutions!.waitlist_manage_button_label))
+      ? emailActionBlock(manageUrl, context.toneSubstitutions!.waitlist_manage_button_label, waitlistActionLink)
       : "",
     ...(offer
       ? {
@@ -210,7 +211,7 @@ export async function renderWaitlistEmail(
         offered_places: waitlistCountPhrase(context.offeredCount!, "place"),
         offer_expires_at: waitlistExpiryText(source.expiresAt!, context.timeZone!),
         offer_url: url,
-        offer_button: waitlistActionLink(escapeEmailHtml(url), escapeEmailHtml(context.toneSubstitutions![context.offeredCount === 1 ? "waitlist_offer_button_single" : "waitlist_offer_button_multiple"])),
+        offer_button: emailActionBlock(url, context.toneSubstitutions![context.offeredCount === 1 ? "waitlist_offer_button_single" : "waitlist_offer_button_multiple"], waitlistActionLink),
       }
       : {}),
   };

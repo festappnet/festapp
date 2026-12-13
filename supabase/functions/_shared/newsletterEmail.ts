@@ -1,3 +1,12 @@
+import {
+  compositionDocument,
+  emailBrandProfile,
+  type EmailComposition,
+  type NewsletterPreset,
+  newsletterPresets,
+  normalizeComposition,
+  renderComposition,
+} from "./emailCompositionBlocks.ts";
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
 import { usableEmailWrapper } from "./emailContentCompletion.ts";
@@ -20,6 +29,7 @@ export type NewsletterDraft = {
   layout?: NewsletterLayout;
   images?: NewsletterImage[];
   action?: NewsletterAction;
+  composition?: EmailComposition;
 };
 export type NewsletterContext = {
   title: string;
@@ -48,6 +58,7 @@ const controls = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function normalizeNewsletterDraft(
   value: unknown,
+  live = false,
 ): NewsletterDraft | null {
   if (!value || typeof value !== "object") return null;
   const { subject, body, layout = "classic", images = [], action } =
@@ -58,7 +69,8 @@ export function normalizeNewsletterDraft(
     body: body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
   };
   if (
-    !draft.subject || [...draft.subject].length > 160 || !draft.body ||
+    (!live && (!draft.subject || !draft.body)) ||
+    [...draft.subject].length > 160 ||
     new TextEncoder().encode(draft.body).length > 24000 ||
     controls.test(draft.subject) ||
     controls.test(draft.body.replace(/\n/g, ""))
@@ -107,6 +119,28 @@ export function normalizeNewsletterDraft(
       return null;
     }
     draft.action = { label: label.trim(), url: link.href };
+  }
+  if (Object.hasOwn(value, "composition")) {
+    const composition = normalizeComposition(
+      (value as Record<string, unknown>).composition,
+      "newsletter",
+      draft,
+      undefined,
+      live,
+    );
+    if (
+      !composition ||
+      (!live && composition.kind === "invitation" && !draft.action) ||
+      (live
+        ? layout === "gallery"
+        : layout !== (acceptedImages.length ? "featured" : "classic")) ||
+      (!live && acceptedImages.some((image) => !image.alt)) ||
+      (draft.action &&
+        (/[?#]/.test(draft.action.url) || /<|>/.test(draft.action.label)))
+    ) {
+      return null;
+    }
+    draft.composition = composition;
   }
   return draft;
 }
@@ -231,10 +265,12 @@ export function renderNewsletter(
   recipient: string,
   unsubscribe: string | null,
   test = false,
+  sampleActionLabel?: string,
 ): PreparedEmail {
   const language = context.locale.toLowerCase().split(/[-_]/)[0];
-  const [unsubscribeLabel, privacy] =
-    Object.hasOwn(copy, language) ? copy[language] : copy.en;
+  const [unsubscribeLabel, privacy] = Object.hasOwn(copy, language)
+    ? copy[language]
+    : copy.en;
   const values = {
     occasionTitle: context.title,
     greeting: emailGreeting(
@@ -242,15 +278,38 @@ export function renderNewsletter(
       context.locale,
     ),
   };
+  const profile = draft.composition ? emailBrandProfile(context, draft.composition) : null;
+  const privacyUrls = context.privacyUrls.filter((value) => {
+    const url = URL.parse(value);
+    return url?.protocol === "https:" && !url.username && !url.password;
+  });
+  const image = draft.images?.[0];
+  const blocks = draft.composition && profile
+    ? renderComposition(
+      draft.composition,
+      draft.body,
+      values.greeting,
+      profile,
+      {
+        contact: context.replyTo,
+        action: draft.action
+          ? { ...draft.action, track: context.trackAction === true }
+          : sampleActionLabel
+          ? { label: sampleActionLabel }
+          : undefined,
+        leadImageHtml: image ? newsletterImage(image, 620) : undefined,
+        footerLinks: [
+          ...privacyUrls.map((url) => ({ label: privacy, url })),
+          { label: unsubscribeLabel, url: unsubscribe ?? undefined },
+        ],
+      },
+    )
+    : null;
   const paragraphs = draft.body.split(/\n{2,}/).map((part) =>
     `<p style="margin:0 0 12px;line-height:1.55">${
       escapeEmailHtml(part).replace(/\n/g, "<br>")
     }</p>`
   ).join("");
-  const privacyUrls = context.privacyUrls.filter((value) => {
-    const url = URL.parse(value);
-    return url?.protocol === "https:" && !url.username && !url.password;
-  });
   const linkHtml = privacyUrls.map((url) =>
     `<a ses:no-track href="${escapeEmailHtml(url)}" ${
       colorAttributes("link")
@@ -267,19 +326,19 @@ export function renderNewsletter(
     : `<span ${unsubscribeStyle}>${unsubscribeLabel}</span>`;
   const organizer = escapeEmailHtml(context.organizer);
   const contact = escapeEmailHtml(context.replyTo);
-  const footer =
+  const footer = blocks?.footer ??
     '<div style="padding:8px 0 16px;font-size:13px;line-height:1.4">' +
-    `<div ${
-      colorAttributes("divider", "border-top:1px solid;padding-top:12px;")
-    }>` +
-    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a ses:no-track href="mailto:${contact}" ${
-      colorAttributes("link")
-    }>${contact}</a></p>` +
-    `<p style="margin:0">${
-      [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
-    }</p></div></div>`;
+      `<div ${
+        colorAttributes("divider", "border-top:1px solid;padding-top:12px;")
+      }>` +
+      `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a ses:no-track href="mailto:${contact}" ${
+        colorAttributes("link")
+      }>${contact}</a></p>` +
+      `<p style="margin:0">${
+        [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
+      }</p></div></div>`;
   const text = [
-    substituteEmailSubject(draft.body, values),
+    blocks?.text ?? substituteEmailSubject(draft.body, values),
     ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
@@ -287,7 +346,8 @@ export function renderNewsletter(
   ].join("\n\n");
   // The authored wrapper owns message insets. Keep an inset for
   // wrapperless newsletters as part of the layout.
-  const wrapper = usableEmailWrapper(context.wrapperHtml) ??
+  const wrapper = profile?.wrapperHtml ??
+    usableEmailWrapper(context.wrapperHtml) ??
     '<div style="max-width: 680px; margin: 0 auto;"><div style="padding: 0 24px;">{{content}}</div></div>';
   const prepared = renderResolvedEmail(
     {
@@ -301,7 +361,7 @@ export function renderNewsletter(
       template: {
         id: null,
         subject: draft.subject,
-        html: newsletterLayoutHtml(
+        html: blocks ? blocks.preheader + blocks.html : newsletterLayoutHtml(
           draft,
           paragraphs,
           context.trackAction === true,
@@ -317,7 +377,9 @@ export function renderNewsletter(
   );
   return {
     ...prepared,
-    html: withNewsletterColorScheme(prepared.html),
+    html: draft.composition
+      ? compositionDocument(prepared.html, draft.composition)
+      : withNewsletterColorScheme(prepared.html),
     subject: `${test ? "[TEST] " : ""}${[...expanded].slice(0, 160).join("")}`,
     text,
     newsletter: {
@@ -326,5 +388,119 @@ export function renderNewsletter(
       customSender: context.customSender === true,
       senderChallenge: context.senderChallenge ?? null,
     },
+  };
+}
+
+const previewLabels: Record<string, readonly string[]> = {
+  cs: [
+    "Pozvánka na akci",
+    "Připomenutí přihlášky",
+    "Informace o akci",
+    "Program akce",
+    "Praktické informace",
+    "Poděkování",
+    "Přihlásit se",
+  ],
+  sk: [
+    "Pozvánka na podujatie",
+    "Pripomenutie prihlášky",
+    "Informácie o podujatí",
+    "Program podujatia",
+    "Praktické informácie",
+    "Poďakovanie",
+    "Prihlásiť sa",
+  ],
+  en: [
+    "Event invitation",
+    "Registration reminder",
+    "Event update",
+    "Event program",
+    "Practical information",
+    "Thank you",
+    "Register",
+  ],
+  de: [
+    "Einladung zur Veranstaltung",
+    "Erinnerung an die Anmeldung",
+    "Aktuelles zur Veranstaltung",
+    "Programm",
+    "Praktische Informationen",
+    "Dankeschön",
+    "Anmelden",
+  ],
+  es: [
+    "Invitación al evento",
+    "Recordatorio de inscripción",
+    "Información del evento",
+    "Programa del evento",
+    "Información práctica",
+    "Agradecimiento",
+    "Inscribirse",
+  ],
+  pl: [
+    "Zaproszenie na wydarzenie",
+    "Przypomnienie o zapisach",
+    "Informacje o wydarzeniu",
+    "Program wydarzenia",
+    "Informacje praktyczne",
+    "Podziękowanie",
+    "Zapisz się",
+  ],
+  uk: [
+    "Запрошення на подію",
+    "Нагадування про реєстрацію",
+    "Інформація про подію",
+    "Програма події",
+    "Практична інформація",
+    "Подяка",
+    "Зареєструватися",
+  ],
+};
+
+/** Template tiles use the same verified sender, inherited wrapper and renderer as the live draft. */
+export function renderNewsletterTemplatePreviews(
+  draft: NewsletterDraft,
+  context: NewsletterContext,
+  palette?: EmailComposition["palette"],
+) {
+  const language = context.locale.toLowerCase().split(/[-_]/)[0];
+  const labels = Object.hasOwn(previewLabels, language)
+    ? previewLabels[language]
+    : previewLabels.en;
+  const excerpt = (text: string, limit: number) =>
+    [...text.replace(/[{}]/g, "")].slice(0, limit).join("").trim();
+  const title = excerpt(context.title, 80);
+  const body = excerpt(draft.body, 130) || title;
+  const tiles = Object.entries(newsletterPresets).map(([id, kind], index) => {
+    const preset = id as NewsletterPreset;
+    const current =
+      (draft.composition?.preset ?? draft.composition?.kind) === preset
+        ? draft.composition
+        : undefined;
+    const html = renderNewsletter(
+      {
+        subject: title,
+        body,
+        composition: {
+          kind,
+          preset,
+          heading: excerpt(current?.heading || labels[index], 80),
+          summary: excerpt(current?.summary || title, 100),
+          when: current?.when,
+          where: current?.where,
+          palette: palette ?? draft.composition?.palette,
+        },
+      },
+      context,
+      "",
+      null,
+      false,
+      kind === "invitation" ? labels[6] : undefined,
+    ).html;
+    return [preset, html];
+  });
+  return {
+    blank: renderNewsletter({ subject: title, body }, context, "", null).html,
+    ...Object.fromEntries(tiles) as Record<NewsletterPreset, string>,
   };
 }

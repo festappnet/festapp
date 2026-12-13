@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/app_router.gr.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
@@ -5,6 +8,7 @@ import 'package:fstapp/components/occasion_settings/occasion_feature_navigation.
 import 'package:festapp_core/email_templates.dart';
 import 'package:fstapp/components/email_templates/db_email_templates.dart';
 import 'package:fstapp/components/email_templates/email_authoring_provider.dart';
+import 'package:fstapp/components/email_templates/email_composition_editor.dart';
 import 'package:fstapp/components/email_templates/email_template_model.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
@@ -137,6 +141,7 @@ Future<void> _showBuyerEmailDialog(BuildContext context, int occasionId) async {
             ? () => Navigator.of(dialogContext).pop(true)
             : null,
         allowed: allowed,
+        loadComposition: true,
         refreshRights: RightsService.refreshAfterAuthorizationChange,
         command: (request) async {
           final response = await Supabase.instance.client.functions
@@ -173,10 +178,12 @@ class BuyerEmailDialog extends StatefulWidget {
     required this.refreshRights,
     this.occasionTitle,
     this.onNewsletterSettings,
+    this.loadComposition = false,
   });
 
   final String? occasionTitle;
   final VoidCallback? onNewsletterSettings;
+  final bool loadComposition;
   final bool Function() allowed;
   final BuyerEmailCommand command;
   final Future<void> Function() refreshRights;
@@ -186,8 +193,11 @@ class BuyerEmailDialog extends StatefulWidget {
 }
 
 class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
-  late final RichHtmlEditorController _subject;
-  late final RichHtmlEditorController _body;
+  late RichHtmlEditorController _subject;
+  late RichHtmlEditorController _body;
+  Map<String, dynamic>? _compositionCatalog;
+  EmailComposition? _composition;
+  int _catalogGeneration = 0;
   final _contentScroll = ScrollController();
   final _history = <Map<String, dynamic>>[];
   final _excludedAddresses = <String>{};
@@ -204,11 +214,16 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   String? _feedback;
 
   bool get _enabled => widget.allowed() && !_blocked;
-  Map<String, String> get _draft => {
+  Map<String, Object> get _draft => {
     'subject': _subject.plainText,
     'body': _body.plainText,
     'bodyFormat': 'template',
+    if (_composition case final composition?)
+      'composition': composition.toJson(),
   };
+
+  List<EmailCompositionKind> get _compositionKinds =>
+      emailCompositionKinds(_compositionCatalog?['compositionKinds']);
 
   static const _headingToken = '{{buyerNoticeHeading}}';
   bool get _hasMessage =>
@@ -240,6 +255,9 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   void didUpdateWidget(covariant BuyerEmailDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.allowed()) {
+      _catalogGeneration++;
+      _compositionCatalog = null;
+      _composition = null;
       _preview = null;
       _countConfirmed = false;
       _clearRecipientSelection();
@@ -249,28 +267,83 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   @override
   void initState() {
     super.initState();
+    _subject = _editor(EmailTargetField.subject, '');
+    _body = _editor(EmailTargetField.body, '$_headingToken\n');
+    if (widget.loadComposition) unawaited(_loadComposition());
+  }
+
+  Future<void> _loadComposition() async {
+    final generation = ++_catalogGeneration;
+    try {
+      final result = await widget.command({'action': 'catalog'});
+      if (mounted && _enabled && generation == _catalogGeneration) {
+        setState(() => _compositionCatalog = result);
+      }
+    } on Exception {
+      // The current editor remains available if a server provides no catalog.
+    }
+  }
+
+  RichHtmlEditorController _editor(EmailTargetField field, String value) {
     final template = EmailTemplateModel(code: 'BUYER_NOTICE');
     final occasionTitle = widget.occasionTitle ?? '';
     final sampleValues = {
       'occasionTitle': occasionTitle,
       'buyerNoticeHeading': BuyerEmailStrings.heading(occasionTitle),
     };
-    RichHtmlEditorController editor(EmailTargetField field) =>
-        RichHtmlEditorController(
-          initialHtml: field == EmailTargetField.body
-              ? '<p>$_headingToken</p><p></p>'
-              : null,
-          owner: const HtmlMediaOwner.none(),
-          profile: HtmlContentProfile.emailContent,
-          plainTextOnly: true,
-          authoring: EmailAuthoringProvider(
-            template,
-            field: field,
-            sampleValues: sampleValues,
-          ),
-        )..addListener(_edit);
-    _subject = editor(EmailTargetField.subject);
-    _body = editor(EmailTargetField.body);
+    final lines = field == EmailTargetField.subject
+        ? [value.replaceAll(RegExp(r'[\r\n]+'), ' ')]
+        : value.split('\n');
+    return RichHtmlEditorController(
+      initialHtml: value.isEmpty
+          ? null
+          : lines
+                .map((line) => '<p>${const HtmlEscape().convert(line)}</p>')
+                .join(),
+      owner: const HtmlMediaOwner.none(),
+      profile: HtmlContentProfile.emailContent,
+      plainTextOnly: true,
+      singleLine: field == EmailTargetField.subject,
+      authoring: _composition == null
+          ? EmailAuthoringProvider(
+              template,
+              field: field,
+              sampleValues: sampleValues,
+            )
+          : null,
+    )..addListener(_edit);
+  }
+
+  void _chooseComposition(EmailCompositionKind? kind) {
+    if (_composition?.kind == kind || !_enabled || _busy) return;
+    final previousSubject = _subject;
+    final previousBody = _body;
+    final body = previousBody.plainText.replaceAll(_headingToken, '').trim();
+    _composition = kind == null
+        ? null
+        : EmailComposition(
+            kind,
+            fields: {
+              if (emailCompositionEventTime(
+                    context,
+                    _compositionCatalog?['localStartTime'],
+                  )
+                  case final time?)
+                EmailCompositionField.when: time,
+              if (_compositionCatalog?['venue'] case final String venue)
+                EmailCompositionField.where: venue,
+            },
+          );
+    _subject = _editor(EmailTargetField.subject, previousSubject.plainText);
+    _body = _editor(
+      EmailTargetField.body,
+      kind == null ? '$_headingToken\n$body' : body,
+    );
+    _edit();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      previousSubject.dispose();
+      previousBody.dispose();
+    });
   }
 
   @override
@@ -352,9 +425,11 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
 
   void _previewDraft() {
     final draft = _draft;
+    final composition = _composition;
     _execute({'action': 'preview', 'draft': draft}, (result) {
       if (_subject.plainText != draft['subject'] ||
-          _body.plainText != draft['body']) {
+          _body.plainText != draft['body'] ||
+          !identical(composition, _composition)) {
         return;
       }
       _preview = result;
@@ -372,6 +447,10 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
       _purpose = false;
       _countConfirmed = false;
     }
+  }
+
+  void _close() {
+    if (!_busy) Navigator.of(context).pop();
   }
 
   void _send({required bool test}) {
@@ -453,7 +532,11 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
       textField: true,
       enabled: enabled,
       onTap: enabled ? controller.focusNode.requestFocus : null,
-      child: RichHtmlEditor(controller: controller, enabled: enabled),
+      child: RichHtmlEditor(
+        key: ObjectKey(controller),
+        controller: controller,
+        enabled: enabled,
+      ),
     ),
   );
 
@@ -505,17 +588,16 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
             ],
           )
         : null;
-    void close() => Navigator.of(context).pop();
     return PopScope(
       canPop: canClose,
       child: AppAlertDialog(
         title: Text(BuyerEmailStrings.open),
-        onClose: close,
+        onClose: _close,
         dismissible: canClose,
         constraints: const BoxConstraints(maxWidth: 680),
         content: SizedBox(
           width: 640,
-          height: preview != null || _showHistory
+          height: preview != null || _showHistory || _composition != null
               ? 570
               : result != null
               ? 440
@@ -545,6 +627,25 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                             ),
                           ),
                         const SizedBox(height: 8),
+                        if (_compositionKinds.isNotEmpty ||
+                            _composition != null) ...[
+                          EmailCompositionPicker(
+                            kinds: _compositionKinds,
+                            value: _composition?.kind,
+                            enabled: canEdit,
+                            onChanged: _chooseComposition,
+                          ),
+                          if (_composition case final composition?)
+                            EmailCompositionFields(
+                              value: composition,
+                              enabled: canEdit,
+                              onChanged: (value) {
+                                _composition = value;
+                                _edit();
+                              },
+                            ),
+                          const SizedBox(height: 12),
+                        ],
                         _editorField(
                           label: BuyerEmailStrings.subject,
                           controller: _subject,
@@ -622,26 +723,42 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          SelectableText(
-                            message['subject'] as String,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            BuyerEmailStrings.replyTo(
-                              message['replyTo'] as String,
+                          if (_composition != null)
+                            EmailCompositionPreview(
+                              message: message,
+                              recipientLabel: BuyerEmailStrings.recipients(
+                                count,
+                              ),
+                              imageSources: {
+                                if (bannerUrl != null &&
+                                    EmailAuthoringContext.isCanonicalBanner(
+                                      bannerUrl,
+                                    ))
+                                  bannerUrl,
+                              },
+                            )
+                          else ...[
+                            SelectableText(
+                              message['subject'] as String,
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          EmailPreviewHtml(
-                            html: message['html'] as String,
-                            allowedRemoteImageSources: {
-                              if (bannerUrl != null &&
-                                  EmailAuthoringContext.isCanonicalBanner(
-                                    bannerUrl,
-                                  ))
-                                bannerUrl,
-                            },
-                          ),
+                            Text(
+                              BuyerEmailStrings.replyTo(
+                                message['replyTo'] as String,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            EmailPreviewHtml(
+                              html: message['html'] as String,
+                              allowedRemoteImageSources: {
+                                if (bannerUrl != null &&
+                                    EmailAuthoringContext.isCanonicalBanner(
+                                      bannerUrl,
+                                    ))
+                                  bannerUrl,
+                              },
+                            ),
+                          ],
                           if (preview['testAvailable'] != true)
                             Text(BuyerEmailStrings.testUnavailable),
                           if (!pinConfirmation && confirmation != null)
@@ -722,7 +839,8 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                 onPressed:
                     canEdit &&
                         _subject.plainText.trim().isNotEmpty &&
-                        _hasMessage
+                        _hasMessage &&
+                        (_composition?.complete ?? true)
                     ? _previewDraft
                     : null,
                 child: Text(BuyerEmailStrings.preview),

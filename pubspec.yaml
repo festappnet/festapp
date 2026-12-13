@@ -172,6 +172,9 @@ flutter:
     - family: WalletPreviewSans
       fonts:
         - asset: supabase/functions/_shared/ticket-assets/roboto.ttf
+    - family: EmailPreviewSerif
+      fonts:
+        - asset: supabase/functions/_shared/ticket-assets/gallery-fonts/775cd3f92411b97cc374e0d8909c5caf3713508120866dc62b08f7a20213ba6d.ttf
   assets:
     - automation/tickets/setup-appearance-fonts.json
     - assets/email_templates/preview_examples.json

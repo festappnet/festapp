@@ -2643,6 +2643,34 @@
       "sources": [
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261213153000_shared_email_composition.sql",
+      "active": true,
+      "header": "-- Authorize structured email drafts and resolve public links within their stored tenant.",
+      "sources": [
+        "emails/composition.sql",
+        "newsletter/commands.sql",
+        "buyer_email/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_check_images_internal",
+          "newsletter_command_internal"
+        ],
+        "buyer_email/commands.sql": [
+          "buyer_email_command"
+        ]
+      },
+      "privilegeSelectors": {
+        "newsletter/commands.sql": [
+          "public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)",
+          "public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)"
+        ],
+        "buyer_email/commands.sql": [
+          "public.buyer_email_command(uuid,bigint,text,jsonb)"
+        ]
+      }
     }
   ]
 }

@@ -145,6 +145,8 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   int? _insertionRevision;
   List<TemplateAuthoringEntry> _results = [];
   final _menuScroll = ScrollController();
+  final _singleLineScroll = ScrollController();
+  final _singleLineViewport = GlobalKey();
   bool get _menuOpen =>
       widget.enabled && (_explicitChooser || controller.composingTag != null);
   void _mentionsChanged() {
@@ -437,7 +439,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
         return ExecutionInstruction.haltExecution;
       }
     }
-    if (controller.authoring?.singleLine == true &&
+    if (controller.singleLine &&
         key == LogicalKeyboardKey.enter)
       return ExecutionInstruction.haltExecution;
     if (keyEvent is KeyDownEvent &&
@@ -471,6 +473,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   Editor? _configuredEditor;
   late final SuperEditorAndroidControlsController _android;
   RichHtmlEditorController get controller => widget.controller;
+  bool get _usesPlainSubject => controller.singleLine && controller.authoring == null;
   bool get _hasEditingFocus =>
       widget.enabled && controller.focusNode.hasPrimaryFocus;
   @override
@@ -506,7 +509,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   }
 
   void _webPaste(ClipboardReadEvent event) {
-    if (!widget.enabled || !controller.focusNode.hasFocus) return;
+    if (_usesPlainSubject || !widget.enabled || !controller.focusNode.hasFocus) return;
     _async(() => controller.pasteEvent(event));
   }
 
@@ -559,6 +562,9 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final selection = controller.editor.composer.selection;
+      if (_hasEditingFocus && selection != null && _singleLineScroll.hasClients) {
+        _revealSingleLineCaret(selection.extent);
+      }
       final desktop = kIsWeb ||
           !{TargetPlatform.android, TargetPlatform.iOS}
               .contains(defaultTargetPlatform);
@@ -654,6 +660,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     controller.removeListener(_controllerChanged);
     controller.authoringChanges.removeListener(_mentionsChanged);
     _menuScroll.dispose();
+    _singleLineScroll.dispose();
     controller.focusNode.removeListener(_focusChanged);
     _configuredEditor?.composer.selectionNotifier
         .removeListener(_selectionChanged);
@@ -786,7 +793,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
   bool get _canEditHtml =>
       widget.enabled &&
       !controller.plainTextOnly &&
-      controller.authoring?.singleLine != true;
+      !controller.singleLine;
 
   Future<void> _editHtml() async {
     if (!_canEditHtml) return;
@@ -941,7 +948,17 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled && !controller.plainTextOnly)
+    if (_usesPlainSubject) {
+      return _PlainSubjectField(
+        key: ObjectKey(controller),
+        editor: controller,
+        enabled: widget.enabled,
+        style: widget.textStyle ?? htmlTextStyle(context),
+      );
+    }
+    if (!widget.enabled &&
+        !controller.plainTextOnly &&
+        !controller.singleLine)
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (widget.toolbarActions != null) widget.toolbarActions!,
         HtmlView(
@@ -970,7 +987,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                             _sideToolbar ? Axis.horizontal : Axis.vertical,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (controller.authoring?.singleLine != true)
+                          if (!controller.singleLine)
                             _toolbarLayout(SizedBox(
                                 width: _sideToolbar ? 56 : null,
                                 child: SingleChildScrollView(
@@ -1136,7 +1153,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                           _documentViewport(ConstrainedBox(
                               constraints: BoxConstraints(
                                   minHeight:
-                                      controller.authoring?.singleLine == true
+                                      controller.singleLine
                                           ? 0
                                           : 180),
                               child: SuperEditorAndroidControlsScope(
@@ -1171,9 +1188,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                               imeConfiguration:
                                                   SuperEditorImeConfiguration(
                                                       keyboardActionButton:
-                                                          controller.authoring
-                                                                      ?.singleLine ==
-                                                                  true
+                                                          controller.singleLine
                                                               ? TextInputAction
                                                                   .done
                                                               : TextInputAction
@@ -1212,7 +1227,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                           false),
                                               stylesheet:
                                                   defaultStylesheet.copyWith(
-                                                      rules: controller.authoring?.singleLine == true ? const [] : null,
+                                                      rules: controller.singleLine ? const [] : null,
                                                       inlineWidgetBuilders: [
                                                         (context, style,
                                                             value) {
@@ -1264,8 +1279,9 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                       true,
                                                                   child: Container(
                                                                       constraints: BoxConstraints(
-                                                                          maxWidth: (_documentWidth - 72).clamp(80.0,
-                                                                              600.0)),
+                                                                          maxWidth: provider.singleLine
+                                                                              ? double.infinity
+                                                                              : (_documentWidth - 72).clamp(80.0, 600.0)),
                                                                       padding: const EdgeInsets
                                                                           .symmetric(
                                                                           horizontal:
@@ -1285,7 +1301,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                             Text('@', textScaler: TextScaler.noScaling,
                                                                                 style: style.copyWith(color: colors.primary, fontWeight: FontWeight.normal)),
                                                                             const SizedBox(width: 4),
-                                                                            Flexible(child: Text(sample, softWrap: true, textScaler: TextScaler.noScaling, style: style.copyWith(color: colors.onSurface))),
+                                                                            Flexible(child: Text(sample, softWrap: !provider.singleLine, textScaler: TextScaler.noScaling, style: style.copyWith(color: colors.onSurface))),
                                                                             const SizedBox(width: 4),
                                                                             const Icon(Icons.info_outline, size: 14),
                                                                           ]))));
@@ -1293,17 +1309,14 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                       ],
                                                       inlineTextStyler:
                                                           htmlInlineTextStyler,
-                                                      documentPadding: controller.authoring?.singleLine == true
+                                                      documentPadding: controller.singleLine
                                                           ? const EdgeInsets.symmetric(vertical: 8)
                                                           : const EdgeInsets.all(8),
                                                       addRulesAfter: [
                                                         StyleRule(
                                                             BlockSelector.all,
                                                             (doc, node) => {
-                                                                  if (controller
-                                                                          .authoring
-                                                                          ?.singleLine ==
-                                                                      true)
+                                                                  if (controller.singleLine)
                                                                     Styles.maxWidth:
                                                                         double
                                                                             .infinity,
@@ -1330,7 +1343,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                       ? CascadingPadding.symmetric(
                                                                           horizontal:
                                                                               0,
-                                                                          vertical: controller.authoring!.singleLine || node is TemplateTokenBlock
+                                                                          vertical: controller.singleLine || node is TemplateTokenBlock
                                                                               ? 0
                                                                               : 8)
                                                                       : const CascadingPadding
@@ -1345,8 +1358,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                 ...defaultComponentBuilders
                                               ],
                                               keyboardActions: [
-                                                if (controller.authoring !=
-                                                    null)
+                                                if (controller.authoring != null || controller.singleLine)
                                                   _authoringKeys,
                                                 if (widget.onCancel != null)
                                                   _cancelShortcut,
@@ -1363,7 +1375,9 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                         ],
                       ))));
     });
-    if (!controller.plainTextOnly) return editor;
+    if (!controller.plainTextOnly && !controller.singleLine) {
+      return editor;
+    }
     return ExcludeFocus(
       excluding: !widget.enabled,
       child: IgnorePointer(ignoring: !widget.enabled, child: editor),
@@ -1411,12 +1425,25 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
       onTap: widget.enabled ? _focusDocumentEnd : null,
       child: document,
     );
-    if (controller.authoring?.singleLine == true) {
+    if (controller.singleLine) {
       return ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        Expanded(child: viewport),
-        Leader(link: _chooserLink, child: IconButton(
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              key: _singleLineViewport,
+              controller: _singleLineScroll,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: _singleLineWidth(context, constraints.maxWidth),
+                child: viewport,
+              ),
+            ),
+          ),
+        ),
+        if (controller.authoring != null)
+          Leader(link: _chooserLink, child: IconButton(
             tooltip: controller.authoring!.insertLabel,
             onPressed: _openMentions,
             style: IconButton.styleFrom(
@@ -1426,6 +1453,58 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
       ]));
     }
     return widget.fullscreen ? Expanded(child: viewport) : viewport;
+  }
+
+  double _singleLineWidth(BuildContext context, double viewportWidth) {
+    final provider = controller.authoring;
+    final style = widget.textStyle ?? provider?.textStyle ?? htmlTextStyle(context);
+    final direction = Directionality.of(context);
+    final scale = MediaQuery.textScalerOf(context);
+    double measure(String text, TextScaler scaler) => TextPainter.computeWidth(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+    );
+    var width = viewportWidth;
+    for (final node in controller.editor.document.whereType<TextNode>()) {
+      var content = measure(node.text.toPlainText(includePlaceholders: false), scale);
+      for (final token in node.text.placeholders.values.whereType<TemplateTokenPlaceholder>()) {
+        final entry = provider?.entry(token.code);
+        final sample = entry != null && entry.example.isNotEmpty
+            ? entry.example
+            : entry?.label ?? token.code;
+        // The variable chip includes the @, the info icon and their spacing.
+        content += measure('@$sample', TextScaler.noScaling) + 32;
+      }
+      if (content + 12 > width) width = content + 12;
+    }
+    return width;
+  }
+
+  void _revealSingleLineCaret(DocumentPosition caret) {
+    final layout = controller.layoutKey.currentState as DocumentLayout?;
+    final viewport = _singleLineViewport.currentContext?.findRenderObject();
+    if (layout == null || viewport is! RenderBox || !viewport.hasSize) {
+      return;
+    }
+    final bounds = layout.getRectForPosition(caret);
+    if (bounds == null) return;
+    final left = viewport.globalToLocal(
+      layout.getGlobalOffsetFromDocumentOffset(bounds.topLeft),
+    ).dx;
+    final right = left + bounds.width;
+    const inset = 4.0;
+    final offset = left < inset
+        ? left - inset
+        : right > viewport.size.width - inset
+            ? right - viewport.size.width + inset
+            : 0.0;
+    final position = _singleLineScroll.position;
+    final target = (position.pixels +
+        (position.axisDirection == AxisDirection.left ? -offset : offset))
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if (target != position.pixels) _singleLineScroll.jumpTo(target);
   }
 
   ExecutionInstruction _cancelShortcut(
@@ -1448,6 +1527,66 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     }
     return ExecutionInstruction.continueExecution;
   }
+}
+
+class _PlainSubjectField extends StatefulWidget {
+  const _PlainSubjectField({
+    required this.editor,
+    required this.enabled,
+    required this.style,
+    super.key,
+  });
+
+  final RichHtmlEditorController editor;
+  final bool enabled;
+  final TextStyle style;
+
+  @override
+  State<_PlainSubjectField> createState() => _PlainSubjectFieldState();
+}
+
+class _PlainSubjectFieldState extends State<_PlainSubjectField> {
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: widget.editor.plainText);
+    widget.editor.addListener(_sync);
+  }
+
+  void _sync() {
+    final text = widget.editor.plainText;
+    if (_text.text == text) return;
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.editor.removeListener(_sync);
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: _text,
+    focusNode: widget.editor.focusNode,
+    enabled: widget.enabled,
+    key: const ValueKey('plain-email-subject'),
+    maxLines: 1,
+    textInputAction: TextInputAction.done,
+    style: widget.style,
+    decoration: const InputDecoration(
+      border: InputBorder.none,
+      constraints: BoxConstraints(minHeight: 48),
+      contentPadding: EdgeInsets.zero,
+    ),
+    onChanged: widget.editor.updatePlainSubject,
+  );
 }
 
 class _DraftImageBuilder extends ImageComponentBuilder {
@@ -1609,7 +1748,7 @@ class _TemplateInlineTapDelegate extends ContentTapDelegate {
       final bounds = details.documentLayout.getRectForSelection(base, extent);
       if (bounds?.contains(details.layoutOffset) != true) continue;
       // Inline child gestures belong to Super Editor's native tap boundary.
-      final rich = tokenEntry?.rich == true && !controller.authoring!.singleLine;
+      final rich = tokenEntry?.rich == true && !controller.singleLine;
       final infoWidth = rich ? 48.0 : 18.0;
       final infoBounds = Rect.fromLTWH(bounds!.right - infoWidth, bounds.top, infoWidth, rich ? 48 : bounds.height);
       if (infoBounds.contains(details.layoutOffset)) {

@@ -18,6 +18,33 @@ Banner upload uses the receipted `manage_email_banner` command. Its domain owner
 regenerates wrapper HTML, and SQL returns stored, inherited and effective banner
 state. The card consumes that snapshot without rebuilding inheritance.
 
+## Structured organizer messages
+
+The shared composition contract in
+`packages/festapp_contracts/email-composition-blocks.json` covers invitation,
+information and arrival instructions. Newsletter and buyer notice commands
+authorize their own templates, audience and sending workflow. The organization
+switch `EMAIL_COMPOSITION_ENABLED` enables authoring of structured drafts.
+
+The Edge functions normalize and seal the structured fields alongside the
+existing draft content. Preview and delivery use the same presentation blocks
+and selected wrapper. Newsletter retains ownership of public links and
+unsubscribe. Buyer notices retain their existing restrictions on authored
+links and recipients. Organization settings and existing wrappers determine
+the presentation context. Order and waitlist messages use the shared
+presentation helpers with domain-generated content and links.
+
+The newsletter editor also renders the draft as it is being edited. The scoped
+`renderDraft` command resolves the sender, permitted images and inherited
+wrapper without selecting recipients, saving the campaign or issuing a send
+confirmation. The explicit review still validates the saved draft and its
+audience before sending.
+
+The template picker uses miniature renders with the current palette and the
+same verified organizer context as the draft. It shares the inherited wrapper,
+safe substitutions and rendering path used by authored email. A sample action
+in a template tile has no destination.
+
 ## Global order defaults
 
 `database/seeds/order_symbol_email_defaults.sql` owns the five global order

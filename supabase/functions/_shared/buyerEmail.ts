@@ -1,3 +1,10 @@
+import {
+  compositionDocument,
+  emailBrandProfile,
+  type EmailComposition,
+  normalizeComposition,
+  renderComposition,
+} from "./emailCompositionBlocks.ts";
 import { completeEmailContent } from "./emailContentCompletion.ts";
 import { styleEmailPlainValues } from "./emailPlainValueStyles.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
@@ -18,6 +25,7 @@ export type BuyerDraft = {
   subject: string;
   body: string;
   bodyFormat?: "template";
+  composition?: EmailComposition;
 };
 const headingToken = "{{buyerNoticeHeading}}";
 export type BuyerEmailContext = {
@@ -67,6 +75,16 @@ export function normalizeBuyerDraft(value: unknown): BuyerDraft | null {
     !supportedBuyerContent(draft.subject, bodyFormat === "template") ||
     !supportedBuyerContent(draft.body, bodyFormat === "template")
   ) return null;
+  if (Object.hasOwn(value, "composition")) {
+    const composition = normalizeComposition(
+      (value as Record<string, unknown>).composition,
+      "buyer_notice",
+      draft,
+      (text) => supportedBuyerContent(text, false),
+    );
+    if (!composition || bodyFormat !== "template") return null;
+    draft.composition = composition;
+  }
   return draft;
 }
 
@@ -78,6 +96,20 @@ const copy: Record<string, { event: string; test: string }> = {
   pl: { event: "Wiadomość od organizatora wydarzenia", test: "TEST" },
   uk: { event: "Повідомлення від організатора події", test: "ТЕСТ" },
 };
+
+const contactAction: Record<string, string> = {
+  cs: "Napsat pořadateli",
+  sk: "Napísať organizátorovi",
+  en: "Email the organizer",
+  de: "Veranstalter kontaktieren",
+  es: "Escribir al organizador",
+  pl: "Napisz do organizatora",
+  uk: "Написати організатору",
+};
+
+export function buyerNoticeSender() {
+  return `Festapp <${Deno.env.get("DEFAULT_EMAIL") ?? ""}>`;
+}
 
 export function renderBuyerEmail(
   draft: BuyerDraft,
@@ -106,6 +138,41 @@ export function renderBuyerEmail(
   const expandedSubject = substituteEmailSubject(draft.subject, values)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
   const subject = [...expandedSubject].slice(0, 160).join("");
+  if (draft.composition) {
+    const profile = emailBrandProfile(context, draft.composition);
+    const contactLabel = Object.hasOwn(contactAction, language)
+      ? contactAction[language]
+      : contactAction.en;
+    const blocks = renderComposition(
+      draft.composition,
+      draft.body,
+      values.greeting,
+      profile,
+      {
+        contact: context.replyTo,
+        action: {
+          label: contactLabel,
+          url: `mailto:${context.replyTo}`,
+        },
+      },
+    );
+    return {
+      subject: test ? `[${labels.test}] ${subject}` : subject,
+      heading: draft.composition.heading,
+      replyTo: context.replyTo,
+      body: draft.body,
+      text: `${blocks.text}\n\n${contactLabel}: ${context.replyTo}`,
+      bannerUrl: context.bannerUrl ?? null,
+      html: styleEmailPlainValues(compositionDocument(
+        completeEmailContent(
+          blocks.preheader + blocks.html + blocks.footer,
+          [],
+          profile.wrapperHtml,
+        ),
+        draft.composition,
+      )),
+    };
+  }
   const headingHtml = `<h2>${escapeEmailHtml(heading)}</h2>`;
   const paragraphs = template
     ? draft.body.split(/\n{2,}|(^[ \t]*\{\{buyerNoticeHeading\}\}[ \t]*$)/m)

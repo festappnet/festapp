@@ -120,6 +120,54 @@ BEGIN
    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
    END;
    PERFORM set_config('request.jwt.claim.role','service_role',true);
+   PERFORM assert_eq(public.newsletter_unit_command(actor,un,'list','{}')->'compositionTargets','[]'::jsonb,
+     'disabled organization has no public target catalog');
+   UPDATE public.organizations SET data=data||'{"EMAIL_COMPOSITION_ENABLED":true}'::jsonb
+    WHERE id=(x->>'organization')::bigint;
+   PERFORM assert_eq(public.newsletter_unit_command(actor,un,'list','{}')->'compositionKinds',
+     '["invitation","information"]'::jsonb,'newsletter catalog is scoped separately from notices');
+   DECLARE
+    unsaved uuid:=gen_random_uuid(); live jsonb;
+   BEGIN
+    live:=public.newsletter_unit_command(actor,un,'renderDraft',
+      jsonb_build_object('campaignId',unsaved,'compositionKind','invitation','formIds',jsonb_build_array(f)));
+    PERFORM assert_true(live#>>'{context,from}' IS NOT NULL AND NOT live?'recipientList'
+      AND NOT live?'previewKey','live rendering only offers the verified presentation context');
+    PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_campaigns WHERE id=unsaved),
+      'live rendering does not save the campaign');
+    BEGIN
+     PERFORM public.newsletter_unit_command((x->>'outsider')::uuid,un,'renderDraft',
+      jsonb_build_object('campaignId',unsaved));
+     RAISE EXCEPTION 'cross-tenant live newsletter preview accepted';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+   END;
+   PERFORM public.check_newsletter_composition_internal(actor,un,(x->>'organization')::bigint,NULL,
+    jsonb_build_object('occasionId',oc,'kind','invitation','url','https://example.invalid/form/'||link));
+   PERFORM public.check_newsletter_composition_internal(actor,un,(x->>'organization')::bigint,NULL,
+    jsonb_build_object('occasionId',oc,'kind','information','url',NULL));
+   PERFORM assert_true(EXISTS(SELECT FROM public.email_composition_targets_internal(
+    actor,un,(x->>'organization')::bigint,oc) t
+    WHERE t.kind='invitation' AND t.url='https://example.invalid/form/'||link),
+    'destination is the canonical open form in the same Unit');
+   PERFORM assert_false(EXISTS(SELECT FROM public.email_composition_targets_internal(
+    (x->>'outsider')::uuid,un,(x->>'organization')::bigint,oc)),
+    'destination catalog requires independent event access');
+   PERFORM assert_false(EXISTS(SELECT FROM public.email_composition_targets_internal(
+    actor,(x->>'spare')::bigint,(x->>'organization')::bigint,oc)),
+    'another managed Unit does not grant access to this destination');
+   UPDATE public.forms SET is_open=false WHERE id=f;
+   PERFORM assert_false(EXISTS(SELECT FROM public.email_composition_targets_internal(
+    actor,un,(x->>'organization')::bigint,oc) t WHERE t.kind='invitation'),
+    'closing the destination withdraws the invitation action');
+   UPDATE public.forms SET is_open=true WHERE id=f;
+   BEGIN
+    PERFORM public.check_newsletter_composition_internal(actor,un,(x->>'organization')::bigint,oc,jsonb_build_object(
+      'occasionId',oc,'kind','invitation','url','https://foreign.invalid/form/'||link));
+    RAISE EXCEPTION 'unrelated destination accepted';
+   EXCEPTION WHEN SQLSTATE 'PT400' THEN
+    IF SQLERRM<>'newsletter_invalid_target' THEN RAISE; END IF;
+   END;
    -- Isolate queue reservations from the rolling-capacity checks below.
    DECLARE
     external_campaign uuid:=gen_random_uuid(); snapshot jsonb; contact_id uuid; evidence jsonb; correction jsonb;

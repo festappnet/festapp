@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import 'package:super_editor/super_editor.dart';
+import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
 import 'html_editor_document.dart';
@@ -33,8 +34,10 @@ class RichHtmlEditorController extends ChangeNotifier {
     this.historyBinding,
     this.allowEmbeddedInsertion = true,
     this.plainTextOnly = false,
+    bool singleLine = false,
   })
       : originalHtml = initialHtml ?? '',
+        singleLine = singleLine || (authoring?.singleLine ?? false),
         media = media ?? HtmlMediaDraft(),
         _ownsMedia = media == null {
     _load(initialHtml);
@@ -42,6 +45,7 @@ class RichHtmlEditorController extends ChangeNotifier {
   final HtmlHistoryBinding? historyBinding;
   final bool allowEmbeddedInsertion;
   final bool plainTextOnly;
+  final bool singleLine;
   final HtmlMediaOwner owner;
   final List<HtmlEmbeddedBlock> embeddedBlocks;
   final HtmlContentProfile profile;
@@ -142,7 +146,7 @@ class RichHtmlEditorController extends ChangeNotifier {
       }
       _tags!.composingActionTag.addListener(_tagChanged);
     }
-    if (authoring?.singleLine == true)
+    if (singleLine)
       editor.requestHandlers.insert(0, (editor, request) {
         if (request is SplitParagraphRequest) return _IgnoreSubjectNewline();
         if (request is ChangeSelectionRequest &&
@@ -153,16 +157,15 @@ class RichHtmlEditorController extends ChangeNotifier {
           return InsertTextCommand(
               documentPosition: request.documentPosition,
               textToInsert:
-                  request.textToInsert.replaceAll(RegExp(r'[\r\n]+'), ' '),
+                  _oneLine(request.textToInsert),
               attributions: {},
               createdAt: request.createdAt);
         if (request is InsertAttributedTextRequest)
           return InsertAttributedTextCommand(
               documentPosition: request.documentPosition,
               textToInsert: tokenizeTemplateText(
-                  AttributedText(templatePlainText(request.textToInsert)
-                      .replaceAll(RegExp(r'[\r\n]+'), ' ')),
-                  authoring!.codes),
+                  AttributedText(_oneLine(templatePlainText(request.textToInsert))),
+                  authoring?.codes ?? const {}),
               createdAt: request.createdAt);
         return null;
       });
@@ -284,7 +287,19 @@ class RichHtmlEditorController extends ChangeNotifier {
   String get plainText => editor.document
       .whereType<TextNode>()
       .map((node) => templatePlainText(node.text))
-      .join(authoring?.singleLine == true ? ' ' : '\n');
+      .join(singleLine ? ' ' : '\n');
+
+  void updatePlainSubject(String text) {
+    final value = _oneLine(text);
+    if (value == plainText) return;
+    final node = editor.document.first;
+    editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: node.id,
+        newNode: ParagraphNode(id: node.id, text: AttributedText(value)),
+      ),
+    ]);
+  }
 
   bool get hasUnsupportedTokens {
     if (authoring == null) return false;
@@ -751,7 +766,10 @@ class RichHtmlEditorController extends ChangeNotifier {
         selection: selection, generation: generation, version: version);
   }
 
-  bool get _plainPaste => plainTextOnly || authoring?.singleLine == true;
+  bool get _plainPaste => plainTextOnly || singleLine;
+
+  static String _oneLine(String text) =>
+      text.replaceAll(RegExp(r'[\r\n\x85\u2028\u2029]+'), ' ');
 
   /// The same import boundary for system HTML and other explicit HTML inputs.
   Future<void> pasteHtml(String html) async {
@@ -859,16 +877,22 @@ class RichHtmlEditorController extends ChangeNotifier {
 
   Iterable<DocumentNode> _pasteContent(String html) {
     html = normalizeHtmlContentStyles(html, profile);
-    if (authoring?.singleLine == true) {
+    if (singleLine) {
       final fragment = html_parser.parseFragment(html);
       for (final br in fragment.querySelectorAll('br')) {
-        br.replaceWith(html_parser.parseFragment(' ').nodes.first);
+        br.replaceWith(dom.Text('\n'));
       }
-      final text = (fragment.text ?? '').replaceAll(RegExp(r'[\r\n]+'), ' ');
+      for (final block in fragment.querySelectorAll(
+        'address,blockquote,div,h1,h2,h3,h4,h5,h6,li,p,pre,td,th',
+      )) {
+        block.insertBefore(dom.Text('\n'), block.nodes.firstOrNull);
+        block.append(dom.Text('\n'));
+      }
+      final text = _oneLine((fragment.text ?? '').trim());
       return [
         ParagraphNode(
             id: Editor.createNodeId(),
-            text: tokenizeTemplateText(AttributedText(text), authoring!.codes))
+            text: tokenizeTemplateText(AttributedText(text), authoring?.codes ?? const {}))
       ];
     }
     final fragment = html_parser.parseFragment(html);

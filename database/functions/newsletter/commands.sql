@@ -165,6 +165,26 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.continue_newsletters_internal() FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION public.newsletter_check_images_internal(
+ p_occasion bigint,p_unit bigint,p_campaign_occasion bigint,p_images jsonb
+) RETURNS void LANGUAGE plpgsql STABLE SET search_path=public,extensions AS $$
+BEGIN
+ IF p_images IS NULL THEN RETURN; END IF;
+ IF jsonb_typeof(p_images) IS DISTINCT FROM 'array' THEN
+  RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
+ END IF;
+ IF jsonb_array_length(p_images)>3 OR EXISTS (
+  SELECT FROM jsonb_array_elements_text(p_images) image(url)
+  WHERE NOT EXISTS (SELECT FROM public.images i WHERE i.link=image.url AND
+   ((p_occasion IS NOT NULL AND i.occasion=p_occasion) OR (p_occasion IS NULL AND
+    ((i.unit=p_unit AND i.occasion IS NULL) OR i.occasion=p_campaign_occasion))))
+ ) THEN
+  RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.newsletter_command_internal(p_actor uuid,p_occasion bigint,p_unit bigint,p_action text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE o public.occasions; u public.units; c public.newsletter_campaigns; a public.newsletter_delivery_activation;
@@ -222,6 +242,15 @@ BEGIN
  END IF;
  IF p_action='list' THEN
   RETURN jsonb_build_object('available',a.organization IS NOT NULL AND identity IS NOT NULL AND (o.id IS NULL OR public.newsletter_collection_enabled_internal(o.features)),
+   'livePreviewAvailable',true,
+   'compositionKinds',CASE WHEN public.email_composition_enabled_internal(u.organization) AND identity IS NOT NULL
+      AND a.organization IS NOT NULL THEN '["invitation","information"]'::jsonb ELSE '[]'::jsonb END,
+   'compositionTargets',CASE WHEN public.email_composition_enabled_internal(u.organization) AND identity IS NOT NULL
+      AND a.organization IS NOT NULL THEN coalesce((
+      SELECT jsonb_agg(public.email_composition_event_internal(ev)||
+       jsonb_build_object('kind',t.kind,'title',t.title,'url',t.url) ORDER BY ev.start_time DESC,ev.id,t.kind,t.url)
+      FROM public.email_composition_targets_internal(p_actor,u.id,u.organization,o.id) t
+      JOIN public.occasions ev ON ev.id=t.occasion_id),'[]'::jsonb) ELSE '[]'::jsonb END,
    'preferredSenderId',preferred_sender,'verified',identity IS NOT NULL,'maxRecipients',public.newsletter_remaining_internal(a,p_actor,u.id),'defaultFrom',a.default_from,
    'externalCount',CASE WHEN identity IS NOT NULL AND (o.id IS NULL OR public.newsletter_collection_enabled_internal(o.features))
      THEN (SELECT count(*) FROM public.newsletter_external_eligible_internal(u.id,identity)) ELSE 0 END,
@@ -241,6 +270,35 @@ BEGIN
  END IF;
  v_campaign_id:=(p_input->>'campaignId')::uuid;
  IF v_campaign_id IS NULL THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_campaign'; END IF;
+ IF p_action='renderDraft' THEN
+  IF identity IS NULL OR (o.id IS NOT NULL AND NOT public.newsletter_collection_enabled_internal(o.features)) THEN
+   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
+  END IF;
+  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
+    AND (o.id IS NULL OR z.occasion=o.id) AND z.organization=u.organization AND z.unit_id=u.id
+    AND public.newsletter_campaign_authority_internal(p_actor,z,false);
+  IF c.id IS NULL THEN
+   c.unit_id:=u.id;
+   c.organization:=u.organization;
+   c.occasion:=o.id;
+  END IF;
+  IF p_input?'compositionKind' AND NOT public.email_composition_enabled_internal(u.organization) THEN
+   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_composition_unavailable';
+  END IF;
+  PERFORM public.check_newsletter_composition_internal(p_actor,u.id,u.organization,o.id,p_input->'compositionTarget');
+  PERFORM public.newsletter_check_images_internal(o.id,u.id,c.occasion,p_input->'imageUrls');
+  c.sender_id:=(p_input->>'senderId')::uuid;
+  -- Selected sources contribute public privacy notices only. No audience,
+  -- campaign revision or send authorization is created by a live preview.
+  c.form_ids:=ARRAY(
+   SELECT value::bigint FROM jsonb_array_elements_text(coalesce(p_input->'formIds','[]')) AS f(value)
+   WHERE public.newsletter_source_allowed_internal(p_actor,u.id,u.organization,o.id,value::bigint,true)
+  );
+  render_context:=public.newsletter_render_snapshot_internal(c);
+  IF render_context IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_delivery_disabled'; END IF;
+  RETURN jsonb_build_object('context',render_context,
+    'compositionEnabled',public.email_composition_enabled_internal(u.organization));
+ END IF;
  IF p_action IN ('status','deliveryPage','deliveryDetail') THEN
   SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND (o.id IS NULL OR z.occasion=o.id) AND z.organization=u.organization AND z.unit_id=u.id
@@ -274,19 +332,8 @@ BEGIN
   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
  END IF;
  IF p_action='save' THEN
-  IF p_input?'imageUrls' THEN
-   IF jsonb_typeof(p_input->'imageUrls') IS DISTINCT FROM 'array' THEN
-    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
-   END IF;
-   IF jsonb_array_length(p_input->'imageUrls')>3 OR EXISTS (
-    SELECT FROM jsonb_array_elements_text(p_input->'imageUrls') image(url)
-    WHERE NOT EXISTS (SELECT FROM public.images i WHERE i.link=image.url AND
-     ((o.id IS NOT NULL AND i.occasion=o.id) OR (o.id IS NULL AND ((i.unit=u.id AND i.occasion IS NULL) OR
-      (c.occasion IS NOT NULL AND i.occasion=c.occasion)))))
-   ) THEN
-    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_image';
-   END IF;
-  END IF;
+  PERFORM public.check_newsletter_composition_internal(p_actor,u.id,u.organization,o.id,p_input->'compositionTarget');
+  PERFORM public.newsletter_check_images_internal(o.id,u.id,c.occasion,p_input->'imageUrls');
   v_title:=btrim(p_input->>'title');
   -- Explicit null means the platform sender. Omitting the field on an edit
   -- must preserve the original choice, including an older platform draft.
@@ -360,6 +407,7 @@ BEGIN
  IF c.state<>'draft' OR c.revision IS DISTINCT FROM (p_input->>'revision')::int THEN
   RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft';
  END IF;
+ PERFORM public.check_newsletter_composition_internal(p_actor,u.id,u.organization,o.id,p_input->'compositionTarget');
  render_context:=public.newsletter_render_snapshot_internal(c);
  IF render_context IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_delivery_disabled'; END IF;
  IF p_action IN ('preview','confirm') THEN

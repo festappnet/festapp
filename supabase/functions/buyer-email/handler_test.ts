@@ -273,3 +273,74 @@ Deno.test("send accepts preview handles and rejects addresses or malformed selec
   );
   assertEquals(calls[0].excludedRecipientIds, [id]);
 });
+
+Deno.test("buyer catalog, preview and submission preserve one normalized notice and exclude client policy", async () => {
+  const values: string[] = [];
+  const handler = buyerEmailHandler({
+    actor: async () => "actor",
+    command: async ({ p_action, p_input }) => {
+      if (p_action === "catalog") {
+        return { data: { compositionKinds: ["arrival"] }, error: null };
+      }
+      const input = p_input as Record<string, unknown>;
+      assertEquals(input.compositionKind, "arrival");
+      assertEquals(input.draft, undefined);
+      if (p_action === "test") {
+        assertEquals(input.content, { ciphertext: "sealed" });
+      }
+      return { data: context, error: null };
+    },
+    hash: async (value) => {
+      values.push(value);
+      return "hash";
+    },
+    seal: async (value) => {
+      assertEquals(JSON.stringify(value), values[0]);
+      return { ciphertext: "sealed" };
+    },
+  });
+  assertEquals(
+    await (await handler(request({ action: "catalog", occasionId: 7 }))).json(),
+    { compositionKinds: ["arrival"] },
+  );
+  const input = {
+    occasionId: 7,
+    draft: {
+      subject: "Příjezd",
+      bodyFormat: "template",
+      body: "Vyzvedněte si klíče.",
+      composition: {
+        kind: "arrival",
+        heading: "Registrace",
+        summary: "Příjezd",
+        when: "17 hodin",
+        where: " Vchod B ",
+      },
+    },
+  };
+  const preview = await handler(request({ ...input, action: "preview" }));
+  const shown = (await preview.json()).preview;
+  assertStringIncludes(shown.text, "Vchod B");
+  assertStringIncludes(shown.html, "Vchod B");
+  assertEquals(
+    (await handler(request({ ...input, action: "test", requestId }))).status,
+    200,
+  );
+  assertEquals(values[0], values[1]);
+  assertEquals(
+    (await handler(
+      request({ ...input, action: "preview", compositionKind: "arrival" }),
+    )).status,
+    400,
+  );
+  assertEquals(
+    (await handler(
+      request({
+        ...input,
+        action: "preview",
+        draft: { ...input.draft, action: { url: "https://example.invalid" } },
+      }),
+    )).status,
+    400,
+  );
+});

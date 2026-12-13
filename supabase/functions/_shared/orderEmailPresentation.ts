@@ -1,3 +1,4 @@
+import { emailFact, emailTextParagraph } from "./emailCompositionBlocks.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
 import type { Tone } from "./communicationTone.ts";
 import { formatCurrency, formatDatetime, formatIBAN } from "./utilities.ts";
@@ -189,8 +190,8 @@ export function paidPaymentSubstitutions(
   } else if (paymentInfo?.payment_method === 'cash') {
     balanceReasoning = cashBalance(paymentInfo, totalAmount - amountPaid, lang, tone);
   } else if (hasNoPaymentDeadline(paymentInfo)) {
-    balanceReasoning = `<p>${lang === 'cs' ? 'Přijato' : 'Received'}: ${escapeEmailHtml(formatCurrency(amountPaid, currency))}</p>` +
-      `<p>${lang === 'cs' ? 'Zbývá k úhradě' : 'Remaining to pay'}: ${escapeEmailHtml(formatCurrency(totalAmount - amountPaid, currency))}</p>`;
+    balanceReasoning = emailTextParagraph(emailFact(lang === 'cs' ? 'Přijato' : 'Received', formatCurrency(amountPaid, currency))) +
+      emailTextParagraph(emailFact(lang === 'cs' ? 'Zbývá k úhradě' : 'Remaining to pay', formatCurrency(totalAmount - amountPaid, currency)));
   } else {
     const remainingAmount = totalAmount - amountPaid;
 

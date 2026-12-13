@@ -1,0 +1,20 @@
+{
+  "limits": {"heading":100,"summary":140,"when":100,"where":160,"note":300},
+  "presets": {
+    "invitation":"invitation",
+    "registrationReminder":"invitation",
+    "information":"information",
+    "program":"information",
+    "practical":"information",
+    "thanks":"information"
+  },
+  "cases": [
+    {"family":"newsletter","valid":true,"composition":{"kind":"invitation","occasionId":31,"heading":"Zase spolu","summary":"Přijeďte na víkend","when":"17. září v 18 hodin","where":"Sál A & B","note":"Přihlášku vyplňte předem."}},
+    {"family":"newsletter","valid":true,"composition":{"kind":"information","occasionId":31,"heading":"Změna programu","summary":"Odpoledne bude volné."}},
+    {"family":"buyer_notice","valid":true,"composition":{"kind":"arrival","heading":"Registrace","summary":"Vyzvedněte si klíče.","when":"V pátek","where":"U recepce"}},
+    {"family":"buyer_notice","valid":true,"composition":{"kind":"arrival","heading":"Registrace","summary":"Vyzvedněte si klíče.","when":"V pátek","where":"U recepce","palette":{"primary":"#FF8F00","secondary":"#FFF8E1"}}},
+    {"family":"newsletter","valid":false,"composition":{"kind":"invitation","occasionId":31,"heading":"Setkání","summary":"Přijeďte","where":"Velehrad"}},
+    {"family":"newsletter","valid":false,"composition":{"kind":"information","heading":"Novinky","summary":"Nový program"}},
+    {"family":"buyer_notice","valid":false,"composition":{"kind":"arrival","summary":"Vyzvedněte si klíče.","when":"V pátek","where":"U recepce"}}
+  ]
+}

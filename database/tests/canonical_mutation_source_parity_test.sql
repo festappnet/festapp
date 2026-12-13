@@ -68,6 +68,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.admit_ticket_batch_document_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='44695a9f6c8e17e3429d1a22af5b87ee'),'current SQL source parity: public.admit_ticket_batch_document_internal(bigint)');
 -- absent from the effective release
  PERFORM assert_true(to_regprocedure('public.advance_group_profile_heads_internal_v1(bigint,uuid[])') IS NULL,'retired SQL identity remains absent: public.advance_group_profile_heads_internal_v1(bigint,uuid[])');
+-- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.advance_newsletter_internal(public.newsletter_campaigns,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='ffc607238ffbac9d51710a0f128452f1'),'current SQL source parity: public.advance_newsletter_internal(public.newsletter_campaigns,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.advance_ticketing_authoring_version_internal_v1(text,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='628ddf9ee3114dcebfce6704900892a9'),'current SQL source parity: public.advance_ticketing_authoring_version_internal_v1(text,bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -268,6 +270,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.blueprint_write_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='0c68680b6879b48966f2bf3bc0210d37'),'current SQL source parity: public.blueprint_write_rule(boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.build_occasion_setup_configuration(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='ba8eb304d2f71a0943eaa269ee880e07'),'current SQL source parity: public.build_occasion_setup_configuration(bigint,uuid)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='a6fea1483bb261c97c7324201c09dd1c'),'current SQL source parity: public.buyer_email_command(uuid,bigint,text,jsonb)');
+-- supabase/migrations/20261202140000_buyer_email.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_counts_internal(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='8450ad8fa6c2d95bbb57556cbd9d5be1'),'current SQL source parity: public.buyer_email_counts_internal(uuid)');
+-- supabase/migrations/20261202140000_buyer_email.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_summary_internal(public.buyer_email_batches)') AND md5(btrim(prosrc,E' \n\r\t'))='0d4d8acbb011eeef6cf527d8b369ac48'),'current SQL source parity: public.buyer_email_summary_internal(public.buyer_email_batches)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.calculate_order_discount_internal(jsonb,text,numeric,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='37e6ddd1af0a7e0310d3df573d605a5a'),'current SQL source parity: public.calculate_order_discount_internal(jsonb,text,numeric,integer)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -552,6 +560,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_inventory_entity_scope_internal(bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='c1465cd28c33864b168a824f1ca7f434'),'current SQL source parity: public.check_inventory_entity_scope_internal(bigint,bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_lifecycle_source_scope(bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='7c57fc0a086d0fcec05386f079029bd8'),'current SQL source parity: public.check_lifecycle_source_scope(bigint,bigint,bigint)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_newsletter_composition_internal(uuid,bigint,bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='bda31c10c3aa0ef08e2afbb933219661'),'current SQL source parity: public.check_newsletter_composition_internal(uuid,bigint,bigint,bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_occasion_writable(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='94c61aa699189eaecf95287d4c046d0f'),'current SQL source parity: public.check_occasion_writable(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -678,6 +688,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.consume_sign_in_code_v1(text,bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='b009ab713d45c7eea9d0ab487877184a'),'current SQL source parity: public.consume_sign_in_code_v1(text,bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.context_private_access_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='a187283398f1802a1b79b46963ff98b6'),'current SQL source parity: public.context_private_access_rule(boolean,boolean,boolean)');
+-- supabase/migrations/20261212210000_newsletter_external_contacts.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.continue_newsletters_internal()') AND md5(btrim(prosrc,E' \n\r\t'))='1ff0316321f54342ac8135325a350943'),'current SQL source parity: public.continue_newsletters_internal()');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.convert_form_presale_content(bigint,bigint,text,text,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='35b5cfbcb8d4d12625cc663ae938ade8'),'current SQL source parity: public.convert_form_presale_content(bigint,bigint,text,text,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -980,6 +992,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_admission_class_v1(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='aab82191198265e40a9947c341d4e512'),'current SQL source parity: public.email_admission_class_v1(public.email_messages)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_banner_wrapper_internal(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='8478cd56aa2e52edfecdda4eadbbbb50'),'current SQL source parity: public.email_banner_wrapper_internal(text,text)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_composition_enabled_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='50f47b176a3ff502c4eb541ad6d009c1'),'current SQL source parity: public.email_composition_enabled_internal(bigint)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_composition_event_internal(public.occasions)') AND md5(btrim(prosrc,E' \n\r\t'))='6e7345cae0ccb81728a09c5acffb0881'),'current SQL source parity: public.email_composition_event_internal(public.occasions)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_composition_targets_internal(uuid,bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2358566cac266889497ba62974997f41'),'current SQL source parity: public.email_composition_targets_internal(uuid,bigint,bigint,bigint)');
 -- supabase/migrations/20261213020000_newsletter_delivery_report.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_delivery_detail_internal(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='1b29cdb2b16307bc060689383e9b20a6'),'current SQL source parity: public.email_delivery_detail_internal(public.email_messages)');
 -- supabase/migrations/20261213055000_webmail.sql
@@ -1008,6 +1026,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_eligible_order_tickets_internal(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='89abb3663902b4ed58385776417f79c2'),'current SQL source parity: public.enqueue_eligible_order_tickets_internal(bigint,boolean)');
 -- supabase/migrations/20261213055000_webmail.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_email(text,jsonb,text,jsonb,text,text,timestamp with time zone,timestamp with time zone,bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='df700b06a52ff5a844e9128612aba8d5'),'current SQL source parity: public.enqueue_email(text,jsonb,text,jsonb,text,text,timestamp with time zone,timestamp with time zone,bigint,bigint,jsonb)');
+-- supabase/migrations/20261212210000_newsletter_external_contacts.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_newsletter_recipient_internal(public.newsletter_campaigns,public.newsletter_runs,bigint,text,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='e016638634dda689098cd23f26db69a8'),'current SQL source parity: public.enqueue_newsletter_recipient_internal(public.newsletter_campaigns,public.newsletter_runs,bigint,text,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_notification_center_emails(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='c6c15f4b5138e79ab9019bec1b7c18ab'),'current SQL source parity: public.enqueue_notification_center_emails(integer)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1912,6 +1932,20 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.mutate_map_entity_internal_v1(text,text,bigint,uuid,bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='6bff50b800973441b205b1aa9d3cab68'),'current SQL source parity: public.mutate_map_entity_internal_v1(text,text,bigint,uuid,bigint,bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.news_data_read_rule(boolean,boolean,boolean,boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='f68f00938a5a8efee47af7edc0062f94'),'current SQL source parity: public.news_data_read_rule(boolean,boolean,boolean,boolean,boolean,boolean)');
+-- supabase/migrations/20261212210000_newsletter_external_contacts.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_audience_internal(public.newsletter_campaigns,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='1d31ce8244ffcbd0531a6cc547c716da'),'current SQL source parity: public.newsletter_audience_internal(public.newsletter_campaigns,jsonb)');
+-- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_campaign_can_stop_internal(public.newsletter_campaigns)') AND md5(btrim(prosrc,E' \n\r\t'))='994eeb198035f6c81be2469bee608c5c'),'current SQL source parity: public.newsletter_campaign_can_stop_internal(public.newsletter_campaigns)');
+-- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_campaign_summary_internal(public.newsletter_campaigns)') AND md5(btrim(prosrc,E' \n\r\t'))='9f15f95a76a1393a354dda2d2bc8d737'),'current SQL source parity: public.newsletter_campaign_summary_internal(public.newsletter_campaigns)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='d25ef12f3a28a314196aba4cece75b89'),'current SQL source parity: public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)');
+-- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='96b00a4f61e9e2140e704856a8e8aaf2'),'current SQL source parity: public.newsletter_command(uuid,bigint,text,jsonb)');
+-- supabase/migrations/20261213153000_shared_email_composition.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='de889575cd942e83210c2051d3fc4189'),'current SQL source parity: public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)');
+-- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_unit_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='30c427ad61fb634174b556427d91f37c'),'current SQL source parity: public.newsletter_unit_command(uuid,bigint,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.normalize_activity_graph_internal_v1(bigint,jsonb,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='6c56b08f6a179fdf44f44e85b1498afc'),'current SQL source parity: public.normalize_activity_graph_internal_v1(bigint,jsonb,boolean,boolean)');
 -- supabase/migrations/20261203090000_ticket_transfer_domain.sql
