@@ -860,6 +860,8 @@ void main() {
             'lastName': 'Nová, "Jr."',
             'consentedAt': '2025-03-20T00:00:00Z',
             'source': '=untrusted()',
+            'activityConsentedAt': '2025-03-20T00:00:00Z',
+            'activityConsentSource': 'Historical CSV',
           },
         ]),
       ),
@@ -1001,7 +1003,7 @@ void main() {
       droppedFile(
         'contacts.csv',
         utf8.encode(
-          'email,consented_at,consent_source,Given,Family,Ignored\n'
+          'email,consented_at,consent_source,Given,Family,activity_consented_at\n'
           'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
         ),
       ),

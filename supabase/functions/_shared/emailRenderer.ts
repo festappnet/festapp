@@ -132,10 +132,15 @@ export async function renderQueuedEmail(
   buyerContextRpc = emailRpc,
 ): Promise<{ prepared: PreparedEmail; postAction: Record<string, unknown> }> {
   if (input.message_kind === "newsletter") {
-    const context: (NewsletterContext & { content: Record<string, string>; test: boolean; token: string }) | null =
-      await buyerContextRpc("get_newsletter_render_context", {
-        p_message: input.message_id, p_token: input.lease_token,
-      });
+    const context: (NewsletterContext & {
+      content: Record<string, string>;
+      test: boolean;
+      token: string;
+      activityAllowed: boolean;
+    }) | null = await buyerContextRpc("get_newsletter_render_context", {
+      p_message: input.message_id,
+      p_token: input.lease_token,
+    });
     if (!context) throw new Error("newsletter_intent_invalid");
     const draft = await openEmail<NewsletterDraft>(context.content);
     const open = !context.test && context.activityAllowed &&
@@ -149,7 +154,7 @@ export async function renderQueuedEmail(
         (Deno.env.get("EMAIL_SAFE_CLICK_ORIGINS") ?? "").split(",").filter(Boolean),
       );
     return {
-      prepared: renderNewsletter(draft, { ...context, activityAllowed: !!open, trackAction: !!click },
+      prepared: renderNewsletter(draft, { ...context, trackAction: !!click },
         input.recipient, context.test ? null : newsletterUnsubscribeUrl(context.token, context.locale), context.test),
       postAction: { tracking_policy: click ? "engagement" : open ? "open" : "disabled" },
     };

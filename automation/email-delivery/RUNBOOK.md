@@ -187,8 +187,8 @@ before proxy access logs and the handler accepts a body-based one-click POST.
 
 Newsletter activations default to open tracking. The per-organization
 `newsletter_delivery_activation.activity_tracking_enabled` switch can suspend
-it. The worker uses the delivery-only configuration set for tests, addresses
-that opted out of tracking, and installations without an open configuration set.
+it. The worker uses the delivery-only configuration set for tests, historical
+tracking withdrawals, and installations without an open configuration set.
 
 Provision `festapp-marketing-open` using
 `newsletter-ses.py --activity-tracking open --feedback-topic <canonical-topic-arn>`.
@@ -203,8 +203,8 @@ The optional `engagement` mode additionally provisions
 `festapp-marketing-engagement`. Enable it only once a test message confirms
 that only an allowlisted public action is rewritten. The approved origin
 and path must satisfy the existing `EMAIL_SAFE_CLICK_ORIGINS` policy.
-Confirm the one-click header and the footer links for newsletter subscription,
-activity preferences and organizer privacy through the test message's source.
+Confirm the one-click header and the footer links for newsletter unsubscribe
+and organizer privacy in the test message's source.
 Published activity events use the existing redacted SNS pipeline. Disable
 the organization switch to stop measurement for subsequent send permits.
 

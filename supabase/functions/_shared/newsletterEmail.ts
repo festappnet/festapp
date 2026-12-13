@@ -33,7 +33,6 @@ export type NewsletterContext = {
   customSender?: boolean;
   senderChallenge?: string | null;
   trackAction?: boolean;
-  activityAllowed?: boolean;
 };
 
 const copy: Record<string, [string, string, string]> = {
@@ -290,25 +289,6 @@ export function renderNewsletter(
       escapeEmailHtml(unsubscribe)
     }" ${unsubscribeStyle}>${unsubscribeLabel}</a>`
     : `<span ${unsubscribeStyle}>${unsubscribeLabel}</span>`;
-  const activityUrl = context.activityAllowed && unsubscribe
-    ? new URL(unsubscribe)
-    : null;
-  activityUrl?.searchParams.set("scope", "activity");
-  const activityLabel = ({
-    en: "Disable activity tracking",
-    cs: "Vypnout měření aktivity",
-    sk: "Vypnúť meranie aktivity",
-    de: "Aktivitätsmessung deaktivieren",
-    es: "Desactivar el seguimiento de actividad",
-    pl: "Wyłącz pomiar aktywności",
-    uk: "Вимкнути відстеження активності",
-  } as Record<string, string>)[context.locale.toLowerCase().split(/[-_]/)[0]] ??
-    "Disable activity tracking";
-  const activityHtml = activityUrl
-    ? `<a ses:no-track href="${escapeEmailHtml(activityUrl.href)}" ${
-      colorAttributes("link")
-    }>${activityLabel}</a>`
-    : "";
   const organizer = escapeEmailHtml(context.organizer);
   const contact = escapeEmailHtml(context.replyTo);
   const footer =
@@ -320,7 +300,7 @@ export function renderNewsletter(
       colorAttributes("link")
     }>${contact}</a></p>` +
     `<p style="margin:0">${
-      [linkHtml, unsubscribeHtml, activityHtml].filter(Boolean).join(" · ")
+      [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
     }</p></div></div>`;
   const text = [
     newsletterLabel,
@@ -329,7 +309,6 @@ export function renderNewsletter(
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
-    ...(activityUrl ? [`${activityLabel}: ${activityUrl.href}`] : []),
   ].join("\n\n");
   // The authored wrapper owns message insets. Keep an inset for
   // wrapperless newsletters as part of the layout.

@@ -89,6 +89,7 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   const requested = url.searchParams.get("lang") ?? "en";
   const lang = Object.hasOwn(labels, requested) ? requested : "en";
+  // Keep the older URLs valid for messages that already went out.
   const activity = url.searchParams.get("scope") === "activity";
   const [title, button, done] = activity ? activityLabels[lang] : labels[lang];
   const unavailable = labels[lang][3];

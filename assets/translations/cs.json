@@ -6418,7 +6418,6 @@
     "invalid": "Zadejte platnou hodnotu."
   },
   "FormNewsletter": {
-    "activityConsent": "Souhlasím také s měřením otevření newsletteru a kliknutí na veřejné odkazy. Měření mohu kdykoli vypnout.",
     "featureTitle": "Sběr kontaktů pro newsletter",
     "featureDescription": "Umožní nabídnout odběr newsletteru v nastavení jednotlivých prodejních formulářů.",
     "title": "Newsletter",
@@ -6529,10 +6528,6 @@
     "automatic": "Zbývající příjemci se automaticky zařadí do fronty, jakmile se uvolní kapacita."
   },
   "NewsletterContacts": {
-    "activityUpdated": "Aktualizované souhlasy s měřením: {}.",
-    "activityDate": "Datum souhlasu s měřením",
-    "activitySource": "Zdroj souhlasu s měřením",
-    "confirmActivity": "Mám doložený samostatný souhlas s měřením aktivity u označených kontaktů.",
     "actions": "Akce",
     "export": "Exportovat CSV",
     "email": "E-mail",
