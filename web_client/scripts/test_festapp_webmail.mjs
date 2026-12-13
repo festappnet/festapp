@@ -70,6 +70,18 @@ const festappSource = createServer((_request, response) => {
 
 const loopback = (listener) => `http://127.0.0.1:${listener.address().port}`;
 
+async function assertFullWindow(page, composer) {
+  await composer.waitFor();
+  const viewport = await page.evaluate(() => ({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }));
+  assert.deepEqual(await composer.boundingBox(), viewport);
+  const form = await composer.locator('.draft-window:not(.minimized) form.composer').boundingBox();
+  assert.ok(form && form.x === 0 && form.y === 0 && form.width === viewport.width);
+  const footer = await composer.locator('.draft-window:not(.minimized) .compose-footer').boundingBox();
+  assert.ok(footer && footer.y + footer.height === form.height);
+  if (!await composer.locator('.draft-window.minimized').count()) assert.equal(form.height, viewport.height);
+}
+
+
 function json(response, value, status = 200) { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); }
 async function body(request) { return Buffer.concat(await Array.fromAsync(request)).toString(); }
 const server = createServer(async (request, response) => {
@@ -356,13 +368,18 @@ try {
       assert.ok((await titleBar.boundingBox()).width > 350);
       await titleBar.click({ position: { x: 20, y: 15 } });
       const enlarged = page.getByRole('dialog', { name: 'Poznámky k programu' });
+      await assertFullWindow(page, enlarged);
+      const desktopEditor = await enlarged.getByLabel('Text zprávy').boundingBox();
+      assert.ok(desktopEditor && desktopEditor.height > 300);
+      if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'webmail-koncept-fullscreen-desktop.png') });
       await enlarged.getByRole('button', { name: 'Sbalit koncept' }).click();
       await page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).click();
+      await assertFullWindow(page, enlarged);
       await enlarged.getByRole('button', { name: 'Zmenšit koncept Poznámky k programu' }).click({ position: { x: 20, y: 15 } });
       await activeEditor.waitFor();
     } else {
       const mobileEditor = page.getByRole('dialog', { name: 'Poznámky k programu' });
-      await mobileEditor.waitFor();
+      await assertFullWindow(page, mobileEditor);
       assert.notEqual(await page.locator('main.workspace').getAttribute('inert'), null);
       assert.equal(await mobileEditor.getByRole('button', { name: 'Zvětšit koncept' }).count(), 0);
       await page.setViewportSize({ width: 320, height: 640 });
@@ -370,7 +387,7 @@ try {
       const compactTab = page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' });
       assert.ok((await compactTab.boundingBox()).width > 200);
       await compactTab.click();
-      await mobileEditor.waitFor();
+      await assertFullWindow(page, mobileEditor);
       await page.setViewportSize(viewport);
     }
     await activeEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
@@ -380,15 +397,36 @@ try {
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     await activeEditor.getByLabel('Předmět').fill('Doplnění k registraci');
     await activeEditor.getByLabel('Text zprávy').fill('Dobrý den, registrace bude otevřená od devíti hodin.');
+    if (viewport.width >= 500) await activeEditor.getByRole('button', { name: 'Zvětšit koncept Doplnění k registraci' }).click();
+    const secondDialog = page.getByRole('dialog', { name: 'Doplnění k registraci' });
+    await assertFullWindow(page, secondDialog);
+    const openFirstDraft = firstDraft.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' });
+    await openFirstDraft.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-koncept-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
+    await openFirstDraft.click();
+    assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
+    const openSecondDraft = page.getByRole('button', { name: 'Otevřít koncept Doplnění k registraci' });
+    await openSecondDraft.click();
+    await assertFullWindow(page, secondDialog);
+    const secondEditor = secondDialog.locator('.draft-window:not(.minimized)');
+    assert.equal(await secondEditor.getByLabel('Text zprávy').textContent(), 'Dobrý den, registrace bude otevřená od devíti hodin.');
+    await secondEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
+    assert.equal(await page.locator('.draft-window.minimized:visible').count(), 2);
+    await openSecondDraft.click();
+    await secondEditor.getByRole('button', { name: 'Zavřít' }).click();
     await firstDraft.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).press('Enter');
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
     assert.equal(await activeEditor.getByLabel('Text zprávy').textContent(), 'Podklady pro sobotní setkání.');
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
-    await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
+    await activeEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    if (viewport.width >= 500) await activeEditor.getByRole('button', { name: /Zvětšit koncept/ }).click();
+    const currentDialog = page.getByRole('dialog');
+    await currentDialog.getByRole('button', { name: 'Zavřít koncept Poznámky k programu' }).click();
+    await firstDraft.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.matches('.draft-window:not(.minimized) .compose-heading h2'));
+    if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
     await to.fill('novak jana');

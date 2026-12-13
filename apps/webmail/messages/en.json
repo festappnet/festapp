@@ -261,6 +261,7 @@
   "minimizeDraft": "Minimize draft",
   "restoreNamedDraft": "Shrink draft {subject}",
   "expandNamedDraft": "Expand draft {subject}",
+  "closeNamedDraft": "Close {subject} draft",
   "openNamedDraft": "Open draft {subject}",
   "tooManyDraftWindows": "Four drafts are open. You can save and close one in {mailbox}.",
   "removeRecipient": "Remove {email}",

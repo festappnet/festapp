@@ -11,7 +11,10 @@ export function AccountMenu({ profile, organization, appOrigin, signOut }: {
   const summary = useRef<HTMLElement>(null);
   const name = profile?.name || '';
   const email = profile?.email || '';
-  const initial = Array.from(name || email)[0]?.toLocaleUpperCase() ?? '•';
+  const names = name.trim().split(/\s+/u).filter(Boolean);
+  const initials = names.length > 1
+    ? [names[0], names.at(-1)!].map((part) => Array.from(part)[0]).join('').toLocaleUpperCase()
+    : Array.from(names[0] || email)[0]?.toLocaleUpperCase() ?? '•';
   const app = appOrigin ? exactAppOrigin(appOrigin) : null;
 
   useEffect(() => {
@@ -29,18 +32,20 @@ export function AccountMenu({ profile, organization, appOrigin, signOut }: {
       summary.current?.focus();
     }
   }}>
-    <summary ref={summary} aria-label={m.accountMenu()} title={m.accountMenu()}><span className="account-avatar" aria-hidden>{initial}</span></summary>
+    <summary ref={summary} aria-label={m.accountMenu()} title={m.accountMenu()}><span className="account-avatar" aria-hidden>{initials}</span></summary>
     <div className="account-panel">
       <header className="account-summary">
-        <span className="account-avatar" aria-hidden>{initial}</span>
+        <span className="account-avatar" aria-hidden>{initials}</span>
         <div><strong>{name || email || m.accountMenu()}</strong>
           {name && email && <small>{email}</small>}
           {organization && <small>{organization}</small>}
         </div>
       </header>
-      {app && <a className="account-link" href={app}>{m.openFestapp()}</a>}
-      <LanguagePicker />
-      <button className="quiet" type="button" onClick={signOut}>{m.signOut()}</button>
+      <div className="account-actions">
+        {app && <a className="account-action account-link" href={app}>{m.openFestapp()}<span aria-hidden>›</span></a>}
+        <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>
+        <button className="quiet account-action" type="button" onClick={signOut}>{m.signOut()}</button>
+      </div>
     </div>
   </details>;
 }

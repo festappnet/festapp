@@ -49,13 +49,20 @@ textarea { min-height: 80px; resize: vertical; }
 .account-menu { position: relative; }
 .account-menu > summary { border-radius: 50%; cursor: pointer; display: block; list-style: none; }
 .account-menu > summary::-webkit-details-marker { display: none; }
+.account-menu[open] > summary { outline: 2px solid var(--focus); outline-offset: 3px; }
 .account-avatar { width: 40px; height: 40px; display: grid; place-items: center; flex: none; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 700; }
-.account-panel { position: absolute; z-index: 4; inset-inline-end: 0; top: calc(100% + 8px); display: grid; gap: 10px; padding: 14px; width: min(290px, calc(100vw - 28px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px var(--shadow); }
-.account-summary { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.account-panel { position: absolute; z-index: 4; inset-inline-end: 0; top: calc(100% + 10px); display: grid; gap: 7px; padding: 6px; width: min(320px, calc(100vw - 24px)); max-height: calc(100dvh - 60px); overflow: auto; background: var(--surface); border: 1px solid var(--control-line); border-radius: 12px; box-shadow: 0 8px 24px var(--shadow); }
+.account-summary { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px; background: var(--secondary-surface); overflow-wrap: anywhere; }
+.account-summary .account-avatar { width: 48px; height: 48px; }
+.account-summary strong { font-size: 15px; }
 .account-summary small { display: block; color: var(--muted); margin-top: 3px; }
-.account-link { display: block; color: var(--link); padding: 8px 10px; border-radius: 7px; text-decoration: none; }
+.account-actions { display: grid; gap: 2px; }
+.account-actions .account-action, .account-language { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 7px; text-align: start; font-size: 14px; }
+.account-actions .account-link { color: var(--link); font-weight: 650; text-decoration: none; }
+.account-link span { font-size: 22px; line-height: 1; }
 .account-link:hover, .account-link:focus-visible { background: var(--hover); }
-.account-panel button.quiet { text-align: start; }
+.account-language .language-picker { min-width: 100px; width: auto; }
+.account-actions button.quiet { color: var(--ink); }
 .recipient-field { position: relative; min-width: 0; display: grid; gap: 5px; }
 .recipient-control { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; border: 1px solid var(--control-line, var(--line)); background: var(--surface); border-radius: 7px; padding: 3px 4px; }
 .recipient-control:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -216,13 +223,17 @@ textarea { min-height: 80px; resize: vertical; }
 .compose-body { display: grid; gap: 8px; padding: 12px 16px; overflow: auto; }
 .compose-fields { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
 .compose-footer { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
-.compose-dock.compose-modal { inset: 0; width: auto; padding: 20px; display: grid; place-items: center; background: var(--overlay); pointer-events: auto; }
-.compose-modal .draft-window { width: min(850px, 100%); }
-.compose-modal .composer { max-height: calc(100dvh - 40px); border-radius: 12px; }
-.compose-modal .editor-shell .tiptap { min-height: min(30dvh, 300px); }
+.compose-dock.compose-modal { inset: 0; width: auto; display: grid; grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 0 4px; background: var(--surface); pointer-events: auto; }
+.compose-modal > .draft-window:not(.minimized) { grid-row: 1; grid-column: 1 / -1; min-height: 0; }
+.compose-modal > .draft-window:not(.minimized) .composer { height: 100%; max-height: none; border: 0; border-radius: 0; }
+.compose-modal > .draft-window.minimized { min-width: 0; }
+.compose-modal .compose-heading { padding-top: max(7px, env(safe-area-inset-top)); }
+.compose-modal .compose-body { grid-template-rows: minmax(min-content, 1fr); overscroll-behavior: contain; }
+.compose-modal .compose-fields, .compose-modal .editor-shell, .compose-modal .editor-content { display: flex; flex-direction: column; }
+.compose-modal .editor-shell, .compose-modal .editor-content, .compose-modal .tiptap { flex: 1 0 auto; }
 .composer input[type=datetime-local] { width: auto; }
 .composer output { font-size: 12px; color: var(--muted); }
-.align-start { justify-self: start; }
+.align-start { justify-self: start; align-self: flex-start; }
 .editor-shell { border: 1px solid var(--control-line); border-radius: 8px; overflow: hidden; }
 .editor-shell:has(.tiptap:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
 .editor-shell .tiptap:focus-visible { outline: none; }
@@ -239,9 +250,13 @@ textarea { min-height: 80px; resize: vertical; }
   .mobile-only { display: inline-block; }
   .compose-controls button { min-height: 44px; }
   .compose-controls button { min-width: 44px; }
-  .compose-dock.compose-modal { padding: 0; }
-  .compose-modal .draft-window { width: 100%; }
-  .compose-modal .composer { height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .compose-dock.compose-modal { grid-template-columns: minmax(0, 1fr); }
+  .compose-modal:has(> .minimized:not([hidden]) ~ .minimized:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .compose-modal:has(> .minimized:not([hidden]) ~ .minimized:not([hidden]) ~ .minimized:not([hidden])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .message-list thead, .message-list .message-sender, .message-list .message-date { display: none; }
   .message-list td { padding-inline: 4px; }
   .message-list .message-control { width: 33px; }
