@@ -102,6 +102,12 @@
             "automation/deploy_webmail.sh",
             "automation/email-delivery/webmail-domain.mjs",
             "automation/email-delivery/webmail-copy.mjs",
+            "automation/hetzner-supabase/runtime/configure-webmail.py",
+            "automation/hetzner-supabase/runtime/configure-apple-wallet.py",
+            "automation/hetzner-supabase/runtime/restart-production-functions.py",
+            "automation/hetzner-supabase/runtime/docker-compose.email.yml",
+            "automation/hetzner-supabase/runtime/functions-main/index.ts",
+            "automation/tests/test_webmail_runtime.py",
             "lib/components/organization/organization_webmail_copy.g.dart",
             "lib/components/organization/views/organization_webmail_settings.dart",
             "automation/project.conf",
@@ -740,7 +746,7 @@
       }
     },
     "webmail-contract": {
-      "script": "python3 automation/ci/run.py install apps/webmail\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck\npnpm --dir apps/webmail run test\npnpm --dir apps/webmail run build\npnpm --dir apps/webmail run worker:check\nnode web_client/scripts/test_festapp_webmail.mjs\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
+      "script": "python3 -m unittest automation.tests.test_webmail_runtime\npython3 automation/ci/run.py install apps/webmail\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck\npnpm --dir apps/webmail run test\npnpm --dir apps/webmail run build\npnpm --dir apps/webmail run worker:check\nnode web_client/scripts/test_festapp_webmail.mjs\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
       "after": [
         "web-install"
       ],

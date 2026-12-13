@@ -1,6 +1,7 @@
 import 'package:festapp_core/email_templates.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show FocusManager;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/email_templates/email_authoring_provider.dart';
 import 'package:fstapp/components/email_templates/email_template_model.dart';
@@ -41,9 +42,6 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        controller.focusNode.requestFocus();
-        await tester.pumpAndSettle();
-        expect(controller.focusNode.hasPrimaryFocus, isTrue);
         final node = controller.editor.document.first as TextNode;
         final tokenOffset = node.text.placeholders.keys.single;
         DocumentPosition position(int offset) => DocumentPosition(
@@ -55,9 +53,22 @@ void main() {
           return (position.nodePosition as TextNodePosition).offset;
         }
 
+        final start = position(tokenOffset - 1);
+        final layout = controller.layoutKey.currentState! as DocumentLayout;
+        final caret = layout.getRectForPosition(start)!;
+        await tester.tapAt(
+          layout.getGlobalOffsetFromDocumentOffset(caret.center),
+        );
+        await tester.pumpAndSettle();
+        // Browser tests can leave a requested focus change queued after a tap.
+        // Settle it before delivering the first hardware key event.
+        FocusManager.instance.applyFocusChangesIfNeeded();
+        await tester.pump();
+        expect(controller.focusNode.hasPrimaryFocus, isTrue);
+
         controller.editor.execute([
           ChangeSelectionRequest(
-            DocumentSelection.collapsed(position: position(tokenOffset - 1)),
+            DocumentSelection.collapsed(position: start),
             SelectionChangeType.placeCaret,
             SelectionReason.userInteraction,
           ),
