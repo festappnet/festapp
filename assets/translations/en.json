@@ -1,5 +1,9 @@
 {
   "FormContribution": {
+    "sharedAmounts": "Shared fixed amounts for all currencies",
+    "currencyProfile": "Custom settings for {currency}",
+    "suggestedAmounts": "Suggested amounts for {currency}",
+    "suggestAmounts": "Suggest separate amounts for {currency}",
     "currencyScope": "You are editing fixed amounts for {currency} only. Choosing percentages replaces fixed amounts in all currencies.",
     "autoPresets": "Recalculate presets when the maximum or step changes",
     "duplicateLevels": "Enter each preset only once.",

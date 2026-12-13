@@ -618,6 +618,54 @@ void main() {
       expect(inline(find.textContaining('Ukázková cena položek')), findsOneWidget);
       await tap(inline(find.text('EUR')));
       expect(tester.widget<Slider>(slider).max, 20);
+
+      final shared = ContributionSettings.fixedDefaults('CZK');
+      var draft = shared;
+      Future<void> mountCurrencySetup(List<String> currencies) async {
+        await environment.pumpWidget(
+          tester,
+          MaterialApp(
+            builder: DependencyMaterialBridge.builder,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: StatefulBuilder(
+                  builder: (context, update) => ContributionSettingsEditor(
+                    field: addedField.definition,
+                    settings: draft,
+                    currencies: currencies,
+                    onChanged: (value) => update(() => draft = value),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await mountCurrencySetup(['CZK', 'EUR']);
+      expect(
+        inline(find.text('Společné pevné částky pro všechny měny')),
+        findsOneWidget,
+      );
+      await tap(inline(find.text('EUR')));
+      final suggest = inline(find.text('Navrhnout samostatné částky pro EUR'));
+      await tap(suggest);
+      expect(tester.widget<TextFormField>(presets).controller!.text, '5, 10, 15');
+      await tap(find.descendant(of: dialog, matching: find.text('Zrušit')));
+      expect(draft, same(shared));
+      expect(tester.widget<Slider>(slider).max, 200);
+
+      await tap(suggest);
+      await tap(find.descendant(of: dialog, matching: find.text('Uložit')));
+      expect(inline(find.text('Vlastní nastavení pro EUR')), findsOneWidget);
+      expect(tester.widget<Slider>(slider).max, 20);
+      expect(draft.forCurrency('CZK').toJson(), shared.toJson());
+      await mountCurrencySetup(['CZK', 'EUR', 'GBP']);
+      await tap(inline(find.text('GBP')));
+      expect(inline(find.text('Doporučené částky pro GBP')), findsOneWidget);
+      expect(draft.currencyProfiles.containsKey('GBP'), isFalse);
       expect(tester.takeException(), isNull);
     },
   );

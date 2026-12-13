@@ -1,5 +1,9 @@
 {
   "FormContribution": {
+    "sharedAmounts": "Společné pevné částky pro všechny měny",
+    "currencyProfile": "Vlastní nastavení pro {currency}",
+    "suggestedAmounts": "Doporučené částky pro {currency}",
+    "suggestAmounts": "Navrhnout samostatné částky pro {currency}",
     "currencyScope": "Pevné částky upravujete jen pro {currency}. Pokud vyberete procenta, nahradí pevné částky ve všech měnách.",
     "autoPresets": "Přepočítat předvolby při změně maxima nebo kroku",
     "duplicateLevels": "Každou předvolbu zadejte jen jednou.",

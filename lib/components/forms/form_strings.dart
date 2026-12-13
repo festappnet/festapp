@@ -37,6 +37,14 @@ class FormStrings {
       'FormNewsletter.consent'.tr(namedArgs: {'organizer': organizer});
   static String contributionCurrencyScope(String currency) =>
       'FormContribution.currencyScope'.tr(namedArgs: {'currency': currency});
+  static String get contributionSharedAmounts =>
+      'FormContribution.sharedAmounts'.tr();
+  static String contributionCurrencyProfile(String currency) =>
+      'FormContribution.currencyProfile'.tr(namedArgs: {'currency': currency});
+  static String contributionSuggestedAmounts(String currency) =>
+      'FormContribution.suggestedAmounts'.tr(namedArgs: {'currency': currency});
+  static String contributionSuggestAmounts(String currency) =>
+      'FormContribution.suggestAmounts'.tr(namedArgs: {'currency': currency});
   static String get contributionOrderScope =>
       'FormContribution.orderScope'.tr();
   static String get contributionCustomSliderHint =>
