@@ -641,7 +641,12 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                             ExpansionTile(
                               controller: _timezoneExpansion,
                               tilePadding: EdgeInsets.zero,
-                              childrenPadding: const EdgeInsets.only(bottom: 8),
+                              shape: const Border(),
+                              collapsedShape: const Border(),
+                              childrenPadding: const EdgeInsets.only(
+                                top: 8,
+                                bottom: 8,
+                              ),
                               title: Text(
                                 OccasionSettingsStrings.timezone,
                                 style: Theme.of(context).textTheme.bodyMedium,
