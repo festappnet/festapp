@@ -17,9 +17,11 @@ test('Workspace apply checks all archive counts and destinations before writing'
     await writeFile(join(tmp, 'first.eml'), original);
     await writeFile(join(tmp, 'second.eml'), original);
     const calls = join(tmp, 'requests.txt');
+    const uploaded = join(tmp, 'uploaded.eml');
+    const recorded = join(tmp, 'record.json');
     const mock = join(tmp, 'mock.mjs');
     await writeFile(mock, `
-      import { appendFileSync } from 'node:fs';
+      import { appendFileSync, writeFileSync } from 'node:fs';
       const receipts = new Map();
       globalThis.fetch = async (url, request) => {
         const action = url.pathname.split('/').at(-1);
@@ -38,8 +40,12 @@ test('Workspace apply checks all archive counts and destinations before writing'
           }
           return Response.json(sourceKeys.map((key) => receipts.get(key)).filter(Boolean));
         }
-        if (action === 'file') return Response.json({});
+        if (action === 'file') {
+          writeFileSync(${JSON.stringify(uploaded)}, request.body);
+          return Response.json({});
+        }
         if (action === 'record') {
+          writeFileSync(${JSON.stringify(recorded)}, request.body);
           const { sourceKey, rawSha256, mailboxId } = JSON.parse(request.body);
           const receipt = { sourceKey, rawSha256, mailboxId, id: 'stored' };
           receipts.set(sourceKey, receipt);
@@ -95,5 +101,40 @@ test('Workspace apply checks all archive counts and destinations before writing'
     }), [[1, 1], [1, 1]]);
     assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'),
       ['target', 'receipts', 'target', 'receipts', 'file', 'record', 'receipts', 'file', 'record', 'receipts']);
+    assert.deepEqual(JSON.parse(await readFile(recorded, 'utf8')).gmailLabels, []);
+
+    const label = 'Google Skupiny: čeká na moderaci';
+    const pending = 'X-GM-THRID: 81234567890\r\n' + original;
+    await writeFile(join(tmp, 'pending.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n' + pending);
+    const writePending = (archiveLabels: unknown) => writeFile(manifest, JSON.stringify({
+      workspaceDomain: 'example.org',
+      mailboxes: [{ source: 'first@example.org', recipient: 'first@example.org', mbox: ['pending.mbox'], archiveLabels }],
+    }));
+    await writeFile(calls, '');
+    for (const invalid of [[label + '\nHidden'], ['Sent'], [42], label]) {
+      await writePending(invalid);
+      const rejected = apply();
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.match(rejected.stderr, /Neplatné doplňkové štítky/);
+    }
+    assert.equal(await readFile(calls, 'utf8'), '');
+    await writePending([label, label]);
+    const annotated = apply();
+    assert.equal(annotated.status, 0, annotated.stderr);
+    const record = JSON.parse(await readFile(recorded, 'utf8'));
+    const hash = createHash('sha256').update(pending).digest('hex');
+    assert.deepEqual(await readFile(uploaded), Buffer.from(pending));
+    assert.equal(record.rawSha256, hash);
+    assert.equal(record.sourceKey, createHash('sha256').update('first@example.org\n' + hash).digest('hex'));
+    assert.equal(record.sourceThread, '81234567890');
+    assert.deepEqual(record.gmailLabels, [label]);
+    assert.deepEqual([record.folder, record.read, record.starred], ['archive', true, false]);
+    await writeFile(join(tmp, 'pending.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n'
+      + 'X-Gmail-Labels: Inbox,Unread,Starred,Program\r\n' + pending);
+    const labeled = apply();
+    assert.equal(labeled.status, 0, labeled.stderr);
+    const merged = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.deepEqual(merged.gmailLabels, ['Inbox', 'Unread', 'Starred', 'Program', label]);
+    assert.deepEqual([merged.folder, merged.read, merged.starred], ['inbox', false, true]);
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
