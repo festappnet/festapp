@@ -47,7 +47,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 fi
 
 # Source the config (DOMAIN)
-unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL WEBMAIL_ENABLED
+unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL WEBMAIL_ENABLED WEBMAIL_ORIGIN
 source "$CONFIG_FILE"
 # VERSION in older tenant inputs is ignored. Main owns the software generation.
 VERSION="$(node "$PROJECT_ROOT/automation/release/project_version.mjs" --full)"
@@ -55,6 +55,12 @@ WEBMAIL_ENABLED="${WEBMAIL_ENABLED:-false}"
 case "$WEBMAIL_ENABLED" in true|false) ;; *)
     echo "Error: WEBMAIL_ENABLED must be true or false"; exit 1 ;;
 esac
+WEBMAIL_ORIGIN="${WEBMAIL_ORIGIN:-}"
+if [[ "$WEBMAIL_ENABLED" == true || -n "$WEBMAIL_ORIGIN" ]] &&
+   [[ ! "$WEBMAIL_ORIGIN" =~ ^https://[a-z0-9]+([.-][a-z0-9]+)*\.[a-z0-9]+$ ]]; then
+    echo "Error: WEBMAIL_ORIGIN must be an exact HTTPS origin without a path" >&2
+    exit 1
+fi
 MAX_TICKETS_PER_ORDER="${MAX_TICKETS_PER_ORDER:-20}"
 INFORMATION_SECTION_LABEL="${INFORMATION_SECTION_LABEL:-information}"
 case "$INFORMATION_SECTION_LABEL" in information|prayers) ;; *)
@@ -616,6 +622,7 @@ PY
     fi
     
     sed_inplace "s|static webmailEnabled = .*;|static webmailEnabled = $WEBMAIL_ENABLED;|g" "$APP_CONFIG"
+    sed_inplace "s|static webmailOrigin = .*;|static webmailOrigin = '$WEBMAIL_ORIGIN';|g" "$APP_CONFIG"
 
     # Update Flutter App URL
     if [ ! -z "${FLUTTER_APP_URL+x}" ]; then
@@ -771,6 +778,7 @@ PY
     fi
 
     sed_inplace "s|static const bool webmailEnabled = .*;|static const bool webmailEnabled = $WEBMAIL_ENABLED;|g" "$FLUTTER_CONFIG"
+    sed_inplace "s|static const String webmailOrigin = .*;|static const String webmailOrigin = '$WEBMAIL_ORIGIN';|g" "$FLUTTER_CONFIG"
 
     # Keep Flutter's unit-level startup mode on the same canonical tenant flag
     # as the web client. Missing this propagation makes an all-unit deployment

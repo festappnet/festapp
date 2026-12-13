@@ -21,6 +21,7 @@ if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
+let dedicatedOrigin = false;
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
@@ -34,7 +35,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource) }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server) } : {}) }] });
     if (pathname === '/auth/v1/token') {
       unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
@@ -245,11 +246,20 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
+  dedicatedOrigin = true;
+  const direct = await browser.newPage({ colorScheme: 'light' });
+  await direct.goto(loopback(server));
+  const enter = direct.locator(`a[href="${loopback(festappSource)}/settings/connections?webmail=1"]`);
+  try { await enter.waitFor({ timeout: 5000 }); }
+  catch { assert.fail(`Dedicated login did not render its Festapp link: ${await direct.locator('body').innerText()}`); }
+  assert.equal(await direct.getByRole('combobox', { name: 'Organizace' }).count(), 0);
+  assert.equal(await direct.getByLabel('Heslo').count(), 0);
+  await direct.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
   await source.evaluate(({ mail, accessToken }) => {
     let popup;
-    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1&organization=8`); });
+    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1`); });
     window.addEventListener('message', (event) => {
       if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
       popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
@@ -278,7 +288,7 @@ try {
   const unexpectedSource = await browser.newPage({ colorScheme: 'light' });
   await unexpectedSource.goto(loopback(server));
   const unexpected = unexpectedSource.waitForEvent('popup');
-  await unexpectedSource.evaluate((origin) => { window.open(`${origin}/?festapp=1&organization=8`); }, loopback(server));
+  await unexpectedSource.evaluate((origin) => { window.open(`${origin}/?festapp=1`); }, loopback(server));
   const denied = await unexpected;
   await denied.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
   await unexpectedSource.close();

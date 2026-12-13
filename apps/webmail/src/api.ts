@@ -25,7 +25,7 @@ export type AdminData = {
     members: { userId: string; email?: string; manage: boolean; sendAs: string[] }[] }[];
 };
 export type Context = { mailboxes: Mailbox[]; organizations: Organization[] };
-export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string };
+export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
 export async function connect(fromFestapp = false) {
@@ -36,7 +36,8 @@ export async function connect(fromFestapp = false) {
   const client = createClient(config.url, config.anonKey, fromFestapp ? {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   } : undefined);
-  return { client, organizations: config.organizations, origin: config.url, publicKey: config.anonKey };
+  const tenant = config.organizations.find(({ mailOrigin }) => mailOrigin === location.origin);
+  return { client, organizations: config.organizations, tenant, origin: config.url, publicKey: config.anonKey };
 }
 
 export type Connection = Awaited<ReturnType<typeof connect>>;

@@ -5,6 +5,7 @@ import { formLinkFromPath, replaceResolvedPublicLink } from './public_link.js';
 import { resolveScannerRoute } from './scanner_routes.js';
 import { scannerInputHistoryState } from '../components/scan/scanner_navigation.js';
 import { AppConfig } from '../app_config.js';
+import { WEBMAIL_SIGN_IN_PATH } from './webmail_sign_in_path.js';
 import { prepareFlutterRuntime } from './flutter_runtime_handoff.js';
 import { unsupportedOccasionAppRedirect } from './public_occasion_routes.js';
 
@@ -153,6 +154,8 @@ export class RouterService {
     static async handleInitialLoad() {
         RouterService.disposeMcpPage();
         RouterService.disposeWalletPage();
+        RouterService._disposeWebmailEntry?.();
+        RouterService._disposeWebmailEntry = null;
         if (window.location.pathname === '/wallet') {
             const {TicketWalletPage} = await import('../components/ticket_wallet_page.js');
             const {SupabaseService} = await import('./supabase_service.js');
@@ -176,6 +179,17 @@ export class RouterService {
         // The callback owns its continuation dialog until the user finishes or
         // cancels. App-supported tenants must not hand it off to Flutter.
         if (window.location.pathname === '/google-auth') return true;
+        const isWebmailSignIn = () => window.location.pathname + window.location.search === WEBMAIL_SIGN_IN_PATH;
+        if (isWebmailSignIn() && AppConfig.webmailEnabled && !isEmbed()) {
+            const { mountWebmailEntry } = await import('../components/users/webmail_entry.js');
+            if (mcpGeneration !== RouterService._mcpGeneration || !isWebmailSignIn()) return true;
+            document.getElementById('app')?.style.setProperty('display', 'none');
+            const dispose = await mountWebmailEntry(document.getElementById('form-page-container'));
+            if (mcpGeneration === RouterService._mcpGeneration && isWebmailSignIn()) {
+                RouterService._disposeWebmailEntry = dispose;
+            } else dispose();
+            return true;
+        }
         if (window.location.pathname === ACCOUNT_CONNECTIONS_PATH) {
             const { AccountConnectionsPage } = await import('../components/users/account_connections_page.js');
             if (mcpGeneration !== RouterService._mcpGeneration || window.location.pathname !== ACCOUNT_CONNECTIONS_PATH) return true;
@@ -501,6 +515,7 @@ export class RouterService {
     // Listen for PopState
     static _lastPath = window.location.pathname;
     static _scannerPage = null;
+    static _disposeWebmailEntry = null;
     static _mcpPage = null;
     static _mcpGeneration = 0;
 

@@ -4,7 +4,10 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
-  "routes": [{ "pattern": "mail.festapp.net", "custom_domain": true }],
+  "routes": [
+    { "pattern": "mail.festapp.net", "custom_domain": true },
+    { "pattern": "mail.absolventskyvelehrad.cz", "custom_domain": true }
+  ],
   "vars": { "SUPABASE_URL": "https://api.festapp.net" },
   "assets": {
     "binding": "ASSETS",

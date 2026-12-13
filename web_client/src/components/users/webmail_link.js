@@ -1,7 +1,6 @@
 import { AppConfig } from '../../app_config.js';
 import { SupabaseService } from '../../services/supabase_service.js';
 
-const origin = 'https://mail.festapp.net';
 const requestNonce = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // Only compare the identity of the installed session. The server verifies the
@@ -17,8 +16,9 @@ function sessionIdentity(session, userId) {
 
 export async function webmailLauncher(userId, organization) {
     if (!AppConfig.webmailEnabled || !SupabaseService.isCanonicalBackend || !userId) return null;
+    const origin = AppConfig.webmailOrigin;
     const client = SupabaseService.getClient();
-    const current = () => AppConfig.webmailEnabled && organization === AppConfig.organization &&
+    const current = () => AppConfig.webmailEnabled && origin === AppConfig.webmailOrigin && organization === AppConfig.organization &&
         SupabaseService.isCanonicalBackend && SupabaseService.getClient() === client;
     const { data: initial, error: authError } = await client.auth.getSession();
     const sessionId = sessionIdentity(initial?.session, userId);
@@ -33,7 +33,7 @@ export async function webmailLauncher(userId, organization) {
     return () => {
         if (!current()) return;
         // The popup must be created synchronously inside the user's click.
-        const popup = window.open(`${origin}/?organization=${organization}&festapp=1`, '_blank');
+        const popup = window.open(`${origin}/?festapp=1`, '_blank');
         if (!popup) return;
         let stopped = false;
         const matches = session => !stopped && current() && sessionIdentity(session, userId) === sessionId;

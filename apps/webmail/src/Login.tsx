@@ -4,6 +4,7 @@ import { LanguagePicker } from './LanguagePicker';
 import { useEffect, useState, type FormEvent } from 'react';
 import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, signInWithPasskey } from './passkey';
+import { exactAppOrigin } from './festappSession';
 
 export function Login({ connection }: { connection: Connection }) {
   const [organizationId, setOrganizationId] = useState(connection.organizations[0]?.id ?? 0);
@@ -13,12 +14,15 @@ export function Login({ connection }: { connection: Connection }) {
   const [busy, setBusy] = useState(false);
 
   const [canPasskey, setCanPasskey] = useState(false);
+  const dedicatedOrganization = connection.tenant;
+  const appOrigin = dedicatedOrganization?.appOrigin;
   useEffect(() => {
+    if (dedicatedOrganization) return;
     let live = true;
     setCanPasskey(false);
     void offersPasskey(connection, organizationId).then((available) => { if (live) setCanPasskey(available); });
     return () => { live = false; };
-  }, [connection, organizationId]);
+  }, [connection, organizationId, dedicatedOrganization]);
 
   async function passkey() {
     setBusy(true);
@@ -40,6 +44,16 @@ export function Login({ connection }: { connection: Connection }) {
       if (result.error) throw new MailError(m.invalidCredentials);
     } catch (reason) { reportError(reason); }
     finally { setBusy(false); }
+  }
+
+  if (dedicatedOrganization) {
+    const origin = appOrigin && exactAppOrigin(appOrigin);
+    const login = origin ? new URL('/settings/connections?webmail=1', origin) : null;
+    return <main className="login-wrap"><div className="panel login">
+      <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.signInTitle()}</h1>
+      <p>{dedicatedOrganization.name}</p>
+      {login ? <a href={login.href}>{m.continueWithFestapp()}</a> : <p>{m.setupRequired()}</p>}
+    </div></main>;
   }
 
   return <main className="login-wrap"><form className="panel login" onSubmit={submit}>
