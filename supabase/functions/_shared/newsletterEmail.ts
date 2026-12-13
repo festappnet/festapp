@@ -35,14 +35,14 @@ export type NewsletterContext = {
   trackAction?: boolean;
 };
 
-const copy: Record<string, [string, string, string]> = {
-  cs: ["Newsletter", "Odhlásit odběr", "Ochrana osobních údajů"],
-  sk: ["Newsletter", "Odhlásiť odber", "Ochrana osobných údajov"],
-  de: ["Newsletter", "Abmelden", "Datenschutz"],
-  es: ["Boletín informativo", "Cancelar suscripción", "Privacidad"],
-  pl: ["Newsletter", "Zrezygnuj z subskrypcji", "Prywatność"],
-  uk: ["Інформаційна розсилка", "Відписатися", "Конфіденційність"],
-  en: ["Newsletter", "Unsubscribe", "Privacy notice"],
+const copy: Record<string, [string, string]> = {
+  cs: ["Odhlásit odběr", "Ochrana osobních údajů"],
+  sk: ["Odhlásiť odber", "Ochrana osobných údajov"],
+  de: ["Abmelden", "Datenschutz"],
+  es: ["Cancelar suscripción", "Privacidad"],
+  pl: ["Zrezygnuj z subskrypcji", "Prywatność"],
+  uk: ["Відписатися", "Конфіденційність"],
+  en: ["Unsubscribe", "Privacy notice"],
 };
 const controls = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
@@ -127,18 +127,6 @@ const colorVariants = {
     "background-color:#ffffff;color:#202124",
     "background-color:#15171b;color:#f2f4f8",
   ],
-  classic: [
-    "color:#24486b;background-color:#edf3fa;border-left-color:#24486b",
-    "color:#d3e6f9;background-color:#243547;border-left-color:#91bde6",
-  ],
-  featured: [
-    "color:#ffffff;background-color:#40336d",
-    "color:#f3ecff;background-color:#463776",
-  ],
-  gallery: [
-    "color:#24614b;background-color:#ecf6f0;border-bottom-color:#24614b",
-    "color:#c7efde;background-color:#213d33;border-bottom-color:#8ad0b4",
-  ],
   classicAction: [
     "background-color:#24486b;color:#ffffff",
     "background-color:#a1c8ee;color:#142637",
@@ -187,23 +175,11 @@ function withNewsletterColorScheme(html: string): string {
 
 function newsletterLayoutHtml(
   draft: NewsletterDraft,
-  label: string,
   content: string,
   trackAction: boolean,
 ): string {
   const images = draft.images ?? [];
   const layout = draft.layout ?? "classic";
-  const headingBorder = {
-    classic: "border-left:4px solid;",
-    featured: "",
-    gallery: "border-bottom:2px solid;",
-  }[layout];
-  const heading = `<p ${
-    colorAttributes(
-      layout,
-      `margin:0 0 16px;padding:8px 12px;font-size:13px;font-weight:600;${headingBorder}`,
-    )
-  }>${label}</p>`;
   const cta = draft.action
     ? `<p style="margin:16px 0 4px"><a${
       trackAction ? "" : " ses:no-track"
@@ -227,7 +203,7 @@ function newsletterLayoutHtml(
   const gallery = cells
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`
     : "";
-  return `<div style="padding-top:8px">${heading}${lead}${content}${gallery}${cta}</div>`;
+  return `<div style="padding-top:8px">${lead}${content}${gallery}${cta}</div>`;
 }
 
 export function newsletterUnsubscribeUrl(
@@ -257,7 +233,7 @@ export function renderNewsletter(
   test = false,
 ): PreparedEmail {
   const language = context.locale.toLowerCase().split(/[-_]/)[0];
-  const [newsletterLabel, unsubscribeLabel, privacy] =
+  const [unsubscribeLabel, privacy] =
     Object.hasOwn(copy, language) ? copy[language] : copy.en;
   const values = {
     occasionTitle: context.title,
@@ -303,7 +279,6 @@ export function renderNewsletter(
       [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
     }</p></div></div>`;
   const text = [
-    newsletterLabel,
     substituteEmailSubject(draft.body, values),
     ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
@@ -328,7 +303,6 @@ export function renderNewsletter(
         subject: draft.subject,
         html: newsletterLayoutHtml(
           draft,
-          newsletterLabel,
           paragraphs,
           context.trackAction === true,
         ),
