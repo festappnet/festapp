@@ -115,6 +115,7 @@
     "occasions.game.inspect",
     "occasions.settings.inspect",
     "occasions.setup.inspect",
+    "orders.contribution.inspect",
     "orders.inspect",
     "orders.list",
     "orders.productUnits",

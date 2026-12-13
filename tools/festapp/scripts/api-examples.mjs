@@ -89,6 +89,9 @@ export function operationExamples(descriptor, inputSchema, outputSchema) {
                     is_required:true, is_hidden:false, is_ticket_field:false, order:0},
                 {page_id:visit, type:'text', title:'When do you plan to arrive?', description:null,
                     is_required:false, is_hidden:false, is_ticket_field:false, order:1},
+                {page_id:visit, type:'contribution', title:'Support the workshop', description:null,
+                    is_required:false, is_hidden:false, is_ticket_field:false, order:2,
+                    data:{contribution:{basis:'fixed',presentation:'both',presets:[50,100,150],max:200,step:10,allowCustom:true}}},
             ],
         }});
     }
@@ -103,7 +106,7 @@ export function operationExamples(descriptor, inputSchema, outputSchema) {
     });
     if (descriptor.id === 'webhooks.update') request.state = 'active';
     if (descriptor.id === 'webhooks.create') request.url = 'https://receiver.example.invalid/webhooks/festapp';
-    if (descriptor.id === 'orders.update') request.changes = {note:'Updated order note'};
+    if (descriptor.id === 'orders.update') request.changes = {contributionAmount:'100'};
     if (descriptor.id === 'payments.record') request.amount = '100.00';
     if (descriptor.id === 'seats.swap') { request.sourceSpotIds = [request.firstSpotId]; request.targetSpotIds = [request.secondSpotId]; }
     const response = {...schemaExample(outputSchema),ok:true};
