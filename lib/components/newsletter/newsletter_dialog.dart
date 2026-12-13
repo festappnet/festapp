@@ -1142,7 +1142,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             _changed();
           },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         EmailCompositionCards(
           kinds: _compositionKinds,
           selected: _composition?.effectiveNewsletterPreset,
