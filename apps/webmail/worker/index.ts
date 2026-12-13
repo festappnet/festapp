@@ -44,7 +44,7 @@ async function backendJson<T>(operation: string, url: URL, init: RequestInit): P
   try {
     const headers = new Headers(init.headers);
     headers.set('user-agent', 'Festapp-Webmail-Worker/1.0');
-    const result = await fetch(url, { ...init, headers });
+    const result = await fetch(url, { ...init, headers, redirect: 'manual' });
     if (!result.ok) throw new BackendError(operation, result.status);
     return await result.json() as T;
   } catch (error) {
@@ -56,7 +56,7 @@ async function backendJson<T>(operation: string, url: URL, init: RequestInit): P
 async function serviceRpc<T>(env: Env, name: string, data: unknown): Promise<T> {
   return await backendJson<T>(name, new URL(`/functions/v1/webmail-transport/${name}`, env.SUPABASE_URL), {
     method: 'POST', headers: { authorization: `Bearer ${env.WEBMAIL_TRANSPORT_TOKEN}`, 'content-type': 'application/json' },
-    body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(20_000),
+    body: JSON.stringify(data), signal: AbortSignal.timeout(20_000),
   });
 }
 

@@ -56,6 +56,7 @@ test('authenticated inline upload validates scope, records metadata and stores t
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     const headers = new Headers(init.headers);
     assert.equal(headers.get('user-agent'), 'Festapp-Webmail-Worker/1.0');
+    assert.equal(init.redirect, 'manual');
     if (url.pathname === '/auth/v1/user') {
       assert.equal(headers.get('authorization'), 'Bearer session');
       return Response.json({ id: item });
