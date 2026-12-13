@@ -16,7 +16,7 @@ import { clearMessageFilters, MessageFilters, type MessageFilterState } from './
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
 import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type DraftWindow } from './draftWindows';
-import { MailBrand, useMailBrand } from './brand';
+import { MailBrand, MailBrandLabel } from './brand';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -66,7 +66,6 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
 function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
 }) {
-  const brand = useMailBrand();
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
@@ -303,7 +302,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const canSend = Boolean(mailbox?.sendAs.length);
 
   return <div className="desk">
-    <header className="topbar" inert={modalCompose || undefined}><div className="brand"><i aria-hidden>✉</i>{brand}</div>
+    <header className="topbar" inert={modalCompose || undefined}><MailBrandLabel />
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
         {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); setMailboxId(''); navigateFolder('inbox'); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         {mailboxes.length > 0 && <label><span>{m.mailbox()}</span><select aria-label={m.mailbox()} value={mailboxId} onChange={(event) => { setMailboxId(event.target.value); navigateFolder('inbox'); }}>{mailboxes.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.address}</option>)}</select></label>}
@@ -439,14 +438,13 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return <MailBrand.Provider value={brand}>{search.get('festapp') === '1'
+  return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{search.get('festapp') === '1'
     ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
     : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
-  const brand = useMailBrand();
-  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{brand}</h1><p role="status">{message}</p>
+  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p role="status">{message}</p>
     {action && <button onClick={activate}>{action}</button>}</div></main>;
 }
 
@@ -499,7 +497,6 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 }
 
 function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
-  const brand = useMailBrand();
   const [session, setSession] = useState<Session | null>();
   const callbackUsed = useRef(false);
   const [checked, setChecked] = useState<{ token: string; decision: string }>();
@@ -535,7 +532,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;
-  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{brand}</h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
   return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
     configuredOrganizations={connection.organizations} signOut={signOut} />;
 }

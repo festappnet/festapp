@@ -121,3 +121,30 @@ test('historical receipt requires the exact checksum of the stored original', as
   assert.equal((await record(metadata)).status, 200);
   assert.equal(called, 1);
 });
+
+test('Webmail serves only the logo of the configured application on a dedicated host', async (t) => {
+  const env = {
+    LOGIN_ORGANIZATIONS: JSON.stringify([
+      { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+      { id: 3, mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
+    ]),
+  } as Parameters<typeof worker.fetch>[1];
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const fetchLogo = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://app.example.org/brand-logo-light.svg');
+    assert.equal(init.redirect, 'manual');
+    assert.equal(init.headers, undefined);
+    return new Response(svg, { headers: { 'content-type': 'image/svg+xml; charset=utf-8' } });
+  });
+  const request = (host: string) => new Request(`https://${host}/mail-api/brand-logo?url=https://other.example.net`, {
+    headers: { authorization: 'Bearer session' },
+  }) as Parameters<typeof worker.fetch>[0];
+  const logo = await worker.fetch(request('mail.example.org'), env);
+  assert.equal(logo.headers.get('content-type'), 'image/svg+xml');
+  assert.match(logo.headers.get('content-security-policy') ?? '', /sandbox/);
+  assert.equal(await logo.text(), svg);
+  assert.equal((await worker.fetch(request('unknown.example.org'), env)).status, 404);
+  assert.equal(fetchLogo.mock.callCount(), 1);
+  fetchLogo.mock.mockImplementation(async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
+  assert.equal((await worker.fetch(request('mail.example.org'), env)).status, 404);
+});
