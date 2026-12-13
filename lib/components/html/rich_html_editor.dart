@@ -783,6 +783,59 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
     controller.focusNode.requestFocus();
   }
 
+  bool get _canEditHtml =>
+      widget.enabled &&
+      !controller.plainTextOnly &&
+      controller.authoring?.singleLine != true;
+
+  Future<void> _editHtml() async {
+    if (!_canEditHtml) return;
+    final target = controller;
+    final revision = target.revision;
+    final source = TextEditingController(text: target.html);
+    final route = DialogRoute<String>(
+      context: context,
+      builder: (context) {
+        void cancel() => Navigator.pop(context);
+        return AppAlertDialog(
+          onClose: cancel,
+          title: Text(HtmlStrings.editHtml),
+          scrollable: true,
+          content: SizedBox(
+            width: 520,
+            child: TextField(
+              controller: source,
+              autofocus: true,
+              minLines: 5,
+              maxLines: 12,
+              keyboardType: TextInputType.multiline,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartDashesType: SmartDashesType.disabled,
+              smartQuotesType: SmartQuotesType.disabled,
+              style: const TextStyle(fontFamily: 'monospace'),
+              decoration: InputDecoration(labelText: HtmlStrings.htmlSource),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: cancel, child: Text(CommonStrings.storno)),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, source.text),
+              child: Text(CommonStrings.saveChanges),
+            ),
+          ],
+        );
+      },
+    );
+    final value = await Navigator.of(context, rootNavigator: true).push(route);
+    await route.completed;
+    source.dispose();
+    if (!mounted || !identical(controller, target) || !_canEditHtml) return;
+    target.focusNode.requestFocus();
+    if (value == null) return;
+    await target.replaceHtmlSource(value, expectedRevision: revision);
+  }
+
   Future<void> _imageUrl() async {
     final selection = controller.editor.composer.selection;
     final revision = controller.revision;
@@ -989,6 +1042,9 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                   const Icon(Icons.more_horiz),
                                               onSelected: (value) {
                                                 switch (value) {
+                                                  case 'editHtml':
+                                                    _async(_editHtml);
+                                                    return;
                                                   case 'imageUrl':
                                                     _async(_imageUrl);
                                                   case 'h2':
@@ -1022,6 +1078,10 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                           child: Text(
                                                               HtmlStrings
                                                                   .imageUrl)),
+                                                    if (_canEditHtml)
+                                                      PopupMenuItem(
+                                                          value: 'editHtml',
+                                                          child: Text(HtmlStrings.editHtml)),
                                                     for (final item in [
                                                       (
                                                         'h2',

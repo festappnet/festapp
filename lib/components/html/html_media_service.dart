@@ -190,10 +190,22 @@ class HtmlMediaDraft {
   }
 
   /// Clipboard HTML enters the same parser and media draft as file selection.
-  Future<String> importHtml(String html, HtmlMediaOwner owner) async {
+  Future<String> importHtml(
+    String html,
+    HtmlMediaOwner owner, {
+    String? existingHtml,
+  }) async {
+    final existingSources = existingHtml == null
+        ? const <String>{}
+        : HtmlDocumentCodec.decode(existingHtml)
+            .imageSlots
+            .map((image) => image.source ?? image.attributes['data-src'])
+            .whereType<String>()
+            .toSet();
     final draft = HtmlDocumentCodec.decode(html);
     for (final image in draft.imageSlots) {
       final source = image.source ?? image.attributes['data-src'];
+      if (existingSources.contains(source)) continue;
       if (source == null || source.isEmpty)
         throw StateError('Image source is missing');
       draft.replaceImageSource(image.id, await importSource(source, owner));

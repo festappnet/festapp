@@ -146,12 +146,16 @@ class HtmlEditorDocument {
             : node.copyTextNodeWith(text: text);
       }
     }
-    document = MutableDocument(nodes: nodes);
+    _document = MutableDocument(nodes: nodes);
     _baseline = {for (final node in nodes) node.id: _copyNode(node)};
     _initialOrder = nodes.map((n) => n.id).toList();
   }
 
-  late final MutableDocument document;
+  late MutableDocument _document;
+  MutableDocument get document => _document;
+
+  /// Use the editor's live document while keeping this source's HTML envelope.
+  void attachDocument(MutableDocument document) => _document = document;
   late final String _original;
   late final dom.Node _template;
   late final Map<String, DocumentNode> _baseline;

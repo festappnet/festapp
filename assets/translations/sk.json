@@ -1894,6 +1894,8 @@
     "alignRight": "Zarovnať doprava",
     "expand": "Zväčšiť",
     "collapse": "Zmenšiť editor",
+    "editHtml": "Upraviť HTML kód",
+    "htmlSource": "Zdrojový kód HTML",
     "imageUrl": "URL obrázka",
     "discardDraft": "Zahodiť zmeny?",
     "unknownPublish": "Výsledok publikovania nie je známy. Pred ďalším pokusom znovu načítajte správy.",
