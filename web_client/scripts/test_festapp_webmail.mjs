@@ -589,7 +589,6 @@ try {
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;
   await mail.evaluate((key) => localStorage.setItem(key, 'offline draft'), recovery);
   await source.evaluate(() => document.body.setAttribute('data-logout', ''));
-  await mail.getByRole('button', { name: 'Obnovit' }).click();
   await mail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
   assert.equal(await mail.evaluate((key) => localStorage.getItem(key), recovery), 'offline draft');
   await source.evaluate(() => document.body.removeAttribute('data-logout'));
