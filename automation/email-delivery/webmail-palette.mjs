@@ -18,11 +18,17 @@ try {
 
   // Read the same generated colors used by Flutter administration, including its resolved light background.
   const theme = readFileSync(new URL('../../lib/theme_config.dart', import.meta.url), 'utf8');
-  const roles = { primary: 'seed1', accent: 'seed2', tint: 'seed3', focus: 'seed4', background: 'lllBackground' };
-  matchingHost[0].palette = Object.fromEntries(Object.entries(roles).map(([role, field]) => {
+  const roles = {
+    primary: ['seed1', 'THEME_SEED_1'], accent: ['seed2', 'THEME_SEED_2'], tint: ['seed3', 'THEME_SEED_3'],
+    focus: ['seed4', 'THEME_SEED_4'], background: ['lllBackground', 'THEME_LIGHT_BACKGROUND'],
+  };
+  matchingHost[0].palette = Object.fromEntries(Object.entries(roles).map(([role, [field, setting]]) => {
     const seed = theme.match(new RegExp(`static Color ${field} = (?:const )?Color\\(0xFF([a-f0-9]{6})\\);`, 'i'))?.[1];
     if (!seed) throw new Error(`Missing generated theme role ${role}`);
-    return [role, `#${seed.toLowerCase()}`];
+    const resolved = `#${seed.toLowerCase()}`;
+    const configured = process.env[setting];
+    if (configured && configured.toLowerCase() !== resolved) throw new Error(`Stale generated theme role ${role}`);
+    return [role, resolved];
   }));
 
   config.LOGIN_ORGANIZATIONS = JSON.stringify(organizations);
