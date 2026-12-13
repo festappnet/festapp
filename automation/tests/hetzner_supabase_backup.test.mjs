@@ -78,8 +78,11 @@ test('backup shell and systemd contracts are syntactically valid', () => {
 test('runtime logs are encrypted before leaving the host and retained off-host', () => {
   const upload = fs.readFileSync(path.join(backup, 'upload-encrypted-runtime-logs.sh'), 'utf8');
   assert.match(upload, /docker logs --timestamps --since 70m/);
-  assert.match(upload, /\| age -r "\$AGE_RECIPIENT"/);
+  assert.match(upload, /\| gzip -1 -n \| age -r "\$AGE_RECIPIENT"/);
   assert.match(upload, /logs\/\$EXPECTED_HOSTNAME/);
+  assert.match(upload, /ARCHIVE_NAME="runtime-logs\.txt\.gz\.age"/);
+  assert.match(upload, /--arg archive_name "\$ARCHIVE_NAME"/);
+  assert.match(upload, /archive_name:\$archive_name/);
   assert.match(upload, /off_host_verified:true/);
   assert.match(upload, /no_check_bucket = true/);
   assert.match(upload, /production_cutover_authorized:false/);

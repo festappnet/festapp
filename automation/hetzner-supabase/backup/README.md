@@ -24,6 +24,14 @@ Override policy only through the explicit `FESTAPP_BACKUP_RETENTION_DAYS` and `F
 
 Validation: `node --test automation/tests/hetzner_supabase_backup.test.mjs` (includes the Python selection/regression tests).
 
+## Encrypted runtime logs
+
+The hourly uploader streams logs through gzip and age without writing plaintext
+to disk. New R2 archives are named `runtime-logs.txt.gz.age`. Recovery streams
+them through `age --decrypt` and then `gzip --decompress --stdout`. Older
+`runtime-logs.txt.age` archives contain text after decryption. Both names use
+the same 30-day retention policy.
+
 ## Recovery evidence
 
 The backup manifest identifies the captured asset format. Format 2 includes a
