@@ -16,6 +16,7 @@ Deno.test("digest renders escaped authorized contributions, separate currencies 
         organizationTitle: "<Pořadatel>",
         occasionId: 3,
         occasionTitle: "Ples",
+        occasionOrganizerTitle: "Farnost <Sv. Jana>",
         occasionLink: "ples",
         webLink: "https://tenant.example.test",
         orderId: 1,
@@ -29,6 +30,7 @@ Deno.test("digest renders escaped authorized contributions, separate currencies 
         organizationTitle: "<Pořadatel>",
         occasionId: 3,
         occasionTitle: "Ples",
+        occasionOrganizerTitle: "Farnost <Sv. Jana>",
         occasionLink: "ples",
         webLink: "javascript:alert(1)",
         orderId: 2,
@@ -40,6 +42,7 @@ Deno.test("digest renders escaped authorized contributions, separate currencies 
   const email = adminNotificationEmail(context, "noreply@example.test");
   assertEquals(email.subject, "Souhrn administrátorských oznámení");
   assertStringIncludes(email.html, "&lt;Pořadatel&gt;");
+  assertStringIncludes(email.html, "<h3>Ples (Farnost &lt;Sv. Jana&gt;)</h3>");
   assertStringIncludes(email.html, "Přijaté platby: 2");
   assertStringIncludes(email.html, "Kč");
   assertStringIncludes(email.html, "€");
@@ -114,7 +117,12 @@ Deno.test("one shared bank item links each authorized tenant context without mul
     occasionLink: null,
     webLink: "https://b.example.test",
     orderId: null,
-    affectedOccasions: [{ id: 3, title: "Ples B", link: "ples-b" }],
+    affectedOccasions: [{
+      id: 3,
+      title: "Ples B",
+      link: "ples-b",
+      organizerTitle: "Farnost B",
+    }, { id: 4, title: "Koncert B", link: "koncert-b" }],
   };
   const result = adminNotificationEmail({
     locale: "cs",
@@ -137,7 +145,8 @@ Deno.test("one shared bank item links each authorized tenant context without mul
     result.html,
     "https://b.example.test/ples-b/reservations/orders/current",
   );
-  assertStringIncludes(result.html, "Spolek B: Ples B");
+  assertStringIncludes(result.html, ">Ples B (Farnost B)</a>");
+  assertStringIncludes(result.html, ">Koncert B (Spolek B)</a>");
 });
 Deno.test("reassignment is presented separately from new income and never as newly registered people", () => {
   const source = {

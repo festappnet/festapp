@@ -59,6 +59,7 @@ class AppConfig {
   static const bool isAppSupported = bool.fromEnvironment('FESTAPP_APP_SUPPORTED', defaultValue: true);
   static const bool isWebclientSupported = true;
   static const bool webmailEnabled = true;
+  static const String webmailOrigin = 'https://mail.absolventskyvelehrad.cz';
   static const bool isContractFeatureEnabled = false;
   static const bool showBankSupportRole = false;
 

@@ -17,6 +17,7 @@ export class AppConfig {
     static backendActivationCanonicalProfileSha256 = 'a6a2ef9d9a467ab58619b6a3cc3e1c128addfe3067b61284139bb33e28ce9841';
     static organization = 5;
     static webmailEnabled = true;
+    static webmailOrigin = 'https://mail.absolventskyvelehrad.cz';
     static forceOccasionLink = null;
     static isAllUnit = false;
     static isAppSupported = true;

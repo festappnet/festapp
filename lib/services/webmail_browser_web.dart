@@ -28,7 +28,10 @@ String? _sessionId(Session? session) {
 }
 
 void openWebmail(int organization, {bool admin = false, String? userId}) {
-  if (!AppConfig.webmailEnabled) return;
+  if (!AppConfig.webmailEnabled ||
+      organization != AppConfig.backendActivationCanonicalOrganizationId) {
+    return;
+  }
   final auth = Supabase.instance.client.auth;
   final owner = auth.currentUser?.id;
   final sessionId = _sessionId(auth.currentSession);
@@ -39,13 +42,9 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
   }
 
   // Open synchronously from the click. Only this WindowProxy can request tokens.
-  final url = Uri.parse('$webmailOrigin/').replace(
-    queryParameters: {
-      'organization': organization.toString(),
-      'festapp': '1',
-      if (admin) 'view': 'admin',
-    },
-  );
+  const webmailOrigin = AppConfig.webmailOrigin;
+  final url = Uri.parse('$webmailOrigin/')
+      .replace(queryParameters: {'festapp': '1', if (admin) 'view': 'admin'});
   final popup = web.window.open(url.toString(), '_blank');
   if (popup == null) return;
 
@@ -69,7 +68,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
 
   requests = web.window.onMessage.listen((event) async {
     if (stopped) return;
-    final nonce = webmailRequestNonce(event, popup);
+    final nonce = webmailRequestNonce(event, popup, webmailOrigin);
     if (nonce == null) return;
 
     // Match AuthService's freshness rule, including GoTrue's expiry margin.

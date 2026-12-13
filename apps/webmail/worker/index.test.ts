@@ -43,6 +43,19 @@ test('public config does not leak service credentials and invalid storage auth f
   assert.equal(protectedFile.status, 403);
 });
 
+test('a configured mail origin identifies only its own organization', async () => {
+  const organizations = [
+    { id: 8, name: 'Velehrad', mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+    { id: 3, name: 'Vstupenky', mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
+  ];
+  const env = { SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public',
+    LOGIN_ORGANIZATIONS: JSON.stringify(organizations) } as Parameters<typeof worker.fetch>[1];
+  for (const [origin, expected] of [['https://mail.example.org', [organizations[0]]], ['https://other.example.org', []]] as const) {
+    const config = await worker.fetch(new Request(`${origin}/mail-api/config`) as Parameters<typeof worker.fetch>[0], env);
+    assert.deepEqual((await config.json() as { organizations: unknown[] }).organizations, expected);
+  }
+});
+
 test('authenticated inline upload validates scope, records metadata and stores the original bytes', async (t) => {
   const image = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
   let recorded: { id: string; cid: string } | undefined;

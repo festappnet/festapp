@@ -57,6 +57,8 @@ test('the Flutter passkey handoff is one-shot and only forwards first-party dest
     ['/event', '/event'],
     ['/organizer-action/create', '/login?create=1'],
     ['/help-action/tickets', '/events?help=tickets'],
+    ['/settings/connections?webmail=1', '/settings/connections?webmail=1'],
+    ['/settings/connections?webmail=1&redirect=https://elsewhere.invalid', '/'],
     ['//elsewhere.invalid', '/'],
     ['/form/test?token=private', '/'],
   ]) {

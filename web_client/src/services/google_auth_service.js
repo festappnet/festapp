@@ -3,8 +3,10 @@ import { AppConfig } from '../app_config.js';
 import { SupabaseService } from './supabase_service.js';
 import { AuthService } from './auth_service.js';
 import { organizerCreatePath } from './organizer_entry.js';
+import { WEBMAIL_SIGN_IN_PATH } from './webmail_sign_in_path.js';
 
 export function safeAuthReturnPath(value) {
+    if (value === WEBMAIL_SIGN_IN_PATH) return value;
     const organizer = organizerCreatePath(value);
     if (organizer) return organizer;
     const help = helpActionFromWebPath(value);
@@ -69,7 +71,7 @@ export class GoogleAuthService {
         if (destination.origin !== backend.origin || destination.pathname !== '/functions/v1/google-auth-start') throw new Error('invalid_provider_proof');
         const path = window.location.pathname + window.location.search;
         const returnPath = organizerCreatePath(path) ||
-            (window.location.pathname === '/settings/mcp-connect' || helpActionFromWebPath(path) ? path : window.location.pathname);
+            (path === WEBMAIL_SIGN_IN_PATH || window.location.pathname === '/settings/mcp-connect' || helpActionFromWebPath(path) ? path : window.location.pathname);
         sessionStorage.setItem(key, JSON.stringify({ attempt: data.attempt, verifier, expires: Date.now() + 600000, returnPath: safeAuthReturnPath(returnPath) }));
         window.location.assign(destination.href);
     }

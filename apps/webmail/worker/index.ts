@@ -201,8 +201,11 @@ async function handleWorkspace(request: Request, env: Env, url: URL, token?: str
 async function handle(request: Request, env: Env) {
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/mail-api/config') {
+    const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as { mailOrigin?: string }[];
+    const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
+    if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
-      organizations: JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') });
+      organizations: dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin) });
   }
   const token = authorization(request);
   if (url.pathname.startsWith('/internal/workspace/')) return await handleWorkspace(request, env, url, token);

@@ -7,7 +7,7 @@
   "scripts": {
     "build:catalog": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy globalVariable baseLocale --emit-ts-declarations",
     "dev": "pnpm run build:catalog && expo start --web",
-    "build": "pnpm run build:catalog && expo export --platform web --output-dir dist",
+    "build": "pnpm run build:catalog && expo export --clear --platform web --output-dir dist",
     "typecheck": "pnpm run build:catalog && tsc --noEmit && tsc -p tsconfig.worker.json",
     "test": "pnpm run build:catalog && tsx --test worker/*.test.ts src/*.test.ts",
     "worker:check": "wrangler deploy --dry-run --outdir .wrangler/check",
