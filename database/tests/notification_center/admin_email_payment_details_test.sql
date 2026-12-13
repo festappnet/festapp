@@ -25,6 +25,8 @@ BEGIN
  SELECT id INTO STRICT dispatch FROM public.notification_center_email_dispatches WHERE recipient=u AND state='collecting';
  context:=public.notification_center_email_context_internal(dispatch,u); item:=context->'items'->0;
  PERFORM assert_eq(jsonb_array_length(context->'items'),1,'one payment received');
+ PERFORM assert_eq(item->>'occasionOrganizerTitle','Spolek','event organizer is distinct from the portal');
+ PERFORM assert_eq(item#>>'{sources,0,occasionOrganizerTitle}','Spolek','event link uses the same organizer');
  PERFORM assert_eq(item->>'orderSymbol',(SELECT order_symbol FROM eshop.orders WHERE id=oid),'human order reference');
  PERFORM assert_eq(item#>>'{contact,email}','jana@example.test','authorized contact');
  PERFORM assert_eq(item#>>'{contact,name}','Jana','first name');

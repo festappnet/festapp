@@ -7,13 +7,19 @@ type Source = {
   organizationTitle: string;
   occasionId: number | null;
   occasionTitle: string | null;
+  occasionOrganizerTitle?: string | null;
   occasionLink: string | null;
   webLink: string | null;
   orderId: number | null;
   bankAccountId?: number;
   unitId?: number;
   provider?: string;
-  affectedOccasions?: { id: number; title: string; link: string }[];
+  affectedOccasions?: {
+    id: number;
+    title: string;
+    link: string;
+    organizerTitle?: string | null;
+  }[];
 };
 type Item = Source & {
   orderSymbol?: string | null;
@@ -335,6 +341,12 @@ function paymentRow(item: Item, locale: string): string {
   } else lines.push(escape(w[13]));
   return `<li>${lines.filter(Boolean).join("<br>")}</li>`;
 }
+function occasionLabel(source: Source): string {
+  const organizer = source.occasionOrganizerTitle?.trim() ||
+    source.organizationTitle;
+  return `${escape(source.occasionTitle)} (${escape(organizer)})`;
+}
+
 function detailUrl(source: Source): string | null {
   if (!source.webLink) return null;
   try {
@@ -441,6 +453,7 @@ export function adminNotificationEmail(
               ...source,
               occasionId: occasion.id,
               occasionTitle: occasion.title,
+              occasionOrganizerTitle: occasion.organizerTitle,
               occasionLink: occasion.link,
             }))
         ).map(
@@ -448,9 +461,9 @@ export function adminNotificationEmail(
             const url = detailUrl(source);
             return url
               ? `<a href="${escape(url)}">${
-                escape(
+                source.occasionTitle ? occasionLabel(source) : escape(
                   `${source.organizationTitle}: ${
-                    source.occasionTitle ?? source.provider ?? words[12]
+                    source.provider ?? words[12]
                   }`,
                 )
               }</a>`
@@ -499,7 +512,7 @@ export function adminNotificationEmail(
       }${details}</li>`;
     }).join("");
     const section = `<section><h2>${escape(first.organizationTitle)}</h2>${
-      first.occasionTitle ? `<h3>${escape(first.occasionTitle)}</h3>` : ""
+      first.occasionTitle ? `<h3>${occasionLabel(first)}</h3>` : ""
     }<ul>${summary}</ul></section>`;
     const size = encoder.encode(section).length;
     if (htmlBytes + size > 48_000) {
