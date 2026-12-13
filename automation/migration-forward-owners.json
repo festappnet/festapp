@@ -2596,6 +2596,26 @@
         "webmail/manage.sql",
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261213122500_admin_digest_organizers.sql",
+      "active": true,
+      "header": "-- Include the event organizer in authorized notification display metadata.",
+      "sources": [
+        "notification_center/shared.sql"
+      ],
+      "selectors": {
+        "notification_center/shared.sql": [
+          "notification_center_event_display_internal",
+          "notification_center_bank_display_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "notification_center/shared.sql": [
+          "public.notification_center_event_display_internal(public.notification_center_events)",
+          "public.notification_center_bank_display_internal(public.notification_center_events,uuid)"
+        ]
+      }
     }
   ]
 }
