@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:festapp_core/time.dart' as tz;
 import 'package:fstapp/app_router.gr.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
+import 'package:fstapp/components/forms/models/form_bundle.dart';
 import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/views/form_tab.dart';
 import 'package:fstapp/components/forms/views/forms_tab.dart';
@@ -18,8 +19,15 @@ import '../../support/fixtures/rights_context_fixture.dart';
 import '../../support/fixtures/widget_environment_fixture.dart';
 
 class _VisibilityRouter extends RootStackRouter {
-  _VisibilityRouter(this.detail);
+  _VisibilityRouter(this.detail, {this.content});
   final bool detail;
+  final WidgetBuilder? content;
+  int catalogueReads = 0;
+
+  Future<List<FormBundle>> loadForms(String _) async {
+    catalogueReads++;
+    return List.unmodifiable(forms);
+  }
   static final forms = [
     FormEditorDraft(id: 1, link: 'selected', title: 'Selected').toBundle(),
     FormEditorDraft(id: 2, link: 'second', title: 'Second').toBundle(),
@@ -35,9 +43,9 @@ class _VisibilityRouter extends RootStackRouter {
         builder: (_) => detail
             ? FormDetailPage(
                 formLink: 'selected',
-                loadForms: (_) async => forms,
+                loadForms: loadForms,
               )
-            : FormsListView(loadForms: (_) async => forms),
+            : FormsListView(loadForms: loadForms),
       ),
       children: detail
           ? [
@@ -46,7 +54,9 @@ class _VisibilityRouter extends RootStackRouter {
                 initial: true,
                 page: PageInfo(
                   'VisibilityContentRoute',
-                  builder: (_) => const Text('Readable form'),
+                  builder: (_) => content == null
+                      ? const Text('Readable form')
+                      : Builder(builder: content!),
                 ),
               ),
             ]
@@ -115,4 +125,55 @@ void main() {
       );
     }
   }
+}
+
+void registerFormSaveNavigationCase() {
+  WidgetEnvironmentFixture.register();
+  setUpAll(tz.OccasionTimeContext.initializeTimeZones);
+  final environment = WidgetEnvironmentFixture(
+    locale: const Locale('en'),
+    translations: jsonDecode(
+      File('assets/translations/en.json').readAsStringSync(),
+    ),
+  );
+  testWidgetsWithEnvironment(
+    () => environment,
+    'committed title updates the open form breadcrumb without reloading',
+    (tester) async {
+      final state = RightsContextFixture(
+        context: OccasionLinkModel(capabilities: {'forms.catalog.read': true}),
+      );
+      addTearDown(state.dispose);
+      RightsService.currentLink = 'occasion-a';
+      final router = _VisibilityRouter(
+        true,
+        content: (context) => FilledButton(
+          onPressed: () => FormRouteScope.of(context).onSaved(
+            _VisibilityRouter.forms.first.definition.copyWith(title: 'Renamed'),
+          ),
+          child: const Text('Acknowledge save'),
+        ),
+      );
+      await environment.pumpWidget(
+        tester,
+        MaterialApp.router(
+          builder: DependencyMaterialBridge.builder,
+          routerConfig: router.config(
+            deepLinkBuilder: (_) => DeepLink.path('/occasion-a/forms/selected'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(FilledButton, 'Acknowledge save');
+      final originalContent = tester.element(button);
+      expect(find.text('Selected'), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed'), findsOneWidget);
+      expect(find.text('Selected'), findsNothing);
+      expect(tester.element(button), same(originalContent));
+      expect(router.catalogueReads, 1);
+      expect(router.urlState.uri.path, '/occasion-a/forms/selected');
+    },
+  );
 }

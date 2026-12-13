@@ -18,6 +18,7 @@ void main() {
   late List<Map<String, dynamic>> submitted;
   late Map<String, dynamic> product;
   late bool failAfterSave;
+  late int editorReads;
   final productTypes = [
     {'id': 9, 'occasion': 7, 'aggregate_version': 1},
   ];
@@ -35,9 +36,11 @@ void main() {
       'header': 'Intro',
       'is_open': true,
       'aggregate_version': 3,
+      'measurement_status': {'enabled': false},
     };
     submitted = [];
     failAfterSave = false;
+    editorReads = 0;
     product = {
       'id': 30,
       'occasion': 7,
@@ -55,6 +58,7 @@ void main() {
       Object response;
       var status = 200;
       if (request.url.path.endsWith('/get_form_for_edit')) {
+        editorReads++;
         // Mirror the released get_form_for_edit(form_link text) boundary.
         if (failAfterSave && submitted.isNotEmpty) {
           status = 503;
@@ -74,6 +78,7 @@ void main() {
               'product_types': productTypes,
               'products': [product],
               'available_bank_accounts': [],
+              'payment_method_policy': {'unitId': 7},
             },
           };
         }
@@ -94,6 +99,7 @@ void main() {
             if (payload.containsKey(key)) storedForm[key] = payload[key];
           }
           storedForm['aggregate_version'] = version + 1;
+          storedForm['measurement_status'] = {'enabled': true};
         }
         response = {
           'status': matches ? 'applied' : 'conflict',
@@ -206,6 +212,19 @@ void main() {
     },
   );
 
+  test('acknowledged form save needs only the write request', () async {
+    final editor = (await DbForms.getFormForEdit(link))!.form;
+    editor.definition = editor.definition.copyWith(header: 'New intro');
+
+    final saved = await DbForms.updateForm(editor);
+
+    expect(submitted, hasLength(1));
+    expect(editorReads, 1);
+    expect(saved.definition.header, 'New intro');
+    expect(saved.definition.measurementStatus, {'enabled': true});
+    expect(saved.paymentMethodPolicy, {'unitId': 7});
+  });
+
   test("save merges a stale tab's independent edit", () async {
     final editor = (await DbForms.getFormForEdit(link))!.form;
     final settings = (await DbForms.getFormForEdit(link))!.form;
@@ -218,6 +237,7 @@ void main() {
     expect(saved.definition.title, 'Renamed');
     expect(saved.definition.header, 'New intro');
     expect(submitted.map((p) => p['expected_aggregate_version']), [3, 3, 4]);
+    expect(editorReads, 3);
     for (final request in submitted) {
       expect(request, isNot(contains('form_fields')));
     }
@@ -258,7 +278,7 @@ void main() {
     expect(product['price'], 100);
   });
 
-  test('a policy read failure preserves the committed save receipt', () async {
+  test('an unavailable editor read does not affect a committed save', () async {
     final editor = (await DbForms.getFormForEdit(link))!.form;
     editor.definition = editor.definition.copyWith(header: 'New intro');
     failAfterSave = true;
@@ -267,6 +287,7 @@ void main() {
 
     expect(saved.definition.header, 'New intro');
     expect(saved.aggregateVersion, 4);
+    expect(editorReads, 1);
     expect(submitted, hasLength(1));
   });
 
