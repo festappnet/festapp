@@ -18,3 +18,13 @@ REVOKE ALL ON FUNCTION public.get_newsletter_campaign_occasions(bigint,bigint)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_newsletter_campaign_occasions(bigint,bigint)
   TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.can_open_unit_newsletters(p_unit bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT auth.uid() IS NOT NULL AND public.newsletter_unit_authority_internal(auth.uid(),p_unit)
+  AND public.get_verified_unit_identity_internal(p_unit) IS NOT NULL
+  AND EXISTS(SELECT FROM public.units u JOIN public.newsletter_delivery_activation a ON a.organization=u.organization
+   WHERE u.id=p_unit);
+$$;
+REVOKE ALL ON FUNCTION public.can_open_unit_newsletters(bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.can_open_unit_newsletters(bigint) TO authenticated;

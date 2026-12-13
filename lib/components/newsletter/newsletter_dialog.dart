@@ -35,18 +35,20 @@ String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
 class NewsletterDialog extends StatefulWidget {
   const NewsletterDialog({
-    required this.occasionId,
+    this.occasionId,
     this.unitId,
+    this.initialFormId,
     this.occasionTitle,
     this.command,
     this.openForms,
     this.openFormsLabel,
     super.key,
-  });
-  final int occasionId;
+  }) : assert(occasionId != null || unitId != null);
+  final int? occasionId;
   final Future<void> Function()? openForms;
   final String? openFormsLabel;
   final int? unitId;
+  final int? initialFormId;
   final String? occasionTitle;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? command;
 
@@ -122,6 +124,19 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       (_campaign['counts'] as Map<String, dynamic>?) ?? const {};
 
   bool get _testInFlight => _activeDelivery.contains(_testState);
+
+  bool get _canStop =>
+      _campaign['state'] == 'queued' &&
+      (_campaign['canStop'] as bool? ??
+          _deliveryCounts.keys.any(
+            const {
+              'waiting',
+              'pending',
+              'retry_wait',
+              'preparing',
+              'blocked',
+            }.contains,
+          ));
 
   bool get _campaignInFlight =>
       !_draft && _deliveryCounts.keys.any(_activeDelivery.contains);
@@ -264,7 +279,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     String action, [
     Map<String, dynamic> data = const {},
   ]) async {
-    final body = {'action': action, 'occasionId': widget.occasionId, ...data};
+    final body = <String, dynamic>{
+      'action': action,
+      if (widget.occasionId != null)
+        'occasionId': widget.occasionId
+      else
+        'unitId': widget.unitId,
+      ...data,
+    };
     if (widget.command case final command?) return command(body);
     final result = await Supabase.instance.client.functions.invoke(
       'newsletter',
@@ -291,8 +313,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       }
       if (_draft) {
         _formIds.retainAll(_eligibleIds);
-        if (_campaign['revision'] == 0 && !_dirty && _eligibleIds.length == 1) {
-          _formIds.add(_eligibleIds.single);
+        if (_campaign['revision'] == 0 && !_dirty) {
+          final initialForm = widget.initialFormId;
+          if (initialForm != null && _eligibleIds.contains(initialForm)) {
+            _formIds.add(initialForm);
+          } else if (_eligibleIds.length == 1) {
+            _formIds.add(_eligibleIds.single);
+          }
         }
       }
     });
@@ -689,17 +716,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Widget _photos() {
     final id = _campaign['id'];
     final occasion = widget.occasionId;
-    final canUpload =
-        RightsService.currentOccasionId() != occasion ||
-        RightsService.hasCapability(
-          AuthorizationCapabilities.mediaOccasionWrite,
-        );
+    final unit = _unitId;
+    final canUpload = occasion == null
+        ? unit != null &&
+              RightsService.hasCapability(
+                AuthorizationCapabilities.mediaUnitWrite,
+              )
+        : RightsService.currentOccasionId() != occasion ||
+              RightsService.hasCapability(
+                AuthorizationCapabilities.mediaOccasionWrite,
+              );
     Future<String?> uploadPhoto(
       ImportFile file, {
       Map<String, String>? replacing,
     }) async {
       bool current() =>
-          mounted && widget.occasionId == occasion && _campaign['id'] == id;
+          mounted &&
+          widget.occasionId == occasion &&
+          _unitId == unit &&
+          _campaign['id'] == id;
       if (!current() || !_writable || !canUpload) return null;
       String? uploadedUrl;
       await _run(() async {
@@ -708,7 +743,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         final url = await DbImages.uploadImage(
           bytes,
           occasion,
-          null,
+          occasion == null ? unit : null,
           profile: ImageUploadProfile.banner,
         );
         if (!current()) return;
@@ -987,7 +1022,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               children: [
                 for (final form in forms)
                   FilterChip(
-                    label: Text(form['title']?.toString() ?? '${form['id']}'),
+                    label: Text(
+                      [
+                        if (widget.occasionId == null &&
+                            form['occasionTitle'] != null)
+                          form['occasionTitle'],
+                        form['title'] ?? form['id'],
+                      ].join(' · '),
+                    ),
                     selected: _formIds.contains(form['id']),
                     onSelected: !_writable
                         ? null
@@ -1231,7 +1273,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           child: Text(newsletterText('send')),
         ),
       ],
-      if (_campaign['state'] == 'queued')
+      if (_canStop)
         OutlinedButton(
           onPressed: _busy
               ? null

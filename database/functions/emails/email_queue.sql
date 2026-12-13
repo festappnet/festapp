@@ -53,7 +53,7 @@ BEGIN
    OR NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r
     JOIN public.newsletter_runs run ON run.id=r.run_id
     JOIN public.newsletter_campaigns c ON c.id=r.campaign_id AND c.id=run.campaign_id
-    WHERE r.id=(p_data->>'newsletter_recipient')::uuid AND c.occasion=v_occ
+    WHERE r.id=(p_data->>'newsletter_recipient')::uuid AND c.occasion IS NOT DISTINCT FROM v_occ
       AND c.organization=v_org AND c.unit_id=v_unit AND run.actor=(p_context->>'actor_id')::uuid
       AND run.expires_at=p_expires AND r.email_digest=extensions.digest(lower(p_recipient),'sha256'))
  ) THEN RAISE EXCEPTION 'email_recipient_scope_mismatch'; END IF;

@@ -39,7 +39,6 @@ class OrderPreviewScreen extends StatefulWidget {
   final VoidCallback onSendPressed;
   final String? newsletterPrivacyUrl;
   final ValueChanged<bool>? onNewsletterChanged;
-  final ValueChanged<bool>? onNewsletterActivityChanged;
   final VoidCallback? onClose;
   final String? tone;
   final VerifiedOrganizationIdentity? organizationIdentity;
@@ -60,7 +59,6 @@ class OrderPreviewScreen extends StatefulWidget {
     required this.onSendPressed,
     this.newsletterPrivacyUrl,
     this.onNewsletterChanged,
-    this.onNewsletterActivityChanged,
     this.onClose,
     this.tone,
     this.organizationIdentity,
@@ -82,7 +80,6 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
   late final String _quotedCurrency;
   String? _paymentMethod;
   bool _newsletterOptIn = false;
-  bool _newsletterActivity = false;
 
   @override
   void initState() {
@@ -214,32 +211,9 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
                             ),
                             onChanged: (value) {
                               final checked = value == true;
-                              setState(() {
-                                _newsletterOptIn = checked;
-                                if (!checked) _newsletterActivity = false;
-                              });
+                              setState(() => _newsletterOptIn = checked);
                               widget.onNewsletterChanged?.call(checked);
-                              if (!checked)
-                                widget.onNewsletterActivityChanged?.call(false);
                             },
-                          ),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            value: _newsletterActivity,
-                            title: Text(
-                              FormStrings.newsletter('activityConsent'),
-                            ),
-                            onChanged: _newsletterOptIn
-                                ? (value) {
-                                    setState(
-                                      () => _newsletterActivity = value == true,
-                                    );
-                                    widget.onNewsletterActivityChanged?.call(
-                                      _newsletterActivity,
-                                    );
-                                  }
-                                : null,
                           ),
                           Align(
                             alignment: AlignmentDirectional.centerStart,

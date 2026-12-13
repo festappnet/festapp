@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:collection/collection.dart';
 
 import '../../payments/payment_policy_settings.dart';
@@ -62,7 +63,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   bool _isLoading = true;
   bool _canEdit = false;
   late UnitModel _unit;
-  late Future<List<NewsletterCampaignOccasion>> _newsletterOccasions;
+  late Future<bool> _newsletterAvailable;
 
   late String? _title;
   late TextEditingController _replyToEmailController;
@@ -104,7 +105,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   void initState() {
     super.initState();
     _unit = widget.unit;
-    _loadNewsletterOccasions();
+    _loadNewsletterAvailability();
     _loadUnitData();
     _loadVersionInfo();
     RightsService.occasionLinkModelNotifier.addListener(_onRightsChanged);
@@ -113,14 +114,17 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   @override
   void didUpdateWidget(covariant UnitSettingsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.unit.id != widget.unit.id) _loadNewsletterOccasions();
+    if (oldWidget.unit.id != widget.unit.id) _loadNewsletterAvailability();
   }
 
-  void _loadNewsletterOccasions() {
+  void _loadNewsletterAvailability() {
     final unitId = widget.unit.id;
-    _newsletterOccasions = unitId == null
-        ? Future.value(const [])
-        : NewsletterCampaignOccasion.available(unitId: unitId);
+    _newsletterAvailable = unitId == null
+        ? Future.value(false)
+        : Supabase.instance.client.rpc<bool>(
+            'can_open_unit_newsletters',
+            params: {'p_unit': unitId},
+          );
   }
 
   @override
@@ -142,7 +146,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
         _canEdit = RightsService.hasCapability(
           AuthorizationCapabilities.unitSettingsWrite,
         );
-        _loadNewsletterOccasions();
+        _loadNewsletterAvailability();
       });
     }
     if (RightsService.currentUnit()?.id == widget.unit.id) {
@@ -954,14 +958,10 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                           showOrganizerEmailSenders(context, _unit.id!),
                     ),
                   if (widget.unit.id != null)
-                    FutureBuilder<List<NewsletterCampaignOccasion>>(
-                      future: _newsletterOccasions,
+                    FutureBuilder<bool>(
+                      future: _newsletterAvailable,
                       builder: (context, snapshot) {
-                        final occasions = snapshot.data;
-                        if (_isLoading ||
-                            snapshot.connectionState != ConnectionState.done ||
-                            occasions == null ||
-                            occasions.isEmpty) {
+                        if (_isLoading || snapshot.data != true) {
                           return const SizedBox.shrink();
                         }
                         return ListTile(
@@ -971,7 +971,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                           onTap: () => showUnitNewsletterCampaigns(
                             context,
                             unitId: widget.unit.id!,
-                            occasions: occasions,
+                            unitTitle: _unit.title,
                           ),
                         );
                       },

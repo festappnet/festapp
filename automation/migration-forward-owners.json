@@ -2371,7 +2371,6 @@
     },
     {
       "migration": "20261213020000_newsletter_delivery_report.sql",
-      "active": true,
       "header": "-- Report scoped newsletter delivery using the common redacted email history.",
       "sources": [
         "emails/email_reporting.sql",
@@ -2397,11 +2396,12 @@
           "public.newsletter_campaign_summary_internal(public.newsletter_campaigns)",
           "public.newsletter_command(uuid,bigint,text,jsonb)"
         ]
-      }
+      },
+      "sha256": "8fd06dd369c64c962398561ee6f2d3bebc1748543ac5b8a5fb9a68b0da7ac46b",
+      "checkSources": true
     },
     {
       "migration": "20261213021000_newsletter_activity_tracking.sql",
-      "active": true,
       "header": "-- Record distinct newsletter activity consent and select a policy at the existing send fence.",
       "sources": [
         "newsletter/activity_tracking.sql",
@@ -2433,6 +2433,88 @@
         ],
         "newsletter/delivery.sql": [
           "public.get_newsletter_render_context(uuid,uuid)"
+        ]
+      },
+      "sha256": "99f2e97e7ea26a5374a148e0755b9ce688a20cda9aa86aa46679260d9f6a686d",
+      "checkSources": true
+    },
+    {
+      "migration": "20261213030000_newsletter_unit_lifecycle.sql",
+      "active": true,
+      "header": "-- Scope newsletter campaigns to the organizer Unit and use default SES activity tracking.",
+      "sources": [
+        "newsletter/unit_campaigns.sql",
+        "newsletter/policy.sql",
+        "newsletter/activity_tracking.sql",
+        "newsletter/reporting.sql",
+        "emails/email_queue.sql",
+        "newsletter/commands.sql",
+        "newsletter/delivery.sql",
+        "newsletter/navigation.sql"
+      ],
+      "selectors": {
+        "newsletter/policy.sql": [
+          "newsletter_unit_authority_internal",
+          "newsletter_source_allowed_internal",
+          "newsletter_campaign_authority_internal",
+          "newsletter_contact_internal",
+          "newsletter_render_snapshot_internal"
+        ],
+        "newsletter/activity_tracking.sql": [
+          "newsletter_activity_allowed_internal"
+        ],
+        "newsletter/reporting.sql": [
+          "newsletter_delivery_page_internal",
+          "newsletter_delivery_detail_internal"
+        ],
+        "emails/email_queue.sql": [
+          "enqueue_email"
+        ],
+        "newsletter/commands.sql": [
+          "newsletter_campaign_can_stop_internal",
+          "newsletter_campaign_summary_internal",
+          "advance_newsletter_internal",
+          "newsletter_command_internal",
+          "newsletter_command",
+          "newsletter_unit_command"
+        ],
+        "newsletter/delivery.sql": [
+          "newsletter_intent_valid_internal",
+          "try_lock_newsletter_intent_internal"
+        ],
+        "newsletter/navigation.sql": [
+          "can_open_unit_newsletters"
+        ]
+      },
+      "privilegeSelectors": {
+        "newsletter/policy.sql": [
+          "public.newsletter_unit_authority_internal(uuid,bigint)",
+          "public.newsletter_source_allowed_internal(uuid,bigint,bigint,bigint,bigint,boolean)",
+          "public.newsletter_campaign_authority_internal(uuid,public.newsletter_campaigns,boolean)",
+          "public.newsletter_contact_internal(bigint,bigint[],bigint,bigint,jsonb)",
+          "public.newsletter_render_snapshot_internal(public.newsletter_campaigns)"
+        ],
+        "newsletter/activity_tracking.sql": [
+          "public.newsletter_activity_allowed_internal(public.email_messages)"
+        ],
+        "newsletter/reporting.sql": [
+          "public.newsletter_delivery_page_internal(public.newsletter_campaigns,jsonb,jsonb)",
+          "public.newsletter_delivery_detail_internal(public.newsletter_campaigns,uuid)"
+        ],
+        "newsletter/commands.sql": [
+          "public.newsletter_campaign_can_stop_internal(public.newsletter_campaigns)",
+          "public.newsletter_campaign_summary_internal(public.newsletter_campaigns)",
+          "public.advance_newsletter_internal(public.newsletter_campaigns,boolean)",
+          "public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)",
+          "public.newsletter_command(uuid,bigint,text,jsonb)",
+          "public.newsletter_unit_command(uuid,bigint,text,jsonb)"
+        ],
+        "newsletter/delivery.sql": [
+          "public.newsletter_intent_valid_internal(public.email_messages)",
+          "public.try_lock_newsletter_intent_internal(public.email_messages)"
+        ],
+        "newsletter/navigation.sql": [
+          "public.can_open_unit_newsletters(bigint)"
         ]
       }
     }
