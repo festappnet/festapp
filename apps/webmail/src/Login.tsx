@@ -1,28 +1,37 @@
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { LanguagePicker } from './LanguagePicker';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, signInWithPasskey } from './passkey';
-import { exactAppOrigin } from './festappSession';
 
 export function Login({ connection }: { connection: Connection }) {
-  const [organizationId, setOrganizationId] = useState(connection.organizations[0]?.id ?? 0);
+  const dedicatedOrganization = connection.tenant;
+  const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ?? connection.organizations[0]?.id ?? 0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const reopen = useRef<HTMLButtonElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError, reportError] = useNotice();
   const [busy, setBusy] = useState(false);
 
   const [canPasskey, setCanPasskey] = useState(false);
-  const dedicatedOrganization = connection.tenant;
-  const appOrigin = dedicatedOrganization?.appOrigin;
   useEffect(() => {
-    if (dedicatedOrganization) return;
     let live = true;
     setCanPasskey(false);
     void offersPasskey(connection, organizationId).then((available) => { if (live) setCanPasskey(available); });
     return () => { live = false; };
-  }, [connection, organizationId, dedicatedOrganization]);
+  }, [connection, organizationId]);
+
+  function openLogin() {
+    if (dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+      emailField.current?.focus();
+    }
+  }
+
+  useEffect(openLogin, []);
 
   async function passkey() {
     setBusy(true);
@@ -34,8 +43,8 @@ export function Login({ connection }: { connection: Connection }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const organization = connection.organizations.find(({ id }) => id === organizationId);
-    if (!organization) return;
+    const organization = dedicatedOrganization ?? connection.organizations.find(({ id }) => id === organizationId);
+    if (!organization || busy) return;
     setError();
     setBusy(true);
     try {
@@ -46,27 +55,36 @@ export function Login({ connection }: { connection: Connection }) {
     finally { setBusy(false); }
   }
 
-  if (dedicatedOrganization) {
-    const origin = appOrigin && exactAppOrigin(appOrigin);
-    const login = origin ? new URL('/settings/connections?webmail=1', origin) : null;
-    return <main className="login-wrap"><div className="panel login">
-      <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.signInTitle()}</h1>
-      <p>{dedicatedOrganization.name}</p>
-      {login ? <a className="login-action" href={login.href}>{m.continueWithFestapp()}</a> : <p>{m.setupRequired()}</p>}
-    </div></main>;
-  }
-
-  return <main className="login-wrap"><form className="panel login" onSubmit={submit}>
-    <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.signInTitle()}</h1>
-    {connection.organizations.length ? <>
-      <label>{m.organization()}<select value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label>{m.email()}<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-      <label>{m.password()}<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-      <button className="primary" disabled={busy}>{m.signIn()}</button>
-      {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
-    </> : <p>{m.setupRequired()}</p>}
-    {error && <p className="error" role="alert">{error}</p>}
-  </form></main>;
+  return <main className="login-wrap">
+    <div className="login-landing">
+      <div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
+      <button ref={reopen} className="primary" type="button" onClick={openLogin}>{m.signIn()}</button>
+    </div>
+    <dialog ref={dialog} className="login-dialog" aria-labelledby="webmail-login-title"
+      onCancel={(event) => { if (busy) event.preventDefault(); }}
+      onClose={() => { setPassword(''); setError(); reopen.current?.focus(); }}>
+      <form className="login-form" onSubmit={submit} aria-busy={busy}>
+        <div className="login-header">
+          <div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
+          <button type="button" className="quiet login-close" aria-label={m.close()} disabled={busy}
+            onClick={() => dialog.current?.close()}>×</button>
+        </div>
+        <div className="login-title">
+          <h1 id="webmail-login-title">{m.signInTitle()}</h1>
+          {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
+        </div>
+        {connection.organizations.length ? <>
+          {!dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          <label>{m.email()}<input ref={emailField} name="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+          <label>{m.password()}<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary" disabled={busy}>{m.signIn()}</button>
+          {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
+        </> : <p>{m.setupRequired()}</p>}
+        <div className="login-language"><LanguagePicker /></div>
+      </form>
+    </dialog>
+  </main>;
 }
 
 export function Verification({ connection, signOut }: { connection: Connection; signOut: () => void }) {

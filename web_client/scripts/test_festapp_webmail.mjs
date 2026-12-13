@@ -8,7 +8,12 @@ import { chromium } from 'playwright';
 const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
 const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
-const token = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: crypto.randomUUID(), exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
+const sessionId = crypto.randomUUID();
+const makeToken = (aal) => ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: sessionId, aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
+const token = makeToken('aal1');
+const verifiedToken = makeToken('aal2');
+const factor = { id: crypto.randomUUID(), factor_type: 'totp', status: 'verified' };
+const challengeId = crypto.randomUUID();
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
@@ -23,6 +28,9 @@ const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
+let assuranceOrganization;
+let deniedPassword = false;
+let requiresMfa = false;
 const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -39,11 +47,31 @@ const server = createServer(async (request, response) => {
     const pathname = url.pathname;
     if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
     if (pathname === '/auth/v1/token') {
-      unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
+      const credentials = JSON.parse(await body(request));
+      unexpectedCredentials ||= credentials.email !== user.email;
+      if (deniedPassword && credentials.password === 'wrong-example-password') {
+        return json(response, { code: 'invalid_credentials', message: 'Invalid login credentials' }, 400);
+      }
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
     }
-    if (pathname === '/auth/v1/user') return request.headers.authorization === `Bearer ${token}` ? json(response, user) : json(response, { error: 'invalid' }, 401);
-    if (pathname === '/rest/v1/rpc/get_account_assurance_v1') return json(response, 'allowed');
+    if (pathname === '/auth/v1/user') {
+      if (![token, verifiedToken].some((value) => request.headers.authorization === `Bearer ${value}`)) {
+        return json(response, { error: 'invalid' }, 401);
+      }
+      return json(response, requiresMfa ? { ...user, factors: [factor] } : user);
+    }
+    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
+      return json(response, { id: challengeId, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 60 });
+    }
+    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/verify`) {
+      const { challenge_id, code } = JSON.parse(await body(request));
+      if (challenge_id !== challengeId || code !== '123456') return json(response, { message: 'Invalid code' }, 400);
+      return json(response, { access_token: verifiedToken, refresh_token: 'fixture-mfa-refresh', token_type: 'bearer', expires_in: 3600, user });
+    }
+    if (pathname === '/rest/v1/rpc/get_account_assurance_v1') {
+      assuranceOrganization = JSON.parse(await body(request)).p_organization;
+      return json(response, requiresMfa && request.headers.authorization !== `Bearer ${verifiedToken}` ? 'mfa_required' : 'allowed');
+    }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
       const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
       response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/pdf' });
@@ -117,7 +145,7 @@ try {
     await page.getByRole('heading', { name: 'Přihlášení', exact: true }).waitFor();
     await page.getByLabel('E-mail').fill('tester@example.org');
     await page.getByLabel('Heslo').fill('fixture-password');
-    await page.getByRole('button', { name: 'Přihlásit se' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Přihlásit se', exact: true }).click();
     const switcher = page.getByRole('combobox', { name: 'Schránka', exact: true });
     try { await switcher.selectOption(second.id, { timeout: 8000 }); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
@@ -273,15 +301,39 @@ try {
     await page.close();
   }
   dedicatedOrigin = true;
-  const direct = await browser.newPage({ colorScheme: 'light' });
+  const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true });
   await direct.goto(loopback(server));
-  const enter = direct.locator(`a[href="${loopback(festappSource)}/settings/connections?webmail=1"]`);
-  try { await enter.waitFor({ timeout: 5000 }); }
-  catch { assert.fail(`Dedicated login did not render its Festapp link: ${await direct.locator('body').innerText()}`); }
-  assert.equal(await direct.getByRole('combobox', { name: 'Organizace' }).count(), 0);
-  assert.equal(await direct.getByLabel('Heslo').count(), 0);
+  const login = direct.getByRole('dialog', { name: 'Přihlášení' });
+  await login.waitFor();
+  assert.equal(await login.getByRole('link').count(), 0);
   assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
   if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
+  assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
+  assert.equal(await direct.evaluate(() => document.activeElement?.getAttribute('name')), 'email');
+  await direct.keyboard.press('Escape');
+  await login.waitFor({ state: 'hidden' });
+  const reopen = direct.getByRole('button', { name: 'Přihlásit se', exact: true });
+  await direct.waitForFunction(() => document.activeElement === document.querySelector('.login-landing button'));
+  await reopen.click();
+  await login.waitFor();
+  deniedPassword = true;
+  requiresMfa = true;
+  await login.getByLabel('E-mail').fill('tester@example.org');
+  await login.getByLabel('Heslo').fill('wrong-example-password');
+  await login.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+  await login.getByRole('alert').waitFor();
+  await login.getByLabel('Heslo').fill('example-password');
+  await login.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+  await direct.getByRole('heading', { name: 'Ověřte přihlášení' }).waitFor();
+  assert.equal(await direct.getByRole('combobox', { name: 'Schránka', exact: true }).count(), 0);
+  assert.equal(await direct.getByRole('link').count(), 0);
+  await direct.getByLabel('Kód z ověřovací aplikace').fill('123456');
+  await direct.getByRole('button', { name: 'Ověřit', exact: true }).click();
+  await direct.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(new URL(direct.url()).origin, loopback(server));
+  assert.equal(assuranceOrganization, 8);
+  deniedPassword = false;
+  requiresMfa = false;
   await direct.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
@@ -324,7 +376,7 @@ try {
   await unexpectedSource.close();
   await source.close();
   assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop/mobile composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
+  console.log('Expo webmail: desktop/mobile login, composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
 } finally {
   await browser?.close();
   await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
