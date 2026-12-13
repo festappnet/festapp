@@ -58,4 +58,63 @@ BEGIN
  PERFORM assert_false(has_function_privilege('anon','public.scanner_lookup_ticket_internal(uuid,text,text,bigint)','EXECUTE'),'lookup implementation remains private');
  BEGIN PERFORM public.get_scanner_summary((sa#>>'{data,session_id}')::uuid,sb#>>'{data,token}');PERFORM assert_fail('foreign bearer denied');EXCEPTION WHEN SQLSTATE 'PT401' THEN NULL;END;
 END $$;
+DO $$
+DECLARE
+ fixture jsonb := public.scanner_test_fixture();
+ session jsonb := public.open_scanner_session(fixture->>'scan_code');
+ sid uuid := (session#>>'{data,session_id}')::uuid;
+ token text := session#>>'{data,token}';
+ snapshot jsonb := public.prepare_scanner_snapshot(sid,token);
+ tid bigint := (fixture#>>'{tickets,0}')::bigint;
+ operation_id uuid := gen_random_uuid();
+BEGIN
+ INSERT INTO public.scanner_operations(operation_id,session_id,occasion_id,ticket_id,payload_hash,payload,receipt)
+ VALUES(operation_id,sid,(fixture->>'occasion')::bigint,tid,'test','{}','{"outcome":"accepted"}');
+ PERFORM set_config('test.scanner_read_session',jsonb_build_object(
+  'session',sid,'token',token,'snapshot',snapshot#>>'{data,snapshot_id}','operation',operation_id)::text,true);
+END $$;
+
+SET LOCAL ROLE anon;
+DO $$
+DECLARE
+ fixture jsonb := current_setting('test.scanner_read_session')::jsonb;
+ sid uuid := (fixture->>'session')::uuid;
+ token text := fixture->>'token';
+ snapshot_id uuid := (fixture->>'snapshot')::uuid;
+ operation_ids uuid[] := ARRAY[(fixture->>'operation')::uuid];
+BEGIN
+ PERFORM assert_eq(public.get_scanner_summary(sid,token)->>'code','200','scanner token opens its summary without an account');
+ PERFORM assert_eq(public.get_scanner_snapshot_page(sid,token,snapshot_id,0)->>'code','200','scanner token opens its snapshot without an account');
+ PERFORM assert_eq(public.get_scanner_receipts(sid,token,operation_ids)#>>'{data,0,outcome}','accepted','scanner token opens its own receipt');
+ BEGIN
+  PERFORM public.get_scanner_receipts(sid,NULL,operation_ids);
+  PERFORM assert_fail('receipts require the scanner token');
+ EXCEPTION WHEN SQLSTATE 'PT401' THEN NULL; END;
+END $$;
+RESET ROLE;
+
+UPDATE public.scanner_sessions SET revoked_at=now()
+WHERE id=(current_setting('test.scanner_read_session')::jsonb->>'session')::uuid;
+
+SET LOCAL ROLE anon;
+DO $$
+DECLARE
+ fixture jsonb := current_setting('test.scanner_read_session')::jsonb;
+ sid uuid := (fixture->>'session')::uuid;
+ token text := fixture->>'token';
+ snapshot_id uuid := (fixture->>'snapshot')::uuid;
+ operation_ids uuid[] := ARRAY[(fixture->>'operation')::uuid];
+BEGIN
+ PERFORM assert_eq(public.get_scanner_receipts(sid,token,operation_ids)#>>'{data,0,outcome}','accepted',
+  'revoked scanner can reconcile its recorded receipt');
+ BEGIN
+  PERFORM public.get_scanner_summary(sid,token);
+  PERFORM assert_fail('revoked scanner cannot read live summary');
+ EXCEPTION WHEN SQLSTATE 'PT401' THEN NULL; END;
+ BEGIN
+  PERFORM public.get_scanner_snapshot_page(sid,token,snapshot_id,0);
+  PERFORM assert_fail('revoked scanner cannot download a snapshot');
+ EXCEPTION WHEN SQLSTATE 'PT401' THEN NULL; END;
+END $$;
+RESET ROLE;
 ROLLBACK;

@@ -18,7 +18,8 @@ AS $$
 DECLARE
     v_topics JSONB;
 BEGIN
-    IF NOT public.get_is_counseling_enabled_on_occasion(p_occasion) THEN
+    IF NOT public.can_read_public_program_scope_internal(p_occasion)
+       OR NOT public.get_is_counseling_enabled_on_occasion(p_occasion) THEN
         RETURN jsonb_build_object('code', 404);
     END IF;
 
@@ -42,6 +43,7 @@ BEGIN
             ) AS free
         FROM public.events e
         WHERE e.occasion = p_occasion
+          AND e.is_hidden IS FALSE
           AND (e.data->>'is_counseling_slot')::boolean IS TRUE
           AND e.end_time > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
           AND (p_from IS NULL OR e.start_time >= p_from)

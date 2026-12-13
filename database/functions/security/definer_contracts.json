@@ -44,7 +44,6 @@
     "19410f442359f4bff2043eefedf8bc7bf573c09dbe66bc87de3d5cbe05ef1ef0",
     "19954abbfaf6bdcd61930c01a994dd76069d1a2749432556f9b48dccfca863ec",
     "1a731dd61dc029bb2dd5c0de8dc8674ca597c93611c8a020b57bf44b47cdbccc",
-    "1b9d3d94ee29299fb535e2ee8544ec5c481a5e7c71f681b4da3b7ac284bd412b",
     "1d2398c491b4361e11ea2fd8c732a7188408c865b33ee00247270220fc610ec3",
     "1d3feb4893d3f84679d36f3db7ae1ed288444dcd4a90c4f3c362f5a0de7ea655",
     "1e33e84c19b8d00610fd77ab28bdf315ef6c49f3e0171c12fc877957e5a8a636",
@@ -151,7 +150,6 @@
     "4cd4b527c7bc3adeca2e63a95f5b831cd03fc49f0873d38b32328dd8a7511390",
     "4d2ffcf1916ac75d4f617fbc4e37e977f022a7a38e62088f7c4db9bc6df8b94a",
     "4da4bfe1785c1772540ebacdc53f1b57c5ac4eb6c6881d6e04f4f484eec312b7",
-    "4e0eb5159d1a5f1eeed9aa2048d89d2b02b31b7c3b2e16012a35e5045ec8ee06",
     "4e3a774daf762a47dc15442dfc5fbc4a774808acf730c0d91001b1107a3926e1",
     "4eddc6cad4e459c4efd1bdb1c674c9202636752999ca4e81dec691faa35a1f70",
     "4f3fafe11adcef3766b28bf9ece31e4b2c312f1beb214b87da85ea86813e298d",
@@ -3802,6 +3800,18 @@
     "675bc6bd7aaa8c1ac80252d421573bbd71681d0072af6facff86bfb0adda617d": {
       "signature": "public.webmail_import_workspace(jsonb)",
       "source": "database/functions/webmail/workspace.sql"
+    },
+    "1b9d3d94ee29299fb535e2ee8544ec5c481a5e7c71f681b4da3b7ac284bd412b": {
+      "signature": "public.get_speakers_for_edit(bigint)",
+      "source": "database/functions/speakers/get_speakers_for_edit.sql"
+    },
+    "4e0eb5159d1a5f1eeed9aa2048d89d2b02b31b7c3b2e16012a35e5045ec8ee06": {
+      "signature": "public.get_speakers(bigint,boolean)",
+      "source": "database/functions/speakers/get_speakers.sql"
+    },
+    "2b0ee862a0efafd97ba92d7b61a9a9a5d9632e97f9e16f4eecacb9e6003f7800": {
+      "signature": "public.get_scan_code(text)",
+      "source": "database/functions/eshop_orders/get_scan_code.sql"
     }
   }
 }

@@ -410,6 +410,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.can_read_participant_contacts(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='6387e225b11ed594bd478a93343eb647'),'current SQL source parity: public.can_read_participant_contacts(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.can_read_private_client_sync(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='e939b62f80bdd4ff24134c014b44d6c6'),'current SQL source parity: public.can_read_private_client_sync(bigint,bigint)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.can_read_public_program_scope_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='57ba202f66e34c815337cbba275ab845'),'current SQL source parity: public.can_read_public_program_scope_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.can_read_sale_opening_subscribers(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='531eb6adeee0c7c3b78c3658305e4b7a'),'current SQL source parity: public.can_read_sale_opening_subscribers(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1232,6 +1234,10 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_configuration_settings(text,bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2434f221b442206c4e987ec504b1a71a'),'current SQL source parity: public.get_configuration_settings(text,bigint,bigint,bigint)');
 -- supabase/migrations/20261202140000_buyer_email.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_context_capabilities_v1(bigint,public.occasion_users,public.unit_users,boolean,boolean,boolean,boolean,boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='30e07b4a8b4190442f4c4acbfdfb1909'),'current SQL source parity: public.get_context_capabilities_v1(bigint,public.occasion_users,public.unit_users,boolean,boolean,boolean,boolean,boolean,boolean,boolean)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_counseling_availability(bigint,bigint,timestamp with time zone,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='03c3e005b6f19242ab8857c5e6a5230c'),'current SQL source parity: public.get_counseling_availability(bigint,bigint,timestamp with time zone,timestamp with time zone)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_counseling_topics_overview(bigint,timestamp with time zone,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='28ce2d6a26daa5b49a39b2d79f15c22b'),'current SQL source parity: public.get_counseling_topics_overview(bigint,timestamp with time zone,timestamp with time zone)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_customer_order_overview(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='aa65d2a41bf891931628d14b4fd0bd04'),'current SQL source parity: public.get_customer_order_overview(jsonb)');
 -- supabase/migrations/20261212103000_customer_ticket_pdf_payment_compat.sql
@@ -1276,6 +1282,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_event_command_data_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5aae8f6679ce055b72860f37ba75b0c0'),'current SQL source parity: public.get_event_command_data_v1(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_event_editor_v1(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='f93738a26384a0fb15c214bbd87b0a6e'),'current SQL source parity: public.get_event_editor_v1(bigint,bigint)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_events(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='b4b3e65db5682960ce302e9344c56a3e'),'current SQL source parity: public.get_events(bigint,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_exclusive_group_command_data_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ed3870b3033fb32a3a897af816209039'),'current SQL source parity: public.get_exclusive_group_command_data_v1(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1536,6 +1544,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_sale_opening_subscribers(bigint,uuid,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='497ac68f57389c9acb0a310b69401f01'),'current SQL source parity: public.get_sale_opening_subscribers(bigint,uuid,integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_sale_opening_summary(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='ef0c7fbf307df2cde336d975aadb3764'),'current SQL source parity: public.get_sale_opening_summary(bigint)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_scan_code(text)') AND md5(btrim(prosrc,E' \n\r\t'))='ea7e544ad9aa427ef307078b40a8653b'),'current SQL source parity: public.get_scan_code(text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_scanner_receipts(uuid,text,uuid[])') AND md5(btrim(prosrc,E' \n\r\t'))='f8bf818d7feae358aa35399ca9aa819b'),'current SQL source parity: public.get_scanner_receipts(uuid,text,uuid[])');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1550,8 +1560,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_sign_in_recipient_context_v1(uuid,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='53e5ebe51366301f33fc008d05416e7b'),'current SQL source parity: public.get_sign_in_recipient_context_v1(uuid,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_speaker_command_data_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5879d5de3fca36566673bccdcbf739cb'),'current SQL source parity: public.get_speaker_command_data_v1(bigint)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_speakers_editor_bundle_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5fe178f4089963b7d269de9d73ddedc3'),'current SQL source parity: public.get_speakers_editor_bundle_v1(bigint)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_speakers(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='fe31f1851321af094239ef72299b9c1a'),'current SQL source parity: public.get_speakers(bigint,boolean)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_speakers_editor_bundle_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='a909a417afe4b0d0e7809b475200b720'),'current SQL source parity: public.get_speakers_editor_bundle_v1(bigint)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_speakers_for_edit(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='c9346e9ad2a03200aef4ca9f3a8dd0f8'),'current SQL source parity: public.get_speakers_for_edit(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_stripe_disconnect_impact(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='6a5d30eeb2b23a69ac070ce7b98279f1'),'current SQL source parity: public.get_stripe_disconnect_impact(bigint,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2598,6 +2612,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.schedule_feedback_read_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='a546bbfc24dce06e231e832a11ddb4b4'),'current SQL source parity: public.schedule_feedback_read_rule(boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.schedule_participants_read_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='7f6977ddb21f0e2044e154b4428275d1'),'current SQL source parity: public.schedule_participants_read_rule(boolean,boolean,boolean)');
+-- supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.search_occasion_content(bigint,text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='24a11282d1b540435835b963dc5d5be3'),'current SQL source parity: public.search_occasion_content(bigint,text,integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.search_scanner_tickets(uuid,text,text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='9f423b755d88155f43af2484e69554aa'),'current SQL source parity: public.search_scanner_tickets(uuid,text,text,bigint)');
 -- supabase/baseline/20261201150000_schema.sql

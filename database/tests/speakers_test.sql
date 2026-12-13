@@ -809,6 +809,91 @@ BEGIN
     RAISE NOTICE 'test 11 (guarded single counseling slot delete) passed';
 END $$ LANGUAGE plpgsql;
 
+DO $$
+DECLARE
+    v_public bigint := (SELECT v FROM _spk WHERE k = 'occasion');
+    v_hidden bigint;
+    v_private bigint;
+    v_topic bigint;
+BEGIN
+    INSERT INTO public.occasions (title, link, start_time, end_time, is_hidden, features)
+    SELECT 'Hidden program', 'spk-hidden-' || gen_random_uuid(), now(), now() + interval '1 day', true, features
+    FROM public.occasions WHERE id = v_public
+    RETURNING id INTO v_hidden;
+    INSERT INTO public.occasions (title, link, start_time, end_time, is_hidden, is_open)
+    VALUES ('Members-only program', 'spk-private-' || gen_random_uuid(), now(), now() + interval '1 day', false, false)
+    RETURNING id INTO v_private;
+    INSERT INTO public.occasion_users (occasion, "user", is_editor_view)
+    VALUES (v_hidden, get_user_id('spk_editor'), true),
+           (v_private, get_user_id('spk_att1'), false);
+    INSERT INTO public.speakers (occasion, title, description, is_hidden)
+    VALUES (v_public, 'Public speaker', 'Public biography', false),
+           (v_public, 'Hidden speaker', 'Hidden biography', true),
+           (v_hidden, 'Private program speaker', 'Private biography', false),
+           (v_private, 'Members-only speaker', 'Members-only biography', false);
+    INSERT INTO public.speaker_topics (occasion, title) VALUES (v_hidden, 'Private topic') RETURNING id INTO v_topic;
+    PERFORM set_config('test.speaker_access', jsonb_build_object(
+        'public', v_public, 'hidden', v_hidden, 'private', v_private, 'topic', v_topic, 'editor', get_user_id('spk_editor'),
+        'attendee', get_user_id('spk_att1'))::text, true);
+END $$;
+
+SET LOCAL ROLE anon;
+SELECT set_config('request.jwt.claim.sub', '', true);
+DO $$
+DECLARE
+    v_scope jsonb := current_setting('test.speaker_access')::jsonb;
+    v_public bigint := (v_scope->>'public')::bigint;
+    v_hidden bigint := (v_scope->>'hidden')::bigint;
+    v_table text;
+    v_speakers jsonb;
+BEGIN
+    PERFORM assert_false(has_function_privilege('anon', 'public.get_speakers_for_edit(bigint)', 'EXECUTE'),
+        'anon cannot execute the speaker editor RPC');
+    PERFORM assert_false(has_function_privilege('anon', 'public.get_scan_code(text)', 'EXECUTE'),
+        'anon cannot execute the scan-code reader');
+    FOREACH v_table IN ARRAY ARRAY['speakers','speaker_topics','speaker_topic_links','event_speakers'] LOOP
+        PERFORM assert_false(has_table_privilege('anon', 'public.' || v_table, 'SELECT'),
+            'anon cannot read the speaker source table directly');
+        PERFORM assert_false(has_table_privilege('authenticated', 'public.' || v_table, 'SELECT'),
+            'signed-in users must also use the scoped API');
+    END LOOP;
+    v_speakers := public.get_speakers(v_public, true)#>'{data,speakers}';
+    PERFORM assert_true(v_speakers @> '[{"title":"Public speaker","description":"Public biography"}]',
+        'anon can read public program biographies');
+    PERFORM assert_false(v_speakers @> '[{"title":"Hidden speaker"}]', 'hidden speaker is omitted');
+    PERFORM assert_eq(public.get_speakers(v_hidden)->>'code', '404', 'hidden occasion denied');
+    PERFORM assert_eq(public.get_speakers((v_scope->>'private')::bigint)->>'code', '404',
+        'visible occasion with private details remains inaccessible to anon');
+    PERFORM assert_eq(public.get_events((v_scope->>'private')::bigint, true)->>'code', '404',
+        'legacy program reader respects private details');
+    PERFORM assert_eq(public.get_events(v_public, true)->>'code', '200', 'legacy public program remains readable');
+    PERFORM assert_eq(public.get_counseling_topics_overview(v_hidden)->>'code', '404', 'hidden topics denied');
+    PERFORM assert_eq(public.get_counseling_availability(v_hidden, (v_scope->>'topic')::bigint)->>'code',
+        '404', 'hidden availability denied');
+    PERFORM assert_eq((SELECT count(*) FROM public.search_occasion_content(v_hidden, 'Private program speaker')),
+        0::bigint, 'hidden program absent from search');
+END $$;
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+    v_scope jsonb := current_setting('test.speaker_access')::jsonb;
+    v_hidden bigint := (v_scope->>'hidden')::bigint;
+BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_scope->>'attendee', true);
+    PERFORM assert_eq(public.get_speakers(v_hidden)->>'code', '404', 'unrelated attendee denied hidden program');
+    PERFORM assert_eq(public.get_speakers((v_scope->>'private')::bigint)->>'code', '200',
+        'a member can read speakers for a private occasion');
+    PERFORM assert_eq(public.get_events((v_scope->>'private')::bigint, true)->>'code', '200',
+        'a member can read the legacy program for a private occasion');
+    PERFORM assert_eq(public.get_speakers_for_edit(v_hidden)->>'code', '403', 'unrelated attendee denied editor data');
+    PERFORM set_config('request.jwt.claim.sub', v_scope->>'editor', true);
+    PERFORM assert_eq(public.get_speakers_for_edit(v_hidden)->>'code', '200', 'authorized editor retains legacy access');
+    PERFORM assert_eq(public.get_speakers_editor_bundle_v1(v_hidden)->>'code', '200', 'authorized editor retains current access');
+END $$;
+RESET ROLE;
+
 DO $$ BEGIN RAISE NOTICE 'speakers + counseling regression tests passed'; END $$ LANGUAGE plpgsql;
 
 ROLLBACK; -- Always rollback: tests must not mutate data

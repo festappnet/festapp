@@ -694,44 +694,28 @@ CREATE POLICY "Enable insert for editors" ON public.path_groups
 
 
 ----------------------------------------------------------------
--- public.speakers (writes only via SECURITY DEFINER RPCs)
+-- public.speakers (reads and writes via scoped RPCs)
 ----------------------------------------------------------------
 
 DROP POLICY IF EXISTS "Enable select for all" ON public.speakers;
-CREATE POLICY "Enable select for all" ON public.speakers
-AS PERMISSIVE FOR SELECT
-TO public
-USING (true);
 
 ----------------------------------------------------------------
--- public.speaker_topics (writes only via SECURITY DEFINER RPCs)
+-- public.speaker_topics (reads and writes via scoped RPCs)
 ----------------------------------------------------------------
 
 DROP POLICY IF EXISTS "Enable select for all" ON public.speaker_topics;
-CREATE POLICY "Enable select for all" ON public.speaker_topics
-AS PERMISSIVE FOR SELECT
-TO public
-USING (true);
 
 ----------------------------------------------------------------
--- public.speaker_topic_links (writes only via SECURITY DEFINER RPCs)
+-- public.speaker_topic_links (reads and writes via scoped RPCs)
 ----------------------------------------------------------------
 
 DROP POLICY IF EXISTS "Enable select for all" ON public.speaker_topic_links;
-CREATE POLICY "Enable select for all" ON public.speaker_topic_links
-AS PERMISSIVE FOR SELECT
-TO public
-USING (true);
 
 ----------------------------------------------------------------
--- public.event_speakers (writes only via SECURITY DEFINER RPCs)
+-- public.event_speakers (reads and writes via scoped RPCs)
 ----------------------------------------------------------------
 
 DROP POLICY IF EXISTS "Enable select for all" ON public.event_speakers;
-CREATE POLICY "Enable select for all" ON public.event_speakers
-AS PERMISSIVE FOR SELECT
-TO public
-USING (true);
 
 -- Canonical scoped data-security policies and grants.
 -- Narrow compatibility reads. All writes belong to existing domain commands.

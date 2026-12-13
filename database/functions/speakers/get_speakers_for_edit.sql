@@ -9,7 +9,7 @@ DECLARE
     v_topics   JSONB;
 BEGIN
     -- Admin read: all speakers and topics, including hidden.
-    IF NOT public.can_read_speakers_editor(p_occasion) THEN
+    IF public.can_read_speakers_editor(p_occasion) IS NOT TRUE THEN
         RETURN jsonb_build_object('code', 403);
     END IF;
 
@@ -23,6 +23,7 @@ BEGIN
                 'topics', COALESCE((
                     SELECT jsonb_agg(stl.topic ORDER BY stl.topic)
                     FROM public.speaker_topic_links stl
+                    JOIN public.speaker_topics t ON t.id = stl.topic AND t.occasion = s.occasion
                     WHERE stl.speaker = s.id
                 ), '[]'::jsonb),
                 'events', COALESCE((
@@ -37,7 +38,7 @@ BEGIN
                     ) ORDER BY e.start_time)
                     FROM public.event_speakers es
                     JOIN public.events e ON e.id = es.event
-                    WHERE es.speaker = s.id
+                    WHERE es.speaker = s.id AND e.occasion = s.occasion
                 ), '[]'::jsonb)
             ) AS sp,
             s."order" AS sp_order,
@@ -61,3 +62,5 @@ BEGIN
     );
 END;
 $$;
+REVOKE ALL ON FUNCTION public.get_speakers_for_edit(bigint) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_speakers_for_edit(bigint) TO authenticated, service_role;
