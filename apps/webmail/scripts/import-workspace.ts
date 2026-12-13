@@ -7,7 +7,7 @@ import { parseInbound, UUID } from '../worker/mail';
 
 type Source = ArchiveFiles & { source: string; recipient: string; expectedCount?: number };
 type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes: Source[] };
-type Receipt = { sourceKey: string; rawSha256: string; id: string; purged?: boolean };
+type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
 class Destination {
@@ -71,7 +71,7 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
   }
 }
 
-async function readReceipts(destination: Destination, recipient: string, keys: Map<string, string>) {
+async function readReceipts(destination: Destination, recipient: string, mailboxId: string, keys: Map<string, string>) {
   const verified = new Set<string>();
   let conflicts = 0;
   const all = [...keys.keys()];
@@ -82,7 +82,7 @@ async function readReceipts(destination: Destination, recipient: string, keys: M
     for (const key of sourceKeys) {
       const receipt = matches.get(key);
       if (!receipt) continue;
-      if (receipt.rawSha256 === keys.get(key) && !receipt.purged) verified.add(key);
+      if (receipt.mailboxId === mailboxId && receipt.rawSha256 === keys.get(key) && !receipt.purged) verified.add(key);
       else conflicts++;
     }
   }
@@ -166,7 +166,7 @@ async function run() {
     for (const { recipient, keys, summary } of inventories) {
       const target = await destination.send<{ mailboxId: string } | null>('target', { recipient });
       if (!target || !UUID.test(target.mailboxId)) throw new Error(`Cíl schránky ${summary.mailbox} nebyl nalezen.`);
-      const { verified, conflicts } = await readReceipts(destination, recipient, keys);
+      const { verified, conflicts } = await readReceipts(destination, recipient, target.mailboxId, keys);
       if (mode === '--apply' && conflicts) {
         throw new Error(`Neshoda s dřívějším importem schránky ${summary.mailbox}.`);
       }
@@ -190,7 +190,7 @@ async function run() {
         if (!result.duplicate) summary.imported++;
       }
       if (seen !== keys.size) throw new Error(`Export schránky ${summary.mailbox} se od kontroly změnil.`);
-      summary.verified = (await readReceipts(destination, recipient, keys)).verified.size;
+      summary.verified = (await readReceipts(destination, recipient, target.mailboxId, keys)).verified.size;
     } else if (target) summary.verified = target.verified.size;
 
     if (destination && summary.verified !== keys.size) errors++;
