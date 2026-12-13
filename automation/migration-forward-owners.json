@@ -2589,13 +2589,14 @@
     },
     {
       "migration": "20261213055200_webmail_user_access.sql",
-      "active": true,
       "header": "-- Search canonical organization users and replace mailbox grants with optimistic concurrency.",
       "sources": [
         "webmail/user_access.sql",
         "webmail/manage.sql",
         "webmail/rpc.sql"
-      ]
+      ],
+      "sha256": "eac382cc1d04d18605c218711e005216635170811eb6cd7e57a268058063a92e",
+      "checkSources": true
     },
     {
       "migration": "20261213122500_admin_digest_organizers.sql",
@@ -2619,12 +2620,13 @@
     },
     {
       "migration": "20261213142000_webmail_recipient_suggestions.sql",
-      "active": true,
       "header": "-- Add mailbox-scoped recipient suggestions and the signed-in user's account summary.",
       "sources": [
         "webmail/recipient_suggestions.sql",
         "webmail/rpc.sql"
-      ]
+      ],
+      "sha256": "6d71d54338cb037d6e2468a632998a27f41e9087ca627f4ccdb9f597efaea4d5",
+      "checkSources": true
     },
     {
       "migration": "20261213144500_webmail_recipient_directory.sql",
@@ -2632,6 +2634,14 @@
       "header": "-- Match Webmail recipients without diacritics and show only authorized directory roles.",
       "sources": [
         "webmail/recipient_suggestions.sql"
+      ]
+    },
+    {
+      "migration": "20261213160000_webmail_mailbox_controls.sql",
+      "active": true,
+      "header": "-- Refresh mailbox rows and personal Inbox counts together and guard draft disposal by revision.",
+      "sources": [
+        "webmail/rpc.sql"
       ]
     }
   ]

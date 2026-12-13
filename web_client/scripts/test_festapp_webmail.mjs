@@ -47,6 +47,9 @@ const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
 let newMail = [];
+let loseNextDiscard = false;
+let denyNextDiscard = false;
+let contextMailboxes = [first, second];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -187,7 +190,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -207,13 +210,45 @@ const server = createServer(async (request, response) => {
           mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
         return json(response, assignedUser);
       }
-      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming, ...newMail] : []);
+      if (action === 'list' || action === 'list_snapshot') {
+        const rows = ['drafts', 'trash'].includes(data.folder)
+          ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
+          : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming, ...newMail] : [];
+        const inboxUnread = contextMailboxes.map((box) => ({
+          mailboxId: box.id, count: box.id === first.id ? 145 : newMail.filter((item) => !item.read).length,
+        }));
+        return json(response, action === 'list' ? rows : { rows, inboxUnread });
+      }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), incoming]);
-      if (action === 'get') return json(response, data.id === incoming.id ? incoming : drafts.get(data.id));
+      if (action === 'get') return json(response, data.id === incoming.id ? incoming
+        : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id));
+      if (action === 'discard_draft') {
+        if (denyNextDiscard) {
+          denyNextDiscard = false;
+          return json(response, { code: 'P0001', message: 'webmail_access_denied' }, 400);
+        }
+        const draft = drafts.get(data.id);
+        if (!draft || draft.mailboxId !== data.mailboxId) return json(response, { conflict: true, current: null });
+        if (draft.folder === 'trash' && draft.revision === data.revision + 1) return json(response, { ok: true });
+        if (draft.folder !== 'drafts' || draft.revision !== data.revision) return json(response, { conflict: true, current: draft });
+        drafts.set(data.id, { ...draft, folder: 'trash', revision: draft.revision + 1 });
+        if (loseNextDiscard) { loseNextDiscard = false; return json(response, { error: 'lost_reply' }, 503); }
+        return json(response, { ok: true });
+      }
+      if (action === 'update') {
+        for (const id of data.ids) {
+          const draft = drafts.get(id);
+          if (draft && draft.mailboxId === data.mailboxId && draft.folder === 'trash' && data.folder === 'inbox') {
+            drafts.set(id, { ...draft, folder: 'drafts', revision: draft.revision + 1 });
+          }
+          if (typeof data.read === 'boolean') newMail = newMail.map((item) => item.id === id ? { ...item, read: data.read } : item);
+        }
+        return json(response, { ok: true });
+      }
       if (action === 'save') {
         const existing = drafts.get(data.id);
         if (existing && data.revision !== existing.revision) return json(response, { conflict: true, current: existing });
-        const draft = { ...data, revision: data.revision + 1 };
+        const draft = { ...data, status: 'draft', revision: data.revision + 1 };
         drafts.set(data.id, draft);
         return json(response, draft);
       }
@@ -260,19 +295,33 @@ try {
     await page.getByLabel('E-mail').fill('tester@example.org');
     await page.getByLabel('Heslo').fill('fixture-password');
     await page.getByRole('dialog').getByRole('button', { name: 'Přihlásit se', exact: true }).click();
-    const switcher = page.getByRole('combobox', { name: 'Schránka', exact: true });
-    try { await switcher.selectOption(second.id, { timeout: 8000 }); } catch (reason) {
+    const switcher = page.getByRole('button', { name: 'Schránka', exact: true });
+    const chooseMailbox = async (target) => {
+      await switcher.click({ timeout: 8000 });
+      await page.getByRole('menuitemradio', { name: new RegExp(target.name) }).click();
+    };
+    await switcher.getByText('99+', { exact: true }).waitFor();
+    await switcher.press('ArrowDown');
+    const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
+    assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-prepinac-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await firstOption.press('End');
+    const secondOption = page.getByRole('menuitemradio', { name: /Přednášky/ });
+    assert.equal(await secondOption.evaluate((element) => element === document.activeElement), true);
+    await secondOption.press('Escape');
+    assert.equal(await switcher.evaluate((element) => element === document.activeElement), true);
+    try { await chooseMailbox(second); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const filterBar = page.getByRole('group', { name: 'Filtry', exact: true });
     const filteredList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
-      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.unread === true);
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.unread === true);
     await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).click();
     await filteredList;
     await filterBar.getByText('Období', { exact: true }).click();
     const dateList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
-      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.before);
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.before);
     await filterBar.getByLabel('Do data').fill('2026-12-13');
     assert.equal((await dateList).postDataJSON().p_data.before, await page.evaluate(() => new Date('2026-12-14T00:00:00').toISOString()));
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
@@ -319,6 +368,7 @@ try {
     const arrivingRow = page.getByRole('row').filter({ hasText: 'Rozpis směn' });
     await arrivingRow.waitFor();
     assert.match(await arrivingRow.getAttribute('class'), /unread/u);
+    await switcher.getByText('1', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     newMail = [liveReply];
@@ -345,12 +395,12 @@ try {
       response.request().postDataJSON()?.p_action === 'save');
     await page.getByRole('button', { name: 'Přeposlat' }).click();
     await fetchStarted;
-    await switcher.selectOption(first.id);
+    await chooseMailbox(first);
     releaseFile.resolve();
     await forwardSaved;
     await page.getByText('Tady zatím žádné zprávy nejsou.').waitFor();
     assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).count(), 0);
-    await switcher.selectOption(second.id);
+    await chooseMailbox(second);
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('button', { name: 'Přeposlat' }).click();
     await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
@@ -427,7 +477,42 @@ try {
     await firstDraft.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.matches('.draft-window:not(.minimized) .compose-heading h2'));
     if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
-    assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
+    await activeEditor.locator('.sender-address').getByText(second.address, { exact: true }).waitFor();
+    assert.equal(await activeEditor.getByRole('combobox', { name: 'Od', exact: true }).count(), 0);
+    const throwaway = 'Ověření zahození ' + viewport.width;
+    await activeEditor.getByLabel('Předmět').fill(throwaway);
+    const discard = activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true });
+    const confirmation = activeEditor.getByRole('group', { name: 'Zahodit koncept „' + throwaway + '“?' });
+    await discard.click();
+    await confirmation.getByText(/Tento koncept není uložený/).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    assert.equal([...drafts.values()].some(({ subject }) => subject === throwaway), false);
+    const cancelDiscard = confirmation.getByRole('button', { name: 'Zrušit', exact: true });
+    assert.equal(await cancelDiscard.evaluate((element) => element === document.activeElement), true);
+    await cancelDiscard.click();
+    assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
+    await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
+    await discard.click();
+    denyNextDiscard = true;
+    await confirmation.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.getByText(/K této operaci nemáte oprávnění/).waitFor();
+    assert.equal(await activeEditor.getByLabel('Předmět').isEnabled(), true);
+    await discard.click();
+    loseNextDiscard = true;
+    await confirmation.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.getByRole('button', { name: 'Ověřit zahození' }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    const trashed = [...drafts.values()].filter((item) => item.subject === throwaway);
+    assert.equal(trashed.length, 1);
+    assert.equal(trashed[0].folder, 'trash');
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Koš', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(throwaway) }).click();
+    await page.getByRole('button', { name: 'Obnovit do konceptů' }).click();
+    await page.waitForFunction(() => !document.querySelector('.panel.thread'));
+    assert.equal(drafts.get(trashed[0].id)?.folder, 'drafts');
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
     await to.fill('novak jana');
     await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
@@ -499,8 +584,8 @@ try {
     await page.getByLabel('Předmět', { exact: true }).click();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await page.getByRole('button', { name: 'Zavřít' }).click();
-    await switcher.selectOption(first.id);
-    await switcher.selectOption(second.id);
+    await chooseMailbox(first);
+    await chooseMailbox(second);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Koncepty' }).click();
     const releasePreview = Promise.withResolvers();
@@ -600,11 +685,11 @@ try {
   await login.getByLabel('Heslo').fill('example-password');
   await login.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
   await direct.getByRole('heading', { name: 'Ověřte přihlášení' }).waitFor();
-  assert.equal(await direct.getByRole('combobox', { name: 'Schránka', exact: true }).count(), 0);
+  assert.equal(await direct.getByRole('button', { name: 'Schránka', exact: true }).count(), 0);
   assert.equal(await direct.getByRole('link').count(), 0);
   await direct.getByLabel('Kód z ověřovací aplikace').fill('123456');
   await direct.getByRole('button', { name: 'Ověřit', exact: true }).click();
-  await direct.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  await direct.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   assert.equal(new URL(direct.url()).origin, loopback(server));
   assert.equal(assuranceOrganization, 8);
   deniedPassword = false;
@@ -618,7 +703,7 @@ try {
   assert.equal(new URL(google.url()).search, '');
   await google.getByLabel('Heslo').fill('example-password');
   await google.getByRole('button', { name: 'Ověřit', exact: true }).click();
-  await google.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  await google.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   assert.equal(google.url(), loopback(server) + '/');
   await google.close();
 
@@ -631,7 +716,7 @@ try {
   });
   await passkey.goto(loopback(server));
   await passkey.getByRole('button', { name: 'Použít přístupový klíč', exact: true }).click();
-  await passkey.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  await passkey.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   assert.equal(passkey.url(), loopback(server) + '/');
   await passkey.close();
   const source = await browser.newPage({ colorScheme: 'light' });
@@ -648,7 +733,7 @@ try {
   const popover = source.waitForEvent('popup');
   await source.getByRole('button', { name: 'Pošta' }).click();
   const mail = await popover;
-  await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
@@ -707,9 +792,12 @@ try {
   await mail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
   assert.equal(await mail.evaluate((key) => localStorage.getItem(key), recovery), 'offline draft');
   await source.evaluate(() => document.body.removeAttribute('data-logout'));
+  contextMailboxes = [first];
   const signedOutPopup = source.waitForEvent('popup');
   await source.getByRole('button', { name: 'Pošta' }).click();
   const signedOutMail = await signedOutPopup;
+  await signedOutMail.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
+  assert.equal(await signedOutMail.getByRole('button', { name: 'Schránka', exact: true }).count(), 0);
   await signedOutMail.getByLabel('Účet', { exact: true }).click();
   await signedOutMail.getByText('Petr Dvořák', { exact: true }).waitFor();
   assert.equal(await signedOutMail.getByRole('link', { name: 'Otevřít Festapp' }).getAttribute('href'), loopback(festappSource));
