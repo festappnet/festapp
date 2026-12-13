@@ -8,7 +8,7 @@ case "$MODE" in
   *) printf 'Usage: %s [--check-config|--build|--deploy]\n' "$0" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
-unset WEBMAIL_ENABLED
+unset WEBMAIL_ENABLED WEBMAIL_ORIGIN
 source automation/lib/web_project_environment.sh
 load_web_project_environment automation/project.conf
 case "${WEBMAIL_ENABLED:-false}" in
@@ -16,6 +16,19 @@ case "${WEBMAIL_ENABLED:-false}" in
   true) ;;
   *) printf 'WEBMAIL_ENABLED must be true or false.\n' >&2; exit 1 ;;
 esac
+if [[ ! "${WEBMAIL_ORIGIN:-}" =~ ^https://[a-z0-9]+([.-][a-z0-9]+)*\.[a-z0-9]+$ ]]; then
+  printf 'WEBMAIL_ORIGIN must be the exact HTTPS origin of the tenant mailbox.\n' >&2
+  exit 1
+fi
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const tenantOrigin = new URL(process.env.WEBMAIL_ORIGIN);
+const config = JSON.parse(readFileSync('apps/webmail/wrangler.jsonc', 'utf8'));
+if (!config.routes.some(route => route.custom_domain === true && route.pattern === tenantOrigin.hostname)) {
+  console.error('The configured Webmail origin needs an exact Worker custom domain.');
+  process.exit(1);
+}
+JS
 if [[ "$MODE" == --check-config ]]; then
   printf 'Webmail is enabled for this branch.\n'
   exit 0

@@ -4,6 +4,7 @@ const messages = new URL('../../apps/webmail/messages/', import.meta.url);
 const dart = new URL('../../lib/components/organization/organization_webmail_copy.g.dart', import.meta.url);
 const header = new URL('../../web_client/src/components/users/webmail_copy.g.js', import.meta.url);
 const titles = {};
+const entryCopy = {};
 const keys = {
   title: 'platform_mail_title',
   enabled: 'platform_mail_enabled',
@@ -14,6 +15,7 @@ const literal = (value) => JSON.stringify(value).replaceAll('$', '\\$');
 const entries = ['cs', 'en'].flatMap((locale) => {
   const catalog = JSON.parse(readFileSync(new URL(locale + '.json', messages), 'utf8'));
   titles[locale] = catalog[keys.title];
+  entryCopy[locale] = { open: catalog.openWebmail, unavailable: catalog.noMailboxAccess };
   const values = Object.entries(keys).map(([field, key]) => {
     const value = catalog[key];
     if (typeof value !== 'string' || /[{}]/.test(value)) throw new Error(`Expected a plain message for ${locale}/${key}`);
@@ -24,7 +26,8 @@ const entries = ['cs', 'en'].flatMap((locale) => {
 const code = ['// Generated from the Festapp Pošta Paraglide catalog.',
   'const organizationWebmailCopy = <String, Map<String, String>>{', ...entries, '};', ''].join('\n');
 const js = ['// Generated from the Festapp Pošta Paraglide catalog.',
-  `export const webmailTitles = ${JSON.stringify(titles, null, 2)};`, ''].join('\n');
+  `export const webmailTitles = ${JSON.stringify(titles, null, 2)};`,
+  `export const webmailEntryCopy = ${JSON.stringify(entryCopy, null, 2)};`, ''].join('\n');
 for (const [file, contents] of [[dart, code], [header, js]]) {
   if (process.argv.includes('--check')) {
     if (readFileSync(file, 'utf8') !== contents) throw new Error('Refresh the platform Pošta copy from the Paraglide catalog.');

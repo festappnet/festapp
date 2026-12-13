@@ -3,7 +3,7 @@ import type { LoginOrganization } from './api';
 const REQUEST = 'festapp-mail:token-request';
 const RESPONSE = 'festapp-mail:token';
 
-function exactAppOrigin(value: string) {
+export function exactAppOrigin(value: string) {
   try {
     const url = new URL(value);
     if (url.origin !== value) return null;

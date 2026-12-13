@@ -176,6 +176,13 @@ export class RouterService {
         // The callback owns its continuation dialog until the user finishes or
         // cancels. App-supported tenants must not hand it off to Flutter.
         if (window.location.pathname === '/google-auth') return true;
+        if (window.location.pathname === '/settings/webmail' && AppConfig.webmailEnabled && !isEmbed()) {
+            const { mountWebmailEntry } = await import('../components/users/webmail_entry.js');
+            if (mcpGeneration !== RouterService._mcpGeneration || window.location.pathname !== '/settings/webmail') return true;
+            document.getElementById('app')?.style.setProperty('display', 'none');
+            await mountWebmailEntry(document.getElementById('form-page-container'));
+            return true;
+        }
         if (window.location.pathname === ACCOUNT_CONNECTIONS_PATH) {
             const { AccountConnectionsPage } = await import('../components/users/account_connections_page.js');
             if (mcpGeneration !== RouterService._mcpGeneration || window.location.pathname !== ACCOUNT_CONNECTIONS_PATH) return true;

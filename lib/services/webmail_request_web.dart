@@ -3,16 +3,14 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
-const webmailOrigin = 'https://mail.festapp.net';
 final _nonce = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
 
 /// Check the exact popup before reading any request fields. Dart equality can
 /// probe runtime properties forbidden on a cross-origin WindowProxy.
-String? webmailRequestNonce(web.MessageEvent event, web.Window popup) {
-  if (event.origin != webmailOrigin ||
-      !event.source.strictEquals(popup).toDart) {
+String? webmailRequestNonce(web.MessageEvent event, web.Window popup, String origin) {
+  if (event.origin != origin || !event.source.strictEquals(popup).toDart) {
     return null;
   }
   final data = event.data;

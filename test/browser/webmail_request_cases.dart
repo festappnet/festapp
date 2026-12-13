@@ -5,6 +5,8 @@ import 'dart:js_interop_unsafe';
 import 'package:fstapp/services/webmail_request_web.dart';
 import 'package:web/web.dart' as web;
 
+const webmailOrigin = 'https://mail.absolventskyvelehrad.cz';
+
 @JS('Proxy.revocable')
 external _Revocable _proxy(JSObject target, JSObject handler);
 
@@ -32,7 +34,7 @@ void main() {
   handle.revoke();
   String? accepted;
   web.window.onMessage.listen((event) async {
-    accepted = webmailRequestNonce(event, popup);
+    accepted = webmailRequestNonce(event, popup, webmailOrigin);
   });
 
   String? request(

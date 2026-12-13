@@ -56,10 +56,10 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut: () => void }) {
+function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; signOut: () => void; tenant?: number }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
-  const requestedOrganization = Number(link.get('organization')) || null;
+  const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
   const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
   const [mailboxId, setMailboxId] = useState(link.get('mailbox') || '');
   const [folder, setFolder] = useState<string>('inbox');
@@ -86,7 +86,11 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
   async function refreshContext() {
-    const data = await api.call<Context>('context');
+    const response = await api.call<Context>('context');
+    const data = tenant ? {
+      organizations: response.organizations.filter(({ id }) => id === tenant),
+      mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
+    } : response;
     setContext(data);
     const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
     const matchingOrganization = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization));
@@ -103,7 +107,7 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
     refresh();
     const timer = setInterval(refresh, 60_000);
     return () => { active = false; clearInterval(timer); };
-  }, [api, organizationId]);
+  }, [api, organizationId, tenant]);
 
   const listInput = { mailboxId, ...(query ? { query } : { folder }),
     ...(filters.unread ? { unread: true } : {}), ...(filters.hasAttachments ? { hasAttachments: true } : {}),
@@ -299,7 +303,7 @@ function MailSession() {
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
   return search.get('festapp') === '1'
-    ? <FestappMailSession connection={connection} organization={Number(search.get('organization'))} />
+    ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
     : <DirectMailSession connection={connection} />;
 }
 
@@ -349,7 +353,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
   if (!user) return <SessionStatus message={m.verifying()} />;
-  return <Desk key={user.id} api={api} userId={user.id} signOut={() => {
+  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} signOut={() => {
     clearRecoveries(user.id);
     window.opener = null;
     setUnavailable(true);
@@ -385,5 +389,5 @@ function DirectMailSession({ connection }: { connection: Connection }) {
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p>{assurance === 'loading' ? m.verifying() : m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
-  return <Desk key={session.user.id} api={api} userId={session.user.id} signOut={signOut} />;
+  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id} signOut={signOut} />;
 }
