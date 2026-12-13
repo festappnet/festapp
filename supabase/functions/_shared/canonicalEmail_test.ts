@@ -747,10 +747,13 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
     /<span (class="festapp-newsletter-link"[^>]+)>Odhlásit odběr<\/span>/,
     `<a ses:no-track href="${unsubscribe}" $1>Odhlásit odběr</a>`,
   ));
-  const tracked = renderNewsletter(gallery, { ...context, activityAllowed: true, trackAction: true }, prepared.to, unsubscribe);
+  const tracked = renderNewsletter(gallery, { ...context, trackAction: true }, prepared.to, unsubscribe);
   assert(tracked.html.includes(`<a href="${action.url}"`));
   assert(tracked.html.includes(`<a ses:no-track href="${unsubscribe}"`));
-  assert(tracked.html.includes('href="https://example.invalid/unsubscribe?scope=activity"'));
+  assertEquals(tracked.html.split(unsubscribe).length, 2);
+  assertEquals(tracked.text?.split(unsubscribe).length, 2);
+  assert(!tracked.html.includes('scope=activity'));
+  assert(!tracked.text?.includes('scope=activity'));
   assert(tracked.html.includes('ses:no-track href="mailto:'));
   assert(photoStrip.html.includes(`<a ses:no-track href="${action.url}"`));
   const authored = renderNewsletter(gallery, {

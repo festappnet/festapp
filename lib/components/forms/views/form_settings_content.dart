@@ -5,6 +5,7 @@ import 'package:fstapp/services/exception_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../newsletter/newsletter_dialog.dart';
+import '../../newsletter/newsletter_navigation.dart';
 import '../../occasion_settings/occasion_feature_navigation.dart';
 import '../form_payment_timing.dart';
 import 'payment_timing_overview.dart';
@@ -1925,17 +1926,14 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => NewsletterDialog(
-                  occasionId: definition.occasionId!,
-                  openFormsLabel: FormStrings.formSettingsTitle,
-                  // This dialog already overlays the expanded newsletter section.
-                  openForms: () async {
-                    if (mounted) _newsletterSection.expand();
-                  },
-                ),
+              onPressed: () => showNewsletterCampaigns(
+                context,
+                occasionId: definition.occasionId!,
+                initialFormId: definition.id,
+                openFormsLabel: FormStrings.formSettingsTitle,
+                openForms: () async {
+                  if (mounted) _newsletterSection.expand();
+                },
               ),
               child: Text(newsletterText('title')),
             ),

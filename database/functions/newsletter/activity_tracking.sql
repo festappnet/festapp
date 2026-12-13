@@ -22,24 +22,18 @@ CREATE TABLE public.newsletter_activity_optouts (
 ALTER TABLE public.newsletter_activity_optouts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.newsletter_activity_optouts FROM PUBLIC,anon,authenticated,service_role;
 
--- Resolve only the source already bound to this recipient. The existing send
--- fence holds its evidence and the same recipient lock as activity withdrawal.
+-- Delivery and subscription authorization are enforced independently by the
+-- send fence. The tracking policy also honors prior unsubscribe-from-tracking requests.
 CREATE OR REPLACE FUNCTION public.newsletter_activity_allowed_internal(m public.email_messages)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT EXISTS(
   SELECT FROM public.newsletter_recipients r
-  JOIN public.newsletter_campaigns c ON c.id=r.campaign_id AND c.organization=m.organization AND c.unit_id=m.unit AND c.occasion=m.occasion
+  JOIN public.newsletter_campaigns c ON c.id=r.campaign_id AND c.organization=m.organization AND c.unit_id=m.unit
+   AND c.occasion IS NOT DISTINCT FROM m.occasion
   JOIN public.newsletter_delivery_activation a ON a.organization=c.organization AND a.activity_tracking_enabled
-  JOIN public.newsletter_runs run ON run.id=r.run_id AND run.campaign_id=c.id
-  LEFT JOIN public.form_newsletter_consents f ON f.order_id=r.order_id AND f.unit_id=c.unit_id
-   AND f.email_digest=r.email_digest AND to_jsonb(f.organizer_revision)=run.render_context->'organizerRevision'
-   AND f.activity_consent_version=1
-  LEFT JOIN public.newsletter_external_contacts e ON e.id=r.external_id AND e.unit_id=c.unit_id
-   AND e.email_digest=r.email_digest AND to_jsonb(e.organizer_revision)=run.render_context->'organizerRevision'
-   AND e.activity_consent_version=1
-  LEFT JOIN public.newsletter_activity_optouts opt ON opt.unit_id=c.unit_id AND opt.email_digest=r.email_digest
   WHERE m.message_kind='newsletter' AND r.message_id=m.message_id AND NOT r.test
-   AND coalesce(f.consented_at,e.activity_consented_at)>coalesce(opt.withdrawn_at,'-infinity'::timestamptz)
+   AND NOT EXISTS(SELECT FROM public.newsletter_activity_optouts opt
+    WHERE opt.unit_id=c.unit_id AND opt.email_digest=r.email_digest)
  );
 $$;
 REVOKE ALL ON FUNCTION public.newsletter_activity_allowed_internal(public.email_messages)

@@ -6415,7 +6415,6 @@
     "invalid": "Enter a valid value."
   },
   "FormNewsletter": {
-    "activityConsent": "I also agree to tracking newsletter opens and clicks on public links. I can turn off tracking at any time.",
     "featureTitle": "Newsletter signup",
     "featureDescription": "Lets you offer newsletter signup in the settings of individual order forms.",
     "title": "Newsletter",
@@ -6526,10 +6525,6 @@
     "automatic": "The remaining recipients will be queued automatically as capacity becomes available."
   },
   "NewsletterContacts": {
-    "activityUpdated": "Tracking consents updated: {}.",
-    "activityDate": "Tracking consent date",
-    "activitySource": "Tracking consent source",
-    "confirmActivity": "I have a record of separate activity tracking consent for the marked contacts.",
     "actions": "Actions",
     "export": "Export CSV",
     "email": "Email",

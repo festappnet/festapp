@@ -594,7 +594,8 @@ void main() {
     Map<String, dynamic>? deliveryQuery;
     Map<String, dynamic>? savedDraft;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
-      expect(input['occasionId'], 42);
+      expect(input['unitId'], 7);
+      expect(input.containsKey('occasionId'), isFalse);
       final data = switch (input['action']) {
         'list' => {
           'available': true,
@@ -635,11 +636,13 @@ void main() {
         'confirm' => {
           'id': input['campaignId'],
           'state': 'queued',
+          'canStop': true,
           'counts': {'pending': 7},
         },
         'status' => {
           'id': input['campaignId'],
           'state': 'queued',
+          'canStop': false,
           'counts': {++statusChecks == 1 ? 'sending' : 'unknown': 7},
         },
         'deliveryPage' => {
@@ -681,7 +684,7 @@ void main() {
       MaterialApp(
         builder: DependencyMaterialBridge.builder,
         home: Scaffold(
-          body: NewsletterDialog(occasionId: 42, unitId: 7, command: command),
+          body: NewsletterDialog(unitId: 7, command: command),
         ),
       ),
     );
@@ -819,9 +822,11 @@ void main() {
     expect(confirmation?['previewKey'], 'approved');
     expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
     expect(find.text(newsletterText('result_pending')), findsWidgets);
+    expect(find.text(newsletterText('stop')), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text(newsletterText('result_sending')), findsWidgets);
+    expect(find.text(newsletterText('stop')), findsNothing);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text(newsletterText('result_unknown')), findsWidgets);
@@ -855,6 +860,8 @@ void main() {
             'lastName': 'Nová, "Jr."',
             'consentedAt': '2025-03-20T00:00:00Z',
             'source': '=untrusted()',
+            'activityConsentedAt': '2025-03-20T00:00:00Z',
+            'activityConsentSource': 'Historical CSV',
           },
         ]),
       ),
@@ -996,7 +1003,7 @@ void main() {
       droppedFile(
         'contacts.csv',
         utf8.encode(
-          'email,consented_at,consent_source,Given,Family,Ignored\n'
+          'email,consented_at,consent_source,Given,Family,activity_consented_at\n'
           'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
         ),
       ),

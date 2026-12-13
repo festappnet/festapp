@@ -25,19 +25,12 @@ import '../single_data_grid/single_table_data_grid.dart';
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
 
 String newsletterContactsCsv(Iterable<Map<String, dynamic>> contacts) {
-  final includeActivity = contacts.any(
-    (contact) => contact['activityConsentedAt'] != null,
-  );
   final headers = [
     'email',
     'first_name',
     'last_name',
     'consented_at',
     'consent_source',
-    if (includeActivity) ...[
-      'activity_consented_at',
-      'activity_consent_source',
-    ],
   ];
   final formulaPrefix = RegExp(r'^[=+@\-\s\x00-\x1f\x7f-\x9f\uFEFF＝＋－＠]');
   String cell(Object? value) {
@@ -54,10 +47,6 @@ String newsletterContactsCsv(Iterable<Map<String, dynamic>> contacts) {
         cell(contact['lastName']),
         cell(contact['consentedAt']),
         cell(contact['source']),
-        if (includeActivity) ...[
-          cell(contact['activityConsentedAt']),
-          cell(contact['activityConsentSource']),
-        ],
       ],
   ]);
 }
@@ -70,8 +59,6 @@ enum _ContactColumn {
     'datum_souhlasu',
     'dátum_súhlasu',
   ]),
-  activityDate('activityDate', ['activity_consented_at']),
-  activitySource('activitySource', ['activity_consent_source']),
   source('consentSourceColumn', [
     'consent_source',
     'source',
@@ -143,8 +130,6 @@ class _NewsletterContact implements ITrinaRowModel {
         'lastName',
         'consentedAt',
         'source',
-        'activityConsentedAt',
-        'activityConsentSource',
       ])
         field: TrinaCell(value: data[field] ?? ''),
     },
@@ -313,12 +298,6 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
           'email': data['email'],
           'consentedAt': data['consentedAt'],
           'source': data['source'],
-          if (data['activityConsentedAt'] case final String date
-              when date.isNotEmpty) ...{
-            'activityConsentedAt': date,
-            'activityConsentSource': data['activityConsentSource'],
-            'activityConsentVersion': 1,
-          },
           'firstName': ?firstName,
           'lastName': ?lastName,
         });
@@ -373,10 +352,6 @@ class _NewsletterContactsDialogState extends State<NewsletterContactsDialog> {
         : 'NewsletterContacts.importResult'.tr(
             args: [result['added'].toString(), result['skipped'].toString()],
           );
-    if ((result['activityUpdated'] as int? ?? 0) > 0) {
-      _notice =
-          "$_notice ${'NewsletterContacts.activityUpdated'.tr(args: [result['activityUpdated'].toString()])}";
-    }
     try {
       await grid.reloadData();
     } catch (_) {
@@ -520,7 +495,6 @@ class _NewsletterContactImportDialogState
   final _columns = <_ContactColumn, int>{};
   var _busy = false;
   var _consentConfirmed = false;
-  var _activityConfirmed = false;
   String? _error;
   String? _fileName;
 
@@ -598,7 +572,6 @@ class _NewsletterContactImportDialogState
     _input.text = text;
     _fileName = name;
     _consentConfirmed = false;
-    _activityConfirmed = false;
     _readSheet();
   }
 
@@ -709,27 +682,10 @@ class _NewsletterContactImportDialogState
           !_validContactName(lastName)) {
         throw FormatException('invalidRow', null, index + 1);
       }
-      final rawActivityDate = valueAt(row, _ContactColumn.activityDate);
-      final activitySource = valueAt(row, _ContactColumn.activitySource);
-      final activityDate = rawActivityDate == null
-          ? null
-          : _consentDate(rawActivityDate);
-      if ((rawActivityDate != null || activitySource != null) &&
-          (!_activityConfirmed ||
-              activityDate == null ||
-              activityDate.isAfter(now) ||
-              activitySource == null ||
-              activitySource.runes.length > 200)) {
-        throw FormatException('invalidRow', null, index + 1);
-      }
       contacts.add({
         'email': email,
         'consentedAt': date.toIso8601String(),
         'source': source,
-        if (activityDate != null && activitySource != null) ...{
-          'activityConsentedAt': activityDate.toIso8601String(),
-          'activityConsentSource': activitySource,
-        },
         'firstName': ?firstName,
         'lastName': ?lastName,
       });
@@ -778,7 +734,6 @@ class _NewsletterContactImportDialogState
                           (key, value) => key == field || value == index,
                         );
                         if (index >= 0) _columns[field] = index;
-                        _activityConfirmed = false;
                       });
                     },
               items: [
@@ -865,7 +820,6 @@ class _NewsletterContactImportDialogState
                 onChanged: (_) {
                   _fileName = null;
                   _consentConfirmed = false;
-                  _activityConfirmed = false;
                   _readSheet();
                 },
                 minLines: 3,
@@ -898,17 +852,6 @@ class _NewsletterContactImportDialogState
                   labelText: newsletterContactsText('source'),
                 ),
               ),
-              if (_columns.containsKey(_ContactColumn.activityDate) ||
-                  _columns.containsKey(_ContactColumn.activitySource))
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(newsletterContactsText('confirmActivity')),
-                  value: _activityConfirmed,
-                  onChanged: _busy
-                      ? null
-                      : (value) =>
-                            setState(() => _activityConfirmed = value == true),
-                ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(newsletterContactsText('confirmConsent')),

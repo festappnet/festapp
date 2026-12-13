@@ -33,8 +33,10 @@ BEGIN
    coalesce(m.tracking_policy,'disabled') tracking_policy,delivery.state
   FROM public.newsletter_recipients r
   LEFT JOIN public.email_messages m ON m.message_id=r.message_id
-   AND m.message_kind='newsletter' AND m.organization=c.organization AND m.occasion=c.occasion AND m.unit=c.unit_id
-  LEFT JOIN eshop.orders ord ON ord.id=r.order_id AND ord.occasion=c.occasion
+   AND m.message_kind='newsletter' AND m.organization=c.organization AND m.occasion IS NOT DISTINCT FROM c.occasion AND m.unit=c.unit_id
+  LEFT JOIN eshop.orders ord ON ord.id=r.order_id AND ord.form=ANY(c.form_ids)
+   AND EXISTS(SELECT FROM public.occasions source WHERE source.id=ord.occasion
+    AND source.unit=c.unit_id AND source.organization=c.organization)
   LEFT JOIN LATERAL (
    SELECT contact.email FROM public.newsletter_frozen_contact_internal(c,p_identity,r.order_id,r.external_id) contact
    WHERE r.message_id IS NULL AND r.skipped_at IS NULL AND p_identity IS NOT NULL
@@ -64,7 +66,7 @@ BEGIN
  SELECT * INTO r FROM public.newsletter_recipients WHERE id=p_recipient AND campaign_id=c.id AND NOT test;
  IF NOT FOUND OR c.state='draft' THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_recipient_missing'; END IF;
  SELECT * INTO m FROM public.email_messages WHERE message_id=r.message_id AND message_kind='newsletter'
-  AND organization=c.organization AND occasion=c.occasion AND unit=c.unit_id;
+  AND organization=c.organization AND occasion IS NOT DISTINCT FROM c.occasion AND unit=c.unit_id;
  IF m.message_id IS NOT NULL THEN RETURN public.email_delivery_detail_internal(m); END IF;
  RETURN jsonb_build_object('message',jsonb_build_object('state',public.newsletter_recipient_state_internal(c,r,m),
   'tracking_policy','disabled'),'attempts','[]'::jsonb,'events','[]'::jsonb);
