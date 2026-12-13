@@ -5,7 +5,7 @@ import PostalMime, { decodeWords } from 'postal-mime';
 import { gmailLabels, gmailState, readArchiveMessages, type ArchiveFiles } from './mbox';
 import { parseInbound, UUID } from '../worker/mail';
 
-type Source = ArchiveFiles & { source: string; recipient: string; expectedCount?: number };
+type Source = ArchiveFiles & { source: string; recipient: string; expectedCount?: number; archiveLabels?: string[] };
 type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes: Source[] };
 type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
@@ -89,7 +89,14 @@ async function readReceipts(destination: Destination, recipient: string, mailbox
   return { verified, conflicts };
 }
 
-async function writeMessage(destination: Destination, recipient: string, mailboxId: string, message: ArchiveMessage) {
+// Imported Sent and Draft labels also affect recipient history. Keep annotations display-only.
+function isArchiveLabel(value: unknown) {
+  if (typeof value !== 'string' || !value || value !== value.trim() || value.length > 120 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return false;
+  const state = gmailState([value]);
+  return state.folder === 'archive' && state.read && !state.starred;
+}
+
+async function writeMessage(destination: Destination, recipient: string, mailboxId: string, message: ArchiveMessage, archiveLabels: string[] = []) {
   const { raw, bytes, parsed, labels, sourceKey, rawSha256, sourceThread } = message;
   const state = gmailState(labels);
   const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
@@ -108,7 +115,7 @@ async function writeMessage(destination: Destination, recipient: string, mailbox
   return destination.send<{ id?: string; duplicate?: boolean; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId,
     bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],
     recipient, rawKey, rawSize: raw.length, rawSha256, digest: transportDigest, sourceKey,
-    sourceThread, gmailLabels: labels, attachments: files });
+    sourceThread, gmailLabels: [...new Set([...labels, ...archiveLabels])], attachments: files });
 }
 
 async function run() {
@@ -128,6 +135,10 @@ async function run() {
   for (const source of manifest.mailboxes) {
     const sourceAddress = source.source.trim().toLowerCase();
     const recipient = source.recipient.trim().toLowerCase();
+    if (source.archiveLabels !== undefined && (!Array.isArray(source.archiveLabels) ||
+        source.archiveLabels.length > 20 || !source.archiveLabels.every(isArchiveLabel))) {
+      throw new Error('Neplatné doplňkové štítky archivu.');
+    }
     const files = [source.mbox ?? [], source.eml ?? []];
     if (files.some((paths) => !Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path.trim()))
       || files.every((paths) => paths.length === 0)) throw new Error('Schránka vyžaduje seznam souborů MBOX nebo EML.');
@@ -183,7 +194,7 @@ async function run() {
         if (keys.get(item.sourceKey) !== item.rawSha256) throw new Error(`Export schránky ${summary.mailbox} se od kontroly změnil.`);
         seen++;
         if (alreadyImported.has(item.sourceKey)) continue;
-        const result = await writeMessage(destination, recipient, target.mailboxId, item);
+        const result = await writeMessage(destination, recipient, target.mailboxId, item, source.archiveLabels);
         if (!result.id || result.quotaExceeded) {
           throw new Error(`Zprávu ve schránce ${summary.mailbox} nelze uložit. Prověřte kvótu a audit importu.`);
         }
