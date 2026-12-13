@@ -1279,9 +1279,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                       true,
                                                                   child: Container(
                                                                       constraints: BoxConstraints(
-                                                                          maxWidth: provider.singleLine
-                                                                              ? double.infinity
-                                                                              : (_documentWidth - 72).clamp(80.0, 600.0)),
+                                                                          maxWidth: (_documentWidth - 72).clamp(80.0, 600.0)),
                                                                       padding: const EdgeInsets
                                                                           .symmetric(
                                                                           horizontal:
@@ -1301,7 +1299,7 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
                                                                             Text('@', textScaler: TextScaler.noScaling,
                                                                                 style: style.copyWith(color: colors.primary, fontWeight: FontWeight.normal)),
                                                                             const SizedBox(width: 4),
-                                                                            Flexible(child: Text(sample, softWrap: !provider.singleLine, textScaler: TextScaler.noScaling, style: style.copyWith(color: colors.onSurface))),
+                                                                            Flexible(child: Text(sample, softWrap: true, textScaler: TextScaler.noScaling, style: style.copyWith(color: colors.onSurface))),
                                                                             const SizedBox(width: 4),
                                                                             const Icon(Icons.info_outline, size: 14),
                                                                           ]))));
@@ -1474,7 +1472,8 @@ class _RichHtmlEditorState extends State<RichHtmlEditor> {
             ? entry.example
             : entry?.label ?? token.code;
         // The variable chip includes the @, the info icon and their spacing.
-        content += measure('@$sample', TextScaler.noScaling) + 32;
+        content += (measure('@$sample', TextScaler.noScaling) + 32)
+            .clamp(0, (_documentWidth - 72).clamp(80.0, 600.0));
       }
       if (content + 12 > width) width = content + 12;
     }
