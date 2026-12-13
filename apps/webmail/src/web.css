@@ -233,7 +233,7 @@ textarea { min-height: 80px; resize: vertical; }
 .compose-modal .editor-shell, .compose-modal .editor-content, .compose-modal .tiptap { flex: 1 0 auto; }
 .composer input[type=datetime-local] { width: auto; }
 .composer output { font-size: 12px; color: var(--muted); }
-.align-start { justify-self: start; }
+.align-start { justify-self: start; align-self: flex-start; }
 .editor-shell { border: 1px solid var(--control-line); border-radius: 8px; overflow: hidden; }
 .editor-shell:has(.tiptap:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
 .editor-shell .tiptap:focus-visible { outline: none; }
@@ -250,7 +250,13 @@ textarea { min-height: 80px; resize: vertical; }
   .mobile-only { display: inline-block; }
   .compose-controls button { min-height: 44px; }
   .compose-controls button { min-width: 44px; }
-  .compose-dock.compose-modal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .compose-dock.compose-modal { grid-template-columns: minmax(0, 1fr); }
+  .compose-modal:has(> .minimized:not([hidden]) ~ .minimized:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .compose-modal:has(> .minimized:not([hidden]) ~ .minimized:not([hidden]) ~ .minimized:not([hidden])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .message-list thead, .message-list .message-sender, .message-list .message-date { display: none; }
   .message-list td { padding-inline: 4px; }
   .message-list .message-control { width: 33px; }
