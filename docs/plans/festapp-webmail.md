@@ -84,7 +84,7 @@ Našeptávání hledá jméno i samostatné příjmení bez ohledu na diakritiku
 
 Velehrad používá název AV pošta nastavený v `WEBMAIL_BRAND_NAME` na své produkční větvi. Název se promítne do přihlášení, záhlaví a titulku karty. Při psaní zůstává na desktopu dostupný seznam nebo čtená zpráva. Editor je na desktopu ukotvený vpravo dole. Kliknutím na jeho pruh s předmětem se zvětší nebo vrátí do původní velikosti. Rozpracované koncepty mají vlastní stav a průběžné ukládání. Na mobilu se aktivní editor otevře přes celou obrazovku a sbalené koncepty jsou dostupné ze spodní lišty.
 
-Celý pruh sbaleného konceptu otevře příslušnou zprávu v její předchozí velikosti. Ověření pokrývá obnovení místa psaní, přepínání mezi koncepty, změnu velikosti jedním kliknutím kamkoli na pruh s předmětem na desktopu a dostupné cíle pro dotyk na úzkém mobilním displeji.
+Celý pruh sbaleného konceptu otevře příslušnou zprávu v její předchozí velikosti. Maximalizovaný koncept vyplní celé okno, editor využije volnou výšku a akce zůstanou v dolní liště. Sbalené koncepty stejné schránky zůstanou v liště i pod otevřeným konceptem. Kliknutím na jiný koncept se okna přepnou a každé zachová svůj text i velikost. Ověření pokrývá obnovení místa psaní, přepínání mezi koncepty, změnu velikosti jedním kliknutím kamkoli na pruh s předmětem na desktopu a dostupné cíle pro dotyk na úzkém mobilním displeji.
 
 Z barev konfigurace používá Pošta primární odstín pro tlačítka a záhlaví konceptů, akcent pro označené zprávy a teplý odstín pro upozornění. Jemný podklad a neutrální dělicí čáry pomáhají odlišit navigaci, seznam a editor. Pole, aktivní složka a klávesový fokus mají samostatně ověřený kontrast.
 

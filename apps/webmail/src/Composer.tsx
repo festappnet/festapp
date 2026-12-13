@@ -23,7 +23,7 @@ const LocalImage = Image.extend({
 type Conflict = { conflict: true; current: Message | null };
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
-  mode: DraftMode; restoreMode: OpenDraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void;
+  mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
   mobile: boolean;
 };
 const recoveryEpochs = new Map<string, number>();
@@ -50,7 +50,7 @@ export function clearRecoveries(userId: string) {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modal, visible, modeChanged, mobile }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState(restored ?? initial);
@@ -75,7 +75,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const imagePreviews = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-  const headingId = useId();
+  const localHeadingId = useId();
+  const headingId = modalTitleId ?? localHeadingId;
   const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
@@ -101,7 +102,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     const target = previous?.isConnected && !previous.matches(':disabled') ? previous :
       initial.subject || initial.text ? heading.current : recipientInputs.current.to;
     target?.focus({ preventScroll: true });
-  }, [visible, minimized, modal, initial.subject, initial.text]);
+  }, [visible, minimized, modalTitleId, initial.subject, initial.text]);
 
   function update(partial: Partial<Message>) {
     if (!isActive()) return;
@@ -347,8 +348,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     modeChanged(mode === 'expanded' ? 'docked' : 'expanded');
   }
 
-  return <section className={`draft-window ${mode}`} hidden={!visible} role={modal ? 'dialog' : undefined}
-    aria-labelledby={headingId} aria-modal={modal || undefined} onKeyDown={(event) => {
+  return <section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
       if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         minimize();
@@ -379,7 +379,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       <div className="compose-controls">
         {!minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
           aria-controls={bodyId} aria-expanded={true} onClick={minimize}>−</button>}
-        <button type="button" className="quiet" aria-label={m.close()} title={m.close()} disabled={sending || uploading || closing} onClick={() => void saveAndClose()}>×</button>
+        <button type="button" className="quiet" aria-label={minimized ? m.closeNamedDraft({ subject: title }) : m.close()}
+          title={minimized ? m.closeNamedDraft({ subject: title }) : m.close()} disabled={sending || uploading || closing}
+          onClick={() => void saveAndClose()}>×</button>
       </div>
     </header>
     <div className="compose-body" id={bodyId} hidden={minimized}>
@@ -410,7 +412,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         }}>{m.link()}</button>
         <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
       </div>
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} className="editor-content" />
     </div>
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = ''; }} />
     <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ''; }} />

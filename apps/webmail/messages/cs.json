@@ -261,6 +261,7 @@
   "minimizeDraft": "Sbalit koncept",
   "restoreNamedDraft": "Zmenšit koncept {subject}",
   "expandNamedDraft": "Zvětšit koncept {subject}",
+  "closeNamedDraft": "Zavřít koncept {subject}",
   "openNamedDraft": "Otevřít koncept {subject}",
   "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít.",
   "removeRecipient": "Odebrat {email}",
