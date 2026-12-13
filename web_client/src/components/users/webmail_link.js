@@ -14,7 +14,7 @@ function sessionIdentity(session, userId) {
     } catch { return null; }
 }
 
-export async function webmailLauncher(userId, organization) {
+export async function webmailLauncher(userId, organization, { allowAdministration = false } = {}) {
     if (!AppConfig.webmailEnabled || !SupabaseService.isCanonicalBackend || !userId) return null;
     const origin = AppConfig.webmailOrigin;
     const client = SupabaseService.getClient();
@@ -24,8 +24,11 @@ export async function webmailLauncher(userId, organization) {
     const sessionId = sessionIdentity(initial?.session, userId);
     if (authError || !sessionId) return null;
     const { data, error } = await client.rpc('webmail', { p_action: 'context' });
-    if (error || !current() || !data?.organizations?.some(row => row.id === organization && row.enabled === true) ||
-        !data.mailboxes?.some(box => box.organization === organization)) return null;
+    const settings = data?.organizations?.find(row => row.id === organization && row.enabled === true);
+    if (error || !current() || !settings) return null;
+    const hasMailbox = data.mailboxes?.some(box => box.organization === organization);
+    const admin = !hasMailbox && allowAdministration && settings.admin === true;
+    if (!hasMailbox && !admin) return null;
 
     const confirmed = await client.auth.getSession();
     if (confirmed.error || sessionIdentity(confirmed.data?.session, userId) !== sessionId) return null;
@@ -33,7 +36,7 @@ export async function webmailLauncher(userId, organization) {
     return () => {
         if (!current()) return;
         // The popup must be created synchronously inside the user's click.
-        const popup = window.open(`${origin}/?festapp=1`, '_blank');
+        const popup = window.open(`${origin}/?festapp=1${admin ? '&view=admin' : ''}`, '_blank');
         if (!popup) return;
         let stopped = false;
         const matches = session => !stopped && current() && sessionIdentity(session, userId) === sessionId;
