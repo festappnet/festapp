@@ -2,6 +2,10 @@
 
 Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Nové tabulky patří do privátního schématu `mail`. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
 
+## Návrat do schránky
+
+Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlížeči vrátíte do naposledy použité schránky a složky v dané organizaci. Odkaz na konkrétní schránku má přednost. Pokud ke schránce už nemáte přístup, otevře se první dostupná schránka. Pokud uložená složka zmizela, otevře se složka Doručené.
+
 ## Sestavení a kontrola
 
 ```sh
