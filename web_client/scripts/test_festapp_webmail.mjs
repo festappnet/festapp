@@ -22,6 +22,7 @@ const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
+const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
@@ -35,7 +36,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server) } : {}) }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
     if (pathname === '/auth/v1/token') {
       unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
@@ -254,6 +255,8 @@ try {
   catch { assert.fail(`Dedicated login did not render its Festapp link: ${await direct.locator('body').innerText()}`); }
   assert.equal(await direct.getByRole('combobox', { name: 'Organizace' }).count(), 0);
   assert.equal(await direct.getByLabel('Heslo').count(), 0);
+  assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
+  if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
   await direct.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
@@ -270,6 +273,8 @@ try {
   await source.getByRole('button', { name: 'Pošta' }).click();
   const mail = await popover;
   await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
+  if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;

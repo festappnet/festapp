@@ -25,7 +25,7 @@ export type AdminData = {
     members: { userId: string; email?: string; manage: boolean; sendAs: string[] }[] }[];
 };
 export type Context = { mailboxes: Mailbox[]; organizations: Organization[] };
-export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string };
+export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
 export async function connect(fromFestapp = false) {

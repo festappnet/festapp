@@ -47,7 +47,7 @@ export async function mountWebmailEntry(root) {
         openLogin();
         return dispose;
     }
-    const launch = !error && await webmailLauncher(data?.session?.user?.id, AppConfig.organization).catch(() => null);
+    const launch = !error && await webmailLauncher(data?.session?.user?.id, AppConfig.organization, { allowAdministration: true }).catch(() => null);
     if (!root.contains(action)) return dispose;
     if (!launch) {
         action.replaceWith(Object.assign(document.createElement('p'), { textContent: text.unavailable }));

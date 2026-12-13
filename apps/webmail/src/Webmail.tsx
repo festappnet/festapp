@@ -10,6 +10,7 @@ import { clearRecoveries, Composer, recoveries } from './Composer';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 import { festappSession } from './festappSession';
+import { mailTheme } from './theme';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -44,7 +45,7 @@ function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
     if (body) setHeight(Math.min(1600, Math.max(100, body.scrollHeight + 20)));
   }
   return <iframe className="mail-body" title={m.messageContent()} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" height={height} onLoad={showHeight}
-    srcDoc={`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>body{font:15px/1.5 system-ui;color:#17283b;overflow-wrap:anywhere;margin:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}a{color:#145dcc}</style>${safe}`} />;
+    srcDoc={`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>body{font:15px/1.5 system-ui;color:CanvasText;overflow-wrap:anywhere;margin:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}a{color:LinkText}</style>${safe}`} />;
 }
 
 async function download(api: MailApi, mail: Message, attachment: Attachment) {
@@ -300,6 +301,17 @@ function MailSession() {
     void connect(fromFestapp).then((server) => { if (live) setConnection(server); }).catch((reason) => { if (live) reportError(reason); });
     return () => { live = false; };
   }, []);
+  useLayoutEffect(() => {
+    const palette = mailTheme(connection?.tenant?.palette);
+    if (!palette) return;
+    const root = document.documentElement;
+    for (const [name, value] of Object.entries(palette)) root.style.setProperty(name, value);
+    root.dataset.mailTheme = '';
+    return () => {
+      for (const name of Object.keys(palette)) root.style.removeProperty(name);
+      delete root.dataset.mailTheme;
+    };
+  }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
   return search.get('festapp') === '1'
