@@ -344,10 +344,6 @@ test('HTTP and MCP SQL: configure, quote and correct an order contribution with 
  }});
  const {f,made}=s;
  const scope={occasionId:f.occasion,formId:made.formId};
- const fixed={basis:'fixed',presentation:'both',presets:[50,100,150],max:200,step:10,allowCustom:true,defaultLevel:100};
- const contribution={...fixed,currencyProfiles:{EUR:{...fixed,presets:[5,10,15],max:20,step:1,defaultLevel:10}}};
- const field={type:'contribution',title:'Support the workshop',description:null,order:20,is_required:true,is_hidden:false,is_ticket_field:false,data:{contribution}};
- const save={occasionId:f.occasion,commandId:randomUUID(),form:formPatch(made.authoring,{form_fields:[field]})};
  const readScopes=[READ_SCOPE,'festapp:forms:read','festapp:orders:read'];
  const writeScopes=[...readScopes,'festapp:forms:write','festapp:orders:write','festapp:orders:create'];
  const credentials=async(scopes,mcp=false)=>{
@@ -366,6 +362,16 @@ test('HTTP and MCP SQL: configure, quote and correct an order contribution with 
   assert.equal(reply?.ok,true,JSON.stringify(reply));
   return reply.data;
  };
+ const saveTool=(await sdk.listTools()).tools.find(tool=>tool.name==='festapp_forms_save');
+ const dataSchema=saveTool.inputSchema.properties.form.properties.form_fields.items.properties.data.anyOf[0];
+ const settingsSchema=dataSchema.properties.contribution;
+ const [fixed]=settingsSchema.examples;
+ assert.match(saveTool.description,/is_ticket_field false/);
+ assert.match(settingsSchema.properties.presets.description,/distinct ascending/);
+ assert.equal(fixed.basis,'fixed');
+ const contribution={...fixed,currencyProfiles:{EUR:{...fixed,presets:[5,10,15],max:20,step:1,defaultLevel:10}}};
+ const field={type:'contribution',title:'Support the workshop',description:null,order:20,is_required:true,is_hidden:false,is_ticket_field:false,data:{contribution}};
+ const save={occasionId:f.occasion,commandId:randomUUID(),form:formPatch(made.authoring,{form_fields:[field]})};
  const saved=await mcp('festapp_forms_save',save);
  assert.deepEqual(await s.invoke('forms.save',save),saved);
  const form=await s.invoke('forms.inspect',scope);
@@ -426,4 +432,13 @@ test('HTTP and MCP SQL: configure, quote and correct an order contribution with 
  assert.equal(Number(final.payment.amount),Number(made.authoring.products[0].price));
  await assert.rejects(s.command('orders.update',{...target,expectedRevision:final.revision,changes:{contributionAmount:'50'}}),
   error=>error.code==='CONTRIBUTION_EDIT_UNAVAILABLE');
+
+ const percent={presentation:'both',basis:'percent',allowCustom:false,presets:[5,10,15],max:20,step:1,defaultLevel:10};
+ await mcp('festapp_forms_save',{occasionId:f.occasion,commandId:randomUUID(),
+  form:formPatch(form.authoring,{form_fields:[{...field,id:storedField.id,is_required:false,data:{contribution:percent}}]}),
+ });
+ const editedForm=(await s.invoke('forms.inspect',scope)).authoring;
+ const editedField=editedForm.fields.find(row=>row.id===storedField.id);
+ assert.deepEqual(editedField.data.contribution,percent);
+ assert.equal(editedField.is_required,false);
 });
