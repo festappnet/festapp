@@ -4,7 +4,7 @@
     {
       "Sid": "SendVerifiedVelehradMailboxMessages",
       "Effect": "Allow",
-      "Action": "ses:SendEmail",
+      "Action": ["ses:SendEmail", "ses:SendRawEmail"],
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:identity/absolventskyvelehrad.cz",
         "arn:aws:ses:eu-central-1:274371802740:identity/*@absolventskyvelehrad.cz",
