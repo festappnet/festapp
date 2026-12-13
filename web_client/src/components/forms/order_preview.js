@@ -67,8 +67,18 @@ export class OrderPreview {
                     <input type="checkbox" class="form-check-input" id="newsletter-opt-in">
                     <label class="form-check-label" for="newsletter-opt-in">${consent}</label>
                 </div>
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="newsletter-activity-opt-in" disabled>
+                    <label class="form-check-label" for="newsletter-activity-opt-in">${LocalizationService.tr('FormNewsletter.activityConsent')}</label>
+                </div>
                 <a href="${privacyUrl}" target="_blank" rel="noopener noreferrer">${LocalizationService.tr('FormNewsletter.privacy')}</a>
             `.toString();
+            const signup = overlay.querySelector('#newsletter-opt-in');
+            const activity = overlay.querySelector('#newsletter-activity-opt-in');
+            signup.addEventListener('change', () => {
+                activity.disabled = !signup.checked;
+                if (!signup.checked) activity.checked = false;
+            });
         }
         const paymentOptions = { ...formPaymentOptions(formModel.payments, isEmbed() ? 'embed' : 'web'), hasTickets: data.hasTickets };
         const paymentSubmit = overlay.querySelector('.btn-submit-order');
@@ -184,6 +194,7 @@ export class OrderPreview {
                  } : null, newsletterAvailable && overlay.querySelector('#newsletter-opt-in')?.checked ? {
                      version: 1, unitId: identity.unitId, organizerRevision: identity.revision,
                      privacyUrl, locale: LocalizationService.currentLocale,
+                     ...(overlay.querySelector('#newsletter-activity-opt-in')?.checked ? {activityConsentVersion: 1} : {}),
                  } : null);
             };
         }

@@ -105,6 +105,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Timer? _statusTimer;
   int _statusGeneration = 0;
   bool _checkingStatus = false;
+  bool _deliveryHistoryOpen = false;
   String? _testState;
 
   static const _activeDelivery = {
@@ -156,7 +157,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
 
   void _scheduleStatus() {
     _statusTimer?.cancel();
-    if (_busy || _checkingStatus) return;
+    if (_busy || _checkingStatus || _deliveryHistoryOpen) return;
     if (_testInFlight || _campaignInFlight) {
       final onlyWaiting =
           !_testInFlight &&
@@ -866,6 +867,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     ],
   );
 
+  Future<void> _showDeliveryHistory() async {
+    final campaignId = _campaign['id'] as String;
+    _deliveryHistoryOpen = true;
+    _statusTimer?.cancel();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => EmailDeliveryHistory(
+          campaignId: campaignId,
+          refreshInterval: Duration(seconds: _campaignInFlight ? 5 : 30),
+          read: (action, params) => _command(action, params),
+        ),
+      );
+    } finally {
+      _deliveryHistoryOpen = false;
+      if (mounted) _scheduleStatus();
+    }
+  }
+
   Widget _delivery(
     List<Map<String, dynamic>> forms,
     List<Map<String, dynamic>> senders,
@@ -896,19 +916,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(
-              onPressed: () {
-                final campaignId = _campaign['id'] as String;
-                showDialog<void>(
-                  context: context,
-                  builder: (_) => EmailDeliveryHistory(
-                    campaignId: campaignId,
-                    refreshInterval: Duration(
-                      seconds: _campaignInFlight ? 5 : 30,
-                    ),
-                    read: (action, params) => _command(action, params),
-                  ),
-                );
-              },
+              onPressed: _showDeliveryHistory,
               icon: const Icon(Icons.history),
               label: Text(EmailDeliveryStrings.history),
             ),

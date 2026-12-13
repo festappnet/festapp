@@ -74,6 +74,9 @@ const importFields = [
   "consentedAt",
   "firstName",
   "lastName",
+  "activityConsentedAt",
+  "activityConsentSource",
+  "activityConsentVersion",
 ];
 
 const editFields = [

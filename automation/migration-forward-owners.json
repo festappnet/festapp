@@ -2398,6 +2398,43 @@
           "public.newsletter_command(uuid,bigint,text,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261213021000_newsletter_activity_tracking.sql",
+      "active": true,
+      "header": "-- Record distinct newsletter activity consent and select a policy at the existing send fence.",
+      "sources": [
+        "newsletter/activity_tracking.sql",
+        "eshop_forms/newsletter_consent.sql",
+        "newsletter/external_contacts.sql",
+        "newsletter/delivery.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "eshop_forms/newsletter_consent.sql": [
+          "capture_form_newsletter_consent_internal"
+        ],
+        "newsletter/external_contacts.sql": [
+          "newsletter_external_command_internal"
+        ],
+        "newsletter/delivery.sql": [
+          "get_newsletter_render_context"
+        ],
+        "emails/email_queue.sql": [
+          "begin_email_send"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_forms/newsletter_consent.sql": [
+          "public.capture_form_newsletter_consent_internal(bigint,jsonb)"
+        ],
+        "newsletter/external_contacts.sql": [
+          "public.newsletter_external_command_internal(uuid,bigint,jsonb,text,jsonb)"
+        ],
+        "newsletter/delivery.sql": [
+          "public.get_newsletter_render_context(uuid,uuid)"
+        ]
+      }
     }
   ]
 }

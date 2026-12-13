@@ -32,6 +32,8 @@ export type NewsletterContext = {
   privacyUrls: string[];
   customSender?: boolean;
   senderChallenge?: string | null;
+  trackAction?: boolean;
+  activityAllowed?: boolean;
 };
 
 const copy: Record<string, [string, string, string]> = {
@@ -188,6 +190,7 @@ function newsletterLayoutHtml(
   draft: NewsletterDraft,
   label: string,
   content: string,
+  trackAction: boolean,
 ): string {
   const images = draft.images ?? [];
   const layout = draft.layout ?? "classic";
@@ -203,9 +206,9 @@ function newsletterLayoutHtml(
     )
   }>${label}</p>`;
   const cta = draft.action
-    ? `<p style="margin:16px 0 4px"><a href="${
-      escapeEmailHtml(draft.action.url)
-    }" ${
+    ? `<p style="margin:16px 0 4px"><a${
+      trackAction ? "" : " ses:no-track"
+    } href="${escapeEmailHtml(draft.action.url)}" ${
       colorAttributes(
         `${layout}Action`,
         "display:inline-block;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none;",
@@ -274,7 +277,7 @@ export function renderNewsletter(
     return url?.protocol === "https:" && !url.username && !url.password;
   });
   const linkHtml = privacyUrls.map((url) =>
-    `<a href="${escapeEmailHtml(url)}" ${
+    `<a ses:no-track href="${escapeEmailHtml(url)}" ${
       colorAttributes("link")
     }>${privacy}</a>`
   ).join(" · ");
@@ -283,10 +286,29 @@ export function renderNewsletter(
     "font-weight:600;text-decoration:underline;",
   );
   const unsubscribeHtml = unsubscribe
-    ? `<a href="${
+    ? `<a ses:no-track href="${
       escapeEmailHtml(unsubscribe)
     }" ${unsubscribeStyle}>${unsubscribeLabel}</a>`
     : `<span ${unsubscribeStyle}>${unsubscribeLabel}</span>`;
+  const activityUrl = context.activityAllowed && unsubscribe
+    ? new URL(unsubscribe)
+    : null;
+  activityUrl?.searchParams.set("scope", "activity");
+  const activityLabel = ({
+    en: "Disable activity tracking",
+    cs: "Vypnout měření aktivity",
+    sk: "Vypnúť meranie aktivity",
+    de: "Aktivitätsmessung deaktivieren",
+    es: "Desactivar el seguimiento de actividad",
+    pl: "Wyłącz pomiar aktywności",
+    uk: "Вимкнути відстеження активності",
+  } as Record<string, string>)[context.locale.toLowerCase().split(/[-_]/)[0]] ??
+    "Disable activity tracking";
+  const activityHtml = activityUrl
+    ? `<a ses:no-track href="${escapeEmailHtml(activityUrl.href)}" ${
+      colorAttributes("link")
+    }>${activityLabel}</a>`
+    : "";
   const organizer = escapeEmailHtml(context.organizer);
   const contact = escapeEmailHtml(context.replyTo);
   const footer =
@@ -294,11 +316,11 @@ export function renderNewsletter(
     `<div ${
       colorAttributes("divider", "border-top:1px solid;padding-top:12px;")
     }>` +
-    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a href="mailto:${contact}" ${
+    `<p style="margin:0 0 8px"><strong>${organizer}</strong><br><a ses:no-track href="mailto:${contact}" ${
       colorAttributes("link")
     }>${contact}</a></p>` +
     `<p style="margin:0">${
-      [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
+      [linkHtml, unsubscribeHtml, activityHtml].filter(Boolean).join(" · ")
     }</p></div></div>`;
   const text = [
     newsletterLabel,
@@ -307,6 +329,7 @@ export function renderNewsletter(
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),
     unsubscribe ? `${unsubscribeLabel}: ${unsubscribe}` : unsubscribeLabel,
+    ...(activityUrl ? [`${activityLabel}: ${activityUrl.href}`] : []),
   ].join("\n\n");
   // The authored wrapper owns message insets. Keep an inset for
   // wrapperless newsletters as part of the layout.
@@ -324,7 +347,12 @@ export function renderNewsletter(
       template: {
         id: null,
         subject: draft.subject,
-        html: newsletterLayoutHtml(draft, newsletterLabel, paragraphs),
+        html: newsletterLayoutHtml(
+          draft,
+          newsletterLabel,
+          paragraphs,
+          context.trackAction === true,
+        ),
       },
       wrapper: { html: wrapper },
     },

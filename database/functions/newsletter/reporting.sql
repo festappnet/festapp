@@ -25,7 +25,10 @@ BEGIN
  WITH matching AS MATERIALIZED (
   SELECT r.id,m.message_id,'newsletter'::text message_kind,recipient.address recipient,
    r.order_id,ord.order_symbol,
-   coalesce(m.complained_at,m.bounced_at,m.clicked_at,m.opened_at,m.delivered_at,m.accepted_at,r.skipped_at,m.created_at,c.queued_at) created_at,
+   coalesce((
+    SELECT max(e.provider_time) FROM public.email_delivery_events e
+    WHERE e.message_id=m.message_id AND e.event_type=delivery.state
+   ),m.complained_at,m.bounced_at,m.clicked_at,m.opened_at,m.delivered_at,m.accepted_at,r.skipped_at,m.created_at,c.queued_at) created_at,
    m.accepted_at,m.delivered_at,m.opened_at,m.clicked_at,m.bounced_at,m.complained_at,
    coalesce(m.tracking_policy,'disabled') tracking_policy,delivery.state
   FROM public.newsletter_recipients r

@@ -637,7 +637,7 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   const unsubscribeStyle = 'class="festapp-newsletter-link" style="font-weight:600;text-decoration:underline;color:#1a4c86" data-festapp-dark-style="color:#a1c8ee"';
   assertEquals(sent.html, preview.html.replace(
     `<span ${unsubscribeStyle}>Odhlásit odběr</span>`,
-    `<a href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
+    `<a ses:no-track href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
   ));
   assert(preview.html.indexOf(">Newsletter") < preview.html.indexOf("Další odstavec"));
   assert(preview.html.indexOf("Další odstavec") < preview.html.indexOf("Orchestr"));
@@ -745,8 +745,14 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
   const delivered = renderNewsletter(gallery, context, prepared.to, unsubscribe);
   assertEquals(delivered.html, photoStrip.html.replace(
     /<span (class="festapp-newsletter-link"[^>]+)>Odhlásit odběr<\/span>/,
-    `<a href="${unsubscribe}" $1>Odhlásit odběr</a>`,
+    `<a ses:no-track href="${unsubscribe}" $1>Odhlásit odběr</a>`,
   ));
+  const tracked = renderNewsletter(gallery, { ...context, activityAllowed: true, trackAction: true }, prepared.to, unsubscribe);
+  assert(tracked.html.includes(`<a href="${action.url}"`));
+  assert(tracked.html.includes(`<a ses:no-track href="${unsubscribe}"`));
+  assert(tracked.html.includes('href="https://example.invalid/unsubscribe?scope=activity"'));
+  assert(tracked.html.includes('ses:no-track href="mailto:'));
+  assert(photoStrip.html.includes(`<a ses:no-track href="${action.url}"`));
   const authored = renderNewsletter(gallery, {
     ...context,
     wrapperHtml: '<!doctype html><html><head><title>Organizer</title></head><body style="margin:8px">{{content}}</body></html>',
@@ -758,7 +764,10 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
 
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {
   const challenge = "d".repeat(48);
-  const newsletterConfig = { ...config, newsletterSet: "newsletter-fixture", newsletterSender: "newsletter@news.example.invalid" };
+  const newsletterConfig = {
+    ...config, newsletterSet: "newsletter-fixture", newsletterSender: "newsletter@news.example.invalid",
+    newsletterOpenSet: "newsletter-open-fixture", newsletterEngagementSet: "newsletter-click-fixture",
+  };
   const draft = normalizeNewsletterDraft({
     subject: "Novinky pro {{occasionTitle}}",
     body: "Děkujeme za návštěvu. <script>alert(1)</script>",
@@ -784,6 +793,9 @@ Deno.test("newsletter uses the verified custom From, its SES set and one-click h
   assert(!message.html.includes("<script>"));
   assertEquals(message.subject, "Novinky pro Koncert v zahradě");
   assertThrows(() => sesBody(message, newsletterConfig, {}, false), SesFailure);
+  assertEquals(sesBody(message, newsletterConfig, tags, false).ConfigurationSetName, "newsletter-open-fixture");
+  assertEquals(sesBody(message, newsletterConfig, tags, false, true).ConfigurationSetName, "newsletter-click-fixture");
+  assertThrows(() => sesBody(message, { ...newsletterConfig, newsletterOpenSet: config.securitySet }, tags, false), SesFailure);
   assertThrows(() => sesBody(message, { ...newsletterConfig, newsletterSet: config.securitySet }, tags, true), SesFailure);
   const topic = "arn:aws:sns:eu-central-1:123456789012:fixture";
   const request = async (input: string | URL | Request) => {

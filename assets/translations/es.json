@@ -6427,6 +6427,7 @@
     "recipientCount": "Destinatarios seleccionados: {} de {}"
   },
   "FormNewsletter": {
+    "activityConsent": "También acepto que se registren las aperturas del boletín y los clics en enlaces públicos. Puedo desactivar el seguimiento en cualquier momento.",
     "featureTitle": "Suscripción al boletín",
     "featureDescription": "Permite ofrecer la suscripción al boletín en la configuración de cada formulario de pedido.",
     "title": "Boletín",
@@ -6451,6 +6452,10 @@
     "newsletterSettings": "Abrir los ajustes del boletín"
   },
   "NewsletterContacts": {
+    "activityUpdated": "Consentimientos de seguimiento actualizados: {}.",
+    "activityDate": "Fecha del consentimiento de seguimiento",
+    "activitySource": "Origen del consentimiento de seguimiento",
+    "confirmActivity": "Tengo constancia del consentimiento separado de los contactos marcados para el seguimiento de su actividad.",
     "actions": "Acciones",
     "export": "Exportar CSV",
     "email": "Correo electrónico",

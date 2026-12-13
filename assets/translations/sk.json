@@ -4435,6 +4435,7 @@
     "approvedByPlatform": "Platforma Meta CAPI povolila. Prepojenie nastaví správca organizácie."
   },
   "FormNewsletter": {
+    "activityConsent": "Súhlasím aj s meraním otvorenia newslettera a kliknutí na verejné odkazy. Meranie môžem kedykoľvek vypnúť.",
     "featureTitle": "Zber kontaktov pre newsletter",
     "featureDescription": "Umožní ponúknuť odber newslettera v nastaveniach jednotlivých predajných formulárov.",
     "title": "Newsletter",
@@ -4545,6 +4546,10 @@
     "automatic": "Zvyšní príjemcovia sa automaticky zaradia do radu, keď sa uvoľní kapacita."
   },
   "NewsletterContacts": {
+    "activityUpdated": "Aktualizované súhlasy s meraním: {}.",
+    "activityDate": "Dátum súhlasu s meraním",
+    "activitySource": "Zdroj súhlasu s meraním",
+    "confirmActivity": "Mám doložený samostatný súhlas s meraním aktivity pri označených kontaktoch.",
     "actions": "Akcie",
     "export": "Exportovať CSV",
     "email": "E-mail",

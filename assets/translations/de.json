@@ -4278,6 +4278,7 @@
     "recipientCount": "Ausgewählte Empfänger: {} von {}"
   },
   "FormNewsletter": {
+    "activityConsent": "Ich willige auch in die Messung von Newsletter-Öffnungen und Klicks auf öffentliche Links ein. Ich kann die Messung jederzeit deaktivieren.",
     "featureTitle": "Newsletter-Anmeldung",
     "featureDescription": "Ermöglicht die Newsletter-Anmeldung in den Einstellungen einzelner Bestellformulare.",
     "title": "Newsletter",
@@ -4290,6 +4291,10 @@
     "privacy": "Datenschutzhinweise"
   },
   "NewsletterContacts": {
+    "activityUpdated": "Aktualisierte Einwilligungen zur Messung: {}.",
+    "activityDate": "Datum der Einwilligung zur Messung",
+    "activitySource": "Quelle der Einwilligung zur Messung",
+    "confirmActivity": "Für die markierten Kontakte liegt eine getrennte Einwilligung zur Aktivitätsmessung vor.",
     "actions": "Aktionen",
     "export": "CSV exportieren",
     "email": "E-Mail",

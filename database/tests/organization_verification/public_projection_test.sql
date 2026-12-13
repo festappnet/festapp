@@ -249,6 +249,16 @@ BEGIN
     PERFORM assert_eq(public.newsletter_command(actor,oc,'updateContactNames',
       correction||jsonb_build_object('contactId',gen_random_uuid())),'{"updated":false}'::jsonb,
       'unknown contact cannot be updated');
+    result:=public.newsletter_command(actor,oc,'importContacts',jsonb_build_object(
+      'consentConfirmed',true,'contacts',jsonb_build_array(jsonb_build_object(
+       'email','outside@example.invalid','source','Duplicate mailing consent','consentedAt','2020-04-02T09:00:00Z',
+       'activityConsentedAt','2020-05-01T10:00:00Z','activityConsentSource','Separate confirmation','activityConsentVersion',1))));
+    PERFORM assert_eq(result->>'activityUpdated','1'::text,'a later opt-in enriches existing contact evidence');
+    PERFORM assert_true(EXISTS(SELECT FROM public.newsletter_external_contacts WHERE id=contact_id
+      AND source='Signed list' AND activity_consent_source='Separate confirmation'),
+      'tracking import preserves original newsletter evidence');
+    SELECT to_jsonb(e)-'first_name'-'last_name' INTO STRICT evidence
+     FROM public.newsletter_external_contacts e WHERE e.id=contact_id;
     argument:=jsonb_build_object('campaignId',external_campaign,'revision',0,'title','External subscribers',
       'formIds',jsonb_build_array(f),'includeExternal',true,'contentHash',repeat('c',64),'content','{}'::jsonb);
     PERFORM public.newsletter_command(actor,oc,'save',argument);
@@ -461,6 +471,14 @@ BEGIN
     DELETE FROM public.newsletter_recipients WHERE id IN (test_recipient,waiting_recipient);
    END;
    token_text:=public.newsletter_token_internal(recipient_id);
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'newsletter consent alone does not permit activity tracking');
+   UPDATE public.form_newsletter_consents SET activity_consent_version=1 WHERE order_id=newsletter_order;
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'opt-in does not bypass organizer activation');
+   UPDATE public.newsletter_delivery_activation SET activity_tracking_enabled=true WHERE organization=(x->>'organization')::bigint;
+   PERFORM assert_true(public.newsletter_activity_allowed_internal(queued),'recorded activity consent allows tracking for the bound organizer');
+   PERFORM public.withdraw_newsletter_activity(token_text);
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'withdrawal blocks tracking on prepared mail');
+   PERFORM assert_true(public.email_intent_valid(queued),'activity withdrawal keeps subscription active');
    PERFORM public.withdraw_newsletter_consent(token_text);
    PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks a prepared or queued newsletter');
    PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);

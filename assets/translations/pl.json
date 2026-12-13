@@ -4282,6 +4282,7 @@
     "recipientCount": "Wybrani odbiorcy: {} z {}"
   },
   "FormNewsletter": {
+    "activityConsent": "Zgadzam się również na pomiar otwarć newslettera i kliknięć w publiczne linki. Pomiar mogę wyłączyć w każdej chwili.",
     "featureTitle": "Zapisy na newsletter",
     "featureDescription": "Umożliwia włączenie zapisu na newsletter w ustawieniach poszczególnych formularzy zamówień.",
     "title": "Newsletter",
@@ -4294,6 +4295,10 @@
     "privacy": "Informacje o prywatności"
   },
   "NewsletterContacts": {
+    "activityUpdated": "Zaktualizowane zgody na pomiar: {}.",
+    "activityDate": "Data zgody na pomiar",
+    "activitySource": "Źródło zgody na pomiar",
+    "confirmActivity": "Mam potwierdzenie oddzielnej zgody na pomiar aktywności oznaczonych kontaktów.",
     "actions": "Działania",
     "export": "Eksportuj CSV",
     "email": "E-mail",

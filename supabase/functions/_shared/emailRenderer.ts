@@ -137,10 +137,21 @@ export async function renderQueuedEmail(
         p_message: input.message_id, p_token: input.lease_token,
       });
     if (!context) throw new Error("newsletter_intent_invalid");
+    const draft = await openEmail<NewsletterDraft>(context.content);
+    const open = !context.test && context.activityAllowed &&
+      !!Deno.env.get("EMAIL_SES_NEWSLETTER_OPEN_SET");
+    // Authored wrappers can contain links. Only a link-free wrapper and a
+    // validated generated public action qualify for the click-enabled set.
+    const click = open && !!Deno.env.get("EMAIL_SES_NEWSLETTER_ENGAGEMENT_SET") &&
+      !/\bhref\s*=|<\s*(?:a|area)\b/i.test(context.wrapperHtml ?? "") &&
+      !!draft.action && safeClickTracking(
+        `<a href="${draft.action.url}">Action</a>`,
+        (Deno.env.get("EMAIL_SAFE_CLICK_ORIGINS") ?? "").split(",").filter(Boolean),
+      );
     return {
-      prepared: renderNewsletter(await openEmail<NewsletterDraft>(context.content), context,
+      prepared: renderNewsletter(draft, { ...context, activityAllowed: !!open, trackAction: !!click },
         input.recipient, context.test ? null : newsletterUnsubscribeUrl(context.token, context.locale), context.test),
-      postAction: { tracking_policy: "disabled" },
+      postAction: { tracking_policy: click ? "engagement" : open ? "open" : "disabled" },
     };
   }
   if (input.message_kind === "buyer_notice") {

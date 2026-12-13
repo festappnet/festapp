@@ -10,7 +10,7 @@ runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runtime)
 
 
-def planned_files(env, overlay, credentials):
+def planned_files(env, overlay, credentials, *, tracking=None):
     required = {'accessKeyId', 'secretAccessKey'}
     runtime.guard.require(
         isinstance(credentials, dict) and required <= credentials.keys()
@@ -32,6 +32,10 @@ def planned_files(env, overlay, credentials):
         'EMAIL_SES_NEWSLETTER_FROM': 'newsletter@news.vstupenky.online',
         'NEWSLETTER_UNSUBSCRIBE_URL': 'https://api.festapp.net/functions/v1/newsletter-unsubscribe',
     }
+    if tracking:
+        values['EMAIL_SES_NEWSLETTER_OPEN_SET'] = 'festapp-marketing-open'
+        if tracking == 'engagement':
+            values['EMAIL_SES_NEWSLETTER_ENGAGEMENT_SET'] = 'festapp-marketing-engagement'
     marker = '      EMAIL_PAYLOAD_KEY:'
     for key, value in values.items():
         pattern = re.compile(r'^' + key + r'=.*$', re.MULTILINE)
@@ -53,10 +57,11 @@ def planned_files(env, overlay, credentials):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--credentials', type=Path, required=True)
+    parser.add_argument('--activity-tracking', choices=('open', 'engagement'))
     parser.add_argument('--apply', action='store_true')
     options = parser.parse_args()
     try:
-        runtime.run(options.credentials, options.apply, planner=planned_files,
+        runtime.run(options.credentials, options.apply, planner=lambda env, overlay, credentials: planned_files(env, overlay, credentials, tracking=options.activity_tracking),
                     operation='newsletter-email', organization=8)
     except RuntimeError as error:
         raise SystemExit(str(error)) from None

@@ -529,6 +529,10 @@
       "signature": "public.verify_organizer_email_sender(uuid,text)",
       "source": "database/functions/organizer_email/provisioning.sql"
     },
+    "043501de04386b2a3f4ffee3f76d9331d0232f2950853d745ce7ba416884baac": {
+      "signature": "public.withdraw_newsletter_activity(text)",
+      "source": "database/functions/newsletter/activity_tracking.sql"
+    },
     "0de0554c40c1f04ad6060bafc0824419dfa3737b17d4e4e5a2036d85d2bea83e": {
       "signature": "public.withdraw_newsletter_consent(text)",
       "source": "database/functions/newsletter/delivery.sql"

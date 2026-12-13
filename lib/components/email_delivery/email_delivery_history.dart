@@ -556,6 +556,8 @@ Widget emailDeliveryMessageContent(BuildContext context, Map result) => Column(
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
+    if (result['message']?['state'] case final String state)
+      Text(EmailDeliveryStrings.state(state)),
     Text(
       EmailDeliveryStrings.state(
         result['message']?['tracking_policy'] == 'disabled'

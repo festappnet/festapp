@@ -60,7 +60,9 @@
       "Action": "ses:SendEmail",
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:identity/news.vstupenky.online",
-        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing"
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-open",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-engagement"
       ],
       "Condition": {
         "StringEquals": {
@@ -85,7 +87,9 @@
       "Effect": "Allow",
       "Action": "ses:GetConfigurationSetEventDestinations",
       "Resource": [
-        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing"
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-open",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-engagement"
       ],
       "Condition": {
         "StringEquals": {
@@ -114,6 +118,8 @@
       "Action": "ses:SendEmail",
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-open",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-engagement",
         "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-organizer-transactional"
       ],
       "Condition": {
@@ -136,6 +142,8 @@
       "Action": "ses:GetConfigurationSetEventDestinations",
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-open",
+        "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-marketing-engagement",
         "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-organizer-transactional"
       ],
       "Condition": {
