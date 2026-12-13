@@ -1579,7 +1579,7 @@ class _PlainSubjectFieldState extends State<_PlainSubjectField> {
     key: const ValueKey('plain-email-subject'),
     maxLines: 1,
     textInputAction: TextInputAction.done,
-    style: widget.style,
+    style: widget.style.copyWith(inherit: true),
     decoration: const InputDecoration(
       border: InputBorder.none,
       constraints: BoxConstraints(minHeight: 48),
