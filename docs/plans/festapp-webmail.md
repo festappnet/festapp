@@ -62,6 +62,10 @@ Stávající webová administrace organizace má sekci Pošta. Oprávněný spr�
 
 Poštovní infrastruktura se ověřuje jednou pro doménu. Schránky i aliasy na ověřené doméně vznikají změnou konfigurace Festappu. Podpis DKIM a MX se nastavují pro doménu. Na doménách obsloužených výhradně Email Routingem Cloudflare lze použít společné směrování do mail Workeru a nové adresy i aliasy pak Worker zjistí z databáze. Pro pilotní poštovní subdomény Cloudflare použijeme adresní směrování podle pravidel poskytovatele. Velehradské Google MX se přepíná až podle ověřeného plánu všech používaných adres a skupin. Odesílatele ověřuje SES doménovou identitou a využije schválenou IAM politiku. Chování konfigurační sady a příjem potvrzení se ještě prokážou skutečným odesláním z aliasu. Všechny tyto zprávy včetně automatických odpovědí a naplánovaných zpráv odcházejí jedinou společnou frontou se stávajícími kvótami Amazon SES a prioritami systémové pošty.
 
+Před přepnutím hlavního MX ověříme skutečné příchozí SMTP na vyhrazené adrese. Pro přesné ověření připraveného pravidla použijeme `node automation/email-delivery/webmail-domain.mjs --check-address ZONE_DOMAIN ZONE_ID ADDRESS RULE_ID`. Na vyhrazené subdoméně se ověřuje stav Email Routing a MX záznamy přímo pro doménu příjemce. Po aktivaci Email Routing na pilotní doméně lze zapnout pouze ověřené adresní pravidlo příkazem `--enable-address` se stejnými argumenty. Úspěšná kontrola nastavení musí být doplněna ověřením doručení zprávy a její přílohy ve správné schránce.
+
+Audit Velehradu potvrdil 59 aktivních odběrů ve 12 Google Skupinách. Skupina vedení moderuje všechny zprávy a všech 12 skupin předává podezřelý spam k moderování. Před změnou hlavního MX musí být v izolovaném pilotu prokázáno zachování odběrů a moderace pro schválené i odmítnuté příspěvky. K ověření předávací adresy použijeme kontrolovaný testovací cíl, aby ověřovací pošta nedorazila současným odběratelům.
+
 ## Datové a provozní záruky
 
 ### Organizace a přístup

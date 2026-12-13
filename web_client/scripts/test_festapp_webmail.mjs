@@ -91,7 +91,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), timeZone: 'Europe/Prague', ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
     if (pathname === '/functions/v1/google-auth-start') {
       if (request.method === 'GET') {
         if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
@@ -280,7 +280,7 @@ try {
   for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
     assignedUser = { ...assignedUser, mailboxes: [] };
     newMail = [];
-    const page = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    const page = await browser.newPage({ viewport, colorScheme: 'light', timezoneId: 'America/New_York', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
     await page.clock.install();
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
@@ -637,12 +637,23 @@ try {
     const attachmentPicker = page.waitForEvent('filechooser');
     await activeEditor.getByRole('button', { name: 'Přiložit soubory' }).click();
     await (await attachmentPicker).setFiles([]);
-    await body.evaluate((element) => {
+    await body.evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['%PDF-fixture'], 'harmonogram.pdf', { type: 'application/pdf' }));
+      dataTransfer.items.add(new File([bytes], 'program.png'));
       element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
-    });
+    }, preview);
     await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
+    await body.getByAltText('program.png').waitFor();
+    await activeEditor.getByLabel('Předmět', { exact: true }).evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([bytes], 'mapa.png', { type: 'image/png' }));
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    }, preview);
+    await page.getByText('mapa.png', { exact: true }).waitFor();
+    assert.equal(await body.getByAltText('mapa.png').count(), 0);
     const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
     const schedulePanel = activeEditor.getByRole('group', { name: 'Odeslat později', exact: true });
     const afternoon = schedulePanel.getByRole('button', { name: /^Zítra odpoledne/ });
@@ -682,14 +693,19 @@ try {
     await scheduleClock.fill('1030');
     await scheduleClock.press('Tab');
     assert.equal(await scheduleClock.inputValue(), '10:30');
-    const expectedSendTime = await page.evaluate(() => new Date('2030-01-15T10:30').toISOString());
+    const expectedSendTime = '2030-01-15T09:30:00.000Z';
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-planovani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await confirmSchedule.click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).sendAt, expectedSendTime);
     assert.deepEqual(sends.at(-1).to, []);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
-    assert.deepEqual(sends.at(-1).attachments.map((file) => file.name), ['pozvanka.png', 'harmonogram.pdf']);
+    const scheduledMail = sends.at(-1);
+    assert.deepEqual(scheduledMail.attachments.map(({ name, cid }) => [name, Boolean(cid)]),
+      [['pozvanka.png', true], ['harmonogram.pdf', false], ['program.png', true], ['mapa.png', false]]);
+    for (const file of scheduledMail.attachments.filter(({ cid }) => cid)) {
+      assert.ok(scheduledMail.html.includes(`cid:${file.cid}`));
+    }
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Správa pošty' }).click();
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
