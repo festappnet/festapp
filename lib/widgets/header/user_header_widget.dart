@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:fstapp/widgets/header/webmail_button.dart';
+import 'package:fstapp/widgets/header/webmail_menu_entry.dart';
 import 'package:fstapp/widgets/avatar_initial.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:adaptive_theme/adaptive_theme.dart';
@@ -312,6 +312,13 @@ class _UserHeaderWidgetState extends State<UserHeaderWidget> {
                           : const SizedBox.shrink(),
                     ),
                     const AccountConnectionsLink(),
+                    if (kIsWeb &&
+                        AppConfig.webmailEnabled &&
+                        openedUserId != null)
+                      WebmailMenuEntry(
+                        organization: organizationId,
+                        userId: openedUserId,
+                      ),
                     ListTile(
                       leading: Icon(
                         Icons.logout,
@@ -485,12 +492,6 @@ class _UserHeaderWidgetState extends State<UserHeaderWidget> {
             adminButton,
             SizedBox(width: isMobile ? 24 : 16), // Adjust spacing
           ],
-          if (kIsWeb && AppConfig.webmailEnabled)
-            WebmailButton(
-              key: ValueKey(AppConfig.organization),
-              organization: AppConfig.organization,
-              color: iconColor,
-            ),
           _buildSignedInWidget(iconColor), // The user avatar
         ],
       );
