@@ -4,7 +4,7 @@ DECLARE
  who uuid:=auth.uid(); box uuid:=(p_data->>'mailboxId')::uuid; b mail.webmail_boxes;
  item_id uuid; i mail.webmail_items; result jsonb; attachment jsonb; files jsonb; payload jsonb;
  expected integer; reply_id uuid; thread uuid; ids uuid[]; new_folder text:=p_data->>'folder';
- file_id uuid; assurance text;
+ file_id uuid; assurance text; contact_query text;
 BEGIN
  IF p_action IS NULL OR who IS NULL OR jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>2400000
  THEN RAISE EXCEPTION 'webmail_invalid_request'; END IF;
@@ -12,7 +12,9 @@ BEGIN
  IF assurance IS DISTINCT FROM 'allowed' OR auth.jwt()->>'sub' IS DISTINCT FROM who::text
  THEN RAISE insufficient_privilege USING MESSAGE=coalesce(nullif(assurance,'allowed'),'invalid_session'); END IF;
  IF p_action='context' THEN
-  RETURN jsonb_build_object('organizations',coalesce((SELECT jsonb_agg(jsonb_build_object(
+  RETURN jsonb_build_object('profile',(SELECT jsonb_build_object('name',nullif(btrim(concat_ws(' ',u.name,u.surname)),''),
+   'email',u.email_readonly) FROM public.user_info u WHERE u.id=who),
+   'organizations',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'id',o.id,'name',o.title,'admin',public.can_manage_organization_settings(o.id),
    'enabled',coalesce(s.enabled,false),'receive',coalesce(s.receive,false),
    'trashRetentionDays',coalesce(s.trash_retention_days,30),'mailboxQuotaBytes',coalesce(s.mailbox_quota_bytes,1073741824),
@@ -28,6 +30,13 @@ BEGIN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
+ IF p_action='recipient_suggestions' THEN
+  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
+  IF NOT public.can_send_webmail(box,who,NULL) THEN RAISE insufficient_privilege USING MESSAGE='webmail_send_denied'; END IF;
+  contact_query:=lower(btrim(p_data->>'query'));
+  IF contact_query IS NULL OR length(contact_query) NOT BETWEEN 2 AND 80 THEN RETURN '[]'::jsonb; END IF;
+  RETURN public.webmail_recipient_suggestions_internal(box,b.organization,contact_query);
+ END IF;
  -- Serialize authorization changes with writes, including toggling an organization off.
  IF p_action NOT IN ('list','get','thread','attachment_scope') THEN
   PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization

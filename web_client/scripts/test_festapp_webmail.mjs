@@ -171,7 +171,15 @@ const server = createServer(async (request, response) => {
     }
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
-      if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'recipient_suggestions') {
+        assert.equal(data.mailboxId, second.id);
+        const suggestions = [{ name: 'Jana Nováková', email: 'jana@example.org', source: 'participant' },
+          { email: 'eva@example.org', source: 'history' }, { email: 'karel@example.org', source: 'history' }];
+        return json(response, suggestions.filter((contact) => contact.email.startsWith(data.query) ||
+          contact.name?.toLowerCase().startsWith(data.query)));
+      }
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
       if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
       if (action === 'user_mailboxes') {
@@ -308,10 +316,21 @@ try {
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
-    await page.getByLabel('Komu', { exact: true }).fill('jana@example.org, petr@example.org');
+    const to = page.getByRole('combobox', { name: 'Komu', exact: true });
+    await to.fill('petr@example.org, jan');
+    await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await to.press('ArrowDown');
+    await to.press('Enter');
+    assert.equal(await to.inputValue(), 'petr@example.org, jana@example.org, ');
     await page.getByRole('button', { name: 'Přidat kopii' }).click();
-    await page.getByLabel('Kopie', { exact: true }).fill('eva@example.org');
-    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    const cc = page.getByRole('combobox', { name: 'Kopie', exact: true });
+    await cc.fill('ev');
+    await page.getByRole('option', { name: /eva@example.org.*Historie pošty/ }).click();
+    const bcc = page.getByRole('combobox', { name: 'Skrytá kopie', exact: true });
+    await bcc.fill('kar');
+    await page.getByRole('option', { name: /karel@example.org/ }).click();
+    await to.fill('jana@example.org, petr@example.org');
     await page.getByLabel('Předmět', { exact: true }).fill('Program na Velehradě');
     const body = page.getByLabel('Text zprávy');
     const introduction = 'Dobrý den, posílám podklady k programu.';
@@ -503,6 +522,10 @@ try {
   const signedOutPopup = source.waitForEvent('popup');
   await source.getByRole('button', { name: 'Pošta' }).click();
   const signedOutMail = await signedOutPopup;
+  await signedOutMail.getByLabel('Účet', { exact: true }).click();
+  await signedOutMail.getByText('Petr Dvořák', { exact: true }).waitFor();
+  assert.equal(await signedOutMail.getByRole('link', { name: 'Otevřít Festapp' }).getAttribute('href'), loopback(festappSource));
+  if (screenshotDir) await signedOutMail.screenshot({ path: join(screenshotDir, 'webmail-ucet.png') });
   await signedOutMail.getByRole('button', { name: 'Odhlásit se' }).click();
   await signedOutMail.reload();
   await signedOutMail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();

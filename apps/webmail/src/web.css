@@ -42,6 +42,23 @@ textarea { min-height: 80px; resize: vertical; }
 .inline input { width: auto; }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .actions > label { flex: 0 1 auto; }
+.topbar > .actions { margin-inline-start: auto; }
+.account-menu { position: relative; }
+.account-menu > summary { border-radius: 50%; cursor: pointer; display: block; list-style: none; }
+.account-menu > summary::-webkit-details-marker { display: none; }
+.account-avatar { width: 40px; height: 40px; display: grid; place-items: center; flex: none; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 700; }
+.account-panel { position: absolute; z-index: 4; inset-inline-end: 0; top: calc(100% + 8px); display: grid; gap: 10px; padding: 14px; width: min(290px, calc(100vw - 28px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px var(--shadow); }
+.account-summary { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.account-summary small { display: block; color: var(--muted); margin-top: 3px; }
+.account-link { display: block; color: var(--link); padding: 8px 10px; border-radius: 7px; text-decoration: none; }
+.account-link:hover, .account-link:focus-visible { background: var(--selected); }
+.account-panel button.quiet { text-align: start; }
+.recipient-field { position: relative; min-width: 0; }
+.recipient-suggestions { position: absolute; z-index: 2; inset-inline: 0; top: 100%; max-height: min(45vh, 260px); overflow: auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 16px var(--shadow); }
+.recipient-suggestions li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.recipient-suggestions li:hover, .recipient-suggestions li[aria-selected="true"] { background: var(--selected); }
+.recipient-suggestions li > span > small { display: block; }
+.recipient-suggestions small { color: var(--muted); }
 .brand { display: flex; gap: 10px; align-items: center; flex-shrink: 0; font-size: 18px; font-weight: 750; letter-spacing: -.025em; }
 .brand i { display: grid; place-items: center; font-style: normal; color: var(--on-primary); background: var(--primary); border-radius: 8px; width: 34px; height: 34px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }

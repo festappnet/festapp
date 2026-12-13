@@ -5,7 +5,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
@@ -14,6 +14,7 @@ import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
+import { AccountMenu } from './AccountMenu';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -60,7 +61,9 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; signOut: () => void; tenant?: number }) {
+function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
+  api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
+}) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
@@ -111,6 +114,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   async function refreshContext() {
     const response = await api.call<Context>('context');
     const data = tenant ? {
+      profile: response.profile,
       organizations: response.organizations.filter(({ id }) => id === tenant),
       mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
     } : response;
@@ -270,7 +274,10 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
       <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
       <button disabled={!mailbox}>{m.search()}</button>
       {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
-    </form><div className="actions"><LanguagePicker /><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button><button className="quiet" onClick={signOut}>{m.signOut()}</button></div></header>
+    </form><div className="actions"><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button>
+      <AccountMenu profile={context?.profile} organization={organization?.name}
+        appOrigin={configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} signOut={signOut} />
+    </div></header>
     <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()}>
       {canSend && mailbox && <button className="primary new-mail" onClick={() => { setDraft(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
       {mailbox && <nav>{[...folderLabels].map(([value, name]) => <button key={value} aria-current={folder === value && view === 'mail' ? 'page' : undefined} onClick={() => navigateFolder(value)}>{name}</button>)}</nav>}
@@ -422,7 +429,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
   if (!user) return <SessionStatus message={m.verifying()} />;
-  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} signOut={() => {
+  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
     clearRecoveries(user.id);
     window.opener = null;
     setUnavailable(true);
@@ -466,5 +473,6 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;
   if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
-  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id} signOut={signOut} />;
+  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
+    configuredOrganizations={connection.organizations} signOut={signOut} />;
 }

@@ -6,6 +6,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { addresses, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
+import { RecipientInput } from './RecipientInput';
 
 const LocalImage = Image.extend({
   addAttributes() {
@@ -236,9 +237,15 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   }}>
     <header className="panel-heading"><h2>{m.newMessage()}</h2><button type="button" className="quiet" disabled={sending} onClick={() => { void save().catch(() => undefined).finally(close); }}>{m.close()}</button></header>
     <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>{mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}</select></label>
-    <label>{m.to()}<input value={toRaw} inputMode="email" onChange={(event) => { setToRaw(event.target.value); update({ to: addresses(event.target.value) }); }} /></label>
+    <RecipientInput label={m.to()} value={toRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.cc, ...draft.bcc]}
+      change={(value) => { setToRaw(value); update({ to: addresses(value) }); }} />
     {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
-    {extraRecipients && <><label>{m.cc()}<input value={ccRaw} inputMode="email" onChange={(event) => { setCcRaw(event.target.value); update({ cc: addresses(event.target.value) }); }} /></label><label>{m.bcc()}<input value={bccRaw} inputMode="email" onChange={(event) => { setBccRaw(event.target.value); update({ bcc: addresses(event.target.value) }); }} /></label></>}
+    {extraRecipients && <>
+      <RecipientInput label={m.cc()} value={ccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.bcc]}
+        change={(value) => { setCcRaw(value); update({ cc: addresses(value) }); }} />
+      <RecipientInput label={m.bcc()} value={bccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.cc]}
+        change={(value) => { setBccRaw(value); update({ bcc: addresses(value) }); }} />
+    </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     <div className="editor-shell">
       <div className="toolbar" role="toolbar" aria-label={m.formatting()}>

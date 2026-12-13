@@ -4,6 +4,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
+ contacts_unit bigint; contacts_event bigint;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -18,6 +19,7 @@ BEGIN
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
     has_table_privilege('authenticated','mail.webmail_items','SELECT') OR
     has_function_privilege('anon','public.webmail(text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'webmail ACL exposed'; END IF;
@@ -67,6 +69,10 @@ BEGIN
    IF jsonb_array_length(public.webmail('list',params))<>1 THEN RAISE EXCEPTION 'member RPC visibility'; END IF;
    RESET ROLE;
   END IF;
+  IF public.webmail('context')#>>'{profile,email}' IS DISTINCT FROM member_email
+    OR public.webmail('recipient_suggestions',params||'{"query":"Person"}')#>>'{0,email}' IS DISTINCT FROM 'person@test.invalid'
+    OR public.webmail('recipient_suggestions',params||'{"query":"p"}')<>'[]'::jsonb
+   THEN RAISE EXCEPTION 'account profile or mailbox contact history'; END IF;
   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true,'starred',true,'folder','archive'));
   IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->>'read'<>'true' THEN RAISE EXCEPTION 'flags'; END IF;
   IF idx=1 THEN
@@ -175,6 +181,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
   PERFORM set_config('request.jwt.claims',first_claims::text,true);
   BEGIN
+   PERFORM public.webmail('recipient_suggestions',params||'{"query":"person"}');
+   RAISE EXCEPTION 'read-only mailbox yielded recipient suggestions';
+  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
+  BEGIN
    PERFORM public.webmail('organization_users',params);
    RAISE EXCEPTION 'non-admin read member directory';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
@@ -206,6 +216,18 @@ BEGIN
   DELETE FROM public.organization_users WHERE organization=org AND "user"=first_actor;
   IF public.can_read_webmail(box,first_actor) THEN RAISE EXCEPTION 'stale cross-organization membership'; END IF;
  END LOOP;
+ INSERT INTO public.units(title,organization) VALUES('Recipient suggestions fixture',org) RETURNING id INTO contacts_unit;
+ INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
+ VALUES('Recipient suggestions fixture',org,contacts_unit,gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO contacts_event;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor) VALUES(contacts_event,person,false),(contacts_event,first_actor,false);
+ IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')<>'[]'::jsonb
+  THEN RAISE EXCEPTION 'participant without event contact rights'; END IF;
+ UPDATE public.occasion_users SET is_editor=true WHERE occasion=contacts_event AND "user"=person;
+ IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')#>>'{0,name}' IS DISTINCT FROM 'Pavel Novák'
+  THEN RAISE EXCEPTION 'authorized participant absent'; END IF;
+ INSERT INTO public.organization_users(organization,"user",is_hidden) VALUES(org,first_actor,true);
+ IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')<>'[]'::jsonb
+  THEN RAISE EXCEPTION 'hidden participant exposed'; END IF;
  PERFORM public.webmail('configure',params||'{"mailboxQuotaBytes":1048576,"trashRetentionDays":2}');
  IF public.webmail('context')#>>'{organizations,0,mailboxQuotaBytes}' IS DISTINCT FROM '1048576'
    THEN RAISE EXCEPTION 'custom quota'; END IF;
@@ -292,7 +314,8 @@ BEGIN
  THEN RAISE EXCEPTION 'workspace target isolation'; END IF;
  archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic',
   'digest',repeat('c',64),'rawSize',335,'rawSha256',repeat('d',64),'subject','Reply','from','user@test.invalid',
-  'bcc',jsonb_build_array('private@test.invalid'),'read',true,'starred',true,'gmailLabels',jsonb_build_array('Saved'),
+  'to',jsonb_build_array('legacy-recipient@test.invalid'),'bcc',jsonb_build_array('private@test.invalid'),
+  'read',true,'starred',true,'gmailLabels',jsonb_build_array('Sent','Saved'),
   'folder','sent','date','2018-03-04T10:00:00Z','rawKey','mail/'||box||'/incoming/'||repeat('c',64)||'/'||gen_random_uuid()||'/original.eml');
  BEGIN
   PERFORM public.webmail_import_workspace(archive_data||jsonb_build_object('mailboxId',first_box));
@@ -321,11 +344,15 @@ BEGIN
   RAISE EXCEPTION 'outgoing original exposed';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_original_missing' THEN RAISE; END IF; END;
  IF archived->>'status' IS DISTINCT FROM 'imported' OR archived->>'read' IS DISTINCT FROM 'true' OR archived->>'starred'<>'true'
-   OR archived#>>'{bcc,0}' IS DISTINCT FROM 'private@test.invalid' OR archived->'labels'<>'["Saved"]'
+   OR archived#>>'{bcc,0}' IS DISTINCT FROM 'private@test.invalid' OR archived->'labels'<>'["Sent","Saved"]'
    OR (archived->>'date')::timestamptz<>'2018-03-04T10:00:00Z'::timestamptz
    OR jsonb_array_length(public.webmail('thread',archived))<>2
    OR public.webmail('save',public.webmail('get',next_item)||jsonb_build_object('from',address))->>'conflict' IS DISTINCT FROM 'true'
  THEN RAISE EXCEPTION 'archive projection or immutability'; END IF;
+ IF public.webmail('recipient_suggestions',params||'{"query":"legacy-recipient"}')#>>'{0,email}' IS DISTINCT FROM 'legacy-recipient@test.invalid'
+  OR public.webmail('recipient_suggestions',params||'{"query":"private"}')<>'[]'::jsonb
+  OR public.webmail('recipient_suggestions',params||'{"query":"hidden"}')<>'[]'::jsonb
+ THEN RAISE EXCEPTION 'archived Sent suggestions or Bcc privacy'; END IF;
  -- The original Gmail folder must not start a local deletion timer.
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:trash','folder','trash',
    'digest',repeat('f',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('f',64))));

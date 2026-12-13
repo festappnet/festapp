@@ -252,5 +252,10 @@
   "platform_mail_settings_error": "Unable to load or save mail settings.",
   "replyAttribution": "{sender} wrote:",
   "forwardAttribution": "Forwarded message from {sender}",
-  "festappSessionUnavailable": "Open Mail from Festapp while signed in, or sign in here."
+  "festappSessionUnavailable": "Open Mail from Festapp while signed in, or sign in here.",
+  "accountMenu": "Account",
+  "openFestapp": "Open Festapp",
+  "recipientSuggestions": "Suggested recipients",
+  "recipientFromParticipants": "Participants",
+  "recipientFromHistory": "Mail history"
 }
