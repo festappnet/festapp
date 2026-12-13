@@ -1,0 +1,42 @@
+{
+  "name": "@festapp/webmail",
+  "private": true,
+  "version": "0.1.0",
+  "main": "expo-router/entry",
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "dev": "expo start --web",
+    "build": "expo export --platform web --output-dir dist",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json",
+    "test": "tsx --test worker/*.test.ts src/*.test.ts",
+    "worker:check": "wrangler deploy --dry-run --outdir .wrangler/check",
+    "import:workspace": "tsx scripts/import-workspace.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.89.0",
+    "@tiptap/extension-image": "^3.22.0",
+    "@tiptap/pm": "^3.22.0",
+    "@tiptap/react": "^3.22.0",
+    "@tiptap/starter-kit": "^3.22.0",
+    "dompurify": "^3.3.2",
+    "expo": "~57.0.20",
+    "expo-constants": "~57.0.17",
+    "expo-linking": "~57.0.9",
+    "expo-router": "~57.0.19",
+    "postal-mime": "^2.7.2",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
+    "react-native-web": "0.21.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "~19.2.2",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3",
+    "wrangler": "^4.55.0"
+  }
+}

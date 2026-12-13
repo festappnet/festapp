@@ -1,0 +1,239 @@
+import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
+
+type Env = {
+  ASSETS: Fetcher;
+  MAIL: R2Bucket;
+  SUPABASE_URL: string;
+  SUPABASE_ANON_KEY: string;
+  WEBMAIL_TRANSPORT_TOKEN: string;
+  WEBMAIL_STORAGE_TOKEN: string;
+  LOGIN_ORGANIZATIONS?: string;
+  WORKSPACE_IMPORT_TOKEN?: string;
+  WORKSPACE_IMPORT_ORGANIZATION?: string;
+};
+
+type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
+type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
+const FILE_ROOT = 'mail';
+
+function response(value: unknown, status = 200) {
+  return Response.json(value, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+}
+
+function authorization(request: Request) {
+  return request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+}
+
+async function supabase<T>(env: Env, path: string, token: string, data?: unknown): Promise<T> {
+  const result = await fetch(new URL(path, env.SUPABASE_URL), {
+    method: data === undefined ? 'GET' : 'POST',
+    headers: {
+      apikey: env.SUPABASE_ANON_KEY,
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (!result.ok) throw new BackendError(result.status);
+  return await result.json() as T;
+}
+
+class BackendError extends Error {
+  constructor(readonly status: number) { super('Poštovní služba nepřijala požadavek'); }
+}
+
+async function serviceRpc<T>(env: Env, name: string, data: unknown): Promise<T> {
+  const result = await fetch(new URL(`/functions/v1/webmail-transport/${name}`, env.SUPABASE_URL), {
+    method: 'POST', headers: { authorization: `Bearer ${env.WEBMAIL_TRANSPORT_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(20_000),
+  });
+  if (!result.ok) throw new BackendError(result.status);
+  return await result.json() as T;
+}
+
+function mailboxRpc<T>(env: Env, token: string, action: string, data: unknown) {
+  return supabase<T>(env, '/rest/v1/rpc/webmail', token, { p_action: action, p_data: data });
+}
+
+async function sameSecret(left: string, right: string) {
+  const [a, b] = await Promise.all([digest(left), digest(right)]);
+  let different = 0;
+  for (let i = 0; i < a.length; i++) different |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return different === 0;
+}
+
+async function receive(message: ForwardableEmailMessage, env: Env) {
+  if (message.rawSize > MAX_MAIL_BYTES) {
+    message.setReject('Message size exceeds the mailbox limit');
+    return;
+  }
+  const recipient = message.to.toLowerCase();
+  const mailbox = await serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient });
+  if (!mailbox) {
+    message.setReject('Unknown or unavailable mailbox');
+    return;
+  }
+  if (!UUID.test(mailbox.mailboxId)) throw new Error('Invalid route response');
+  const raw = await new Response(message.raw).arrayBuffer();
+  if (raw.byteLength > MAX_MAIL_BYTES) {
+    message.setReject('Message size exceeds the mailbox limit');
+    return;
+  }
+  const { attachments, ...mail } = await parseInbound(raw, message.from, recipient);
+  const prefix = `${FILE_ROOT}/${mailbox.mailboxId}/incoming/${mail.digest}/${crypto.randomUUID()}`;
+  const rawKey = `${prefix}/original.eml`;
+  // This handler returns only after object writes and the database transaction have completed.
+  await env.MAIL.put(rawKey, raw, { httpMetadata: { contentType: 'message/rfc822' } });
+  const refs = [];
+  for (let i = 0; i < attachments.length; i++) {
+    const { content, digest: hash, ...attachment } = attachments[i];
+    const idHex = await digest(`${mail.digest}/${i}/${hash}`);
+    const id = `${idHex.slice(0, 8)}-${idHex.slice(8, 12)}-${idHex.slice(12, 16)}-${idHex.slice(16, 20)}-${idHex.slice(20, 32)}`;
+    const key = `${prefix}/attachments/${id}`;
+    await env.MAIL.put(key, content, { httpMetadata: { contentType: attachment.type } });
+    refs.push({ ...attachment, id, key });
+  }
+  const result = await serviceRpc<{ id: string | null; mailboxId: string; quotaExceeded?: boolean }>(env, 'webmail_receive', {
+    p_data: { ...mail, mailboxId: mailbox.mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs },
+  });
+  if (result.quotaExceeded && result.mailboxId === mailbox.mailboxId) {
+    message.setReject('Mailbox quota exceeded');
+    return;
+  }
+  if (!result.id || result.mailboxId !== mailbox.mailboxId) throw new Error('Message was not recorded');
+}
+
+async function upload(request: Request, env: Env, token: string, mailboxId: string) {
+  const length = Number(request.headers.get('content-length'));
+  if (!Number.isSafeInteger(length) || length < 1 || length > MAX_UPLOAD_BYTES) return response({ error: 'Příloha může mít nejvýše 7 MiB.' }, 413);
+  const [scope, user] = await Promise.all([
+    mailboxRpc<Scope>(env, token, 'attachment_scope', { mailboxId, write: true, size: length }),
+    supabase<{ id: string }>(env, '/auth/v1/user', token),
+  ]);
+  if (!scope.ok || !UUID.test(user.id)) return response({ error: 'Přístup odepřen.' }, 403);
+  const contents = await request.arrayBuffer();
+  if (contents.byteLength !== length) return response({ error: 'Neúplný soubor.' }, 400);
+  const image = imageContentType(new Uint8Array(contents, 0, Math.min(12, length)));
+  const inline = new URL(request.url).searchParams.get('inline') === '1';
+  if (inline && !image) return response({ error: 'Vložte obrázek ve formátu PNG, JPEG, GIF nebo WebP.' }, 415);
+  const id = crypto.randomUUID();
+  const name = tidyFilename(new URL(request.url).searchParams.get('name') ?? '');
+  const type = image ?? 'application/octet-stream';
+  const attachment: Attachment = { id, name, type, size: length, ...(inline ? { cid: `${id}@festapp.net` } : {}) };
+  const key = `${FILE_ROOT}/${mailboxId}/uploads/${id}`;
+  await serviceRpc(env, 'webmail_register_upload', { p_data: { ...attachment, mailboxId, userId: user.id } });
+  await env.MAIL.put(key, contents, { httpMetadata: { contentType: type } });
+  return response(attachment, 201);
+}
+
+function fileResponse(object: R2ObjectBody, scope: Pick<Scope, 'name' | 'type'>, shouldInline: boolean) {
+  const safeType = inlineType(scope.type ?? '');
+  const inline = shouldInline && safeType !== 'application/octet-stream';
+  return new Response(object.body, { headers: {
+    'content-type': inline ? safeType : 'application/octet-stream',
+    'content-disposition': inline ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(tidyFilename(scope.name ?? '')).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`,
+    'content-length': String(object.size),
+    'cache-control': 'private, no-store',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'x-content-type-options': 'nosniff',
+  } });
+}
+
+const ARCHIVE_MAX_BYTES = 100 * 1024 * 1024;
+const ARCHIVE_FILE = /^mail\/([a-f0-9-]{36})\/incoming\/([a-f0-9]{64})\/([a-f0-9-]{36})\/(?:original\.eml|attachments\/[a-f0-9-]{36})$/i;
+
+async function handleWorkspace(request: Request, env: Env, url: URL, token?: string) {
+  const organization = Number(env.WORKSPACE_IMPORT_ORGANIZATION);
+  if (!env.WORKSPACE_IMPORT_TOKEN || !Number.isSafeInteger(organization) || organization <= 0 || !token || !await sameSecret(token, env.WORKSPACE_IMPORT_TOKEN)) {
+    return response({ error: 'Import nemá oprávnění.' }, 403);
+  }
+  if (request.method !== 'POST') return response({ error: 'Nepodporovaný požadavek.' }, 405);
+  if (url.pathname === '/internal/workspace/file') {
+    const recipient = url.searchParams.get('recipient') || '';
+    const key = url.searchParams.get('key') || '';
+    const match = key.match(ARCHIVE_FILE);
+    const size = Number(request.headers.get('content-length'));
+    if (!match || !Number.isSafeInteger(size) || size < 0 || size > ARCHIVE_MAX_BYTES || (!request.body && size > 0)) return response({ error: 'Neplatný archivní soubor.' }, 400);
+    const target = await serviceRpc<{ mailboxId: string } | null>(env, 'webmail_workspace_target', { p_organization: organization, p_recipient: recipient });
+    if (!target || target.mailboxId !== match[1]) return response({ error: 'Cílová schránka nebyla nalezena.' }, 404);
+    const bytes = await env.MAIL.put(key, request.body ?? new Uint8Array(0), { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: key.endsWith('/original.eml') ? 'message/rfc822' : 'application/octet-stream' } });
+    if ((bytes ?? await env.MAIL.head(key))?.size !== size) return response({ error: 'Neúplný archivní soubor.' }, 400);
+    return response({ size }, 201);
+  }
+  const body = await request.json() as { recipient: string; sourceKeys?: string[]; digest?: string; mailboxId?: string; rawKey?: string; rawSize?: number;
+    attachments?: { id: string; key: string; size: number }[] };
+  if (url.pathname === '/internal/workspace/target') return response(await serviceRpc(env, 'webmail_workspace_target', { p_organization: organization, p_recipient: body.recipient }));
+  if (url.pathname === '/internal/workspace/receipts') return response(await serviceRpc(env, 'webmail_workspace_receipts', {
+    p_organization: organization, p_recipient: body.recipient, p_source_keys: body.sourceKeys,
+  }));
+  if (url.pathname === '/internal/workspace/record') {
+    const key = body.rawKey?.match(ARCHIVE_FILE);
+    if (!key || !body.rawKey?.endsWith('/original.eml') || body.mailboxId !== key[1] || body.digest !== key[2]) return response({ error: 'Neplatná cesta k originálu.' }, 400);
+    const prefix = body.rawKey.slice(0, -'original.eml'.length);
+    for (const attachment of body.attachments ?? []) {
+      if (!UUID.test(attachment.id) || attachment.key !== prefix + 'attachments/' + attachment.id ||
+          (await env.MAIL.head(attachment.key))?.size !== attachment.size) return response({ error: 'Archivní příloha chybí.' }, 409);
+    }
+    if ((await env.MAIL.head(body.rawKey))?.size !== body.rawSize) return response({ error: 'Originál archivní zprávy chybí.' }, 409);
+    return response(await serviceRpc(env, 'webmail_import_workspace', { p_data: { ...body, organization } }));
+  }
+  return response({ error: 'Cesta nebyla nalezena.' }, 404);
+}
+
+async function handle(request: Request, env: Env) {
+  const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/mail-api/config') {
+    return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
+      organizations: JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') });
+  }
+  const token = authorization(request);
+  if (url.pathname.startsWith('/internal/workspace/')) return await handleWorkspace(request, env, url, token);
+  const internal = url.pathname.match(/^\/internal\/files\/([^/]+)\/([^/]+)$/);
+  if (internal && request.method === 'GET') {
+    if (!token || !env.WEBMAIL_STORAGE_TOKEN || !await sameSecret(token, env.WEBMAIL_STORAGE_TOKEN)) {
+      return response({ error: 'Přístup odepřen.' }, 403);
+    }
+    const [, mailboxId, attachmentId] = internal;
+    if (!UUID.test(mailboxId) || !UUID.test(attachmentId)) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+    const object = await env.MAIL.get(`${FILE_ROOT}/${mailboxId}/uploads/${attachmentId}`);
+    return object ? fileResponse(object, {}, false) : response({ error: 'Soubor nebyl nalezen.' }, 404);
+  }
+  const file = url.pathname.match(/^\/mail-api\/files\/([^/]+)(?:\/([^/]+)\/([^/]+))?$/);
+  if (!file) return response({ error: 'Cesta nebyla nalezena.' }, 404);
+  if (!token) return response({ error: 'Přihlaste se.' }, 401);
+  const [, mailboxId, messageId, attachmentId] = file;
+  const raw = attachmentId === 'original';
+  if (![mailboxId, messageId, raw ? null : attachmentId].every((id) => !id || UUID.test(id))) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+  if (request.method === 'POST' && !messageId) return await upload(request, env, token, mailboxId);
+  if (request.method !== 'GET' || !messageId || !attachmentId) return response({ error: 'Nepodporovaný požadavek.' }, 405);
+  const scope = await mailboxRpc<Scope>(env, token, 'attachment_scope', { mailboxId, messageId, ...(raw ? { raw: true } : { attachmentId }) });
+  if (!scope.ok || !scope.key?.startsWith(`${FILE_ROOT}/${mailboxId}/`)) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+  const object = await env.MAIL.get(scope.key);
+  return object ? fileResponse(object, scope, url.searchParams.get('inline') === '1') : response({ error: 'Soubor nebyl nalezen.' }, 404);
+}
+
+async function purge(env: Env) {
+  const files = await serviceRpc<{ id: string; key: string }[]>(env, 'webmail_purge_batch', { p_limit: 50 });
+  const ids = [];
+  for (const file of files) {
+    if (!UUID.test(file.id) || !/^mail\/[a-f0-9-]{36}\/(?:uploads\/[a-f0-9-]{36}|incoming\/[a-f0-9]{64}\/[a-f0-9-]{36}\/(?:original\.eml|attachments\/[a-f0-9-]{36}))$/i.test(file.key)) {
+      throw new Error('Invalid purge path');
+    }
+    await env.MAIL.delete(file.key);
+    ids.push(file.id);
+  }
+  if (ids.length) await serviceRpc(env, 'webmail_purge_ack', { p_ids: ids });
+}
+
+export default {
+  email: receive,
+  async scheduled(_event, env) { await purge(env); },
+  async fetch(request, env) {
+    try {
+      return await handle(request, env);
+    } catch (error) {
+      const status = error instanceof BackendError && [401, 403, 404].includes(error.status) ? error.status : 503;
+      return response({ error: status === 503 ? 'Pošta je dočasně nedostupná.' : 'Přístup odepřen.' }, status);
+    }
+  },
+} satisfies ExportedHandler<Env>;

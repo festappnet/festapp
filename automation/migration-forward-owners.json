@@ -2440,7 +2440,6 @@
     },
     {
       "migration": "20261213030000_newsletter_unit_lifecycle.sql",
-      "active": true,
       "header": "-- Scope newsletter campaigns to the organizer Unit and use default SES activity tracking.",
       "sources": [
         "newsletter/unit_campaigns.sql",
@@ -2516,7 +2515,9 @@
         "newsletter/navigation.sql": [
           "public.can_open_unit_newsletters(bigint)"
         ]
-      }
+      },
+      "sha256": "8aa579463edc00d55f8dccae695b61dd475a7c271b598d6d8ab938d9ca5c85e0",
+      "checkSources": true
     },
     {
       "migration": "20261213042000_form_room_guard_batch.sql",
@@ -2530,6 +2531,42 @@
           "assert_room_form_internal"
         ]
       }
+    },
+    {
+      "migration": "20261213043000_webmail.sql",
+      "active": true,
+      "header": "-- Webmail is disabled by default. No tenant routing or delivery permissions are provisioned here.",
+      "sources": [
+        "webmail/schema.sql",
+        "user_permissions/webmail.sql",
+        "webmail/storage.sql",
+        "webmail/delivery.sql",
+        "webmail/projections.sql",
+        "webmail/manage.sql",
+        "webmail/transport.sql",
+        "webmail/rpc.sql",
+        "notification_center/email.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ],
+        "emails/email_queue.sql": [
+          "enqueue_email",
+          "email_intent_valid",
+          "claim_email",
+          "begin_email_send"
+        ]
+      }
+    },
+    {
+      "migration": "20261213044000_webmail_workspace.sql",
+      "active": true,
+      "header": "-- Import historical Workspace mail without triggering live delivery or automation.",
+      "sources": [
+        "webmail/workspace.sql"
+      ]
     }
   ]
 }

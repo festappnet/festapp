@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "festapp-webmail",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "mail.festapp.net", "custom_domain": true }],
+  "vars": {
+    "SUPABASE_URL": "https://api.festapp.net",
+    "LOGIN_ORGANIZATIONS": "[{\"id\":8,\"name\":\"Absolventský Velehrad\"}]"
+  },
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/mail-api/*", "/internal/*"]
+  },
+  "triggers": { "crons": ["7,27,47 * * * *"] },
+  "r2_buckets": [
+    { "binding": "MAIL", "bucket_name": "festapp-images-private" }
+  ]
+}

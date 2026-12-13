@@ -1,0 +1,290 @@
+BEGIN;
+DO $$
+DECLARE second_box uuid; first_claims jsonb; first_address text; second_address text; member_email text; selection jsonb;
+ org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
+ upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
+ sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
+BEGIN
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM set_config('festapp.email_wake','scheduled',true);
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_schema_privilege(r,'mail','USAGE') OR has_schema_privilege(r,'mail','CREATE'))
+  OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
+  OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>12
+  OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
+  OR to_regclass('public.email_messages') IS NULL
+ THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
+ IF has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
+    has_table_privilege('authenticated','mail.webmail_items','SELECT') OR
+    has_function_privilege('anon','public.webmail(text,jsonb)','EXECUTE')
+ THEN RAISE EXCEPTION 'webmail ACL exposed'; END IF;
+ FOR idx IN 1..2 LOOP
+  person:=gen_random_uuid();
+  INSERT INTO public.organizations(title) VALUES('Mail fixture '||idx) RETURNING id INTO org;
+  member_email:='member-'||org||'@test.invalid';
+  INSERT INTO auth.users(id,email) VALUES(person,public.format_auth_email(org,member_email));
+  INSERT INTO public.user_info(id,organization,email_readonly) VALUES(person,org,member_email);
+  INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,person,true);
+  PERFORM set_config('request.jwt.claim.sub',person::text,true);
+  sess:=gen_random_uuid();
+  INSERT INTO auth.sessions(id,user_id,aal) VALUES(sess,person,'aal1');
+  claims:=jsonb_build_object('role','authenticated','session_id',sess,'sub',person,'aal','aal1','exp',extract(epoch FROM now())::bigint+3600);
+  PERFORM set_config('request.jwt.claims',(claims||'{"exp":1}')::text,true);
+  BEGIN
+   PERFORM public.webmail('context');
+   RAISE EXCEPTION 'expired session allowed';
+  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'invalid_session' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claims',claims::text,true);
+  domain_name:='test-'||org||'.invalid';
+  address:='hello@'||domain_name;
+  params:=jsonb_build_object('organization',org);
+  PERFORM public.webmail('configure',params||'{"enabled":true,"receive":true}');
+  PERFORM public.webmail('domain',params||jsonb_build_object('domain',domain_name));
+  box:=(public.webmail('mailbox',params||jsonb_build_object('name','Hello','address',address,
+   'aliases',jsonb_build_array('alias@'||domain_name)))->>'id')::uuid;
+  params:=params||jsonb_build_object('mailboxId',box);
+  IF public.webmail_resolve_recipient(address) IS NOT NULL OR public.can_read_webmail(box,person)
+   THEN RAISE EXCEPTION 'unverified address or implicit admin access'; END IF;
+  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+  PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'manage',true,'sendAs',jsonb_build_array(address)));
+  IF jsonb_array_length(public.webmail('context')->'mailboxes')<>1 OR jsonb_array_length(public.webmail('admin',params)->'domains')<>1
+   THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
+  PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
+  inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','messageId','<hello@example.invalid>');
+  msg:=public.webmail_receive(inbound);
+  IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
+    OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
+  IF idx=1 THEN
+   SET LOCAL ROLE authenticated;
+   BEGIN
+    PERFORM 1 FROM mail.webmail_items LIMIT 1;
+    RAISE EXCEPTION 'authenticated direct read of private mail allowed';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   IF jsonb_array_length(public.webmail('list',params))<>1 THEN RAISE EXCEPTION 'member RPC visibility'; END IF;
+   RESET ROLE;
+  END IF;
+  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true,'starred',true,'folder','archive'));
+  IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->>'read'<>'true' THEN RAISE EXCEPTION 'flags'; END IF;
+  IF idx=1 THEN
+   first_box:=box; first_actor:=person; first_claims:=claims; first_address:=address;
+   second_address:='other@'||domain_name;
+   second_box:=(public.webmail('mailbox',params||jsonb_build_object('name','Other','address',second_address))->>'id')::uuid;
+   selection:=public.webmail('member',params||jsonb_build_object('mailboxId',second_box,'email',' '||upper(member_email)||' ',
+     'sendAs',jsonb_build_array(second_address)));
+   IF selection->>'userId' IS DISTINCT FROM person::text OR jsonb_array_length(public.webmail('context')->'mailboxes')<>2
+      OR public.webmail('admin',params)#>>'{mailboxes,1,members,0,email}' IS DISTINCT FROM member_email
+    THEN RAISE EXCEPTION 'exact canonical login email grant'; END IF;
+   BEGIN
+    PERFORM public.webmail('member',params||jsonb_build_object('email',member_email,'userId',gen_random_uuid()));
+    RAISE EXCEPTION 'mismatched login and ID';
+   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+   -- A matching display login without the tenant-prefixed Auth identity
+   -- must fail, as must two profiles claiming the same display address.
+   BEGIN
+    UPDATE auth.users SET email=member_email WHERE id=person;
+    PERFORM public.webmail('member',params||jsonb_build_object('email',member_email));
+    RAISE EXCEPTION 'standalone unprefixed Auth identity accepted';
+   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+   BEGIN
+    INSERT INTO auth.users(id) VALUES(extra);
+    INSERT INTO public.user_info(id,organization,email_readonly) VALUES(extra,org,upper(member_email));
+    PERFORM public.webmail('member',params||jsonb_build_object('email',member_email));
+    RAISE EXCEPTION 'ambiguous display address accepted';
+   EXCEPTION WHEN unique_violation THEN NULL;
+    WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+   CONTINUE;
+  END IF;
+  BEGIN
+   PERFORM public.webmail('list',jsonb_build_object('mailboxId',first_box));
+   RAISE EXCEPTION 'cross organization allowed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('member',params||jsonb_build_object('userId',first_actor));
+   RAISE EXCEPTION 'foreign user allowed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('member',params||jsonb_build_object('email',(SELECT email_readonly FROM public.user_info WHERE id=first_actor)));
+   RAISE EXCEPTION 'foreign sign-in address allowed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+  INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,first_actor,false);
+  PERFORM public.webmail('member',params||jsonb_build_object('userId',first_actor));
+  IF NOT public.can_read_webmail(box,first_actor) THEN RAISE EXCEPTION 'explicit cross-organization membership'; END IF;
+  -- One live Auth session switches A -> B -> another organization -> A.
+  PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
+  PERFORM set_config('request.jwt.claims',first_claims::text,true);
+  selection:=public.webmail('context');
+  IF jsonb_array_length(selection->'organizations')<>2 OR jsonb_array_length(selection->'mailboxes')<>3
+    OR NOT selection->'mailboxes' @> jsonb_build_array(
+       jsonb_build_object('id',first_box,'sendAs',jsonb_build_array(first_address),'manage',true),
+       jsonb_build_object('id',second_box,'sendAs',jsonb_build_array(second_address),'manage',false),
+       jsonb_build_object('id',box,'sendAs','[]'::jsonb,'manage',false))
+  THEN RAISE EXCEPTION 'independent mailbox grants'; END IF;
+  IF jsonb_array_length(public.webmail('list',jsonb_build_object('mailboxId',first_box)))<>1
+   THEN RAISE EXCEPTION 'first mailbox unavailable'; END IF;
+  PERFORM public.webmail('save',jsonb_build_object('mailboxId',second_box,'id',gen_random_uuid(),'revision',0,'from',second_address));
+  BEGIN
+   PERFORM public.webmail('save',jsonb_build_object('mailboxId',second_box,'id',gen_random_uuid(),'revision',0,'from',first_address));
+   RAISE EXCEPTION 'first mailbox send-as leaked into second mailbox';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
+  IF public.webmail('list',jsonb_build_object('mailboxId',second_box))#>>'{0,folder}' IS DISTINCT FROM 'drafts'
+   OR public.webmail('list',params)#>>'{0,read}' IS DISTINCT FROM 'false'
+   OR public.webmail('list',jsonb_build_object('mailboxId',first_box))#>>'{0,read}' IS DISTINCT FROM 'true'
+   OR jsonb_array_length(public.webmail('context')->'mailboxes')<>3
+   THEN RAISE EXCEPTION 'mailbox switching changed access or per-user state'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',person::text,true);
+  PERFORM set_config('request.jwt.claims',claims::text,true);
+  DELETE FROM public.organization_users WHERE organization=org AND "user"=first_actor;
+  IF public.can_read_webmail(box,first_actor) THEN RAISE EXCEPTION 'stale cross-organization membership'; END IF;
+ END LOOP;
+ PERFORM public.webmail('configure',params||'{"mailboxQuotaBytes":1048576,"trashRetentionDays":2}');
+ IF public.webmail('context')#>>'{organizations,0,mailboxQuotaBytes}' IS DISTINCT FROM '1048576'
+   THEN RAISE EXCEPTION 'custom quota'; END IF;
+ BEGIN
+  PERFORM public.webmail_register_upload(params||jsonb_build_object('id',extra,'userId',person,'name','doc.pdf','type','application/pdf','size',1048576));
+  RAISE EXCEPTION 'quota not enforced';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_quota_exceeded' THEN RAISE; END IF; END;
+ IF public.webmail_receive(inbound||jsonb_build_object('rawSize',1048576,'digest',repeat('b',64),
+    'rawKey',replace(inbound->>'rawKey',repeat('a',64),repeat('b',64))))->>'quotaExceeded' IS DISTINCT FROM 'true'
+   THEN RAISE EXCEPTION 'incoming quota not enforced'; END IF;
+ jobs:=public.webmail_purge_batch();
+ IF jsonb_array_length(jobs)<>1 OR public.webmail_purge_batch()<>'[]'::jsonb THEN RAISE EXCEPTION 'purge claim not exclusive'; END IF;
+ UPDATE mail.webmail_purge_jobs SET available_at=now()-interval '1 minute' WHERE id=(jobs#>>'{0,id}')::uuid;
+ IF public.webmail_purge_batch() IS DISTINCT FROM jobs OR public.webmail_purge_ack(ARRAY[(jobs#>>'{0,id}')::uuid])->>'count'<>'1'
+  THEN RAISE EXCEPTION 'purge retry or acknowledgment'; END IF;
+ BEGIN
+  PERFORM public.webmail('save',params||jsonb_build_object('id',draft,'revision',0,'from','alias@'||domain_name));
+  RAISE EXCEPTION 'unauthorized alias allowed';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
+ PERFORM public.webmail_register_upload(params||jsonb_build_object('id',upload,'userId',person,'name','doc.pdf','type','application/pdf','size',42));
+ payload:=params||jsonb_build_object('id',draft,'revision',0,'replyToId',msg->>'id','from',address,'to',jsonb_build_array('one@test.invalid'),
+  'bcc',jsonb_build_array('hidden@test.invalid'),'attachments',jsonb_build_array(jsonb_build_object('id',upload,'name','fake')));
+ BEGIN
+  PERFORM public.webmail('save',payload||jsonb_build_object('attachments',jsonb_build_array(jsonb_build_object('id',gen_random_uuid()))));
+  RAISE EXCEPTION 'forged attachment allowed';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_attachments' THEN RAISE; END IF; END;
+ msg:=public.webmail('save',payload);
+ IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',draft,'attachmentId',upload))->>'key'
+   IS DISTINCT FROM 'mail/'||box||'/uploads/'||upload THEN RAISE EXCEPTION 'upload path'; END IF;
+ IF jsonb_array_length(public.webmail('thread',params||jsonb_build_object('threadId',msg->>'threadId')))<>2
+   THEN RAISE EXCEPTION 'mailbox thread projection'; END IF;
+ IF msg#>>'{attachments,0,name}' IS DISTINCT FROM 'doc.pdf' OR public.webmail('save',payload)->>'conflict' IS DISTINCT FROM 'true'
+  THEN RAISE EXCEPTION 'attachment integrity or stale write'; END IF;
+ PERFORM public.webmail_register_upload(params||jsonb_build_object('id',extra,'userId',person,'name','unused.pdf','type','application/pdf','size',42));
+ UPDATE mail.webmail_uploads SET created_at=now()-interval '2 days' WHERE mailbox=box;
+ jobs:=public.webmail_purge_batch();
+ IF jsonb_array_length(jobs)<>1 OR jobs#>>'{0,key}' IS DISTINCT FROM 'mail/'||box||'/uploads/'||extra
+   OR NOT EXISTS(SELECT 1 FROM mail.webmail_uploads WHERE mailbox=box AND id=upload)
+   THEN RAISE EXCEPTION 'purge failed to protect referenced uploads'; END IF;
+ PERFORM public.webmail_purge_ack(ARRAY[(jobs#>>'{0,id}')::uuid]);
+ msg:=public.webmail('save',msg||'{"text":"Hello"}');
+ IF msg->>'revision'<>'2' THEN RAISE EXCEPTION 'draft revision failed'; END IF;
+ sent:=public.webmail('send',msg||jsonb_build_object('sendAt',now()+interval '1 day'));
+ PERFORM public.webmail('send',msg);
+ IF (SELECT count(*) FROM mail.webmail_deliveries WHERE mailbox=box)<>2 OR sent->>'status' IS DISTINCT FROM 'scheduled'
+  OR public.webmail('save',msg)->>'conflict' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'duplicate send or stale autosave'; END IF;
+ msg:=public.webmail('cancel',params||jsonb_build_object('id',draft));
+ IF msg->>'revision'<>'3' OR msg->>'folder'<>'drafts' THEN RAISE EXCEPTION 'cancel failed'; END IF;
+ PERFORM public.webmail('send',msg);
+ PERFORM public.webmail('configure',params||'{"enabled":false}');
+ IF public.can_read_webmail(box,person) OR public.webmail_resolve_recipient(address) IS NULL
+  OR EXISTS(SELECT 1 FROM public.email_messages WHERE organization=org AND message_kind='webmail' AND workflow_state='pending')
+  THEN RAISE EXCEPTION 'switch isolation'; END IF;
+ PERFORM public.webmail('configure',params||'{"enabled":true}');
+ IF public.webmail('get',msg)->>'status'<>'paused' THEN RAISE EXCEPTION 'must require review'; END IF;
+ msg:=public.webmail('cancel',msg);
+ PERFORM public.webmail('send',msg);
+ UPDATE public.email_messages SET lease_token=attempt,lease_until=now()+interval '1 minute',workflow_state='preparing'
+ WHERE organization=org AND message_kind='webmail' AND recipient='one@test.invalid' AND workflow_state='pending' RETURNING * INTO STRICT stored;
+ IF NOT public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) ? 'bcc'
+  OR public.get_webmail_render_context(stored.message_id,attempt)->>'inReplyTo' IS DISTINCT FROM 'hello@example.invalid'
+  THEN RAISE EXCEPTION 'recipient privacy or threading'; END IF;
+ BEGIN
+  PERFORM public.webmail('cancel',msg);
+  RAISE EXCEPTION 'cancellation passed claim fence';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_already_claimed' THEN RAISE; END IF; END;
+ IF (SELECT count(*) FROM public.email_messages WHERE organization=org AND message_kind='webmail' AND workflow_state='pending')<>1
+   THEN RAISE EXCEPTION 'partial cancellation'; END IF;
+ PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'replyToId'),'folder','trash'));
+ IF public.webmail_purge_batch()<>'[]'::jsonb THEN RAISE EXCEPTION 'trash removed before retention expired'; END IF;
+ UPDATE mail.webmail_items SET trashed_at=now()-interval '3 days' WHERE mailbox=box AND folder='trash';
+ jobs:=public.webmail_purge_batch();
+ IF jsonb_array_length(jobs)<>1 OR jobs#>>'{0,key}' IS DISTINCT FROM inbound->>'rawKey'
+   OR EXISTS(SELECT FROM mail.webmail_items WHERE mailbox=box AND kind='received' AND (purged_at IS NULL OR content<>'{}'::jsonb))
+   OR NOT EXISTS(SELECT FROM mail.webmail_uploads WHERE mailbox=box AND id=upload)
+   THEN RAISE EXCEPTION 'retention did not protect active send or detach expired mail'; END IF;
+ -- Workspace migration is service-only, targets an exact primary address and never sends.
+ PERFORM public.webmail('configure',params||'{"enabled":false,"receive":false}');
+ IF has_function_privilege('authenticated','public.webmail_import_workspace(jsonb)','EXECUTE')
+    OR has_table_privilege('authenticated','mail.webmail_workspace_imports','SELECT')
+    OR public.webmail_workspace_target(org,'alias@'||domain_name) IS NOT NULL
+    OR public.webmail_workspace_target(org+1,address) IS NOT NULL
+    OR public.webmail_workspace_target(org,address)->>'mailboxId' IS DISTINCT FROM box::text
+ THEN RAISE EXCEPTION 'workspace target isolation'; END IF;
+ archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic',
+  'digest',repeat('c',64),'rawSize',335,'rawSha256',repeat('d',64),'subject','Reply','from','user@test.invalid',
+  'bcc',jsonb_build_array('private@test.invalid'),'read',true,'starred',true,'gmailLabels',jsonb_build_array('Saved'),
+  'folder','sent','date','2018-03-04T10:00:00Z','rawKey','mail/'||box||'/incoming/'||repeat('c',64)||'/'||gen_random_uuid()||'/original.eml');
+ BEGIN
+  PERFORM public.webmail_import_workspace(archive_data||jsonb_build_object('mailboxId',first_box));
+  RAISE EXCEPTION 'cross-mailbox import';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_target' THEN RAISE; END IF; END;
+ archived:=public.webmail_import_workspace(archive_data);
+ IF archived->>'duplicate' IS DISTINCT FROM 'false' OR public.webmail_import_workspace(archive_data)->>'duplicate' IS DISTINCT FROM 'true'
+  THEN RAISE EXCEPTION 'workspace retry'; END IF;
+ BEGIN
+  PERFORM public.webmail_import_workspace(archive_data||'{"rawSize":550}');
+  RAISE EXCEPTION 'source key collision accepted';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_source_conflict' THEN RAISE; END IF; END;
+ next_item:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:two','folder','drafts',
+   'digest',repeat('e',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('e',64))));
+ receipts:=public.webmail_workspace_receipts(org,address,ARRAY['gmail:one','gmail:two','not-seen']);
+ IF jsonb_array_length(receipts)<>2 OR receipts#>>'{0,rawSha256}' IS DISTINCT FROM repeat('d',64)
+   OR (public.webmail_workspace_counts(org,address)->>'rawBytes')::int<>670
+   OR (SELECT count(*) FROM mail.webmail_deliveries WHERE mailbox=box)<>6
+  THEN RAISE EXCEPTION 'archive receipts or unexpected outbound'; END IF;
+ PERFORM public.webmail('configure',params||'{"enabled":true}');
+ archived:=public.webmail('get',archived);
+ IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true))->>'key'
+   IS DISTINCT FROM archive_data->>'rawKey' THEN RAISE EXCEPTION 'archive original'; END IF;
+ BEGIN
+  PERFORM public.webmail('attachment_scope',params||jsonb_build_object('messageId',draft,'raw',true));
+  RAISE EXCEPTION 'outgoing original exposed';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_original_missing' THEN RAISE; END IF; END;
+ IF archived->>'status' IS DISTINCT FROM 'imported' OR archived->>'read' IS DISTINCT FROM 'true' OR archived->>'starred'<>'true'
+   OR archived#>>'{bcc,0}' IS DISTINCT FROM 'private@test.invalid' OR archived->'labels'<>'["Saved"]'
+   OR (archived->>'date')::timestamptz<>'2018-03-04T10:00:00Z'::timestamptz
+   OR jsonb_array_length(public.webmail('thread',archived))<>2
+   OR public.webmail('save',public.webmail('get',next_item)||jsonb_build_object('from',address))->>'conflict' IS DISTINCT FROM 'true'
+ THEN RAISE EXCEPTION 'archive projection or immutability'; END IF;
+ -- The original Gmail folder must not start a local deletion timer.
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:trash','folder','trash',
+   'digest',repeat('f',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('f',64))));
+ IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid
+   AND folder='trash' AND trashed_at IS NULL AND deleted_at IS NULL)
+   OR public.webmail_purge_batch()<>'[]'::jsonb THEN RAISE EXCEPTION 'import started trash expiry'; END IF;
+ payload:=params||jsonb_build_object('ids',jsonb_build_array(archived->>'id'));
+ PERFORM public.webmail('update',payload||'{"folder":"archive"}');
+ PERFORM public.webmail('update',payload||'{"folder":"trash"}');
+ IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid AND trashed_at IS NOT NULL)
+   THEN RAISE EXCEPTION 'manual move did not start trash expiry'; END IF;
+ UPDATE mail.webmail_items SET trashed_at=now()-interval '3 days' WHERE mailbox=box AND id=(archived->>'id')::uuid;
+ IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('f',64))
+   THEN RAISE EXCEPTION 'manually trashed archive did not expire'; END IF;
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:empty','folder','trash',
+   'digest',repeat('0',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))));
+ PERFORM public.webmail('empty_trash',params);
+ IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))
+   THEN RAISE EXCEPTION 'empty trash did not remove archived item'; END IF;
+ IF (SELECT used_bytes FROM mail.webmail_boxes WHERE id=box) IS DISTINCT FROM
+  ((SELECT sum(body_bytes+incoming_bytes) FROM mail.webmail_items WHERE mailbox=box AND purged_at IS NULL)
+    +(SELECT sum((metadata->>'size')::bigint) FROM mail.webmail_uploads WHERE mailbox=box))::bigint
+ THEN RAISE EXCEPTION 'storage counter drift'; END IF;
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'remove',true));
+ IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL
+  THEN RAISE EXCEPTION 'revoked send allowed'; END IF;
+END $$;
+ROLLBACK;

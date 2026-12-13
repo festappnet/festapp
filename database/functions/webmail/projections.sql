@@ -1,0 +1,44 @@
+CREATE OR REPLACE FUNCTION public.webmail_box_internal(b mail.webmail_boxes,p_actor uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT jsonb_build_object('id',b.id,'organization',b.organization,'name',b.name,'usedBytes',b.used_bytes,
+  'address',(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND is_primary),
+  'aliases',ARRAY(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND NOT is_primary ORDER BY address),
+  'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
+   WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
+  'notify',m.notify,'signature',m.signature,'manage',m.manage,'labels',b.labels,'folders',b.folders,
+  'rules',b.rules,'vacation',b.vacation)
+ FROM mail.webmail_members m WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
+$$;
+CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ WITH deliveries AS (
+  SELECT d.recipient, CASE WHEN q.complained_at IS NOT NULL THEN 'complained'
+   WHEN q.bounced_at IS NOT NULL THEN 'bounced' WHEN q.delivered_at IS NOT NULL THEN 'delivered'
+   ELSE coalesce(q.workflow_state,'unknown') END AS state
+  FROM mail.webmail_deliveries d LEFT JOIN public.email_messages q ON q.message_id=d.queue_id
+  WHERE d.mailbox=i.mailbox AND d.item=i.id AND d.revision=i.revision
+ ), summary AS (
+  SELECT CASE WHEN bool_or(state='blocked') THEN 'paused'
+   WHEN bool_or(state='unknown') THEN 'unknown'
+   WHEN bool_or(state='retry_wait') THEN 'retry'
+   WHEN bool_and(state='pending') AND i.send_at>now() THEN 'scheduled'
+   WHEN bool_or(state IN ('pending','preparing','sending')) THEN 'queued'
+   WHEN bool_and(state='suppressed') THEN 'suppressed'
+   WHEN bool_and(state='bounced') THEN 'bounced'
+   WHEN bool_and(state='delivered') THEN 'delivered'
+   WHEN bool_and(state IN ('accepted','delivered')) THEN 'sent'
+   WHEN bool_or(state IN ('accepted','delivered')) THEN 'partial' ELSE 'failed' END AS status,
+   coalesce(jsonb_object_agg(recipient,state),'{}') AS recipients FROM deliveries
+ )
+ SELECT i.content||jsonb_build_object('id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
+  'author',CASE WHEN i.author IS NOT NULL THEN coalesce((
+    SELECT nullif(btrim(concat_ws(' ',u.name,u.surname)),'') FROM public.user_info u
+    JOIN mail.webmail_boxes b ON b.organization=u.organization WHERE b.id=i.mailbox AND u.id=i.author),i.author::text) END,
+  'folder',CASE WHEN i.folder='outbox' AND s.status IN ('sent','delivered','partial','bounced') THEN 'sent' ELSE i.folder END,
+  'labels',i.labels,'read',coalesce(f.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
+  'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
+  'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)
+ FROM summary s LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=p_actor;
+$$;
+REVOKE ALL ON FUNCTION public.webmail_box_internal(mail.webmail_boxes,uuid),
+ public.webmail_item_internal(mail.webmail_items,uuid) FROM PUBLIC,anon,authenticated,service_role;

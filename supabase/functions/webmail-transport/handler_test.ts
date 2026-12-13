@@ -1,0 +1,25 @@
+import { assertEquals } from 'jsr:@std/assert@1';
+import { webmailTransport } from './handler.ts';
+
+const token = 'workbench-testing-shared-credential-X1';
+function request(action: string, value: unknown, authorization = token) {
+  return new Request('https://example.net/functions/v1/webmail-transport/' + action, {
+    method: 'POST', headers: { authorization: 'Bearer ' + authorization }, body: JSON.stringify(value),
+  });
+}
+Deno.test('the Cloudflare integration cannot call unrelated RPCs or act without proof', async () => {
+  const options = { token, invoke: () => { throw new Error('RPC must not run'); } };
+  assertEquals((await webmailTransport(request('webmail_receive', {}, 'incorrect'), options)).status, 401);
+  assertEquals((await webmailTransport(request('get_all_users', {}), options)).status, 404);
+  assertEquals((await webmailTransport(request('webmail_workspace_target', { p_organization: 7 }), options)).status, 403);
+});
+Deno.test('historical import is only available to the configured Workspace organization', async () => {
+  let called: unknown = null;
+  const options = { token, archiveOrganization: 8, async invoke(name: string, args: object) { called = [name, args]; return { ok: true }; } };
+  const bad = await webmailTransport(request('webmail_import_workspace', { p_data: { organization: 7 } }), options);
+  assertEquals(bad.status, 403);
+  assertEquals(called, null);
+  const good = await webmailTransport(request('webmail_import_workspace', { p_data: { organization: 8 } }), options);
+  assertEquals(good.status, 200);
+  assertEquals(called, ['webmail_import_workspace', { p_data: { organization: 8 } }]);
+});

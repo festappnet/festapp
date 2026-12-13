@@ -1,0 +1,58 @@
+# Festapp Pošta
+
+Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Nové tabulky patří do privátního schématu `mail`. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
+
+## Sestavení a kontrola
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run typecheck
+pnpm run test
+pnpm run build
+pnpm run worker:check
+```
+
+Celý export vystavuje Cloudflare Worker přes binding `ASSETS`. Veřejné JS prostředí dostane jen URL kanonického API, jeho veřejný anon/publishable klíč a mapu přihlašovacích organizací. Přílohy vyžadují relaci uživatele a explicitní oprávnění k uložené schránce a zprávě.
+
+## Provozní konfigurace
+
+| Hodnota | Kde se používá |
+| --- | --- |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Cloudflare Worker, kanonický veřejný Auth/API endpoint a jeho veřejný klíč |
+| `LOGIN_ORGANIZATIONS` | Worker. JSON seznam `[{"id":8,"name":"Absolventský Velehrad"}]` pro přihlašovací formulář |
+| `WEBMAIL_TRANSPORT_TOKEN` | Worker a stejnojmenný Supabase Edge endpoint. Samostatný token minimálně 32 znaků |
+| `WEBMAIL_STORAGE_TOKEN` | Worker a `process-email-queue`. Samostatný token k odesílaným přílohám |
+| `WEBMAIL_STORAGE_URL` | `process-email-queue`, přesná HTTPS adresa Workeru |
+| `WORKSPACE_IMPORT_TOKEN`, `WORKSPACE_IMPORT_ORGANIZATION` | Worker, dočasně pro ověřený import do jedné Canonical organizace |
+| `WEBMAIL_WORKSPACE_ORGANIZATION` | Supabase Edge endpoint, stejná organizace jako u Workeru |
+| `MAIL`, `ASSETS` | Privátní R2 pod jmenným prostorem `mail/` a statické soubory z adresáře `dist` |
+
+Před aktivací nejdřív projdou kanonické databázové migrace a instalace Edge endpointu i proměnných společného email workeru schválenou cestou backendu. Pak se na provozní subdoménu připojí web a ověří příjem na testovací poštovní doméně. Změny prostředí Supabase procházejí zkontrolovanou migrací celé instalované Compose konfigurace s pauzou a vyprázdněním fronty. Trasy živé domény se aktivují až po inventuře současných MX, schránek, aliasů a skupin.
+
+SES identita musí být ověřená ve stejném regionu jako současná fronta a IAM musí explicitně povolit danou identitu, adresy odesílatele a bezpečnostní configuration set s událostmi doručení. Přepínač odesílání domény se nastavuje pouze servisní operací `webmail_verify_domain` po kontrole skutečného SES stavu. Zúženou IAM politiku pro Velehrad popisuje [repo soubor](../../automation/email-delivery/ses-webmail-velehrad-iam-policy.json). Příchozí přepínač se nastavuje po ověření Cloudflare trasy. Registraci přístupových klíčů pro subdoménu provede provozovatel přes stávající evidenci ověřených auth kanálů a kontrolu konkrétního originu. DNS a IAM zkontrolovat proti živému stavu před změnami.
+
+## Import z Google Workspace
+
+Zprávy importované z koše Gmailu zůstávají v Koši i po uplynutí běžné doby uchování. Tato lhůta začne běžet, až zprávu ve Festapp Poště znovu přesunete do Koše. Vysypáním Koše odstraníte i zprávy importované z koše Gmailu.
+
+Připravte soukromý manifest s doménou zdrojového Workspace a jednoznačnou vazbou schránek. Každý zdroj má seznam cest k částem MBOX relativně k manifestu. Jako zdroj použijte úplný export schránky. Potvrzené skupinové archivy z jiné zdrojové domény lze přidat jednotlivě přes seznam `relatedSources` a konkrétní mapování v `mailboxes`. K dispozici může být také počet očekávaných zpráv z nezávislé inventury.
+
+```json
+{
+  "workspaceDomain": "example.org",
+  "mailboxes": [{
+    "source": "office@example.org",
+    "recipient": "office@example.org",
+    "mbox": ["office/Takeout/Mail/All mail.mbox"],
+    "expectedCount": 314
+  }]
+}
+```
+
+```sh
+pnpm run import:workspace manifest.json --inventory
+pnpm run import:workspace manifest.json --apply
+pnpm run import:workspace manifest.json --check
+```
+
+Režimy `--apply` a `--check` používají `WEBMAIL_IMPORT_URL` a `WEBMAIL_IMPORT_TOKEN` z chráněného prostředí. Počty a soulad s potvrzeními jsou v souhrnu. Chybový návratový kód ponechá běh otevřený k opravě a opakování. Přístup k importnímu rozhraní po použití vypněte na Workeru i Edge endpointu a originální Workspace export uchovejte v chráněném úložišti podle doby uchování.
