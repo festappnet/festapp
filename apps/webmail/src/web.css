@@ -50,19 +50,51 @@ textarea { min-height: 80px; resize: vertical; }
 .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .login { width: min(440px, 100%); padding: 28px; display: grid; gap: 16px; }
 .login > h1 { margin-top: 10px; }
-.login-landing { display: grid; justify-items: center; gap: 20px; }
-.login-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 80px var(--shadow); }
-.login-dialog::backdrop { background: color-mix(in srgb, var(--ink) 35%, transparent); }
-.login-form { padding: clamp(20px, 6vw, 32px); display: grid; gap: 16px; }
-.login-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.login-close { width: 44px; height: 44px; padding: 0; font-size: 24px; }
-.login-title { display: grid; gap: 5px; }
-.login-title h1 { font-size: clamp(24px, 6vw, 28px); }
+.login-dialog {
+  width: min(384px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 56px var(--shadow);
+}
+.login-dialog::backdrop { background: color-mix(in srgb, var(--tint) 8%, var(--page)); }
+.login-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: clamp(16px, 6vw, 24px); overflow-wrap: anywhere; }
+.login-header { display: flex; justify-content: center; }
+.login-header .brand { min-width: 0; max-width: 100%; font-size: 20px; }
+.login-header .brand i { flex: none; border-radius: 10px; }
+.login-title { display: grid; gap: 4px; text-align: center; }
+.login-title h1 { font-size: 22px; line-height: 1.25; text-wrap: balance; }
 .login-title p, .login-language { color: var(--muted); font-size: 14px; }
-.login-form input, .login-form select, .login-form > button { min-height: 44px; }
-.login-form input { font-size: 16px; }
-.login-language { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
-.login-language select { min-height: 36px; }
+.login-form label { gap: 6px; }
+.login-form input:not([type=checkbox]), .login-form select {
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 400;
+  background: var(--secondary-surface);
+}
+.login-form :is(input, select):focus { border-color: var(--focus); background: var(--surface); }
+.login-form button { min-height: 48px; border-radius: 16px; font-size: 14px; font-weight: 550; }
+.login-form .actions > button { flex: 1 1 auto; }
+.login-methods { display: grid; gap: 12px; }
+.login-methods button { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.login-methods .login-google { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 32%, var(--surface)); }
+.login-methods-title { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; font-weight: 500; text-align: center; }
+.login-methods-title::before, .login-methods-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.login-form .error { padding: 10px 12px; border-radius: 12px; background: var(--notice); }
+.login-language { display: flex; justify-content: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.login-language select.language-picker { min-height: 44px; max-width: 100%; border-color: transparent; background: transparent; font-size: 14px; }
+@media (max-height: 720px) {
+  .login-form { gap: 12px; padding-block: 16px; }
+  .login-methods { gap: 8px; }
+}
 .desk { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; }
 .topbar { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 13px 22px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
 .search { display: flex; gap: 8px; width: min(100%, 560px); }
