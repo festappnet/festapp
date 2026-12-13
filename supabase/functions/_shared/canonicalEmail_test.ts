@@ -631,7 +631,7 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
   assert(preview.html.includes("Orchestr {{occasionTitle}}"));
   assert(preview.html.includes('<meta name="color-scheme" content="light dark">'));
   assert(preview.html.includes("@media (prefers-color-scheme: dark)"));
-  assert(preview.html.includes(".festapp-newsletter-classic{color:#d3e6f9!important;"));
+  assert(preview.html.includes(".festapp-newsletter-link{color:#a1c8ee!important;}"));
   assertEquals(preview.subject, ordinary.subject);
   assertEquals(preview.subject, context.title);
   assertEquals(test.html, preview.html);
@@ -641,9 +641,9 @@ Deno.test("newsletter preview, test and delivery use the inherited template rend
     `<span ${unsubscribeStyle}>Odhlásit odběr</span>`,
     `<a ses:no-track href="${unsubscribe}" ${unsubscribeStyle}>Odhlásit odběr</a>`,
   ));
-  assert(preview.html.indexOf(">Newsletter") < preview.html.indexOf("Další odstavec"));
+  assert(!preview.html.includes(">Newsletter<"));
   assert(preview.html.indexOf("Další odstavec") < preview.html.indexOf("Orchestr"));
-  assertEquals(preview.text?.split("\n\n")[0], "Newsletter");
+  assertEquals(preview.text?.split("\n\n")[0], `Dobrý den,\n<program> & ${context.title}`);
   assertEquals(sent.text, preview.text + ": " + unsubscribe);
   assert(!sent.text?.includes("javascript:"));
   const legacyWrapper = [
@@ -725,13 +725,16 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
     ...opening, layout: "gallery", images: assets, action,
   })!;
   for (const [layout, color] of [
+    ["classic", "#24486b"],
     ["featured", "#40336d"],
-    ["gallery", "#ecf6f0"],
+    ["gallery", "#24614b"],
   ] as const) {
-    const draftWithoutImages = normalizeNewsletterDraft({ ...opening, layout })!;
+    const draftWithoutImages = normalizeNewsletterDraft({ ...opening, layout, action })!;
     const message = renderNewsletter(draftWithoutImages, context, "", null);
     assert(message.html.includes(`background-color:${color}`));
     assert(!message.html.includes("<img "));
+    assert(!message.html.includes(">Newsletter<"));
+    assert(message.text?.startsWith(opening.body));
   }
   const openingPhoto = renderNewsletter(featured, context, "", null);
   const photoStrip = renderNewsletter(gallery, context, "", null);
