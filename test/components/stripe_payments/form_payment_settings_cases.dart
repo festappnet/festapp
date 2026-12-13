@@ -537,6 +537,19 @@ void main() {
       expect(_actions(tester).hasChanges, isFalse);
       expect(find.text(PaymentMethodStrings.reason('paused')), findsOneWidget);
 
+      final title = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.labelText == FormStrings.labelFormTitle,
+      );
+      await tester.ensureVisible(title);
+      await tester.enterText(title, 'Nový název formuláře');
+      await tester.pumpAndSettle();
+      await _actions(tester).onSave();
+      await tester.pumpAndSettle();
+      expect(checks, 1, reason: 'Saving the title reuses the loaded recipient');
+      expect(find.text(PaymentMethodStrings.reason('paused')), findsOneWidget);
+
       for (final mode in [
         FormPaymentMethod.online,
         FormPaymentMethod.both,
@@ -554,7 +567,7 @@ void main() {
         );
         expect(_actions(tester).hasChanges, isFalse);
       }
-      expect(saves, 3);
+      expect(saves, 4);
       await _choose(tester, FormPaymentMethod.both);
       final discard = find.descendant(
         of: find.byType(EditorActionBar),
@@ -569,7 +582,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_selection(tester), FormPaymentMethod.bank);
       expect(_actions(tester).hasChanges, isFalse);
-      expect(saves, 3);
+      expect(saves, 4);
       await _environment.pumpWidget(tester, const SizedBox.shrink());
     },
   );
