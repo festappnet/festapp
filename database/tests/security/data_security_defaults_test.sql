@@ -16,3 +16,31 @@ BEGIN
    END LOOP;
  END LOOP;
 END $$;
+
+-- Verify the intended API and maintenance roles after forward migrations.
+DO $$
+DECLARE sig text;
+BEGIN
+  FOREACH sig IN ARRAY ARRAY[
+    'check_upload_permission(bigint,bigint)','get_last_sign_in_at_for_users(uuid[],bigint)',
+    'reset_user_password(uuid,text)','update_organization_admin(bigint,text,jsonb,text[])',
+    'update_order_and_tickets_to_paid_ws(bigint)','update_order_and_tickets_to_sent_ws(bigint,bigint[])',
+    'update_order_and_tickets_to_storno_with_security(bigint)','update_order_note_hidden(bigint,text)',
+    'update_ticket_note_hidden(bigint,text)'
+  ] LOOP
+    PERFORM assert_false(has_function_privilege('anon','public.'||sig,'EXECUTE'),sig||' requires sign-in');
+    PERFORM assert_true(has_function_privilege('authenticated','public.'||sig,'EXECUTE'),sig||' retains signed-in access');
+  END LOOP;
+  FOREACH sig IN ARRAY ARRAY[
+    'generate_schema_ddl(text)','generate_schema_policies_ddl(text)','generate_schema_rls_enable_ddl(text)',
+    'generate_schema_triggers_ddl(text)','setup_crons(text)'
+  ] LOOP
+    PERFORM assert_false(has_function_privilege('anon','public.'||sig,'EXECUTE'),sig||' rejects anonymous clients');
+    PERFORM assert_false(has_function_privilege('authenticated','public.'||sig,'EXECUTE'),sig||' rejects signed-in clients');
+    PERFORM assert_true(has_function_privilege('service_role','public.'||sig,'EXECUTE'),sig||' retains maintenance access');
+    PERFORM assert_true(EXISTS (
+      SELECT 1 FROM pg_proc p, unnest(p.proconfig) setting
+      WHERE p.oid=to_regprocedure('public.'||sig) AND setting LIKE 'search_path=%'
+    ),sig||' pins its search path');
+  END LOOP;
+END $$;

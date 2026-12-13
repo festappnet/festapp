@@ -21,6 +21,10 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',usr::text,true);
  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',usr,'role','authenticated')::text,true);
  SELECT o.link INTO link FROM public.occasions o WHERE id=other_oc;
+ PERFORM assert_eq(public.get_scan_code(link)->>'scan_code',other_fx->>'scan_code',
+  'authorized organizer can read its existing scan code');
+ PERFORM assert_eq(public.get_scan_code((SELECT o.link FROM public.occasions o WHERE id=oc))->>'code','403',
+  'organizer cannot read another event scan code');
  response:=public.update_scan_code(link,fx->>'scan_code');
  PERFORM assert_eq(response->>'reason','scan_code_collision','another event code cannot be claimed');
  response:=public.update_scan_code(link,rotated);

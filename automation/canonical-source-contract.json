@@ -46,7 +46,15 @@
     "users/preview_csv_sign_in_emails.sql",
     "users/process_occasion_auto_import.sql",
     "organization/gmail_account_merges.sql",
-    "organization/gmail_merge_memberships.sql"
+    "organization/gmail_merge_memberships.sql",
+    "eshop_orders/get_scan_code.sql",
+    "events/get_events.sql",
+    "others/search_occasion_content.sql",
+    "speakers/get_counseling_availability.sql",
+    "speakers/get_counseling_topics_overview.sql",
+    "speakers/get_speakers.sql",
+    "speakers/get_speakers_for_edit.sql",
+    "speakers/read_access.sql"
   ],
   "retainedSignatures": [
     "public.get_form_link_product_catalog_internal(text,boolean)",

@@ -2,8 +2,8 @@
 -- information / news / speakers for an occasion.
 --
 -- Speakers/counselors are searchable by name, role (subtitle) and bio. Speakers
--- are a core concept (no feature gate — decision R3/R7); only the is_hidden
--- filter applies. Their search_doc column + trigram index are added by migration
+-- are a core concept (no feature gate — decision R3/R7). Apply the same
+-- occasion and speaker visibility rules as the program. Their search_doc column + trigram index are added by migration
 -- 20260710120000_speakers_searchable.sql.
 --
 -- This file is now the repo home of the function; it supersedes the verbatim
@@ -25,6 +25,10 @@ DECLARE
     v_norm_query      TEXT;
     v_effective_limit INT;
 BEGIN
+    IF NOT public.can_read_public_program_scope_internal(p_occasion) THEN
+        RETURN;
+    END IF;
+
     SELECT o.features INTO v_features
     FROM public.occasions o
     WHERE o.id = p_occasion;

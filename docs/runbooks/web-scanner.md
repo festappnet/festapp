@@ -9,7 +9,8 @@ parent locks, occasion copy and the additive program companion projection.
 
 ## Operator workflow
 
-1. Open `/scan/<code>` or `/scan?occasion=<id>` with an authorized signed-in account.
+1. Open `/scan/<code>` using the event's scanner link, or open
+   `/scan?occasion=<id>` with an authorized signed-in account.
    The successful exchange removes the credential from the URL. Choose the event
    explicitly when changing devices or saved sessions.
 2. Use the live camera; manual entry is available as a fallback. New codes keep
@@ -36,6 +37,11 @@ Do not clear browser data with unresolved records. A lost device or externally
 cleared browser storage can lose unsent operations. There is no promise of sync
 while the browser is closed. An expired grant blocks new offline admissions.
 Clock rollback blocks offline admission until online verification.
+
+The scanner link exchanges its access code for a device session. The session
+token scopes summary, snapshot and synchronization receipt requests. After
+expiry or revocation, the original session can reconcile receipts for
+operations already recorded by the server.
 
 Offline ticket payloads are encrypted with AES-GCM using a non-extractable
 WebCrypto key. This reduces casual plaintext exposure in IndexedDB; a user with

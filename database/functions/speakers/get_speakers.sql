@@ -13,6 +13,10 @@ DECLARE
     topicLinksData    JSONB;
     eventSpeakersData JSONB;
 BEGIN
+    IF NOT public.can_read_public_program_scope_internal(p_occasion) THEN
+        RETURN jsonb_build_object('code', 404);
+    END IF;
+
     -- (a) visible speakers, description only on request (payload size)
     SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
         'id',          s.id,
@@ -74,3 +78,5 @@ BEGIN
     );
 END;
 $$;
+REVOKE ALL ON FUNCTION public.get_speakers(bigint, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_speakers(bigint, boolean) TO anon, authenticated, service_role;

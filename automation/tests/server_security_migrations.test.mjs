@@ -12,6 +12,18 @@ test('forward security migrations agree with canonical SQL',()=>{
  assert.match(read('database/functions/inventory/update_spots_assignments.sql'),/REVOKE ALL ON FUNCTION public\.update_spot_assignments\(jsonb\) FROM PUBLIC,\s*anon/);
  assert.doesNotMatch(read('database/functions/security/server_security_retirement.sql'),/CASCADE\s*;/i);
 });
+test('advisor remediations retain their canonical SQL in the forward migrations',()=>{
+ const program=read('supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql');
+ const sources=program.split(/^-- SOURCE: (.+)\n/gm);
+ assert.equal(sources.length,19);
+ for(let i=1;i<sources.length;i+=2){
+  assert.equal(sources[i+1].trim(),read('database/functions/'+sources[i]).trim(),sources[i]);
+ }
+ assert.equal(
+  read('supabase/migrations/20261213145000_restrict_general_rpc_access.sql'),
+  read('database/functions/security/general_rpc_acls.sql')
+ );
+});
 test('security activation has digest, target, lock, validation and live readback gates',()=>{
  const s=read('automation/hetzner-supabase/runtime/apply-security-config.sh');
  for(const text of ['flock -n','sha256sum','caddy validate','caddy reload','127.0.0.1:2019/config/','BEGIN READ ONLY','festapp_rehearsal_20260909220601']) assert(s.includes(text),text);

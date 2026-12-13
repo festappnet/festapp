@@ -137,7 +137,8 @@ BEGIN
     RAISE EXCEPTION 'Legacy service registration helper contract failed';
   END IF;
   PERFORM public.get_last_sign_in_at((x->>'target')::uuid);
-  PERFORM public.add_user_to_unit((x->>'unit')::bigint,(x->>'target')::uuid);
+  -- The membership command requires a manager identity even on trusted transports.
+  PERFORM public._rpc_security_expect_denied(format('SELECT public.add_user_to_unit(%s,%L)',x->>'unit',x->>'target'));
   PERFORM public.get_entity_email_templates('unit',(x->>'unit')::bigint);
   SELECT count(*) INTO n FROM public.get_bank_account_users((x->>'account')::bigint);
   IF n <> 2 THEN RAISE EXCEPTION 'Service bank roster failed'; END IF;
