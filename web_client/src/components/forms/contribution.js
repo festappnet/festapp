@@ -70,39 +70,38 @@ export function buildContribution(field, session, onInteraction) {
     const container = document.createElement('div');
     container.className = 'form-field-container contribution-field';
     const id = `form-input-${field.id}`;
+    container.setAttribute('role', 'group');
+    container.setAttribute('aria-labelledby', id);
     container.innerHTML = html`
-        <div class="contribution-heading">
-            <div class="form-field-label" id="${id}">
-                ${contributionIcon}
-                <span>${field.title}${field.isRequired ? html`<span class="required-star"> *</span>` : ''}</span>
+        <div class="form-field-label" id="${id}">${field.title}${field.isRequired ? html`<span class="required-star">*</span>` : ''}</div>
+        <div class="contribution-controls">
+            ${field.description ? html`<div class="form-field-description">${renderRichHtml(field.description)}</div>` : ''}
+            <p class="form-field-description contribution-unavailable" tabindex="-1" hidden>${FormStrings.contributionUnavailable}</p>
+            <div class="contribution-summary">
+                <output for="${id}-rate ${id}-amount" aria-label="${FormStrings.contributionAmount}"></output>
+                <span class="contribution-basis" title="${FormStrings.contributionBasis}"></span>
             </div>
-        </div>
-        ${field.description ? html`<div class="form-field-description">${renderRichHtml(field.description)}</div>` : ''}
-        <p class="form-field-description contribution-unavailable" tabindex="-1" hidden>${FormStrings.contributionUnavailable}</p>
-        <div class="contribution-summary">
-            <output for="${id}-rate ${id}-amount" aria-label="${FormStrings.contributionAmount}"></output>
-            <span class="contribution-basis" title="${FormStrings.contributionBasis}"></span>
-        </div>
-        <div class="contribution-custom" id="${id}-custom" hidden>
-            <label for="${id}-amount">${FormStrings.contributionAmount}</label>
-            <div class="contribution-input">
-                <input id="${id}-amount" name="${field.id}" class="form-control"
-                       type="${settings.allowCustom ? 'text' : 'hidden'}" inputmode="decimal" autocomplete="off"
-                       aria-describedby="${id}-currency">
-                <span id="${id}-currency" class="contribution-currency"></span>
+            <div class="contribution-custom" id="${id}-custom" hidden>
+                <label for="${id}-amount">${FormStrings.contributionAmount}</label>
+                <div class="contribution-input">
+                    <input id="${id}-amount" name="${field.id}" class="form-control"
+                           type="${settings.allowCustom ? 'text' : 'hidden'}" inputmode="decimal" autocomplete="off"
+                           aria-describedby="${id}-currency">
+                    <span id="${id}-currency" class="contribution-currency"></span>
+                </div>
             </div>
-        </div>
-        <div class="contribution-rate" hidden>
-            <input id="${id}-rate" type="range" min="0" value="0"
-                aria-label="${percentBased ? FormStrings.contributionPercent : FormStrings.contributionFixedAmount}">
-            <div class="contribution-ticks" aria-hidden="true"></div>
-            <div class="contribution-bounds" aria-hidden="true"></div>
-        </div>
-        <div class="contribution-options" role="group" aria-label="${FormStrings.contributionPresets}"></div>
-        <p class="contribution-impact" role="status" hidden></p>
-        <div class="contribution-actions">
-            <button type="button" class="contribution-edit" aria-controls="${id}-custom" aria-expanded="false" hidden>${FormStrings.contributionCustom}</button>
-            ${field.isRequired ? '' : html`<button type="button" class="contribution-skip" data-amount="0">${FormStrings.contributionSkip}</button>`}
+            <div class="contribution-rate" hidden>
+                <input id="${id}-rate" type="range" min="0" value="0"
+                    aria-label="${percentBased ? FormStrings.contributionPercent : FormStrings.contributionFixedAmount}">
+                <div class="contribution-ticks" aria-hidden="true"></div>
+                <div class="contribution-bounds" aria-hidden="true"></div>
+            </div>
+            <div class="contribution-options" role="group" aria-label="${FormStrings.contributionPresets}"></div>
+            <p class="contribution-impact" role="status" hidden></p>
+            <div class="contribution-actions">
+                <button type="button" class="contribution-edit" aria-controls="${id}-custom" aria-expanded="false" hidden>${FormStrings.contributionCustom}</button>
+                ${field.isRequired ? '' : html`<button type="button" class="contribution-skip" data-amount="0">${FormStrings.contributionSkip}</button>`}
+            </div>
         </div>
         <div class="form-field-error" style="display:none"></div>
     `;

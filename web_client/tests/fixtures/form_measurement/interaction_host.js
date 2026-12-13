@@ -31,6 +31,38 @@ window.resetFixture = ({consent = true, restored = false} = {}) => {
 window.resetFixture();
 window.fixtureReady = true;
 
+window.openContributionLayout = async ({card, dark}) => {
+    const [{LocalizationService}, {default: catalog}] = await Promise.all([
+        import('../../../src/services/localization_service.js'),
+        import('../../../../assets/translations/cs.json'),
+        import('../../../src/theme_config.css'),
+        import('../../../src/components/forms/form_component.css'),
+    ]);
+    LocalizationService.translations = catalog;
+    LocalizationService.currentLocale = 'cs';
+    document.documentElement.lang = 'cs';
+    document.body.classList.toggle('dark-mode', dark);
+    const model = new FormModel({
+        title: 'Registrace na letní festival',
+        data: {design: {is_card_design: card}},
+        fields: [
+            {id: 19, type: 'address'},
+            {id: 20, type: 'text', title: 'Poznámka'},
+            {id: 21, type: 'contribution', title: 'Příspěvek na zázemí festivalu',
+                description: 'Příspěvek pomůže zajistit pitnou vodu pro návštěvníky.', data: {
+                contribution: {
+                    presentation: 'both', basis: 'fixed', allowCustom: true,
+                    presets: [50, 100, 150], max: 200, step: 10,
+                },
+            }},
+        ],
+    });
+    const session = new FormSession(model);
+    FormRenderer.render(document.querySelector('main'), session, model, false, {
+        onInput: (event, form) => session.handleInput(event, form),
+    });
+};
+
 window.resetRoomFixture = async () => {
     const {RoomCapacityCheck, roomCapacityMessage} = await import('../../../src/components/forms/room_capacity.js');
     window.roomCapacityMessage = roomCapacityMessage;
