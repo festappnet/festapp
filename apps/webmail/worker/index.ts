@@ -42,7 +42,9 @@ class BackendError extends Error {
 
 async function backendJson<T>(operation: string, url: URL, init: RequestInit): Promise<T> {
   try {
-    const result = await fetch(url, init);
+    const headers = new Headers(init.headers);
+    headers.set('user-agent', 'Festapp-Webmail-Worker/1.0');
+    const result = await fetch(url, { ...init, headers });
     if (!result.ok) throw new BackendError(operation, result.status);
     return await result.json() as T;
   } catch (error) {

@@ -238,6 +238,17 @@ export async function sesRequest(
         "ForbiddenException",
       ].includes(code ?? "")
     ) {
+      const emailTags = (payload as { EmailTags?: { Name: string; Value: string }[] } | null)?.EmailTags;
+      if (path === "/v2/email/outbound-emails" && emailTags?.some(({ Name, Value }) => Name === "message_kind" && Value === "webmail")) {
+        const detail = typeof result.message === "string" ? result.message : "";
+        const action = detail.match(/\bses:(SendRawEmail|SendEmail)\b/)?.[1] ?? "unknown";
+        const resource = detail.includes(":configuration-set/") ? "configuration_set"
+          : detail.includes(":identity/") ? "identity" : "unknown";
+        const requestId = res.headers.get("x-amzn-requestid") ?? "";
+        console.warn("webmail_ses_denied", {
+          action, resource, requestId: /^[a-z0-9-]{10,64}$/i.test(requestId) ? requestId : undefined,
+        });
+      }
       throw new SesFailure("dead", "provider_access_denied");
     }
     if (
