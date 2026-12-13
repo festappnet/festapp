@@ -95,6 +95,44 @@ base class _LazyImageFile extends PlatformFile {
 }
 
 void main() {
+  testWidgets('edit HTML source from the editor overflow menu', (tester) async {
+    final controller = RichHtmlEditorController(
+      initialHtml: '<p>Introduction</p>',
+      owner: const HtmlMediaOwner.none(),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(body: RichHtmlEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> openSource() async {
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(HtmlStrings.editHtml));
+      await tester.pumpAndSettle();
+    }
+
+    final source = find.widgetWithText(TextField, HtmlStrings.htmlSource);
+    await openSource();
+    expect(tester.widget<TextField>(source).controller!.text,
+        '<p>Introduction</p>');
+    await tester.enterText(source, '<p>Discarded</p>');
+    await tester.tap(find.widgetWithText(TextButton, CommonStrings.storno));
+    await tester.pumpAndSettle();
+    expect(controller.html, '<p>Introduction</p>');
+
+    await openSource();
+    await tester.enterText(source, '<p><strong>Edited</strong></p>');
+    await tester.tap(find.widgetWithText(FilledButton, CommonStrings.saveChanges));
+    await tester.pumpAndSettle();
+
+    expect(controller.html, '<p><strong>Edited</strong></p>');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('gallery adds dropped and selected photos and reopens the block for edits', (tester) async {
     final original = FilePickerPlatform.instance;
     final picker = _LazyImagePicker();
