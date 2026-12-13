@@ -20,6 +20,10 @@ const LocalImage = Image.extend({
   },
 });
 
+function localDateTimeValue(time: Date) {
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
 type Props = {
@@ -109,6 +113,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
+  const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
 
@@ -303,7 +308,13 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   async function send(event: FormEvent) {
     event.preventDefault();
     if (terminal.current || uploading || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
-        !canSendFrom || (scheduleOpen && !scheduled) || !finishRecipientQueries()) return;
+        !canSendFrom || !finishRecipientQueries()) return;
+    const sendAt = scheduleOpen ? new Date(scheduled) : null;
+    if (sendAt && !(sendAt.getTime() > Date.now())) {
+      scheduleInput.current?.setCustomValidity(m.scheduleFuture());
+      scheduleInput.current?.reportValidity();
+      return;
+    }
     terminal.current = 'sending';
     setSending(true);
     setError();
@@ -319,7 +330,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       await save();
       if (!isActive()) return;
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
-        ...(scheduleOpen ? { sendAt: new Date(scheduled).toISOString() } : {}) });
+        ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
       try { localStorage.removeItem(key); } catch { /* The send is durable. */ }
       close();
@@ -456,15 +467,26 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     modeChanged(mode === 'expanded' ? 'docked' : 'expanded');
   }
 
+  function closeSchedule(restoreFocus: boolean) {
+    setScheduleOpen(false);
+    setScheduled('');
+    if (restoreFocus) scheduleToggle.current?.focus();
+  }
+
+  function chooseTomorrow() {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(9, 0, 0, 0);
+    scheduleInput.current?.setCustomValidity('');
+    setScheduled(localDateTimeValue(tomorrow));
+  }
+
   return <section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
       if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         if (confirmingDiscard) cancelDiscard();
-      else if (!discarding && scheduleOpen && event.target === scheduleInput.current) {
-        setScheduleOpen(false);
-        setScheduled('');
-        scheduleToggle.current?.focus();
-      } else if (!discarding) minimize();
+        else if (scheduleOpen) closeSchedule(true);
+        else if (!discarding) minimize();
       }
     }}>
   <form className="composer panel" onSubmit={send} onFocusCapture={(event) => {
@@ -479,22 +501,31 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       {minimized ? <button type="button" className="compose-title-action quiet" ref={restore}
         aria-label={m.openNamedDraft({ subject: title })} aria-controls={bodyId} aria-expanded={false}
         title={m.openNamedDraft({ subject: title })} onClick={() => modeChanged(restoreMode)}>
-        <span id={headingId}>{title}</span><span aria-hidden>⌃</span>
+        <span id={headingId}>{title}</span>
+        <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m7 14 5-5 5 5" />
+        </svg>
       </button> :
-        <h2 ref={heading} tabIndex={-1}>
-          {mobile ? <span id={headingId}>{title}</span> :
-            <button type="button" className="compose-title-action quiet"
-              aria-label={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })}
-              title={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })} onClick={resize}>
-              <span id={headingId}>{title}</span><span aria-hidden>{mode === 'expanded' ? '⤡' : '⤢'}</span>
-            </button>}
-        </h2>}
+        <h2 id={headingId} ref={heading} tabIndex={-1}>{title}</h2>}
       <div className="compose-controls">
         {!minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
-          aria-controls={bodyId} aria-expanded={true} disabled={confirmingDiscard || discarding} onClick={minimize}>−</button>}
+          aria-controls={bodyId} aria-expanded={true} disabled={confirmingDiscard || discarding} onClick={minimize}>
+          <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <path d="M6 17h12" />
+          </svg>
+        </button>}
+        {!minimized && !mobile && <button type="button" className="quiet" aria-label={resizeLabel} title={resizeLabel} onClick={resize}>
+          <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d={mode === 'expanded' ? 'M5 9h4V5m10 4h-4V5M5 15h4v4m10-4h-4v4' : 'M9 5H5v4m10-4h4v4M5 15v4h4m10-4v4h-4'} />
+          </svg>
+        </button>}
         <button type="button" className="quiet" aria-label={minimized ? m.closeNamedDraft({ subject: title }) : m.close()}
           title={minimized ? m.closeNamedDraft({ subject: title }) : m.close()} disabled={fieldsDisabled || uploading}
-          onClick={() => void saveAndClose()}>×</button>
+          onClick={() => void saveAndClose()}>
+          <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <path d="m7 7 10 10M17 7 7 17" />
+          </svg>
+        </button>
       </div>
     </header>
     <div className="compose-body" id={bodyId} hidden={minimized}>
@@ -552,15 +583,17 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       <div className="compose-footer-row">
         <div className="actions compose-send-actions">
           <div className="compose-send-group">
-            <button type="submit" className="primary" disabled={sendDisabled}>{scheduleOpen ? m.scheduleSend() : m.send()}</button>
-            <button ref={scheduleToggle} type="button" className="quiet compose-icon" aria-label={m.sendLater()} title={m.sendLater()}
-              aria-expanded={scheduleOpen} aria-controls={scheduleId} disabled={sendDisabled} onClick={() => {
-                setScheduleOpen(!scheduleOpen);
-                if (scheduleOpen) setScheduled('');
-                else requestAnimationFrame(() => scheduleInput.current?.focus());
+            <button type="submit" className="primary compose-send" disabled={sendDisabled || scheduleOpen}>{m.send()}</button>
+            <button ref={scheduleToggle} type="button" className="primary compose-schedule-toggle" aria-label={m.sendLater()} title={m.sendLater()}
+              aria-expanded={scheduleOpen} aria-controls={scheduleOpen ? scheduleId : undefined} disabled={sendDisabled} onClick={() => {
+                if (scheduleOpen) closeSchedule(true);
+                else {
+                  setScheduleOpen(true);
+                  requestAnimationFrame(() => scheduleInput.current?.focus());
+                }
               }}>
               <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
+                <path d="m7 14 5-5 5 5" />
               </svg>
             </button>
           </div>
@@ -581,6 +614,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         <button ref={discardButton} className={discardUncertain ? 'quiet discard-retry' : 'quiet compose-icon'} type="button"
           aria-label={discardLabel} title={discardLabel} disabled={uploading || sending || closing || discarding || confirmingDiscard || Boolean(conflict) || missingDraft}
           onClick={() => {
+            if (scheduleOpen) closeSchedule(false);
             if (discardUncertain) void discard();
             else {
               discardConfirmationOpen.current = true;
@@ -594,10 +628,19 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
           )}
         </button>
       </div>
-      <div className="compose-schedule" id={scheduleId} hidden={!scheduleOpen}>
-        <label className="inline">{m.scheduleDate()}<input ref={scheduleInput} disabled={!scheduleOpen || fieldsDisabled} required={scheduleOpen} type="datetime-local"
-          value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
-      </div>
+      {scheduleOpen && <div className="compose-schedule" id={scheduleId} role="group" aria-labelledby={`${scheduleId}-title`}>
+        <h3 id={`${scheduleId}-title`}>{m.sendLater()}</h3>
+        <button className="quiet compose-schedule-preset" type="button" disabled={fieldsDisabled} onClick={chooseTomorrow}>{m.scheduleTomorrow()}</button>
+        <label>{m.scheduleDate()}<input ref={scheduleInput} disabled={fieldsDisabled} required type="datetime-local"
+          min={localDateTimeValue(new Date())} value={scheduled} onChange={(event) => {
+            event.target.setCustomValidity('');
+            setScheduled(event.target.value);
+          }} /></label>
+        <div className="actions compose-schedule-actions">
+          <button type="button" className="quiet" disabled={sending} onClick={() => closeSchedule(true)}>{m.cancel()}</button>
+          <button type="submit" className="primary" disabled={sendDisabled}>{m.scheduleSend()}</button>
+        </div>
+      </div>}
       <output aria-live="polite">{status}</output>
       {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
         <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>

@@ -414,9 +414,11 @@ try {
     if (viewport.width >= 500) {
       assert.equal(await page.locator('main.workspace').getAttribute('inert'), null);
       assert.equal(await activeEditor.getByRole('button', { name: /Přesunout koncept/ }).count(), 0);
-      const titleBar = activeEditor.getByRole('button', { name: 'Zvětšit koncept Poznámky k programu' });
-      assert.ok((await titleBar.boundingBox()).width > 350);
-      await titleBar.click({ position: { x: 20, y: 15 } });
+      await activeEditor.getByRole('heading', { name: 'Poznámky k programu' }).waitFor();
+      const expand = activeEditor.getByRole('button', { name: 'Zvětšit koncept Poznámky k programu' });
+      assert.ok((await expand.boundingBox()).width <= 44);
+      assert.equal(await expand.locator('svg').count(), 1);
+      await expand.click();
       const enlarged = page.getByRole('dialog', { name: 'Poznámky k programu' });
       await assertFullWindow(page, enlarged);
       const desktopEditor = await enlarged.getByLabel('Text zprávy').boundingBox();
@@ -425,7 +427,7 @@ try {
       await enlarged.getByRole('button', { name: 'Sbalit koncept' }).click();
       await page.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).click();
       await assertFullWindow(page, enlarged);
-      await enlarged.getByRole('button', { name: 'Zmenšit koncept Poznámky k programu' }).click({ position: { x: 20, y: 15 } });
+      await enlarged.getByRole('button', { name: 'Zmenšit koncept Poznámky k programu' }).click();
       await activeEditor.waitFor();
     } else {
       const mobileEditor = page.getByRole('dialog', { name: 'Poznámky k programu' });
@@ -640,11 +642,20 @@ try {
     });
     await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
     const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
-    const scheduleDate = activeEditor.getByLabel('Datum a čas odeslání');
+    const schedulePanel = activeEditor.getByRole('group', { name: 'Odeslat později', exact: true });
+    const scheduleDate = schedulePanel.getByLabel('Datum a čas odeslání');
     const sendDate = '2030-01-15T10:30';
     await scheduleToggle.click();
     await page.waitForFunction(() => document.activeElement?.matches('input[type="datetime-local"]'));
-    await scheduleDate.fill(sendDate);
+    assert.equal(await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).isEnabled(), false);
+    await schedulePanel.getByRole('button', { name: 'Zítra v 9:00' }).click();
+    const tomorrowAtNine = await page.evaluate(() => {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(9, 0, 0, 0);
+      return tomorrow.toISOString();
+    });
+    assert.equal(await scheduleDate.evaluate((input) => new Date(input.value).toISOString()), tomorrowAtNine);
     await scheduleDate.press('Escape');
     assert.equal(await scheduleDate.isVisible(), false);
     assert.equal(await scheduleToggle.evaluate((element) => element === document.activeElement), true);
@@ -653,7 +664,7 @@ try {
     await scheduleDate.fill(sendDate);
     const expectedSendTime = await page.evaluate((date) => new Date(date).toISOString(), sendDate);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-planovani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await activeEditor.getByRole('button', { name: 'Naplánovat odeslání' }).click();
+    await schedulePanel.getByRole('button', { name: 'Naplánovat odeslání' }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).sendAt, expectedSendTime);
     assert.deepEqual(sends.at(-1).to, []);

@@ -261,6 +261,8 @@
   "attachFiles": "Attach files",
   "sendLater": "Send later",
   "scheduleDate": "Send date and time",
+  "scheduleTomorrow": "Tomorrow at 9:00 AM",
+  "scheduleFuture": "Choose a future date and time.",
   "platform_mail_title": "Mail",
   "platform_mail_enabled": "Enable organization webmail",
   "platform_mail_user_access": "Users and mailbox access",
