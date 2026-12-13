@@ -76,6 +76,8 @@ Schránka zobrazuje zprávy v tabulce. Otevření zprávy nahradí tabulku samos
 
 Pole Komu, Kopie a Skrytá kopie nabízí adresy z nedávné historie vybrané schránky včetně importované odeslané pošty a kontakty účastníků akcí, které má uživatel oprávnění číst. Návrhy vynechávají soukromé adresy z historických skrytých kopií a fungují s více adresáty, klávesnicí i dotykem. Nabídka účtu vpravo nahoře zobrazí iniciálu, jméno a adresu právě přihlášeného uživatele a odkaz do Festappu podle konfigurace zvolené organizace.
 
+Potvrzené adresáty zobrazují samostatné štítky se jménem a adresou. Každý štítek jde odebrat samostatně myší, dotykem nebo klávesnicí. Více adres lze vložit najednou. Rozepsané hledání zůstává oddělené od potvrzených adresátů. Opakovaná adresa ve Skryté kopii zůstává v původním poli a nedostane se do viditelných adresátů.
+
 Velehrad používá název AV pošta nastavený v `WEBMAIL_BRAND_NAME` na své produkční větvi. Název se promítne do přihlášení, záhlaví a titulku karty. Při psaní zůstává na desktopu dostupný seznam nebo čtená zpráva. Editor konceptu lze sbalit, obnovit, zvětšit a přesunout k levému či pravému okraji. Rozpracované koncepty mají vlastní stav a průběžné ukládání. Na mobilu se aktivní editor otevře přes celou obrazovku a sbalené koncepty jsou dostupné ze spodní lišty.
 
 Z barev konfigurace používá Pošta primární odstín pro tlačítka a záhlaví konceptů, akcent pro označené zprávy a teplý odstín pro upozornění. Jemný podklad a neutrální dělicí čáry pomáhají odlišit navigaci, seznam a editor. Pole, aktivní složka a klávesový fokus mají samostatně ověřený kontrast.

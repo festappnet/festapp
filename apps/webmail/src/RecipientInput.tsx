@@ -1,62 +1,53 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { addresses, type MailApi, type RecipientSuggestion } from './api';
+import type { MailApi, RecipientSuggestion } from './api';
 import { m } from './paraglide/messages.js';
+import { parseRecipients, validRecipient, type RecipientIssue } from './recipients';
 
-function tokenAt(value: string, caret: number) {
-  const start = value.slice(0, caret).match(/[^\s,;]*$/)?.index ?? caret;
-  const end = caret + (value.slice(caret).match(/^[^\s,;]*/)?.[0].length ?? 0);
-  return { start, end, query: value.slice(start, end).toLowerCase() };
-}
+const messages = { invalid: m.recipientInvalid, duplicate: m.recipientDuplicate, limit: m.recipientLimit };
 
-export function RecipientInput({ label, value, change, api, mailboxId, recipients }: {
-  label: string; value: string; change: (value: string) => void; api: MailApi; mailboxId: string; recipients: string[];
+export function RecipientInput({ label, value, query, changeQuery, commit, remove, issue, api, mailboxId, recipients, bindInput }: {
+  label: string; value: string[]; query: string; changeQuery: (value: string) => void;
+  commit: (value: string) => boolean; remove: (index: number) => void; issue?: RecipientIssue;
+  api: MailApi; mailboxId: string; recipients: string[]; bindInput: (element: HTMLInputElement | null) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const restoreCaret = useRef<number | null>(null);
-  const [caret, setCaret] = useState(value.length);
+  const lastChip = useRef<HTMLButtonElement>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [active, setActive] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const [result, setResult] = useState<{ api: MailApi; mailboxId: string; query: string; options: RecipientSuggestion[] }>();
-  const token = tokenAt(value, Math.min(value.length, caret));
-  const query = active ? token.query : '';
-  const selected = new Set([...recipients, ...addresses(value.slice(0, token.start) + ' ' + value.slice(token.end))]
-    .map((address) => address.toLowerCase()));
-  const options = query && result?.query === query && result.mailboxId === mailboxId && result.api === api
-    ? result.options.filter((option) => !selected.has(option.email)) : [];
+  const search = active ? query.trim().toLowerCase() : '';
+  const selected = new Set(recipients.map((address) => address.toLowerCase()));
+  const options = search && result?.query === search && result.mailboxId === mailboxId && result.api === api
+    ? result.options.filter((option) => validRecipient(option.email) && !selected.has(option.email.toLowerCase())) : [];
   const open = options.length > 0;
 
   useEffect(() => {
-    if (query.length < 2 || query.length > 80) return;
+    if (search.length < 2 || search.length > 80) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void api.call<RecipientSuggestion[]>('recipient_suggestions', { mailboxId, query }, controller.signal)
-        .then((options) => { if (!controller.signal.aborted) setResult({ api, mailboxId, query, options }); })
+      void api.call<RecipientSuggestion[]>('recipient_suggestions', { mailboxId, query: search }, controller.signal)
+        .then((options) => { if (!controller.signal.aborted) setResult({ api, mailboxId, query: search, options }); })
         .catch(() => undefined);
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [api, mailboxId, query]);
-
-  useEffect(() => {
-    if (restoreCaret.current === null) return;
-    input.current?.setSelectionRange(restoreCaret.current, restoreCaret.current);
-    restoreCaret.current = null;
-  }, [value]);
+  }, [api, mailboxId, search]);
 
   useEffect(() => {
     if (open && highlight >= 0) document.getElementById(`${id}-${highlight}`)?.scrollIntoView({ block: 'nearest' });
   }, [open, highlight, id]);
 
   function choose(option: RecipientSuggestion) {
-    const suffix = value.slice(token.end);
-    const trailingSeparator = !suffix || !/^[,;\s]/.test(suffix) ? ', ' : '';
-    const next = value.slice(0, token.start) + option.email + trailingSeparator + suffix;
-    const nextCaret = token.start + option.email.length + trailingSeparator.length;
-    restoreCaret.current = nextCaret;
-    setCaret(nextCaret);
+    if (!commit(option.email)) return;
+    if (option.name) setNames((current) => ({ ...current, [option.email]: option.name! }));
     setHighlight(-1);
-    setActive(false);
-    change(next);
+    input.current?.focus();
+  }
+
+  function removeChip(index: number) {
+    remove(index);
+    input.current?.focus();
   }
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -74,20 +65,63 @@ export function RecipientInput({ label, value, change, api, mailboxId, recipient
     if (event.key === 'Enter') {
       event.preventDefault();
       if (open && options[highlight]) choose(options[highlight]);
+      else if (query.trim()) commit(query);
+    }
+    if ((event.key === ',' || event.key === ';' || event.key === ' ') && parseRecipients(query)) {
+      event.preventDefault();
+      commit(query);
+    }
+    if (event.key === 'Backspace' && !query && value.length) {
+      event.preventDefault();
+      lastChip.current?.focus();
     }
   }
 
   return <div className="recipient-field">
-    <label htmlFor={id}>{label}<input ref={input} id={id} role="combobox" inputMode="email" autoComplete="off"
-      aria-autocomplete="list" aria-expanded={open} aria-controls={open ? `${id}-suggestions` : undefined}
-      aria-activedescendant={open && options[highlight] ? `${id}-${highlight}` : undefined} value={value}
-      onFocus={(event) => { setCaret(event.currentTarget.selectionStart ?? value.length); setActive(true); }}
-      onBlur={() => { setActive(false); setHighlight(-1); setResult(undefined); }}
-      onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? value.length)}
-      onChange={(event) => {
-        setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
-        setHighlight(-1); setActive(true); change(event.currentTarget.value);
-      }} onKeyDown={keyDown} /></label>
+    <label htmlFor={id}>{label}</label>
+    <div className="recipient-control">
+      {value.map((email, index) => {
+        const name = names[email.toLowerCase()];
+        return <span className="recipient-chip" key={`${email}-${index}`}>
+          <span>{name && <strong>{name}</strong>}<small>{email}</small></span>
+          <button type="button" ref={index === value.length - 1 ? lastChip : undefined}
+            aria-label={m.removeRecipient({ email })} onClick={() => removeChip(index)}
+            onKeyDown={(event) => {
+              if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); removeChip(index); }
+            }}>×</button>
+        </span>;
+      })}
+      <input ref={(element) => { input.current = element; bindInput(element); }} id={id} role="combobox" inputMode="email" autoComplete="off"
+        aria-autocomplete="list" aria-expanded={open} aria-controls={open ? `${id}-suggestions` : undefined}
+        aria-activedescendant={open && options[highlight] ? `${id}-${highlight}` : undefined}
+        aria-invalid={Boolean(issue)} aria-describedby={issue ? `${id}-issue` : undefined} value={query}
+        onFocus={() => setActive(true)}
+        onBlur={() => {
+          setActive(false); setHighlight(-1); setResult(undefined);
+          if (query.trim()) commit(query);
+        }}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData('text');
+          if (!parseRecipients(pasted)) return;
+          const field = event.currentTarget;
+          const before = query.slice(0, field.selectionStart ?? query.length);
+          const after = query.slice(field.selectionEnd ?? query.length);
+          const next = before + pasted + after;
+          if ((before && !/[,;\s]$/.test(before)) || (after && !/^[,;\s]/.test(after)) || !parseRecipients(next)) return;
+          event.preventDefault();
+          changeQuery(next);
+          commit(next);
+        }}
+        onChange={(event) => {
+          const text = event.currentTarget.value;
+          setHighlight(-1); setActive(true);
+          changeQuery(text);
+          if (!('isComposing' in event.nativeEvent && event.nativeEvent.isComposing) && /[,;\s]$/.test(text) && parseRecipients(text)) commit(text);
+        }} onKeyDown={keyDown} />
+      {query && <button className="quiet clear-recipient" type="button" aria-label={m.clearRecipientInput({ field: label })}
+        onPointerDown={(event) => event.preventDefault()} onClick={() => { changeQuery(''); setHighlight(-1); input.current?.focus(); }}>×</button>}
+    </div>
+    {issue && <small id={`${id}-issue`} className="recipient-issue" role="alert">{messages[issue]()}</small>}
     {open && <ul id={`${id}-suggestions`} className="recipient-suggestions" role="listbox" aria-label={m.recipientSuggestions()}>
       {options.map((option, index) => <li key={option.email} id={`${id}-${index}`} role="option"
         aria-selected={highlight === index} onPointerDown={(event) => event.preventDefault()} onClick={() => choose(option)}>

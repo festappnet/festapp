@@ -174,6 +174,7 @@ const server = createServer(async (request, response) => {
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
         organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
       if (action === 'recipient_suggestions') {
+        if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
         const suggestions = [{ name: 'Jana Nováková', email: 'jana@example.org', source: 'participant' },
           { email: 'eva@example.org', source: 'history' }, { email: 'karel@example.org', source: 'history' }];
@@ -346,12 +347,25 @@ try {
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
-    await to.fill('petr@example.org, jan');
+    await to.fill('jana novák');
     await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await to.press('ArrowDown');
     await to.press('Enter');
-    assert.equal(await to.inputValue(), 'petr@example.org, jana@example.org, ');
+    assert.equal(await to.inputValue(), '');
+    await activeEditor.getByRole('button', { name: 'Odebrat jana@example.org' }).waitFor();
+    await to.evaluate((field) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'Petr Dvořák <petr@example.org>; kontrola@example.org');
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await activeEditor.getByRole('button', { name: 'Odebrat petr@example.org' }).waitFor();
+    const removable = activeEditor.getByRole('button', { name: 'Odebrat kontrola@example.org' });
+    await removable.waitFor();
+    await to.press('Backspace');
+    assert.equal(await removable.evaluate((element) => element === document.activeElement), true);
+    await removable.press('Delete');
+    await removable.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Přidat kopii' }).click();
     const cc = page.getByRole('combobox', { name: 'Kopie', exact: true });
     await cc.fill('ev');
@@ -359,7 +373,20 @@ try {
     const bcc = page.getByRole('combobox', { name: 'Skrytá kopie', exact: true });
     await bcc.fill('kar');
     await page.getByRole('option', { name: /karel@example.org/ }).click();
-    await to.fill('jana@example.org, petr@example.org');
+    await to.fill('karel@example.org');
+    await to.press('Enter');
+    await activeEditor.getByText('Tato adresa už je mezi adresáty.').waitFor();
+    assert.equal(await activeEditor.getByRole('button', { name: 'Odebrat karel@example.org' }).count(), 1);
+    await activeEditor.getByRole('button', { name: 'Vymazat rozepsaného adresáta v poli Komu' }).click();
+    const sendsBefore = sends.length;
+    await to.fill('Rozepsané hledání');
+    await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await activeEditor.getByText('Vyberte kontakt nebo zadejte platnou e-mailovou adresu.').waitFor();
+    assert.equal(sends.length, sendsBefore);
+    await activeEditor.getByRole('button', { name: 'Zavřít', exact: true }).click();
+    assert.equal(await to.inputValue(), 'Rozepsané hledání');
+    await activeEditor.getByRole('button', { name: 'Vymazat rozepsaného adresáta v poli Komu' }).click();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-stitky-adresatu-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await page.getByLabel('Předmět', { exact: true }).fill('Program na Velehradě');
     const body = page.getByLabel('Text zprávy');
     const introduction = 'Dobrý den, posílám podklady k programu.';
@@ -562,7 +589,7 @@ try {
       return (light + .05) / (dark + .05);
     };
     const heading = getComputedStyle(document.querySelector('.compose-heading'));
-    const field = getComputedStyle(document.querySelector('.draft-window .recipient-field input'));
+    const field = getComputedStyle(document.querySelector('.draft-window .recipient-control'));
     const active = getComputedStyle(document.querySelector('.rail nav button[aria-current]'));
     return {
       heading: ratio(heading.color, heading.backgroundColor),
@@ -574,6 +601,9 @@ try {
   assert.ok(contrast.field >= 3, `Recipient field outline contrast: ${contrast.field}`);
   assert.ok(contrast.active >= 3, `Active folder indicator contrast: ${contrast.active}`);
   if (screenshotDir) {
+    const recipients = composeWindow.getByRole('combobox', { name: 'Komu', exact: true });
+    await recipients.fill('jana@example.org; petr@example.org');
+    await recipients.press('Enter');
     await composeWindow.getByLabel('Předmět').fill('Program Absolventského Velehradu');
     await composeWindow.getByLabel('Text zprávy').fill('Dobrý den, posílám podklady k sobotnímu programu.');
     await mail.screenshot({ path: join(screenshotDir, 'webmail-av-koncept-desktop.png') });
