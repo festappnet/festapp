@@ -6,6 +6,9 @@ DECLARE org bigint:=(p_data->>'organization')::bigint; box uuid:=(p_data->>'mail
  address_list text[]; result jsonb:='{"ok":true}';
 BEGIN
  IF public.can_manage_organization_settings(org) IS NOT TRUE THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
+ IF p_action='organization_users' THEN
+  RETURN public.webmail_organization_users_internal(org,p_data->>'query',(p_data->>'limit')::integer,(p_data->>'offset')::integer);
+ END IF;
  IF p_action='admin' THEN
   RETURN jsonb_build_object('domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'domain',d.domain,'receive',d.receive,'send',d.send) ORDER BY d.domain)
@@ -22,6 +25,10 @@ BEGIN
  END IF;
  INSERT INTO mail.webmail_settings(organization) VALUES(org) ON CONFLICT DO NOTHING;
  PERFORM 1 FROM mail.webmail_settings WHERE organization=org FOR UPDATE;
+ IF p_action='user_mailboxes' THEN
+  IF public.can_manage_organization_settings(org) IS NOT TRUE THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
+  RETURN public.webmail_set_user_mailboxes_internal(org,actor_id,p_data->'grants',p_data->>'expectedRevision');
+ END IF;
  IF p_action='configure' THEN
   UPDATE mail.webmail_settings SET enabled=coalesce((p_data->>'enabled')::boolean,enabled),
    receive=coalesce((p_data->>'receive')::boolean,receive),mobile_ios=coalesce((p_data->>'mobileIos')::boolean,mobile_ios),

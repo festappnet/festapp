@@ -58,6 +58,7 @@ class AppConfig {
   static const bool isAllUnit = false;
   static const bool isAppSupported = bool.fromEnvironment('FESTAPP_APP_SUPPORTED', defaultValue: true);
   static const bool isWebclientSupported = true;
+  static const bool webmailEnabled = false;
   static const bool isContractFeatureEnabled = false;
   static const bool showBankSupportRole = false;
 

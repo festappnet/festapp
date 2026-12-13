@@ -56,7 +56,8 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
 function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut: () => void }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
-  const [organizationId, setOrganizationId] = useState<number | null>(null);
+  const requestedOrganization = Number(link.get('organization')) || null;
+  const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
   const [mailboxId, setMailboxId] = useState(link.get('mailbox') || '');
   const [folder, setFolder] = useState<string>('inbox');
   const [search, setSearch] = useState('');
@@ -66,7 +67,7 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
   const [rows, setRows] = useState<Message[]>([]);
   const [thread, setThread] = useState<Message[]>([]);
   const [draft, setDraft] = useState<Message | null>(null);
-  const [view, setView] = useState<'mail' | 'admin' | 'settings'>('mail');
+  const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
   const [checked, setChecked] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -81,7 +82,9 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
     const data = await api.call<Context>('context');
     setContext(data);
     const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
-    const org = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization)) ?? data.organizations.at(0);
+    const matchingOrganization = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization));
+    if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
+    const org = matchingOrganization ?? data.organizations.at(0);
     setOrganizationId(org?.id ?? null);
     const options = data.mailboxes.filter((item) => item.organization === org?.id);
     setMailboxId((previous) => options.find((item) => item.id === previous)?.id ?? options.at(0)?.id ?? '');

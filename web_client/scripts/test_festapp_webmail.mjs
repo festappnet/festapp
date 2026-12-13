@@ -12,6 +12,8 @@ const token = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringif
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
+const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
+let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const drafts = new Map();
 const uploads = [];
 const sends = [];
@@ -38,6 +40,14 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
+      if (action === 'organization_users') return json(response, [assignedUser]);
+      if (action === 'user_mailboxes') {
+        if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
+        assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
+          mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
+        return json(response, assignedUser);
+      }
       if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : []);
       if (action === 'get') return json(response, drafts.get(data.id));
       if (action === 'save') {
@@ -72,6 +82,7 @@ let browser;
 try {
   browser = await chromium.launch({ args: ['--mute-audio'] });
   for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
+    assignedUser = { ...assignedUser, mailboxes: [] };
     const page = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
@@ -104,11 +115,23 @@ try {
     assert.equal(sends.at(-1).from, second.address);
     assert.match(sends.at(-1).html, /cid:smoke@festapp.net/);
     assert.equal(uploads.at(-1).target, second.id);
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Správa pošty' }).click();
+    const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
+    await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
+    await page.getByRole('group', { name: /Registrace/ }).getByLabel('Číst schránku').check();
+    const assigned = page.getByRole('group', { name: /Přednášky/ });
+    await assigned.getByLabel('Číst schránku').check();
+    await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
+    await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
+    await row.getByText(second.address, { exact: true }).waitFor();
+    assert.deepEqual(assignedUser.mailboxes.map((item) => item.id), [first.id, second.id]);
+    assert.deepEqual(assignedUser.mailboxes[1].sendAs, [second.address]);
     assert.deepEqual(failures, []);
     await page.close();
   }
   assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop and mobile mailbox switching, draft recovery and sending passed.');
+  console.log('Expo webmail: desktop and mobile mailbox switching, draft recovery, sending and organization grants passed.');
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));

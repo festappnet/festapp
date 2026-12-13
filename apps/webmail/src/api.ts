@@ -45,6 +45,7 @@ export class MailApi {
   async call<T>(action: string, data: object = {}) {
     const result = await this.client.rpc('webmail', { p_action: action, p_data: data });
     if (result.error) {
+      if (result.error.message === 'webmail_revision_conflict') throw new Error('Oprávnění mezitím změnil někdo jiný. Načtěte aktuální stav.');
       if (result.error.code === '42501') throw new Error('K této operaci nemáte oprávnění nebo je Pošta vypnutá.');
       if (result.error.code === '23505') throw new Error('Tato adresa nebo položka už existuje.');
       if (result.error.code === '22023') throw new Error('Zkontrolujte zadané údaje.');

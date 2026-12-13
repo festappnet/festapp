@@ -19,7 +19,7 @@ Celý export vystavuje Cloudflare Worker přes binding `ASSETS`. Veřejné JS pr
 | Hodnota | Kde se používá |
 | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Cloudflare Worker, kanonický veřejný Auth/API endpoint a jeho veřejný klíč |
-| `LOGIN_ORGANIZATIONS` | Worker. JSON seznam `[{"id":8,"name":"Absolventský Velehrad"}]` pro přihlašovací formulář |
+| `LOGIN_ORGANIZATIONS` | Worker. sdílený JSON seznam pro přihlašovací formulář, např. `[{"id":8,"name":"Absolventský Velehrad"}]`. Deploy zachová existující proměnnou Workeru |
 | `WEBMAIL_TRANSPORT_TOKEN` | Worker a stejnojmenný Supabase Edge endpoint. Samostatný token minimálně 32 znaků |
 | `WEBMAIL_STORAGE_TOKEN` | Worker a `process-email-queue`. Samostatný token k odesílaným přílohám |
 | `WEBMAIL_STORAGE_URL` | `process-email-queue`, přesná HTTPS adresa Workeru |
@@ -30,6 +30,12 @@ Celý export vystavuje Cloudflare Worker přes binding `ASSETS`. Veřejné JS pr
 Před aktivací nejdřív projdou kanonické databázové migrace a instalace Edge endpointu i proměnných společného email workeru schválenou cestou backendu. Pak se na provozní subdoménu připojí web a ověří příjem na testovací poštovní doméně. Změny prostředí Supabase procházejí zkontrolovanou migrací celé instalované Compose konfigurace s pauzou a vyprázdněním fronty. Trasy živé domény se aktivují až po inventuře současných MX, schránek, aliasů a skupin.
 
 SES identita musí být ověřená ve stejném regionu jako současná fronta a IAM musí explicitně povolit danou identitu, adresy odesílatele a bezpečnostní configuration set s událostmi doručení. Přepínač odesílání domény se nastavuje pouze servisní operací `webmail_verify_domain` po kontrole skutečného SES stavu. Zúženou IAM politiku pro Velehrad popisuje [repo soubor](../../automation/email-delivery/ses-webmail-velehrad-iam-policy.json). Příchozí přepínač se nastavuje po ověření Cloudflare trasy. Registraci přístupových klíčů pro subdoménu provede provozovatel přes stávající evidenci ověřených auth kanálů a kontrolu konkrétního originu. DNS a IAM zkontrolovat proti živému stavu před změnami.
+
+## Povolení pro tenant
+
+Vybraná tenant větev nastaví `WEBMAIL_ENABLED=true` v `automation/project.conf`. V administraci organizace se pak zobrazí nastavení Pošta s přístupem k tabulce uživatelů a jejich schránek. Po aktivaci organizace lze ze stejné větve spustit `bash automation/deploy_webmail.sh --build` nebo `--deploy`. U příkazu je potřeba aktuální ověřená relace organizace v chráněné proměnné `FESTAPP_WEBMAIL_ADMIN_JWT`. Při vypnuté větvi nebo organizaci se Expo nesestavuje. `--check-config` ověří jen flag větve.
+
+Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. Pro aktivní poštovní doménu výhradně s Cloudflare MX může správce použít `--configure-routing` pro založení společného směrování do Workeru. Příkaz zachová živý Google MX a existující aktivní catch-all. Založení dalších schránek ve správě se pak provádí na ověřené doméně bez změny DNS. Vyhrazená testovací subdoména může používat poštovní pravidla Cloudflare pro jednotlivé adresy při stejném DNS nastavení.
 
 ## Import z Google Workspace
 

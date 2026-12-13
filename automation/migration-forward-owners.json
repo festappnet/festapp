@@ -2534,7 +2534,6 @@
     },
     {
       "migration": "20261213043000_webmail.sql",
-      "active": true,
       "header": "-- Webmail is disabled by default. No tenant routing or delivery permissions are provisioned here.",
       "sources": [
         "webmail/schema.sql",
@@ -2558,7 +2557,9 @@
           "claim_email",
           "begin_email_send"
         ]
-      }
+      },
+      "sha256": "6ae7564503591af89f183b62c06c8e36abc1131b57cd56f5fe270faab5c6e3ad",
+      "checkSources": true
     },
     {
       "migration": "20261213044000_webmail_workspace.sql",
@@ -2566,6 +2567,16 @@
       "header": "-- Import historical Workspace mail without triggering live delivery or automation.",
       "sources": [
         "webmail/workspace.sql"
+      ]
+    },
+    {
+      "migration": "20261213045000_webmail_user_access.sql",
+      "active": true,
+      "header": "-- Search canonical organization users and replace mailbox grants with optimistic concurrency.",
+      "sources": [
+        "webmail/user_access.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql"
       ]
     }
   ]

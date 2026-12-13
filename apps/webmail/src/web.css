@@ -94,3 +94,11 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-switcher select { width: auto; max-width: 255px; min-width: 125px; }
 @media (max-width: 950px) { .topbar { flex-wrap: wrap; } .search { order: 2; width: 100%; } }
 @media (max-width: 700px) { .mailbox-switcher { order: 1; width: 100%; } .mailbox-switcher label { flex: 1 1 0; } .mailbox-switcher select { width: 100%; min-width: 0; max-width: none; } }
+.user-mailboxes, .grant-editor { display: grid; gap: 12px; }
+.settings .user-search { display: flex; align-items: end; }
+.user-mailbox-grid { overflow-x: auto; }
+.user-mailbox-grid table { border-collapse: collapse; width: 100%; }
+.user-mailbox-grid th, .user-mailbox-grid td { border-bottom: 1px solid var(--line); padding: 9px 5px; text-align: left; vertical-align: top; }
+.user-mailbox-grid td small { display: block; padding-top: 3px; color: var(--muted); overflow-wrap: anywhere; }
+.grant-editor h4 { margin: 0; }
+@media (max-width: 700px) { .user-mailbox-grid th, .user-mailbox-grid td { font-size: 13px; } .user-mailbox-grid td button { padding: 5px; } }

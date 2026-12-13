@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { addresses, type AdminData, type MailApi, type Mailbox, type Organization, type Rule } from './api';
+import { UserMailboxes } from './UserMailboxes';
 
 export function Admin({ api, organization, change }: { api: MailApi; organization: Organization; change: () => Promise<void> }) {
   const [data, setData] = useState<AdminData | null>(null);
@@ -12,10 +13,6 @@ export function Admin({ api, organization, change }: { api: MailApi; organizatio
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [aliases, setAliases] = useState('');
-  const [memberMailbox, setMemberMailbox] = useState('');
-  const [member, setMember] = useState('');
-  const [sendAs, setSendAs] = useState('');
-  const [manage, setManage] = useState(false);
 
   async function refresh() { setData(await api.call<AdminData>('admin', { organization: organization.id })); }
   useEffect(() => { void refresh().catch((reason) => setError(reason.message)); }, [api, organization.id]);
@@ -45,6 +42,7 @@ export function Admin({ api, organization, change }: { api: MailApi; organizatio
     </form>
     {error && <p className="error" role="alert">{error}</p>}
     <h3>Domény</h3>
+    <p>DNS a podpis odesílané pošty se ověřují pro celou doménu. Schránky i aliasy na ověřené doméně pak můžete přidávat přímo tady.</p>
     <ul className="settings-list">{data?.domains.map((row) => <li key={row.domain}><strong>{row.domain}</strong><span>Příjem {row.receive ? 'ověřen' : 'čeká na ověření'} · Odesílání {row.send ? 'ověřeno' : 'čeká na ověření'}</span></li>)}</ul>
     <form className="actions" onSubmit={(event) => { event.preventDefault(); void apply('domain', { domain }).then((ok) => { if (ok) setDomain(''); }); }}>
       <label>Poštovní doména<input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="firma.cz" required /></label><button disabled={busy}>Přidat doménu</button>
@@ -60,15 +58,8 @@ export function Admin({ api, organization, change }: { api: MailApi; organizatio
       <label>Aliasy<input value={aliases} onChange={(event) => setAliases(event.target.value)} /></label>
       <button disabled={busy}>{editing ? 'Uložit schránku' : 'Založit schránku'}</button>
     </form>
-    <h3>Přístup ke schránce</h3>
-    <form onSubmit={(event) => { event.preventDefault(); void apply('member', { mailboxId: memberMailbox, ...(member.includes('@') ? { email: member } : { userId: member }), manage, sendAs: addresses(sendAs) }); }}>
-      <label>Schránka<select value={memberMailbox} onChange={(event) => setMemberMailbox(event.target.value)} required><option value="">Vyberte schránku</option>{data?.mailboxes.map((row) => <option key={row.id} value={row.id}>{row.address}</option>)}</select></label>
-      <label>Přihlašovací e-mail nebo ID uživatele<input value={member} onChange={(event) => setMember(event.target.value)} required /></label>
-      <label>Oprávnění odesílat z adres<input value={sendAs} onChange={(event) => setSendAs(event.target.value)} /></label>
-      <label className="check"><input type="checkbox" checked={manage} onChange={(event) => setManage(event.target.checked)} />Spravovat schránku</label>
-      <button disabled={busy}>Uložit oprávnění</button>
-    </form>
-    <ul className="settings-list">{data?.mailboxes.find(({ id }) => id === memberMailbox)?.members.map((entry) => <li key={entry.userId}><span>{entry.email ?? entry.userId}</span><button disabled={busy} onClick={() => { if (confirm('Odebrat uživateli přístup?')) void apply('member', { mailboxId: memberMailbox, userId: entry.userId, remove: true }); }}>Odebrat</button></li>)}</ul>
+    {organization.enabled && <UserMailboxes api={api} organization={organization.id} mailboxes={data?.mailboxes ?? []}
+      onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
   </section>;
 }
 

@@ -1,6 +1,6 @@
 BEGIN;
 DO $$
-DECLARE second_box uuid; first_claims jsonb; first_address text; second_address text; member_email text; selection jsonb;
+DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims jsonb; first_address text; second_address text; member_email text; selection jsonb;
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
@@ -82,6 +82,26 @@ BEGIN
     PERFORM public.webmail('member',params||jsonb_build_object('email',member_email,'userId',gen_random_uuid()));
     RAISE EXCEPTION 'mismatched login and ID';
    EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+   -- A failure on the second mailbox must roll back earlier grant edits.
+   directory_row:=public.webmail('organization_users',params||jsonb_build_object('query',person))->0;
+   change_request:=params||jsonb_build_object('userId',person,'expectedRevision',directory_row->>'revision',
+     'grants',jsonb_build_array(
+       jsonb_build_object('mailboxId',box,'manage',false,'sendAs','[]'::jsonb),
+       jsonb_build_object('mailboxId',second_box,'manage',true,'sendAs',jsonb_build_array(address))));
+   BEGIN
+    PERFORM public.webmail('user_mailboxes',change_request);
+    RAISE EXCEPTION 'cross-mailbox send-as allowed';
+   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_grants' THEN RAISE; END IF; END;
+   IF public.webmail('organization_users',params||jsonb_build_object('query',person))->0 IS DISTINCT FROM directory_row
+    THEN RAISE EXCEPTION 'partial grant update'; END IF;
+   change_request:=jsonb_set(change_request,'{grants,1,sendAs}',jsonb_build_array(second_address));
+   directory_row:=public.webmail('user_mailboxes',change_request);
+   IF public.can_send_webmail(box,person,address) OR NOT public.can_manage_webmail(second_box,person)
+    THEN RAISE EXCEPTION 'multiple grants not applied'; END IF;
+   PERFORM public.webmail('user_mailboxes',params||jsonb_build_object('userId',person,
+     'expectedRevision',directory_row->>'revision','grants',jsonb_build_array(
+       jsonb_build_object('mailboxId',box,'manage',true,'sendAs',jsonb_build_array(address)),
+       jsonb_build_object('mailboxId',second_box,'manage',false,'sendAs',jsonb_build_array(second_address)))));
    -- A matching display login without the tenant-prefixed Auth identity
    -- must fail, as must two profiles claiming the same display address.
    BEGIN
@@ -110,12 +130,58 @@ BEGIN
    PERFORM public.webmail('member',params||jsonb_build_object('email',(SELECT email_readonly FROM public.user_info WHERE id=first_actor)));
    RAISE EXCEPTION 'foreign sign-in address allowed';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
+  IF public.webmail('organization_users',params||jsonb_build_object('query',first_actor))<>'[]'::jsonb
+    THEN RAISE EXCEPTION 'foreign user discoverable'; END IF;
+  BEGIN
+   PERFORM public.webmail('user_mailboxes',params||jsonb_build_object('userId',first_actor,'grants','[]'::jsonb));
+   RAISE EXCEPTION 'foreign grants edited';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
   INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,first_actor,false);
+  UPDATE public.user_info SET name='Pavel',surname='Novák' WHERE id=first_actor;
+  directory_row:=public.webmail('organization_users',params||'{"query":" PAVEL novák "}'::jsonb)->0;
+  IF directory_row->>'userId' IS DISTINCT FROM first_actor::text OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
+   OR directory_row->>'email' IS DISTINCT FROM (SELECT email_readonly FROM public.user_info WHERE id=first_actor)
+   OR public.webmail('organization_users',params||jsonb_build_object('query',upper(directory_row->>'email')))->0 IS DISTINCT FROM directory_row
+   OR jsonb_array_length(public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb))<>1
+   OR public.webmail('organization_users',params||'{"limit":1,"offset":2}'::jsonb)<>'[]'::jsonb
+  THEN RAISE EXCEPTION 'scoped user search or pagination'; END IF;
+  change_request:=params||jsonb_build_object('userId',first_actor,'expectedRevision',directory_row->>'revision',
+    'grants',jsonb_build_array(jsonb_build_object('mailboxId',box,'manage',true,'sendAs',jsonb_build_array(address))));
+  BEGIN
+   PERFORM public.webmail('user_mailboxes',change_request||jsonb_build_object('grants',
+     jsonb_build_array(jsonb_build_object('mailboxId',first_box,'manage',true,'sendAs','[]'::jsonb))));
+   RAISE EXCEPTION 'foreign mailbox grant accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_grants' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('user_mailboxes',jsonb_set(change_request,'{grants,0,sendAs}',jsonb_build_array(first_address)));
+   RAISE EXCEPTION 'foreign alias grant accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_grants' THEN RAISE; END IF; END;
+  directory_row:=public.webmail('user_mailboxes',change_request);
+  IF NOT public.can_send_webmail(box,first_actor,address) OR NOT public.can_manage_webmail(box,first_actor)
+   OR directory_row#>>'{mailboxes,0,id}' IS DISTINCT FROM box::text THEN RAISE EXCEPTION 'user mailbox grant'; END IF;
+  BEGIN
+   PERFORM public.webmail('user_mailboxes',change_request||'{"grants":[]}'::jsonb);
+   RAISE EXCEPTION 'stale administrator revision accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_revision_conflict' THEN RAISE; END IF; END;
+  IF NOT public.can_send_webmail(box,first_actor,address) THEN RAISE EXCEPTION 'stale edit changed grants'; END IF;
+  directory_row:=public.webmail('user_mailboxes',change_request||jsonb_build_object('expectedRevision',directory_row->>'revision','grants','[]'::jsonb));
+  IF public.can_read_webmail(box,first_actor) OR NOT public.can_read_webmail(first_box,first_actor)
+    OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
+    OR (SELECT count(*) FROM mail.webmail_audit WHERE organization=org AND action='user_mailboxes' AND actor=person)<>2
+   THEN RAISE EXCEPTION 'membership revocation scope or audit'; END IF;
   PERFORM public.webmail('member',params||jsonb_build_object('userId',first_actor));
   IF NOT public.can_read_webmail(box,first_actor) THEN RAISE EXCEPTION 'explicit cross-organization membership'; END IF;
   -- One live Auth session switches A -> B -> another organization -> A.
   PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
   PERFORM set_config('request.jwt.claims',first_claims::text,true);
+  BEGIN
+   PERFORM public.webmail('organization_users',params);
+   RAISE EXCEPTION 'non-admin read member directory';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('user_mailboxes',change_request);
+   RAISE EXCEPTION 'non-admin attempted self grant';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
   selection:=public.webmail('context');
   IF jsonb_array_length(selection->'organizations')<>2 OR jsonb_array_length(selection->'mailboxes')<>3
     OR NOT selection->'mailboxes' @> jsonb_build_array(

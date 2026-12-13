@@ -6,6 +6,25 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class DbOrganizations {
   static final _supabase = Supabase.instance.client;
 
+  static Future<bool> webmailEnabled(int organizationId) async {
+    final result = await _supabase.rpc<Map<String, dynamic>>(
+      'webmail',
+      params: {'p_action': 'context'},
+    );
+    final organizations = result['organizations'] as List<dynamic>;
+    final organization = organizations.whereType<Map<String, dynamic>>().firstWhere(
+      (row) => row['id'] == organizationId && row['admin'] == true,
+    );
+    return organization['enabled'] == true;
+  }
+
+  static Future<void> setWebmailEnabled(int organizationId, bool enabled) async {
+    await _supabase.rpc('webmail', params: {
+      'p_action': 'configure',
+      'p_data': {'organization': organizationId, 'enabled': enabled},
+    });
+  }
+
   static Future<OrganizationGmailMergeGroup?> findGmailMergeGroup(
     int organizationId,
     String email,

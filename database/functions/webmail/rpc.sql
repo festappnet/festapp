@@ -24,7 +24,7 @@ BEGIN
     FROM mail.webmail_boxes x JOIN mail.webmail_members m ON m.mailbox=x.id AND m.actor=who
     WHERE public.can_read_webmail(x.id,who)),'[]'));
  END IF;
- IF p_action IN ('admin','configure','domain','mailbox','member') THEN
+ IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
