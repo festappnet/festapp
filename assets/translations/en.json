@@ -3192,6 +3192,8 @@
     "alignRight": "Align right",
     "expand": "Expand editor",
     "collapse": "Exit fullscreen",
+    "editHtml": "Edit HTML code",
+    "htmlSource": "HTML source",
     "imageUrl": "Image URL",
     "discardDraft": "Discard unsaved changes?",
     "unknownPublish": "The publish outcome is unknown. Reload the news before trying to publish again.",

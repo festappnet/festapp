@@ -67,7 +67,8 @@ class RichHtmlEditorController extends ChangeNotifier {
   String originalHtml;
   final HtmlMediaDraft media;
   final bool _ownsMedia;
-  late HtmlEditorDocument _codec;
+  late _HtmlHistoryState<HtmlEditorDocument> _sourceState;
+  HtmlEditorDocument get _codec => _sourceState.value;
   late String _baselineHtml;
   late Editor editor;
   final focusNode = FocusNode();
@@ -85,10 +86,10 @@ class RichHtmlEditorController extends ChangeNotifier {
   String get html => _cachedHtml ??= _codec.isUnchanged
       ? _codec.encode()
       : applyHtmlContentProfile(_codec.encode(), profile);
-  bool get hasUserChanges => !_codec.isUnchanged;
+  bool get hasUserChanges => !_codec.isUnchanged || html != _baselineHtml;
   String wrapTokenPreview(String nodeId, String html) =>
       _codec.wrapTokenPreview(nodeId, html);
-  bool get isDirty => !_codec.isUnchanged || _baselineHtml != originalHtml;
+  bool get isDirty => hasUserChanges || _baselineHtml != originalHtml;
   bool get isEmpty => editor.document.every(
       (node) => node is TextNode && node.text.toPlainText().trim().isEmpty);
   CommonEditorOperations get operations => CommonEditorOperations(
@@ -97,14 +98,17 @@ class RichHtmlEditorController extends ChangeNotifier {
       composer: editor.composer,
       documentLayoutResolver: () => layoutKey.currentState as DocumentLayout);
 
-  void _load(String? value) {
-    _codec = HtmlEditorDocument(normalizeHtmlContentStyles(value ?? '', profile),
+  HtmlEditorDocument _decodeSource(String? value) =>
+      HtmlEditorDocument(normalizeHtmlContentStyles(value ?? '', profile),
         embeddedClasses: embeddedBlocks.map((b) => b.cssClass).toSet(),
         tokenCodes: authoring?.codes ?? const {},
         blockCodes: authoring?.codes
                 .where((c) => authoring!.entry(c)?.block == true)
                 .toSet() ??
             const {});
+
+  void _load(String? value) {
+    _sourceState = _HtmlHistoryState(_decodeSource(value));
     _originalImageSources = HtmlDocumentCodec.decode(value)
         .imageSlots
         .map((image) => image.source ?? image.attributes['data-src'])
@@ -113,6 +117,13 @@ class RichHtmlEditorController extends ChangeNotifier {
     _baselineHtml = _codec.encode();
     editor = createDefaultDocumentEditor(
         document: _codec.document, isHistoryEnabled: true);
+    editor.context.put(_ReplaceHtmlSourceCommand.stateKey, _sourceState);
+    editor.requestHandlers.insert(
+      0,
+      (_, request) => request is _ReplaceHtmlSourceRequest
+          ? _ReplaceHtmlSourceCommand(request.source)
+          : null,
+    );
     // HTML profiles own link normalization. Markdown prefixes, smart dashes
     // and bare image URL reactions must not rewrite songs or email templates.
     editor.reactionPipeline.removeWhere(
@@ -753,6 +764,23 @@ class RichHtmlEditorController extends ChangeNotifier {
     _pasteHtml(imported);
   }
 
+  /// Replaces the HTML envelope and its editable nodes in one history entry.
+  Future<void> replaceHtmlSource(String source, {required int expectedRevision}) async {
+    final generation = _generation;
+    if (_disposed || revision != expectedRevision) {
+      throw StateError('The document changed while editing its HTML source');
+    }
+    final before = html;
+    if (source == before) return;
+    final imported = await media.importHtml(source, owner, existingHtml: before);
+    if (_disposed || generation != _generation || revision != expectedRevision) {
+      throw StateError('The document changed while editing its HTML source');
+    }
+    final replacement = _decodeSource(imported);
+    if (replacement.encode() == before) return;
+    editor.execute([_ReplaceHtmlSourceRequest(replacement)]);
+  }
+
   Future<void> pasteEvent(ClipboardReadEvent event) async {
     final selection = editor.composer.selection;
     final generation = _generation;
@@ -1206,10 +1234,10 @@ class HtmlHistoryBinding {
   final void Function(String html, Object state) publish;
 }
 
-class _HtmlHistoryState with Editable {
+class _HtmlHistoryState<T> with Editable {
   _HtmlHistoryState(this.initial) : value = initial;
-  final Object initial;
-  Object value;
+  final T initial;
+  T value;
   @override
   void reset() => value = initial;
 }
@@ -1224,9 +1252,30 @@ class _HtmlStateCommand extends EditCommand {
   final Object value;
   @override
   void execute(EditContext context, CommandExecutor executor) {
-    context.find<_HtmlHistoryState>('html.externalDraft').value = value;
+    context.find<_HtmlHistoryState<Object>>('html.externalDraft').value = value;
     executor.logChanges([_HtmlStateEvent()]);
   }
 }
 
 class _HtmlStateEvent extends EditEvent {}
+
+class _ReplaceHtmlSourceRequest implements EditRequest {
+  const _ReplaceHtmlSourceRequest(this.source);
+
+  final HtmlEditorDocument source;
+}
+
+class _ReplaceHtmlSourceCommand extends EditCommand {
+  _ReplaceHtmlSourceCommand(this.source) : nodes = source.document.toList();
+
+  static const stateKey = 'html.source';
+  final HtmlEditorDocument source;
+  final List<DocumentNode> nodes;
+
+  @override
+  void execute(EditContext context, CommandExecutor executor) {
+    source.attachDocument(context.document);
+    context.find<_HtmlHistoryState<HtmlEditorDocument>>(stateKey).value = source;
+    executor.executeCommand(ReplaceDocumentCommand(nodes));
+  }
+}

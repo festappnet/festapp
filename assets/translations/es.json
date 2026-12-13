@@ -3106,6 +3106,8 @@
     "alignRight": "Alinear a la derecha",
     "expand": "Ampliar editor",
     "collapse": "Salir de pantalla completa",
+    "editHtml": "Editar código HTML",
+    "htmlSource": "Código fuente HTML",
     "imageUrl": "URL de la imagen",
     "discardDraft": "¿Descartar los cambios sin guardar?",
     "unknownPublish": "No se ha podido confirmar el resultado de la publicación. Vuelve a cargar las noticias antes de intentar publicar de nuevo.",

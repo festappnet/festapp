@@ -1648,6 +1648,8 @@
     "alignRight": "Rechts ausrichten",
     "expand": "Vergrößern",
     "collapse": "Vollbild verlassen",
+    "editHtml": "HTML-Code bearbeiten",
+    "htmlSource": "HTML-Quellcode",
     "imageUrl": "Bild-URL",
     "discardDraft": "Änderungen verwerfen?",
     "unknownPublish": "Das Ergebnis der Veröffentlichung ist unbekannt. Laden Sie die Nachrichten vor einem weiteren Versuch neu.",
