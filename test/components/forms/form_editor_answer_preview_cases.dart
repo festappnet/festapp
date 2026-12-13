@@ -10,6 +10,7 @@ import 'package:fstapp/components/forms/models/form_editor_draft.dart';
 import 'package:fstapp/components/forms/models/form_field_draft.dart';
 import 'package:fstapp/components/forms/widgets_editor/form_fields_generator.dart';
 import 'package:fstapp/components/forms/widgets_editor/selection_options_editor.dart';
+import 'package:fstapp/components/forms/widgets_view/form_helper.dart';
 
 void main() {
   // This suite intentionally uses untranslated key fallback (no catalog).
@@ -156,7 +157,7 @@ void main() {
         final field = FormFieldDraft(
           id: 204,
           type: type,
-          title: 'Original title',
+          title: type == 'address' ? '  ' : null,
           data: {},
           isRequired: false,
         );
@@ -179,10 +180,29 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         // Only the field definition's title is editable, never a sample answer.
-        expect(find.byType(TextFormField), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField), 'Changed title');
-        await tester.pump();
+        final question = find.byType(TextFormField);
+        final defaultTitle = find.descendant(
+          of: question,
+          matching: find.text(FormHelper.fieldTypeToLocale(type)),
+        );
+        final hintOpacity = find.ancestor(
+          of: defaultTitle,
+          matching: find.byType(AnimatedOpacity),
+        ).first;
+        expect(question, findsOneWidget);
+        expect(tester.widget<AnimatedOpacity>(hintOpacity).opacity, 1);
+        expect(field.definition.title, type == 'address' ? equals('  ') : isNull);
+        await tester.tap(question);
+        await tester.pumpAndSettle();
+        expect(tester.widget<AnimatedOpacity>(hintOpacity).opacity, 1);
+        await tester.enterText(question, 'Changed title');
+        await tester.pumpAndSettle();
+        expect(tester.widget<AnimatedOpacity>(hintOpacity).opacity, 0);
         expect(field.definition.title, 'Changed title');
+        await tester.enterText(question, '');
+        await tester.pumpAndSettle();
+        expect(tester.widget<AnimatedOpacity>(hintOpacity).opacity, 1);
+        expect(field.definition.title, isEmpty);
         await tester.pumpWidget(const SizedBox());
       },
     );

@@ -75,6 +75,7 @@
       "node": "22.23.4",
       "steps": [
         "web-install",
+        "webmail-contract",
         "web-startup",
         "web-measurement-contract",
         "web-measurement",
@@ -92,6 +93,22 @@
         "mcp-api-contract"
       ],
       "inputGroups": [
+        {
+          "steps": [
+            "webmail-contract"
+          ],
+          "inputs": [
+            "apps/webmail/**",
+            "automation/deploy_webmail.sh",
+            "automation/email-delivery/webmail-domain.mjs",
+            "automation/email-delivery/webmail-copy.mjs",
+            "lib/components/organization/organization_webmail_copy.g.dart",
+            "lib/components/organization/views/organization_webmail_settings.dart",
+            "automation/project.conf",
+            "supabase/functions/webmail-transport/**",
+            "web_client/scripts/test_festapp_webmail.mjs"
+          ]
+        },
         {
           "steps": [
             "web-install",
@@ -720,6 +737,19 @@
       "after": [],
       "resources": {
         "ramMiB": 256
+      }
+    },
+    "webmail-contract": {
+      "script": "python3 automation/ci/run.py install apps/webmail\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck\npnpm --dir apps/webmail run test\npnpm --dir apps/webmail run build\npnpm --dir apps/webmail run worker:check\nnode web_client/scripts/test_festapp_webmail.mjs\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
+      "after": [
+        "web-install"
+      ],
+      "requires": [
+        "web-install"
+      ],
+      "resources": {
+        "ramMiB": 1800,
+        "browser": 1
       }
     },
     "image-policy": {
@@ -2413,6 +2443,7 @@
       "database/tests/emails/account_intent_atomicity_test.sql",
       "database/tests/emails/banner_wrapper_layout_test.sql",
       "database/tests/emails/canonical_email_queue_test.sql",
+      "database/tests/emails/webmail_test.sql",
       "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
       "database/tests/emails/email_authoring_payment_accounts_test.sql",
       "database/tests/emails/email_producer_health_test.sql",
@@ -3006,6 +3037,7 @@
     "database/tests/emails/account_intent_atomicity_test.sql",
     "database/tests/emails/banner_wrapper_layout_test.sql",
     "database/tests/emails/canonical_email_queue_test.sql",
+    "database/tests/emails/webmail_test.sql",
     "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
     "database/tests/emails/email_authoring_payment_accounts_test.sql",
     "database/tests/emails/email_producer_health_test.sql",
@@ -3628,6 +3660,7 @@
     "supabase/functions/send-ticket-order/fakturoid_test.ts",
     "supabase/functions/stripe-connect-callback/handler_test.ts",
     "supabase/functions/stripe-connect/handler_test.ts",
+    "supabase/functions/webmail-transport/handler_test.ts",
     "supabase/functions/wix-checkout-context/handler_test.ts",
     "test/browser/browser_preference_store_test.dart",
     "test/components/bank_accounts/bank_account_card_test.dart",

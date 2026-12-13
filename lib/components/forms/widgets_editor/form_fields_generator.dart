@@ -84,9 +84,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
         FormFieldNavigationItem(
           field: field,
           identity: _identity(field),
-          title: field.definition.title?.trim().isNotEmpty == true
-              ? field.definition.title!
-              : FormHelper.fieldTypeToLocale(field.definition.type ?? ''),
+          title: formEditorFieldTitle(field),
         ),
     ], _selectedIdentity);
   }
@@ -361,9 +359,7 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
             color: Theme.of(context).colorScheme.primary,
             fontWeight: FontWeight.bold,
           );
-    final displayTitle = (field.definition.title?.isNotEmpty ?? false)
-        ? field.definition.title!
-        : FormHelper.fieldTypeToLocale(field.definition.type!);
+    final displayTitle = formEditorFieldTitle(field);
 
     final fieldContent = _buildAnswerWidget(context, field, false);
 
@@ -458,26 +454,32 @@ class _FormFieldsGeneratorState extends State<FormFieldsGenerator> {
             ],
           )
         else ...[
-          TextFormField(
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            decoration: InputDecoration(
-              border: const UnderlineInputBorder(),
-              labelText: FormStrings.page('questionTitle'),
-              hintText: FormHelper.fieldTypeToLocale(
-                field.definition.type ?? '',
+          Semantics(
+            label: FormStrings.page('questionTitle'),
+            child: TextFormField(
+              key: ValueKey(field.definition.type),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.primary,
               ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: InputDecoration(
+                border: const UnderlineInputBorder(),
+                hintText: FormHelper.defaultFieldTitle(
+                  field.definition.type,
+                  isRequired: field.definition.isRequired ?? false,
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              ),
+              initialValue: field.definition.title?.trim().isNotEmpty == true
+                  ? field.definition.title
+                  : null,
+              onChanged: (value) {
+                field.definition = field.definition.copyWith(title: value);
+                if (isContribution) setState(() {});
+                _publishNavigation();
+                widget.onChanged?.call();
+              },
             ),
-            initialValue: field.definition.title,
-            onChanged: (value) {
-              field.definition = field.definition.copyWith(title: value);
-              if (isContribution) setState(() {});
-              _publishNavigation();
-              widget.onChanged?.call();
-            },
           ),
           if (isContribution || !HtmlHelper.isHtmlEmptyOrNull(field.definition.description))
             Column(

@@ -1652,6 +1652,8 @@
     "alignRight": "Wyrównaj do prawej",
     "expand": "Powiększ",
     "collapse": "Wyjdź z pełnego ekranu",
+    "editHtml": "Edytuj kod HTML",
+    "htmlSource": "Kod źródłowy HTML",
     "imageUrl": "Adres obrazu",
     "discardDraft": "Odrzucić zmiany?",
     "unknownPublish": "Wynik publikacji jest nieznany. Przed kolejną próbą odśwież wiadomości.",

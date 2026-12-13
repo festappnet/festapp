@@ -207,6 +207,13 @@
       ],
       "mutates_authority": true
     },
+    "webmail-transport": {
+      "trigger": "cloudflare-worker-machine-http",
+      "effects": [
+        "database-rpc"
+      ],
+      "mutates_authority": true
+    },
     "process-meta-purchases": {
       "trigger": "canonical-cron",
       "effects": [
@@ -591,6 +598,16 @@
       ],
       "mutates_authority": false
     },
+    "festapp-webmail": {
+      "entrypoint": "apps/webmail/worker/index.ts",
+      "deployment_contract": "apps/webmail/README.md",
+      "trigger": "cloudflare-email-routing-and-http",
+      "effects": [
+        "canonical-database-mail-rpc",
+        "r2-private-mail-read-write-and-retention"
+      ],
+      "mutates_authority": true
+    },
     "form-measurement": {
       "entrypoint": "workers/form-measurement/src/worker.mjs",
       "deployment_contract": "workers/form-measurement/README.md",
@@ -608,6 +625,7 @@
       "probe-complianz": "caller-jwt-unit-configuration-management-approved-origin-pinned-https-policy-confirmation",
       "fetch-http-data": "occasion-editor-auth-public-dns-and-redirect-validation-image-only-bounded-response",
       "notify": "constant-time-bearer-auth-vault-backed-trigger-starts-disabled",
+      "webmail-transport": "constant-time-worker-secret-bounded-request-exact-rpc-and-workspace-tenant-scope",
       "process-email-queue": "service-only-machine-proof-fenced-ses-send-and-worker-scoped-credentials",
       "auth-email-hook": "standardwebhooks-hmac-and-server-resolved-tenant",
       "process-meta-purchases": "short-lived-machine-proof-bounded-leases-consent-revalidation-and-vault-scoped-destination",

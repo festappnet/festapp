@@ -101,6 +101,22 @@ BEGIN
     INSERT INTO public.resources(title,occasion,inventory_pool,capacity)
     VALUES('Room B',occ,rooms_pool,3) RETURNING id INTO room_b;
     INSERT INTO eshop.product_inventory_contexts(product,inventory_context,quantity) VALUES(lodging,rooms_context,1);
+
+    PERFORM public.assert_room_form_internal(form_id);
+    UPDATE public.form_fields SET is_hidden=true WHERE id=sex_field;
+    BEGIN
+        PERFORM public.assert_room_form_internal(form_id);
+        RAISE EXCEPTION 'Visible lodging without a ticket sex field was accepted';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        ASSERT SQLERRM::jsonb->>'errorCode'='ROOM_FORM_SEX_FIELD_REQUIRED', SQLERRM;
+    END;
+    UPDATE eshop.products SET is_hidden=true WHERE id=lodging;
+    PERFORM public.assert_room_form_internal(form_id);
+    UPDATE eshop.products SET is_hidden=false WHERE id=lodging;
+    UPDATE public.form_fields SET is_hidden=true WHERE id=product_field;
+    PERFORM public.assert_room_form_internal(form_id);
+    UPDATE public.form_fields SET is_hidden=false WHERE id IN (product_field,sex_field);
+
     PERFORM public.adjust_spot_capacity_for_pool(rooms_pool);
 
     FOR i IN 1..5 LOOP

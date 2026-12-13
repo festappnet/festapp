@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
+const dist = resolve(fileURLToPath(ROOT));
+const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
+const token = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: crypto.randomUUID(), exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
+const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
+const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
+const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
+const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
+let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
+const drafts = new Map();
+const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
+if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+const uploads = [];
+const sends = [];
+let unexpectedCredentials = false;
+const festappSource = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
+});
+
+const loopback = (listener) => `http://127.0.0.1:${listener.address().port}`;
+
+function json(response, value, status = 200) { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); }
+async function body(request) { return Buffer.concat(await Array.fromAsync(request)).toString(); }
+const server = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const pathname = url.pathname;
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource) }] });
+    if (pathname === '/auth/v1/token') {
+      unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
+      return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
+    }
+    if (pathname === '/auth/v1/user') return request.headers.authorization === `Bearer ${token}` ? json(response, user) : json(response, { error: 'invalid' }, 401);
+    if (pathname === '/rest/v1/rpc/get_account_assurance_v1') return json(response, 'allowed');
+    if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
+      const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
+      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/pdf' });
+      return response.end(upload?.contents ?? '%PDF-fixture');
+    }
+    if (pathname.startsWith('/mail-api/files/') && request.method === 'POST') {
+      const contents = Buffer.concat(await Array.fromAsync(request));
+      const inline = url.searchParams.get('inline') === '1';
+      const id = crypto.randomUUID();
+      const attachment = { id, name: url.searchParams.get('name'), size: contents.length, type: inline ? 'image/png' : 'application/pdf', ...(inline ? { cid: `${id}@festapp.net` } : {}) };
+      uploads.push({ attachment, contents, target: pathname.split('/').at(-1) });
+      return json(response, attachment, 201);
+    }
+    if (pathname === '/rest/v1/rpc/webmail') {
+      const { p_action: action, p_data: data } = JSON.parse(await body(request));
+      if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
+      if (action === 'organization_users') return json(response, [assignedUser]);
+      if (action === 'user_mailboxes') {
+        if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
+        assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
+          mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
+        return json(response, assignedUser);
+      }
+      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming] : []);
+      if (action === 'get') return json(response, data.id === incoming.id ? incoming : drafts.get(data.id));
+      if (action === 'save') {
+        const existing = drafts.get(data.id);
+        if (existing && data.revision !== existing.revision) return json(response, { conflict: true, current: existing });
+        const draft = { ...data, revision: data.revision + 1 };
+        drafts.set(data.id, draft);
+        return json(response, draft);
+      }
+      if (action === 'send') {
+        const draft = drafts.get(data.id);
+        if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
+        sends.push(draft);
+        drafts.set(data.id, { ...draft, folder: 'outbox' });
+        return json(response, draft);
+      }
+      return json(response, { error: action }, 400);
+    }
+    const asset = resolve(dist, '.' + pathname);
+    if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
+    const path = pathname === '/' ? join(dist, 'index.html') : asset;
+    const ext = path.split('.').at(-1);
+    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+    const content = await readFile(path).catch(() => undefined);
+    if (!content) return json(response, {}, 404);
+    response.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
+    response.end(content);
+  } catch { json(response, { error: 'fixture_error' }, 500); }
+});
+await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+await new Promise((ready) => festappSource.listen(0, '127.0.0.1', ready));
+let browser;
+try {
+  browser = await chromium.launch({ args: ['--mute-audio'] });
+  for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
+    assignedUser = { ...assignedUser, mailboxes: [] };
+    const page = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    const failures = [];
+    page.on('pageerror', (error) => failures.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
+    await page.getByRole('heading', { name: 'Přihlášení', exact: true }).waitFor();
+    await page.getByLabel('E-mail').fill('tester@example.org');
+    await page.getByLabel('Heslo').fill('fixture-password');
+    await page.getByRole('button', { name: 'Přihlásit se' }).click();
+    const switcher = page.getByRole('combobox', { name: 'Schránka', exact: true });
+    try { await switcher.selectOption(second.id, { timeout: 8000 }); } catch (reason) {
+      throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
+    }
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    const releaseFile = Promise.withResolvers();
+    const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
+    await page.route(forwardFile, async (route) => {
+      await releaseFile.promise;
+      await route.continue();
+    }, { times: 1 });
+    const fetchStarted = page.waitForRequest(forwardFile);
+    const forwardSaved = page.waitForResponse((response) => response.url().endsWith('/rpc/webmail') &&
+      response.request().postDataJSON()?.p_action === 'save');
+    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await fetchStarted;
+    await switcher.selectOption(first.id);
+    releaseFile.resolve();
+    await forwardSaved;
+    await page.getByText('Tady zatím žádné zprávy nejsou.').waitFor();
+    assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).count(), 0);
+    await switcher.selectOption(second.id);
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await page.getByText('program.pdf', { exact: true }).waitFor();
+    await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
+    await page.getByRole('button', { name: 'Zavřít' }).click();
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
+    await page.getByLabel('Komu', { exact: true }).fill('jana@example.org, petr@example.org');
+    await page.getByRole('button', { name: 'Přidat kopii' }).click();
+    await page.getByLabel('Kopie', { exact: true }).fill('eva@example.org');
+    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    await page.getByLabel('Předmět', { exact: true }).fill('Program na Velehradě');
+    const body = page.getByLabel('Text zprávy');
+    const introduction = 'Dobrý den, posílám podklady k programu.';
+    await body.fill(introduction);
+    await body.press('ControlOrMeta+a');
+    await page.getByRole('button', { name: 'Tučně' }).click();
+    const preview = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 284;
+      canvas.height = 68;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#eaf2fe';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#143661';
+      ctx.font = 'bold 16px system-ui';
+      ctx.fillText('Setkání absolventů', 14, 28);
+      ctx.font = '14px system-ui';
+      ctx.fillText('Sobota, 14.00 · Hlavní sál', 14, 50);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('input[accept^="image/png"]').setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    await body.locator('strong').getByText(introduction).waitFor();
+    await body.locator('img[src^="data:image/png"]').waitFor();
+    await page.getByText('Uloženo', { exact: true }).waitFor();
+    await page.getByLabel('Předmět', { exact: true }).click();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: 'Zavřít' }).click();
+    await switcher.selectOption(first.id);
+    await switcher.selectOption(second.id);
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Koncepty' }).click();
+    const releasePreview = Promise.withResolvers();
+    const imageFile = `**/mail-api/files/**/${uploads.at(-1).attachment.id}?inline=1`;
+    await page.route(imageFile, async (route) => {
+      await releasePreview.promise;
+      await route.continue();
+    }, { times: 1 });
+    const imageReadStarted = page.waitForRequest(imageFile);
+    await page.getByRole('button', { name: /Program na Velehradě/ }).click();
+    assert.equal(await page.getByLabel('Předmět', { exact: true }).inputValue(), 'Program na Velehradě');
+    await imageReadStarted;
+    await body.press('ControlOrMeta+Home');
+    await page.keyboard.type('Aktualizace: ');
+    releasePreview.resolve();
+    await body.locator('img[src^="data:image/png"]').waitFor();
+    await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
+    assert.equal(sends.at(-1).from, second.address);
+    assert.deepEqual(sends.at(-1).to, ['jana@example.org', 'petr@example.org']);
+    assert.deepEqual(sends.at(-1).cc, ['eva@example.org']);
+    assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
+    assert.match(sends.at(-1).html, /<strong>/);
+    assert.match(sends.at(-1).html, /Aktualizace/);
+    assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
+    assert.equal(uploads.at(-1).target, second.id);
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    await page.getByRole('button', { name: 'Přidat kopii' }).click();
+    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    await page.getByLabel('Předmět', { exact: true }).fill('Potvrzení účasti');
+    await body.evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], 'pozvanka.png', { type: 'image/png' }));
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, preview);
+    await body.getByAltText('pozvanka.png').waitFor();
+    await body.evaluate((element) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF-fixture'], 'harmonogram.pdf', { type: 'application/pdf' }));
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    });
+    await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
+    assert.deepEqual(sends.at(-1).to, []);
+    assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
+    assert.deepEqual(sends.at(-1).attachments.map((file) => file.name), ['pozvanka.png', 'harmonogram.pdf']);
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Správa pošty' }).click();
+    const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
+    await row.waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
+    await page.getByRole('group', { name: /Registrace/ }).getByLabel('Číst schránku').check();
+    const assigned = page.getByRole('group', { name: /Přednášky/ });
+    await assigned.getByLabel('Číst schránku').check();
+    await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
+    await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
+    await row.getByText(second.address, { exact: true }).waitFor();
+    assert.deepEqual(assignedUser.mailboxes.map((item) => item.id), [first.id, second.id]);
+    assert.deepEqual(assignedUser.mailboxes[1].sendAs, [second.address]);
+    assert.deepEqual(failures, []);
+    await page.close();
+  }
+  const source = await browser.newPage({ colorScheme: 'light' });
+  await source.goto(loopback(festappSource));
+  await source.evaluate(({ mail, accessToken }) => {
+    let popup;
+    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1&organization=8`); });
+    window.addEventListener('message', (event) => {
+      if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
+      popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
+        accessToken: document.querySelector('[data-logout]') ? undefined : accessToken }, mail);
+    });
+  }, { mail: loopback(server), accessToken: token });
+  const popover = source.waitForEvent('popup');
+  await source.getByRole('button', { name: 'Pošta' }).click();
+  const mail = await popover;
+  await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(await mail.getByLabel('Heslo').count(), 0);
+  assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
+  const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;
+  await mail.evaluate((key) => localStorage.setItem(key, 'offline draft'), recovery);
+  await source.evaluate(() => document.body.setAttribute('data-logout', ''));
+  await mail.getByRole('button', { name: 'Obnovit' }).click();
+  await mail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  assert.equal(await mail.evaluate((key) => localStorage.getItem(key), recovery), 'offline draft');
+  await source.evaluate(() => document.body.removeAttribute('data-logout'));
+  const signedOutPopup = source.waitForEvent('popup');
+  await source.getByRole('button', { name: 'Pošta' }).click();
+  const signedOutMail = await signedOutPopup;
+  await signedOutMail.getByRole('button', { name: 'Odhlásit se' }).click();
+  await signedOutMail.reload();
+  await signedOutMail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  const unexpectedSource = await browser.newPage({ colorScheme: 'light' });
+  await unexpectedSource.goto(loopback(server));
+  const unexpected = unexpectedSource.waitForEvent('popup');
+  await unexpectedSource.evaluate((origin) => { window.open(`${origin}/?festapp=1&organization=8`); }, loopback(server));
+  const denied = await unexpected;
+  await denied.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  await unexpectedSource.close();
+  await source.close();
+  assert.equal(unexpectedCredentials, false);
+  console.log('Expo webmail: desktop/mobile composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
+} finally {
+  await browser?.close();
+  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
+}

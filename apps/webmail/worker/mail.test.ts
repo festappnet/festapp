@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mayAutoReply, parseInbound, tidyFilename } from './mail';
+
+const body = [
+  'Authentication-Results: mx.cloudflare.net; dkim=pass; dmarc=pass header.from=example.net',
+  'From: Alice <alice@example.net>', 'To: podpora@example.org', 'Cc: bill@example.org',
+  'Bcc: hidden@example.org', 'Subject: =?UTF-8?B?xb1sw7p0w70ga8WvxYg=?=',
+  'Message-ID: <msg@example.net>', 'References: <first@example.net> <second@example.net>',
+  'In-Reply-To: <second@example.net>', 'Date: Sun, 13 Dec 2026 10:00:00 +0100',
+  'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary=example', '',
+  '--example', 'Content-Type: text/html; charset=UTF-8', '', '<p>Ahoj</p><img src="cid:item@example.net">',
+  '--example', 'Content-Type: image/png; name=sample.png', 'Content-ID: <item@example.net>',
+  'Content-Transfer-Encoding: base64', '', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB', '--example--', '',
+].join('\r\n');
+
+function bytes(value: string) { return new TextEncoder().encode(value).buffer as ArrayBuffer; }
+
+test('parses Czech MIME, envelope routing, references and CID without retaining Bcc', async () => {
+  const mail = await parseInbound(bytes(body), 'alice@example.net', 'alias@example.org');
+  assert.equal(mail.subject, 'Žlútý kůň');
+  assert.deepEqual(mail.bcc, []);
+  assert.deepEqual(mail.cc, ['bill@example.org']);
+  assert.equal(mail.recipient, 'alias@example.org');
+  assert.equal(mail.inReplyTo, '<second@example.net>');
+  assert.deepEqual(mail.references, ['<first@example.net>', '<second@example.net>']);
+  assert.equal(mail.attachments[0].cid, 'item@example.net');
+  assert.equal(mail.attachments[0].type, 'image/png');
+  assert.equal(mail.autoReplyAllowed, true);
+});
+
+test('deduplicates equivalent SMTP retries per mailbox without trusting Message-ID by itself', async () => {
+  const sender = 'alice@example.net';
+  const initial = await parseInbound(bytes(body), sender, 'podpora@example.org');
+  const retried = await parseInbound(bytes('Received: retry trace\r\n' + body), sender, 'alias@example.org');
+  const changed = await parseInbound(bytes(body.replace('Ahoj', 'Nazdar')), sender, 'podpora@example.org');
+  assert.equal(initial.digest, retried.digest);
+  assert.notEqual(initial.digest, changed.digest);
+});
+
+test('auto replies require the first trusted aligned result and skip automated mail', () => {
+  const auth = { key: 'authentication-results', value: 'mx.cloudflare.net; dmarc=pass header.from=example.net' };
+  const sender = 'alice@example.net';
+  assert.equal(mayAutoReply([auth], sender, sender), true);
+  assert.equal(mayAutoReply([{ ...auth, value: 'mx.cloudflare.net; dmarc=fail' }, auth], sender, sender), false);
+  assert.equal(mayAutoReply([{ ...auth, value: 'fraud.example; dmarc=pass' }, auth], sender, sender), false);
+  assert.equal(mayAutoReply([auth, { key: 'auto-submitted', value: 'auto-replied' }], sender, sender), false);
+  assert.equal(mayAutoReply([auth, { key: 'list-id', value: 'list.example' }], sender, sender), false);
+  assert.equal(mayAutoReply([auth], '', sender), false);
+  assert.equal(mayAutoReply([auth], sender, 'other@example.net'), false);
+  assert.equal(tidyFilename('folder/á\r\n.pdf'), 'folder_á__.pdf');
+});

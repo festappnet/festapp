@@ -48,7 +48,7 @@ BEGIN
  SELECT * INTO o FROM eshop.orders WHERE id=p_order AND occasion=v_occasion FOR UPDATE;
  IF o.id IS NULL OR public.can_write_orders(v_occasion) IS DISTINCT FROM true THEN
   RAISE insufficient_privilege USING MESSAGE='Order unavailable'; END IF;
- IF v_begin->>'disposition'='replay' THEN RETURN v_begin->'response'; END IF;
+ IF v_begin->>'disposition'='replay' THEN RETURN jsonb_set(v_begin->'response','{mutation,replayed}','true'::jsonb); END IF;
  SELECT id INTO v_payment FROM eshop.payment_info WHERE id=o.payment_info FOR UPDATE;
  IF public.operator_order_revision_internal_v1(p_order) IS DISTINCT FROM p_expected_revision THEN
   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,

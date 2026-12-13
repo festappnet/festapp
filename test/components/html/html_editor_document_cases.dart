@@ -16,6 +16,79 @@ String fixture(String name) =>
     File('test/components/html/fixtures/$name.html').readAsStringSync();
 
 void main() {
+  test('HTML source replacement keeps the envelope and supports undo and redo',
+      () async {
+    const initial = '<table><tr><td>Original</td></tr></table>';
+    const edited = '<section><p><strong>Edited</strong></p></section>';
+    final controller = RichHtmlEditorController(
+      initialHtml: initial,
+      owner: const HtmlMediaOwner.none(),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.replaceHtmlSource(edited,
+        expectedRevision: controller.revision);
+    expect(controller.html, edited);
+    expect(await controller.prepareForSave(), edited);
+    expect(controller.hasUserChanges, isTrue);
+    final node = controller.editor.document.first;
+    controller.editor.execute([
+      InsertTextRequest(
+        documentPosition: DocumentPosition(
+          nodeId: node.id, nodePosition: node.endPosition,
+        ),
+        textToInsert: ' again',
+        attributions: {},
+      ),
+    ]);
+    expect(controller.html, contains('<section>'));
+    expect(controller.html, contains(' again'));
+    controller.undo();
+    expect(controller.html, edited);
+    controller.undo();
+    expect(controller.html, initial);
+    expect(controller.hasUserChanges, isFalse);
+    controller.redo();
+    expect(controller.html, edited);
+  });
+
+  test('HTML source can be cleared and rejects a stale revision', () async {
+    const initial = '<p>Current</p>';
+    final controller = RichHtmlEditorController(
+      initialHtml: initial,
+      owner: const HtmlMediaOwner.none(),
+    );
+    addTearDown(controller.dispose);
+    final revision = controller.revision;
+
+    await controller.replaceHtmlSource('', expectedRevision: revision);
+    expect(controller.html, isEmpty);
+    expect(controller.isDirty, isTrue);
+    await expectLater(
+      controller.replaceHtmlSource(initial, expectedRevision: revision),
+      throwsStateError,
+    );
+    controller.undo();
+    expect(controller.html, initial);
+  });
+
+  test('HTML source edits keep existing images and sanitize new markup', () async {
+    const image = '<img src="https://assets.test/current.png">';
+    final controller = RichHtmlEditorController(
+      initialHtml: '<p>Before</p>$image',
+      owner: const HtmlMediaOwner.none(),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.replaceHtmlSource(
+      '<p onclick="">After</p>$image',
+      expectedRevision: controller.revision,
+    );
+    expect(controller.html, contains('<p>After</p>'));
+    expect(controller.html, contains('https://assets.test/current.png'));
+    expect(controller.html, isNot(contains('onclick')));
+  });
+
   test(
     'gallery edits survive editor round trips beside inline images',
     () async {

@@ -1,0 +1,58 @@
+CREATE OR REPLACE FUNCTION public.webmail_intent_valid_internal(p_message public.email_messages)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT EXISTS (
+  SELECT 1 FROM mail.webmail_deliveries d
+  JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
+  JOIN mail.webmail_boxes b ON b.id=i.mailbox
+  WHERE d.queue_id=p_message.message_id AND p_message.message_kind='webmail' AND i.deleted_at IS NULL
+    AND i.kind='outgoing' AND p_message.producer_actor=i.author AND b.organization=p_message.organization
+    AND d.recipient=p_message.recipient AND i.content->>'from' IS NOT NULL
+    AND public.can_send_webmail(i.mailbox,i.author,i.content->>'from'));
+$$;
+REVOKE ALL ON FUNCTION public.webmail_intent_valid_internal(public.email_messages) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.get_webmail_render_context(p_message uuid,p_token uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE q public.email_messages;
+BEGIN
+ PERFORM public.require_service_role();
+ SELECT * INTO q FROM public.email_messages WHERE message_id=p_message AND lease_token=p_token
+  AND workflow_state IN ('preparing','sending') AND lease_until>now();
+ IF NOT FOUND OR NOT public.webmail_intent_valid_internal(q) THEN RETURN NULL; END IF;
+ RETURN (SELECT (i.content-'bcc')||jsonb_build_object('mailboxId',i.mailbox,'inReplyTo',r.internet_id)
+   FROM mail.webmail_deliveries d JOIN mail.webmail_items i ON i.id=d.item AND i.mailbox=d.mailbox
+   LEFT JOIN mail.webmail_items r ON r.mailbox=i.mailbox AND r.id=i.reply_to_id WHERE d.queue_id=q.message_id);
+END $$;
+REVOKE ALL ON FUNCTION public.get_webmail_render_context(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.get_webmail_render_context(uuid,uuid) TO service_role;
+
+-- The draft row is locked by the caller. A sent revision is immutable until a
+-- successful cancellation fences *all* its recipients before preparation.
+CREATE OR REPLACE FUNCTION public.webmail_submit_internal(i mail.webmail_items,p_when timestamptz)
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE org bigint; destinations text[]; dest text; receipt jsonb;
+BEGIN
+ SELECT organization INTO STRICT org FROM mail.webmail_boxes WHERE id=i.mailbox FOR UPDATE;
+ IF i.kind<>'draft' OR i.content->>'from' IS NULL OR NOT public.can_send_webmail(i.mailbox,i.author,i.content->>'from')
+ THEN RAISE EXCEPTION 'webmail_send_denied'; END IF;
+ SELECT array_agg(DISTINCT lower(btrim(value))) INTO destinations FROM jsonb_array_elements_text(
+  (i.content->'to')||(i.content->'cc')||(i.content->'bcc'));
+ IF coalesce(cardinality(destinations),0) NOT BETWEEN 1 AND 50 OR
+  jsonb_array_length(i.content->'to')+jsonb_array_length(i.content->'cc')+jsonb_array_length(i.content->'bcc')>50 OR EXISTS (
+  SELECT 1 FROM unnest(destinations) a WHERE a IS NULL OR length(a)>254 OR a !~ '^[a-z0-9._%+!-]+@[a-z0-9.-]+\.[a-z0-9-]+$')
+  OR i.content->>'subject' ~ '[[:cntrl:]]' OR length(i.content->>'subject')>400
+  OR NOT isfinite(p_when) THEN RAISE EXCEPTION 'webmail_invalid_message'; END IF;
+ IF (SELECT count(*) FROM mail.webmail_deliveries d JOIN public.email_messages q ON q.message_id=d.queue_id
+     WHERE d.mailbox=i.mailbox AND q.created_at>now()-interval '1 hour')+cardinality(destinations)>200
+ THEN RAISE EXCEPTION 'webmail_hourly_limit'; END IF;
+ UPDATE mail.webmail_items SET kind='outgoing',folder='outbox',send_at=p_when,changed_at=clock_timestamp()
+ WHERE mailbox=i.mailbox AND id=i.id;
+ FOREACH dest IN ARRAY destinations LOOP
+  receipt:=public.enqueue_email('webmail',jsonb_build_object('organization',org,'actor_id',i.author),dest,
+   jsonb_build_object('item',i.id,'mailbox',i.mailbox),concat_ws(':',i.mailbox,i.id,i.revision,dest),
+   'WEBMAIL',p_when);
+  INSERT INTO mail.webmail_deliveries VALUES(i.mailbox,i.id,i.revision,dest,(receipt->>'message_id')::uuid);
+ END LOOP;
+ INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target) VALUES(org,i.author,'send',i.mailbox,i.id::text);
+END $$;
+REVOKE ALL ON FUNCTION public.webmail_submit_internal(mail.webmail_items,timestamptz) FROM PUBLIC,anon,authenticated,service_role;

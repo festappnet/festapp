@@ -1,7 +1,7 @@
 import { isOrganizerOrderEmailKind, sameOrganizerOrderSender } from "./organizerOrderSender.ts";
 import {
   sendSes,
-  sesBody,
+  sesTransportBody,
   type SesConfig,
   SesFailure,
   sesRequest,
@@ -45,6 +45,15 @@ export async function sendEmailAttempt(
     if (message.to !== row.recipient) {
       throw new Error("prepared_recipient_mismatch");
     }
+    if (row.message_kind === "webmail") {
+      const current = await d.rpc("get_webmail_render_context", {
+        p_message: row.message_id, p_token: token,
+      });
+      if (!current || current.from !== message.from || !message.webmail ||
+        JSON.stringify([current.to, current.cc]) !== JSON.stringify([message.webmail.to, message.webmail.cc])) {
+        throw new Error("webmail_sender_scope_mismatch");
+      }
+    }
     const candidate = message.organizerOrderSender;
     let senderResolution: "organizer" | "platform_fallback" | null = null;
     if (candidate) {
@@ -66,7 +75,7 @@ export async function sendEmailAttempt(
       }
     }
     const sensitive = row.tracking_policy === "disabled";
-    sesBody(
+    sesTransportBody(
       message,
       d.config,
       {

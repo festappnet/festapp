@@ -119,6 +119,11 @@ class FormHelper {
     }
   }
 
+  static String defaultFieldTitle(String? type, {required bool isRequired}) =>
+      type == FormMetadata.fieldTypeContribution && isRequired
+          ? FormStrings.contribution
+          : fieldTypeToLocale(type ?? '');
+
   static String fieldTypeValue(
       BuildContext context, String value, String? fieldType) {
     switch (fieldType) {
@@ -554,9 +559,7 @@ class FormHelper {
   static String _contributionTitle(FieldHolder field) =>
       Utilities.replaceIfNullOrEmpty(
         field.title,
-        field.isRequired
-            ? FormStrings.contribution
-            : FormStrings.contributionOptionalLabel,
+        defaultFieldTitle(field.fieldType, isRequired: field.isRequired),
       );
 
   static Widget buildContributionHeading(

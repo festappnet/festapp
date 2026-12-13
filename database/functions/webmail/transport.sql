@@ -1,0 +1,126 @@
+CREATE OR REPLACE FUNCTION public.webmail_verify_domain(p_organization bigint,p_domain text,p_receive boolean,p_send boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.require_service_role();
+ UPDATE mail.webmail_domains SET receive=p_receive,send=p_send WHERE organization=p_organization AND domain=p_domain;
+ IF NOT FOUND THEN RAISE EXCEPTION 'webmail_domain_missing'; END IF;
+ INSERT INTO mail.webmail_audit(organization,action,target) VALUES(p_organization,'verify_domain',concat_ws(':',p_domain,p_receive,p_send));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.webmail_resolve_recipient(p_recipient text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.require_service_role();
+ RETURN (SELECT jsonb_build_object('mailboxId',a.mailbox) FROM mail.webmail_addresses a
+  JOIN mail.webmail_domains d ON d.domain=a.domain JOIN mail.webmail_settings s ON s.organization=a.organization
+  WHERE a.address=lower(btrim(p_recipient)) AND d.receive AND s.receive);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.webmail_register_upload(p_data jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE box uuid:=(p_data->>'mailboxId')::uuid; uploader uuid:=(p_data->>'userId')::uuid;
+ key_id uuid:=(p_data->>'id')::uuid;
+BEGIN
+ PERFORM public.require_service_role();
+ IF NOT public.can_send_webmail(box,uploader,NULL) OR coalesce((p_data->>'size')::bigint,-1) NOT BETWEEN 0 AND 7340032
+  OR coalesce(length(p_data->>'name'),0) NOT BETWEEN 1 AND 255 OR p_data->>'name' ~ '[[:cntrl:]]'
+  OR coalesce(p_data->>'type','') !~ '^[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+$'
+  OR p_data->>'cid' !~ '^[A-Za-z0-9._@+-]{1,160}$'
+ THEN RAISE EXCEPTION 'webmail_invalid_upload'; END IF;
+ PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization WHERE x.id=box FOR SHARE OF s;
+ PERFORM 1 FROM mail.webmail_boxes WHERE id=box FOR UPDATE;
+ IF NOT public.can_send_webmail(box,uploader,NULL) THEN RAISE EXCEPTION 'webmail_send_denied'; END IF;
+ IF NOT public.webmail_space_internal(box,(p_data->>'size')::bigint) THEN RAISE EXCEPTION 'webmail_quota_exceeded'; END IF;
+ UPDATE mail.webmail_boxes SET used_bytes=used_bytes+(p_data->>'size')::bigint WHERE id=box;
+ INSERT INTO mail.webmail_uploads(mailbox,id,actor,metadata) VALUES(box,key_id,uploader,
+  jsonb_strip_nulls(jsonb_build_object('id',key_id,'name',p_data->>'name','type',p_data->>'type',
+  'size',(p_data->>'size')::bigint,'cid',p_data->>'cid')));
+ RETURN '{"ok":true}';
+END $$;
+
+CREATE OR REPLACE FUNCTION public.webmail_receive(p_data jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent uuid; original uuid; original_key text; stored_size bigint;
+ fingerprint text:=p_data->>'digest'; header_ids text[]; rule jsonb; destination text:='inbox';
+ tags text[]:='{}'; content_data jsonb; reply mail.webmail_items; sender text; incoming_from text:=lower(p_data->>'from');
+BEGIN
+ PERFORM public.require_service_role();
+ box:=(public.webmail_resolve_recipient(p_data->>'recipient')->>'mailboxId')::uuid;
+ IF box IS NULL OR (p_data ? 'mailboxId' AND (p_data->>'mailboxId')::uuid IS DISTINCT FROM box)
+  OR coalesce(fingerprint,'') !~ '^[0-9a-f]{64}$' OR p_data->>'rawKey' IS NULL
+  OR p_data->>'rawKey' !~ ('^mail/'||box||'/incoming/'||fingerprint||'/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/original[.]eml$')
+  OR coalesce((p_data->>'rawSize')::bigint,-1) NOT BETWEEN 0 AND 26214400
+  OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_data->'attachments') f WHERE (f->>'id')::uuid IS NULL
+    OR coalesce((f->>'size')::bigint,-1) NOT BETWEEN 0 AND 26214400)
+ THEN RAISE EXCEPTION 'webmail_invalid_route'; END IF;
+ PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization WHERE x.id=box FOR SHARE OF s;
+ SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box FOR UPDATE;
+ IF (public.webmail_resolve_recipient(p_data->>'recipient')->>'mailboxId')::uuid IS DISTINCT FROM box
+ THEN RAISE EXCEPTION 'webmail_invalid_route'; END IF;
+ SELECT id,raw_key INTO original,original_key FROM mail.webmail_items WHERE mailbox=box AND digest=fingerprint;
+ IF FOUND THEN
+  IF original_key IS DISTINCT FROM p_data->>'rawKey' THEN
+   PERFORM public.webmail_detach_incoming_internal(p_data->>'rawKey',p_data->'attachments');
+  END IF;
+  RETURN jsonb_build_object('mailboxId',box,'id',original,'duplicate',true);
+ END IF;
+ header_ids:=ARRAY[trim(both '<>' FROM p_data->>'inReplyTo')]||
+  ARRAY(SELECT trim(both '<>' FROM value) FROM jsonb_array_elements_text(p_data->'references'));
+ SELECT i.thread_id INTO parent FROM mail.webmail_items i WHERE i.mailbox=box AND i.internet_id=ANY(header_ids)
+ ORDER BY array_position(header_ids,i.internet_id),changed_at DESC LIMIT 1;
+ IF parent IS NULL THEN
+  SELECT i.thread_id INTO parent FROM mail.webmail_items i JOIN mail.webmail_deliveries d
+   ON (d.mailbox,d.item,d.revision)=(i.mailbox,i.id,i.revision)
+   JOIN public.email_messages q ON q.message_id=d.queue_id
+   WHERE i.mailbox=box AND q.provider_message_id IN
+    (SELECT split_part(h,'@',1) FROM unnest(header_ids) h WHERE h LIKE '%amazonses.com')
+   ORDER BY i.changed_at DESC LIMIT 1;
+ END IF;
+ FOR rule IN SELECT value FROM jsonb_array_elements(b.rules) LOOP
+  IF rule->>'field' IN ('from','subject') AND length(rule->>'contains')>0 AND
+   strpos(lower(p_data->>(rule->>'field')),lower(rule->>'contains'))>0 THEN
+   IF rule->>'folder'=ANY(b.folders||ARRAY['inbox','archive','trash','spam']) THEN destination:=rule->>'folder'; END IF;
+   IF rule->>'label'=ANY(b.labels) THEN tags:=array_append(tags,rule->>'label'); END IF;
+  END IF;
+ END LOOP;
+ content_data:=jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
+  'replyTo',coalesce(p_data->'replyTo','[]'),'cc',coalesce(p_data->'cc','[]'),'bcc','[]'::jsonb,'subject',coalesce(p_data->>'subject',''),
+  'html',coalesce(p_data->>'html',''),'text',coalesce(p_data->>'text',''),'attachments',coalesce((SELECT jsonb_agg(value-'key') FROM jsonb_array_elements(p_data->'attachments')),'[]'));
+ stored_size:=(p_data->>'rawSize')::bigint+coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(p_data->'attachments')),0);
+ IF NOT public.webmail_space_internal(box,stored_size+octet_length(content_data::text))
+  OR EXISTS(SELECT 1 FROM mail.webmail_purge_jobs j WHERE j.object_key=p_data->>'rawKey') THEN
+  PERFORM public.webmail_detach_incoming_internal(p_data->>'rawKey',p_data->'attachments');
+  RETURN jsonb_build_object('mailboxId',box,'id',NULL,'quotaExceeded',true);
+ END IF;
+ UPDATE mail.webmail_boxes SET used_bytes=used_bytes+stored_size+octet_length(content_data::text) WHERE id=box;
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,labels,digest,raw_key,internet_id,content,incoming_bytes,trashed_at)
+ VALUES(box,new_id,coalesce(parent,new_id),'received',destination,tags,fingerprint,p_data->>'rawKey',
+  nullif(trim(both '<>' FROM p_data->>'messageId'),''),content_data,stored_size,CASE WHEN destination='trash' THEN now() END);
+ -- Do not let a bad or rate-limited automatic response roll back inbound mail.
+ IF p_data->'autoReplyAllowed'='true' AND destination NOT IN ('trash','spam') AND b.vacation<>''
+  AND incoming_from ~ '^[a-z0-9._%+-]+@[a-z0-9.-]+$'
+  AND NOT EXISTS(SELECT 1 FROM mail.webmail_addresses WHERE address=incoming_from)
+  AND NOT EXISTS(SELECT 1 FROM mail.webmail_items i WHERE i.mailbox=box AND i.changed_at>now()-interval '7 days'
+   AND i.content->'automatic'='true' AND i.content->'to' ? incoming_from) THEN
+  BEGIN
+   SELECT address INTO sender FROM mail.webmail_addresses WHERE mailbox=box AND is_primary;
+   IF public.can_send_webmail(box,b.vacation_actor,sender) THEN
+    INSERT INTO mail.webmail_items(mailbox,id,thread_id,author,kind,folder,reply_to_id,content)
+    VALUES(box,gen_random_uuid(),coalesce(parent,new_id),b.vacation_actor,'draft','drafts',new_id,
+     jsonb_build_object('from',sender,'to',jsonb_build_array(incoming_from),'cc','[]'::jsonb,'bcc','[]'::jsonb,
+      'subject','Automatická odpověď','text',b.vacation,'html','','automatic',true,'attachments','[]'::jsonb))
+    RETURNING * INTO reply;
+    IF NOT public.webmail_space_internal(box,reply.body_bytes) THEN RAISE EXCEPTION 'webmail_quota_exceeded'; END IF;
+    UPDATE mail.webmail_boxes SET used_bytes=used_bytes+reply.body_bytes WHERE id=box;
+    PERFORM public.webmail_submit_internal(reply,now());
+   END IF;
+  EXCEPTION WHEN OTHERS THEN
+   INSERT INTO mail.webmail_audit(organization,action,mailbox,target) VALUES(b.organization,'vacation_failed',box,new_id::text);
+  END;
+ END IF;
+ RETURN jsonb_build_object('mailboxId',box,'id',new_id,'duplicate',false);
+END $$;
+REVOKE ALL ON FUNCTION public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),
+ public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),
+ public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean) TO service_role;
