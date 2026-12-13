@@ -7,6 +7,7 @@ import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
+import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 import { festappSession } from './festappSession';
@@ -348,6 +349,7 @@ export default function Webmail() {
 }
 
 function MailSession() {
+  const [callback] = useState(takeGoogleCallback);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
   useEffect(() => {
@@ -371,7 +373,7 @@ function MailSession() {
   const search = new URLSearchParams(location.search);
   return search.get('festapp') === '1'
     ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} />;
+    : <DirectMailSession connection={connection} callback={callback} />;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
@@ -427,8 +429,9 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
   }} />;
 }
 
-function DirectMailSession({ connection }: { connection: Connection }) {
-  const [session, setSession] = useState<Session | null>(null);
+function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+  const [session, setSession] = useState<Session | null>();
+  const callbackUsed = useRef(false);
   const [checked, setChecked] = useState<{ token: string; decision: string }>();
   const token = session?.access_token;
   const organization = connection.tenant?.id;
@@ -436,7 +439,10 @@ function DirectMailSession({ connection }: { connection: Connection }) {
   const api = useMemo(() => new MailApi(connection.client), [connection]);
 
   useEffect(() => {
-    const { data: { subscription } } = connection.client.auth.onAuthStateChange((_event, current) => setSession(current));
+    const { data: { subscription } } = connection.client.auth.onAuthStateChange((_event, current) => {
+      if (current) callbackUsed.current = true;
+      setSession(current);
+    });
     return () => subscription.unsubscribe();
   }, [connection]);
 
@@ -454,7 +460,8 @@ function DirectMailSession({ connection }: { connection: Connection }) {
     void connection?.client.auth.signOut({ scope: 'local' });
   }
 
-  if (!session) return <Login connection={connection} />;
+  if (session === undefined) return <SessionStatus message={m.verifying()} />;
+  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;

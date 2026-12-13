@@ -10,4 +10,4 @@ zone_name = "vstupenky.online"
 
 [vars]
 RELYING_PARTY_ID = "vstupenky.online"
-RELATED_ORIGINS = '["https://hvezdamorska.festapp.net","https://app.absolventskyvelehrad.cz"]'
+RELATED_ORIGINS = '["https://hvezdamorska.festapp.net","https://app.absolventskyvelehrad.cz","https://mail.absolventskyvelehrad.cz"]'
