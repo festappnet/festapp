@@ -39,11 +39,14 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
   WHERE (EXISTS(SELECT 1 FROM messages m WHERE m.message_id=ANY(c.path)
     AND (m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
      OR (m.message_kind IN ('order_confirmation','order_tickets') AND m.workflow_state IN ('pending','preparing') AND m.target_time<=now()))))
-   -- Delivered current tickets supersede the obsolete checkout confirmation,
-   -- even though confirmation and ticket repairs intentionally have separate chains.
-   -- Acceptance/open tracking alone, stale snapshots and unrelated message kinds
-   -- must never clear an actionable delivery failure.
-   AND NOT (root.message_kind='order_confirmation' AND o.state IN ('paid','sent')
+   -- Current ticket delivery resolves an obsolete confirmation or a ticket
+   -- recipient failure on a previous address, including an independent resend.
+   AND NOT (o.state IN ('paid','sent')
+    AND (root.message_kind='order_confirmation'
+     OR (root.message_kind='order_tickets'
+      AND lower(btrim(leaf.recipient))<>lower(btrim(o.data->>'email'))
+      AND (leaf.rs='bounce' OR (leaf.rs='suppressed' AND EXISTS(
+       SELECT 1 FROM public.email_suppressions s WHERE s.recipient=lower(leaf.recipient) AND s.reason='hard_bounce')))))
     AND EXISTS(SELECT 1 FROM messages tickets WHERE tickets.message_kind='order_tickets'
      AND tickets.rs IN ('delivery','open','click') AND tickets.delivered_at IS NOT NULL
      AND tickets.recipient=o.data->>'email' AND tickets.source_version=o.email_payment_version

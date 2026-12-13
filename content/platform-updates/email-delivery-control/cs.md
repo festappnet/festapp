@@ -96,4 +96,6 @@ Uložení jiné adresy neodvolá probíhající odesílání. Zablokované nové
 
 **Zařazeno k odeslání** potvrzuje přijetí požadavku. Obnovte přehled a ověřte uložený kontakt i následný stav správné zprávy v historii.
 
+Jakmile poštovní server potvrdí doručení aktuálních vstupenek na opravenou adresu, červené upozornění na nedoručení na původní adresu zmizí. Původní pokusy najdete v historii e-mailů.
+
 Podrobnější práci s objednávkou najdete v [návodu Objednávky a doručení](https://vstupenky.online/napoveda/objednavky/).
