@@ -6452,7 +6452,6 @@
     "result_click": "Link clicked",
     "result_blocked": "Blocked",
     "openCampaigns": "Open newsletter campaigns",
-    "campaignEntryDescription": "Compose a message, review recipients and confirm sending.",
     "saveCollectionFirst": "Save the event settings first. Then open newsletter campaigns here.",
     "retryCampaignAccess": "Retry loading campaign access",
     "noForms": "None of this event’s forms offer newsletter signup yet. Open Newsletter in a form’s settings, enable signup, add the privacy policy link and save. Past orders do not count as consent.",

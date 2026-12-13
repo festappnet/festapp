@@ -4266,7 +4266,6 @@
     "verified": "Zweryfikowany nadawca",
     "title": "Kampanie newslettera",
     "openCampaigns": "Otwórz kampanie newslettera",
-    "campaignEntryDescription": "Przygotuj wiadomość, sprawdź odbiorców i potwierdź wysyłkę.",
     "saveCollectionFirst": "Najpierw zapisz ustawienia wydarzenia. Następnie otwórz tutaj kampanie newslettera.",
     "retryCampaignAccess": "Ponów wczytywanie dostępu do kampanii",
     "noForms": "Żaden formularz tego wydarzenia nie umożliwia jeszcze zapisu na newsletter. W ustawieniach formularza otwórz sekcję Newsletter, włącz zapisy, dodaj link do polityki prywatności i zapisz zmiany. Wcześniejsze zamówienia nie oznaczają zgody.",

@@ -6411,7 +6411,6 @@
     "verified": "Remitente verificado",
     "title": "Campañas de boletín",
     "openCampaigns": "Abrir campañas de boletín",
-    "campaignEntryDescription": "Redacta el mensaje, revisa los destinatarios y confirma el envío.",
     "saveCollectionFirst": "Guarda primero la configuración del evento. Después podrás abrir aquí las campañas de boletín.",
     "retryCampaignAccess": "Volver a cargar el acceso a las campañas",
     "noForms": "Ningún formulario de este evento ofrece todavía la suscripción al boletín. Abre la sección Boletín en la configuración de un formulario, activa la suscripción, añade el enlace a la política de privacidad y guarda. Los pedidos anteriores no cuentan como consentimiento.",
