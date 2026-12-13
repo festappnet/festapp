@@ -3,35 +3,102 @@ import { m } from './paraglide/messages.js';
 import { LanguagePicker } from './LanguagePicker';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { namespacedEmail, type Connection } from './api';
-import { offersPasskey, signInWithPasskey } from './passkey';
+import { offersPasskey, passkeyAssertion, signInWithPasskey } from './passkey';
+import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type GoogleCallback, type GoogleStep } from './googleSignIn';
 
-export function Login({ connection }: { connection: Connection }) {
+export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
   const dedicatedOrganization = connection.tenant;
-  const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ?? connection.organizations[0]?.id ?? 0);
+  const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
+    connection.organizations.find(({ id }) => id === callback?.organization)?.id ?? connection.organizations[0]?.id ?? 0);
   const dialog = useRef<HTMLDialogElement>(null);
-  const reopen = useRef<HTMLButtonElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError, reportError] = useNotice();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(callback));
+  const [code, setCode] = useState('');
+  const [google, setGoogle] = useState<GoogleSignIn>();
+  const [googleStep, setGoogleStep] = useState<GoogleStep>();
+  const proofRequest = useRef<AbortController | null>(null);
+  const startedCallback = useRef(false);
 
+  const [canGoogle, setCanGoogle] = useState(false);
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => {
     let live = true;
     setCanPasskey(false);
+    setCanGoogle(false);
+    void offersGoogle(connection, organizationId).then((available) => { if (live) setCanGoogle(available); });
     void offersPasskey(connection, organizationId).then((available) => { if (live) setCanPasskey(available); });
     return () => { live = false; };
   }, [connection, organizationId]);
 
-  function openLogin() {
-    if (dialog.current && !dialog.current.open) {
-      dialog.current.showModal();
-      emailField.current?.focus();
+  useEffect(() => {
+    dialog.current?.showModal();
+    emailField.current?.focus();
+    return () => proofRequest.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!callback || startedCallback.current) return;
+    startedCallback.current = true;
+    clearGoogleCallback();
+    if (!callback.pending || !callback.code || callback.organization !== organizationId) {
+      setError(callback.cancelled ? m.googleCancelled : m.googleFailed);
+      setBusy(false);
+      return;
     }
+    const flow = new GoogleSignIn(connection, callback.pending);
+    const attempt = new AbortController();
+    proofRequest.current = attempt;
+    setGoogle(flow);
+    void flow.claim(callback.code, attempt.signal).then((step) => {
+      if (attempt.signal.aborted || !step) return;
+      clearGoogleCallback();
+      if (step.status === 'needs_account_proof') setEmail(step.email);
+      setGoogleStep(step);
+    }).catch((reason) => { if (!attempt.signal.aborted) reportError(reason); })
+      .finally(() => { if (!attempt.signal.aborted) setBusy(false); });
+  }, [callback, connection, organizationId]);
+
+  function stopGoogle() {
+    proofRequest.current?.abort();
+    setGoogle(undefined);
+    setGoogleStep(undefined);
+    setPassword('');
+    setCode('');
+    setError();
+    setBusy(false);
   }
 
-  useEffect(openLogin, []);
+  async function googleLogin() {
+    setError();
+    setBusy(true);
+    try { await startGoogle(connection, organizationId); }
+    catch (reason) { reportError(reason); setBusy(false); }
+  }
+
+  async function completeGoogle(event: FormEvent) {
+    event.preventDefault();
+    if (!google || !googleStep || busy) return;
+    const controller = new AbortController();
+    proofRequest.current = controller;
+    setError();
+    setBusy(true);
+    try {
+      const proof = googleStep.status === 'needs_account_proof'
+        ? { operation: 'prove_existing' as const, email, password, supportsWebAuthn: Boolean(window.PublicKeyCredential && navigator.credentials?.get) }
+        : googleStep.webAuthnOptions
+          ? { operation: 'mfa_verify' as const, mfaAssertion: await passkeyAssertion(googleStep.webAuthnOptions, controller.signal) }
+          : { operation: 'mfa_verify' as const, mfaCode: code };
+      setPassword('');
+      setCode('');
+      const next = await google.advance(proof, controller.signal);
+      if (next) setGoogleStep(next);
+    } catch (reason) {
+      if (!controller.signal.aborted) reportError(reason);
+    } finally { if (!controller.signal.aborted) setBusy(false); }
+  }
 
   async function passkey() {
     setBusy(true);
@@ -56,30 +123,33 @@ export function Login({ connection }: { connection: Connection }) {
   }
 
   return <main className="login-wrap">
-    <div className="login-landing">
-      <div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
-      <button ref={reopen} className="primary" type="button" onClick={openLogin}>{m.signIn()}</button>
-    </div>
     <dialog ref={dialog} className="login-dialog" aria-labelledby="webmail-login-title"
-      onCancel={(event) => { if (busy) event.preventDefault(); }}
-      onClose={() => { setPassword(''); setError(); reopen.current?.focus(); }}>
-      <form className="login-form" onSubmit={submit} aria-busy={busy}>
+      onCancel={(event) => event.preventDefault()}>
+      <form className="login-form" onSubmit={googleStep ? completeGoogle : submit} aria-busy={busy}>
         <div className="login-header">
           <div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
-          <button type="button" className="quiet login-close" aria-label={m.close()} disabled={busy}
-            onClick={() => dialog.current?.close()}>×</button>
         </div>
         <div className="login-title">
-          <h1 id="webmail-login-title">{m.signInTitle()}</h1>
+          <h1 id="webmail-login-title">{googleStep?.status === 'needs_mfa' ? m.verifySignIn() : m.signInTitle()}</h1>
           {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
         </div>
         {connection.organizations.length ? <>
-          {!dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-          <label>{m.email()}<input ref={emailField} name="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-          <label>{m.password()}<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+          {!googleStep && !dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          {!googleStep && (canGoogle || canPasskey) && <div className="login-methods">
+            {canGoogle && <button className="login-google" type="button" disabled={busy} onClick={() => void googleLogin()}>{m.googleSignIn()}</button>}
+            {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
+            <span className="login-methods-title">{m.orUsePassword()}</span>
+          </div>}
+          {googleStep?.status === 'needs_account_proof' && <p>{m.googleProofPrompt()}</p>}
+          {googleStep?.status === 'needs_mfa'
+            ? !googleStep.webAuthnOptions && <label>{m.googleCode()}<input name="code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required pattern="[0-9]{6}" /></label>
+            : <>
+              <label>{m.email()}<input ref={emailField} name="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+              <label>{m.password()}<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+            </>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>{m.signIn()}</button>
-          {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
+          <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
+          {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
       </form>
