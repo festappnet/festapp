@@ -52,7 +52,7 @@ textarea { min-height: 80px; resize: vertical; }
 .login > h1 { margin-top: 10px; }
 .login-landing { display: grid; justify-items: center; gap: 20px; }
 .login-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 80px var(--shadow); }
-.login-dialog::backdrop { background: rgb(18 39 64 / 35%); }
+.login-dialog::backdrop { background: color-mix(in srgb, var(--ink) 35%, transparent); }
 .login-form { padding: clamp(20px, 6vw, 32px); display: grid; gap: 16px; }
 .login-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .login-close { width: 44px; height: 44px; padding: 0; font-size: 24px; }
