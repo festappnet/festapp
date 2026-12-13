@@ -16,6 +16,10 @@ DECLARE
     eventUsersData         JSONB;
     eventUsersSavedData    JSONB;
 BEGIN
+    IF NOT public.can_read_public_program_scope_internal(p_occasion) THEN
+        RETURN jsonb_build_object('code', 404);
+    END IF;
+
     -- grab current_user_id user after entering PL/pgSQL execution
     current_user_id := auth.uid();
 

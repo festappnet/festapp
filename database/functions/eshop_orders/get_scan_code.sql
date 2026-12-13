@@ -1,6 +1,4 @@
-DROP FUNCTION IF EXISTS  get_scan_code(text);
-
-CREATE OR REPLACE FUNCTION get_scan_code(
+CREATE OR REPLACE FUNCTION public.get_scan_code(
     occasion_link TEXT
 )
 RETURNS jsonb
@@ -27,7 +25,7 @@ BEGIN
     END IF;
 
     -- 3. Verify if the user is an editor on the occasion
-    IF NOT can_read_orders(occasion_id) THEN
+    IF public.can_read_orders(occasion_id) IS NOT TRUE THEN
         RETURN jsonb_build_object(
             'code', 403,
             'message', 'User is not authorized to view scan code for this occasion.'
@@ -62,8 +60,9 @@ EXCEPTION
         -- Handle any unexpected exceptions
         RETURN jsonb_build_object(
             'code', 500,
-            'message', 'An unexpected error occurred.',
-            'detail', SQLERRM
+            'message', 'An unexpected error occurred.'
         );
 END;
 $$;
+REVOKE ALL ON FUNCTION public.get_scan_code(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_scan_code(text) TO authenticated, service_role;

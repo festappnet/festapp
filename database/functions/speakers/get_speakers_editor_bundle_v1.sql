@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION public.get_speakers_editor_bundle_v1(p_occasion bigin
 AS $function$
 DECLARE v_speakers jsonb; v_topics jsonb;
 BEGIN
-  IF NOT public.can_read_speakers_editor(p_occasion) THEN
+  IF public.can_read_speakers_editor(p_occasion) IS NOT TRUE THEN
     RAISE insufficient_privilege USING MESSAGE='occasion editor view required';
   END IF;
   SELECT COALESCE(jsonb_agg(q.value ORDER BY q.sort_order,q.sort_title),'[]'::jsonb)
@@ -15,7 +15,8 @@ BEGIN
       to_jsonb(s)||jsonb_build_object(
         'aggregate_version',COALESCE(v.version,0),
         'topics',COALESCE((SELECT jsonb_agg(l.topic ORDER BY l.topic)
-          FROM public.speaker_topic_links l WHERE l.speaker=s.id),'[]'::jsonb),
+          FROM public.speaker_topic_links l JOIN public.speaker_topics t
+            ON t.id=l.topic AND t.occasion=s.occasion WHERE l.speaker=s.id),'[]'::jsonb),
         'events',COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'id',e.id,'title',e.title,'start_time',e.start_time,
           'end_time',e.end_time,'max_participants',e.max_participants,
@@ -25,7 +26,7 @@ BEGIN
           FROM public.event_speakers es JOIN public.events e ON e.id=es.event
           LEFT JOIN public.client_aggregate_versions ev ON ev.aggregate_type='event'
             AND ev.scope_type='occasion' AND ev.scope_id=p_occasion
-            AND ev.aggregate_id=e.id::text WHERE es.speaker=s.id),'[]'::jsonb)
+            AND ev.aggregate_id=e.id::text WHERE es.speaker=s.id AND e.occasion=s.occasion),'[]'::jsonb)
       ) value
     FROM public.speakers s LEFT JOIN public.client_aggregate_versions v
       ON v.aggregate_type='speaker' AND v.scope_type='occasion'

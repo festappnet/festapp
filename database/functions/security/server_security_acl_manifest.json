@@ -4244,6 +4244,21 @@
       "anon": false,
       "authenticated": false,
       "service_role": true
+    },
+    "public.get_speakers(bigint,boolean)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.get_scan_code(text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": true
+    },
+    "public.get_speakers_for_edit(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": true
     }
   },
   "extension_client_execute": {
