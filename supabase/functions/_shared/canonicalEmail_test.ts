@@ -1,5 +1,5 @@
 import compositionContract from "../../../packages/festapp_contracts/email-composition-blocks.json" with { type: "json" };
-import { normalizeComposition } from "./emailCompositionBlocks.ts";
+import { newsletterPresets, normalizeComposition } from "./emailCompositionBlocks.ts";
 import { normalizeBuyerDraft, renderBuyerEmail } from "./buyerEmail.ts";
 
 import { renderWebmail } from "./webmailDelivery.ts";
@@ -945,6 +945,7 @@ Deno.test("webmail sender fails closed when send-as was revoked between preparat
 });
 
 Deno.test("structured drafts share the field contract and reject cross-family content", () => {
+  assertEquals(newsletterPresets, compositionContract.presets);
   const draft = { subject: "Program", body: "První část & druhá část" };
   for (const { family, composition, valid } of compositionContract.cases) {
     const value = normalizeComposition(composition, family === "newsletter" ? family : "buyer_notice", draft);

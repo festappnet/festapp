@@ -1,17 +1,18 @@
 import { usableEmailWrapper } from "./emailContentCompletion.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
-import compositionContract from "../../../packages/festapp_contracts/email-composition-blocks.json" with {
-  type: "json",
-};
 
 // Author input is always plain text. Links, identity, banners and statutory
 // footers are supplied by the owning message family after this step.
 const limits = { heading: 100, summary: 140, when: 100, where: 160, note: 300 };
 type CompositionPalette = { primary: string; secondary: string };
-export const newsletterPresets = compositionContract.presets as Record<
-  keyof typeof compositionContract.presets,
-  "invitation" | "information"
->;
+export const newsletterPresets = {
+  invitation: "invitation",
+  registrationReminder: "invitation",
+  information: "information",
+  program: "information",
+  practical: "information",
+  thanks: "information",
+} as const;
 export type NewsletterPreset = keyof typeof newsletterPresets;
 export type EmailComposition = {
   kind: "invitation" | "information" | "arrival";
