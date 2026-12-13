@@ -32,6 +32,8 @@ Expo webmail použije Paraglide JS v2 a projekt inlang s formátem ICU1 stejně 
 
 První vydání je kompletní webmail. Integrace do Flutteru naváže na hotový web a stejné API. IMAP, POP3 a přístup ke schránce z Outlooku nebo Apple Mailu tvoří samostatný rozsah. Kalendář a synchronizace kontaktů patří do samostatného rozhodnutí.
 
+Otevřený seznam zpráv a zobrazené vlákno se v popředí automaticky aktualizují nejpozději při dalším patnáctisekundovém načtení. Načtení se vyvolá také při návratu do karty a po obnovení připojení. Aktualizace zachová výběr zpráv, které jsou stále na stránce, a ponechá rozepsaný koncept otevřený. Automatický test na desktopu i mobilu ověřuje novou nepřečtenou zprávu, odpověď v otevřeném vlákně a zobrazení zprávy po návratu sítě bez obnovy stránky.
+
 ## Zapínání a konfigurace
 
 - **Organizace.** Pošta je ve výchozím stavu vypnutá a oprávněný správce ji může zapnout samostatně pro každou organizaci. Nastavuje domény, schránky, aliasy, oprávnění, kvóty, retenci a oznámení. Změny včetně zapnutí a vypnutí se zaznamenají do auditu.
