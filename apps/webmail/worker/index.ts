@@ -25,7 +25,7 @@ function authorization(request: Request) {
 }
 
 async function supabase<T>(env: Env, path: string, token: string, data?: unknown): Promise<T> {
-  const result = await fetch(new URL(path, env.SUPABASE_URL), {
+  return await backendJson<T>(path === '/auth/v1/user' ? 'auth_user' : 'mailbox_scope', new URL(path, env.SUPABASE_URL), {
     method: data === undefined ? 'GET' : 'POST',
     headers: {
       apikey: env.SUPABASE_ANON_KEY,
@@ -34,21 +34,28 @@ async function supabase<T>(env: Env, path: string, token: string, data?: unknown
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
-  if (!result.ok) throw new BackendError(result.status);
-  return await result.json() as T;
 }
 
 class BackendError extends Error {
-  constructor(readonly status: number) { super('Poštovní služba nepřijala požadavek'); }
+  constructor(readonly operation: string, readonly status: number) { super('Poštovní služba nepřijala požadavek'); }
+}
+
+async function backendJson<T>(operation: string, url: URL, init: RequestInit): Promise<T> {
+  try {
+    const result = await fetch(url, init);
+    if (!result.ok) throw new BackendError(operation, result.status);
+    return await result.json() as T;
+  } catch (error) {
+    if (error instanceof BackendError) throw error;
+    throw new BackendError(operation, 503);
+  }
 }
 
 async function serviceRpc<T>(env: Env, name: string, data: unknown): Promise<T> {
-  const result = await fetch(new URL(`/functions/v1/webmail-transport/${name}`, env.SUPABASE_URL), {
+  return await backendJson<T>(name, new URL(`/functions/v1/webmail-transport/${name}`, env.SUPABASE_URL), {
     method: 'POST', headers: { authorization: `Bearer ${env.WEBMAIL_TRANSPORT_TOKEN}`, 'content-type': 'application/json' },
     body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
-  if (!result.ok) throw new BackendError(result.status);
-  return await result.json() as T;
 }
 
 function mailboxRpc<T>(env: Env, token: string, action: string, data: unknown) {
@@ -122,7 +129,11 @@ async function upload(request: Request, env: Env, token: string, mailboxId: stri
   const attachment: Attachment = { id, name, type, size: length, ...(inline ? { cid: `${id}@festapp.net` } : {}) };
   const key = `${FILE_ROOT}/${mailboxId}/uploads/${id}`;
   await serviceRpc(env, 'webmail_register_upload', { p_data: { ...attachment, mailboxId, userId: user.id } });
-  await env.MAIL.put(key, contents, { httpMetadata: { contentType: type } });
+  try {
+    await env.MAIL.put(key, contents, { httpMetadata: { contentType: type } });
+  } catch {
+    throw new BackendError('write_upload', 503);
+  }
   return response(attachment, 201);
 }
 
@@ -240,6 +251,11 @@ export default {
       return await handle(request, env);
     } catch (error) {
       const status = error instanceof BackendError && [401, 403, 404].includes(error.status) ? error.status : 503;
+      if (status === 503) {
+        console.error('webmail_http_failure', error instanceof BackendError
+          ? { operation: error.operation, status: error.status }
+          : { operation: request.method === 'POST' ? 'write' : 'read' });
+      }
       return response({ error: status === 503 ? 'Pošta je dočasně nedostupná.' : 'Přístup odepřen.' }, status);
     }
   },

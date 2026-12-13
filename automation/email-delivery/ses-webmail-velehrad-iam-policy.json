@@ -7,6 +7,7 @@
       "Action": "ses:SendEmail",
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:identity/absolventskyvelehrad.cz",
+        "arn:aws:ses:eu-central-1:274371802740:identity/*@absolventskyvelehrad.cz",
         "arn:aws:ses:eu-central-1:274371802740:configuration-set/festapp-security"
       ],
       "Condition": {
