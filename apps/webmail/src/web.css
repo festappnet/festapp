@@ -235,6 +235,9 @@ textarea { min-height: 80px; resize: vertical; }
 .compose-send-group { display: flex; align-items: stretch; margin-inline-end: 4px; }
 .compose-send-group .compose-send { padding-inline: 16px; border-start-end-radius: 0; border-end-end-radius: 0; }
 .compose-send-group .compose-schedule-toggle { display: grid; place-items: center; width: 44px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--on-primary) 32%, var(--primary)); }
+@media (hover: hover) and (pointer: fine) {
+  .compose-send-group .compose-schedule-toggle { width: 36px; }
+}
 .compose-schedule-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .compose-footer-row button { min-height: 44px; }
 .compose-footer-row button:focus-visible { position: relative; z-index: 1; }
