@@ -4,15 +4,6 @@ import { LanguagePicker } from './LanguagePicker';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, signInWithPasskey } from './passkey';
-import { exactAppOrigin } from './festappSession';
-
-export function FestappSignInLink({ connection }: { connection: Connection }) {
-  const appOrigin = connection.tenant?.appOrigin;
-  const origin = appOrigin && exactAppOrigin(appOrigin);
-  if (!origin) return null;
-  const url = new URL('/settings/connections?webmail=1', origin);
-  return <a className="festapp-sign-in" href={url.href}>{m.continueWithFestapp()}</a>;
-}
 
 export function Login({ connection }: { connection: Connection }) {
   const dedicatedOrganization = connection.tenant;
@@ -27,12 +18,11 @@ export function Login({ connection }: { connection: Connection }) {
 
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => {
-    if (dedicatedOrganization) return;
     let live = true;
     setCanPasskey(false);
     void offersPasskey(connection, organizationId).then((available) => { if (live) setCanPasskey(available); });
     return () => { live = false; };
-  }, [connection, organizationId, dedicatedOrganization]);
+  }, [connection, organizationId]);
 
   function openLogin() {
     if (dialog.current && !dialog.current.open) {
@@ -90,7 +80,6 @@ export function Login({ connection }: { connection: Connection }) {
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{m.signIn()}</button>
           {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
-          <FestappSignInLink connection={connection} />
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
       </form>
@@ -120,7 +109,6 @@ export function Verification({ connection, signOut }: { connection: Connection; 
     <label>{m.verificationCode()}<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required pattern="[0-9]{6}" /></label>
     <div className="actions"><button className="primary" disabled={busy}>{m.verify()}</button><button type="button" onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
-    <FestappSignInLink connection={connection} />
   </form></main>;
 }
 
@@ -141,6 +129,5 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.verifyPasskey()}</h1>
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
-    <FestappSignInLink connection={connection} />
   </div></main>;
 }
