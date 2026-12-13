@@ -4,10 +4,11 @@ import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { addresses, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
 import type { DraftMode } from './draftWindows';
+import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
 
 const LocalImage = Image.extend({
   addAttributes() {
@@ -25,6 +26,7 @@ type Props = {
   mode: DraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void; moveDock: () => void;
 };
 const recoveryEpochs = new Map<string, number>();
+const noRecipientQueries = { to: '', cc: '', bcc: '' };
 
 export function recoveryKey(userId: string, mailboxId: string, id: string) {
   return `festapp-mail/recovery/${userId}/${mailboxId}/${id}`;
@@ -61,9 +63,10 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
   const [sending, setSending] = useState(false);
   const [closing, setClosing] = useState(false);
   const [scheduled, setScheduled] = useState('');
-  const [toRaw, setToRaw] = useState(draft.to.join(', '));
-  const [ccRaw, setCcRaw] = useState(draft.cc.join(', '));
-  const [bccRaw, setBccRaw] = useState(draft.bcc.join(', '));
+  const [recipientQueries, setRecipientQueries] = useState(noRecipientQueries);
+  const currentQueries = useRef(noRecipientQueries);
+  const [recipientIssues, setRecipientIssues] = useState<Partial<Record<RecipientField, RecipientIssue>>>({});
+  const recipientInputs = useRef<Partial<Record<RecipientField, HTMLInputElement | null>>>({});
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
   const dirty = useRef(Boolean(restored));
@@ -101,6 +104,46 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
     catch { setError(m.backupFailed); }
     setDraft(next);
     setStatus(m.pendingSave);
+  }
+
+  function changeRecipientQuery(field: RecipientField, text: string) {
+    const next = { ...currentQueries.current, [field]: text };
+    currentQueries.current = next;
+    setRecipientQueries(next);
+    setRecipientIssues((current) => current[field] ? { ...current, [field]: undefined } : current);
+  }
+
+  function addRecipients(field: RecipientField, text: string) {
+    if (!isActive()) return false;
+    const addresses = parseRecipients(text);
+    const issue = addresses ? recipientIssue(recipientFields.flatMap((item) => latest.current[item]), addresses) : 'invalid';
+    if (!addresses || issue) {
+      setRecipientIssues((current) => ({ ...current, [field]: issue }));
+      return false;
+    }
+    changeRecipientQuery(field, '');
+    update({ [field]: [...latest.current[field], ...addresses] });
+    return true;
+  }
+
+  function finishRecipientQueries() {
+    for (const field of recipientFields) {
+      const current = currentQueries.current[field];
+      if (current.trim() && !addRecipients(field, current)) {
+        if (minimized) modeChanged('docked');
+        requestAnimationFrame(() => recipientInputs.current[field]?.focus());
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function recipientEditor(field: RecipientField, label: string) {
+    return <RecipientInput key={field} label={label} value={draft[field]} query={recipientQueries[field]}
+      api={api} mailboxId={mailbox.id} recipients={recipientFields.flatMap((item) => draft[item])} issue={recipientIssues[field]}
+      bindInput={(element) => { recipientInputs.current[field] = element; }} commit={(text) => addRecipients(field, text)}
+      changeQuery={(text) => changeRecipientQuery(field, text)}
+      remove={(index) => update({ [field]: latest.current[field].filter((_, item) => item !== index) })} />;
   }
 
   const editor = useEditor({
@@ -222,12 +265,17 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (sending || closing || uploading || conflict || missingDraft || !canSendFrom) return;
+    if (sending || closing || uploading || conflict || missingDraft || !canSendFrom || !finishRecipientQueries()) return;
     setSending(true);
     setError();
     try {
       const { from, to, cc, bcc } = latest.current;
       if (!from || to.length + cc.length + bcc.length === 0) throw new MailError(m.missingRecipients);
+      const recipients = [...to, ...cc, ...bcc];
+      const issue = recipientIssue(recipients);
+      if (issue === 'limit') throw new MailError(m.recipientLimit);
+      if (issue === 'duplicate') throw new MailError(m.recipientDuplicate);
+      if (!recipients.every(validRecipient)) throw new MailError(m.recipientInvalid);
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
@@ -255,9 +303,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
       else {
         latest.current = conflict;
         setDraft(conflict);
-        setToRaw(conflict.to.join(', '));
-        setCcRaw(conflict.cc.join(', '));
-        setBccRaw(conflict.bcc.join(', '));
+        currentQueries.current = noRecipientQueries;
+        setRecipientQueries(noRecipientQueries);
+        setRecipientIssues({});
         if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
         try { localStorage.removeItem(key); } catch { /* The server version is available. */ }
@@ -270,7 +318,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
   }
 
   async function saveAndClose() {
-    if (uploading || sending || closing) return;
+    if (uploading || sending || closing || !finishRecipientQueries()) return;
     if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
       if (minimized) modeChanged('docked');
       setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
@@ -316,14 +364,11 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
       {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
       {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
     </select></label>
-    <RecipientInput label={m.to()} value={toRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.cc, ...draft.bcc]}
-      change={(value) => { setToRaw(value); update({ to: addresses(value) }); }} />
+    {recipientEditor('to', m.to())}
     {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
     {extraRecipients && <>
-      <RecipientInput label={m.cc()} value={ccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.bcc]}
-        change={(value) => { setCcRaw(value); update({ cc: addresses(value) }); }} />
-      <RecipientInput label={m.bcc()} value={bccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.cc]}
-        change={(value) => { setBccRaw(value); update({ bcc: addresses(value) }); }} />
+      {recipientEditor('cc', m.cc())}
+      {recipientEditor('bcc', m.bcc())}
     </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     <div className="editor-shell">
@@ -348,9 +393,12 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
     <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
-      <button type="button" onClick={() => void saveCopy(latest.current).then(() => {
-        if (isActive()) { localStorage.removeItem(key); close(); }
-      }).catch((reason) => reportError(reason))}>{m.saveNewDraft()}</button></div>}
+      <button type="button" onClick={() => {
+        if (!finishRecipientQueries()) return;
+        void saveCopy(latest.current).then(() => {
+          if (isActive()) { localStorage.removeItem(key); close(); }
+        }).catch((reason) => reportError(reason));
+      }}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
       <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
