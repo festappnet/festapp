@@ -395,7 +395,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           {(page > 0 || hasMore) && <footer className="actions pagination"><button disabled={page === 0 || loading} onClick={() => changePage(page - 1)}>{m.previous()}</button><button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button></footer>}
         </section> : <section className="panel thread" aria-labelledby="thread-heading">
           <header className="panel-heading thread-heading"><div className="actions">
-            <button type="button" className="quiet" onClick={closeReader}>{m.backToMail()}</button>
+            <button type="button" className="quiet thread-back" aria-label={m.backToMail()} title={m.backToMail()} onClick={closeReader}>
+              <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m11 5-7 7 7 7M4 12h16" />
+              </svg>
+            </button>
             {activeMessage && activeMessage.status !== 'draft' && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
             {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
             {activeMessage?.folder === 'trash' && activeMessage.status === 'draft' && <button type="button" onClick={() =>
