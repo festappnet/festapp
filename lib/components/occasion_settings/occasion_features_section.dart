@@ -159,26 +159,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         label: Text(newsletterText('openCampaigns')),
       );
 
-  Widget _newsletterCampaignEntry(NewsletterCampaignOccasion occasion) => Card(
-    margin: const EdgeInsets.only(bottom: 20),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            newsletterText('title'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 4),
-          Text(newsletterText('campaignEntryDescription')),
-          const SizedBox(height: 12),
-          _newsletterCampaignButton(occasion),
-        ],
-      ),
-    ),
-  );
-
   final Set<String> _visited = {};
   // Extension-based editors may construct controllers in their builders. Keep
   // their widget instance stable while a host moves, filters or changes rows.
@@ -843,9 +823,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       final tileWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
       final tileExtent = _measureTiles(tileWidth);
       final children = <Widget>[
-        if (_newsletterFeature?.isEnabled == true &&
-            _newsletterCampaignOccasion != null)
-          _newsletterCampaignEntry(_newsletterCampaignOccasion!),
         TextField(
           controller: _search,
           decoration: InputDecoration(
