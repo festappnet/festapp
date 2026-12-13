@@ -252,5 +252,15 @@
   "platform_mail_settings_error": "Stav pošty se nepodařilo načíst nebo uložit.",
   "replyAttribution": "{sender} napsal/a:",
   "forwardAttribution": "Přeposlaná zpráva od {sender}",
-  "festappSessionUnavailable": "Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo."
+  "festappSessionUnavailable": "Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.",
+  "accountMenu": "Účet",
+  "openFestapp": "Otevřít Festapp",
+  "recipientSuggestions": "Návrhy adresátů",
+  "recipientFromParticipants": "Účastníci",
+  "recipientFromHistory": "Historie pošty",
+  "minimizeDraft": "Sbalit koncept",
+  "restoreDraft": "Obnovit velikost konceptu",
+  "expandDraft": "Zvětšit koncept",
+  "moveDraftDock": "Přesunout koncept na druhou stranu",
+  "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít."
 }

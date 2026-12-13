@@ -5,7 +5,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
@@ -14,6 +14,9 @@ import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
+import { AccountMenu } from './AccountMenu';
+import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type DraftWindow } from './draftWindows';
+import { MailBrand, useMailBrand } from './brand';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -60,7 +63,10 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; signOut: () => void; tenant?: number }) {
+function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
+  api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
+}) {
+  const brand = useMailBrand();
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
@@ -74,7 +80,9 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   const [rows, setRows] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [thread, setThread] = useState<Message[]>([]);
-  const [draft, setDraft] = useState<Message | null>(null);
+  const [drafts, setDrafts] = useState<DraftWindow[]>([]);
+  const [dockSide, setDockSide] = useState<'left' | 'right'>('right');
+  const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
   const [checked, setChecked] = useState<string[]>([]);
   const [error, setError, reportError] = useNotice();
@@ -84,10 +92,19 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   const [copying, setCopying] = useState(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
+  const composeButton = useRef<HTMLButtonElement>(null);
   const listScroll = useRef(0);
   const returnToList = useRef(false);
   const openSequence = useRef(0);
-  const readerOpen = thread.length > 0;
+  const mailboxThread = thread.filter((item) => item.mailboxId === mailboxId);
+  const readerOpen = mailboxThread.length > 0;
+  useEffect(() => {
+    const viewport = window.matchMedia('(max-width: 700px)');
+    const match = () => setMobile(viewport.matches);
+    match();
+    viewport.addEventListener('change', match);
+    return () => viewport.removeEventListener('change', match);
+  }, []);
 
   useLayoutEffect(() => {
     if (view !== 'mail') return;
@@ -104,6 +121,21 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
+    (org) => org.id === item.organization && org.enabled,
+  ));
+  const activeWindow = drafts.find(({ initial, mode }) => initial.mailboxId === mailbox?.id && mode !== 'minimized');
+  const modalCompose = Boolean(activeWindow && authorizedDrafts?.some(({ id }) => id === activeWindow.initial.mailboxId)
+    && (mobile || activeWindow.mode === 'expanded'));
+  const activeKey = activeWindow ? draftKey(activeWindow.initial) : '';
+  useEffect(() => {
+    if (!context) return;
+    setDrafts((current) => {
+      const allowed = current.filter(({ initial }) => context.mailboxes.some((item) => item.id === initial.mailboxId &&
+        item.sendAs.length && context.organizations.some((org) => org.id === item.organization && org.enabled)));
+      return allowed.length === current.length ? current : allowed;
+    });
+  }, [context]);
   const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, page, filters]);
   const currentNavigation = useRef(navigation);
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
@@ -111,6 +143,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   async function refreshContext() {
     const response = await api.call<Context>('context');
     const data = tenant ? {
+      profile: response.profile,
       organizations: response.organizations.filter(({ id }) => id === tenant),
       mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
     } : response;
@@ -191,7 +224,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
 
   function navigateFolder(next: string) {
     if (next !== folder) setRows([]);
-    setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setDraft(null); setShowFolders(false);
+    setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
     window.scrollTo(0, 0);
   }
@@ -219,7 +252,7 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     try {
       const detail = await api.call<Message>('get', { mailboxId, id: message.id });
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
-      if (message.folder === 'drafts' && !detail.archivedSource) { setDraft(detail); return; }
+      if (message.folder === 'drafts' && !detail.archivedSource) { compose(detail); return; }
       const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId, threadId: detail.threadId }) : [detail];
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
       listScroll.current = window.scrollY;
@@ -243,25 +276,34 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
       const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
       if ('conflict' in saved) throw new MailError(m.copyFailed);
       if (currentNavigation.current !== navigation) return;
-      setDraft((current) => current ?? saved);
+      compose(saved);
       void refreshRows();
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
     finally { setCopying(false); }
   }
 
   function changePage(next: number) { setPage(next); setThread([]); setSelected(''); setChecked([]); }
+  function compose(initial: Message) {
+    if (drafts.length >= MAX_DRAFT_WINDOWS && !drafts.some((window) => draftKey(window.initial) === draftKey(initial))) {
+      const owner = authorizedDrafts?.find(({ id }) => id === drafts[0]?.initial.mailboxId);
+      setError(() => m.tooManyDraftWindows({ mailbox: owner?.name || m.mailbox() }));
+      return;
+    }
+    setDrafts((current) => openDraftWindow(current, initial));
+  }
   function changeFilters(next: MessageFilterState) { setFilters(next); changePage(0); }
   function searchMail(event: FormEvent) { event.preventDefault(); setQuery(search.trim()); changePage(0); }
   const filtered = Boolean(query || filters.after || filters.before || filters.unread || filters.hasAttachments);
   const folderLabels = new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
-  const rowIds = rows.map((row) => row.id);
+  const mailboxRows = rows.filter((item) => item.mailboxId === mailboxId);
+  const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
   const selectedIds = checked.filter((id) => rowIds.includes(id));
-  const activeMessage = thread.find(({ id }) => id === selected);
+  const activeMessage = mailboxThread.find(({ id }) => id === selected);
   const canSend = Boolean(mailbox?.sendAs.length);
 
   return <div className="desk">
-    <header className="topbar"><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
+    <header className="topbar" inert={modalCompose || undefined}><div className="brand"><i aria-hidden>✉</i>{brand}</div>
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
         {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); setMailboxId(''); navigateFolder('inbox'); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         {mailboxes.length > 0 && <label><span>{m.mailbox()}</span><select aria-label={m.mailbox()} value={mailboxId} onChange={(event) => { setMailboxId(event.target.value); navigateFolder('inbox'); }}>{mailboxes.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.address}</option>)}</select></label>}
@@ -270,14 +312,17 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
       <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
       <button disabled={!mailbox}>{m.search()}</button>
       {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
-    </form><div className="actions"><LanguagePicker /><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button><button className="quiet" onClick={signOut}>{m.signOut()}</button></div></header>
-    <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()}>
-      {canSend && mailbox && <button className="primary new-mail" onClick={() => { setDraft(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
+    </form><div className="actions"><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button>
+      <AccountMenu profile={context?.profile} organization={organization?.name}
+        appOrigin={configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} signOut={signOut} />
+    </div></header>
+    <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()} inert={modalCompose || undefined}>
+      {canSend && mailbox && <button ref={composeButton} className="primary new-mail" onClick={() => { compose(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
       {mailbox && <nav>{[...folderLabels].map(([value, name]) => <button key={value} aria-current={folder === value && view === 'mail' ? 'page' : undefined} onClick={() => navigateFolder(value)}>{name}</button>)}</nav>}
-      <nav className="settings-links">{mailbox && <button onClick={() => { setView('settings'); setDraft(null); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
-      {organization?.admin && <button onClick={() => { setView('admin'); setDraft(null); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
+      <nav className="settings-links">{mailbox && <button onClick={() => { setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
+      {organization?.admin && <button onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
-    <main className="workspace">
+    <main className="workspace" inert={modalCompose || undefined}>
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext} /> :
       view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} /> :
@@ -288,23 +333,23 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
       (!readerOpen ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
           <MessageFilters filters={filters} change={changeFilters} />
-          {folder === 'trash' && !filtered && mailbox.manage && rows.length > 0 && <div className="actions bulk"><button onClick={() => {
+          {folder === 'trash' && !filtered && mailbox.manage && mailboxRows.length > 0 && <div className="actions bulk"><button onClick={() => {
             if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
           }}>{m.emptyTrash()}</button></div>}
-          {rows.length > 0 && <div className="actions bulk"><label className="check"><input type="checkbox" checked={selectedIds.length === rows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>
+          {mailboxRows.length > 0 && <div className="actions bulk"><label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>
             {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button><button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
               <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{[...folderLabels].filter(([key]) => !['drafts', 'outbox', 'sent'].includes(key)).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
               {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
                 const label = event.target.value;
-                if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(rows.find((item) => item.id === id)?.labels ?? []), label])] })));
+                if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
               }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
           </div>}
-          {!loading && rows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
-          {(rows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
+          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
+          {(mailboxRows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
             <thead><tr><th className="message-control" scope="col" colSpan={2}>{m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
-            <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => setDraft(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
-            {rows.map((row) => {
+            <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
+            {mailboxRows.map((row) => {
               const correspondent = row.folder === 'sent' ? row.to.join(', ') : row.from;
               return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={row.id}
                 onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input')) void open(row); }}>
@@ -325,21 +370,41 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
             {activeMessage && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
             {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
           </div><h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{activeMessage?.subject || thread[0].subject || m.noSubject()}</h1></header>
-            {thread.map((mail) => <article key={mail.id} className="thread-mail">
+            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail">
               <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
               {mail.to.length > 0 && <p>{m.to()} {mail.to.join(', ')}</p>}{mail.cc.length > 0 && <p>{m.cc()} {mail.cc.join(', ')}</p>}
               {mail.bcc.length > 0 && <p>{m.bcc()} {mail.bcc.join(', ')}</p>}
               {mail.author && <p>{m.author({ name: mail.author })}</p>}{mail.status && DELIVERY.has(mail.status) && <p>{DELIVERY.get(mail.status)?.()}</p>}
-              {mail.folder === 'outbox' && <button onClick={() => void api.call<Message>('cancel', { mailboxId, id: mail.id }).then((value) => { setDraft(value); setThread([]); return refreshRows(); }).catch((reason) => reportError(reason))}>{m.returnToDrafts()}</button>}
+              {mail.folder === 'outbox' && <button onClick={() => void api.call<Message>('cancel', { mailboxId, id: mail.id }).then((value) => {
+                if (currentNavigation.current !== navigation) return;
+                compose(value); setThread([]); return refreshRows();
+              }).catch((reason) => reportError(reason))}>{m.returnToDrafts()}</button>}
               <MessageBody api={api} mail={mail} />
               {['received', 'imported'].includes(mail.status ?? '') && <button onClick={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))}>{m.downloadOriginal()}</button>}
               {mail.archivedSource && mail.folder === 'drafts' && canSend && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
-              {canSend && <div className="actions reply"><button onClick={() => setDraft(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => setDraft(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button disabled={copying} onClick={() => void copyDraft(mail, true)}>{m.forward()}</button></div>}
+              {canSend && <div className="actions reply"><button onClick={() => compose(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => compose(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button disabled={copying} onClick={() => void copyDraft(mail, true)}>{m.forward()}</button></div>}
             </article>)}
         </section>)}
     </main>
-    {draft && mailbox?.id === draft.mailboxId && organization?.enabled && <div className="compose-wrap"><Composer key={draft.id} api={api} mailbox={mailbox} initial={draft} userId={userId} close={() => { setDraft(null); void refreshRows(); }} /></div>}
+    <div className={`compose-dock dock-${dockSide}${modalCompose ? ' compose-modal' : ''}`}>
+      {drafts.map(({ initial, mode }) => {
+        const owner = authorizedDrafts?.find(({ id }) => id === initial.mailboxId);
+        if (!owner) return null;
+        const key = draftKey(initial);
+        const visible = owner.id === mailbox?.id && (!modalCompose || key === activeKey);
+        return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode}
+          visible={visible} modal={modalCompose && key === activeKey} moveDock={() => setDockSide((side) => side === 'right' ? 'left' : 'right')}
+          modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
+          close={() => {
+            setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
+            if (owner.id === mailbox?.id && currentNavigation.current === navigation) {
+              void refreshRows();
+              requestAnimationFrame(() => { if (document.activeElement === document.body) composeButton.current?.focus(); });
+            }
+          }} />;
+      })}
+    </div>
   </div>;
 }
 
@@ -352,6 +417,8 @@ function MailSession() {
   const [callback] = useState(takeGoogleCallback);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
+  const brand = connection?.tenant?.brandName || m.brand();
+  useEffect(() => { document.title = brand; }, [brand]);
   useEffect(() => {
     let live = true;
     const fromFestapp = new URLSearchParams(location.search).get('festapp') === '1';
@@ -371,13 +438,14 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return search.get('festapp') === '1'
+  return <MailBrand.Provider value={brand}>{search.get('festapp') === '1'
     ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} callback={callback} />;
+    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
-  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p role="status">{message}</p>
+  const brand = useMailBrand();
+  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{brand}</h1><p role="status">{message}</p>
     {action && <button onClick={activate}>{action}</button>}</div></main>;
 }
 
@@ -422,7 +490,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
   if (!user) return <SessionStatus message={m.verifying()} />;
-  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} signOut={() => {
+  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
     clearRecoveries(user.id);
     window.opener = null;
     setUnavailable(true);
@@ -430,6 +498,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 }
 
 function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+  const brand = useMailBrand();
   const [session, setSession] = useState<Session | null>();
   const callbackUsed = useRef(false);
   const [checked, setChecked] = useState<{ token: string; decision: string }>();
@@ -465,6 +534,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;
-  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
-  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id} signOut={signOut} />;
+  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{brand}</h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
+    configuredOrganizations={connection.organizations} signOut={signOut} />;
 }

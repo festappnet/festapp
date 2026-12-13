@@ -1,0 +1,46 @@
+import { useEffect, useRef } from 'react';
+import type { AccountProfile } from './api';
+import { exactAppOrigin } from './festappSession';
+import { LanguagePicker } from './LanguagePicker';
+import { m } from './paraglide/messages.js';
+
+export function AccountMenu({ profile, organization, appOrigin, signOut }: {
+  profile?: AccountProfile | null; organization?: string; appOrigin?: string; signOut: () => void;
+}) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const name = profile?.name || '';
+  const email = profile?.email || '';
+  const initial = Array.from(name || email)[0]?.toLocaleUpperCase() ?? '•';
+  const app = appOrigin ? exactAppOrigin(appOrigin) : null;
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false;
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
+
+  return <details className="account-menu" ref={menu} onKeyDown={(event) => {
+    if (event.key === 'Escape' && menu.current?.open) {
+      event.preventDefault();
+      menu.current.open = false;
+      summary.current?.focus();
+    }
+  }}>
+    <summary ref={summary} aria-label={m.accountMenu()} title={m.accountMenu()}><span className="account-avatar" aria-hidden>{initial}</span></summary>
+    <div className="account-panel">
+      <header className="account-summary">
+        <span className="account-avatar" aria-hidden>{initial}</span>
+        <div><strong>{name || email || m.accountMenu()}</strong>
+          {name && email && <small>{email}</small>}
+          {organization && <small>{organization}</small>}
+        </div>
+      </header>
+      {app && <a className="account-link" href={app}>{m.openFestapp()}</a>}
+      <LanguagePicker />
+      <button className="quiet" type="button" onClick={signOut}>{m.signOut()}</button>
+    </div>
+  </details>;
+}

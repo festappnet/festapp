@@ -3,9 +3,11 @@ import { m } from './paraglide/messages.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { addresses, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
+import { RecipientInput } from './RecipientInput';
+import type { DraftMode } from './draftWindows';
 
 const LocalImage = Image.extend({
   addAttributes() {
@@ -18,7 +20,11 @@ const LocalImage = Image.extend({
 });
 
 type Conflict = { conflict: true; current: Message | null };
-type Props = { api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void };
+type Props = {
+  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
+  mode: DraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void; moveDock: () => void;
+};
+const recoveryEpochs = new Map<string, number>();
 
 export function recoveryKey(userId: string, mailboxId: string, id: string) {
   return `festapp-mail/recovery/${userId}/${mailboxId}/${id}`;
@@ -36,11 +42,12 @@ export function recoveries(userId: string, mailboxId: string) {
 }
 
 export function clearRecoveries(userId: string) {
+  recoveryEpochs.set(userId, (recoveryEpochs.get(userId) ?? 0) + 1);
   const prefix = `festapp-mail/recovery/${userId}/`;
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, modal, visible, modeChanged, moveDock }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState(restored ?? initial);
@@ -52,6 +59,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   const [missingDraft, setMissingDraft] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [scheduled, setScheduled] = useState('');
   const [toRaw, setToRaw] = useState(draft.to.join(', '));
   const [ccRaw, setCcRaw] = useState(draft.cc.join(', '));
@@ -63,8 +71,29 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   const imagePreviews = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const restore = useRef<HTMLButtonElement>(null);
+  const minimized = mode === 'minimized';
+  const canSendFrom = mailbox.sendAs.includes(draft.from);
+  const mounted = useRef(false);
+  const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function isActive() {
+    return mounted.current && (recoveryEpochs.get(userId) ?? 0) === recoveryEpoch;
+  }
+
+  useEffect(() => {
+    if (visible && !minimized) heading.current?.focus();
+  }, [visible, minimized]);
 
   function update(partial: Partial<Message>) {
+    if (!isActive()) return;
     const next = { ...latest.current, ...partial, revision: revision.current };
     latest.current = next;
     dirty.current = true;
@@ -101,6 +130,10 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   });
 
   useEffect(() => {
+    editor?.setEditable(!sending && !closing, false);
+  }, [editor, sending, closing]);
+
+  useEffect(() => {
     if (!editor) return;
     let active = true;
     for (const { id, cid } of draft.attachments) {
@@ -132,12 +165,15 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
       setUploading(true);
       try {
         for (const file of files) {
+          if (!isActive()) return;
           const attachment = await api.upload(mailbox.id, file, inline);
+          if (!isActive()) return;
           const url = inline && attachment.cid ? await asDataUrl(file) : undefined;
+          if (!isActive()) return;
           if (url && attachment.cid) imagePreviews.current.set(attachment.cid, url);
           update({ attachments: [...latest.current.attachments, attachment] });
-          if (url && editor) {
-            editor.chain().focus().setTextSelection(editor.state.selection.to)
+          if (url && editor && !editor.isDestroyed) {
+            editor.chain().setTextSelection(editor.state.selection.to)
               .setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
           }
         }
@@ -148,11 +184,12 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
 
   const save = async (): Promise<void> => {
     if (pending.current) await pending.current;
-    if (!dirty.current || conflict || missingDraft) return;
+    if (!isActive() || !dirty.current || conflict || missingDraft) return;
     const snapshot = latest.current;
     const task = (async () => {
       setStatus(m.saving);
       const result = await api.call<Message | Conflict>('save', { ...snapshot, revision: revision.current });
+      if (!isActive()) return;
       if ('conflict' in result) {
         setConflict(result.current);
         setMissingDraft(!result.current || result.current.status !== 'draft');
@@ -176,16 +213,16 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   };
 
   useEffect(() => {
-    if (!dirty.current || conflict || missingDraft || sending) return;
+    if (!dirty.current || conflict || missingDraft || sending || !canSendFrom) return;
     const synchronize = () => { void save().catch(() => setStatus(m.changesPending)); };
     const timer = window.setTimeout(synchronize, 650);
     window.addEventListener('online', synchronize);
     return () => { window.clearTimeout(timer); window.removeEventListener('online', synchronize); };
-  }, [draft, conflict, missingDraft, sending]);
+  }, [draft, conflict, missingDraft, sending, canSendFrom]);
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (sending || uploading || conflict || missingDraft) return;
+    if (sending || closing || uploading || conflict || missingDraft || !canSendFrom) return;
     setSending(true);
     setError();
     try {
@@ -193,8 +230,10 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
       if (!from || to.length + cc.length + bcc.length === 0) throw new MailError(m.missingRecipients);
       if (revision.current === 0) dirty.current = true;
       await save();
+      if (!isActive()) return;
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(scheduled ? { sendAt: new Date(scheduled).toISOString() } : {}) });
+      if (!isActive()) return;
       try { localStorage.removeItem(key); } catch { /* The send is durable. */ }
       close();
     } catch (reason) { reportError(reason); }
@@ -210,6 +249,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     if (!conflict || missingDraft) return;
     try {
       await saveCopy(useLocal ? conflict : latest.current);
+      if (!isActive()) return;
       revision.current = conflict.revision;
       if (useLocal) update({ revision: conflict.revision });
       else {
@@ -229,16 +269,62 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     } catch (reason) { reportError(reason); }
   }
 
-  return <form className="composer panel" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
-    if (!event.dataTransfer.files.length) return;
+  async function saveAndClose() {
+    if (uploading || sending || closing) return;
+    if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
+      if (minimized) modeChanged('docked');
+      setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
+      return;
+    }
+    setClosing(true);
+    try { await save(); if (isActive()) close(); }
+    catch (reason) { if (minimized) modeChanged('docked'); reportError(reason); }
+    finally { setClosing(false); }
+  }
+
+  function minimize() {
+    modeChanged('minimized');
+    requestAnimationFrame(() => restore.current?.focus());
+  }
+
+  return <section className={`draft-window ${mode}`} hidden={!visible} role={modal ? 'dialog' : undefined}
+    aria-labelledby={headingId} aria-modal={modal || undefined} onKeyDown={(event) => {
+      if (event.key === 'Escape' && !minimized && !event.defaultPrevented) {
+        event.preventDefault();
+        minimize();
+      }
+    }}>
+  <form className="composer panel" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+    if (sending || uploading || closing || minimized || !isActive() || !event.dataTransfer.files.length) return;
     event.preventDefault();
     void uploadAction.current(Array.from(event.dataTransfer.files), false);
   }}>
-    <header className="panel-heading"><h2>{m.newMessage()}</h2><button type="button" className="quiet" disabled={sending} onClick={() => { void save().catch(() => undefined).finally(close); }}>{m.close()}</button></header>
-    <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>{mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}</select></label>
-    <label>{m.to()}<input value={toRaw} inputMode="email" onChange={(event) => { setToRaw(event.target.value); update({ to: addresses(event.target.value) }); }} /></label>
+    <header className="panel-heading compose-heading">
+      <h2 id={headingId} ref={heading} tabIndex={-1}>{draft.subject || m.newMessage()}</h2>
+      <div className="compose-controls">
+        {minimized ? <button type="button" className="quiet" ref={restore} aria-label={m.restoreDraft()} title={m.restoreDraft()} onClick={() => modeChanged('docked')}>↥</button>
+          : <>{mode === 'docked' && <button type="button" className="quiet desktop-compose" aria-label={m.moveDraftDock()} title={m.moveDraftDock()} onClick={moveDock}>↔</button>}
+            <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()} onClick={minimize}>−</button>
+            <button type="button" className="quiet desktop-compose" aria-label={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()}
+              title={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()} onClick={() => modeChanged(mode === 'expanded' ? 'docked' : 'expanded')}>⤢</button></>}
+        <button type="button" className="quiet" aria-label={m.close()} title={m.close()} disabled={sending || uploading || closing} onClick={() => void saveAndClose()}>×</button>
+      </div>
+    </header>
+    <div className="compose-body" hidden={minimized}>
+    <fieldset className="compose-fields" disabled={sending || closing}>
+    <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>
+      {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
+      {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
+    </select></label>
+    <RecipientInput label={m.to()} value={toRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.cc, ...draft.bcc]}
+      change={(value) => { setToRaw(value); update({ to: addresses(value) }); }} />
     {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
-    {extraRecipients && <><label>{m.cc()}<input value={ccRaw} inputMode="email" onChange={(event) => { setCcRaw(event.target.value); update({ cc: addresses(event.target.value) }); }} /></label><label>{m.bcc()}<input value={bccRaw} inputMode="email" onChange={(event) => { setBccRaw(event.target.value); update({ bcc: addresses(event.target.value) }); }} /></label></>}
+    {extraRecipients && <>
+      <RecipientInput label={m.cc()} value={ccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.bcc]}
+        change={(value) => { setCcRaw(value); update({ cc: addresses(value) }); }} />
+      <RecipientInput label={m.bcc()} value={bccRaw} api={api} mailboxId={mailbox.id} recipients={[...draft.to, ...draft.cc]}
+        change={(value) => { setBccRaw(value); update({ bcc: addresses(value) }); }} />
+    </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     <div className="editor-shell">
       <div className="toolbar" role="toolbar" aria-label={m.formatting()}>
@@ -260,15 +346,20 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = ''; }} />
     <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ''; }} />
     <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
+    </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
-      <button type="button" onClick={() => void saveCopy(latest.current).then(() => { localStorage.removeItem(key); close(); }).catch((reason) => reportError(reason))}>{m.saveNewDraft()}</button></div>}
+      <button type="button" onClick={() => void saveCopy(latest.current).then(() => {
+        if (isActive()) { localStorage.removeItem(key); close(); }
+      }).catch((reason) => reportError(reason))}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
       <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
-    <footer className="actions"><button className="primary" disabled={uploading || sending || (Boolean(conflict) || missingDraft)}>{scheduled ? m.scheduleSend() : m.send()}</button>
-      <button type="button" disabled={uploading || sending} onClick={() => fileInput.current?.click()}>{uploading ? m.uploading() : m.attachFiles()}</button>
-      <label className="inline">{m.sendLater()}<input aria-label={m.sendLater()} type="datetime-local" value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
+    </div>
+    <footer className="actions compose-footer" hidden={minimized}><button className="primary" disabled={uploading || sending || closing || (Boolean(conflict) || missingDraft) || !canSendFrom}>{scheduled ? m.scheduleSend() : m.send()}</button>
+      <button type="button" disabled={uploading || sending || closing} onClick={() => fileInput.current?.click()}>{uploading ? m.uploading() : m.attachFiles()}</button>
+      <label className="inline">{m.sendLater()}<input disabled={sending || closing} aria-label={m.sendLater()} type="datetime-local" value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
       <output aria-live="polite">{status}</output>
     </footer>
-  </form>;
+  </form>
+  </section>;
 }

@@ -73,7 +73,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
     if (pathname === '/functions/v1/google-auth-start') {
       if (request.method === 'GET') {
         if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
@@ -171,7 +171,15 @@ const server = createServer(async (request, response) => {
     }
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
-      if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
+      if (action === 'recipient_suggestions') {
+        assert.equal(data.mailboxId, second.id);
+        const suggestions = [{ name: 'Jana Nováková', email: 'jana@example.org', source: 'participant' },
+          { email: 'eva@example.org', source: 'history' }, { email: 'karel@example.org', source: 'history' }];
+        return json(response, suggestions.filter((contact) => contact.email.startsWith(data.query) ||
+          contact.name?.toLowerCase().startsWith(data.query)));
+      }
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
       if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
       if (action === 'user_mailboxes') {
@@ -305,13 +313,53 @@ try {
     await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
+    const activeEditor = page.locator('.draft-window.docked:visible');
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    await activeEditor.getByLabel('Předmět').fill('Poznámky k programu');
+    await activeEditor.getByLabel('Text zprávy').fill('Podklady pro sobotní setkání.');
+    if (viewport.width >= 500) {
+      assert.equal(await page.locator('main.workspace').getAttribute('inert'), null);
+      await activeEditor.getByRole('button', { name: 'Přesunout koncept na druhou stranu' }).click();
+      await page.locator('.dock-left').waitFor();
+      await activeEditor.getByRole('button', { name: 'Přesunout koncept na druhou stranu' }).click();
+      await activeEditor.getByRole('button', { name: 'Zvětšit koncept' }).click();
+      await page.getByRole('dialog', { name: 'Poznámky k programu' }).getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
+    } else {
+      await page.getByRole('dialog', { name: 'Poznámky k programu' }).waitFor();
+      assert.notEqual(await page.locator('main.workspace').getAttribute('inert'), null);
+    }
+    await activeEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
+    const firstDraft = page.locator('.draft-window.minimized').filter({ hasText: 'Poznámky k programu' });
+    await firstDraft.waitFor();
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    await activeEditor.getByLabel('Předmět').fill('Doplnění k registraci');
+    await activeEditor.getByLabel('Text zprávy').fill('Dobrý den, registrace bude otevřená od devíti hodin.');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-koncept-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
+    await firstDraft.getByRole('button', { name: 'Obnovit velikost konceptu' }).click();
+    assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
+    assert.equal(await activeEditor.getByLabel('Text zprávy').textContent(), 'Podklady pro sobotní setkání.');
+    await activeEditor.getByRole('button', { name: 'Zavřít' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
-    await page.getByLabel('Komu', { exact: true }).fill('jana@example.org, petr@example.org');
+    const to = page.getByRole('combobox', { name: 'Komu', exact: true });
+    await to.fill('petr@example.org, jan');
+    await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await to.press('ArrowDown');
+    await to.press('Enter');
+    assert.equal(await to.inputValue(), 'petr@example.org, jana@example.org, ');
     await page.getByRole('button', { name: 'Přidat kopii' }).click();
-    await page.getByLabel('Kopie', { exact: true }).fill('eva@example.org');
-    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    const cc = page.getByRole('combobox', { name: 'Kopie', exact: true });
+    await cc.fill('ev');
+    await page.getByRole('option', { name: /eva@example.org.*Historie pošty/ }).click();
+    const bcc = page.getByRole('combobox', { name: 'Skrytá kopie', exact: true });
+    await bcc.fill('kar');
+    await page.getByRole('option', { name: /karel@example.org/ }).click();
+    await to.fill('jana@example.org, petr@example.org');
     await page.getByLabel('Předmět', { exact: true }).fill('Program na Velehradě');
     const body = page.getByLabel('Text zprávy');
     const introduction = 'Dobrý den, posílám podklady k programu.';
@@ -358,7 +406,7 @@ try {
     releasePreview.resolve();
     await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
-    await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
+    await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
     assert.deepEqual(sends.at(-1).to, ['jana@example.org', 'petr@example.org']);
     assert.deepEqual(sends.at(-1).cc, ['eva@example.org']);
@@ -386,7 +434,7 @@ try {
     });
     await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
-    await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
+    await activeEditor.waitFor({ state: 'hidden' });
     assert.deepEqual(sends.at(-1).to, []);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.deepEqual(sends.at(-1).attachments.map((file) => file.name), ['pozvanka.png', 'harmonogram.pdf']);
@@ -489,8 +537,23 @@ try {
   await source.getByRole('button', { name: 'Pošta' }).click();
   const mail = await popover;
   await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
+  assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
   if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
+  if (screenshotDir) {
+    await mail.getByRole('button', { name: 'Napsat zprávu' }).click();
+    const composeWindow = mail.locator('.draft-window.docked:visible');
+    await composeWindow.getByLabel('Předmět').fill('Program Absolventského Velehradu');
+    await composeWindow.getByLabel('Text zprávy').fill('Dobrý den, posílám podklady k sobotnímu programu.');
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-av-koncept-desktop.png') });
+    await mail.setViewportSize({ width: 390, height: 844 });
+    await mail.getByRole('dialog', { name: 'Program Absolventského Velehradu' }).waitFor();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-av-koncept-mobil.png') });
+    await composeWindow.getByRole('button', { name: 'Zavřít' }).click();
+    await composeWindow.waitFor({ state: 'hidden' });
+    await mail.setViewportSize({ width: 1280, height: 720 });
+  }
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;
@@ -503,6 +566,10 @@ try {
   const signedOutPopup = source.waitForEvent('popup');
   await source.getByRole('button', { name: 'Pošta' }).click();
   const signedOutMail = await signedOutPopup;
+  await signedOutMail.getByLabel('Účet', { exact: true }).click();
+  await signedOutMail.getByText('Petr Dvořák', { exact: true }).waitFor();
+  assert.equal(await signedOutMail.getByRole('link', { name: 'Otevřít Festapp' }).getAttribute('href'), loopback(festappSource));
+  if (screenshotDir) await signedOutMail.screenshot({ path: join(screenshotDir, 'webmail-ucet.png') });
   await signedOutMail.getByRole('button', { name: 'Odhlásit se' }).click();
   await signedOutMail.reload();
   await signedOutMail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();

@@ -2616,6 +2616,15 @@
           "public.notification_center_bank_display_internal(public.notification_center_events,uuid)"
         ]
       }
+    },
+    {
+      "migration": "20261213142000_webmail_recipient_suggestions.sql",
+      "active": true,
+      "header": "-- Add mailbox-scoped recipient suggestions and the signed-in user's account summary.",
+      "sources": [
+        "webmail/recipient_suggestions.sql",
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }

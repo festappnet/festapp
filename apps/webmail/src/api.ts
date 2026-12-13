@@ -24,8 +24,10 @@ export type AdminData = {
   mailboxes: { id: string; name: string; address: string; aliases: string[];
     members: { userId: string; email?: string; manage: boolean; sendAs: string[] }[] }[];
 };
-export type Context = { mailboxes: Mailbox[]; organizations: Organization[] };
-export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown };
+export type AccountProfile = { name?: string | null; email?: string | null };
+export type RecipientSuggestion = { name?: string | null; email: string; source: 'participant' | 'history' };
+export type Context = { mailboxes: Mailbox[]; organizations: Organization[]; profile?: AccountProfile | null };
+export type LoginOrganization = { id: number; name: string; brandName?: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
 export async function connect(fromFestapp = false) {
@@ -50,8 +52,9 @@ export function namespacedEmail(email: string, organization: LoginOrganization) 
 export class MailApi {
   constructor(readonly client: SupabaseClient, private readonly sessionToken?: () => Promise<string>) {}
 
-  async call<T>(action: string, data: object = {}) {
-    const result = await this.client.rpc('webmail', { p_action: action, p_data: data });
+  async call<T>(action: string, data: object = {}, signal?: AbortSignal) {
+    const request = this.client.rpc('webmail', { p_action: action, p_data: data });
+    const result = await (signal ? request.abortSignal(signal) : request);
     if (result.error) {
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(m.permissionsChanged);
       if (result.error.code === '42501') throw new MailError(m.permissionDenied);
