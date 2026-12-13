@@ -262,5 +262,10 @@
   "restoreDraft": "Restore draft size",
   "expandDraft": "Expand draft",
   "moveDraftDock": "Move draft to the other side",
-  "tooManyDraftWindows": "Four drafts are open. You can save and close one in {mailbox}."
+  "tooManyDraftWindows": "Four drafts are open. You can save and close one in {mailbox}.",
+  "removeRecipient": "Remove {email}",
+  "clearRecipientInput": "Clear unfinished recipient in {field}",
+  "recipientInvalid": "Choose a contact or enter a valid email address.",
+  "recipientDuplicate": "This address is already among the recipients.",
+  "recipientLimit": "A message can have up to 50 recipients."
 }

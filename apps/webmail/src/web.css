@@ -56,7 +56,17 @@ textarea { min-height: 80px; resize: vertical; }
 .account-link { display: block; color: var(--link); padding: 8px 10px; border-radius: 7px; text-decoration: none; }
 .account-link:hover, .account-link:focus-visible { background: var(--hover); }
 .account-panel button.quiet { text-align: start; }
-.recipient-field { position: relative; min-width: 0; }
+.recipient-field { position: relative; min-width: 0; display: grid; gap: 5px; }
+.recipient-control { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; border: 1px solid var(--control-line, var(--line)); background: var(--surface); border-radius: 7px; padding: 3px 4px; }
+.recipient-control:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.recipient-control > input[role="combobox"] { flex: 1 1 8rem; min-width: 5rem; width: auto; min-height: 30px; border: 0; padding: 4px 5px; outline: none; }
+.recipient-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; padding-inline-start: 9px; gap: 2px; border-radius: 14px; border: 1px solid var(--line); background: var(--secondary-surface); }
+.recipient-chip > span { min-width: 0; padding-block: 4px; overflow-wrap: anywhere; }
+.recipient-chip strong, .recipient-chip small { display: block; font-size: 12px; }
+.recipient-chip strong + small { color: var(--muted); font-size: 11px; }
+.recipient-chip button, .clear-recipient { min-width: 32px; min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--link); flex: none; }
+.recipient-issue { color: var(--ink); background: var(--notice); border-radius: 5px; padding: 4px 7px; font-size: 12px; }
+@media (max-width: 700px) { .recipient-chip button, .clear-recipient { min-width: 44px; min-height: 42px; } }
 .recipient-suggestions { position: absolute; z-index: 2; inset-inline: 0; top: 100%; max-height: min(45vh, 260px); overflow: auto; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 16px var(--shadow); }
 .recipient-suggestions li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
 .recipient-suggestions li:hover { background: var(--hover); }

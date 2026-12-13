@@ -262,5 +262,10 @@
   "restoreDraft": "Obnovit velikost konceptu",
   "expandDraft": "Zvětšit koncept",
   "moveDraftDock": "Přesunout koncept na druhou stranu",
-  "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít."
+  "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít.",
+  "removeRecipient": "Odebrat {email}",
+  "clearRecipientInput": "Vymazat rozepsaného adresáta v poli {field}",
+  "recipientInvalid": "Vyberte kontakt nebo zadejte platnou e-mailovou adresu.",
+  "recipientDuplicate": "Tato adresa už je mezi adresáty.",
+  "recipientLimit": "Zpráva může mít nejvýše 50 adresátů."
 }
