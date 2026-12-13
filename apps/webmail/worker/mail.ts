@@ -1,4 +1,7 @@
 import PostalMime, { type Address } from 'postal-mime';
+import { imageContentType } from '../src/raster';
+
+export { imageContentType };
 
 export const MAX_MAIL_BYTES = 25 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 7 * 1024 * 1024;
@@ -7,15 +10,6 @@ const SAFE_INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'imag
 
 export function inlineType(type: string) {
   return SAFE_INLINE_TYPES.has(type) ? type : 'application/octet-stream';
-}
-
-export function imageContentType(bytes: Uint8Array) {
-  if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return 'image/png';
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
-  const prefix = new TextDecoder().decode(bytes.slice(0, 12));
-  if (prefix.startsWith('GIF87a') || prefix.startsWith('GIF89a')) return 'image/gif';
-  if (prefix.startsWith('RIFF') && prefix.slice(8) === 'WEBP') return 'image/webp';
-  return null;
 }
 
 function addresses(list: Address[] = []): string[] {

@@ -72,6 +72,8 @@ Poštovní doména `absolventskyvelehrad.cz` používá DNS Cloudflare a produk�
 
 ## Společné ověření hotového webmailu
 
+Schránka zobrazuje zprávy v tabulce. Otevření zprávy nahradí tabulku samostatným čtecím pohledem a návrat zachová složku, hledání, filtry i pozici v seznamu. Obrázky, PDF a textové přílohy mají náhled v přístupném modálu ze stejné soukromé cesty jako stažení. Přiložený kód HTML a SVG zůstává souborem ke stažení.
+
 - Pro dvě organizace s vlastními doménami, schránkami a aliasy přijmout zprávu, vyhledat ji, rozepsat odpověď a odeslat ji přes SES. Jeden uživatel přepne mezi samostatnými schránkami v jedné organizaci i v další organizaci, kde má členství. Ověřit správného odesílatele, zapnutí, vypnutí, obnovu přístupu a oddělení zpráv, příloh, úloh ve frontě a nastavení obou organizací.
 - V desktopovém a mobilním rozložení ověřit více adres v polích Komu, Kopie a Skrytá kopie, automatické uložení a obnovu konceptu, formátování, vložené obrázky a běžné přílohy. Zkontrolovat odpověď všem, přeposlání s přílohami a správu přístupů ke schránkám. Na desktopu ověřit přetažení souborů a klávesové ovládání. Prověřit výpadek sítě, zavření prohlížeče, dva otevřené editory, přerušené nahrávání a dvojité odeslání. Zachytit ověřené obrazovky webmailu s českými ukázkovými daty ve světlém režimu.
 - Na skutečně doručených zprávách ověřit zobrazení v Gmailu, Outlooku a Apple Mailu, řazení odpovědí a Skrytou kopii. Simulovat opakované doručení, výpadek při příjmu, nejasný výsledek SES a obnovu dat včetně příloh. Prověřit stabilitu transakční fronty.

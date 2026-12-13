@@ -1,6 +1,7 @@
 .expo/
 .wrangler/
 dist/
+public/pdf-preview/
 node_modules/
 .dev.vars*
 .env*
