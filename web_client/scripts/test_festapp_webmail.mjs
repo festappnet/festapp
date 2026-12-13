@@ -43,7 +43,10 @@ const previewFiles = [
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'značka.png', bytes: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRjUAAAAASUVORK5CYII=', 'base64') },
 ];
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
+const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
+  html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
+let newMail = [];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -192,7 +195,8 @@ const server = createServer(async (request, response) => {
           mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
         return json(response, assignedUser);
       }
-      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming] : []);
+      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming, ...newMail] : []);
+      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), incoming]);
       if (action === 'get') return json(response, data.id === incoming.id ? incoming : drafts.get(data.id));
       if (action === 'save') {
         const existing = drafts.get(data.id);
@@ -228,7 +232,9 @@ try {
   browser = await chromium.launch({ args: ['--mute-audio'] });
   for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
     assignedUser = { ...assignedUser, mailboxes: [] };
+    newMail = [];
     const page = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
+    await page.clock.install();
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -294,6 +300,27 @@ try {
     await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await page.locator('table.message-list').waitFor();
+    const nextMail = { ...liveReply, id: '9171b929-3fe0-440d-a4b3-e556c6f3e652',
+      subject: 'Rozpis směn', threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e652' };
+    newMail = [nextMail];
+    await page.clock.runFor(16_000);
+    const arrivingRow = page.getByRole('row').filter({ hasText: 'Rozpis směn' });
+    await arrivingRow.waitFor();
+    assert.match(await arrivingRow.getAttribute('class'), /unread/u);
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    newMail = [liveReply];
+    await page.clock.runFor(16_000);
+    await page.locator('.thread-mail').nth(1).waitFor();
+    const received = page.locator('.thread-mail iframe').first().contentFrame().getByText('Doplněné informace.', { exact: true });
+    await received.waitFor();
+    await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
+    await arrivingRow.waitFor({ state: 'hidden' });
+    await page.context().setOffline(true);
+    newMail = [nextMail];
+    await page.context().setOffline(false);
+    await arrivingRow.waitFor({ timeout: 3000 });
+    newMail = [];
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const releaseFile = Promise.withResolvers();
     const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;

@@ -17,10 +17,12 @@ import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
 import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type DraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
+import { useMailRefresh } from './useMailRefresh';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
 const PAGE_SIZE = 50;
+const MESSAGE_REFRESH_MS = 15_000;
 const DELIVERY = new Map(Object.entries({
   queued: m.deliveryQueued, paused: m.deliveryPaused, sent: m.deliverySent, delivered: m.deliveryDelivered,
   retry: m.deliveryRetry, unknown: m.deliveryUnknown, failed: m.deliveryFailed,
@@ -117,6 +119,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [readerOpen, view]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
+  useEffect(() => {
+    if (context && view === 'admin' && !organization?.admin) setView('mail');
+  }, [context, view, organization?.admin]);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
   const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
@@ -138,30 +143,26 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const currentNavigation = useRef(navigation);
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
-  async function refreshContext() {
-    const response = await api.call<Context>('context');
-    const data = tenant ? {
-      profile: response.profile,
-      organizations: response.organizations.filter(({ id }) => id === tenant),
-      mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
-    } : response;
-    setContext(data);
-    const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
-    const matchingOrganization = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization));
-    if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
-    const org = matchingOrganization ?? data.organizations.at(0);
-    setOrganizationId(org?.id ?? null);
-    const options = data.mailboxes.filter((item) => item.organization === org?.id);
-    setMailboxId((previous) => options.find((item) => item.id === previous)?.id ?? options.at(0)?.id ?? '');
-  }
-
-  useEffect(() => {
-    let active = true;
-    const refresh = () => { void refreshContext().catch((reason) => { if (active) reportError(reason); }); };
-    refresh();
-    const timer = setInterval(refresh, 60_000);
-    return () => { active = false; clearInterval(timer); };
-  }, [api, organizationId, tenant]);
+  const contextScope = useMemo(() => ({}), [api, organizationId, tenant]);
+  const refreshContext = useMailRefresh(contextScope, 60_000, async (signal, interactive) => {
+    try {
+      const response = await api.call<Context>('context', {}, signal);
+      if (signal.aborted) return;
+      const data = tenant ? {
+        profile: response.profile,
+        organizations: response.organizations.filter(({ id }) => id === tenant),
+        mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
+      } : response;
+      setContext(data);
+      const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
+      const matchingOrganization = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization));
+      if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
+      const org = matchingOrganization ?? data.organizations.at(0);
+      setOrganizationId(org?.id ?? null);
+      const options = data.mailboxes.filter((item) => item.organization === org?.id);
+      setMailboxId((previous) => options.find((item) => item.id === previous)?.id ?? options.at(0)?.id ?? '');
+    } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
+  });
 
   const dayAfter = (value: string) => {
     const date = new Date(value + 'T00:00:00');
@@ -181,35 +182,43 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     setChecked((current) => current.filter((id) => visible.some((message) => message.id === id)));
   }
 
-  async function refreshRows() {
-    if (currentNavigation.current !== navigation) return;
-    if (!mailboxId || !organization?.enabled) { setRows([]); return; }
-    setLoading(true);
-    try {
-      const messages = await api.call<Message[]>('list', listInput);
-      if (currentNavigation.current === navigation) applyRows(messages);
-    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
-    finally { if (currentNavigation.current === navigation) setLoading(false); }
-  }
-
-  useEffect(() => {
-    let live = true;
-    if (!mailboxId || !organization?.enabled) { setRows([]); return; }
+  useLayoutEffect(() => {
     setRows([]);
     setChecked([]);
     setHasMore(false);
-    const read = async () => {
-      setLoading(true);
+    setLoading(false);
+  }, [navigation]);
+
+  const refreshRows = useMailRefresh(mailboxId && organization?.enabled && view === 'mail' ? navigation : null,
+    MESSAGE_REFRESH_MS, async (signal, interactive) => {
+      if (interactive) setLoading(true);
       try {
-        const messages = await api.call<Message[]>('list', listInput);
-        if (live) applyRows(messages);
-      } catch (reason) { if (live) reportError(reason); }
-      finally { if (live) setLoading(false); }
-    };
-    void read();
-    const timer = setInterval(read, 30_000);
-    return () => { live = false; clearInterval(timer); };
-  }, [api, mailboxId, organization?.enabled, folder, query, page, filters]);
+        const messages = await api.call<Message[]>('list', listInput, signal);
+        if (!signal.aborted) applyRows(messages);
+      } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
+      finally { if (!signal.aborted && interactive) setLoading(false); }
+    });
+
+  const readerMessage = mailboxThread.find((item) => item.id === selected) ?? mailboxThread[0];
+  const readerThreadId = readerMessage?.threadId;
+  const readerMessageId = readerThreadId ? undefined : readerMessage?.id;
+  const readerScope = useMemo(() => readerThreadId || readerMessageId ? {} : null,
+    [api, mailboxId, readerThreadId, readerMessageId]);
+  useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
+    try {
+      const messages = readerThreadId
+        ? await api.call<Message[]>('thread', { mailboxId, threadId: readerThreadId }, signal)
+        : [await api.call<Message>('get', { mailboxId, id: readerMessageId }, signal)].filter(Boolean);
+      if (!signal.aborted) setThread((current) => {
+        const existing = new Map(current.map((mail) => [mail.id, mail]));
+        return messages.map((mail) => {
+          const prior = existing.get(mail.id);
+          // Keep the existing message and its inline image downloads when it did not change.
+          return prior && JSON.stringify(mail) === JSON.stringify(prior) ? prior : mail;
+        });
+      });
+    } catch { /* Retry without interrupting the open conversation. */ }
+  }, false);
 
   useEffect(() => {
     const threadId = link.get('thread');
@@ -329,7 +338,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
           : <p>{m.askForMailbox()}</p>)}</section> :
       (!readerOpen ? <section className="panel messages" aria-label={m.messagesList()}>
-          <header className="panel-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
+          <header className="panel-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div></header>
           <MessageFilters filters={filters} change={changeFilters} />
           {folder === 'trash' && !filtered && mailbox.manage && mailboxRows.length > 0 && <div className="actions bulk"><button onClick={() => {
             if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
