@@ -541,19 +541,49 @@ try {
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
   if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
+  await mail.getByRole('button', { name: 'Napsat zprávu' }).click();
+  const composeWindow = mail.locator('.draft-window.docked:visible');
+  await composeWindow.waitFor();
+  const contrast = await mail.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    const luminance = (color) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const linear = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
+        const channel = value / 255;
+        return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+      });
+      return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+    };
+    const ratio = (foreground, background) => {
+      const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+      return (light + .05) / (dark + .05);
+    };
+    const heading = getComputedStyle(document.querySelector('.compose-heading'));
+    const field = getComputedStyle(document.querySelector('.draft-window .recipient-field input'));
+    const active = getComputedStyle(document.querySelector('.rail nav button[aria-current]'));
+    return {
+      heading: ratio(heading.color, heading.backgroundColor),
+      field: ratio(field.borderTopColor, field.backgroundColor),
+      active: ratio(active.borderInlineStartColor, active.backgroundColor),
+    };
+  });
+  assert.ok(contrast.heading >= 4.5, `Draft title contrast: ${contrast.heading}`);
+  assert.ok(contrast.field >= 3, `Recipient field outline contrast: ${contrast.field}`);
+  assert.ok(contrast.active >= 3, `Active folder indicator contrast: ${contrast.active}`);
   if (screenshotDir) {
-    await mail.getByRole('button', { name: 'Napsat zprávu' }).click();
-    const composeWindow = mail.locator('.draft-window.docked:visible');
     await composeWindow.getByLabel('Předmět').fill('Program Absolventského Velehradu');
     await composeWindow.getByLabel('Text zprávy').fill('Dobrý den, posílám podklady k sobotnímu programu.');
     await mail.screenshot({ path: join(screenshotDir, 'webmail-av-koncept-desktop.png') });
     await mail.setViewportSize({ width: 390, height: 844 });
     await mail.getByRole('dialog', { name: 'Program Absolventského Velehradu' }).waitFor();
     await mail.screenshot({ path: join(screenshotDir, 'webmail-av-koncept-mobil.png') });
-    await composeWindow.getByRole('button', { name: 'Zavřít' }).click();
-    await composeWindow.waitFor({ state: 'hidden' });
-    await mail.setViewportSize({ width: 1280, height: 720 });
   }
+  await composeWindow.getByRole('button', { name: 'Zavřít' }).click();
+  await composeWindow.waitFor({ state: 'hidden' });
+  if (screenshotDir) await mail.setViewportSize({ width: 1280, height: 720 });
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;

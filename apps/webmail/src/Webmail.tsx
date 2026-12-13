@@ -354,7 +354,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={row.id}
                 onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input')) void open(row); }}>
                 <td className="message-control"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} /></td>
-                <td className="message-control"><button type="button" className="star" aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred })}>{row.starred ? '★' : '☆'}</button></td>
+                <td className="message-control"><button type="button" className="star" aria-pressed={row.starred}
+                  aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred })}>{row.starred ? '★' : '☆'}</button></td>
                 <td className="message-sender"><span title={correspondent}>{correspondent}</span></td>
                 <td><button className="message-open" onClick={() => void open(row)}><span className="mobile-correspondent">{correspondent}<time>{date(row.date)}</time></span>
                   <strong>{row.subject || m.noSubject()}</strong><span>{row.text?.slice(0, 100)} {row.attachments.length > 0 ? ` · ${m.attachment()}` : ''}</span>
