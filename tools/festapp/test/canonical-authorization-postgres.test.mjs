@@ -562,12 +562,17 @@ test('gallery deletion uses the same media operation for editors and rechecks re
 }));
 
 
-test('RLS cutover preserves every policy command, executor and permissiveness',options,async t=>within(t,async(db)=>{
+const scopedProgramTables=['event_speakers','speaker_topic_links','speaker_topics','speakers'];
+
+test('RLS cutover preserves unrelated policy commands, executors and permissiveness',options,async t=>within(t,async(db)=>{
     const before=JSON.parse(await readFile(new URL('../../../database/fixtures/authorization/pre-cutover-policies.json',import.meta.url),'utf8'));
     const key=p=>[p.schemaname,p.tablename,p.policyname].join('/');
     const metadata=p=>({schemaname:p.schemaname,tablename:p.tablename,policyname:p.policyname,cmd:p.cmd,permissive:p.permissive,roles:p.roles});
     const current=(await db.query("select to_jsonb(p)-'qual'-'with_check' metadata from pg_policies p where schemaname in ('public','eshop','storage')")).rows.map(r=>r.metadata);
-    assert.deepEqual(current.sort((a,b)=>key(a).localeCompare(key(b))),before.policies.map(metadata).sort((a,b)=>key(a).localeCompare(key(b))));
+    const retiredSpeakerRead=p=>p.schemaname==='public' && scopedProgramTables.includes(p.tablename)
+        && p.policyname==='Enable select for all' && p.cmd==='SELECT' && p.permissive==='PERMISSIVE';
+    assert.equal(before.policies.filter(retiredSpeakerRead).length,scopedProgramTables.length);
+    assert.deepEqual(current.sort((a,b)=>key(a).localeCompare(key(b))),before.policies.filter(p=>!retiredSpeakerRead(p)).map(metadata).sort((a,b)=>key(a).localeCompare(key(b))));
 }));
 
 test('historical template delete retains its narrower role while delegating the only writer',options,async t=>within(t,async(db,f)=>{
@@ -633,6 +638,10 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const removedDirectDelete=g=>g.table_schema==='public'&&['images','log_notifications'].includes(g.table_name)
         &&['anon','authenticated'].includes(g.grantee)&&g.privilege_type==='DELETE';
     assert.equal(before.tableGrants.filter(removedDirectDelete).length,4);
+    const removedSpeakerRead=g=>g.table_schema==='public' && scopedProgramTables.includes(g.table_name)
+        && ['anon','authenticated'].includes(g.grantee) && g.privilege_type==='SELECT';
+    assert.equal(before.tableGrants.filter(removedSpeakerRead).length,scopedProgramTables.length*2);
+    for(const field of ['tableGrants','columnGrants']) before[field]=before[field].filter(g=>!removedSpeakerRead(g));
     // Approved additive Stripe schema (20261022160000/170000) explicitly owns
     // these tables as postgres and revokes all API-role access. Do not replace
     // the historical snapshot or ignore arbitrary new tables/column grants.
@@ -736,7 +745,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const expectedTableGrants=sorted([...before.tableGrants.filter(g=>!removedDirectDelete(g)),...expectedTables]);
     const actualTableGrants=sorted(after.tableGrants);
     assert.deepEqual({extra:actualTableGrants.filter(g=>!expectedTableGrants.includes(g)),missing:expectedTableGrants.filter(g=>!actualTableGrants.includes(g))},{extra:[],missing:[]},
-        'Only four legacy DELETE grants are removed; exact approved private tables preserve verified owner/service grants');
+        'Only reviewed table grants differ from the historical catalog');
     const privateColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='eshop' and table_name=any($1)",[approvedPrivateTables])).rows;
     assert.deepEqual([...new Set(privateColumns.map(c=>c.table_name))].sort(),[...approvedPrivateTables].sort());
     const expectedColumns=privateColumns.flatMap(({table_name,column_name})=>ownerColumns.map(g=>({...g,table_name,column_name})));
@@ -837,7 +846,22 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "get_unit_for_edit(bigint)",
       "scan_ticket_v2(text,text)"
 ];
+    const advisorRevocations = [
+      ['get_speakers(bigint,boolean)', ['PUBLIC']],
+      ...[
+        'get_scan_code(text)','get_speakers_for_edit(bigint)','check_upload_permission(bigint,bigint)',
+        'get_last_sign_in_at_for_users(uuid[],bigint)','reset_user_password(uuid,text)',
+        'update_organization_admin(bigint,text,jsonb,text[])','update_order_and_tickets_to_paid_ws(bigint)',
+        'update_order_and_tickets_to_sent_ws(bigint,bigint[])','update_order_and_tickets_to_storno_with_security(bigint)',
+        'update_order_note_hidden(bigint,text)','update_ticket_note_hidden(bigint,text)'
+      ].map(signature=>[signature,['PUBLIC','anon']]),
+      ...[
+        'generate_schema_ddl(text)','generate_schema_policies_ddl(text)','generate_schema_rls_enable_ddl(text)',
+        'generate_schema_triggers_ddl(text)','setup_crons(text)'
+      ].map(signature=>[signature,['PUBLIC','anon','authenticated']])
+    ];
     assert.deepEqual(changes.map(f=>f.signature).sort(),[
+        ...advisorRevocations.map(([signature])=>signature),
         ...publicRevocations,
         'accept_occasion_team_invitation(text,text)',
         'create_occasion_user_client_sync_v1(bigint,uuid,jsonb)',
@@ -865,6 +889,11 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     // measurement metadata reader (20261106115500).
     for(const [signature,removed] of [['update_order_responses(bigint,jsonb)',['PUBLIC','anon','service_role']],['accept_occasion_team_invitation(text,text)',['service_role']],['create_occasion_user_client_sync_v1(bigint,uuid,jsonb)',['service_role']],['get_my_admin_bank_accounts()',['service_role']],['get_occasion_team_invitation(text)',['service_role']],['get_order_details_for_email(bigint)',['PUBLIC','anon','authenticated']],['get_waitlist_email_tone_substitutions_internal(bigint)',['service_role']],['get_occasion_seo_data(text)',['PUBLIC']],['get_unit_edit_data(bigint)',['PUBLIC','anon']],['get_form_for_edit(text)',['PUBLIC']],['get_effective_form_data(bigint)',['service_role']],['storno_tickets_client_sync_v1(bigint[],uuid)',['service_role']],['update_unit_user(jsonb)',['PUBLIC','anon']]])
         assert.deepEqual(sorted(changes.find(f=>f.signature===signature).grants),sorted(old.get(signature).grants.filter(g=>!removed.includes(g.grantee))),signature+' has only its reviewed revocations');
+    for(const [signature,removed] of advisorRevocations) {
+        assert.deepEqual(sorted(changes.find(f=>f.signature===signature).grants),
+            sorted(old.get(signature).grants.filter(g=>!removed.includes(g.grantee))),
+            signature+' has only its reviewed advisor revocations');
+    }
     for(const signature of publicRevocations) assert.deepEqual(sorted(changes.find(f=>f.signature===signature).grants),sorted(old.get(signature).grants.filter(g=>g.grantee!=='PUBLIC')),signature+' removes only PUBLIC execution');
     assert.deepEqual(sorted(changes.find(f=>f.signature==='begin_client_mutation_v1(uuid,text,bigint,uuid,text)').grants),sorted(old.get('begin_client_mutation_v1(uuid,text,bigint,uuid,text)').grants.filter(g=>g.grantee!=='service_role')));
     const metadataReader=after.functions.find(f=>f.signature==='get_effective_form_data(bigint)');
