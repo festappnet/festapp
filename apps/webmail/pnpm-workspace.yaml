@@ -3,3 +3,9 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+overrides:
+  '@expo/fingerprint>minimatch': 11.0.12
+  'query-string@7.1.3>decode-uri-component': 0.5.1
+# query-string 7 uses CommonJS and needs the ESM decoder's default export.
+patchedDependencies:
+  query-string@7.1.3: patches/query-string@7.1.3.patch
