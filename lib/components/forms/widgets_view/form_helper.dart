@@ -119,6 +119,11 @@ class FormHelper {
     }
   }
 
+  static String defaultFieldTitle(String? type, {required bool isRequired}) =>
+      type == FormMetadata.fieldTypeContribution && isRequired
+          ? FormStrings.contribution
+          : fieldTypeToLocale(type ?? '');
+
   static String fieldTypeValue(
       BuildContext context, String value, String? fieldType) {
     switch (fieldType) {
@@ -385,19 +390,16 @@ class FormHelper {
       FormHolder formHolder,
       FieldHolder field, {
       ValueChanged<int?>? onContributionLevelChanged,
+      bool showContributionHeading = true,
     }) {
     final bool isRequiredField = field.isRequired;
     switch (field.fieldType) {
       case FormMetadata.fieldTypeContribution:
-        field.title = Utilities.replaceIfNullOrEmpty(
-          field.title,
-          field.isRequired
-              ? FormStrings.contribution
-              : FormStrings.contributionOptionalLabel,
-        );
+        field.title = _contributionTitle(field);
         return buildCardWrapperDesign(
           context: context,
           fieldHolder: field,
+          showHeading: showContributionHeading,
           content: ContributionField(
             field: field,
             controller: formHolder.controller!,
@@ -554,11 +556,37 @@ class FormHelper {
     );
   }
 
+  static String _contributionTitle(FieldHolder field) =>
+      Utilities.replaceIfNullOrEmpty(
+        field.title,
+        defaultFieldTitle(field.fieldType, isRequired: field.isRequired),
+      );
+
+  static Widget buildContributionHeading(
+    BuildContext context,
+    FieldHolder field, {
+    TextAlign textAlign = TextAlign.start,
+  }) => Text.rich(
+    TextSpan(
+      text: _contributionTitle(field),
+      children: [
+        if (field.isRequired)
+          TextSpan(
+            text: ' *',
+            style: TextStyle(color: ThemeConfig.redColor(context)),
+          ),
+      ],
+    ),
+    style: labelTextStyle(context),
+    textAlign: textAlign,
+  );
+
   static Widget buildCardWrapperDesign({
     required BuildContext context,
     required FieldHolder fieldHolder,
     required Widget content,
     bool hasError = false,
+    bool showHeading = true,
   }) {
     final centered = fieldHolder.fieldType == FormMetadata.fieldTypeContribution;
     return Card(
@@ -577,24 +605,16 @@ class FormHelper {
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.start,
           children: [
-            if (centered)
-              Text.rich(
-                TextSpan(
-                  text: fieldHolder.title ?? '',
-                  children: [
-                    if (fieldHolder.isRequired)
-                      TextSpan(
-                        text: ' *',
-                        style: TextStyle(color: ThemeConfig.redColor(context)),
-                      ),
-                  ],
-                ),
-                style: labelTextStyle(context),
-                textAlign: TextAlign.center,
-              )
-            else
-              buildLabel(context, fieldHolder.title ?? '',
-                  isRequired: fieldHolder.isRequired),
+            if (showHeading)
+              if (centered)
+                buildContributionHeading(
+                  context,
+                  fieldHolder,
+                  textAlign: TextAlign.center,
+                )
+              else
+                buildLabel(context, fieldHolder.title ?? '',
+                    isRequired: fieldHolder.isRequired),
             // Optional description rendered via HtmlView if provided
             if (!HtmlHelper.isHtmlEmptyOrNull(fieldHolder.description))
               Column(

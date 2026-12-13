@@ -25,7 +25,7 @@ import '../single_data_grid/single_table_data_grid.dart';
 String newsletterContactsText(String key) => 'NewsletterContacts.$key'.tr();
 
 String newsletterContactsCsv(Iterable<Map<String, dynamic>> contacts) {
-  const headers = [
+  final headers = [
     'email',
     'first_name',
     'last_name',

@@ -558,16 +558,21 @@ void main() {
       expect(contribution.currencyProfiles.keys, ['CZK', 'EUR']);
       final editor = find.byType(ContributionSettingsEditor);
       Finder inline(Finder matching) => find.descendant(of: editor, matching: matching);
-      expect(inline(find.text('Náhled pro kupujícího')), findsOneWidget);
+      expect(inline(find.text('Náhled pro kupujícího')), findsNothing);
+      expect(inline(find.text('Dobrovolný příspěvek')), findsOneWidget);
       expect(inline(find.text('Použít výběr z náhledu jako výchozí')), findsNothing);
       final slider = inline(find.byType(Slider));
       expect(tester.widget<Slider>(slider).max, 200);
       final title = find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.decoration?.labelText == 'Text otázky',
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Dobrovolný příspěvek',
       );
       await tester.enterText(title, 'Podpořte kapelu');
       await tester.pumpAndSettle();
-      expect(inline(find.text('Podpořte kapelu')), findsOneWidget);
+      final heading = inline(find.text('Podpořte kapelu'));
+      expect(heading, findsOneWidget);
+      expect(tester.getTopLeft(heading).dx, tester.getTopLeft(editor).dx);
       final beforePreview = jsonEncode(form.toEditedJson());
       Future<void> tap(Finder target) async {
         await tester.ensureVisible(target);

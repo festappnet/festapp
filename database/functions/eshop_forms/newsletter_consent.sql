@@ -36,11 +36,12 @@ CREATE OR REPLACE FUNCTION public.capture_form_newsletter_consent_internal(
 ) RETURNS void LANGUAGE sql VOLATILE SET search_path=public,extensions AS $$
   INSERT INTO public.form_newsletter_consents(
     order_id,form_id,unit_id,email_digest,consent_version,locale,
-    organizer_revision,organizer_name,privacy_url
+    organizer_revision,organizer_name,privacy_url,activity_consent_version
   )
   SELECT ord.id,f.id,u.id,extensions.digest(lower(btrim(ord.data->>'email')),'sha256'),1,
     CASE WHEN p_choice->>'locale' IN ('cs','de','en','es','pl','sk','uk') THEN p_choice->>'locale' ELSE 'en' END,
-    (identity.value->>'revision')::bigint,identity.value->>'legalName',settings.value->>'privacy_url'
+    (identity.value->>'revision')::bigint,identity.value->>'legalName',settings.value->>'privacy_url',
+    CASE WHEN p_choice->'activityConsentVersion'='1'::jsonb THEN 1 END
   FROM eshop.orders ord
   JOIN public.forms f ON f.id=ord.form
   JOIN public.occasions o ON o.id=f.occasion

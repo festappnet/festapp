@@ -566,9 +566,13 @@
     "cmsPolicyChangedHelp": "Політика змінилася; перевірте налаштування, підтвердьте охоплення та встановіть новий код на сайті."
   },
   "EmailDelivery": {
+    "engagement": "Активність",
+    "allStates": "Усі стани",
     "title": "Email",
     "history": "Email history",
     "state": {
+      "waiting": "Очікує на додавання в чергу",
+      "skipped": "Пропущено",
       "unavailable": "Email status unavailable",
       "pending": "Queued",
       "preparing": "Preparing message",

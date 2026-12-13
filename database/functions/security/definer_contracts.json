@@ -529,6 +529,10 @@
       "signature": "public.verify_organizer_email_sender(uuid,text)",
       "source": "database/functions/organizer_email/provisioning.sql"
     },
+    "043501de04386b2a3f4ffee3f76d9331d0232f2950853d745ce7ba416884baac": {
+      "signature": "public.withdraw_newsletter_activity(text)",
+      "source": "database/functions/newsletter/activity_tracking.sql"
+    },
     "0de0554c40c1f04ad6060bafc0824419dfa3737b17d4e4e5a2036d85d2bea83e": {
       "signature": "public.withdraw_newsletter_consent(text)",
       "source": "database/functions/newsletter/delivery.sql"
@@ -3738,6 +3742,18 @@
     "e50efa7f637dd73aadeae0b4536894d1285f01bc340811917dcb1136154ae675": {
       "signature": "public.update_order_contribution_client_sync_v1(bigint,text,numeric,uuid)",
       "source": "database/functions/eshop_orders/update_order_contribution.sql"
+    },
+    "7dd9632325a2e6d0bfa103ba45b8d3ad4e375e7f8eabfcc58f2678ef8d2b7766": {
+      "signature": "public.newsletter_command(uuid,bigint,text,jsonb)",
+      "source": "database/functions/newsletter/commands.sql"
+    },
+    "c7b489999e62b74b2b2e19f12221b51295acf42603bd2f2deced89c65040fb70": {
+      "signature": "public.newsletter_unit_command(uuid,bigint,text,jsonb)",
+      "source": "database/functions/newsletter/commands.sql"
+    },
+    "c354fb8995d14606a9708a502f5df598f482dce7703d6a3f62ec5fcc0f95cae2": {
+      "signature": "public.can_open_unit_newsletters(bigint)",
+      "source": "database/functions/newsletter/navigation.sql"
     }
   }
 }

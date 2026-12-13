@@ -147,7 +147,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         onPressed: () => showNewsletterCampaigns(
           context,
           occasionId: occasion.id,
-          occasionTitle: occasion.title,
           openForms:
               _root != null &&
                   RightsService.hasCapability(

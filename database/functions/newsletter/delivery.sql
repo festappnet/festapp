@@ -3,16 +3,16 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT EXISTS(
   SELECT 1 FROM public.newsletter_recipients r JOIN public.newsletter_campaigns c ON c.id=r.campaign_id
   JOIN public.newsletter_runs run ON run.id=r.run_id AND run.campaign_id=c.id AND run.actor=p_message.producer_actor
-  JOIN public.occasions o ON o.id=c.occasion AND o.unit=c.unit_id AND o.organization=c.organization
+  LEFT JOIN public.occasions o ON o.id=c.occasion AND o.unit=c.unit_id AND o.organization=c.organization
   JOIN public.newsletter_delivery_activation a ON a.organization=c.organization
   LEFT JOIN public.organizer_email_senders sd ON sd.id=run.sender_id AND sd.unit_id=c.unit_id
      AND sd.verified_at IS NOT NULL AND sd.disabled_at IS NULL AND sd.allow_newsletter
   CROSS JOIN LATERAL (SELECT public.get_verified_unit_identity_internal(c.unit_id) value OFFSET 0) identity
-  WHERE r.id=(p_message.data->>'newsletter_recipient')::uuid AND c.occasion=p_message.occasion
+  WHERE r.id=(p_message.data->>'newsletter_recipient')::uuid AND c.occasion IS NOT DISTINCT FROM p_message.occasion
     AND c.organization=p_message.organization AND c.unit_id=p_message.unit
     AND p_message.expires_at>now() AND c.state<>'stopped'
-    AND public.newsletter_authority_internal(p_message.producer_actor,c.occasion)
-    AND public.newsletter_collection_enabled_internal(o.features)
+    AND public.newsletter_campaign_authority_internal(p_message.producer_actor,c,true)
+    AND (c.occasion IS NULL OR (o.id IS NOT NULL AND public.newsletter_collection_enabled_internal(o.features)))
     AND identity.value->'revision'=run.render_context->'organizerRevision'
     AND to_jsonb(a.generation)=run.render_context->'activationGeneration'
     AND coalesce(to_jsonb(sd.verified_at),'null'::jsonb)=run.render_context->'senderVerifiedAt'
@@ -42,6 +42,10 @@ BEGIN
  PERFORM 1 FROM public.unit_legal_profiles WHERE unit_id=c.unit_id FOR SHARE NOWAIT;
  PERFORM 1 FROM public.newsletter_delivery_activation WHERE organization=c.organization FOR SHARE NOWAIT;
  PERFORM 1 FROM public.unit_users WHERE unit=c.unit_id AND "user"=p_message.producer_actor FOR SHARE NOWAIT;
+ PERFORM 1 FROM public.forms f JOIN public.occasions o ON o.id=f.occasion
+  JOIN public.occasion_users ou ON ou.occasion=o.id AND ou."user"=p_message.producer_actor
+  WHERE f.id=ANY(c.form_ids) AND o.unit=c.unit_id
+  ORDER BY f.id FOR SHARE OF f,o,ou NOWAIT;
  PERFORM 1 FROM public.occasion_users WHERE occasion=c.occasion AND "user"=p_message.producer_actor FOR SHARE NOWAIT;
  PERFORM 1 FROM public.organizer_email_senders WHERE id=(SELECT sender_id FROM public.newsletter_runs WHERE id=r.run_id) FOR SHARE NOWAIT;
  IF r.external_id IS NOT NULL THEN
@@ -66,6 +70,7 @@ BEGIN
  SELECT * INTO STRICT run FROM public.newsletter_runs WHERE id=r.run_id;
  RETURN run.render_context||jsonb_build_object(
    'content',run.content,'test',r.test,
+   'activityAllowed',public.newsletter_activity_allowed_internal(m),
    'token',CASE WHEN NOT r.test THEN public.newsletter_token_internal(r.id) END,
    'customSender',run.sender_id IS NOT NULL,
    'senderChallenge',(SELECT challenge FROM public.organizer_email_senders WHERE id=run.sender_id));

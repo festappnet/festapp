@@ -818,9 +818,13 @@
     "emailBankUnsupported": "Pre banku tohto účtu zatiaľ nie je dostupné prepojenie bankových e-mailov. Účet môžete používať na ručnú evidenciu platieb."
   },
   "EmailDelivery": {
+    "engagement": "Aktivita",
+    "allStates": "Všetky stavy",
     "title": "Email",
     "history": "Email history",
     "state": {
+      "waiting": "Čaká na zaradenie",
+      "skipped": "Preskočené",
       "unavailable": "Email status unavailable",
       "pending": "Queued",
       "preparing": "Preparing message",

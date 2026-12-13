@@ -282,9 +282,13 @@
     "verifiedOn": "Ověřeno"
   },
   "EmailDelivery": {
+    "engagement": "Aktivita",
+    "allStates": "Všechny stavy",
     "title": "E-mail",
     "history": "Historie e-mailů",
     "state": {
+      "waiting": "Čeká na zařazení",
+      "skipped": "Přeskočeno",
       "unavailable": "Stav e-mailu není k dispozici",
       "pending": "Čeká na odeslání",
       "preparing": "Připravujeme zprávu",

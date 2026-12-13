@@ -1,5 +1,4 @@
 import 'package:fstapp/components/blueprint/blueprint_layout_contract.dart';
-import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/components/forms/models/form_bundle.dart';
 import 'package:festapp_core/forms.dart';
 import 'package:collection/collection.dart';
@@ -97,6 +96,7 @@ class FormEditBundle {
     final state = Map<String, dynamic>.from(response['authoring'] as Map);
     final bundle = FormEditBundle.fromData({
       'form': {
+        'measurement_status': original.definition.measurementStatus,
         ...Map<String, dynamic>.from(state['form']),
         'key': original.definition.key,
         'link': response['link'],
@@ -282,6 +282,7 @@ class DbForms {
     final patch = form.savePatch(
       replacePaymentSelection: paymentSelectionChanged,
     );
+    var paymentMethodPolicy = form.paymentMethodPolicy;
     Map<String, dynamic> response;
     try {
       response = await commands.save(patch.request(form.aggregateVersion));
@@ -297,23 +298,13 @@ class DbForms {
           !latest.accepts(patch)) {
         rethrow;
       }
+      paymentMethodPolicy = latest.paymentMethodPolicy;
       response = await commands.save(patch.request(latest.aggregateVersion));
     }
     final saved = FormEditBundle.fromSave(form, response).form;
-    saved.paymentMethodPolicy = form.paymentMethodPolicy;
-    // The receipt owns the saved form. This read refreshes live policy only.
-    try {
-      final current = await getFormForEdit(saved.definition.link!);
-      if (current != null &&
-          current.form.definition.id == saved.definition.id) {
-        saved.paymentMethodPolicy = current.form.paymentMethodPolicy;
-        saved.definition = saved.definition.copyWith(
-          measurementStatus: current.form.definition.measurementStatus,
-        );
-      }
-    } catch (error) {
-      AppLogger.error('Could not refresh form policy after save: $error');
-    }
+    // Payment policy belongs to the unit/organization; form saves validate it
+    // on the server. The receipt already includes the form's measurement status.
+    saved.paymentMethodPolicy = paymentMethodPolicy;
     saved.acceptSaveBaseline();
     return saved;
   }

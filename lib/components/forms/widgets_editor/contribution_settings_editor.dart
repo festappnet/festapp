@@ -71,6 +71,7 @@ class _ContributionSettingsEditorState
     );
 
     return _BuyerPreview(
+      useFieldHeading: true,
       field: widget.field,
       settings: settings,
       currency: currency,
@@ -633,6 +634,7 @@ class _BuyerPreview extends StatefulWidget {
     required this.field,
     required this.currency,
     this.actions = const [],
+    this.useFieldHeading = false,
     this.currencyStatus,
     this.currencyAction,
     this.valid = true,
@@ -657,6 +659,7 @@ class _BuyerPreview extends StatefulWidget {
   final FormFieldDefinition field;
   final String currency;
   final List<Widget> actions;
+  final bool useFieldHeading;
   final String? currencyStatus;
   final Widget? currencyAction;
   final bool valid;
@@ -700,10 +703,13 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12,
           children: [
-            Text(
-              FormStrings.contributionPreview,
-              style: theme.textTheme.titleMedium,
-            ),
+            if (widget.useFieldHeading)
+              FormHelper.buildContributionHeading(context, field)
+            else
+              Text(
+                FormStrings.contributionPreview,
+                style: theme.textTheme.titleMedium,
+              ),
             ...widget.actions,
           ],
         ),
@@ -739,6 +745,7 @@ class _BuyerPreviewState extends State<_BuyerPreview> {
             controller.globalKey,
             holder,
             field,
+            showContributionHeading: !widget.useFieldHeading,
             onContributionLevelChanged: widget.onSetDefault == null
                 ? null
                 : (level) => setState(() => selectedLevel = level),

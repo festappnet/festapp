@@ -27,6 +27,7 @@ const operationPermissionMessages = new Map([
 ]);
 // Domain outcomes whose remedy is not obvious from the code alone.
 const outcomeMessages = new Map([
+    ['CONTRIBUTION_EDIT_UNAVAILABLE', () => 'This order does not have an editable contribution. Read the order and check its permitted actions before making further changes.'],
     ['IMAGE_UPLOAD_REJECTED', () => 'The image service rejected the file. Check its format, size and available storage.'],
     ['IMAGE_UPLOAD_OUTCOME_UNKNOWN', () => 'The image service may have stored the file. Check the occasion before uploading it again.'],
     ['APPROVAL_REQUEST_LIMITED', error => error.retryable

@@ -82,7 +82,7 @@ export const MCP_PERMISSIONS = Object.freeze({
     'festapp:waitlist:accept': {label:'waitlistAccept',operations:['waitlist.previewAccept','waitlist.accept'],requires:['festapp:waitlist:write','festapp:orders:create']},
     'festapp:waitlist:read': {label:'waitlistRead',operations:['waitlist.detail'],requires:['festapp:orders:read']},
     'festapp:waitlist:write': {label:'waitlistWrite',operations:['waitlist.proposal','waitlist.send','waitlist.cancel','waitlist.decline','waitlist.withdraw'],requires:['festapp:waitlist:read','festapp:orders:read']},
-    'festapp:orders:read': { label: 'ordersRead', operations: ['orders.report', 'orders.list', 'orders.inspect', 'orders.productUnits', 'orders.registrationProducts'], requires: [] },
+    'festapp:orders:read': { label: 'ordersRead', operations: ['orders.report', 'orders.list', 'orders.inspect', 'orders.contribution.inspect', 'orders.productUnits', 'orders.registrationProducts'], requires: [] },
     [ORDER_CONTACTS_SCOPE]: { label: 'orderContactsRead', operations: ['orders.contacts'], requires: ['festapp:orders:read'], personalData: true },
     'festapp:order-responses:read': { label: 'orderResponsesRead', operations: ['orders.responses'], requires: ['festapp:orders:read'], personalData: true },
     'festapp:orders:write': { label: 'ordersWrite', operations: ['orders.update', 'orders.cancel'], requires: ['festapp:orders:read'] },

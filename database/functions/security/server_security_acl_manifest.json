@@ -70,6 +70,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.withdraw_newsletter_activity(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.withdraw_newsletter_consent(text)": {
       "anon": false,
       "authenticated": false,
@@ -4169,6 +4174,16 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.newsletter_unit_command(uuid,bigint,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.can_open_unit_newsletters(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4183,6 +4198,7 @@
     "database/functions/organizer_email/settings.sql",
     "database/functions/organizer_email/provisioning.sql",
     "database/functions/newsletter/delivery.sql",
+    "database/functions/newsletter/activity_tracking.sql",
     "database/functions/newsletter/commands.sql",
     "database/functions/eshop_forms/newsletter_consent.sql",
     "database/functions/eshop_orders/registration_revision.sql",

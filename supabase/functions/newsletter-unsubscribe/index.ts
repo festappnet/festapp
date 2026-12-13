@@ -52,11 +52,48 @@ const labels: Record<string, [string, string, string, string]> = {
     "Посилання для відписки недоступне.",
   ],
 };
+const activityLabels: Record<string, [string, string, string]> = {
+  en: ["Newsletter activity tracking", "Disable tracking", "Tracking disabled"],
+  cs: [
+    "Měření aktivity u newsletteru",
+    "Vypnout měření",
+    "Měření bylo vypnuto",
+  ],
+  sk: [
+    "Meranie aktivity v newsletteri",
+    "Vypnúť meranie",
+    "Meranie bolo vypnuté",
+  ],
+  de: [
+    "Aktivitätsmessung im Newsletter",
+    "Messung deaktivieren",
+    "Messung deaktiviert",
+  ],
+  es: [
+    "Seguimiento de actividad del boletín",
+    "Desactivar el seguimiento",
+    "Seguimiento desactivado",
+  ],
+  pl: [
+    "Pomiar aktywności w newsletterze",
+    "Wyłącz pomiar",
+    "Pomiar został wyłączony",
+  ],
+  uk: [
+    "Відстеження активності в розсилці",
+    "Вимкнути відстеження",
+    "Відстеження вимкнено",
+  ],
+};
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const requested = url.searchParams.get("lang") ?? "en";
   const lang = Object.hasOwn(labels, requested) ? requested : "en";
-  const [title, button, done, unavailable] = labels[lang];
+  // Keep the older URLs valid for messages that already went out.
+  const activity = url.searchParams.get("scope") === "activity";
+  const [title, button, done] = activity ? activityLabels[lang] : labels[lang];
+  const unavailable = labels[lang][3];
+  const field = activity ? "Activity-Opt-Out" : "List-Unsubscribe";
   const page = (status: number, body: string) =>
     new Response(
       `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Newsletter</title><main>${body}</main></html>`,
@@ -73,7 +110,7 @@ Deno.serve(async (req) => {
   if (req.method === "GET") {
     return page(
       200,
-      `<h1>${title}</h1><form method="post"><button name="List-Unsubscribe" value="One-Click">${button}</button></form>`,
+      `<h1>${title}</h1><form method="post"><button name="${field}" value="One-Click">${button}</button></form>`,
     );
   }
   if (req.method !== "POST") return page(405, "<p>Method unavailable.</p>");
@@ -99,12 +136,15 @@ Deno.serve(async (req) => {
     }
     const form = await new Response(body, { headers: { "Content-Type": type } })
       .formData();
-    if (form.get("List-Unsubscribe") !== "One-Click") {
+    if (form.get(field) !== "One-Click") {
       return page(400, "<p>Invalid unsubscribe request.</p>");
     }
-    const { error } = await supabaseAdmin.rpc("withdraw_newsletter_consent", {
-      p_token: token,
-    });
+    const { error } = await supabaseAdmin.rpc(
+      activity ? "withdraw_newsletter_activity" : "withdraw_newsletter_consent",
+      {
+        p_token: token,
+      },
+    );
     if (error) return page(503, "<p>Please try again later.</p>");
     return page(200, `<h1>${done}</h1>`);
   } catch {

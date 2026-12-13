@@ -68,16 +68,49 @@ class EmailPreviewHtml extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     String css(Color color) =>
         '#${color.toARGB32().toRadixString(16).substring(2)}';
-    final background = preserveMessageColors ? Colors.white : colors.surface;
-    final foreground =
-        preserveMessageColors ? const Color(0xff202124) : colors.onSurface;
-    final defaultLink =
-        preserveMessageColors ? const Color(0xff1a4c86) : colors.primary;
+    final document = parser.parse(html);
+    final darkOverrides =
+        preserveMessageColors &&
+        Theme.of(context).brightness == Brightness.dark;
+    final darkColorDeclaration = RegExp(
+      r'^(color|background-color|border(?:-top|-right|-bottom|-left)?-color):#[0-9a-f]{6}$',
+      caseSensitive: false,
+    );
+    Iterable<String> darkStyles(String? value) => (value ?? '')
+        .split(';')
+        .map((declaration) => declaration.trim())
+        .where(darkColorDeclaration.hasMatch);
+    final canvasStyles = darkOverrides
+        ? darkStyles(document.body?.attributes['data-festapp-dark-style'])
+        : const <String>[];
+    Color canvasColor(String property, Color fallback) {
+      for (final declaration in canvasStyles) {
+        if (declaration.startsWith('$property:#')) {
+          return Color(
+            0xff000000 |
+                int.parse(
+                  declaration.substring(property.length + 2),
+                  radix: 16,
+                ),
+          );
+        }
+      }
+      return fallback;
+    }
+
+    final background = preserveMessageColors
+        ? canvasColor('background-color', Colors.white)
+        : colors.surface;
+    final foreground = preserveMessageColors
+        ? canvasColor('color', const Color(0xff202124))
+        : colors.onSurface;
+    final defaultLink = preserveMessageColors
+        ? const Color(0xff1a4c86)
+        : colors.primary;
     final plainColor = RegExp(
       r'^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,% /]+\))$',
       caseSensitive: false,
     );
-    final document = parser.parse(html);
     for (final element in document.querySelectorAll('*')) {
       final styles = (element.attributes['style'] ?? '').split(';');
       final isButton = element.localName == 'a' &&
@@ -128,6 +161,8 @@ class EmailPreviewHtml extends StatelessWidget {
       if (isButton && !preserveMessageColors) {
         displayStyles.add('color: ${css(colors.onPrimary)}');
       }
+      final darkStyle = element.attributes.remove('data-festapp-dark-style');
+      if (darkOverrides) displayStyles.addAll(darkStyles(darkStyle));
       element.attributes['style'] = displayStyles.join(';');
       element.attributes.remove('bgcolor');
       element.attributes.remove('color');

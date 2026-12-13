@@ -219,8 +219,7 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     const publicClient = clientPolicy(config, publicPolicy.id);
     assert.equal(publicClient.dataProfile, 'order-summary');
     assert.deepEqual(publicClient.allowedScopes, privateReader.allowedScopes);
-    assert.deepEqual(publicClient.allowedOperations, privateReader.allowedOperations.filter(id => id !== 'orders.productUnits'));
-    assert(!publicClient.allowedOperations.includes('orders.productUnits'));
+    assert.deepEqual(publicClient.allowedOperations, privateReader.allowedOperations.filter(id => !['orders.productUnits', 'orders.contribution.inspect'].includes(id)));
     const packageConfig = await readPolicy('mcp.json');
     const auth = packageConfig.mcpServers.festapp.extensions['com.openai'].auth;
     assert.equal(auth.client.clientId, publicPolicy.id);
@@ -234,8 +233,8 @@ test('ChatGPT operator and reader registrations preserve independent permission 
     assert(publicCatalog.catalog.every(tool => tool.domainReadOnly));
 });
 
-test('purchased product units require an operator profile and orders-read scope on HTTP and MCP', () => {
-    const operation = 'orders.productUnits';
+for (const operation of ['orders.productUnits', 'orders.contribution.inspect']) test(
+    operation + ' requires an operator profile and orders-read scope on HTTP and MCP', () => {
     for (const transport of ['api', 'mcp']) {
         const scopes = [READ_SCOPE, 'festapp:orders:read'];
         const registered = (dataProfile, allowedScopes) => {

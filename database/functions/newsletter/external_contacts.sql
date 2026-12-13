@@ -79,7 +79,7 @@ CREATE OR REPLACE FUNCTION public.newsletter_external_command_internal(
  p_actor uuid,p_unit bigint,p_identity jsonb,p_action text,p_input jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE v_offset integer; query text; v_digest bytea; v_revision bigint:=(p_identity->>'revision')::bigint;
- added integer:=0; row_data jsonb; address text; proof text; consent_time timestamptz; given_name text; family_name text;
+ added integer:=0; activity_updated integer:=0; row_data jsonb; address text; proof text; consent_time timestamptz; given_name text; family_name text;
  export_after uuid; export_as_of timestamptz;
 BEGIN
  IF p_action='contacts' THEN
@@ -87,12 +87,12 @@ BEGIN
   query:=lower(btrim(coalesce(p_input->>'search','')));
   IF v_offset<0 OR length(query)>254 THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
   RETURN (WITH matches AS MATERIALIZED (
-    SELECT id,email,first_name,last_name,source,consented_at FROM public.newsletter_external_eligible_internal(p_unit,p_identity)
+    SELECT id,email,first_name,last_name,source,consented_at,activity_consented_at,activity_consent_source FROM public.newsletter_external_eligible_internal(p_unit,p_identity)
     WHERE strpos(lower(email),query)>0
        OR strpos(lower(concat_ws(' ',first_name,last_name)),query)>0
        OR strpos(lower(concat_ws(' ',last_name,first_name)),query)>0
    ) SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),'contacts',
-     coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,
+     coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,'activityConsentedAt',activity_consented_at,'activityConsentSource',activity_consent_source,
       'firstName',first_name,'lastName',last_name)
       ORDER BY lower(email),id),'[]')) FROM (SELECT * FROM matches ORDER BY lower(email),id LIMIT 100 OFFSET v_offset) page);
  ELSIF p_action='exportContacts' THEN
@@ -106,9 +106,9 @@ BEGIN
   END IF;
   -- Keep the import cutoff stable and recheck withdrawals on every page.
   RETURN (SELECT jsonb_build_object('asOf',export_as_of,'contacts',
-   coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,
+   coalesce(jsonb_agg(jsonb_build_object('id',id,'email',email,'source',source,'consentedAt',consented_at,'activityConsentedAt',activity_consented_at,'activityConsentSource',activity_consent_source,
     'firstName',first_name,'lastName',last_name) ORDER BY id),'[]'))
-   FROM (SELECT id,email,first_name,last_name,source,consented_at
+   FROM (SELECT id,email,first_name,last_name,source,consented_at,activity_consented_at,activity_consent_source
     FROM public.newsletter_external_eligible_internal(p_unit,p_identity) e
     WHERE e.imported_at<=export_as_of AND (export_after IS NULL OR e.id>export_after)
     ORDER BY e.id LIMIT 100) page);
@@ -149,17 +149,40 @@ BEGIN
   END IF;
   given_name:=public.newsletter_contact_name_internal(row_data->'firstName');
   family_name:=public.newsletter_contact_name_internal(row_data->'lastName');
+  IF row_data ? 'activityConsentedAt' OR row_data ? 'activityConsentSource' THEN
+   IF row_data->'activityConsentVersion' IS DISTINCT FROM '1'::jsonb
+    OR jsonb_typeof(row_data->'activityConsentSource') IS DISTINCT FROM 'string'
+    OR length(btrim(row_data->>'activityConsentSource')) NOT BETWEEN 1 AND 200
+    OR jsonb_typeof(row_data->'activityConsentedAt') IS DISTINCT FROM 'string'
+    OR row_data->>'activityConsentedAt' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?Z$'
+    OR (row_data->>'activityConsentedAt')::timestamptz>clock_timestamp() THEN
+    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+   END IF;
+  END IF;
   consent_time:=(row_data->>'consentedAt')::timestamptz;
   IF consent_time>clock_timestamp() THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
   v_digest:=extensions.digest(lower(address),'sha256');
   PERFORM pg_advisory_xact_lock(public.newsletter_recipient_lock_key_internal(p_unit,v_digest));
   IF EXISTS(SELECT FROM public.newsletter_optouts WHERE unit_id=p_unit AND email_digest=v_digest)
      OR EXISTS(SELECT FROM public.email_suppressions WHERE recipient=lower(address)) THEN CONTINUE; END IF;
-  INSERT INTO public.newsletter_external_contacts(unit_id,organizer_revision,email,first_name,last_name,consented_at,source,imported_by)
-   VALUES(p_unit,v_revision,address,given_name,family_name,consent_time,proof,p_actor) ON CONFLICT DO NOTHING;
-  IF FOUND THEN added:=added+1; END IF;
+  INSERT INTO public.newsletter_external_contacts(unit_id,organizer_revision,email,first_name,last_name,consented_at,source,imported_by,
+   activity_consented_at,activity_consent_source,activity_consent_version)
+   VALUES(p_unit,v_revision,address,given_name,family_name,consent_time,proof,p_actor,
+    (row_data->>'activityConsentedAt')::timestamptz,btrim(row_data->>'activityConsentSource'),
+    CASE WHEN row_data?'activityConsentedAt' THEN 1 END) ON CONFLICT DO NOTHING;
+  IF FOUND THEN
+   added:=added+1;
+  ELSIF row_data?'activityConsentedAt' THEN
+   UPDATE public.newsletter_external_contacts e
+    SET activity_consented_at=(row_data->>'activityConsentedAt')::timestamptz,
+     activity_consent_source=btrim(row_data->>'activityConsentSource'),activity_consent_version=1
+    WHERE e.unit_id=p_unit AND e.organizer_revision=v_revision AND e.email_digest=v_digest
+     AND (row_data->>'activityConsentedAt')::timestamptz>coalesce(e.activity_consented_at,'-infinity'::timestamptz);
+   IF FOUND THEN activity_updated:=activity_updated+1; END IF;
+  END IF;
  END LOOP;
- RETURN jsonb_build_object('added',added,'skipped',jsonb_array_length(p_input->'contacts')-added);
+ RETURN jsonb_build_object('added',added,'skipped',jsonb_array_length(p_input->'contacts')-added-activity_updated)
+  ||CASE WHEN activity_updated>0 THEN jsonb_build_object('activityUpdated',activity_updated) ELSE '{}'::jsonb END;
 EXCEPTION WHEN data_exception THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
 END $$;
 REVOKE ALL ON FUNCTION public.newsletter_external_command_internal(uuid,bigint,jsonb,text,jsonb)

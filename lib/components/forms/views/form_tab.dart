@@ -1,3 +1,4 @@
+import 'package:festapp_core/forms.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/router_service.dart';
 import 'package:fstapp/components/forms/models/form_bundle.dart';
@@ -113,6 +114,23 @@ class _FormDetailPageState extends State<FormDetailPage> {
     }
   }
 
+  void _acceptSavedForm(FormDefinition saved) {
+    final link = _canonicalFormLink ?? widget.formLink;
+    if (saved.link != link) return;
+    final index = _forms.indexWhere(
+      (form) => form.definition.link == link && form.definition.id == saved.id,
+    );
+    if (index < 0 || _forms[index].definition.title == saved.title) return;
+
+    final listed = _forms[index];
+    setState(() {
+      _forms = List.of(_forms);
+      _forms[index] = listed.withDefinition(
+        listed.definition.copyWith(title: saved.title),
+      );
+    });
+  }
+
   void _back() {
     RetainedDraftGuard.instance.leaveOwner(
       context,
@@ -144,7 +162,7 @@ class _FormDetailPageState extends State<FormDetailPage> {
     return FormRouteScope(
       identity: _canonicalFormLink ?? widget.formLink,
       onDeleted: _back,
-      onUpdated: _load,
+      onSaved: _acceptSavedForm,
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
@@ -298,12 +316,12 @@ class _FormDetailPageState extends State<FormDetailPage> {
 class FormRouteScope extends InheritedWidget {
   final String identity;
   final VoidCallback onDeleted;
-  final VoidCallback onUpdated;
+  final ValueChanged<FormDefinition> onSaved;
   const FormRouteScope(
       {super.key,
       required this.identity,
       required this.onDeleted,
-      required this.onUpdated,
+      required this.onSaved,
       required super.child});
   static FormRouteScope of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FormRouteScope>()!;
@@ -350,7 +368,7 @@ class FormEditorPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = FormRouteScope.of(context);
     return FormEditorContent(
-        formLink: scope.identity, onDataUpdated: scope.onUpdated);
+        formLink: scope.identity, onSaved: scope.onSaved);
   }
 }
 
@@ -363,7 +381,7 @@ class FormSettingsPage extends StatelessWidget {
     return FormSettingsContent(
         formLink: scope.identity,
         onActionCompleted: scope.onDeleted,
-        onDataUpdated: scope.onUpdated,
+        onSaved: scope.onSaved,
         onOpenEditor: () => context.tabsRouter.navigate(const FormEditorRoute()));
   }
 }
@@ -377,7 +395,7 @@ class FormDesignPage extends StatelessWidget {
     return FormDesignContent(
         formLink: scope.identity,
         onActionCompleted: scope.onDeleted,
-        onDataUpdated: scope.onUpdated);
+        onSaved: scope.onSaved);
   }
 }
 

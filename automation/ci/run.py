@@ -87,7 +87,10 @@ def inventory():
     actual={str(path.relative_to(ROOT)) for path in (ROOT/'database/tests').rglob('*_test.sql')}
     expected=set(CONTRACT['sqlInventory']['knownTests'])
     paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],cwd=ROOT,text=True).splitlines()
-    current={path for path in paths if (ROOT/path).is_file() and path.startswith(('database/tests/','web_client/tests/','automation/tests/','supabase/functions/','test/','test_dart/','tools/festapp/test/','integrations/')) and path.endswith(('_test.sql','.test.js','.test.mjs','_test.ts','_test.dart'))}
+    roots=('database/tests/', 'web_client/tests/', 'automation/tests/', 'supabase/functions/',
+           'test/', 'test_dart/', 'tools/festapp/test/', 'integrations/', 'packages/festapp_core/test/')
+    suffixes=('_test.sql', '.test.js', '.test.mjs', '_test.ts', '_test.dart')
+    current={path for path in paths if path.startswith(roots) and path.endswith(suffixes) and (ROOT/path).is_file()}
     recorded=set(CONTRACT['knownTestInputs'])
     if current!=recorded:
         raise ValueError('Test inventory ownership changed. New: '+str(sorted(current-recorded))+'; removed: '+str(sorted(recorded-current)))

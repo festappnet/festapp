@@ -287,6 +287,23 @@ class MirrorContractTest(unittest.TestCase):
             with patch.object(runner,'ROOT',root),patch.object(runner,'CONTRACT',contract):runner.inventory()
             self.assertIn('old.test.js',subprocess.check_output(['git','ls-files'],cwd=root,text=True))
 
+    def test_inventory_requires_registration_of_core_package_tests(self):
+        relative = 'packages/festapp_core/test/forms/new_test.dart'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            test = root / relative
+            test.parent.mkdir(parents=True)
+            test.touch()
+            contract = {'sqlInventory': {'knownTests': []}, 'knownTestInputs': []}
+            with patch.object(runner, 'ROOT', root), patch.object(runner, 'CONTRACT', contract):
+                with self.assertRaisesRegex(ValueError, 'New:.*' + relative):
+                    runner.inventory()
+                test.unlink()
+                contract['knownTestInputs'].append(relative)
+                with self.assertRaisesRegex(ValueError, 'removed:.*' + relative):
+                    runner.inventory()
+
     def test_semantic_cases_require_an_executed_root_or_documented_move(self):
         contract={'steps':{'ticket-client':{'script':'fvm flutter test test/ci.dart'}}}
         manifest={'ci_cases':{'ticket-client':[['test/local_only.dart','new case',False,1]]},

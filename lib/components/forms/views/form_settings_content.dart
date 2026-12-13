@@ -5,6 +5,7 @@ import 'package:fstapp/services/exception_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../newsletter/newsletter_dialog.dart';
+import '../../newsletter/newsletter_navigation.dart';
 import '../../occasion_settings/occasion_feature_navigation.dart';
 import '../form_payment_timing.dart';
 import 'payment_timing_overview.dart';
@@ -74,7 +75,7 @@ class FormSettingsContent extends StatefulWidget {
   final Future<FormEditBundle?> Function(String)? loadBundle;
   final Future<void> Function(FormEditorDraft)? saveForm;
   final VoidCallback? onActionCompleted;
-  final VoidCallback? onDataUpdated;
+  final ValueChanged<FormDefinition>? onSaved;
   final VoidCallback? onOpenEditor;
   const FormSettingsContent({
     super.key,
@@ -84,7 +85,7 @@ class FormSettingsContent extends StatefulWidget {
     this.loadPaymentRecipient,
     this.bankConnectionChanges,
     this.onActionCompleted,
-    this.onDataUpdated,
+    this.onSaved,
     this.onOpenEditor,
     this.loadBundle,
     this.saveForm,
@@ -449,7 +450,8 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     _acceptForm(bundle?.form);
   }
 
-  void _acceptForm(FormEditorDraft? form) {
+  void _acceptForm(FormEditorDraft? form, {bool retainRecipient = false}) {
+    final previousRecipientScope = _paymentRecipientScope;
     _paymentSelectionChanged = false;
     if (form != null) {
       _form = form;
@@ -473,12 +475,10 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
                   _availableProviders.firstOrNull)
               ?.connector
               .id;
-      _paymentReadGeneration++;
-      _paymentRecipient = null;
-      _paymentRecipientFailed = false;
-      _paymentRecipientLoaded = false;
-      _paymentRecipientLoading = false;
-      _loadRecipientIfNeeded();
+      if (!retainRecipient || previousRecipientScope != _paymentRecipientScope) {
+        _resetPaymentRecipient();
+        _loadRecipientIfNeeded();
+      }
 
       final newsletter = _form!.definition.data?[FormMetadata.metaNewsletter];
       _newsletterEnabled = newsletter is Map && newsletter['enabled'] == true;
@@ -732,32 +732,29 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
         );
       }
       if (!mounted || generation != _formReadGeneration) return;
-      _form = saved;
-      _savedLink = saved.definition.link;
+      final savedLink = saved.definition.link;
       ToastHelper.Show(
         currentContext,
-        "${CommonStrings.saved}: ${_form?.definition.title ?? ""}",
+        "${CommonStrings.saved}: ${saved.definition.title ?? ""}",
         severity: ToastSeverity.Ok,
       );
-      final renamed = _formLink != _form!.definition.link;
+      final renamed = _formLink != savedLink;
       if (renamed) {
-        setState(() {
-          _formLink = _form!.definition.link;
-        });
+        _formLink = savedLink;
       }
-      _acceptForm(_form);
+      _acceptForm(saved, retainRecipient: !renamed);
       if (renamed && mounted) {
         context.router.markUrlStateForReplace();
         await context.router.navigate(
           FormDetailRoute(
-            formLink: _form!.definition.link!,
+            formLink: savedLink!,
             children: [
               const FormTabsRoute(children: [FormSettingsRoute()]),
             ],
           ),
         );
       } else {
-        widget.onDataUpdated?.call();
+        widget.onSaved?.call(saved.definition);
       }
     } catch (e) {
       if (!mounted || generation != _formReadGeneration) return;
@@ -1010,14 +1007,27 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
     }
   }
 
+  // A save can reuse an existing or in-flight read for the same payment setup.
+  (int?, int?, String?, String?, bool) get _paymentRecipientScope => (
+    _paymentUnitId,
+    _form?.definition.occasionId,
+    _providerId,
+    _paymentConnectionId,
+    _cashEnabled,
+  );
+
+  void _resetPaymentRecipient() {
+    _paymentReadGeneration++;
+    _paymentRecipient = null;
+    _paymentRecipientLoaded = false;
+    _paymentRecipientFailed = false;
+    _paymentRecipientLoading = false;
+  }
+
   void _selectPaymentProvider(String id) {
     setState(() {
       _providerId = id;
-      _paymentRecipient = null;
-      _paymentRecipientLoaded = false;
-      _paymentRecipientFailed = false;
-      _paymentRecipientLoading = false;
-      _paymentReadGeneration++;
+      _resetPaymentRecipient();
     });
     _loadRecipientIfNeeded();
   }
@@ -1925,17 +1935,14 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
-              onPressed: () => showDialog<void>(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => NewsletterDialog(
-                  occasionId: definition.occasionId!,
-                  openFormsLabel: FormStrings.formSettingsTitle,
-                  // This dialog already overlays the expanded newsletter section.
-                  openForms: () async {
-                    if (mounted) _newsletterSection.expand();
-                  },
-                ),
+              onPressed: () => showNewsletterCampaigns(
+                context,
+                occasionId: definition.occasionId!,
+                initialFormId: definition.id,
+                openFormsLabel: FormStrings.formSettingsTitle,
+                openForms: () async {
+                  if (mounted) _newsletterSection.expand();
+                },
               ),
               child: Text(newsletterText('title')),
             ),

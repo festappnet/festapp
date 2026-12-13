@@ -53,7 +53,7 @@ BEGIN
    OR NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r
     JOIN public.newsletter_runs run ON run.id=r.run_id
     JOIN public.newsletter_campaigns c ON c.id=r.campaign_id AND c.id=run.campaign_id
-    WHERE r.id=(p_data->>'newsletter_recipient')::uuid AND c.occasion=v_occ
+    WHERE r.id=(p_data->>'newsletter_recipient')::uuid AND c.occasion IS NOT DISTINCT FROM v_occ
       AND c.organization=v_org AND c.unit_id=v_unit AND run.actor=(p_context->>'actor_id')::uuid
       AND run.expires_at=p_expires AND r.email_digest=extensions.digest(lower(p_recipient),'sha256'))
  ) THEN RAISE EXCEPTION 'email_recipient_scope_mismatch'; END IF;
@@ -491,7 +491,12 @@ BEGIN
   END IF;
  ELSE
   UPDATE public.email_attempts SET state='sending',began_at=now() WHERE attempt_id=p_attempt;
-  UPDATE public.email_messages SET workflow_state='sending',attempt_count=attempt_count+1 WHERE id=v_row.id;
+  UPDATE public.email_messages SET workflow_state='sending',attempt_count=attempt_count+1,
+   tracking_policy=CASE WHEN v_row.message_kind<>'newsletter' THEN tracking_policy
+    WHEN v_row.post_action->>'tracking_policy' IN ('open','engagement')
+     AND public.newsletter_activity_allowed_internal(v_row) THEN v_row.post_action->>'tracking_policy'
+    ELSE 'disabled' END
+   WHERE id=v_row.id RETURNING tracking_policy INTO v_row.tracking_policy;
  END IF;
  RETURN jsonb_build_object('disposition','send','message',to_jsonb(v_row));
  EXCEPTION WHEN SQLSTATE 'PN001' THEN

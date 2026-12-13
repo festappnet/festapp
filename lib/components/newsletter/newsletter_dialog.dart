@@ -10,6 +10,8 @@ import 'package:uuid/uuid.dart';
 
 import '../_shared/common_strings.dart';
 import '../_shared/editor_action_bar.dart';
+import '../email_delivery/email_delivery_history.dart';
+import '../email_delivery/email_delivery_strings.dart';
 import '../email_templates/db_email_templates.dart';
 import '../email_templates/email_authoring_provider.dart';
 import '../email_templates/email_preview_html.dart';
@@ -33,18 +35,20 @@ String newsletterText(String key) => 'NewsletterCampaign.$key'.tr();
 
 class NewsletterDialog extends StatefulWidget {
   const NewsletterDialog({
-    required this.occasionId,
+    this.occasionId,
     this.unitId,
+    this.initialFormId,
     this.occasionTitle,
     this.command,
     this.openForms,
     this.openFormsLabel,
     super.key,
-  });
-  final int occasionId;
+  }) : assert(occasionId != null || unitId != null);
+  final int? occasionId;
   final Future<void> Function()? openForms;
   final String? openFormsLabel;
   final int? unitId;
+  final int? initialFormId;
   final String? occasionTitle;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? command;
 
@@ -103,6 +107,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Timer? _statusTimer;
   int _statusGeneration = 0;
   bool _checkingStatus = false;
+  bool _deliveryHistoryOpen = false;
   String? _testState;
 
   static const _activeDelivery = {
@@ -119,6 +124,19 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       (_campaign['counts'] as Map<String, dynamic>?) ?? const {};
 
   bool get _testInFlight => _activeDelivery.contains(_testState);
+
+  bool get _canStop =>
+      _campaign['state'] == 'queued' &&
+      (_campaign['canStop'] as bool? ??
+          _deliveryCounts.keys.any(
+            const {
+              'waiting',
+              'pending',
+              'retry_wait',
+              'preparing',
+              'blocked',
+            }.contains,
+          ));
 
   bool get _campaignInFlight =>
       !_draft && _deliveryCounts.keys.any(_activeDelivery.contains);
@@ -149,23 +167,35 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     }}',
   );
 
+  bool get _needsAudience =>
+      _draft && !_dirty && _eligibleIds.isEmpty && (_externalCount ?? 0) == 0;
+
   void _scheduleStatus() {
     _statusTimer?.cancel();
-    if (_busy || _checkingStatus || !(_testInFlight || _campaignInFlight)) {
-      return;
+    if (_busy || _checkingStatus || _deliveryHistoryOpen) return;
+    if (_testInFlight || _campaignInFlight) {
+      final onlyWaiting =
+          !_testInFlight &&
+          _deliveryCounts.keys
+              .where(_activeDelivery.contains)
+              .every((state) => state == 'waiting');
+      _statusTimer = Timer(
+        Duration(seconds: onlyWaiting ? 30 : 5),
+        _pollStatus,
+      );
+    } else if (_needsAudience) {
+      _statusTimer = Timer(const Duration(seconds: 30), _pollStatus);
     }
-    final onlyWaiting =
-        !_testInFlight &&
-        _deliveryCounts.keys
-            .where(_activeDelivery.contains)
-            .every((state) => state == 'waiting');
-    _statusTimer = Timer(Duration(seconds: onlyWaiting ? 30 : 5), _pollStatus);
   }
 
   Future<void> _pollStatus() async {
     final generation = _statusGeneration;
     _checkingStatus = true;
     try {
+      if (!_testInFlight && !_campaignInFlight) {
+        await _refresh(generation: generation);
+        return;
+      }
       final result = await _command('status', {'campaignId': _campaign['id']});
       if (!mounted || generation != _statusGeneration) return;
       setState(() {
@@ -249,7 +279,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     String action, [
     Map<String, dynamic> data = const {},
   ]) async {
-    final body = {'action': action, 'occasionId': widget.occasionId, ...data};
+    final body = <String, dynamic>{
+      'action': action,
+      if (widget.occasionId != null)
+        'occasionId': widget.occasionId
+      else
+        'unitId': widget.unitId,
+      ...data,
+    };
     if (widget.command case final command?) return command(body);
     final result = await Supabase.instance.client.functions.invoke(
       'newsletter',
@@ -258,10 +295,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     return Map<String, dynamic>.from(result.data as Map);
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({int? generation}) async {
     final result = await _command('list');
-    if (!mounted) return;
+    if (!mounted || (generation != null && generation != _statusGeneration)) {
+      return;
+    }
     setState(() {
+      if (_catalog == null && generation != null) _error = null;
       _catalog = result;
       if (_campaign['revision'] == 0 && !_senderChosen) {
         _senderId = result['preferredSenderId'] as String?;
@@ -273,8 +313,13 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       }
       if (_draft) {
         _formIds.retainAll(_eligibleIds);
-        if (_campaign['revision'] == 0 && !_dirty && _eligibleIds.length == 1) {
-          _formIds.add(_eligibleIds.single);
+        if (_campaign['revision'] == 0 && !_dirty) {
+          final initialForm = widget.initialFormId;
+          if (initialForm != null && _eligibleIds.contains(initialForm)) {
+            _formIds.add(initialForm);
+          } else if (_eligibleIds.length == 1) {
+            _formIds.add(_eligibleIds.single);
+          }
         }
       }
     });
@@ -338,6 +383,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _testRequest = null;
       _testState = null;
     });
+    _scheduleStatus();
   }
 
   void _loadDraft(Map<String, dynamic> data) {
@@ -534,6 +580,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   }
 
   Future<void> _campaigns() async {
+    await _run(_refresh);
+    if (!mounted) return;
     final campaigns = _items('campaigns');
     final selection = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -668,17 +716,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   Widget _photos() {
     final id = _campaign['id'];
     final occasion = widget.occasionId;
-    final canUpload =
-        RightsService.currentOccasionId() != occasion ||
-        RightsService.hasCapability(
-          AuthorizationCapabilities.mediaOccasionWrite,
-        );
+    final unit = _unitId;
+    final canUpload = occasion == null
+        ? unit != null &&
+              RightsService.hasCapability(
+                AuthorizationCapabilities.mediaUnitWrite,
+              )
+        : RightsService.currentOccasionId() != occasion ||
+              RightsService.hasCapability(
+                AuthorizationCapabilities.mediaOccasionWrite,
+              );
     Future<String?> uploadPhoto(
       ImportFile file, {
       Map<String, String>? replacing,
     }) async {
       bool current() =>
-          mounted && widget.occasionId == occasion && _campaign['id'] == id;
+          mounted &&
+          widget.occasionId == occasion &&
+          _unitId == unit &&
+          _campaign['id'] == id;
       if (!current() || !_writable || !canUpload) return null;
       String? uploadedUrl;
       await _run(() async {
@@ -687,7 +743,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         final url = await DbImages.uploadImage(
           bytes,
           occasion,
-          null,
+          occasion == null ? unit : null,
           profile: ImageUploadProfile.banner,
         );
         if (!current()) return;
@@ -846,6 +902,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     ],
   );
 
+  Future<void> _showDeliveryHistory() async {
+    final campaignId = _campaign['id'] as String;
+    _deliveryHistoryOpen = true;
+    _statusTimer?.cancel();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => EmailDeliveryHistory(
+          campaignId: campaignId,
+          refreshInterval: Duration(seconds: _campaignInFlight ? 5 : 30),
+          read: (action, params) => _command(action, params),
+        ),
+      );
+    } finally {
+      _deliveryHistoryOpen = false;
+      if (mounted) _scheduleStatus();
+    }
+  }
+
   Widget _delivery(
     List<Map<String, dynamic>> forms,
     List<Map<String, dynamic>> senders,
@@ -873,6 +948,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ],
               ),
             ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              onPressed: _showDeliveryHistory,
+              icon: const Icon(Icons.history),
+              label: Text(EmailDeliveryStrings.history),
+            ),
+          ),
           const Divider(height: 28),
         ],
         if (_draft) ...[
@@ -939,7 +1022,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               children: [
                 for (final form in forms)
                   FilterChip(
-                    label: Text(form['title']?.toString() ?? '${form['id']}'),
+                    label: Text(
+                      [
+                        if (widget.occasionId == null &&
+                            form['occasionTitle'] != null)
+                          form['occasionTitle'],
+                        form['title'] ?? form['id'],
+                      ].join(' · '),
+                    ),
                     selected: _formIds.contains(form['id']),
                     onSelected: !_writable
                         ? null
@@ -1183,7 +1273,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           child: Text(newsletterText('send')),
         ),
       ],
-      if (_campaign['state'] == 'queued')
+      if (_canStop)
         OutlinedButton(
           onPressed: _busy
               ? null
@@ -1273,18 +1363,6 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                       onPressed: _busy ? null : _newDraft,
                       icon: const Icon(Icons.note_add_outlined),
                       tooltip: newsletterText('newDraft'),
-                    ),
-                  if (wide || (!showEditor && bounds.maxWidth >= 500))
-                    TextButton.icon(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      icon: const Icon(Icons.refresh),
-                      label: Text(newsletterText('refresh')),
-                    )
-                  else
-                    IconButton(
-                      onPressed: _busy ? null : () => _run(_refresh),
-                      icon: const Icon(Icons.refresh),
-                      tooltip: newsletterText('refresh'),
                     ),
                 ],
               ],

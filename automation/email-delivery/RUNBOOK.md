@@ -183,6 +183,34 @@ before proxy access logs and the handler accepts a body-based one-click POST.
 4. Verify the signed SNS feedback route, the trust boundary for public unsubscribe and a controlled raw-message readback. The latter must show aligned DKIM and a signature covering both unsubscribe headers. Verify the controlled test mailbox and the one-click withdrawal behavior before allowing a real mailing.
 5. Under the normal tenant release gate, insert the authorized organization into `public.newsletter_delivery_activation` with its exact default address and reviewed recipient and rolling daily caps. Check the existing global reserve, actual transactional queue latency and newsletter complaints. Removing this row pauses newsletter eligibility. A campaign stop leaves delivery events and withdrawal links available.
 
+### Newsletter activity measurement
+
+Newsletter activations default to open tracking. The per-organization
+`newsletter_delivery_activation.activity_tracking_enabled` switch can suspend
+it. The worker uses the delivery-only configuration set for tests, historical
+tracking withdrawals, and installations without an open configuration set.
+
+Provision `festapp-marketing-open` using
+`newsletter-ses.py --activity-tracking open --feedback-topic <canonical-topic-arn>`.
+Review its existing settings before applying. After promotion through the
+canonical Functions configuration procedure, use
+`configure-newsletter-email.py --activity-tracking open` with the protected
+provisioning credentials and verify the exact set and SNS destination. Check
+the SES dashboard engagement settings and verify the delivery-only set does
+not inherit open or click tracking. For an existing activation, turn on
+`activity_tracking_enabled` only for the verified organization after its
+worker configuration has passed verification.
+
+The optional `engagement` mode additionally provisions
+`festapp-marketing-engagement`. Enable it only once a test message confirms
+that only an allowlisted public action is rewritten. The approved origin
+and path must satisfy the existing `EMAIL_SAFE_CLICK_ORIGINS` policy.
+Confirm the one-click header and the footer links for newsletter unsubscribe
+and organizer privacy in the test message's source.
+Published activity events use the existing redacted SNS pipeline. Disable
+the organization switch to stop measurement for subsequent send permits.
+
+
 The worker rechecks exact SES identity and DKIM at send time. For a custom
 From address, it also resolves the organizer's live TXT proof. Newsletter
 configuration errors stay within the newsletter path. A newsletter complaint

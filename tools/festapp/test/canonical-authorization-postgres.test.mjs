@@ -705,6 +705,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'eshop_forms/newsletter_consent.sql':['public.form_newsletter_consents','public.newsletter_optouts'],
       'newsletter/schema.sql':['delivery_activation','campaigns','unsubscribe_tokens','token_secret','runs','recipients'].map(name=>'public.newsletter_'+name),
       'newsletter/external_contacts.sql':['public.newsletter_external_contacts'],
+      'newsletter/activity_tracking.sql':['public.newsletter_activity_optouts'],
       'organizer_email/schema.sql':['public.organizer_email_senders','public.organizer_email_sender_defaults'],
       'notification_center/prepared_schema.sql':['projection_scopes','view_members','member_subjects','batch_summaries','summary_scopes','group_repairs','views','view_rows'].map(n=>'public.notification_center_'+n),
     };

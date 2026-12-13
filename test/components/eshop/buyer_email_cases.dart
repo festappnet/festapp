@@ -10,6 +10,7 @@ import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
+import 'package:fstapp/components/email_delivery/email_delivery_strings.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
 import 'package:fstapp/components/eshop/db_orders.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
@@ -399,30 +400,44 @@ void main() {
       expect(preview.html, contains('Rendered notice'));
       expect(preview.allowedRemoteImageSources, isEmpty);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: DependencyMaterialBridge.builder,
-          theme: ThemeData.dark(),
-          home: const Scaffold(
-            body: EmailPreviewHtml(
-              preserveMessageColors: true,
-              html: '<div bgcolor="#edf3fa" style="padding:20px">'
-                  '<p style="color:#24486b">Rendered newsletter</p>'
-                  '<a href="https://example.invalid" '
-                  'style="background:#40336d;color:white">Action</a>'
-                  '<div style="background-image:url(https://example.invalid/pixel)"></div>'
-                  '</div>',
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: DependencyMaterialBridge.builder,
+            theme: dark ? ThemeData.dark() : ThemeData.light(),
+            home: const Scaffold(
+              body: EmailPreviewHtml(
+                preserveMessageColors: true,
+                html:
+                    '<body data-festapp-dark-style="background-color:#15171b;color:#f2f4f8">'
+                    '<div bgcolor="#edf3fa" style="padding:20px">'
+                    '<p style="color:#24486b" data-festapp-dark-style="color:#d3e6f9;'
+                    'display:none;background-image:url(https://example.invalid/pixel)">Rendered newsletter</p>'
+                    '<a href="https://example.invalid" '
+                    'style="background:#40336d;color:white">Action</a>'
+                    '<div style="background-image:url(https://example.invalid/pixel)"></div>'
+                    '</div></body>',
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final messageHtml = tester.widget<HtmlWidget>(find.byType(HtmlWidget)).html;
-      expect(messageHtml, contains('background-color: #edf3fa'));
-      expect(messageHtml, contains('color:#24486b'));
-      expect(messageHtml, contains('background-color: #40336d'));
-      expect(messageHtml, contains('padding:20px'));
-      expect(messageHtml, isNot(contains('https://example.invalid')));
+        );
+        await tester.pumpAndSettle();
+        final rendered = tester.widget<HtmlWidget>(find.byType(HtmlWidget));
+        expect(
+          rendered.textStyle?.color,
+          dark ? const Color(0xfff2f4f8) : const Color(0xff202124),
+        );
+        expect(rendered.html, contains('background-color: #edf3fa'));
+        expect(rendered.html, contains('color:#24486b'));
+        expect(
+          rendered.html,
+          dark ? contains('color:#d3e6f9') : isNot(contains('color:#d3e6f9')),
+        );
+        expect(rendered.html, contains('background-color: #40336d'));
+        expect(rendered.html, contains('padding:20px'));
+        expect(rendered.html, isNot(contains('display:none')));
+        expect(rendered.html, isNot(contains('https://example.invalid')));
+      }
     },
   );
 
@@ -576,9 +591,11 @@ void main() {
     var hasRecipients = false;
     var revision = 0;
     var statusChecks = 0;
+    Map<String, dynamic>? deliveryQuery;
     Map<String, dynamic>? savedDraft;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
-      expect(input['occasionId'], 42);
+      expect(input['unitId'], 7);
+      expect(input.containsKey('occasionId'), isFalse);
       final data = switch (input['action']) {
         'list' => {
           'available': true,
@@ -619,12 +636,37 @@ void main() {
         'confirm' => {
           'id': input['campaignId'],
           'state': 'queued',
+          'canStop': true,
           'counts': {'pending': 7},
         },
         'status' => {
           'id': input['campaignId'],
           'state': 'queued',
+          'canStop': false,
           'counts': {++statusChecks == 1 ? 'sending' : 'unknown': 7},
+        },
+        'deliveryPage' => {
+          'rows': [
+            {
+              'id': 'recipient-1',
+              'message_kind': 'newsletter',
+              'state': 'bounce',
+              'recipient': 'person1@example.invalid',
+              'opened_at': '2025-01-01T10:00:00Z',
+              'tracking_policy': 'open',
+            },
+          ],
+          'next': null,
+        },
+        'deliveryDetail' => {
+          'message': {
+            'tracking_policy': 'open',
+            'opened_at': '2025-01-01T10:00:00Z',
+          },
+          'events': [
+            {'type': 'delivery', 'at': '2025-01-01T09:00:00Z'},
+            {'type': 'bounce', 'at': '2025-01-01T12:00:00Z'},
+          ],
         },
         _ => throw StateError('Unexpected newsletter action'),
       };
@@ -634,6 +676,7 @@ void main() {
         savedDraft = (input['draft'] as Map).cast<String, dynamic>();
       }
       if (input['action'] == 'confirm') confirmation = input;
+      if (input['action'] == 'deliveryPage') deliveryQuery = input;
       return data;
     }
 
@@ -641,7 +684,7 @@ void main() {
       MaterialApp(
         builder: DependencyMaterialBridge.builder,
         home: Scaffold(
-          body: NewsletterDialog(occasionId: 42, unitId: 7, command: command),
+          body: NewsletterDialog(unitId: 7, command: command),
         ),
       ),
     );
@@ -653,7 +696,9 @@ void main() {
       {'id': 12, 'title': 'Spring concert'},
       {'id': 13, 'title': 'Summer concert'},
     ]);
-    await tap(tester, newsletterText('refresh'));
+    expect(find.text(newsletterText('refresh')), findsNothing);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
     expect(find.text(newsletterText('chooseForms')), findsOneWidget);
     expect(
       tester
@@ -777,14 +822,30 @@ void main() {
     expect(confirmation?['previewKey'], 'approved');
     expect(jsonEncode(confirmation), isNot(contains('@example.invalid')));
     expect(find.text(newsletterText('result_pending')), findsWidgets);
+    expect(find.text(newsletterText('stop')), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text(newsletterText('result_sending')), findsWidgets);
+    expect(find.text(newsletterText('stop')), findsNothing);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text(newsletterText('result_unknown')), findsWidgets);
     await tester.pump(const Duration(seconds: 5));
     expect(statusChecks, 2);
+    await tap(tester, EmailDeliveryStrings.history);
+    expect(find.text('person1@example.invalid'), findsOneWidget);
+    expect(find.text(EmailDeliveryStrings.state('bounce').toUpperCase()), findsOneWidget);
+    expect(find.text(EmailDeliveryStrings.state('open')), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'person1');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(deliveryQuery?['search'], 'person1');
+    await tester.tap(find.byTooltip(CommonStrings.detailsLabel).last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(EmailDeliveryStrings.state('delivery')),
+      findsWidgets,
+    );
   });
 
   testWidgets('newsletter imports consent records and previews without forms', (
@@ -799,6 +860,8 @@ void main() {
             'lastName': 'Nová, "Jr."',
             'consentedAt': '2025-03-20T00:00:00Z',
             'source': '=untrusted()',
+            'activityConsentedAt': '2025-03-20T00:00:00Z',
+            'activityConsentSource': 'Historical CSV',
           },
         ]),
       ),
@@ -940,7 +1003,7 @@ void main() {
       droppedFile(
         'contacts.csv',
         utf8.encode(
-          'email,consented_at,consent_source,Given,Family,Ignored\n'
+          'email,consented_at,consent_source,Given,Family,activity_consented_at\n'
           'reader@example.invalid,2025-03-20,Sign-up archive,Eva,Horská,discard',
         ),
       ),

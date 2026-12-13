@@ -39,6 +39,8 @@ const keys: Record<string, string[]> = {
   removeContact: ["contactId"],
   get: ["campaignId"],
   status: ["campaignId"],
+  deliveryPage: ["campaignId", "afterId", "limit", "search", "state"],
+  deliveryDetail: ["campaignId", "recipientId"],
   stop: ["campaignId"],
   save: [
     "campaignId",
@@ -72,6 +74,9 @@ const importFields = [
   "consentedAt",
   "firstName",
   "lastName",
+  "activityConsentedAt",
+  "activityConsentSource",
+  "activityConsentVersion",
 ];
 
 const editFields = [
@@ -138,10 +143,13 @@ Deno.serve(async (req) => {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return invalid();
   }
-  const { action, occasionId, ...payload } = input;
+  const { action, occasionId, unitId, ...payload } = input;
+  const byUnit = Object.hasOwn(input, "unitId");
+  const routeId = byUnit ? unitId : occasionId;
   if (
     typeof action !== "string" || !Object.hasOwn(keys, action) ||
-    !Number.isSafeInteger(occasionId) || occasionId <= 0 ||
+    !Number.isSafeInteger(routeId) || routeId <= 0 ||
+    byUnit === Object.hasOwn(input, "occasionId") ||
     !Object.keys(payload).every((key) => keys[action].includes(key)) ||
     (keys[action].includes("campaignId") && !isUUID(payload.campaignId)) ||
     (keys[action].includes("requestId") && !isUUID(payload.requestId)) ||
@@ -150,6 +158,15 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "deliveryPage" &&
+      (("afterId" in payload && !isUUID(payload.afterId)) ||
+        ("limit" in payload && (!Number.isSafeInteger(payload.limit) ||
+          payload.limit < 1 || payload.limit > 100)) ||
+        ("search" in payload && (typeof payload.search !== "string" ||
+          payload.search.length > 254)) ||
+        ("state" in payload && (typeof payload.state !== "string" ||
+          !/^[a-z_]{1,40}$/.test(payload.state))))) ||
+    (action === "deliveryDetail" && !isUUID(payload.recipientId)) ||
     (action === "contacts" &&
       (("offset" in payload &&
         (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
@@ -195,6 +212,8 @@ Deno.serve(async (req) => {
           !/^([0-9a-f]{2})+$/.test(payload.excludedRecipientMask))) ||
       !/^[0-9a-f]{64}$/.test(payload.previewKey ?? ""))
   ) return invalid();
+  const command = byUnit ? "newsletter_unit_command" : "newsletter_command";
+  const scope = byUnit ? { p_unit: unitId } : { p_occasion: occasionId };
   try {
     if (action === "save") {
       const submitted = payload.draft;
@@ -214,9 +233,9 @@ Deno.serve(async (req) => {
       if (payload.revision > 0 && !Object.hasOwn(submitted, "layout")) {
         // The previous composer only sends subject and body. Preserve the
         // design of drafts it edits, using the same scoped revision check.
-        const existing = await supabaseAdmin.rpc("newsletter_command", {
+        const existing = await supabaseAdmin.rpc(command, {
           p_actor: actor,
-          p_occasion: occasionId,
+          ...scope,
           p_action: "get",
           p_input: { campaignId: payload.campaignId },
         });
@@ -237,9 +256,9 @@ Deno.serve(async (req) => {
       }
       payload.contentHash = await emailPayloadHash(JSON.stringify(draft));
     }
-    const { data, error } = await supabaseAdmin.rpc("newsletter_command", {
+    const { data, error } = await supabaseAdmin.rpc(command, {
       p_actor: actor,
-      p_occasion: occasionId,
+      ...scope,
       p_action: action,
       p_input: payload,
     });

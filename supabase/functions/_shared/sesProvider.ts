@@ -14,6 +14,8 @@ export type SesConfig = SesCredentials & {
   engagementSet?: string;
   organizerOrderSet?: string;
   newsletterSet?: string;
+  newsletterOpenSet?: string;
+  newsletterEngagementSet?: string;
   newsletterSender?: string;
   maxBytes: number;
 };
@@ -55,10 +57,12 @@ export function sesBody(
   sensitive: boolean,
   engagement = false,
 ) {
-  if (engagement && !config.engagementSet) {
+  const newsletter = tags.message_kind === "newsletter";
+  if (engagement && !newsletter && !config.engagementSet) {
     throw new SesFailure("dead", "engagement_set_missing");
   }
-  const newsletter = tags.message_kind === "newsletter";
+  const newsletterSet = sensitive ? config.newsletterSet
+    : engagement ? config.newsletterEngagementSet : config.newsletterOpenSet;
   if (newsletter !== !!message.newsletter) throw new SesFailure("dead", "invalid_newsletter_payload");
   const address = message.from.match(/<([^<>]+)>$/)?.[1] ?? message.from;
   const organizerOrder = message.organizerOrderSender;
@@ -71,11 +75,13 @@ export function sesBody(
   if (newsletter) {
     const details = message.newsletter!;
     const unsubscribe = details.unsubscribe ? URL.parse(details.unsubscribe) : null;
-    if (!config.newsletterSet || !config.newsletterSender ||
-        [config.transactionalSet, config.securitySet, config.engagementSet].includes(config.newsletterSet) ||
+    if (!newsletterSet || !config.newsletterSender ||
+        [config.transactionalSet, config.securitySet, config.engagementSet, config.organizerOrderSet].includes(newsletterSet) ||
+        (!sensitive && newsletterSet === config.newsletterSet) ||
+        (engagement && (sensitive || newsletterSet === config.newsletterOpenSet)) ||
         (details.customSender ? !/^[0-9a-f]{48}$/.test(details.senderChallenge ?? "") : address !== config.newsletterSender) ||
         address !== message.from || !/^[^\<\>;,\s@]+@[a-z0-9.-]+$/.test(address) ||
-        engagement || !sensitive || message.attachments.length || !message.text ||
+        (details.test && !sensitive) || message.attachments.length || !message.text ||
         (!details.test && (!unsubscribe || unsubscribe.protocol !== "https:" || unsubscribe.username || unsubscribe.password ||
          !/^[0-9a-f]{64}$/.test(unsubscribe.searchParams.get("token") ?? "")))) {
       throw new SesFailure("dead", "invalid_newsletter_transport");
@@ -94,7 +100,7 @@ export function sesBody(
     FromEmailAddress: message.from,
     ReplyToAddresses: [message.replyTo],
     Destination: { ToAddresses: [message.to] },
-    ConfigurationSetName: organizerOrder ? config.organizerOrderSet : newsletter ? config.newsletterSet : sensitive
+    ConfigurationSetName: organizerOrder ? config.organizerOrderSet : newsletter ? newsletterSet : sensitive
       ? config.securitySet
       : engagement
       ? config.engagementSet
@@ -323,6 +329,7 @@ export async function verifySesConfiguration(
 
 async function verifySesEventDestination(
   config: SesConfig, name: string, policy: string, topicArn: string, sendFetch: typeof fetch,
+  restrictTrackingDestinations = false,
 ) {
   const required = [
     "SEND",
@@ -347,6 +354,10 @@ async function verifySesEventDestination(
     d.Enabled === true
   );
   const all = enabled.flatMap((d: any) => d.MatchingEventTypes ?? []);
+  if (restrictTrackingDestinations && enabled.some((d: any) =>
+    d.SnsDestination?.TopicArn !== topicArn &&
+    (d.MatchingEventTypes ?? []).some((event: string) => event === "OPEN" || event === "CLICK")
+  )) throw new SesFailure("dead", "unsafe_tracking_configuration");
   if (
     (policy === "disabled" &&
       (all.includes("OPEN") || all.includes("CLICK"))) ||
@@ -367,12 +378,15 @@ export async function verifySesNewsletterConfiguration(
   config: SesConfig, message: PreparedEmail, topicArn: string,
   sendFetch: typeof fetch = fetch,
   resolveTxt = (name: string) => Deno.resolveDns(name, "TXT"),
+  trackingPolicy: "disabled" | "open" | "engagement" = "disabled",
 ) {
-  if (!config.newsletterSet || !message.newsletter ||
+  const set = trackingPolicy === "engagement" ? config.newsletterEngagementSet
+    : trackingPolicy === "open" ? config.newsletterOpenSet : config.newsletterSet;
+  if (!set || !message.newsletter ||
       !/^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$/.test(topicArn)) {
     throw new SesFailure("dead", "newsletter_configuration_missing");
   }
-  await verifySesEventDestination(config, config.newsletterSet, "disabled", topicArn, sendFetch);
+  await verifySesEventDestination(config, set, trackingPolicy, topicArn, sendFetch, true);
   await verifySesDomainIdentity(config, message.from,
     message.newsletter.customSender ? message.newsletter.senderChallenge ?? "" : null,
     sendFetch, resolveTxt);
