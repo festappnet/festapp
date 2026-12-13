@@ -2164,8 +2164,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_email_automatic_key_internal(bigint,bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='571ea7686726bca5abb2f55c9a11f5d9'),'current SQL source parity: public.order_email_automatic_key_internal(bigint,bigint,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_email_current_issues(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='3489665404615714225dab54e36a27ff'),'current SQL source parity: public.order_email_current_issues(bigint)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_email_current_issues_bulk(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='3a90971cd69cf356e4ae9932769d5569'),'current SQL source parity: public.order_email_current_issues_bulk(bigint[])');
+-- supabase/migrations/20261214120000_order_email_corrected_recipient.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_email_current_issues_bulk(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='11b0181f2a09f03f67ca94677005e942'),'current SQL source parity: public.order_email_current_issues_bulk(bigint[])');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.order_payment_snapshot_internal(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='c551698698890b1679177f5f52602464'),'current SQL source parity: public.order_payment_snapshot_internal(bigint[])');
 -- supabase/baseline/20261201150000_schema.sql
