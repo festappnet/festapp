@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -117,6 +118,60 @@ class WebmailRuntimeTest(unittest.TestCase):
             path.chmod(0o600)
             webmail.run(path)
             self.assertEqual(migrate.call_args.kwargs['organization'], 8)
+
+
+class WebmailDomainTest(unittest.TestCase):
+    def test_literal_cloudflare_routing_contract(self):
+        subprocess.run(["node", "--input-type=module", "-e", '''
+            import assert from 'node:assert/strict';
+            import { checkAddressRoute } from './automation/email-delivery/webmail-domain.mjs';
+            const ruleId = 'a'.repeat(32);
+            const args = { domain: 'example.org', address: 'test@pilot.example.org', ruleId };
+            const path = '/email/routing/rules/' + ruleId;
+            const literal = [{ type: 'literal', field: 'to', value: args.address }];
+            const stored = { id: ruleId, enabled: false, name: 'pilot', priority: 2, source: 'api',
+              matchers: literal, actions: [{ type: 'worker', value: ['festapp-webmail'] }] };
+            let settings = { enabled: false, status: 'unconfigured' };
+            let rule = structuredClone(stored);
+            const writes = [];
+            async function api(endpoint, body) {
+              if (endpoint === '/email/routing') return settings;
+              assert.equal(endpoint, path);
+              if (body) { writes.push(body); rule = { ...rule, ...body }; }
+              return rule;
+            }
+            const cloudflareMx = { exchange: 'route1.mx.cloudflare.net.' };
+            const googleMx = { exchange: 'smtp.google.com.' };
+            async function mx(domain) {
+              assert.equal(domain, 'pilot.example.org');
+              return [cloudflareMx];
+            }
+            const readOnly = await checkAddressRoute(args, api, mx);
+            assert.equal(readOnly.ruleEnabled, false);
+            assert.equal(readOnly.routingVerified, false);
+            const enable = { ...args, enable: true };
+            await assert.rejects(checkAddressRoute(enable, api, mx), /ready Cloudflare/);
+            settings = { enabled: true, status: 'ready', subdomains: [
+              { name: 'other.example.org', enabled: true, status: 'ready' },
+              { name: 'pilot.example.org', enabled: false, status: 'ready' },
+            ] };
+            await assert.rejects(checkAddressRoute(enable, api, mx), /ready Cloudflare/);
+            settings.status = 'unconfigured';
+            settings.subdomains[1].enabled = true;
+            await assert.rejects(checkAddressRoute(enable, api, async () => [cloudflareMx, googleMx]), /Cloudflare-only MX/);
+            await assert.rejects(checkAddressRoute({ ...enable, address: 'test@example.org.invalid' }, api, mx), /selected zone/);
+            rule.matchers = [{ type: 'all' }];
+            await assert.rejects(checkAddressRoute(enable, api, mx), /does not match/);
+            rule = { ...stored, source: 'wrangler' };
+            await assert.rejects(checkAddressRoute(enable, api, mx), /Wrangler-managed/);
+            assert.equal(writes.length, 0);
+            rule = structuredClone(stored);
+            assert.equal((await checkAddressRoute(enable, api, mx)).routingVerified, true);
+            assert.deepEqual(writes, [{ name: 'pilot', enabled: true, priority: 2,
+              matchers: literal, actions: stored.actions }]);
+            await checkAddressRoute(enable, api, mx);
+            assert.equal(writes.length, 1);
+        '''], cwd=ROOT, check=True)
 
 
 if __name__ == '__main__':
