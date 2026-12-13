@@ -68,7 +68,7 @@ for (const role of ['occasion editor', 'unit editor', 'visitor']) {
       assert.ok(Number(button.style.zIndex) > Number(overlay.style.zIndex),
         'edit button must remain above the confirmation');
       button.click();
-      assert.equal(navigate.mock.calls[0].arguments[0], '/event/reservations');
+      assert.equal(navigate.mock.calls[0].arguments[0], '/event/reservations/forms/test/editor');
     }
 
     window.dispatchEvent(new window.PopStateEvent('popstate'));
@@ -83,6 +83,53 @@ for (const role of ['occasion editor', 'unit editor', 'visitor']) {
   });
  }
 }
+
+test('edit opens the displayed seating plan, then returns to the form editor after closing', async t => {
+  const dom = new JSDOM('<div id="form-page-container"></div>', {
+    url: 'https://example.test/form/ball-tickets',
+  });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement, CustomEvent: dom.window.CustomEvent });
+  window.scrollTo = () => {};
+  t.after(() => dom.window.close());
+  await import('../helpers/venue_layout_kernel.js');
+  const [{ FormPage }, { BlueprintSelector }, { DbForms }, { RightsService }, { RouterService }] =
+    await Promise.all([
+      import('../../src/components/forms/form_page.js'),
+      import('../../src/components/blueprint/blueprint_selector.js'),
+      import('../../src/components/forms/db_forms.js'),
+      import('../../src/services/rights_service.js'),
+      import('../../src/services/router_service.js'),
+    ]);
+  const oldContext = RightsService._context;
+  RightsService._context = { occasion: { link: 'ball' }, capabilities: { 'orders.read': true } };
+  t.after(() => { RightsService._context = oldContext; });
+  const navigate = t.mock.method(RouterService, 'navigateToFlutterRoute', async () => {});
+  const load = t.mock.method(DbForms, 'getBlueprint', async () => {
+    throw new Error('Temporary failure loading the plan');
+  });
+  const selector = new BlueprintSelector();
+  const page = new FormPage('form-page-container');
+  t.after(() => { selector.close?.(); page.cleanup(); });
+  page.renderEditButton('ball-tickets');
+  const button = document.querySelector('.fab-edit');
+  button.click();
+
+  await selector.open({ formModel: { key: 'ball-tickets', blueprint: { id: 33 } } }, {
+    data: { blueprintId: 87 },
+  });
+  assert.equal(load.mock.calls[0].arguments[2], 87);
+  button.click();
+
+  selector.close();
+  assert.equal(window.location.hash, '#seat-selection', 'a retained hash alone is not an open picker');
+  button.click();
+  assert.deepEqual(navigate.mock.calls.map(call => call.arguments[0]), [
+    '/ball/reservations/forms/ball-tickets/editor',
+    '/ball/reservations/blueprint?blueprintId=87',
+    '/ball/reservations/forms/ball-tickets/editor',
+  ]);
+});
 
 test('countdown completion refetches the same link and leaving cancels its timer', async (t) => {
   const dom = new JSDOM('<div id="form-page-container"></div>', { url: 'https://example.test/form/test' });

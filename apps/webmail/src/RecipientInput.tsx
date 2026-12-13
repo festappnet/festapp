@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { MailApi, RecipientSuggestion, RecipientUnitRole } from './api';
 import { m } from './paraglide/messages.js';
 import { parseRecipients, validRecipient, type RecipientIssue } from './recipients';
@@ -8,8 +8,8 @@ const unitRoles: Record<RecipientUnitRole, () => string> = {
   manager: m.recipientUnitManager, editor: m.recipientUnitEditor, viewer: m.recipientUnitViewer, member: m.recipientUnitMember,
 };
 
-export function RecipientInput({ label, value, query, changeQuery, commit, remove, issue, api, mailboxId, recipients, bindInput }: {
-  label: string; value: string[]; query: string; changeQuery: (value: string) => void;
+export function RecipientInput({ label, labelAction, value, query, changeQuery, commit, remove, issue, api, mailboxId, recipients, bindInput }: {
+  label: string; labelAction?: ReactNode; value: string[]; query: string; changeQuery: (value: string) => void;
   commit: (value: string) => boolean; remove: (index: number) => void; issue?: RecipientIssue;
   api: MailApi; mailboxId: string; recipients: string[]; bindInput: (element: HTMLInputElement | null) => void;
 }) {
@@ -81,7 +81,7 @@ export function RecipientInput({ label, value, query, changeQuery, commit, remov
   }
 
   return <div className="recipient-field">
-    <label htmlFor={id}>{label}</label>
+    <div className="recipient-label"><label htmlFor={id}>{label}</label>{labelAction}</div>
     <div className="recipient-control">
       {value.map((email, index) => {
         const name = names[email.toLowerCase()];

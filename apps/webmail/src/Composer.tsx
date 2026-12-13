@@ -3,7 +3,7 @@ import { m } from './paraglide/messages.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
@@ -73,6 +73,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const [discarding, setDiscarding] = useState(false);
   const discardRevision = useRef(restored?.discardRevision ?? null);
   const [discardUncertain, setDiscardUncertain] = useState(discardRevision.current !== null);
+  const discardLabel = discardUncertain ? m.retryDiscardDraft() : m.discardDraft();
   const terminal = useRef<'sending' | 'closing' | 'discarding' | null>(null);
   const copying = useRef(false);
   const attemptedSave = useRef(Boolean(restored || initial.revision > 0));
@@ -80,6 +81,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const cancelDiscardButton = useRef<HTMLButtonElement>(null);
   const fieldsDisabled = sending || closing || discarding || discardUncertain || confirmingDiscard;
   const [scheduled, setScheduled] = useState('');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [formattingOpen, setFormattingOpen] = useState(false);
   const [recipientQueries, setRecipientQueries] = useState(noRecipientQueries);
   const currentQueries = useRef(noRecipientQueries);
   const [recipientIssues, setRecipientIssues] = useState<Partial<Record<RecipientField, RecipientIssue>>>({});
@@ -94,12 +97,18 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const localHeadingId = useId();
   const headingId = modalTitleId ?? localHeadingId;
   const bodyId = useId();
+  const formattingId = useId();
+  const scheduleId = useId();
+  const formatToolbar = useRef<HTMLDivElement>(null);
+  const scheduleInput = useRef<HTMLInputElement>(null);
+  const scheduleToggle = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
   const lastBodyFocus = useRef<HTMLElement | null>(null);
   const minimized = mode === 'minimized';
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
+  const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
 
@@ -163,8 +172,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     return true;
   }
 
-  function recipientEditor(field: RecipientField, label: string) {
-    return <RecipientInput key={field} label={label} value={draft[field]} query={recipientQueries[field]}
+  function recipientEditor(field: RecipientField, label: string, labelAction?: ReactNode) {
+    return <RecipientInput key={field} label={label} labelAction={labelAction} value={draft[field]} query={recipientQueries[field]}
       api={api} mailboxId={mailbox.id} recipients={recipientFields.flatMap((item) => draft[item])} issue={recipientIssues[field]}
       bindInput={(element) => { recipientInputs.current[field] = element; }} commit={(text) => addRecipients(field, text)}
       changeQuery={(text) => changeRecipientQuery(field, text)}
@@ -294,7 +303,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   async function send(event: FormEvent) {
     event.preventDefault();
     if (terminal.current || uploading || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
-        !canSendFrom || !finishRecipientQueries()) return;
+        !canSendFrom || (scheduleOpen && !scheduled) || !finishRecipientQueries()) return;
     terminal.current = 'sending';
     setSending(true);
     setError();
@@ -310,7 +319,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       await save();
       if (!isActive()) return;
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
-        ...(scheduled ? { sendAt: new Date(scheduled).toISOString() } : {}) });
+        ...(scheduleOpen ? { sendAt: new Date(scheduled).toISOString() } : {}) });
       if (!isActive()) return;
       try { localStorage.removeItem(key); } catch { /* The send is durable. */ }
       close();
@@ -451,7 +460,11 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         if (confirmingDiscard) cancelDiscard();
-        else if (!discarding) minimize();
+      else if (!discarding && scheduleOpen && event.target === scheduleInput.current) {
+        setScheduleOpen(false);
+        setScheduled('');
+        scheduleToggle.current?.focus();
+      } else if (!discarding) minimize();
       }
     }}>
   <form className="composer panel" onSubmit={send} onFocusCapture={(event) => {
@@ -492,15 +505,19 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
         {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
       </select>{!canSendFrom && <small className="recipient-issue">{m.senderUnavailable()}</small>}</label>}
-    {recipientEditor('to', m.to())}
-    {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
+    {recipientEditor('to', m.to(), !extraRecipients && (
+      <button className="quiet compose-add-cc" type="button" onClick={() => {
+        setExtraRecipients(true);
+        requestAnimationFrame(() => recipientInputs.current.cc?.focus());
+      }}>{m.addCc()}</button>
+    ))}
     {extraRecipients && <>
       {recipientEditor('cc', m.cc())}
       {recipientEditor('bcc', m.bcc())}
     </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     <div className="editor-shell">
-      <div className="toolbar" role="toolbar" aria-label={m.formatting()}>
+      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen} role="group" aria-label={m.formatting()}>
         <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
         <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
         <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
@@ -531,20 +548,56 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
-    <footer className="actions compose-footer" hidden={minimized}>
-      <button className="primary" disabled={uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom}>{scheduled ? m.scheduleSend() : m.send()}</button>
-      <button type="button" disabled={uploading || fieldsDisabled} onClick={() => fileInput.current?.click()}>{uploading ? m.uploading() : m.attachFiles()}</button>
-      <label className="inline">{m.sendLater()}<input disabled={fieldsDisabled} aria-label={m.sendLater()} type="datetime-local" value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
-      <button ref={discardButton} type="button" disabled={uploading || sending || closing || discarding || confirmingDiscard || Boolean(conflict) || missingDraft}
-        onClick={() => {
-          if (discardUncertain) void discard();
-          else {
-            discardConfirmationOpen.current = true;
-            setConfirmingDiscard(true);
-          }
-        }}>
-        {discardUncertain ? m.retryDiscardDraft() : m.discardDraft()}
-      </button>
+    <footer className="compose-footer" hidden={minimized}>
+      <div className="compose-footer-row">
+        <div className="actions compose-send-actions">
+          <div className="compose-send-group">
+            <button type="submit" className="primary" disabled={sendDisabled}>{scheduleOpen ? m.scheduleSend() : m.send()}</button>
+            <button ref={scheduleToggle} type="button" className="quiet compose-icon" aria-label={m.sendLater()} title={m.sendLater()}
+              aria-expanded={scheduleOpen} aria-controls={scheduleId} disabled={sendDisabled} onClick={() => {
+                setScheduleOpen(!scheduleOpen);
+                if (scheduleOpen) setScheduled('');
+                else requestAnimationFrame(() => scheduleInput.current?.focus());
+              }}>
+              <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
+              </svg>
+            </button>
+          </div>
+          <button className="quiet compose-icon" type="button" aria-label={m.formatting()} title={m.formatting()}
+            aria-expanded={formattingOpen} aria-controls={formattingId} disabled={fieldsDisabled} onClick={(event) => {
+              setFormattingOpen(!formattingOpen);
+              if (!formattingOpen && event.detail === 0) requestAnimationFrame(() => formatToolbar.current?.querySelector('button')?.focus());
+            }}><span aria-hidden="true" className="compose-format-icon">Aa</span></button>
+          <button className={uploading ? 'quiet' : 'quiet compose-icon'} type="button" aria-label={uploading ? m.uploading() : m.attachFiles()} title={m.attachFiles()}
+            disabled={uploading || fieldsDisabled} onClick={() => fileInput.current?.click()}>
+            {uploading ? m.uploading() : (
+              <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 13 5-5a2 2 0 0 1 3 3l-6 6a4 4 0 0 1-6-6l7-7a5 5 0 0 1 7 7l-7 7" />
+              </svg>
+            )}
+          </button>
+        </div>
+        <button ref={discardButton} className={discardUncertain ? 'quiet discard-retry' : 'quiet compose-icon'} type="button"
+          aria-label={discardLabel} title={discardLabel} disabled={uploading || sending || closing || discarding || confirmingDiscard || Boolean(conflict) || missingDraft}
+          onClick={() => {
+            if (discardUncertain) void discard();
+            else {
+              discardConfirmationOpen.current = true;
+              setConfirmingDiscard(true);
+            }
+          }}>
+          {discardUncertain ? discardLabel : (
+            <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
+            </svg>
+          )}
+        </button>
+      </div>
+      <div className="compose-schedule" id={scheduleId} hidden={!scheduleOpen}>
+        <label className="inline">{m.scheduleDate()}<input ref={scheduleInput} disabled={!scheduleOpen || fieldsDisabled} required={scheduleOpen} type="datetime-local"
+          value={scheduled} onChange={(event) => setScheduled(event.target.value)} /></label>
+      </div>
       <output aria-live="polite">{status}</output>
       {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
         <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>

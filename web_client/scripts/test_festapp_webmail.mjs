@@ -255,7 +255,7 @@ const server = createServer(async (request, response) => {
       if (action === 'send') {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
-        sends.push(draft);
+        sends.push({ ...draft, sendAt: data.sendAt });
         drafts.set(data.id, { ...draft, folder: 'outbox' });
         return json(response, draft);
       }
@@ -562,7 +562,11 @@ try {
     const introduction = 'Dobrý den, posílám podklady k programu.';
     await body.fill(introduction);
     await body.press('ControlOrMeta+a');
-    await page.getByRole('button', { name: 'Tučně' }).click();
+    const formatting = activeEditor.getByRole('button', { name: 'Formátování zprávy' });
+    const bold = activeEditor.getByRole('button', { name: 'Tučně' });
+    assert.equal(await bold.isVisible(), false);
+    await formatting.click();
+    await bold.click();
     const preview = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = 284;
@@ -605,6 +609,7 @@ try {
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
+    assert.equal(sends.at(-1).sendAt, undefined);
     assert.deepEqual(sends.at(-1).to, ['jana@example.org', 'petr@example.org']);
     assert.deepEqual(sends.at(-1).cc, ['eva@example.org']);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
@@ -615,6 +620,7 @@ try {
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     await page.getByRole('button', { name: 'Přidat kopii' }).click();
+    await page.waitForFunction(() => document.activeElement?.labels?.[0]?.textContent === 'Kopie');
     await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
     await page.getByLabel('Předmět', { exact: true }).fill('Potvrzení účasti');
     await body.evaluate((element, base64) => {
@@ -624,14 +630,32 @@ try {
       element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
     }, preview);
     await body.getByAltText('pozvanka.png').waitFor();
+    const attachmentPicker = page.waitForEvent('filechooser');
+    await activeEditor.getByRole('button', { name: 'Přiložit soubory' }).click();
+    await (await attachmentPicker).setFiles([]);
     await body.evaluate((element) => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(['%PDF-fixture'], 'harmonogram.pdf', { type: 'application/pdf' }));
       element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
     });
     await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
+    const scheduleDate = activeEditor.getByLabel('Datum a čas odeslání');
+    const sendDate = '2030-01-15T10:30';
+    await scheduleToggle.click();
+    await page.waitForFunction(() => document.activeElement?.matches('input[type="datetime-local"]'));
+    await scheduleDate.fill(sendDate);
+    await scheduleDate.press('Escape');
+    assert.equal(await scheduleDate.isVisible(), false);
+    assert.equal(await scheduleToggle.evaluate((element) => element === document.activeElement), true);
+    await scheduleToggle.click();
+    assert.equal(await scheduleDate.inputValue(), '');
+    await scheduleDate.fill(sendDate);
+    const expectedSendTime = await page.evaluate((date) => new Date(date).toISOString(), sendDate);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-planovani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await activeEditor.getByRole('button', { name: 'Naplánovat odeslání' }).click();
     await activeEditor.waitFor({ state: 'hidden' });
+    assert.equal(sends.at(-1).sendAt, expectedSendTime);
     assert.deepEqual(sends.at(-1).to, []);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.deepEqual(sends.at(-1).attachments.map((file) => file.name), ['pozvanka.png', 'harmonogram.pdf']);
