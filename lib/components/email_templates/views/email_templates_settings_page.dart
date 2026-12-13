@@ -13,6 +13,7 @@ import 'package:festapp_core/email_templates.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../email_authoring_provider.dart';
+import '../email_composition_editor.dart';
 import '../email_preview_examples.dart';
 import '../email_preview_html.dart';
 import '../../html/rich_html_editor.dart';
@@ -218,8 +219,8 @@ class _EmailTemplateSettingsPageState extends State<EmailTemplateSettingsPage> {
 
   Uint8List? _previewImageBytes(String source) =>
       source == emailPreviewPaymentQrSource
-          ? _paymentQrPng
-          : _htmlSave.media.previewBytes(source);
+      ? _paymentQrPng
+      : _htmlSave.media.previewBytes(source);
 
   void _draftUpdated(RichHtmlEditorController controller) {
     _htmlSave.draftChanged();
@@ -407,7 +408,7 @@ class _EmailTemplateSettingsPageState extends State<EmailTemplateSettingsPage> {
           contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
           title: Text(EmailTemplatesStrings.preview),
           content: SizedBox(
-            width: 480,
+            width: 680,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -461,19 +462,22 @@ class _EmailTemplateSettingsPageState extends State<EmailTemplateSettingsPage> {
                         },
                       )
                     else
-                      EmailReceivedMessage(
-                        senderAddress: _authoringContext!.senderAddress,
-                        allowedRemoteImageSources:
-                            _authoringContext!.bannerImageSources,
-                        subject: _scenario!.composeSubject(
-                          _subjectEditor.plainText,
+                      EmailPreviewVariants(
+                        html: EmailReceivedMessage(
+                          maxWidth: 680,
+                          senderAddress: _authoringContext!.senderAddress,
+                          allowedRemoteImageSources:
+                              _authoringContext!.bannerImageSources,
+                          subject: _scenario!.composeSubject(
+                            _subjectEditor.plainText,
+                          ),
+                          html: _authoringContext!.composeHtml(
+                            _scenario!,
+                            _bodyDraft?.html ?? _htmlContent ?? '',
+                          ),
+                          imageBytesResolver: _previewImageBytes,
+                          paymentQrSample: _scenario?.paymentQrSample,
                         ),
-                        html: _authoringContext!.composeHtml(
-                          _scenario!,
-                          _bodyDraft?.html ?? _htmlContent ?? '',
-                        ),
-                        imageBytesResolver: _previewImageBytes,
-                        paymentQrSample: _scenario?.paymentQrSample,
                       ),
                 ],
               ),

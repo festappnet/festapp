@@ -6,6 +6,7 @@ import {
 } from "../_shared/buyerEmail.ts";
 
 type Dependencies = {
+  from?: string;
   actor: (authorization: string) => Promise<string | undefined>;
   command: (
     args: Record<string, unknown>,
@@ -32,7 +33,8 @@ const uuid = (value: unknown) =>
 const respond = (status: number, body: unknown) =>
   Response.json(body, { status, headers: cors });
 const invalid = () => respond(400, { code: "buyer_email_invalid_input" });
-const permitted = {
+const permitted: Record<string, string[]> = {
+  catalog: [],
   preview: ["draft"],
   send: [
     "draft",
@@ -98,9 +100,7 @@ export function buyerEmailHandler(deps: Dependencies) {
       if (
         typeof action !== "string" || !Object.hasOwn(permitted, action) ||
         !Number.isSafeInteger(occasionId) || occasionId < 1 ||
-        Object.keys(args).some((key) =>
-          !permitted[action as keyof typeof permitted].includes(key)
-        )
+        Object.keys(args).some((key) => !permitted[action].includes(key))
       ) return invalid();
       const parameters = { ...args };
       let draft = null;
@@ -109,10 +109,14 @@ export function buyerEmailHandler(deps: Dependencies) {
         if (
           !draft ||
           Object.keys(args.draft).some((key) =>
-            key !== "subject" && key !== "body" && key !== "bodyFormat"
+            key !== "subject" && key !== "body" && key !== "bodyFormat" &&
+            key !== "composition"
           )
         ) return invalid();
         delete parameters.draft;
+        if (draft.composition) {
+          parameters.compositionKind = draft.composition.kind;
+        }
         parameters.contentHash = await deps.hash(JSON.stringify(draft));
       }
       if ((action === "send" || action === "test") && !uuid(args.requestId)) {
@@ -192,14 +196,17 @@ export function buyerEmailHandler(deps: Dependencies) {
           & Record<string, unknown>;
         return respond(200, {
           ...counts,
-          preview: renderBuyerEmail(draft, {
-            title,
-            locale,
-            replyTo,
-            tone,
-            wrapperHtml,
-            bannerUrl,
-          }),
+          preview: {
+            ...(deps.from ? { from: deps.from } : {}),
+            ...renderBuyerEmail(draft, {
+              title,
+              locale,
+              replyTo,
+              tone,
+              wrapperHtml,
+              bannerUrl,
+            }),
+          },
         });
       }
       return respond(200, data);

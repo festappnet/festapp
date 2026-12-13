@@ -112,7 +112,7 @@ export function sesBody(
         Subject: { Data: message.subject, Charset: "UTF-8" },
         Body: {
           Html: { Data: message.html, Charset: "UTF-8" },
-          ...(newsletter ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
+          ...(newsletter || (tags.message_kind === "buyer_notice" && message.text) ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
         },
         ...(newsletter && message.newsletter?.unsubscribe ? { Headers: [
           { Name: "List-Unsubscribe", Value: `<${message.newsletter.unsubscribe}>` },

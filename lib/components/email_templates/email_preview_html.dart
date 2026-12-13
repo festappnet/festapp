@@ -1,19 +1,25 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import '../html/html_embedded_block.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:festapp_core/email_templates.dart';
 import 'package:festapp_core/formatting.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:html/parser.dart' as parser;
+
 import 'email_templates_strings.dart';
 import '../images/image_url_helper.dart';
 import '../images/recovering_image.dart';
 
 /// Typography of the canonical email wrapper, independent of the app font.
-const emailContentTextStyle =
-    TextStyle(inherit: false, fontFamily: 'sans-serif', fontSize: 16);
+const emailContentTextStyle = TextStyle(
+  inherit: false,
+  fontFamily: 'sans-serif',
+  fontSize: 16,
+);
 
 /// Resolve only PNG content packaged with the preview. No network lookup.
 Map<String, Uint8List> emailPreviewInlinePngs(List<dynamic> images) {
@@ -49,14 +55,15 @@ class _EmailWidgetFactory extends WidgetFactory {
 /// Only explicitly approved remote images are loaded.
 /// Removing action attributes also removes tap semantics and keyboard targets.
 class EmailPreviewHtml extends StatelessWidget {
-  const EmailPreviewHtml(
-      {required this.html,
-      this.imageBytesResolver,
-      this.paymentQrSample,
-      this.embeddedBlock,
-      this.allowedRemoteImageSources = const {},
-      this.preserveMessageColors = false,
-      super.key});
+  const EmailPreviewHtml({
+    required this.html,
+    this.imageBytesResolver,
+    this.paymentQrSample,
+    this.embeddedBlock,
+    this.allowedRemoteImageSources = const {},
+    this.preserveMessageColors = false,
+    super.key,
+  });
   final String html;
   final bool preserveMessageColors;
   final HtmlEmbeddedBlock? embeddedBlock;
@@ -113,7 +120,8 @@ class EmailPreviewHtml extends StatelessWidget {
     );
     for (final element in document.querySelectorAll('*')) {
       final styles = (element.attributes['style'] ?? '').split(';');
-      final isButton = element.localName == 'a' &&
+      final isButton =
+          element.localName == 'a' &&
           styles.any((s) => s.trimLeft().startsWith('background'));
       final legacyBackground = element.attributes['bgcolor']?.trim();
       final legacyColor = element.attributes['color']?.trim();
@@ -137,6 +145,10 @@ class EmailPreviewHtml extends StatelessWidget {
             if (plainColor.hasMatch(value)) {
               displayStyles.add('background-color: $value');
             }
+          } else if (property == 'font-family' &&
+              value.startsWith('Georgia,')) {
+            // Flutter web only resolves the fonts registered by the app.
+            displayStyles.add('font-family: EmailPreviewSerif, $value');
           } else if (property != 'background-image' &&
               !value.toLowerCase().contains('url(')) {
             displayStyles.add(declaration);
@@ -145,15 +157,18 @@ class EmailPreviewHtml extends StatelessWidget {
         }
         if (property == 'color') {
           displayStyles.add(
-              'color: ${css(isButton ? colors.onPrimary : colors.onSurface)}');
+            'color: ${css(isButton ? colors.onPrimary : colors.onSurface)}',
+          );
         } else if (property == 'background' || property == 'background-color') {
           displayStyles.add(
-              'background-color: ${css(isButton ? colors.primary : colors.surfaceContainerLow)}');
+            'background-color: ${css(isButton ? colors.primary : colors.surfaceContainerLow)}',
+          );
         } else if (property == 'border-color') {
           displayStyles.add('border-color: ${css(colors.outlineVariant)}');
         } else if (property.startsWith('border') && value.contains('solid')) {
           displayStyles.add(
-              '$property: ${value.replaceAll(RegExp(r'#[0-9a-fA-F]{3,8}|rgb[a]?\([^)]*\)'), css(colors.outlineVariant))}');
+            '$property: ${value.replaceAll(RegExp(r'#[0-9a-fA-F]{3,8}|rgb[a]?\([^)]*\)'), css(colors.outlineVariant))}',
+          );
         } else {
           displayStyles.add(declaration);
         }
@@ -168,31 +183,82 @@ class EmailPreviewHtml extends StatelessWidget {
       element.attributes.remove('color');
       for (final attribute in element.attributes.keys.toList()) {
         if (attribute.toString().startsWith('on') ||
-            const {'href', 'action', 'formaction', 'tabindex', 'srcset'}
-                .contains(attribute)) {
+            const {
+              'href',
+              'action',
+              'formaction',
+              'tabindex',
+              'srcset',
+            }.contains(attribute)) {
           element.attributes.remove(attribute);
         }
       }
     }
     for (final element in document.querySelectorAll(
-        'script,style,iframe,video,audio,form,object,embed,link')) {
+      'script,style,iframe,video,audio,form,object,embed,link',
+    )) {
       element.remove();
     }
     return ColoredBox(
-        color: background,
-        child: DefaultTextStyle(
-          style: emailContentTextStyle.copyWith(color: foreground),
-          child: ExcludeFocus(
-              child: HtmlWidget(
+      color: background,
+      child: DefaultTextStyle(
+        style: emailContentTextStyle.copyWith(color: foreground),
+        child: ExcludeFocus(
+          child: HtmlWidget(
             document.outerHtml,
             factoryBuilder: _EmailWidgetFactory.new,
             textStyle: emailContentTextStyle.copyWith(color: foreground),
             onTapUrl: (_) async => true,
-            customStylesBuilder: (element) => element.localName == 'a' &&
+            customStylesBuilder: (element) =>
+                element.localName == 'a' &&
                     (element.attributes['style'] ?? '').isEmpty
                 ? {'color': css(defaultLink), 'text-decoration': 'underline'}
                 : null,
             customWidgetBuilder: (element) {
+              final gradient =
+                  element.attributes['data-festapp-action-gradient'];
+              if (preserveMessageColors &&
+                  !darkOverrides &&
+                  gradient != null &&
+                  RegExp(r'^#[a-fA-F0-9]{6},#[a-fA-F0-9]{6},#[a-fA-F0-9]{6}$')
+                      .hasMatch(gradient)) {
+                final swatches = gradient
+                    .split(',')
+                    .map(
+                      (hex) =>
+                          Color(int.parse('ff${hex.substring(1)}', radix: 16)),
+                    )
+                    .toList();
+                final radius = RegExp(
+                  r'(?:^|;)border-radius:(\d{1,2})px(?:;|$)',
+                ).firstMatch(element.attributes['style'] ?? '')?.group(1);
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 26,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(
+                      radius == null ? 13 : double.parse(radius),
+                    ),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: swatches.take(2).toList(),
+                      stops: const [.12, 1],
+                    ),
+                  ),
+                  child: Text(
+                    element.text,
+                    style: TextStyle(
+                      color: swatches.last,
+                      height: 1.45,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                );
+              }
               final block = embeddedBlock;
               if (block != null &&
                   element.classes.contains('html-editor-block') &&
@@ -204,34 +270,39 @@ class EmailPreviewHtml extends StatelessWidget {
                   element.children.isEmpty &&
                   element.text.trim().isEmpty) {
                 final match = RegExp(
-                        r'(?:^|;)\s*height\s*:\s*([0-9]+(?:\.[0-9]+)?)px(?:\s*;|\s*$)')
-                    .firstMatch(element.attributes['style'] ?? '');
+                  r'(?:^|;)\s*height\s*:\s*([0-9]+(?:\.[0-9]+)?)px(?:\s*;|\s*$)',
+                ).firstMatch(element.attributes['style'] ?? '');
                 if (match != null)
                   return SizedBox(height: double.parse(match.group(1)!));
               }
               if (element.localName != 'img') return null;
               final source = element.attributes['src'] ?? '';
               final fallback = Semantics(
-                  label: element.attributes['alt'] ?? '',
-                  child: const SizedBox(
-                      height: 48,
-                      child: Center(
-                          child:
-                              Icon(Icons.image_outlined, color: Colors.grey))));
+                label: element.attributes['alt'] ?? '',
+                child: const SizedBox(
+                  height: 48,
+                  child: Center(
+                    child: Icon(Icons.image_outlined, color: Colors.grey),
+                  ),
+                ),
+              );
               // Custom image widgets render the inline radius themselves.
               final radiusMatch = RegExp(
                 r'(?:^|;)\s*border-radius\s*:\s*([0-9]+(?:\.[0-9]+)?)px\s*(?:;|$)',
               ).firstMatch(element.attributes['style'] ?? '');
               final radius = double.tryParse(radiusMatch?.group(1) ?? '') ?? 0;
               final hasRoundedCorners = radius.isFinite && radius > 0;
-              final borderRadius =
-                  BorderRadius.circular(hasRoundedCorners ? radius : 0);
+              final borderRadius = BorderRadius.circular(
+                hasRoundedCorners ? radius : 0,
+              );
               final bytes = imageBytesResolver?.call(source);
               if (bytes != null) {
-                final image = Image.memory(bytes,
-                    width: source == emailPreviewPaymentQrSource ? 280 : null,
-                    fit: BoxFit.contain,
-                    semanticLabel: element.attributes['alt']);
+                final image = Image.memory(
+                  bytes,
+                  width: source == emailPreviewPaymentQrSource ? 280 : null,
+                  fit: BoxFit.contain,
+                  semanticLabel: element.attributes['alt'],
+                );
                 final artwork = hasRoundedCorners
                     ? ClipRRect(borderRadius: borderRadius, child: image)
                     : image;
@@ -253,8 +324,12 @@ class EmailPreviewHtml extends StatelessWidget {
                   label: element.attributes['alt'] ?? '',
                   image: true,
                   child: RecoveringImage(
-                    image: NetworkImage(ImageUrlHelper.transformImageUrl(source,
-                        width: ImageUrlHelper.mediumWidth)),
+                    image: NetworkImage(
+                      ImageUrlHelper.transformImageUrl(
+                        source,
+                        width: ImageUrlHelper.mediumWidth,
+                      ),
+                    ),
                     width: double.infinity,
                     fit: BoxFit.contain,
                   ),
@@ -262,8 +337,10 @@ class EmailPreviewHtml extends StatelessWidget {
               }
               return fallback;
             },
-          )),
-        ));
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -291,8 +368,12 @@ class _SamplePaymentQr extends StatelessWidget {
         : (czech ? 'VS' : 'Variable symbol');
     final reference = sample['reference'] as String;
     final title = sample['title'] as String;
-    final account = sample[currency == 'EUR' ? 'iban' : 'accountNumber'] as String;
-    final details = [amount, if (reference.isNotEmpty) '$referenceLabel $reference'];
+    final account =
+        sample[currency == 'EUR' ? 'iban' : 'accountNumber'] as String;
+    final details = [
+      amount,
+      if (reference.isNotEmpty) '$referenceLabel $reference',
+    ];
     const captionStyle = TextStyle(color: Color(0xff171f2c));
 
     return Align(
@@ -352,9 +433,11 @@ class EmailReceivedMessage extends StatelessWidget {
     this.recipientLabel,
     this.allowedRemoteImageSources = const {},
     this.preserveMessageColors = false,
+    this.maxWidth = 400,
     super.key,
   });
   final String subject;
+  final double maxWidth;
   final bool preserveMessageColors;
   final String? senderAddress;
   final String? recipientLabel;
@@ -370,7 +453,7 @@ class EmailReceivedMessage extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 400),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         decoration: BoxDecoration(
           color: colors.surface,
           border: Border.all(color: colors.outlineVariant),
@@ -404,7 +487,16 @@ class EmailReceivedMessage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text(subject, style: theme.textTheme.titleLarge),
+                  Tooltip(
+                    message: subject,
+                    excludeFromSemantics: true,
+                    child: Text(
+                      subject,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     '${EmailTemplatesStrings.previewFrom}: ${senderAddress ?? EmailTemplatesStrings.previewSenderUnavailable}',

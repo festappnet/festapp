@@ -4,11 +4,13 @@ import 'dart:io';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:csv/csv.dart';
+import 'package:festapp_core/email_templates.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
+import 'package:fstapp/components/email_templates/email_composition_editor.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/email_delivery/email_delivery_strings.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
@@ -33,6 +35,7 @@ import 'package:super_editor/super_editor.dart'
     show
         ChangeSelectionRequest,
         DocumentKeys,
+        DocumentLayout,
         DocumentPosition,
         DocumentSelection,
         SelectionChangeType,
@@ -92,6 +95,7 @@ void main() {
     ValueNotifier<bool>? allowed,
     Future<void> Function()? refreshRights,
     bool keepDefaultHeading = false,
+    bool loadComposition = false,
   }) async {
     tester.view.physicalSize = const Size(1100, 1000);
     tester.view.devicePixelRatio = 1;
@@ -106,6 +110,7 @@ void main() {
               allowed: () => allowed?.value ?? true,
               occasionTitle: 'Spring concert',
               command: command,
+              loadComposition: loadComposition,
               refreshRights: refreshRights ?? () async {},
             ),
           ),
@@ -130,6 +135,262 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  Future<void> chooseTemplate(
+    WidgetTester tester,
+    EmailCompositionKind kind,
+  ) async {
+    final card = find.byKey(ValueKey('email-template-${kind.name}'));
+    if (card.evaluate().isNotEmpty) {
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      return;
+    }
+    final picker = find.descendant(
+      of: find.byType(EmailCompositionPicker),
+      matching: find.byType(DropdownButton<EmailCompositionKind?>),
+    );
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tap(tester, emailCompositionText(kind.name));
+  }
+
+  Future<void> fillComposition(
+    WidgetTester tester,
+    Map<EmailCompositionField, String> fields,
+  ) async {
+    for (final entry in fields.entries) {
+      final field = find.byKey(ValueKey(entry.key));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, entry.value);
+    }
+    await tester.pump();
+  }
+
+  testWidgets('arrival template uses the buyer preview without sending', (
+    tester,
+  ) async {
+    Map<String, dynamic>? draft;
+    await open(
+      tester,
+      (request) async {
+        if (request['action'] == 'catalog') {
+          return {
+            'compositionKinds': ['arrival'],
+          };
+        }
+        expect(request['action'], 'preview');
+        draft = Map<String, dynamic>.from(request['draft'] as Map);
+        final result = _preview(1);
+        result['preview'] = {
+          ...result['preview'] as Map,
+          'from': 'platform@example.invalid',
+          'text': 'Arrival plain-text preview',
+        };
+        return result;
+      },
+      keepDefaultHeading: true,
+      loadComposition: true,
+    );
+    await editor(
+      tester,
+      subject: false,
+    ).controller.pasteHtml('<p>Check in at the desk.</p>');
+    await tester.pumpAndSettle();
+    await chooseTemplate(tester, EmailCompositionKind.arrival);
+    expect(draft, isNull);
+    final palette = find.byKey(const ValueKey('email-palette-clean'));
+    await tester.ensureVisible(palette);
+    await tester.tap(palette);
+    await tester.pumpAndSettle();
+    await fillComposition(tester, {
+      EmailCompositionField.heading: 'Check-in',
+      EmailCompositionField.summary: 'The desk opens at 5 PM.',
+      EmailCompositionField.when: 'Friday, 5 PM',
+      EmailCompositionField.where: 'Main entrance',
+    });
+    await tap(tester, BuyerEmailStrings.preview);
+    expect(draft?['composition'], {
+      'kind': 'arrival',
+      'heading': 'Check-in',
+      'summary': 'The desk opens at 5 PM.',
+      'when': 'Friday, 5 PM',
+      'where': 'Main entrance',
+      'palette': {'primary': '#4465A6', 'secondary': '#4465A6'},
+    });
+    expect(draft?['body'], isNot(contains('buyerNoticeHeading')));
+    expect(find.byType(EmailCompositionPreview), findsOneWidget);
+    await tap(tester, emailCompositionText('text'));
+    expect(find.text('Arrival plain-text preview'), findsOneWidget);
+  });
+
+  testWidgets(
+    'newsletter invitation selects the event separately from audience',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Map? saved;
+      Map? liveDraft;
+      Map? liveChoicePalette;
+      const url = 'https://festival.example.invalid/registration';
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: NewsletterDialog(
+              unitId: 7,
+              command: (request) async {
+                switch (request['action']) {
+                  case 'list':
+                    return {
+                      'available': true,
+                      'livePreviewAvailable': true,
+                      'defaultFrom': 'platform@example.invalid',
+                      'forms': [
+                        {'id': 12, 'title': 'Existing contacts'},
+                      ],
+                      'compositionKinds': ['invitation', 'information'],
+                      'compositionTargets': [
+                        {
+                          'kind': 'invitation',
+                          'occasionId': 42,
+                          'occasionTitle': 'Summer festival',
+                          'title': 'Registration',
+                          'url': url,
+                        },
+                        {
+                          'kind': 'information',
+                          'occasionId': 42,
+                          'occasionTitle': 'Summer festival',
+                          'title': 'Program',
+                        },
+                      ],
+                    };
+                  case 'renderDraft':
+                    liveDraft = request['draft'] as Map;
+                    liveChoicePalette = request['choicePalette'] as Map?;
+                    return {
+                      'preview': {
+                        'from': 'platform@example.invalid',
+                        'subject':
+                            'Live ${liveDraft!['subject'].toString().trim()}',
+                        'html': '<p>Live ${liveDraft!['layout']}</p>',
+                        'text': 'Live ${liveDraft!['layout']}',
+                      },
+                      'templatePreviews': {
+                        'blank': '<p>Vlastní ukázka</p>',
+                        'invitation': '<p>Ukázka pozvánky</p>',
+                      },
+                    };
+                  case 'save':
+                    expect(request['formIds'], [12]);
+                    saved = request['draft'] as Map;
+                    return {
+                      ...request,
+                      'id': request['campaignId'],
+                      'revision': 1,
+                    };
+                  default:
+                    throw StateError('Unexpected newsletter action');
+                }
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(EmailPalettePicker), findsOneWidget);
+      final invitationCard = find.byKey(
+        const ValueKey('email-template-invitation'),
+      );
+      expect(
+        find.descendant(
+          of: invitationCard,
+          matching: find.byType(EmailPreviewHtml),
+        ),
+        findsOneWidget,
+      );
+      final paletteRail = find.descendant(
+        of: find.byType(EmailPalettePicker),
+        matching: find.byType(ListView),
+      );
+      await tester.ensureVisible(paletteRail);
+      await tester.drag(paletteRail, const Offset(-5000, 0));
+      await tester.pumpAndSettle();
+      final palette = find.byKey(const ValueKey('email-palette-form-lime'));
+      await tester.ensureVisible(palette);
+      await tester.tap(palette);
+      await tester.pumpAndSettle();
+      expect(liveChoicePalette, {'primary': '#827717', 'secondary': '#F9FBE7'});
+      await tester.enterText(find.byType(TextField).first, 'Invitation');
+      await editor(
+        tester,
+        subject: true,
+      ).controller.pasteHtml('<p>Join us</p>');
+      await editor(
+        tester,
+        subject: false,
+      ).controller.pasteHtml('<p>Join us for music.</p>');
+      await tester.pump();
+      await chooseTemplate(tester, EmailCompositionKind.invitation);
+      expect(editor(tester, subject: true).controller.singleLine, isTrue);
+      final subjectField = find.byKey(const ValueKey('plain-email-subject'));
+      expect(tester.widget<TextField>(subjectField).maxLines, 1);
+      await tester.enterText(subjectField, 'Velehrad invitation');
+      await tester.pump();
+      expect(
+        editor(tester, subject: true).controller.plainText,
+        'Velehrad invitation',
+      );
+      await tester.ensureVisible(find.byType(DropdownButton<int>));
+      await tester.tap(find.byType(DropdownButton<int>));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Summer festival');
+      await fillComposition(tester, {
+        EmailCompositionField.heading: 'Summer festival',
+        EmailCompositionField.summary: 'Meet us for an evening of music.',
+        EmailCompositionField.when: 'Friday, 6 PM',
+        EmailCompositionField.where: 'Town square',
+      });
+      final label = find.byKey(const ValueKey('newsletter-action-label'));
+      await tester.ensureVisible(label);
+      await tester.enterText(label, 'Register');
+      await tester.pumpAndSettle();
+      expect(saved, isNull);
+      expect(find.text('Live Velehrad invitation'), findsOneWidget);
+      expect(liveDraft?['layout'], 'classic');
+      final featured = find.byKey(const ValueKey('newsletter-layout-featured'));
+      await tester.ensureVisible(featured);
+      await tester.tap(featured);
+      await tester.pumpAndSettle();
+      expect(saved, isNull);
+      expect(liveDraft?['layout'], 'featured');
+      final classic = find.byKey(const ValueKey('newsletter-layout-classic'));
+      await tester.ensureVisible(classic);
+      await tester.tap(classic);
+      await tester.pumpAndSettle();
+      await tap(tester, newsletterText('save'));
+      expect(saved?['composition']?['occasionId'], 42);
+      expect(saved?['composition']?['palette'], liveChoicePalette);
+      expect(saved?['action'], {'label': 'Register', 'url': url});
+      final carousel = find.descendant(
+        of: find.byType(EmailCompositionCards),
+        matching: find.byType(ListView),
+      );
+      await tester.ensureVisible(carousel);
+      await tester.drag(carousel, const Offset(-640, 0));
+      await tester.pumpAndSettle();
+      final thanks = find.byKey(const ValueKey('email-template-thanks'));
+      await tester.ensureVisible(thanks);
+      await tester.tap(thanks);
+      await tester.pumpAndSettle();
+      expect(liveDraft?['composition']?['preset'], 'thanks');
+      expect(liveDraft?['body'].toString().trim(), 'Join us for music.');
+    },
+  );
 
   Future<void> authorizeSend(WidgetTester tester) async {
     await tap(tester, BuyerEmailStrings.preview);
@@ -410,13 +671,15 @@ void main() {
                 preserveMessageColors: true,
                 html:
                     '<body data-festapp-dark-style="background-color:#15171b;color:#f2f4f8">'
-                    '<div bgcolor="#edf3fa" style="padding:20px">'
+                    '<div style="overflow:hidden;border:1px solid #d5c4a8;border-radius:24px">'
+                    '<table width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed"><tr>'
+                    '<td bgcolor="#edf3fa" style="padding:20px">'
                     '<p style="color:#24486b" data-festapp-dark-style="color:#d3e6f9;'
                     'display:none;background-image:url(https://example.invalid/pixel)">Rendered newsletter</p>'
                     '<a href="https://example.invalid" '
                     'style="background:#40336d;color:white">Action</a>'
                     '<div style="background-image:url(https://example.invalid/pixel)"></div>'
-                    '</div></body>',
+                    '</td></tr></table></div></body>',
               ),
             ),
           ),
@@ -435,9 +698,72 @@ void main() {
         );
         expect(rendered.html, contains('background-color: #40336d'));
         expect(rendered.html, contains('padding:20px'));
+        final card = find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.clipBehavior != Clip.none &&
+              widget.decoration ==
+                  BoxDecoration(
+                    border: Border.all(color: const Color(0xffd5c4a8)),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+        );
+        final cell = find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration ==
+                  const BoxDecoration(color: Color(0xffedf3fa)),
+        );
+        expect(
+          tester.getSize(cell).width,
+          closeTo(tester.getSize(card).width - 2, 0.1),
+        );
         expect(rendered.html, isNot(contains('display:none')));
         expect(rendered.html, isNot(contains('https://example.invalid')));
       }
+    },
+  );
+
+  testWidgets(
+    'long subjects scroll horizontally and keep their line breaks out',
+    (tester) async {
+      await open(tester, (_) async => _preview(4));
+      final subject = editor(tester, subject: true).controller;
+      final field = find.byType(RichHtmlEditor).first;
+      final firstPart = List.filled(
+        8,
+        'Pozvánka na Absolventský Velehrad',
+      ).join(' ');
+      subject.reset('');
+      subject.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      await subject.pasteHtml('<p>$firstPart</p><p>Přihlášení je otevřené</p>');
+      await tester.pumpAndSettle();
+      expect(subject.plainText, '$firstPart Přihlášení je otevřené');
+
+      final node = subject.editor.document.first;
+      final layout = subject.layoutKey.currentState! as DocumentLayout;
+      final start = layout.getRectForPosition(
+        DocumentPosition(nodeId: node.id, nodePosition: node.beginningPosition),
+      )!;
+      final end = layout.getRectForPosition(
+        DocumentPosition(nodeId: node.id, nodePosition: node.endPosition),
+      )!;
+      final horizontal = find.descendant(
+        of: field,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is SingleChildScrollView &&
+              widget.scrollDirection == Axis.horizontal,
+        ),
+      );
+      final position = tester
+          .widget<SingleChildScrollView>(horizontal)
+          .controller!
+          .position;
+      expect(end.top, closeTo(start.top, 0.1));
+      expect(end.left, greaterThan(position.viewportDimension));
+      expect(position.pixels, greaterThan(0));
     },
   );
 
@@ -683,9 +1009,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         builder: DependencyMaterialBridge.builder,
-        home: Scaffold(
-          body: NewsletterDialog(unitId: 7, command: command),
-        ),
+        home: Scaffold(body: NewsletterDialog(unitId: 7, command: command)),
       ),
     );
     await tester.pumpAndSettle();
@@ -834,7 +1158,10 @@ void main() {
     expect(statusChecks, 2);
     await tap(tester, EmailDeliveryStrings.history);
     expect(find.text('person1@example.invalid'), findsOneWidget);
-    expect(find.text(EmailDeliveryStrings.state('bounce').toUpperCase()), findsOneWidget);
+    expect(
+      find.text(EmailDeliveryStrings.state('bounce').toUpperCase()),
+      findsOneWidget,
+    );
     expect(find.text(EmailDeliveryStrings.state('open')), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'person1');
     await tester.pump(const Duration(milliseconds: 300));

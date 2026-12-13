@@ -1,3 +1,7 @@
+import compositionContract from "../../../packages/festapp_contracts/email-composition-blocks.json" with { type: "json" };
+import { newsletterPresets, normalizeComposition } from "./emailCompositionBlocks.ts";
+import { normalizeBuyerDraft, renderBuyerEmail } from "./buyerEmail.ts";
+
 import { renderWebmail } from "./webmailDelivery.ts";
 import { assert, assertEquals, assertMatch, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import {
@@ -15,7 +19,7 @@ import { normalizeSesEvents } from "../email-provider-events/events.ts";
 import { openEmail, sealEmail } from "./emailPayload.ts";
 import { drainEmails } from "./emailDispatcher.ts";
 import { renderEmail } from "./emailDelivery.ts";
-import { normalizeNewsletterDraft, renderNewsletter } from "./newsletterEmail.ts";
+import { normalizeNewsletterDraft, renderNewsletter, renderNewsletterTemplatePreviews } from "./newsletterEmail.ts";
 import { paymentQrEmailHtml } from "./emailContentCompletion.ts";
 import type { Tone } from "./communicationTone.ts";
 const config: SesConfig = {
@@ -938,4 +942,130 @@ Deno.test("webmail sender fails closed when send-as was revoked between preparat
   assertEquals(result.disposition, "dead");
   assertEquals(sent, false);
   assertEquals(calls, ["begin_email_send", "get_webmail_render_context", "finish_email_attempt"]);
+});
+
+Deno.test("structured drafts share the field contract and reject cross-family content", () => {
+  assertEquals(newsletterPresets, compositionContract.presets);
+  const draft = { subject: "Program", body: "První část & druhá část" };
+  for (const { family, composition, valid } of compositionContract.cases) {
+    const value = normalizeComposition(composition, family === "newsletter" ? family : "buyer_notice", draft);
+    assertEquals(value !== null, valid);
+    if (valid) assertEquals<unknown>(value, composition);
+  }
+  const [invitation, information, arrival] = compositionContract.cases.map((row) => row.composition);
+  for (const [field, limit] of Object.entries(compositionContract.limits)) {
+    assertEquals(normalizeNewsletterDraft({ ...draft, composition: { ...information, [field]: "x".repeat(limit + 1) } }), null);
+  }
+  for (const composition of [arrival, invitation, { ...information, html: "<b>" }, { ...information, note: "{{greeting}}" }]) {
+    assertEquals(normalizeNewsletterDraft({ ...draft, composition }), null);
+  }
+  assertEquals(normalizeNewsletterDraft({ ...draft, layout: "gallery", composition: information }), null);
+  assertEquals(normalizeNewsletterDraft({ ...draft, layout: "featured", images: [{ url: "https://img.festapp.net/images/a" }], composition: information }), null);
+  assertEquals(normalizeBuyerDraft({ ...draft, bodyFormat: "template", composition: information }), null);
+  assertEquals(normalizeBuyerDraft({ ...draft, bodyFormat: "template", composition: { ...arrival, where: "example.com" } }), null);
+});
+
+Deno.test("structured email keeps a single inherited wrapper, family-owned links and an SES text alternative", () => {
+  const [invitation, information, arrival, brandedArrival] = compositionContract.cases.map((row) => row.composition);
+  const base = { subject: "Program", body: "První část & druhá část" };
+  const action = { label: "Přihlásit se", url: "https://example.invalid/form/sample" };
+  const context = {
+    title: "Unit", locale: "cs", tone: "formal", organizer: "Organizer",
+    from: config.sender, replyTo: config.sender, privacyUrls: ["https://example.invalid/privacy"],
+    wrapperHtml: "<main>{{content}}</main>",
+  };
+  const draft = normalizeNewsletterDraft({ ...base, composition: invitation, action })!;
+  const preview = renderNewsletter(draft, context, "", null);
+  const delivered = renderNewsletter(draft, context, prepared.to, "https://example.invalid/unsubscribe");
+  assertEquals(delivered.html.match(/<main>/g)?.length, 1);
+  assertEquals(delivered.html.match(/<h1 /g)?.length, 1);
+  assert(delivered.html.includes("background-color:#fffaf3;color:#1b2845"));
+  assert(delivered.html.includes("background-color:#25334f;color:#fff8f1"));
+  assert(delivered.html.includes('class="festapp-composition-card"'));
+  assert(delivered.html.includes("overflow:hidden;padding:1px;border-radius:18px;background-color:#cbced5"));
+  assert(delivered.html.includes('class="festapp-composition-card-surface" style="overflow:hidden;border-radius:17px;'));
+  assert(delivered.html.includes('class="festapp-composition-mark"'));
+  assert(delivered.html.includes("font-family:Georgia,'Times New Roman',serif"));
+  assert(delivered.html.includes("Sál A &amp; B"));
+  assert(delivered.html.includes('class="festapp-composition-footer"'));
+  assert(delivered.html.includes('ses:no-track href="https://example.invalid/unsubscribe"'));
+  assert(delivered.html.includes('ses:no-track href="https://example.invalid/form/sample"'));
+  assert(renderNewsletter(draft, { ...context, trackAction: true }, prepared.to, null).html
+    .includes('<a href="https://example.invalid/form/sample"'));
+  assert(preview.html.includes(action.url) && preview.text?.includes(action.url));
+  assert(delivered.text?.includes("Sál A & B") && delivered.text.includes("/unsubscribe"));
+  assert(!preview.text?.includes("/unsubscribe"));
+  const news = renderNewsletter(normalizeNewsletterDraft({ ...base, composition: information })!, context, "", null);
+  assert(!news.html.includes(action.url) && !news.html.includes('class="festapp-composition-button"'));
+  assert(news.html.includes("background-color:#e7eef0;color:#263953"));
+  assert(news.html.includes('class="festapp-composition-footer"'));
+  const notice = renderBuyerEmail(normalizeBuyerDraft({ ...base, bodyFormat: "template", composition: arrival })!, context);
+  assert(!notice.html.includes("unsubscribe") && notice.text?.includes(context.replyTo));
+  assert(notice.html.includes("background-color:#eef0e9;color:#253554"));
+  assert(notice.html.includes('class="festapp-composition-footer"'));
+  assert(notice.html.includes('class="festapp-composition-button"'));
+  const branded = renderBuyerEmail(
+    normalizeBuyerDraft({ ...base, bodyFormat: "template", composition: brandedArrival })!,
+    context,
+  );
+  assert(branded.html.includes("background-color:#FF8F00;color:#000000"));
+  assert(branded.html.includes("background-color:#ffebd1;color:#524134"));
+  assertEquals(branded.text, notice.text);
+  assert(notice.html.includes("Napsat pořadateli"));
+  const mail = { ...prepared, attachments: [], html: notice.html, text: notice.text };
+  const ses = sesBody(mail, config, { message_kind: "buyer_notice" }, true);
+  assertEquals(ses.Content.Simple.Body.Text?.Data, notice.text);
+  assertEquals(ses.Content.Simple.Headers, undefined);
+  assertEquals(sesBody(mail, config, { message_kind: "order_update" }, true).Content.Simple.Body.Text, undefined);
+  const invalidPalette = normalizeBuyerDraft({
+    ...base,
+    bodyFormat: "template",
+    composition: { ...arrival, palette: { primary: "#000000;display:none", secondary: "#ffffff" } },
+  });
+  assertEquals(invalidPalette, null);
+  const unfinished = {
+    subject: "",
+    body: "Právě upravuji text.",
+    layout: "featured",
+    composition: { kind: "invitation", palette: brandedArrival.palette },
+  };
+  assertEquals(normalizeNewsletterDraft(unfinished), null);
+  const live = normalizeNewsletterDraft(unfinished, true)!;
+  assert(live.composition && live.layout === "featured");
+  assert(renderNewsletter(live, context, "", null).html.includes("Právě upravuji text."));
+  const tiles = renderNewsletterTemplatePreviews(live, {
+    ...context,
+    title: "Absolventský Velehrad",
+    organizer: "Absolventský Velehrad",
+    replyTo: "info@absolventskyvelehrad.cz",
+    privacyUrls: [],
+  }, { primary: "#2E7D32", secondary: "#E8F5E9" });
+  assert(tiles.invitation.includes("background-color:#2E7D32"));
+  const withGreenCanvas = renderNewsletter(
+    { ...live, composition: { ...live.composition!, palette: { primary: "#2E7D32", secondary: "#E8F5E9" } } },
+    { ...context, wrapperHtml: null },
+    "",
+    null,
+  );
+  const withPurpleCanvas = renderNewsletter(
+    { ...live, composition: { ...live.composition!, palette: { primary: "#6A1B9A", secondary: "#F3E5F5" } } },
+    { ...context, wrapperHtml: null },
+    "",
+    null,
+  );
+  assert(withGreenCanvas.html.includes('class="festapp-composition-canvas" style="width:100%;background-color:#e6efe6'));
+  assert(withPurpleCanvas.html.includes('class="festapp-composition-canvas" style="width:100%;background-color:#ede4f3'));
+  assert(tiles.invitation.includes("Přihlásit se"));
+  assert(!tiles.invitation.includes("example.invalid"));
+  assert(tiles.information.includes("Informace o akci"));
+  assertEquals(Object.keys(tiles).length, 7);
+  assert(tiles.registrationReminder.includes("Připomenutí přihlášky"));
+  assert(tiles.program.includes("Program akce") && tiles.thanks.includes("Poděkování"));
+  assert(tiles.invitation.includes("data-festapp-action-gradient") && tiles.invitation.includes("linear-gradient("));
+  assertEquals(normalizeNewsletterDraft({ ...base, composition: { ...information, preset: "registrationReminder" } }), null);
+  const program = normalizeNewsletterDraft({ ...base, composition: { ...information, preset: "program" } })!;
+  assertEquals(program.composition?.preset, "program");
+  assert(renderNewsletter(program, context, "", null).html.includes("background-color:#e7ece1"));
+  assert(!tiles.information.includes("Přihlásit se"));
+  assert(Object.values(tiles).every((html) => html.includes("info@absolventskyvelehrad.cz")));
 });

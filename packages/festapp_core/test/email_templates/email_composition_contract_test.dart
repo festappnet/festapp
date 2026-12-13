@@ -4,6 +4,25 @@ import 'package:festapp_core/email_templates.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('structured fields agree with the shared composition contract', () {
+    final contract =
+        jsonDecode(
+              File(
+                '../festapp_contracts/email-composition-blocks.json',
+              ).readAsStringSync(),
+            )
+            as Map;
+    expect({
+      for (final field in EmailCompositionField.values)
+        field.name: field.maxLength,
+    }, contract['limits']);
+    for (final sample in contract['cases'] as List) {
+      final composition = EmailComposition.fromJson(sample['composition'])!;
+      expect(composition.complete, sample['valid'], reason: sample.toString());
+      expect(composition.toJson(), sample['composition']);
+    }
+  });
+
   test(
     'retired source is rejected while inserted customer data stays literal',
     () {

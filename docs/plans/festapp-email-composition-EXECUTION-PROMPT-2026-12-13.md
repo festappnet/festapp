@@ -1,0 +1,7 @@
+# Společná tvorba e-mailů ve Festappu
+
+V repozitáři Festapp nejprve přečtěte platná AGENTS.md, CLAUDE.md, docs/architecture/ai_context.md a celý závazný plán `docs/plans/festapp-email-composition-plan-2026-12-13.md`. Použijte ověření standard a čistý aktuální main s oběma editory. Zachovejte cizí rozpracovanou práci.
+
+Realizujte kroky v pořadí plánu. Dodejte společný typovaný kontrakt, profil značky s existující dědičností, komponenty pro správu šablon, zapojení objednávek a čekací listiny a pilot AV se třemi sestavami. Připravte pozvánku i obecnou informaci v newsletteru a praktické pokyny v editoru zpráv objednavatelům, společné skládání HTML a textu, bezpečné náhledy, lokalizaci a nápovědu. Zachovejte oddělená pravidla publika, odesílatele, oprávnění, historii a jedinou frontu. Ověřte oddělení organizací a shodu Dart a TypeScript na společných případech. Prokažte shodu s výstupem workera, kompatibilitu starších konceptů, zamítnutí cizího kontextu a chování při opakování. Neponechávejte výplňové údaje, alternativní odesílací cesty ani neplánované varianty. Pokud se stav zdrojů změnil, opravte důkazy i dotčený krok v plánu.
+
+Bez samostatného oprávnění neprovádějte commit, push, produkční migraci, nasazení, změnu schránek, DNS, kontaktů či oprávnění ani skutečné odeslání včetně testu. Při předání stručně uveďte výsledky kontrol, zachované cesty, případnou migraci, rozhodnutí čekající na pořadatele a stav pilotu.

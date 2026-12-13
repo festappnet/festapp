@@ -5,10 +5,13 @@ import {
   sealEmail,
 } from "../_shared/emailPayload.ts";
 import {
+  type NewsletterContext,
   type NewsletterDraft,
   normalizeNewsletterDraft,
   renderNewsletter,
+  renderNewsletterTemplatePreviews,
 } from "../_shared/newsletterEmail.ts";
+import { normalizeCompositionPalette } from "../_shared/emailCompositionBlocks.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -52,6 +55,7 @@ const keys: Record<string, string[]> = {
     "draft",
   ],
   preview: ["campaignId", "revision"],
+  renderDraft: ["campaignId", "senderId", "formIds", "draft", "choicePalette"],
   test: ["campaignId", "revision", "requestId"],
   confirm: [
     "campaignId",
@@ -62,6 +66,19 @@ const keys: Record<string, string[]> = {
     "excludedRecipientMask",
   ],
 };
+
+function renderPreview(draft: NewsletterDraft, context: NewsletterContext) {
+  const preview = renderNewsletter(draft, context, "", null);
+  return {
+    html: preview.html,
+    wrapperHtml: context.wrapperHtml,
+    imageSources: draft.images?.map((image) => image.url) ?? [],
+    text: preview.text,
+    subject: preview.subject,
+    from: preview.from,
+    replyTo: preview.replyTo,
+  };
+}
 
 const validName = (value: unknown) =>
   value === null ||
@@ -215,6 +232,67 @@ Deno.serve(async (req) => {
   const command = byUnit ? "newsletter_unit_command" : "newsletter_command";
   const scope = byUnit ? { p_unit: unitId } : { p_occasion: occasionId };
   try {
+    let liveDraft: NewsletterDraft | null = null;
+    const choicePalette = normalizeCompositionPalette(payload.choicePalette);
+    if (action === "renderDraft") {
+      liveDraft = normalizeNewsletterDraft(payload.draft, true);
+      if (
+        !liveDraft ||
+        (Object.hasOwn(payload, "choicePalette") && !choicePalette) ||
+        !Array.isArray(payload.formIds) ||
+        payload.formIds.length > 30 ||
+        !payload.formIds.every((id: unknown) =>
+          typeof id === "number" && Number.isSafeInteger(id) && id > 0
+        ) ||
+        (liveDraft.composition && liveDraft.action &&
+          liveDraft.composition.occasionId === undefined)
+      ) return invalid();
+      delete payload.draft;
+      delete payload.choicePalette;
+      if (liveDraft.images?.length) {
+        payload.imageUrls = liveDraft.images.map((image) => image.url);
+      }
+      if (liveDraft.composition) {
+        payload.compositionKind = liveDraft.composition.kind;
+        if (liveDraft.action) {
+          payload.compositionTarget = {
+            kind: liveDraft.composition.kind,
+            occasionId: liveDraft.composition.occasionId,
+            url: liveDraft.action.url,
+          };
+        }
+      }
+    }
+    // Only the server can unseal a saved target. SQL rechecks its ownership
+    // and public link under the campaign revision before recording a new run.
+    let saved: NewsletterDraft | undefined;
+    if (
+      ["save", "preview", "test", "confirm"].includes(action) &&
+      payload.revision > 0
+    ) {
+      const existing = await supabaseAdmin.rpc(command, {
+        p_actor: actor,
+        ...scope,
+        p_action: "get",
+        p_input: { campaignId: payload.campaignId },
+      });
+      if (existing.error) {
+        if (/^PT(?:403|404)$/.test(existing.error.code)) {
+          return response(Number(existing.error.code.slice(2)), {
+            code: existing.error.message,
+          });
+        }
+        throw existing.error;
+      }
+      if (existing.data.state === "draft") {
+        if (
+          existing.data.revision !== payload.revision || !existing.data.content
+        ) {
+          return response(409, { code: "newsletter_stale_draft" });
+        }
+        saved = await openEmail<NewsletterDraft>(existing.data.content);
+      }
+    }
     if (action === "save") {
       const submitted = payload.draft;
       const draft = normalizeNewsletterDraft(submitted);
@@ -230,31 +308,28 @@ Deno.serve(async (req) => {
           typeof id === "number" && Number.isSafeInteger(id) && id > 0
         )
       ) return invalid();
-      if (payload.revision > 0 && !Object.hasOwn(submitted, "layout")) {
-        // The previous composer only sends subject and body. Preserve the
-        // design of drafts it edits, using the same scoped revision check.
-        const existing = await supabaseAdmin.rpc(command, {
-          p_actor: actor,
-          ...scope,
-          p_action: "get",
-          p_input: { campaignId: payload.campaignId },
-        });
-        if (existing.error && !/^PT(?:403|404)$/.test(existing.error.code)) {
-          throw existing.error;
-        }
-        if (existing.data?.revision === payload.revision) {
-          const saved = await openEmail<NewsletterDraft>(existing.data.content);
-          draft.layout ??= saved.layout;
-          draft.images ??= saved.images;
-          draft.action ??= saved.action;
-        }
+      if (saved?.composition && !draft.composition) {
+        return response(409, { code: "newsletter_composition_required" });
       }
+      if (saved && !draft.composition && !Object.hasOwn(submitted, "layout")) {
+        draft.layout ??= saved.layout;
+        draft.images ??= saved.images;
+        draft.action ??= saved.action;
+      }
+      saved = draft;
       delete payload.draft;
       payload.content = await sealEmail(draft);
       if (draft.images?.length) {
         payload.imageUrls = draft.images.map((image) => image.url);
       }
       payload.contentHash = await emailPayloadHash(JSON.stringify(draft));
+    }
+    if (saved?.composition) {
+      payload.compositionTarget = {
+        kind: saved.composition.kind,
+        occasionId: saved.composition.occasionId,
+        url: saved.action?.url ?? null,
+      };
     }
     const { data, error } = await supabaseAdmin.rpc(command, {
       p_actor: actor,
@@ -274,17 +349,23 @@ Deno.serve(async (req) => {
       const { content, context, ...result } = data;
       const draft = await openEmail<NewsletterDraft>(content);
       if (action === "get") return response(200, { ...result, draft });
-      const preview = renderNewsletter(draft, context, "", null);
       return response(200, {
         ...result,
-        preview: {
-          html: preview.html,
-          wrapperHtml: context.wrapperHtml,
-          imageSources: draft.images?.map((image) => image.url) ?? [],
-          text: preview.text,
-          subject: preview.subject,
-          from: preview.from,
-        },
+        preview: renderPreview(draft, context),
+      });
+    }
+    if (liveDraft) {
+      return response(200, {
+        preview: renderPreview(liveDraft, data.context),
+        ...(data.compositionEnabled
+          ? {
+            templatePreviews: renderNewsletterTemplatePreviews(
+              liveDraft,
+              data.context,
+              choicePalette ?? undefined,
+            ),
+          }
+          : {}),
       });
     }
     return response(200, data);

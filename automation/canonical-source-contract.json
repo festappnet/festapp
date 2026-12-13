@@ -2,6 +2,9 @@
   "baselineManifest": "supabase/baseline/manifest.json",
   "operationsManifest": "automation/canonical-operation-sources.json",
   "additionalSources": [
+    "emails/composition.sql",
+    "buyer_email/commands.sql",
+    "newsletter/commands.sql",
     "eshop/product_buyer_fields.sql",
     "eshop_orders/product_buyer_answers.sql",
     "abuse/ticket_resend.sql",

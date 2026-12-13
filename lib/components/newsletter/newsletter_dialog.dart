@@ -9,11 +9,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../_shared/common_strings.dart';
-import '../_shared/editor_action_bar.dart';
 import '../email_delivery/email_delivery_history.dart';
 import '../email_delivery/email_delivery_strings.dart';
 import '../email_templates/db_email_templates.dart';
 import '../email_templates/email_authoring_provider.dart';
+import '../email_templates/email_composition_editor.dart';
 import '../email_templates/email_preview_html.dart';
 import '../email_templates/email_template_model.dart';
 import '../eshop/buyer_email_strings.dart';
@@ -61,6 +61,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   final _actionLabel = TextEditingController();
   final _actionUrl = TextEditingController();
   bool _hasAction = false;
+  EmailComposition? _composition;
+  int _compositionFormRevision = 0;
   NewsletterLayout _layout = NewsletterLayout.classic;
   final _images = <Map<String, String>>[];
   final _scroll = ScrollController();
@@ -109,6 +111,19 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   bool _checkingStatus = false;
   bool _deliveryHistoryOpen = false;
   String? _testState;
+  String? _actorId;
+  StreamSubscription<AuthState>? _authChanges;
+  bool _contextLost = false;
+  Timer? _liveTimer;
+  int _liveGeneration = 0;
+  String? _liveKey;
+  Map? _livePreview;
+  Map<String, String> _templatePreviews = const {};
+  EmailCompositionPalette? _choicePalette;
+  bool _liveWaiting = false;
+  bool _liveFailed = false;
+  bool _liveRequestRunning = false;
+  ({Map<String, dynamic> request, int generation})? _livePending;
 
   static const _activeDelivery = {
     'waiting',
@@ -213,11 +228,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     }
   }
 
-  Future<bool> _canLeave() async =>
-      !_dirty || await confirmDiscardChanges(context);
-
   Future<void> _close({bool openForms = false}) async {
-    if (!await _canLeave() || !mounted) return;
+    if (_busy || !mounted) return;
     final navigate = widget.openForms;
     Navigator.pop(context);
     if (openForms) await navigate?.call();
@@ -235,16 +247,62 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
   bool get _draft =>
       _campaign['state'] == null || _campaign['state'] == 'draft';
   bool get _writable => _catalog?['available'] == true && _draft && !_busy;
+  bool get _liveEnabled =>
+      _draft &&
+      _catalog?['available'] == true &&
+      _catalog?['livePreviewAvailable'] == true &&
+      !_contextLost;
   List<Map<String, dynamic>> _items(String key) =>
       ((_catalog?[key] as List?) ?? [])
           .map((r) => Map<String, dynamic>.from(r as Map))
           .toList();
+
+  List<EmailCompositionKind> get _compositionKinds =>
+      emailCompositionKinds(_catalog?['compositionKinds']);
+
+  List<Map<String, dynamic>> _compositionTargets(EmailCompositionKind kind) =>
+      _items('compositionTargets')
+          .where((row) => row['kind'] == kind.name)
+          .toList();
+
+  List<Map<String, dynamic>> get _compositionActions {
+    final composition = _composition;
+    if (composition == null) return const [];
+    return _compositionTargets(composition.kind)
+        .where(
+          (row) =>
+              row['occasionId'] == composition.occasionId &&
+              row['url'] is String,
+        )
+        .toList();
+  }
 
   @override
   void initState() {
     super.initState();
     _subject = _editor('', EmailTargetField.subject);
     _body = _editor('', EmailTargetField.body);
+    if (widget.command == null) {
+      final auth = Supabase.instance.client.auth;
+      _actorId = auth.currentUser?.id;
+      _authChanges = auth.onAuthStateChange.listen((event) {
+        if (!mounted || _contextLost || event.session?.user.id == _actorId) {
+          return;
+        }
+        _statusGeneration++;
+        _statusTimer?.cancel();
+        _liveTimer?.cancel();
+        _liveGeneration++;
+        setState(() {
+          _contextLost = true;
+          _catalog = null;
+          _preview = null;
+          _livePreview = null;
+          _templatePreviews = const {};
+          _recipients = const [];
+        });
+      });
+    }
     _run(_refresh);
   }
 
@@ -253,19 +311,24 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     EmailTargetField field,
   ) => RichHtmlEditorController(
     initialHtml:
-        '<p>${const HtmlEscape().convert(text).replaceAll('\n', '<br>')}</p>',
+        '<p>${const HtmlEscape().convert(text).replaceAll('\n', field == EmailTargetField.subject ? ' ' : '<br>')}</p>',
     owner: const HtmlMediaOwner.none(),
     profile: HtmlContentProfile.emailContent,
     plainTextOnly: true,
-    authoring: EmailAuthoringProvider(
-      EmailTemplateModel(code: 'NEWSLETTER'),
-      field: field,
-    ),
+    singleLine: field == EmailTargetField.subject,
+    authoring: _composition == null
+        ? EmailAuthoringProvider(
+            EmailTemplateModel(code: 'NEWSLETTER'),
+            field: field,
+          )
+        : null,
   )..addListener(_changed);
 
   @override
   void dispose() {
     _statusTimer?.cancel();
+    _liveTimer?.cancel();
+    unawaited(_authChanges?.cancel());
     _scroll.dispose();
     _title.dispose();
     _actionLabel.dispose();
@@ -288,10 +351,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       ...data,
     };
     if (widget.command case final command?) return command(body);
-    final result = await Supabase.instance.client.functions.invoke(
-      'newsletter',
-      body: body,
-    );
+    final client = Supabase.instance.client;
+    if (_contextLost ||
+        _actorId == null ||
+        client.auth.currentUser?.id != _actorId) {
+      throw StateError('Newsletter author changed');
+    }
+    final result = await client.functions.invoke('newsletter', body: body);
+    if (_contextLost || client.auth.currentUser?.id != _actorId) {
+      throw StateError('Newsletter author changed');
+    }
     return Map<String, dynamic>.from(result.data as Map);
   }
 
@@ -323,6 +392,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         }
       }
     });
+    _scheduleLivePreview();
   }
 
   Future<void> _run(Future<void> Function() task) async {
@@ -350,6 +420,12 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         setState(
           () => _error = code == 'newsletter_invalid_image'
               ? NewsletterLayoutStrings.invalidImage
+              : code == 'newsletter_invalid_target'
+              ? emailCompositionText('chooseTarget')
+              : code == 'newsletter_composition_unavailable'
+              ? emailCompositionText('unavailable')
+              : code == 'newsletter_composition_required'
+              ? emailCompositionText('outdated')
               : newsletterText(key),
         );
       }
@@ -384,12 +460,115 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       _testState = null;
     });
     _scheduleStatus();
+    _scheduleLivePreview();
+  }
+
+  Map<String, Object> _messageDraft({required bool withAction}) => {
+    'subject': _subject.plainText,
+    'body': _body.plainText,
+    'layout': _layout.name,
+    if (_composition case final composition?)
+      'composition': composition.toJson(),
+    if (_images.isNotEmpty)
+      'images': [
+        for (final image in _images) {...image},
+      ],
+    if (withAction)
+      'action': {
+        'label': _actionLabel.text.trim(),
+        'url': _actionUrl.text.trim(),
+      },
+  };
+
+  void _scheduleLivePreview() {
+    if (!_liveEnabled || _preview != null) return;
+    final link = Uri.tryParse(_actionUrl.text.trim());
+    final withAction =
+        _hasAction &&
+        _actionLabel.text.trim().isNotEmpty &&
+        link != null &&
+        link.scheme == 'https' &&
+        link.host.isNotEmpty &&
+        link.userInfo.isEmpty &&
+        (_composition == null ||
+            _compositionActions.any(
+              (row) => row['url'] == _actionUrl.text.trim(),
+            ));
+    final request = <String, dynamic>{
+      'campaignId': _campaign['id'],
+      'formIds': _formIds.toList()..sort(),
+      'senderId': _senderId,
+      if (_choicePalette case final colors?)
+        'choicePalette': {
+          'primary': colors.primary,
+          'secondary': colors.secondary,
+        },
+      'draft': _messageDraft(withAction: withAction),
+    };
+    final key = jsonEncode(request);
+    if (key == _liveKey) return;
+    _liveKey = key;
+    _liveTimer?.cancel();
+    final generation = ++_liveGeneration;
+    setState(() {
+      _liveWaiting = true;
+      _liveFailed = false;
+    });
+    _liveTimer = Timer(const Duration(milliseconds: 450), () async {
+      await _renderLivePreview(request, generation);
+    });
+  }
+
+  Future<void> _renderLivePreview(
+    Map<String, dynamic> request,
+    int generation,
+  ) async {
+    bool current() => mounted && _liveEnabled && generation == _liveGeneration;
+    if (!current()) return;
+    if (_liveRequestRunning) {
+      _livePending = (request: request, generation: generation);
+      return;
+    }
+    _liveRequestRunning = true;
+    try {
+      final data = await _command('renderDraft', request);
+      final message = data['preview'] as Map;
+      final tiles = data['templatePreviews'] as Map?;
+      if (!current()) return;
+      setState(() {
+        _livePreview = message;
+        _templatePreviews = tiles == null
+            ? const {}
+            : Map<String, String>.from(tiles);
+        _liveWaiting = false;
+      });
+    } catch (_) {
+      if (!current()) return;
+      setState(() {
+        _livePreview = null;
+        _liveWaiting = false;
+        _liveFailed = true;
+        _liveKey = null;
+      });
+    } finally {
+      _liveRequestRunning = false;
+      final next = _livePending;
+      _livePending = null;
+      if (next != null)
+        unawaited(_renderLivePreview(next.request, next.generation));
+    }
   }
 
   void _loadDraft(Map<String, dynamic> data) {
     final draft = data['draft'] as Map? ?? {};
     setState(() {
       _campaign = data;
+      _livePreview = null;
+      _templatePreviews = const {};
+      _liveKey = null;
+      _composition = EmailComposition.fromJson(draft['composition']);
+      _choicePalette = _composition?.palette;
+      _compositionFormRevision++;
       _layout = NewsletterLayout.values.byName(
         draft['layout'] as String? ?? 'classic',
       );
@@ -418,13 +597,18 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           (_senderChosen ? data['senderId'] : _catalog?['preferredSenderId'])
               as String?;
     });
-    final subject = draft['subject'] as String? ?? '';
-    final body = draft['body'] as String? ?? '';
+    _replaceEditors(
+      draft['subject'] as String? ?? '',
+      draft['body'] as String? ?? '',
+    );
+    _changed(dirty: false);
+  }
+
+  void _replaceEditors(String subject, String body) {
     final previousSubject = _subject;
     final previousBody = _body;
     _subject = _editor(subject, EmailTargetField.subject);
     _body = _editor(body, EmailTargetField.body);
-    _changed(dirty: false);
     // Mounted editors release their listeners before the replaced controllers.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previousSubject.dispose();
@@ -461,6 +645,32 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     }
     final label = _actionLabel.text.trim();
     final url = _actionUrl.text.trim();
+    final composition = _composition;
+    if (composition != null) {
+      if (!composition.complete ||
+          !_compositionKinds.contains(composition.kind) ||
+          !_compositionTargets(composition.kind)
+              .any((row) => row['occasionId'] == composition.occasionId)) {
+        setState(() => _error = emailCompositionText('complete'));
+        _showFeedback();
+        return;
+      }
+      if (_layout == NewsletterLayout.featured &&
+          (_images.length != 1 ||
+              (_images.single['alt'] ?? '').trim().isEmpty)) {
+        setState(() => _error = emailCompositionText('onePhoto'));
+        _showFeedback();
+        return;
+      }
+      if ((_hasAction &&
+              !_compositionActions.any((row) => row['url'] == url)) ||
+          (!_hasAction &&
+              composition.kind == EmailCompositionKind.invitation)) {
+        setState(() => _error = emailCompositionText('chooseTarget'));
+        _showFeedback();
+        return;
+      }
+    }
     final uri = Uri.tryParse(url);
     if (_hasAction &&
         (label.isEmpty ||
@@ -480,16 +690,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         'formIds': _formIds.toList(),
         if (_externalCount != null) 'includeExternal': _includeExternal,
         'senderId': _senderId,
-        'draft': {
-          'subject': _subject.plainText,
-          'body': _body.plainText,
-          'layout': _layout.name,
-          if (_images.isNotEmpty)
-            'images': [
-              for (final image in _images) {...image},
-            ],
-          if (_hasAction) 'action': {'label': label, 'url': url},
-        },
+        'draft': _messageDraft(withAction: _hasAction),
       });
       if (!mounted) return;
       setState(() => _campaign = campaign);
@@ -615,15 +816,15 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
       ),
     );
-    if (selection == null || !mounted || !await _canLeave() || !mounted) return;
+    if (selection == null || !mounted) return;
     await _run(() async {
       final data = await _command('get', {'campaignId': selection['id']});
       if (mounted) _loadDraft(data);
     });
   }
 
-  Future<void> _newDraft() async {
-    if (!await _canLeave() || !mounted) return;
+  void _newDraft() {
+    if (_busy || !mounted) return;
     _loadDraft({
       'id': const Uuid().v4(),
       'revision': 0,
@@ -631,38 +832,145 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     });
   }
 
-  Future<void> _selectLayout(NewsletterLayout layout) async {
+  void _selectLayout(NewsletterLayout layout) {
     if (!_writable || layout == _layout) return;
     if (_images.length > layout.imageLimit) {
-      final id = _campaign['id'];
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) {
-          void cancel() => Navigator.pop(context, false);
-          return AppAlertDialog(
-            onClose: cancel,
-            title: Text(NewsletterLayoutStrings.removePhotos),
-            content: Text(NewsletterLayoutStrings.warning),
-            actions: [
-              TextButton(onPressed: cancel, child: Text(CommonStrings.cancel)),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(NewsletterLayoutStrings.removePhotos),
-              ),
-            ],
-          );
-        },
-      );
-      if (!mounted ||
-          !_writable ||
-          confirmed != true ||
-          id != _campaign['id']) {
-        return;
-      }
       _images.removeRange(layout.imageLimit, _images.length);
     }
     _layout = layout;
     _changed();
+  }
+
+  void _selectComposition(NewsletterTemplatePreset? preset) {
+    final previous = _composition;
+    if (!_writable || previous?.effectiveNewsletterPreset == preset) return;
+    if (preset == null) {
+      _newDraft();
+      return;
+    }
+    final kind = preset.kind;
+    if (!_compositionKinds.contains(kind)) return;
+    final sameKind = previous?.kind == kind;
+    final occasion = previous?.occasionId;
+    final retainedOccasion =
+        _compositionTargets(kind).any((row) => row['occasionId'] == occasion)
+        ? occasion
+        : null;
+    _composition = EmailComposition(
+      kind,
+      preset: preset,
+      fields: previous?.fields ?? const {},
+      occasionId: retainedOccasion,
+      palette: _choicePalette,
+    );
+    _compositionFormRevision++;
+    if (previous == null) {
+      if (_images.length > 1) _images.removeRange(1, _images.length);
+      _layout = _images.isEmpty
+          ? NewsletterLayout.classic
+          : NewsletterLayout.featured;
+      _replaceEditors(_subject.plainText, _body.plainText);
+    }
+    if (!sameKind) {
+      _actionUrl.clear();
+      _actionLabel.clear();
+      _hasAction = kind == EmailCompositionKind.invitation;
+      if (_hasAction && _compositionActions.length == 1) {
+        _actionUrl.text = _compositionActions.single['url'] as String;
+      }
+    }
+    _changed();
+  }
+
+  void _selectCompositionOccasion(int? id) {
+    final composition = _composition;
+    if (composition == null || id == null || id == composition.occasionId)
+      return;
+    final target = _compositionTargets(composition.kind)
+        .firstWhere((row) => row['occasionId'] == id);
+    _composition = composition.selectOccasion(
+      id,
+      when: emailCompositionEventTime(context, target['localStartTime']),
+      where: target['venue'] as String?,
+    );
+    _compositionFormRevision++;
+    _actionUrl.clear();
+    if (composition.kind == EmailCompositionKind.invitation) {
+      _hasAction = true;
+      if (_compositionActions.length == 1) {
+        _actionUrl.text = _compositionActions.single['url'] as String;
+      }
+    } else {
+      _hasAction = false;
+    }
+    _changed();
+  }
+
+  Widget _compositionOccasion(EmailComposition composition) {
+    final occasions = {
+      for (final row in _compositionTargets(composition.kind))
+        if (row['occasionId'] case final int id)
+          id: (row['occasionTitle'] ?? row['title']).toString(),
+    };
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: emailCompositionText('occasion'),
+        border: const OutlineInputBorder(),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<int>(
+          isDense: true,
+          isExpanded: true,
+          hint: Text(emailCompositionText('chooseOccasion')),
+          value: occasions.containsKey(composition.occasionId)
+              ? composition.occasionId
+              : null,
+          items: [
+            for (final entry in occasions.entries)
+              DropdownMenuItem(
+                value: entry.key,
+                child: Text(entry.value, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _writable ? _selectCompositionOccasion : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _compositionAction() {
+    final targets = {
+      for (final row in _compositionActions)
+        row['url'] as String: row['title'] as String? ?? row['url'] as String,
+    };
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: NewsletterLayoutStrings.url,
+        border: const OutlineInputBorder(),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          isDense: true,
+          isExpanded: true,
+          value: targets.containsKey(_actionUrl.text) ? _actionUrl.text : null,
+          hint: Text(emailCompositionText('chooseTarget')),
+          items: [
+            for (final entry in targets.entries)
+              DropdownMenuItem(
+                value: entry.key,
+                child: Text(entry.value, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _writable
+              ? (url) {
+                  if (url == null) return;
+                  _actionUrl.text = url;
+                  _changed();
+                }
+              : null,
+        ),
+      ),
+    );
   }
 
   Widget _layoutChoices() {
@@ -670,45 +978,40 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final layout in NewsletterLayout.values) ...[
-          if (layout != NewsletterLayout.classic) const SizedBox(width: 8),
-          Expanded(
-            child: Semantics(
-              selected: layout == _layout,
-              child: OutlinedButton(
-                key: ValueKey('newsletter-layout-${layout.name}'),
-                onPressed: _writable ? () => _selectLayout(layout) : null,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 10,
-                    horizontal: 4,
+        for (final layout in NewsletterLayout.values)
+          if (_composition == null || layout != NewsletterLayout.gallery) ...[
+            if (layout != NewsletterLayout.classic) const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                selected: layout == _layout,
+                child: OutlinedButton(
+                  key: ValueKey('newsletter-layout-${layout.name}'),
+                  onPressed: _writable ? () => _selectLayout(layout) : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 10,
+                      horizontal: 4,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    backgroundColor: layout == _layout
+                        ? colors.primaryContainer
+                        : null,
+                    foregroundColor: layout == _layout
+                        ? colors.onPrimaryContainer
+                        : colors.onSurface,
+                    side: BorderSide(
+                      color: layout == _layout
+                          ? colors.primary
+                          : colors.outlineVariant,
+                    ),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  backgroundColor: layout == _layout
-                      ? colors.primaryContainer
-                      : null,
-                  foregroundColor: layout == _layout
-                      ? colors.onPrimaryContainer
-                      : colors.onSurface,
-                  side: BorderSide(
-                    color: layout == _layout
-                        ? colors.primary
-                        : colors.outlineVariant,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    _LayoutThumbnail(layout),
-                    const SizedBox(height: 6),
-                    Text(layout.label, textAlign: TextAlign.center),
-                  ],
+                  child: Text(layout.label, textAlign: TextAlign.center),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
       ],
     );
   }
@@ -816,7 +1119,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     );
   }
 
-  Widget _compose() => Column(
+  Widget _compose({required bool inlineLive}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       TextField(
@@ -828,6 +1131,46 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
         onChanged: (_) => _changed(),
       ),
+      if (_compositionKinds.isNotEmpty || _composition != null) ...[
+        const SizedBox(height: 16),
+        EmailPalettePicker(
+          colors: _choicePalette,
+          enabled: _writable,
+          onChanged: (colors) {
+            _choicePalette = colors;
+            _composition = _composition?.withPalette(colors);
+            _changed();
+          },
+        ),
+        const SizedBox(height: 16),
+        EmailCompositionCards(
+          kinds: _compositionKinds,
+          selected: _composition?.effectiveNewsletterPreset,
+          previews: _templatePreviews,
+          enabled: _writable,
+          onSelected: _selectComposition,
+          imageSources: _livePreview == null
+              ? const {}
+              : EmailAuthoringContext(
+                  senderAddress: _livePreview!['from'] as String,
+                  wrapperHtml: _livePreview!['wrapperHtml'] as String?,
+                ).bannerImageSources,
+        ),
+      ],
+      if (_composition case final composition?) ...[
+        const SizedBox(height: 16),
+        _compositionOccasion(composition),
+        EmailCompositionFields(
+          key: ValueKey(_compositionFormRevision),
+          value: composition,
+          enabled: _writable,
+          showPalette: false,
+          onChanged: (value) {
+            _composition = value;
+            _changed();
+          },
+        ),
+      ],
       if (_draft) ...[
         const SizedBox(height: 16),
         Text(
@@ -836,6 +1179,18 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
         const SizedBox(height: 8),
         _layoutChoices(),
+        if (_layout != NewsletterLayout.classic && _images.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              newsletterText('layoutPhotoHint'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+      if (inlineLive && _liveEnabled) ...[
+        const SizedBox(height: 16),
+        _livePanel(),
       ],
       for (final (label, editor) in [
         ('subject', _subject),
@@ -858,16 +1213,23 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         ),
       ],
       if (_layout == NewsletterLayout.gallery) _photos(),
-      if (_draft || _hasAction)
+      if (_composition?.kind != EmailCompositionKind.invitation &&
+          (_draft || _hasAction))
         SwitchListTile(
           key: const ValueKey('newsletter-action'),
           contentPadding: EdgeInsets.zero,
           title: Text(NewsletterLayoutStrings.action),
           value: _hasAction,
-          onChanged: !_writable
+          onChanged:
+              !_writable ||
+                  (_composition != null && _compositionActions.isEmpty)
               ? null
               : (enabled) {
                   _hasAction = enabled;
+                  if (enabled && _compositionActions.length == 1) {
+                    _actionUrl.text =
+                        _compositionActions.single['url'] as String;
+                  }
                   _changed();
                 },
         ),
@@ -884,20 +1246,23 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           onChanged: (_) => _changed(),
         ),
         const SizedBox(height: 8),
-        TextField(
-          key: const ValueKey('newsletter-action-url'),
-          enabled: _writable,
-          controller: _actionUrl,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          maxLength: 2048,
-          decoration: InputDecoration(
-            labelText: NewsletterLayoutStrings.url,
-            hintText: 'https://',
-            border: const OutlineInputBorder(),
+        if (_composition != null)
+          _compositionAction()
+        else
+          TextField(
+            key: const ValueKey('newsletter-action-url'),
+            enabled: _writable,
+            controller: _actionUrl,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            maxLength: 2048,
+            decoration: InputDecoration(
+              labelText: NewsletterLayoutStrings.url,
+              hintText: 'https://',
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) => _changed(),
           ),
-          onChanged: (_) => _changed(),
-        ),
       ],
     ],
   );
@@ -1201,6 +1566,17 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       senderAddress: message['from'] as String,
       wrapperHtml: message['wrapperHtml'] as String?,
     );
+    final imageSources = {
+      ...authoring.bannerImageSources,
+      ...?(message['imageSources'] as List?)?.whereType<String>(),
+    };
+    if (_composition != null) {
+      return EmailCompositionPreview(
+        message: message,
+        recipientLabel: BuyerEmailStrings.recipients(selectedCount),
+        imageSources: imageSources,
+      );
+    }
     return Column(
       children: [
         ConstrainedBox(
@@ -1217,17 +1593,92 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           subject: message['subject'] as String,
           html: message['html'] as String,
           preserveMessageColors: true,
-          allowedRemoteImageSources: {
-            ...authoring.bannerImageSources,
-            ...?(message['imageSources'] as List?)?.whereType<String>(),
-          },
+          allowedRemoteImageSources: imageSources,
         ),
+      ],
+    );
+  }
+
+  Widget _liveMessage(Map message) {
+    final authoring = EmailAuthoringContext(
+      senderAddress: message['from'] as String,
+      wrapperHtml: message['wrapperHtml'] as String?,
+    );
+    return EmailCompositionPreview(
+      message: message,
+      imageSources: {
+        ...authoring.bannerImageSources,
+        ...?(message['imageSources'] as List?)?.whereType<String>(),
+      },
+    );
+  }
+
+  Widget _livePanel() {
+    final message = _livePreview;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                newsletterText('livePreview'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            if (message != null)
+              IconButton(
+                tooltip: newsletterText('expandLivePreview'),
+                icon: const Icon(Icons.open_in_full),
+                onPressed: _liveWaiting
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (context) => AppAlertDialog(
+                          title: Text(newsletterText('livePreview')),
+                          content: SizedBox(
+                            width: 680,
+                            child: SingleChildScrollView(
+                              child: _liveMessage(message),
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+          ],
+        ),
+        if (_liveWaiting) const LinearProgressIndicator(),
+        if (_liveFailed)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _scheduleLivePreview,
+              icon: const Icon(Icons.refresh),
+              label: Text(newsletterText('retryLivePreview')),
+            ),
+          ),
+        if (message != null) ...[
+          const SizedBox(height: 8),
+          _liveMessage(message),
+        ],
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_contextLost) {
+      return AppAlertDialog(
+        title: Text(newsletterText('title')),
+        content: Text(newsletterText('unavailable')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      );
+    }
     final forms = _items('forms');
     final hasSources = forms.isNotEmpty || (_externalCount ?? 0) > 0;
     final senders = _items('senders');
@@ -1240,7 +1691,11 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final canSave = _writable && !senderMissing && _hasAudience;
     final theme = Theme.of(context);
     final showEditor =
-        hasSources || !_draft || _campaign['revision'] != 0 || _dirty;
+        hasSources ||
+        !_draft ||
+        _campaign['revision'] != 0 ||
+        _dirty ||
+        _liveEnabled;
     final title = message != null
         ? 'review'
         : _draft && showEditor
@@ -1303,7 +1758,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           final content = message != null
               ? _message(message, selectedCount)
               : showEditor
-              ? _compose()
+              ? _compose(inlineLive: !wide)
               : null;
           final settings = Material(
             borderRadius: BorderRadius.circular(12),
@@ -1312,7 +1767,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               padding: const EdgeInsets.all(16),
               child: message != null
                   ? _reviewRecipients(selectedCount, capacity, wide)
-                  : _delivery(forms, senders, senderMissing),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (wide && _liveEnabled) ...[
+                          _livePanel(),
+                          const Divider(height: 32),
+                        ],
+                        _delivery(forms, senders, senderMissing),
+                      ],
+                    ),
             ),
           );
           final footer = Padding(
@@ -1421,12 +1885,16 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
-                                flex: message == null ? 3 : 1,
+                                flex: message == null || _composition != null
+                                    ? 3
+                                    : 1,
                                 child: content,
                               ),
                               const SizedBox(width: 24),
                               Expanded(
-                                flex: message == null ? 2 : 1,
+                                flex: message == null || _composition != null
+                                    ? 2
+                                    : 1,
                                 child: settings,
                               ),
                             ],
@@ -1460,61 +1928,6 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _LayoutThumbnail extends StatelessWidget {
-  const _LayoutThumbnail(this.layout);
-  final NewsletterLayout layout;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    Widget photos(int count) => Row(
-      children: [
-        for (var i = 0; i < count; i++) ...[
-          if (i > 0) const SizedBox(width: 2),
-          Expanded(
-            child: ColoredBox(
-              color: colors.secondaryContainer,
-              child: Icon(
-                Icons.landscape_outlined,
-                size: 16,
-                color: colors.onSecondaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-    return ExcludeSemantics(
-      child: Container(
-        width: 76,
-        height: 58,
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border.all(color: colors.outlineVariant),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (layout == NewsletterLayout.featured) photos(1),
-            for (final width in [0.65, 1.0, 0.85, 0.5])
-              FractionallySizedBox(
-                widthFactor: width,
-                child: ColoredBox(
-                  color: width == 0.65 ? colors.primary : colors.outlineVariant,
-                  child: const SizedBox(height: 3),
-                ),
-              ),
-            if (layout == NewsletterLayout.gallery) photos(3),
-          ],
-        ),
       ),
     );
   }

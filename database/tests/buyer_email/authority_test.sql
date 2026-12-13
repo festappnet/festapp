@@ -8,6 +8,29 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
  PERFORM assert_true(public.can_send_buyer_email(oc),'verified Unit manager with order read');
  PERFORM assert_false(public.can_send_buyer_email((other->>'occasion')::bigint),'other tenant');
+ PERFORM assert_false(public.email_composition_enabled_internal(org),'no activation by default');
+ BEGIN
+  PERFORM assert_eq(public.buyer_email_command(actor,oc,'catalog','{}')->'compositionKinds','[]'::jsonb,
+    'disabled organizations cannot select a buyer composition');
+  BEGIN
+   PERFORM public.buyer_email_command(actor,oc,'preview',draft||'{"compositionKind":"arrival"}'::jsonb);
+   RAISE EXCEPTION 'direct structured preview in a disabled tenant';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN
+   IF SQLERRM<>'buyer_email_composition_unavailable' THEN RAISE; END IF;
+  END;
+ END;
+ UPDATE public.organizations SET data=data||'{"EMAIL_COMPOSITION_ENABLED":true}'::jsonb WHERE id=org;
+ PERFORM assert_eq(public.buyer_email_command(actor,oc,'catalog','{}')->'compositionKinds','["arrival"]'::jsonb,
+    'enabled organization receives only its notice kind');
+ BEGIN
+  PERFORM public.buyer_email_command(actor,(other->>'occasion')::bigint,'catalog','{}');
+  RAISE EXCEPTION 'catalog disclosed foreign event details';
+ EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL; END;
+ UPDATE public.occasions SET data='{"timezone":"Europe/Prague","place_name":"Sál A"}',
+   start_time='2026-03-29 01:15+00',end_time='2026-03-29 04:15+00' WHERE id=oc;
+ PERFORM assert_true((SELECT public.email_composition_event_internal(ev) @>
+   '{"localStartTime":"2026-03-29T03:15:00","venue":"Sál A","timezone":"Europe/Prague"}'::jsonb
+   FROM public.occasions ev WHERE id=oc),'event wall time uses its own zone at DST transition');
  FOREACH s IN ARRAY ARRAY['unverified','pending','rejected','revoked'] LOOP
   UPDATE public.unit_legal_profiles SET status=s WHERE unit_id=un;
   PERFORM assert_false(public.can_send_buyer_email(oc),s);

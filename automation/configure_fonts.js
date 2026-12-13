@@ -146,6 +146,8 @@ if (fs.existsSync(pubspecPath)) {
     
     // Native Wallet previews use a shared system-like face independently of tenant branding.
     newFontSection += '    - family: WalletPreviewSans\n      fonts:\n        - asset: supabase/functions/_shared/ticket-assets/roboto.ttf\n';
+    // Email previews match the message's serif headings across tenant builds.
+    newFontSection += '    - family: EmailPreviewSerif\n      fonts:\n        - asset: supabase/functions/_shared/ticket-assets/gallery-fonts/775cd3f92411b97cc374e0d8909c5caf3713508120866dc62b08f7a20213ba6d.ttf\n';
 
     const fontsRegex = /  fonts:\n(\s{4}- family:[\s\S]*?)(?=\n\s{2}[a-z]|\nflutter:|$)/;
     

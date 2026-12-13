@@ -1,6 +1,6 @@
 import { prepareOrganizerOrderSender } from "./organizerOrderSender.ts";
 import { newsletterUnsubscribeUrl, renderNewsletter, type NewsletterContext, type NewsletterDraft } from "./newsletterEmail.ts";
-import { type BuyerDraft, type BuyerEmailContext, renderBuyerEmail } from "./buyerEmail.ts";
+import { type BuyerDraft, type BuyerEmailContext, buyerNoticeSender, renderBuyerEmail } from "./buyerEmail.ts";
 import { openEmail } from "./emailPayload.ts";
 import { showPaymentQrInEmail } from "./qrCodePayment.ts";
 import {
@@ -176,9 +176,10 @@ export async function renderQueuedEmail(
     const rendered = renderBuyerEmail(await openEmail<BuyerDraft>(context.content), context, context.test);
     return {
       prepared: {
-        from: `Festapp <${Deno.env.get("DEFAULT_EMAIL") ?? ""}>`,
+        from: buyerNoticeSender(),
         to: input.recipient, replyTo: rendered.replyTo, subject: rendered.subject,
         html: rendered.html, attachments: [],
+        ...(rendered.text ? { text: rendered.text } : {}),
       },
       postAction: { tracking_policy: "disabled" },
     };
