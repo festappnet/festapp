@@ -28,8 +28,8 @@ class Destination {
       await new Promise((done) => setTimeout(done, 750 * 2 ** attempt));
     }
   }
-  file(recipient: string, key: string, bytes: Buffer) {
-    return this.send('file', bytes, new URLSearchParams({ recipient, key }));
+  file(recipient: string, key: string, bytes: Buffer, sha256: string) {
+    return this.send('file', bytes, new URLSearchParams({ recipient, key, sha256 }));
   }
 }
 
@@ -96,14 +96,14 @@ async function run() {
         const transportDigest = digest(`workspace:${sourceKey}`);
         const prefix = `mail/${target.mailboxId}/incoming/${transportDigest}/${randomUUID()}`;
         const rawKey = `${prefix}/original.eml`;
-        await destination.file(recipient, rawKey, raw);
+        await destination.file(recipient, rawKey, raw, rawSha256);
         const files = [];
         for (const attachment of attachments) {
-          const { content, digest: _hash, ...fields } = attachment;
+          const { content, digest: sha256, ...fields } = attachment;
           const id = randomUUID();
           const key = `${prefix}/attachments/${id}`;
-          await destination.file(recipient, key, Buffer.from(content));
-          files.push({ ...fields, id, key });
+          await destination.file(recipient, key, Buffer.from(content), sha256);
+          files.push({ ...fields, id, key, sha256 });
         }
         const result = await destination.send<{ id?: string; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId: target.mailboxId,
           bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],

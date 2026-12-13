@@ -142,6 +142,12 @@ function fileResponse(object: R2ObjectBody, scope: Pick<Scope, 'name' | 'type'>,
 const ARCHIVE_MAX_BYTES = 100 * 1024 * 1024;
 const ARCHIVE_FILE = /^mail\/([a-f0-9-]{36})\/incoming\/([a-f0-9]{64})\/([a-f0-9-]{36})\/(?:original\.eml|attachments\/[a-f0-9-]{36})$/i;
 
+function matchesArchiveObject(object: R2Object | null, size: number | undefined, expected: string | undefined) {
+  const sha256 = object?.checksums.sha256;
+  if (!object || object.size !== size || !sha256 || !expected) return false;
+  return Array.from(new Uint8Array(sha256), (byte) => byte.toString(16).padStart(2, '0')).join('') === expected;
+}
+
 async function handleWorkspace(request: Request, env: Env, url: URL, token?: string) {
   const organization = Number(env.WORKSPACE_IMPORT_ORGANIZATION);
   if (!env.WORKSPACE_IMPORT_TOKEN || !Number.isSafeInteger(organization) || organization <= 0 || !token || !await sameSecret(token, env.WORKSPACE_IMPORT_TOKEN)) {
@@ -151,17 +157,18 @@ async function handleWorkspace(request: Request, env: Env, url: URL, token?: str
   if (url.pathname === '/internal/workspace/file') {
     const recipient = url.searchParams.get('recipient') || '';
     const key = url.searchParams.get('key') || '';
+    const sha256 = url.searchParams.get('sha256') || '';
     const match = key.match(ARCHIVE_FILE);
     const size = Number(request.headers.get('content-length'));
-    if (!match || !Number.isSafeInteger(size) || size < 0 || size > ARCHIVE_MAX_BYTES || (!request.body && size > 0)) return response({ error: 'Neplatný archivní soubor.' }, 400);
+    if (!match || !/^[0-9a-f]{64}$/.test(sha256) || !Number.isSafeInteger(size) || size < 0 || size > ARCHIVE_MAX_BYTES || (!request.body && size > 0)) return response({ error: 'Neplatný archivní soubor.' }, 400);
     const target = await serviceRpc<{ mailboxId: string } | null>(env, 'webmail_workspace_target', { p_organization: organization, p_recipient: recipient });
     if (!target || target.mailboxId !== match[1]) return response({ error: 'Cílová schránka nebyla nalezena.' }, 404);
-    const bytes = await env.MAIL.put(key, request.body ?? new Uint8Array(0), { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: key.endsWith('/original.eml') ? 'message/rfc822' : 'application/octet-stream' } });
-    if ((bytes ?? await env.MAIL.head(key))?.size !== size) return response({ error: 'Neúplný archivní soubor.' }, 400);
+    const bytes = await env.MAIL.put(key, request.body ?? new Uint8Array(0), { onlyIf: { etagDoesNotMatch: '*' }, sha256, httpMetadata: { contentType: key.endsWith('/original.eml') ? 'message/rfc822' : 'application/octet-stream' } });
+    if (!matchesArchiveObject(bytes ?? await env.MAIL.head(key), size, sha256)) return response({ error: 'Neúplný archivní soubor.' }, 400);
     return response({ size }, 201);
   }
-  const body = await request.json() as { recipient: string; sourceKeys?: string[]; digest?: string; mailboxId?: string; rawKey?: string; rawSize?: number;
-    attachments?: { id: string; key: string; size: number }[] };
+  const body = await request.json() as { recipient: string; sourceKeys?: string[]; digest?: string; mailboxId?: string; rawKey?: string; rawSize?: number; rawSha256?: string;
+    attachments?: { id: string; key: string; size: number; sha256: string }[] };
   if (url.pathname === '/internal/workspace/target') return response(await serviceRpc(env, 'webmail_workspace_target', { p_organization: organization, p_recipient: body.recipient }));
   if (url.pathname === '/internal/workspace/receipts') return response(await serviceRpc(env, 'webmail_workspace_receipts', {
     p_organization: organization, p_recipient: body.recipient, p_source_keys: body.sourceKeys,
@@ -172,9 +179,9 @@ async function handleWorkspace(request: Request, env: Env, url: URL, token?: str
     const prefix = body.rawKey.slice(0, -'original.eml'.length);
     for (const attachment of body.attachments ?? []) {
       if (!UUID.test(attachment.id) || attachment.key !== prefix + 'attachments/' + attachment.id ||
-          (await env.MAIL.head(attachment.key))?.size !== attachment.size) return response({ error: 'Archivní příloha chybí.' }, 409);
+          !matchesArchiveObject(await env.MAIL.head(attachment.key), attachment.size, attachment.sha256)) return response({ error: 'Archivní příloha chybí.' }, 409);
     }
-    if ((await env.MAIL.head(body.rawKey))?.size !== body.rawSize) return response({ error: 'Originál archivní zprávy chybí.' }, 409);
+    if (!matchesArchiveObject(await env.MAIL.head(body.rawKey), body.rawSize, body.rawSha256)) return response({ error: 'Originál archivní zprávy chybí.' }, 409);
     return response(await serviceRpc(env, 'webmail_import_workspace', { p_data: { ...body, organization } }));
   }
   return response({ error: 'Cesta nebyla nalezena.' }, 404);

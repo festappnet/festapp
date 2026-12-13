@@ -42,3 +42,24 @@ test('public config does not leak service credentials and invalid storage auth f
   const protectedFile = await worker.fetch(new Request(`https://mail.example.org/internal/files/${box}/${item}`, { headers: { authorization: 'Bearer invalid' } }) as Parameters<typeof worker.fetch>[0], env);
   assert.equal(protectedFile.status, 403);
 });
+
+test('historical receipt requires the exact checksum of the stored original', async (t) => {
+  const valid = 'ab'.repeat(32);
+  const objectKey = `mail/${box}/incoming/${'d'.repeat(64)}/${item}/original.eml`;
+  const metadata = { recipient: 'hello@example.org', mailboxId: box, digest: 'd'.repeat(64), rawSize: 12, rawKey: objectKey, rawSha256: valid, attachments: [] };
+  const env = { SUPABASE_URL: 'https://backend.example.org', WORKSPACE_IMPORT_TOKEN: 'archive-secret', WEBMAIL_TRANSPORT_TOKEN: 'service-secret',
+    WORKSPACE_IMPORT_ORGANIZATION: '8', MAIL: { async head() { return { size: 12, checksums: { sha256: new Uint8Array(32).fill(0xab).buffer } }; } } } as unknown as Parameters<typeof worker.fetch>[1];
+  let called = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    called++;
+    assert.equal(JSON.parse(String(init.body)).p_data.organization, 8);
+    return Response.json({ id: item });
+  });
+  const record = (data: object) => worker.fetch(new Request('https://mail.example.org/internal/workspace/record', {
+    method: 'POST', headers: { authorization: 'Bearer archive-secret' }, body: JSON.stringify(data),
+  }) as Parameters<typeof worker.fetch>[0], env);
+  assert.equal((await record({ ...metadata, rawSha256: '00'.repeat(32) })).status, 409);
+  assert.equal(called, 0);
+  assert.equal((await record(metadata)).status, 200);
+  assert.equal(called, 1);
+});
