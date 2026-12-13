@@ -21,4 +21,8 @@ test('reply all uses Reply-To and never reuses the source Bcc or own aliases', (
   const forwarding = replyDraft(mailbox, input, 'forward');
   assert.equal(forwarding.replyToId, undefined);
   assert.deepEqual(forwarding.to, []);
+  const sent = replyDraft(mailbox, { ...input, from: 'TEAM@local.org', to: ['customer@test.org', 'CUSTOMER@test.org'] }, 'all');
+  assert.deepEqual(sent.to, ['customer@test.org']);
+  assert.deepEqual(sent.cc, ['cc@test.org']);
+  assert.deepEqual(sent.bcc, []);
 });

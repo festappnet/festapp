@@ -50,6 +50,24 @@ export function composedMarkup(html: string, attachments: Attachment[]) {
   return root.innerHTML;
 }
 
+export function copyMailMarkup(html: string, originals: Attachment[], copies: ReadonlyMap<string, Attachment>) {
+  const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
+  if (!fragment) return '';
+  const byCid = new Map(originals.filter((file) => file.cid).map((file) => [file.cid, copies.get(file.id)]));
+  for (const image of fragment.querySelectorAll('img')) {
+    const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1]?.replace(/^<|>$/g, '');
+    const copy = cid && byCid.get(cid);
+    if (!copy || !copy.cid) image.remove();
+    else {
+      image.setAttribute('src', `cid:${copy.cid}`);
+      image.setAttribute('data-attachment-id', copy.id);
+    }
+  }
+  const root = document.createElement('div');
+  root.append(fragment);
+  return root.innerHTML;
+}
+
 export function asDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

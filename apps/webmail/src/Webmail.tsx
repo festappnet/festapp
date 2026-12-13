@@ -1,4 +1,4 @@
-import { useNotice } from './notice';
+import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
@@ -8,7 +8,7 @@ import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
 import { Login, PasskeyVerification, Verification } from './Login';
-import { asDataUrl, mailMarkup, textMarkup } from './markup';
+import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -75,6 +75,7 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
   const [showFolders, setShowFolders] = useState(false);
+  const [copying, setCopying] = useState(false);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
@@ -169,6 +170,25 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
     } catch (reason) { reportError(reason); }
   }
 
+  async function copyDraft(source: Message, forward: boolean) {
+    if (!mailbox || copying) return;
+    setCopying(true);
+    setError();
+    try {
+      const next = forward ? replyDraft(mailbox, source, 'forward') : importedDraft(mailbox, source);
+      const copies = await api.copyAttachments(source);
+      const body = source.html ? copyMailMarkup(source.html, source.attachments, copies) : textMarkup(source.text);
+      const html = forward
+        ? `<p></p>${mailbox.signature ? textMarkup(mailbox.signature) : ''}<blockquote>${textMarkup(m.forwardAttribution({ sender: source.from }))}${body}</blockquote>`
+        : body;
+      const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
+      if ('conflict' in saved) throw new MailError(m.copyFailed);
+      setDraft((current) => current ?? saved);
+      void refreshRows();
+    } catch (reason) { reportError(reason); }
+    finally { setCopying(false); }
+  }
+
   function searchMail(event: FormEvent) { event.preventDefault(); setQuery(search.trim()); setPage(0); setThread([]); setSelected(''); }
   const folderLabels = new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const rowIds = rows.map((row) => row.id);
@@ -240,9 +260,9 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
               {mail.folder === 'outbox' && <button onClick={() => void api.call<Message>('cancel', { mailboxId, id: mail.id }).then((value) => { setDraft(value); setThread([]); return refreshRows(); }).catch((reason) => reportError(reason))}>{m.returnToDrafts()}</button>}
               <MessageBody api={api} mail={mail} />
               {['received', 'imported'].includes(mail.status ?? '') && <button onClick={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))}>{m.downloadOriginal()}</button>}
-              {mail.archivedSource && mail.folder === 'drafts' && canSend && <button onClick={() => setDraft(importedDraft(mailbox, mail))}>{m.editableCopy()}</button>}
+              {mail.archivedSource && mail.folder === 'drafts' && canSend && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <div className="chips">{mail.attachments.map((file) => <button key={file.id} onClick={() => void download(api, mail, file).catch((reason) => reportError(reason))}>{file.name} · {Math.ceil(file.size / 1024)} kB</button>)}</div>}
-              {canSend && <div className="actions reply"><button onClick={() => setDraft(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => setDraft(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button onClick={() => setDraft(replyDraft(mailbox, mail, 'forward'))}>{m.forward()}</button></div>}
+              {canSend && <div className="actions reply"><button onClick={() => setDraft(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => setDraft(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button disabled={copying} onClick={() => void copyDraft(mail, true)}>{m.forward()}</button></div>}
             </article>)}</> : <p className="empty">{m.pickMessage()}</p>}
         </section>
       </div>}

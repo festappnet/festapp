@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -14,7 +14,10 @@ const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'reg
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
 const drafts = new Map();
+const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
+if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
@@ -31,10 +34,17 @@ const server = createServer(async (request, response) => {
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
     }
     if (pathname === '/rest/v1/rpc/get_account_assurance_v1') return json(response, 'allowed');
+    if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
+      const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
+      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/pdf' });
+      return response.end(upload?.contents ?? '%PDF-fixture');
+    }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'POST') {
       const contents = Buffer.concat(await Array.fromAsync(request));
-      const attachment = { id: '6171b929-3fe0-440d-a4b3-e556c6f3e650', name: url.searchParams.get('name'), size: contents.length, type: 'image/png', cid: 'smoke@festapp.net' };
-      uploads.push({ attachment, target: pathname.split('/').at(-1) });
+      const inline = url.searchParams.get('inline') === '1';
+      const id = crypto.randomUUID();
+      const attachment = { id, name: url.searchParams.get('name'), size: contents.length, type: inline ? 'image/png' : 'application/pdf', ...(inline ? { cid: `${id}@festapp.net` } : {}) };
+      uploads.push({ attachment, contents, target: pathname.split('/').at(-1) });
       return json(response, attachment, 201);
     }
     if (pathname === '/rest/v1/rpc/webmail') {
@@ -48,8 +58,8 @@ const server = createServer(async (request, response) => {
           mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
         return json(response, assignedUser);
       }
-      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : []);
-      if (action === 'get') return json(response, drafts.get(data.id));
+      if (action === 'list') return json(response, data.folder === 'drafts' ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === 'drafts') : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming] : []);
+      if (action === 'get') return json(response, data.id === incoming.id ? incoming : drafts.get(data.id));
       if (action === 'save') {
         const existing = drafts.get(data.id);
         if (existing && data.revision !== existing.revision) return json(response, { conflict: true, current: existing });
@@ -101,15 +111,45 @@ try {
     try { await switcher.selectOption(second.id, { timeout: 8000 }); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await page.getByText('program.pdf', { exact: true }).waitFor();
+    await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
+    await page.getByRole('button', { name: 'Zavřít' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     assert.equal(await page.getByLabel('Od', { exact: true }).inputValue(), second.address);
-    await page.getByLabel('Komu', { exact: true }).fill('recipient@example.org');
+    await page.getByLabel('Komu', { exact: true }).fill('jana@example.org, petr@example.org');
+    await page.getByRole('button', { name: 'Přidat kopii' }).click();
+    await page.getByLabel('Kopie', { exact: true }).fill('eva@example.org');
+    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
     await page.getByLabel('Předmět', { exact: true }).fill('Program na Velehradě');
-    await page.getByLabel('Text zprávy').fill('Dobrý den, posílám podklady.');
-    await page.locator('input[accept^="image/png"]').setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB', 'base64') });
-    await page.getByText('detail.png', { exact: true }).waitFor();
+    const body = page.getByLabel('Text zprávy');
+    const introduction = 'Dobrý den, posílám podklady k programu.';
+    await body.fill(introduction);
+    await body.press('ControlOrMeta+a');
+    await page.getByRole('button', { name: 'Tučně' }).click();
+    const preview = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 284;
+      canvas.height = 68;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#eaf2fe';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#143661';
+      ctx.font = 'bold 16px system-ui';
+      ctx.fillText('Setkání absolventů', 14, 28);
+      ctx.font = '14px system-ui';
+      ctx.fillText('Sobota, 14.00 · Hlavní sál', 14, 50);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('input[accept^="image/png"]').setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    await body.locator('strong').getByText(introduction).waitFor();
+    await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByText('Uloženo', { exact: true }).waitFor();
+    await page.getByLabel('Předmět', { exact: true }).click();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await page.getByRole('button', { name: 'Zavřít' }).click();
     await switcher.selectOption(first.id);
     await switcher.selectOption(second.id);
@@ -120,11 +160,40 @@ try {
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
-    assert.match(sends.at(-1).html, /cid:smoke@festapp.net/);
+    assert.deepEqual(sends.at(-1).to, ['jana@example.org', 'petr@example.org']);
+    assert.deepEqual(sends.at(-1).cc, ['eva@example.org']);
+    assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
+    assert.match(sends.at(-1).html, /<strong>/);
+    assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
     assert.equal(uploads.at(-1).target, second.id);
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    await page.getByRole('button', { name: 'Přidat kopii' }).click();
+    await page.getByLabel('Skrytá kopie', { exact: true }).fill('karel@example.org');
+    await page.getByLabel('Předmět', { exact: true }).fill('Potvrzení účasti');
+    await body.evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], 'pozvanka.png', { type: 'image/png' }));
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, preview);
+    await body.getByAltText('pozvanka.png').waitFor();
+    await body.evaluate((element) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF-fixture'], 'harmonogram.pdf', { type: 'application/pdf' }));
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    });
+    await page.getByText('harmonogram.pdf', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
+    assert.deepEqual(sends.at(-1).to, []);
+    assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
+    assert.deepEqual(sends.at(-1).attachments.map((file) => file.name), ['pozvanka.png', 'harmonogram.pdf']);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Správa pošty' }).click();
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
+    await row.waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
     await page.getByRole('group', { name: /Registrace/ }).getByLabel('Číst schránku').check();
     const assigned = page.getByRole('group', { name: /Přednášky/ });
@@ -138,7 +207,7 @@ try {
     await page.close();
   }
   assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop and mobile mailbox switching, draft recovery, sending, organization grants and persisted Czech/English locale passed.');
+  console.log('Expo webmail: desktop/mobile mailbox switching, draft recovery, To/Cc/Bcc, rich text, clipboard images, file drop, forwarding, grants, and locale passed.');
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));

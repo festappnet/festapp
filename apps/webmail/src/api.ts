@@ -10,6 +10,8 @@ export type Mailbox = {
 };
 export type Rule = { field: 'from' | 'subject'; contains: string; folder?: string; label?: string };
 export type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
+export const MAX_ATTACHMENT_BYTES = 7 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 50;
 export type Message = {
   id: string; mailboxId: string; threadId?: string; revision: number; folder: string;
   from: string; to: string[]; cc: string[]; bcc: string[]; replyTo?: string[];
@@ -84,6 +86,21 @@ export class MailApi {
     if (!result.ok) throw new MailError(m.downloadFailed);
     return await result.blob();
   }
+
+  async copyAttachments(source: Message) {
+    if (source.attachments.length > MAX_ATTACHMENTS ||
+        source.attachments.reduce((total, file) => total + file.size, 0) > MAX_ATTACHMENT_BYTES) {
+      throw new MailError(m.attachmentLimit);
+    }
+    const copies = new Map<string, Attachment>();
+    for (const original of source.attachments) {
+      const inline = Boolean(original.cid && /^image\/(png|jpeg|gif|webp)$/i.test(original.type));
+      const bytes = await this.attachment(source.mailboxId, source.id, original.id, inline);
+      const copy = await this.upload(source.mailboxId, new File([bytes], original.name, { type: bytes.type }), inline);
+      copies.set(original.id, copy);
+    }
+    return copies;
+  }
 }
 
 export function addresses(value: string) {
@@ -104,13 +121,20 @@ export function importedDraft(mailbox: Mailbox, source: Message): Message {
 export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward'): Message {
   const draft = blankDraft(mailbox);
   const own = new Set([mailbox.address, ...mailbox.aliases, ...mailbox.sendAs].map((address) => address.toLowerCase()));
-  const recipients = message.replyTo?.length ? message.replyTo : [message.from];
-  const to = mode === 'forward' ? [] : [...new Set(recipients)].filter((address) => !own.has(address.toLowerCase()));
-  const cc = mode === 'all' ? [...new Set([...message.to, ...message.cc])].filter((address) =>
-    !own.has(address.toLowerCase()) && !to.some((target) => target.toLowerCase() === address.toLowerCase())) : [];
+  const seen = new Set(own);
+  const visibleRecipients = (addresses: string[]) => addresses.filter((address) => {
+    const key = address.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const recipients = own.has(message.from.toLowerCase()) ? message.to : message.replyTo?.length ? message.replyTo : [message.from];
+  const to = mode === 'forward' ? [] : visibleRecipients(recipients);
+  const cc = mode === 'all' ? visibleRecipients([...message.to, ...message.cc]) : [];
   const prefix = mode === 'forward' ? 'Fwd' : 'Re';
+  const attribution = mode === 'forward' ? m.forwardAttribution({ sender: message.from }) : m.replyAttribution({ sender: message.from });
   return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
-    text: `${mailbox.signature || ''}\n\n${m.replyAttribution({ sender: message.from })}\n${message.text || ''}`,
+    text: `${mailbox.signature || ''}\n\n${attribution}\n${message.text || ''}`,
   };
 }

@@ -175,7 +175,7 @@
   "pendingSave": "Waiting to save",
   "messageBody": "Message body",
   "imagesUnavailable": "Some embedded images are temporarily unavailable.",
-  "attachmentLimit": "Attachments cannot exceed 7 MiB in total.",
+  "attachmentLimit": "You can add up to 50 attachments with a combined size of 7 MiB.",
   "saving": "Saving…",
   "draftChanged": "Draft edited elsewhere",
   "chooseDraft": "Choose which draft version to use.",
@@ -211,5 +211,6 @@
   "platform_mail_enabled": "Enable organization webmail",
   "platform_mail_user_access": "Users and mailbox access",
   "platform_mail_settings_error": "Unable to load or save mail settings.",
-  "replyAttribution": "{sender} wrote:"
+  "replyAttribution": "{sender} wrote:",
+  "forwardAttribution": "Forwarded message from {sender}"
 }

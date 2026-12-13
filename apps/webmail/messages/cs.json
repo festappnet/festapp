@@ -175,7 +175,7 @@
   "pendingSave": "Čeká na uložení",
   "messageBody": "Text zprávy",
   "imagesUnavailable": "Některé vložené obrázky zatím nelze načíst.",
-  "attachmentLimit": "Přílohy mohou mít dohromady nejvýše 7 MiB.",
+  "attachmentLimit": "Ke zprávě lze přidat nejvýše 50 příloh o celkové velikosti do 7 MiB.",
   "saving": "Ukládá se…",
   "draftChanged": "Koncept byl upraven jinde",
   "chooseDraft": "Zvolte, kterou verzi konceptu chcete použít.",
@@ -211,5 +211,6 @@
   "platform_mail_enabled": "Povolit webmail organizace",
   "platform_mail_user_access": "Uživatelé a přístup ke schránkám",
   "platform_mail_settings_error": "Stav pošty se nepodařilo načíst nebo uložit.",
-  "replyAttribution": "{sender} napsal/a:"
+  "replyAttribution": "{sender} napsal/a:",
+  "forwardAttribution": "Přeposlaná zpráva od {sender}"
 }

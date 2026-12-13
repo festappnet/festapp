@@ -4,10 +4,9 @@ import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { addresses, type MailApi, type Mailbox, type Message } from './api';
+import { addresses, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 
-const MAX_FILES = 7 * 1024 * 1024;
 const LocalImage = Image.extend({
   addAttributes() {
     return { ...this.parent?.(), attachmentId: {
@@ -57,7 +56,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   const [toRaw, setToRaw] = useState(draft.to.join(', '));
   const [ccRaw, setCcRaw] = useState(draft.cc.join(', '));
   const [bccRaw, setBccRaw] = useState(draft.bcc.join(', '));
-  const [extraRecipients, setExtraRecipients] = useState(Boolean(initial.cc.length || initial.bcc.length));
+  const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
   const dirty = useRef(Boolean(restored));
   const uploadAction = useRef<(files: File[], inline: boolean) => Promise<void>>(async () => {});
@@ -125,7 +124,8 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   useEffect(() => {
     uploadAction.current = async (files, inline) => {
       if (uploading || sending) return;
-      if (files.reduce((total, file) => total + file.size, 0) + latest.current.attachments.reduce((total, file) => total + file.size, 0) > MAX_FILES) {
+      const attachments = [...latest.current.attachments, ...files];
+      if (attachments.length > MAX_ATTACHMENTS || attachments.reduce((total, file) => total + file.size, 0) > MAX_ATTACHMENT_BYTES) {
         setError(m.attachmentLimit);
         return;
       }
@@ -138,7 +138,8 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
           if (inline && attachment.cid && editor) {
             const url = await asDataUrl(file);
             imagePreviews.current.set(attachment.cid, url);
-            editor.chain().focus().setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
+            editor.chain().focus().setTextSelection(editor.state.selection.to)
+              .setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
           }
         }
       } catch (reason) { reportError(reason); }
@@ -189,7 +190,8 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     setSending(true);
     setError();
     try {
-      if (!latest.current.from || !latest.current.to.length) throw new MailError(m.missingRecipients);
+      const { from, to, cc, bcc } = latest.current;
+      if (!from || to.length + cc.length + bcc.length === 0) throw new MailError(m.missingRecipients);
       if (revision.current === 0) dirty.current = true;
       await save();
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
@@ -217,6 +219,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
         setToRaw(conflict.to.join(', '));
         setCcRaw(conflict.cc.join(', '));
         setBccRaw(conflict.bcc.join(', '));
+        if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
         try { localStorage.removeItem(key); } catch { /* The server version is available. */ }
         editor?.commands.setContent(conflict.html ? mailMarkup(conflict.html, imagePreviews.current, false) : textMarkup(conflict.text), { emitUpdate: false });
@@ -237,7 +240,7 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
     <label>{m.to()}<input value={toRaw} inputMode="email" onChange={(event) => { setToRaw(event.target.value); update({ to: addresses(event.target.value) }); }} /></label>
     {!extraRecipients && <button className="quiet align-start" type="button" onClick={() => setExtraRecipients(true)}>{m.addCc()}</button>}
     {extraRecipients && <><label>{m.cc()}<input value={ccRaw} inputMode="email" onChange={(event) => { setCcRaw(event.target.value); update({ cc: addresses(event.target.value) }); }} /></label><label>{m.bcc()}<input value={bccRaw} inputMode="email" onChange={(event) => { setBccRaw(event.target.value); update({ bcc: addresses(event.target.value) }); }} /></label></>}
-    <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={998} /></label>
+    <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     <div className="editor-shell">
       <div className="toolbar" role="toolbar" aria-label={m.formatting()}>
         <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
