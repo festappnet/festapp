@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
-import type { DraftMode } from './draftWindows';
+import type { DraftMode, OpenDraftMode } from './draftWindows';
 import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
 
 const LocalImage = Image.extend({
@@ -23,7 +23,8 @@ const LocalImage = Image.extend({
 type Conflict = { conflict: true; current: Message | null };
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
-  mode: DraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void; moveDock: () => void;
+  mode: DraftMode; restoreMode: OpenDraftMode; modal: boolean; visible: boolean; modeChanged: (mode: DraftMode) => void;
+  mobile: boolean;
 };
 const recoveryEpochs = new Map<string, number>();
 const noRecipientQueries = { to: '', cc: '', bcc: '' };
@@ -49,7 +50,7 @@ export function clearRecoveries(userId: string) {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, modal, visible, modeChanged, moveDock }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modal, visible, modeChanged, mobile }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState(restored ?? initial);
@@ -75,9 +76,12 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const headingId = useId();
+  const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
+  const lastBodyFocus = useRef<HTMLElement | null>(null);
   const minimized = mode === 'minimized';
+  const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
@@ -91,9 +95,13 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
     return mounted.current && (recoveryEpochs.get(userId) ?? 0) === recoveryEpoch;
   }
 
-  useEffect(() => {
-    if (visible && !minimized) heading.current?.focus();
-  }, [visible, minimized]);
+  useLayoutEffect(() => {
+    if (!visible || minimized) return;
+    const previous = lastBodyFocus.current;
+    const target = previous?.isConnected && !previous.matches(':disabled') ? previous :
+      initial.subject || initial.text ? heading.current : recipientInputs.current.to;
+    target?.focus({ preventScroll: true });
+  }, [visible, minimized, modal, initial.subject, initial.text]);
 
   function update(partial: Partial<Message>) {
     if (!isActive()) return;
@@ -130,7 +138,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
     for (const field of recipientFields) {
       const current = currentQueries.current[field];
       if (current.trim() && !addRecipients(field, current)) {
-        if (minimized) modeChanged('docked');
+        if (minimized) modeChanged(restoreMode);
         requestAnimationFrame(() => recipientInputs.current[field]?.focus());
         return false;
       }
@@ -320,13 +328,13 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
   async function saveAndClose() {
     if (uploading || sending || closing || !finishRecipientQueries()) return;
     if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
-      if (minimized) modeChanged('docked');
+      if (minimized) modeChanged(restoreMode);
       setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
       return;
     }
     setClosing(true);
     try { await save(); if (isActive()) close(); }
-    catch (reason) { if (minimized) modeChanged('docked'); reportError(reason); }
+    catch (reason) { if (minimized) modeChanged(restoreMode); reportError(reason); }
     finally { setClosing(false); }
   }
 
@@ -335,30 +343,46 @@ export function Composer({ api, mailbox, initial, userId, close, mode, modal, vi
     requestAnimationFrame(() => restore.current?.focus());
   }
 
+  function resize() {
+    modeChanged(mode === 'expanded' ? 'docked' : 'expanded');
+  }
+
   return <section className={`draft-window ${mode}`} hidden={!visible} role={modal ? 'dialog' : undefined}
     aria-labelledby={headingId} aria-modal={modal || undefined} onKeyDown={(event) => {
-      if (event.key === 'Escape' && !minimized && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         minimize();
       }
     }}>
-  <form className="composer panel" onSubmit={send} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+  <form className="composer panel" onSubmit={send} onFocusCapture={(event) => {
+    if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
+        event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
+  }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
     if (sending || uploading || closing || minimized || !isActive() || !event.dataTransfer.files.length) return;
     event.preventDefault();
     void uploadAction.current(Array.from(event.dataTransfer.files), false);
   }}>
     <header className="panel-heading compose-heading">
-      <h2 id={headingId} ref={heading} tabIndex={-1}>{draft.subject || m.newMessage()}</h2>
+      {minimized ? <button type="button" className="compose-title-action quiet" ref={restore}
+        aria-label={m.openNamedDraft({ subject: title })} aria-controls={bodyId} aria-expanded={false}
+        title={m.openNamedDraft({ subject: title })} onClick={() => modeChanged(restoreMode)}>
+        <span id={headingId}>{title}</span><span aria-hidden>⌃</span>
+      </button> :
+        <h2 ref={heading} tabIndex={-1}>
+          {mobile ? <span id={headingId}>{title}</span> :
+            <button type="button" className="compose-title-action quiet"
+              aria-label={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })}
+              title={mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title })} onClick={resize}>
+              <span id={headingId}>{title}</span><span aria-hidden>{mode === 'expanded' ? '⤡' : '⤢'}</span>
+            </button>}
+        </h2>}
       <div className="compose-controls">
-        {minimized ? <button type="button" className="quiet" ref={restore} aria-label={m.restoreDraft()} title={m.restoreDraft()} onClick={() => modeChanged('docked')}>↥</button>
-          : <>{mode === 'docked' && <button type="button" className="quiet desktop-compose" aria-label={m.moveDraftDock()} title={m.moveDraftDock()} onClick={moveDock}>↔</button>}
-            <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()} onClick={minimize}>−</button>
-            <button type="button" className="quiet desktop-compose" aria-label={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()}
-              title={mode === 'expanded' ? m.restoreDraft() : m.expandDraft()} onClick={() => modeChanged(mode === 'expanded' ? 'docked' : 'expanded')}>⤢</button></>}
+        {!minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
+          aria-controls={bodyId} aria-expanded={true} onClick={minimize}>−</button>}
         <button type="button" className="quiet" aria-label={m.close()} title={m.close()} disabled={sending || uploading || closing} onClick={() => void saveAndClose()}>×</button>
       </div>
     </header>
-    <div className="compose-body" hidden={minimized}>
+    <div className="compose-body" id={bodyId} hidden={minimized}>
     <fieldset className="compose-fields" disabled={sending || closing}>
     <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>
       {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}

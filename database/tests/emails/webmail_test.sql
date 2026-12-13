@@ -4,7 +4,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
- contacts_unit bigint; contacts_event bigint;
+ contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -223,9 +223,24 @@ BEGIN
  IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')<>'[]'::jsonb
   THEN RAISE EXCEPTION 'participant without event contact rights'; END IF;
  UPDATE public.occasion_users SET is_editor=true WHERE occasion=contacts_event AND "user"=person;
- IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')#>>'{0,name}' IS DISTINCT FROM 'Pavel Novák'
-  THEN RAISE EXCEPTION 'authorized participant absent'; END IF;
- INSERT INTO public.organization_users(organization,"user",is_hidden) VALUES(org,first_actor,true);
+ INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,first_actor,true);
+ INSERT INTO public.units(title,organization) VALUES('Soukromá jednotka',org) RETURNING id INTO private_contacts_unit;
+ INSERT INTO public.unit_users(unit,"user",is_manager,is_editor_view)
+ VALUES(contacts_unit,first_actor,true,false),(contacts_unit,person,false,true),(private_contacts_unit,first_actor,true,false);
+ directory_row:=public.webmail('recipient_suggestions',params||'{"query":"novak pavel"}')->0;
+ IF directory_row->>'name' IS DISTINCT FROM 'Pavel Novák'
+  OR directory_row->>'organizationAdmin' IS DISTINCT FROM 'true'
+  OR directory_row->'units' IS DISTINCT FROM '[{"title":"Recipient suggestions fixture","role":"manager"}]'::jsonb
+  OR (public.webmail('recipient_suggestions',params||'{"query":"NOVÁK"}')->0) IS DISTINCT FROM directory_row
+  OR (public.webmail('recipient_suggestions',params||'{"query":"pavel novak"}')->0) IS DISTINCT FROM directory_row
+  THEN RAISE EXCEPTION 'accent-folded surname query or scoped contact roles'; END IF;
+ UPDATE public.organization_users SET is_admin=false WHERE organization=org AND "user"=person;
+ UPDATE public.unit_users SET is_editor_view=false WHERE unit=contacts_unit AND "user"=person;
+ directory_row:=public.webmail('recipient_suggestions',params||'{"query":"novak"}')->0;
+ IF directory_row->>'name' IS DISTINCT FROM 'Pavel Novák' OR directory_row ?| ARRAY['organizationAdmin','units']
+  THEN RAISE EXCEPTION 'unreadable directory roles exposed'; END IF;
+ UPDATE public.organization_users SET is_admin=true WHERE organization=org AND "user"=person;
+ UPDATE public.organization_users SET is_hidden=true WHERE organization=org AND "user"=first_actor;
  IF public.webmail('recipient_suggestions',params||'{"query":"pavel"}')<>'[]'::jsonb
   THEN RAISE EXCEPTION 'hidden participant exposed'; END IF;
  PERFORM public.webmail('configure',params||'{"mailboxQuotaBytes":1048576,"trashRetentionDays":2}');

@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { MailApi, RecipientSuggestion } from './api';
+import type { MailApi, RecipientSuggestion, RecipientUnitRole } from './api';
 import { m } from './paraglide/messages.js';
 import { parseRecipients, validRecipient, type RecipientIssue } from './recipients';
 
 const messages = { invalid: m.recipientInvalid, duplicate: m.recipientDuplicate, limit: m.recipientLimit };
+const unitRoles: Record<RecipientUnitRole, () => string> = {
+  manager: m.recipientUnitManager, editor: m.recipientUnitEditor, viewer: m.recipientUnitViewer, member: m.recipientUnitMember,
+};
 
 export function RecipientInput({ label, value, query, changeQuery, commit, remove, issue, api, mailboxId, recipients, bindInput }: {
   label: string; value: string[]; query: string; changeQuery: (value: string) => void;
@@ -125,7 +128,14 @@ export function RecipientInput({ label, value, query, changeQuery, commit, remov
     {open && <ul id={`${id}-suggestions`} className="recipient-suggestions" role="listbox" aria-label={m.recipientSuggestions()}>
       {options.map((option, index) => <li key={option.email} id={`${id}-${index}`} role="option"
         aria-selected={highlight === index} onPointerDown={(event) => event.preventDefault()} onClick={() => choose(option)}>
-        <span><strong>{option.name || option.email}</strong>{option.name && <small>{option.email}</small>}</span>
+        <span><strong>{option.name || option.email}</strong>{option.name && <small>{option.email}</small>}
+          {(option.organizationAdmin || option.units?.length) ? <span className="recipient-roles">
+            {option.organizationAdmin && <small className="recipient-admin-role">{m.recipientOrganizationAdmin()}</small>}
+            {option.units?.map(({ title, role }, position) => <small key={`${title}-${role}-${position}`}>
+              {m.recipientUnitRole({ unit: title, role: unitRoles[role]() })}
+            </small>)}
+          </span> : null}
+        </span>
         <small>{option.source === 'participant' ? m.recipientFromParticipants() : m.recipientFromHistory()}</small>
       </li>)}
     </ul>}
