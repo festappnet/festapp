@@ -27,7 +27,7 @@ Validation: `node --test automation/tests/hetzner_supabase_backup.test.mjs` (inc
 ## Encrypted runtime logs
 
 The hourly uploader streams logs through gzip and age without writing plaintext
-to disk. New R2 archives are named `runtime-logs.txt.gz.age`. Recovery streams
+to disk. It downloads the encrypted object to verify its SHA-256. New R2 archives are named `runtime-logs.txt.gz.age`. Recovery streams
 them through `age --decrypt` and then `gzip --decompress --stdout`. Older
 `runtime-logs.txt.age` archives contain text after decryption. Both names use
 the same 30-day retention policy.

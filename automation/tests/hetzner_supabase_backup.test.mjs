@@ -83,6 +83,7 @@ test('runtime logs are encrypted before leaving the host and retained off-host',
   assert.match(upload, /ARCHIVE_NAME="runtime-logs\.txt\.gz\.age"/);
   assert.match(upload, /--arg archive_name "\$ARCHIVE_NAME"/);
   assert.match(upload, /archive_name:\$archive_name/);
+  assert.match(upload, /cat "\$REMOTE\/\$ARCHIVE_NAME" \| sha256sum/);
   assert.match(upload, /off_host_verified:true/);
   assert.match(upload, /no_check_bucket = true/);
   assert.match(upload, /production_cutover_authorized:false/);
