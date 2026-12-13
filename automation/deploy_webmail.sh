@@ -8,7 +8,7 @@ case "$MODE" in
   *) printf 'Usage: %s [--check-config|--build|--deploy]\n' "$0" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
-unset WEBMAIL_ENABLED WEBMAIL_ORIGIN
+unset WEBMAIL_ENABLED WEBMAIL_ORIGIN WEBMAIL_BRAND_NAME
 source automation/lib/web_project_environment.sh
 load_web_project_environment automation/project.conf
 case "${WEBMAIL_ENABLED:-false}" in

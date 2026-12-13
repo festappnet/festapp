@@ -15,6 +15,12 @@ try {
   if (matchingHost.length !== 1 || matchingHost[0].id !== organizationId || matchingHost[0].appOrigin !== appOrigin) {
     throw new Error('Webmail host and organization do not match');
   }
+  const brandName = process.env.WEBMAIL_BRAND_NAME?.trim() || '';
+  if (brandName.length > 80 || /[\p{Cc}]/u.test(brandName)) {
+    throw new Error('Invalid Webmail display name');
+  }
+  if (brandName) matchingHost[0].brandName = brandName;
+  else delete matchingHost[0].brandName;
 
   // Read the same generated colors used by Flutter administration, including its resolved light background.
   const theme = readFileSync(new URL('../../lib/theme_config.dart', import.meta.url), 'utf8');

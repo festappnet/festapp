@@ -5,8 +5,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, passkeyAssertion, signInWithPasskey } from './passkey';
 import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type GoogleCallback, type GoogleStep } from './googleSignIn';
+import { useMailBrand } from './brand';
 
 export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+  const brand = useMailBrand();
   const dedicatedOrganization = connection.tenant;
   const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
     connection.organizations.find(({ id }) => id === callback?.organization)?.id ?? connection.organizations[0]?.id ?? 0);
@@ -127,7 +129,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
       onCancel={(event) => event.preventDefault()}>
       <form className="login-form" onSubmit={googleStep ? completeGoogle : submit} aria-busy={busy}>
         <div className="login-header">
-          <div className="brand"><i aria-hidden>✉</i>{m.brand()}</div>
+          <div className="brand"><i aria-hidden>✉</i>{brand}</div>
         </div>
         <div className="login-title">
           <h1 id="webmail-login-title">{googleStep?.status === 'needs_mfa' ? m.verifySignIn() : m.signInTitle()}</h1>
@@ -158,6 +160,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
 }
 
 export function Verification({ connection, signOut }: { connection: Connection; signOut: () => void }) {
+  const brand = useMailBrand();
   const [code, setCode] = useState('');
   const [error, setError, reportError] = useNotice();
   const [busy, setBusy] = useState(false);
@@ -175,7 +178,7 @@ export function Verification({ connection, signOut }: { connection: Connection; 
     finally { setBusy(false); }
   }
   return <main className="login-wrap"><form className="panel login" onSubmit={submit}>
-    <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.verifySignIn()}</h1>
+    <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{brand}</div><h1>{m.verifySignIn()}</h1>
     <label>{m.verificationCode()}<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} required pattern="[0-9]{6}" /></label>
     <div className="actions"><button className="primary" disabled={busy}>{m.verify()}</button><button type="button" onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
@@ -184,6 +187,7 @@ export function Verification({ connection, signOut }: { connection: Connection; 
 
 
 export function PasskeyVerification({ connection, userId, email, signOut }: { connection: Connection; userId: string; email: string; signOut: () => void }) {
+  const brand = useMailBrand();
   const prefix = email.match(/^(\d+)\+/)?.[1];
   const defaultOrganization = connection.organizations.find(({ id }) => String(id) === prefix)?.id ?? connection.organizations[0]?.id;
   const [error, setError, reportError] = useNotice();
@@ -196,7 +200,7 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     catch (reason) { reportError(reason); }
     finally { setBusy(false); }
   }
-  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.verifyPasskey()}</h1>
+  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{brand}</div><h1>{m.verifyPasskey()}</h1>
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;
