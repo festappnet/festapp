@@ -84,12 +84,30 @@ export class MailApi {
     return await result.json() as Attachment;
   }
 
-  async attachment(mailboxId: string, messageId: string, attachmentId: string, inline = false) {
+  async attachment(mailboxId: string, messageId: string, attachmentId: string, inline = false, preview?: { signal: AbortSignal; limit: number }) {
     const result = await fetch(`/mail-api/files/${mailboxId}/${messageId}/${attachmentId}${inline ? '?inline=1' : ''}`, {
-      headers: { authorization: `Bearer ${await this.accessToken()}` },
+      headers: { authorization: `Bearer ${await this.accessToken()}` }, signal: preview?.signal,
     });
     if (!result.ok) throw new MailError(m.downloadFailed);
-    return await result.blob();
+    if (!preview) return await result.blob();
+    if (Number(result.headers.get('content-length')) > preview.limit) {
+      await result.body?.cancel().catch(() => undefined);
+      throw new MailError(m.previewTooLarge);
+    }
+    const reader = result.body?.getReader();
+    if (!reader) throw new MailError(m.previewUnavailable);
+    const parts: ArrayBuffer[] = [];
+    let bytes = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > preview.limit) throw new MailError(m.previewTooLarge);
+        parts.push(new Uint8Array(value).buffer);
+      }
+    } finally { await reader.cancel().catch(() => undefined); }
+    return new Blob(parts);
   }
 
   async copyAttachments(source: Message) {
