@@ -136,10 +136,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> toggleOptions(WidgetTester tester, String key) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final header = find
+        .descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(ListTile),
+        )
+        .first;
+    await Scrollable.ensureVisible(tester.element(header), alignment: 0.1);
+    await tester.pumpAndSettle();
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> chooseTemplate(
     WidgetTester tester,
     EmailCompositionKind kind,
   ) async {
+    final gallery = find.byKey(const ValueKey('email-template-options'));
+    if (gallery.evaluate().isNotEmpty) {
+      final tile = tester.widget<ExpansionTile>(
+        find.descendant(of: gallery, matching: find.byType(ExpansionTile)),
+      );
+      if (!tile.controller!.isExpanded) {
+        await toggleOptions(tester, 'email-template-options');
+      }
+    }
     final card = find.byKey(ValueKey('email-template-${kind.name}'));
     if (card.evaluate().isNotEmpty) {
       await tester.ensureVisible(card);
@@ -201,6 +225,7 @@ void main() {
     await tester.pumpAndSettle();
     await chooseTemplate(tester, EmailCompositionKind.arrival);
     expect(draft, isNull);
+    await toggleOptions(tester, 'email-palette-options');
     final palette = find.byKey(const ValueKey('email-palette-clean'));
     await tester.ensureVisible(palette);
     await tester.tap(palette);
@@ -306,6 +331,10 @@ void main() {
       final invitationCard = find.byKey(
         const ValueKey('email-template-invitation'),
       );
+      expect(invitationCard, findsNothing);
+      expect(find.text(emailCompositionText('blank')), findsOneWidget);
+      expect(find.text(emailCompositionText('paletteDefault')), findsOneWidget);
+      await toggleOptions(tester, 'email-template-options');
       expect(
         find.descendant(
           of: invitationCard,
@@ -313,6 +342,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      await toggleOptions(tester, 'email-template-options');
+      await toggleOptions(tester, 'email-palette-options');
       final paletteRail = find.descendant(
         of: find.byType(EmailPalettePicker),
         matching: find.byType(ListView),
@@ -324,6 +355,7 @@ void main() {
       await tester.ensureVisible(palette);
       await tester.tap(palette);
       await tester.pumpAndSettle();
+      expect(paletteRail, findsNothing);
       expect(liveChoicePalette, {'primary': '#827717', 'secondary': '#F9FBE7'});
       await tester.enterText(find.byType(TextField).first, 'Invitation');
       await editor(
@@ -376,6 +408,7 @@ void main() {
       expect(saved?['composition']?['occasionId'], 42);
       expect(saved?['composition']?['palette'], liveChoicePalette);
       expect(saved?['action'], {'label': 'Register', 'url': url});
+      await toggleOptions(tester, 'email-template-options');
       final carousel = find.descendant(
         of: find.byType(EmailCompositionCards),
         matching: find.byType(ListView),

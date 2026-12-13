@@ -150,7 +150,11 @@ class EmailPalettePicker extends StatelessWidget {
     final selectedIndex = custom ? options.length : options.indexOf(matched);
     final theme = Theme.of(context);
 
-    Widget option(int index) {
+    String labelAt(int index) => custom && index == options.length
+        ? emailCompositionText('paletteCustom')
+        : options[index]?.label ?? emailCompositionText('paletteDefault');
+
+    Widget swatchAt(int index, double height) {
       final isCustom = custom && index == options.length;
       final palette = isCustom ? null : options[index];
       final primary = Color(
@@ -160,16 +164,34 @@ class EmailPalettePicker extends StatelessWidget {
         palette?.secondary ??
             (isCustom ? argb(colors!.secondary)! : 0xfff3ebda),
       );
-      final label = isCustom
-          ? emailCompositionText('paletteCustom')
-          : palette?.label ?? emailCompositionText('paletteDefault');
-      final selected = index == selectedIndex;
       final dark = theme.brightness == Brightness.dark;
       final surface = dark ? const Color(0xff212121) : Colors.white;
       final tint = Color.alphaBlend(
         secondary.withValues(alpha: dark ? .05 : .12),
         surface,
       );
+      return Container(
+        height: height,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 2, child: ColoredBox(color: primary)),
+            Expanded(child: ColoredBox(color: secondary)),
+            Expanded(child: ColoredBox(color: tint)),
+          ],
+        ),
+      );
+    }
+
+    Widget option(int index, VoidCallback collapse) {
+      final isCustom = custom && index == options.length;
+      final palette = isCustom ? null : options[index];
+      final selected = index == selectedIndex;
       return Semantics(
         selected: selected,
         child: OutlinedButton(
@@ -178,14 +200,17 @@ class EmailPalettePicker extends StatelessWidget {
           ),
           onPressed: !enabled || isCustom
               ? null
-              : () => onChanged(
-                  palette == null
-                      ? null
-                      : (
-                          primary: '#${palette.primaryHex}',
-                          secondary: '#${palette.secondaryHex}',
-                        ),
-                ),
+              : () {
+                  collapse();
+                  onChanged(
+                    palette == null
+                        ? null
+                        : (
+                            primary: '#${palette.primaryHex}',
+                            secondary: '#${palette.secondaryHex}',
+                          ),
+                  );
+                },
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.all(7),
             backgroundColor: selected
@@ -201,41 +226,11 @@ class EmailPalettePicker extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                height: 28,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.colorScheme.outlineVariant),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: ColoredBox(
-                        color: primary,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                    Expanded(
-                      child: ColoredBox(
-                        color: secondary,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                    Expanded(
-                      child: ColoredBox(
-                        color: tint,
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              swatchAt(index, 28),
               const SizedBox(height: 5),
               Flexible(
                 child: Text(
-                  label,
+                  labelAt(index),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -248,7 +243,10 @@ class EmailPalettePicker extends StatelessWidget {
     }
 
     return _EmailOptionRail(
+      key: const ValueKey('email-palette-options'),
       title: emailCompositionText('palette'),
+      selectedLabel: labelAt(selectedIndex),
+      leading: SizedBox(width: 42, child: swatchAt(selectedIndex, 16)),
       previousTooltip: emailCompositionText('previousPalette'),
       nextTooltip: emailCompositionText('nextPalette'),
       selectedIndex: selectedIndex,
@@ -289,7 +287,7 @@ class EmailCompositionCards extends StatelessWidget {
     ];
     final theme = Theme.of(context);
 
-    Widget card(NewsletterTemplatePreset? option) {
+    Widget card(NewsletterTemplatePreset? option, VoidCallback collapse) {
       final name = option?.name ?? 'blank';
       final active = option == selected;
       final html = previews[name];
@@ -301,7 +299,10 @@ class EmailCompositionCards extends StatelessWidget {
             key: ValueKey('email-template-$name'),
             onPressed:
                 enabled && (option == null || kinds.contains(option.kind))
-                ? () => onSelected(option)
+                ? () {
+                    collapse();
+                    onSelected(option);
+                  }
                 : null,
             style: OutlinedButton.styleFrom(
               backgroundColor: active
@@ -361,21 +362,27 @@ class EmailCompositionCards extends StatelessWidget {
 
     final strings = MaterialLocalizations.of(context);
     return _EmailOptionRail(
+      key: const ValueKey('email-template-options'),
       title: emailCompositionText('template'),
+      selectedLabel: emailCompositionText(selected?.name ?? 'blank'),
+      leading: const Icon(Icons.description_outlined),
       previousTooltip: strings.previousPageTooltip,
       nextTooltip: strings.nextPageTooltip,
       selectedIndex: options.indexOf(selected),
       itemCount: options.length,
       width: 154,
       height: 150 + 2 * MediaQuery.textScalerOf(context).scale(14),
-      item: (index) => card(options[index]),
+      item: (index, collapse) => card(options[index], collapse),
     );
   }
 }
 
 class _EmailOptionRail extends StatefulWidget {
   const _EmailOptionRail({
+    super.key,
     required this.title,
+    required this.selectedLabel,
+    required this.leading,
     required this.previousTooltip,
     required this.nextTooltip,
     required this.selectedIndex,
@@ -386,13 +393,15 @@ class _EmailOptionRail extends StatefulWidget {
   });
 
   final String title;
+  final String selectedLabel;
+  final Widget leading;
   final String previousTooltip;
   final String nextTooltip;
   final int selectedIndex;
   final int itemCount;
   final double width;
   final double height;
-  final Widget Function(int) item;
+  final Widget Function(int, VoidCallback collapse) item;
 
   @override
   State<_EmailOptionRail> createState() => _EmailOptionRailState();
@@ -400,13 +409,8 @@ class _EmailOptionRail extends StatefulWidget {
 
 class _EmailOptionRailState extends State<_EmailOptionRail> {
   final _scroll = ScrollController();
+  final _expansion = ExpansibleController();
   static const _gap = 8.0;
-
-  @override
-  void initState() {
-    super.initState();
-    _keepSelectionVisible();
-  }
 
   @override
   void didUpdateWidget(covariant _EmailOptionRail oldWidget) {
@@ -434,6 +438,7 @@ class _EmailOptionRailState extends State<_EmailOptionRail> {
   @override
   void dispose() {
     _scroll.dispose();
+    _expansion.dispose();
     super.dispose();
   }
 
@@ -457,47 +462,67 @@ class _EmailOptionRailState extends State<_EmailOptionRail> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              widget.title,
-              style: Theme.of(context).textTheme.titleSmall,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+    );
+    return ExpansionTile(
+      controller: _expansion,
+      leading: widget.leading,
+      title: Text(widget.title, style: theme.textTheme.labelMedium),
+      subtitle: Text(
+        widget.selectedLabel,
+        style: theme.textTheme.titleSmall,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      shape: shape,
+      collapsedShape: shape,
+      backgroundColor: theme.colorScheme.surfaceContainerLow,
+      collapsedBackgroundColor: theme.colorScheme.surfaceContainerLow,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      onExpansionChanged: (expanded) {
+        if (expanded) _keepSelectionVisible();
+      },
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: widget.previousTooltip,
+              icon: const Icon(Icons.chevron_left),
+              onPressed: () => _advance(-1),
+            ),
+            IconButton(
+              tooltip: widget.nextTooltip,
+              icon: const Icon(Icons.chevron_right),
+              onPressed: () => _advance(1),
+            ),
+          ],
+        ),
+        SizedBox(
+          height: widget.height,
+          child: Scrollbar(
+            controller: _scroll,
+            thumbVisibility: true,
+            child: ListView.separated(
+              controller: _scroll,
+              padding: const EdgeInsets.only(bottom: 12),
+              scrollDirection: Axis.horizontal,
+              itemCount: widget.itemCount,
+              itemBuilder: (_, index) => SizedBox(
+                width: widget.width,
+                child: widget.item(index, _expansion.collapse),
+              ),
+              separatorBuilder: (_, _) => const SizedBox(width: _gap),
             ),
           ),
-          IconButton(
-            tooltip: widget.previousTooltip,
-            icon: const Icon(Icons.chevron_left),
-            onPressed: () => _advance(-1),
-          ),
-          IconButton(
-            tooltip: widget.nextTooltip,
-            icon: const Icon(Icons.chevron_right),
-            onPressed: () => _advance(1),
-          ),
-        ],
-      ),
-      SizedBox(
-        height: widget.height,
-        child: Scrollbar(
-          controller: _scroll,
-          thumbVisibility: true,
-          child: ListView.separated(
-            controller: _scroll,
-            padding: const EdgeInsets.only(bottom: 12),
-            scrollDirection: Axis.horizontal,
-            itemCount: widget.itemCount,
-            itemBuilder: (_, index) =>
-                SizedBox(width: widget.width, child: widget.item(index)),
-            separatorBuilder: (_, _) => const SizedBox(width: _gap),
-          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class EmailCompositionPreview extends StatelessWidget {
