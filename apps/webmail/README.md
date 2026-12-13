@@ -47,6 +47,11 @@ Přihlášení členové povolené schránky otevřou Poštu z nabídky pod avat
 
 Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. Pro aktivní poštovní doménu výhradně s Cloudflare MX může správce použít `--configure-routing` pro založení společného směrování do Workeru. Příkaz zachová živý Google MX a existující aktivní catch-all. Založení dalších schránek ve správě se pak provádí na ověřené doméně bez změny DNS. Vyhrazená testovací subdoména může používat poštovní pravidla Cloudflare pro jednotlivé adresy při stejném DNS nastavení.
 
+### Pošta v mobilní aplikaci
+
+V aplikaci pro iOS nebo Android otevřete nabídku svého účtu a zvolte **Pošta**. Položka se zobrazí po zapnutí dané platformy v nastavení Pošty organizace a přidělení přístupu alespoň k jedné schránce. Schránka se otevře pod stejným účtem Festapp. Šipkou zpět se vrátíte z Pošty do aplikace.
+
+
 ## Import z Google Workspace
 
 Zprávy importované z koše Gmailu zůstávají v Koši i po uplynutí běžné doby uchování. Tato lhůta začne běžet, až zprávu ve Festapp Poště znovu přesunete do Koše. Vysypáním Koše odstraníte i zprávy importované z koše Gmailu.

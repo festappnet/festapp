@@ -105,6 +105,8 @@ dependencies:
   http: any
   uuid: any
   web: any
+  webview_flutter: "^4.14.1"
+  webview_flutter_android: "^4.14.0"
   path: any
   timeago: "^3.7.1"
   material_ui: "^1.11.0"

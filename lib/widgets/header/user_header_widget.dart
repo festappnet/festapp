@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fstapp/widgets/header/webmail_menu_entry.dart';
 import 'package:fstapp/widgets/avatar_initial.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
@@ -312,8 +311,8 @@ class _UserHeaderWidgetState extends State<UserHeaderWidget> {
                           : const SizedBox.shrink(),
                     ),
                     const AccountConnectionsLink(),
-                    if (kIsWeb &&
-                        AppConfig.webmailEnabled &&
+                    if (AppConfig.webmailEnabled &&
+                        WebmailMenuEntry.isSupported &&
                         openedUserId != null)
                       WebmailMenuEntry(
                         organization: organizationId,

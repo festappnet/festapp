@@ -1,3 +1,4 @@
+import { mailStorage } from './mobileFestapp';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
@@ -40,20 +41,20 @@ export function recoveryKey(userId: string, mailboxId: string, id: string) {
 }
 
 function readRecovery(key: string) {
-  try { return JSON.parse(localStorage.getItem(key) || 'null') as Recovery | null; }
+  try { return JSON.parse(mailStorage().getItem(key) || 'null') as Recovery | null; }
   catch { return null; }
 }
 
 export function recoveries(userId: string, mailboxId: string) {
   const prefix = recoveryKey(userId, mailboxId, '');
-  return Object.keys(localStorage).filter((key) => key.startsWith(prefix)).map(readRecovery)
+  return mailStorage().keys().filter((key) => key.startsWith(prefix)).map(readRecovery)
     .filter((message): message is Message => Boolean(message?.id && message.mailboxId === mailboxId));
 }
 
 export function clearRecoveries(userId: string) {
   recoveryEpochs.set(userId, (recoveryEpochs.get(userId) ?? 0) + 1);
   const prefix = `festapp-mail/recovery/${userId}/`;
-  for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+  for (const key of mailStorage().keys()) if (key.startsWith(prefix)) mailStorage().removeItem(key);
 }
 
 export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile, timeZone }: Props) {
@@ -143,7 +144,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     const next = { ...latest.current, ...partial, revision: revision.current };
     latest.current = next;
     dirty.current = true;
-    try { localStorage.setItem(key, JSON.stringify(next)); }
+    try { mailStorage().setItem(key, JSON.stringify(next)); }
     catch { setError(m.backupFailed); }
     setDraft(next);
     setStatus(m.pendingSave);
@@ -302,10 +303,10 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       revision.current = result.revision;
       if (latest.current === snapshot) {
         dirty.current = false;
-        try { localStorage.removeItem(key); } catch { /* The server has saved the draft. */ }
+        try { mailStorage().removeItem(key); } catch { /* The server has saved the draft. */ }
         setStatus(m.saved);
       } else {
-        try { localStorage.setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
         catch { /* The editor retains the pending changes. */ }
         setStatus(m.pendingSave);
       }
@@ -363,7 +364,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
-      try { localStorage.removeItem(key); } catch { /* The send is durable. */ }
+      try { mailStorage().removeItem(key); } catch { /* The send is durable. */ }
       close();
     } catch (reason) { reportError(reason); }
     finally { terminal.current = null; setSending(false); }
@@ -393,7 +394,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         setRecipientIssues({});
         if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
-        try { localStorage.removeItem(key); } catch { /* The server version is available. */ }
+        try { mailStorage().removeItem(key); } catch { /* The server version is available. */ }
         editor?.commands.setContent(conflict.html ? mailMarkup(conflict.html, imagePreviews.current, false) : textMarkup(conflict.text), { emitUpdate: false });
         setStatus(m.saved);
       }
@@ -437,7 +438,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       if (pending.current) await pending.current;
       if (!isActive()) return;
       if (!attemptedSave.current) {
-        localStorage.removeItem(key);
+        mailStorage().removeItem(key);
         close();
         return;
       }
@@ -447,7 +448,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         if (!isActive()) return;
         const expected = revision.current;
         if (expected < 1) throw new MailError(m.changesPending);
-        localStorage.setItem(key, JSON.stringify({ ...latest.current, revision: expected, discardRevision: expected }));
+        mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: expected, discardRevision: expected }));
         discardRevision.current = expected;
       }
       const result = await api.call<{ ok: true } | Conflict>('discard_draft', {
@@ -462,12 +463,12 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         dirty.current = true;
         setStatus(m.draftChanged);
         setError(m.chooseDraft);
-        try { localStorage.setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
         catch { /* The editor retains the recovery in memory. */ }
         return;
       }
       dirty.current = false;
-      try { localStorage.removeItem(key); } catch { /* The server has moved the draft durably. */ }
+      try { mailStorage().removeItem(key); } catch { /* The server has moved the draft durably. */ }
       close();
     } catch (reason) {
       if (!isActive()) return;
@@ -475,8 +476,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         discardRevision.current = null;
         setDiscardUncertain(false);
         try {
-          if (dirty.current) localStorage.setItem(key, JSON.stringify({ ...latest.current, revision: revision.current }));
-          else localStorage.removeItem(key);
+          if (dirty.current) mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current }));
+          else mailStorage().removeItem(key);
         } catch { /* The editor retains the recovery in memory. */ }
         reportError(reason);
       } else if (discardRevision.current !== null) {
@@ -599,7 +600,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       <button type="button" onClick={() => {
         if (!finishRecipientQueries()) return;
         void saveCopy(latest.current).then(() => {
-          if (isActive()) { localStorage.removeItem(key); close(); }
+          if (isActive()) { mailStorage().removeItem(key); close(); }
         }).catch((reason) => reportError(reason));
       }}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}

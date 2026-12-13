@@ -1,3 +1,4 @@
+import { mailStorage } from './mobileFestapp';
 import type { Mailbox } from './api';
 
 export type MailLocation = { mailboxId: string; folder: string };
@@ -8,14 +9,14 @@ function locationKey(userId: string, organization: number) {
 
 export function readMailLocation(userId: string, organization: number): MailLocation | null {
   try {
-    const value = JSON.parse(localStorage.getItem(locationKey(userId, organization)) ?? 'null');
+    const value = JSON.parse(mailStorage().getItem(locationKey(userId, organization)) ?? 'null');
     if (typeof value?.mailboxId === 'string' && typeof value.folder === 'string') return value;
   } catch { /* The browser may block storage or contain an invalid saved value. */ }
   return null;
 }
 
 export function saveMailLocation(userId: string, organization: number, position: MailLocation) {
-  try { localStorage.setItem(locationKey(userId, organization), JSON.stringify(position)); }
+  try { mailStorage().setItem(locationKey(userId, organization), JSON.stringify(position)); }
   catch { /* Navigation still works when storage is unavailable. */ }
 }
 

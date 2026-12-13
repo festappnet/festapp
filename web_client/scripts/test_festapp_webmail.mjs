@@ -10,7 +10,7 @@ const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
 const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
 const sessionId = crypto.randomUUID();
-const makeToken = (aal) => ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: sessionId, aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
+const makeToken = (aal, id = sessionId) => ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: id, aal, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
 const token = makeToken('aal1');
 const verifiedToken = makeToken('aal2');
 const factor = { id: crypto.randomUUID(), factor_type: 'totp', status: 'verified' };
@@ -63,6 +63,7 @@ const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
+const mobileAccess = { mobileIos: true, mobileAndroid: true };
 let assuranceOrganization;
 let deniedPassword = false;
 let requiresMfa = false;
@@ -196,7 +197,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, ...mobileAccess }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -922,6 +923,45 @@ try {
   await denied.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
   await unexpectedSource.close();
   await source.close();
+  const messageUnavailable = 'Poštu nelze otevřít. Zkontrolujte připojení a přístup ke schránce.';
+  const embedded = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true });
+  await embedded.addInitScript(({ accessToken, nextToken }) => {
+    window.nativeMailRequests = [];
+    let identity = accessToken;
+    window.FestappMobileMail = { postMessage(raw) {
+      const message = JSON.parse(raw);
+      window.nativeMailRequests.push(message);
+      if (message.type !== 'token') return;
+      const send = (detail) => window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail }));
+      send({ nonce: 'wrong', accessToken: nextToken });
+      if (identity) send({ nonce: message.nonce, accessToken: identity });
+    } };
+    window.switchMailAccount = () => { identity = nextToken; };
+  }, { accessToken: token, nextToken: makeToken('aal1', crypto.randomUUID()) });
+  const embeddedUrl = (platform, organization = 8) =>
+    `${loopback(server)}/?festapp=1&mobile=${platform}&organization=${organization}`;
+  contextMailboxes = [first, second];
+  for (const platform of ['ios', 'android']) {
+    await embedded.goto(embeddedUrl(platform));
+    await embedded.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
+    assert.equal(await embedded.getByLabel('Heslo').count(), 0);
+    assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
+  }
+  await embedded.evaluate(() => window.switchMailAccount());
+  await embedded.getByText(messageUnavailable).waitFor();
+  assert.equal(await embedded.getByLabel('Heslo').count(), 0);
+  mobileAccess.mobileAndroid = false;
+  await embedded.goto(embeddedUrl('android'));
+  await embedded.getByText(messageUnavailable).waitFor();
+  mobileAccess.mobileAndroid = true;
+  contextMailboxes = [];
+  await embedded.goto(embeddedUrl('ios'));
+  await embedded.getByText(messageUnavailable).waitFor();
+  contextMailboxes = [first, second];
+  await embedded.goto(embeddedUrl('ios', 3));
+  await embedded.getByText(messageUnavailable).waitFor();
+  assert.equal(await embedded.evaluate(() => window.nativeMailRequests.length), 0);
+  await embedded.close();
   assert.equal(unexpectedCredentials, false);
   console.log('Expo webmail: desktop/mobile login, composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
 } finally {
