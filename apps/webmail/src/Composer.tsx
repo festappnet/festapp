@@ -7,6 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
 import { RecipientInput } from './RecipientInput';
+import { ScheduleSendPanel } from './ScheduleSendPanel';
 import type { DraftMode, OpenDraftMode } from './draftWindows';
 import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
 
@@ -19,10 +20,6 @@ const LocalImage = Image.extend({
     } };
   },
 });
-
-function localDateTimeValue(time: Date) {
-  return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
 
 type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
@@ -84,8 +81,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscardButton = useRef<HTMLButtonElement>(null);
   const fieldsDisabled = sending || closing || discarding || discardUncertain || confirmingDiscard;
-  const [scheduled, setScheduled] = useState('');
+  const [scheduled, setScheduled] = useState<Date | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleExpired, setScheduleExpired] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
   const [recipientQueries, setRecipientQueries] = useState(noRecipientQueries);
   const currentQueries = useRef(noRecipientQueries);
@@ -104,7 +102,6 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const formattingId = useId();
   const scheduleId = useId();
   const formatToolbar = useRef<HTMLDivElement>(null);
-  const scheduleInput = useRef<HTMLInputElement>(null);
   const scheduleToggle = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
@@ -309,10 +306,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     event.preventDefault();
     if (terminal.current || uploading || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
         !canSendFrom || !finishRecipientQueries()) return;
-    const sendAt = scheduleOpen ? new Date(scheduled) : null;
-    if (sendAt && !(sendAt.getTime() > Date.now())) {
-      scheduleInput.current?.setCustomValidity(m.scheduleFuture());
-      scheduleInput.current?.reportValidity();
+    const sendAt = scheduleOpen ? scheduled : null;
+    if (scheduleOpen && (!sendAt || sendAt.getTime() <= Date.now())) {
+      setScheduleExpired(true);
       return;
     }
     terminal.current = 'sending';
@@ -469,16 +465,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
 
   function closeSchedule(restoreFocus: boolean) {
     setScheduleOpen(false);
-    setScheduled('');
+    setScheduled(null);
+    setScheduleExpired(false);
     if (restoreFocus) scheduleToggle.current?.focus();
-  }
-
-  function chooseTomorrow() {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(9, 0, 0, 0);
-    scheduleInput.current?.setCustomValidity('');
-    setScheduled(localDateTimeValue(tomorrow));
   }
 
   return <section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
@@ -587,10 +576,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
             <button ref={scheduleToggle} type="button" className="primary compose-schedule-toggle" aria-label={m.sendLater()} title={m.sendLater()}
               aria-expanded={scheduleOpen} aria-controls={scheduleOpen ? scheduleId : undefined} disabled={sendDisabled} onClick={() => {
                 if (scheduleOpen) closeSchedule(true);
-                else {
-                  setScheduleOpen(true);
-                  requestAnimationFrame(() => scheduleInput.current?.focus());
-                }
+                else setScheduleOpen(true);
               }}>
               <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m7 14 5-5 5 5" />
@@ -628,19 +614,11 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
           )}
         </button>
       </div>
-      {scheduleOpen && <div className="compose-schedule" id={scheduleId} role="group" aria-labelledby={`${scheduleId}-title`}>
-        <h3 id={`${scheduleId}-title`}>{m.sendLater()}</h3>
-        <button className="quiet compose-schedule-preset" type="button" disabled={fieldsDisabled} onClick={chooseTomorrow}>{m.scheduleTomorrow()}</button>
-        <label>{m.scheduleDate()}<input ref={scheduleInput} disabled={fieldsDisabled} required type="datetime-local"
-          min={localDateTimeValue(new Date())} value={scheduled} onChange={(event) => {
-            event.target.setCustomValidity('');
-            setScheduled(event.target.value);
-          }} /></label>
-        <div className="actions compose-schedule-actions">
-          <button type="button" className="quiet" disabled={sending} onClick={() => closeSchedule(true)}>{m.cancel()}</button>
-          <button type="submit" className="primary" disabled={sendDisabled}>{m.scheduleSend()}</button>
-        </div>
-      </div>}
+      {scheduleOpen && <ScheduleSendPanel id={scheduleId} selection={scheduled} disabled={sendDisabled} busy={sending}
+        expired={scheduleExpired} cancel={() => closeSchedule(true)} select={(value) => {
+          setScheduled(value);
+          setScheduleExpired(false);
+        }} />}
       <output aria-live="polite">{status}</output>
       {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
         <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
