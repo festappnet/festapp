@@ -80,6 +80,10 @@ pnpm --dir apps/webmail install --frozen-lockfile
 pnpm --dir apps/webmail run build
 pnpm --dir apps/webmail run worker:check
 if [[ "$MODE" == --deploy ]]; then
+  settings_dir="$(mktemp -d)"
+  settings="$settings_dir/worker-secrets.json"
+  trap 'rm -f "$settings"; rmdir "$settings_dir"' EXIT
+  node automation/email-delivery/webmail-palette.mjs "${FESTAPP_WEBMAIL_SECRETS_FILE:-}" "$settings"
   python3 automation/ci/release_gate.py
-  pnpm --dir apps/webmail exec wrangler deploy --keep-vars
+  pnpm --dir apps/webmail exec wrangler deploy --keep-vars --secrets-file "$settings"
 fi

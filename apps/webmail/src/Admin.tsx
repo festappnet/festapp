@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { addresses, type AdminData, type MailApi, type Mailbox, type Organization, type Rule } from './api';
 import { UserMailboxes } from './UserMailboxes';
 
-export function Admin({ api, organization, change }: { api: MailApi; organization: Organization; change: () => Promise<void> }) {
+export function Admin({ api, organization, userId, change }: { api: MailApi; organization: Organization; userId: string; change: () => Promise<void> }) {
   const [data, setData] = useState<AdminData | null>(null);
   const [error, setError, reportError] = useNotice();
   const [busy, setBusy] = useState(false);
@@ -50,6 +50,7 @@ export function Admin({ api, organization, change }: { api: MailApi; organizatio
       <label>{m.mailDomain()}<input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder={m.exampleDomain()} required /></label><button disabled={busy}>{m.addDomain()}</button>
     </form>
     <h3>{m.mailboxesAndAliases()}</h3>
+    <p className="help">{m.mailboxSetupHelp()}</p>
     <ul className="settings-list">{data?.mailboxes.map((row) => <li key={row.id}><div><strong>{row.name}</strong> · {row.address}<br />{row.aliases.join(', ')}</div><button onClick={() => { setEditing(row); setName(row.name); setAddress(row.address); setAliases(row.aliases.join(', ')); }}>{m.edit()}</button></li>)}</ul>
     <form onSubmit={async (event) => {
       event.preventDefault();
@@ -57,10 +58,11 @@ export function Admin({ api, organization, change }: { api: MailApi; organizatio
     }}>
       <label>{m.mailboxName()}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
       <label>{m.address()}<input type="email" value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
-      <label>{m.aliases()}<input value={aliases} onChange={(event) => setAliases(event.target.value)} /></label>
-      <button disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
+      <label>{m.aliases()}<input value={aliases} onChange={(event) => setAliases(event.target.value)} /><span className="help">{m.aliasesHelp()}</span></label>
+      <div className="actions"><button className="primary" disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
+        {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setName(''); setAddress(''); setAliases(''); }}>{m.cancel()}</button>}</div>
     </form>
-    {organization.enabled && <UserMailboxes api={api} organization={organization.id} mailboxes={data?.mailboxes ?? []}
+    {organization.enabled && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data?.mailboxes ?? []}
       onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
   </section>;
 }

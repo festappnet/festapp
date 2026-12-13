@@ -14,6 +14,7 @@ const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'reg
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
+const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
 const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -22,6 +23,7 @@ const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
+const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
@@ -35,7 +37,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server) } : {}) }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
     if (pathname === '/auth/v1/token') {
       unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
@@ -59,7 +61,7 @@ const server = createServer(async (request, response) => {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
-      if (action === 'organization_users') return json(response, [assignedUser]);
+      if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
       if (action === 'user_mailboxes') {
         if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
         assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
@@ -121,6 +123,19 @@ try {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const filterBar = page.getByRole('group', { name: 'Filtry', exact: true });
+    const filteredList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.unread === true);
+    await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).click();
+    await filteredList;
+    await filterBar.getByText('Období', { exact: true }).click();
+    const dateList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list' && request.postDataJSON()?.p_data.before);
+    await filterBar.getByLabel('Do data').fill('2026-12-13');
+    assert.equal((await dateList).postDataJSON().p_data.before, await page.evaluate(() => new Date('2026-12-14T00:00:00').toISOString()));
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
+    assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const releaseFile = Promise.withResolvers();
     const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
@@ -234,15 +249,26 @@ try {
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: 'Přidat všechny schránky sobě' }).click();
+    const selfEditor = page.locator('.grant-editor');
+    await selfEditor.getByRole('heading', { name: /Petr Dvořák/ }).waitFor();
+    assert.equal(await selfEditor.getByLabel('Přístup ke zprávám').count(), 2);
+    assert.deepEqual(await selfEditor.getByLabel('Přístup ke zprávám').evaluateAll((controls) => controls.map((control) => control.checked)), [true, true]);
+    await selfEditor.getByRole('button', { name: 'Zrušit', exact: true }).click();
     await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
-    await page.getByRole('group', { name: /Registrace/ }).getByLabel('Číst schránku').check();
+    await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    const firstGrant = page.getByRole('group', { name: /Registrace/ }).getByLabel('Přístup ke zprávám');
     const assigned = page.getByRole('group', { name: /Přednášky/ });
-    await assigned.getByLabel('Číst schránku').check();
+    assert.equal(await firstGrant.isChecked(), true);
+    assert.equal(await assigned.getByLabel('Přístup ke zprávám').isChecked(), true);
     await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
+    await firstGrant.uncheck();
+    await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    assert.equal(await assigned.getByLabel(`Odesílat jako ${second.address}`).isChecked(), true);
     await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
     await row.getByText(second.address, { exact: true }).waitFor();
-    assert.deepEqual(assignedUser.mailboxes.map((item) => item.id), [first.id, second.id]);
-    assert.deepEqual(assignedUser.mailboxes[1].sendAs, [second.address]);
+    assert.deepEqual(new Set(assignedUser.mailboxes.map((item) => item.id)), new Set([first.id, second.id]));
+    assert.deepEqual(assignedUser.mailboxes.find((item) => item.id === second.id).sendAs, [second.address]);
     assert.deepEqual(failures, []);
     await page.close();
   }
@@ -254,6 +280,8 @@ try {
   catch { assert.fail(`Dedicated login did not render its Festapp link: ${await direct.locator('body').innerText()}`); }
   assert.equal(await direct.getByRole('combobox', { name: 'Organizace' }).count(), 0);
   assert.equal(await direct.getByLabel('Heslo').count(), 0);
+  assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
+  if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
   await direct.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
@@ -270,6 +298,8 @@ try {
   await source.getByRole('button', { name: 'Pošta' }).click();
   const mail = await popover;
   await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
+  if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;

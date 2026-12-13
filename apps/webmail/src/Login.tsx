@@ -52,7 +52,7 @@ export function Login({ connection }: { connection: Connection }) {
     return <main className="login-wrap"><div className="panel login">
       <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.signInTitle()}</h1>
       <p>{dedicatedOrganization.name}</p>
-      {login ? <a href={login.href}>{m.continueWithFestapp()}</a> : <p>{m.setupRequired()}</p>}
+      {login ? <a className="login-action" href={login.href}>{m.continueWithFestapp()}</a> : <p>{m.setupRequired()}</p>}
     </div></main>;
   }
 
