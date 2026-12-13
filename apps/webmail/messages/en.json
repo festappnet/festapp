@@ -260,6 +260,7 @@
   "uploading": "Uploading…",
   "attachFiles": "Attach files",
   "sendLater": "Send later",
+  "scheduleDate": "Send date and time",
   "platform_mail_title": "Mail",
   "platform_mail_enabled": "Enable organization webmail",
   "platform_mail_user_access": "Users and mailbox access",
