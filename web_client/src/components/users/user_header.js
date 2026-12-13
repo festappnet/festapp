@@ -19,8 +19,6 @@ export class UserHeader extends HTMLElement {
         this.user = null;
         this.context = null;
         this._adminNavigationPending = false;
-        this._mailRevision = 0;
-        this._refreshMail = () => this._updateWebmailLink();
         this._onPageShow = (event) => {
             if (event.persisted) this._setAdminNavigationPending(false);
         };
@@ -50,7 +48,6 @@ export class UserHeader extends HTMLElement {
         
         window.addEventListener('scroll', this._onScroll, { passive: true });
         window.addEventListener('pageshow', this._onPageShow);
-        if (AppConfig.webmailEnabled) window.addEventListener('focus', this._refreshMail);
         
         // Main owns backend activation and the initial rights fetch. Starting a
         // request from custom-element upgrade would race Supabase initialization
@@ -61,7 +58,6 @@ export class UserHeader extends HTMLElement {
         RightsService.removeListener(this._handleContextChange);
         window.removeEventListener('scroll', this._onScroll);
         window.removeEventListener('pageshow', this._onPageShow);
-        window.removeEventListener('focus', this._refreshMail);
         this.querySelector('#user-popover-wrapper')?.remove();
     }
 
@@ -346,31 +342,32 @@ export class UserHeader extends HTMLElement {
 
         container.appendChild(actions);
         this.appendChild(container); // Append once
-        if (AppConfig.webmailEnabled) this._updateWebmailLink();
     }
 
-    async _updateWebmailLink() {
-        const revision = ++this._mailRevision;
-        const avatar = this.querySelector('.user-info-container');
-        const userId = this.user?.id;
-        const organization = AppConfig.organization;
-        if (!avatar || !userId) return;
+    async _addWebmailAction(accountActions, wrapper, userId, organization) {
+        const current = () => wrapper.isConnected && this.user?.id === userId &&
+            RightsService.currentUser?.id === userId && AppConfig.organization === organization;
         const launch = await webmailLauncher(userId, organization).catch(() => null);
-        if (revision !== this._mailRevision || !this.contains(avatar)) return;
-        this.querySelector('.webmail-link')?.remove();
-        if (!launch || RightsService.currentUser?.id !== userId || AppConfig.organization !== organization) return;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'settings-icon-btn material-icons webmail-link';
-        button.textContent = 'mail_outline';
-        button.title = webmailTitles[document.documentElement.lang] ?? webmailTitles.cs;
-        button.setAttribute('aria-label', button.title);
-        button.onclick = () => {
-            if (RightsService.currentUser?.id === userId && this.contains(button)) launch();
+        if (!launch || !current()) return;
+
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'popover-logout-row popover-account-action popover-webmail';
+        const icon = document.createElement('i');
+        icon.className = 'material-icons';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = 'mail_outline';
+        const label = document.createElement('span');
+        label.textContent = webmailTitles[document.documentElement.lang] ?? webmailTitles.cs;
+        action.append(icon, label);
+        action.onclick = () => {
+            if (!current()) return;
+            launch();
+            wrapper.remove();
         };
-        avatar.before(button);
+        accountActions.appendChild(action);
     }
-    
+
     togglePopover(target) {
         let wrapper = document.getElementById('user-popover-wrapper');
         
@@ -476,6 +473,9 @@ export class UserHeader extends HTMLElement {
             connections.append(connectionsIcon, connectionsLabel);
             accountActions.appendChild(connections);
             const userId = this.user.id;
+            if (AppConfig.webmailEnabled) {
+                void this._addWebmailAction(accountActions, wrapper, userId, AppConfig.organization);
+            }
             const organizationId = Number(AppConfig.organization);
             if (Number.isSafeInteger(organizationId) && organizationId > 0) {
                 // Organization administration is distinct from occasion/unit rights.

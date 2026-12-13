@@ -1,27 +1,28 @@
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
 import 'package:fstapp/services/webmail_browser.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class WebmailButton extends StatefulWidget {
-  const WebmailButton({
+class WebmailMenuEntry extends StatefulWidget {
+  const WebmailMenuEntry({
     super.key,
     required this.organization,
-    required this.color,
+    required this.userId,
   });
 
   final int organization;
-  final Color color;
+  final String userId;
 
   @override
-  State<WebmailButton> createState() => _WebmailButtonState();
+  State<WebmailMenuEntry> createState() => _WebmailMenuEntryState();
 }
 
-class _WebmailButtonState extends State<WebmailButton>
+class _WebmailMenuEntryState extends State<WebmailMenuEntry>
     with WidgetsBindingObserver {
   final _auth = Supabase.instance.client.auth;
   late final StreamSubscription<AuthState> _subscription;
@@ -52,7 +53,7 @@ class _WebmailButtonState extends State<WebmailButton>
   Future<void> _check() async {
     final userId = _auth.currentSession?.user.id;
     if (userId != _allowedUser) _hide();
-    if (userId == null) return;
+    if (userId != widget.userId) return;
     final revision = ++_revision;
     var allowed = false;
     try {
@@ -75,16 +76,25 @@ class _WebmailButtonState extends State<WebmailButton>
   @override
   Widget build(BuildContext context) {
     final userId = _allowedUser;
-    if (userId == null || userId != _auth.currentUser?.id) {
+    if (userId != widget.userId ||
+        userId != _auth.currentUser?.id ||
+        widget.organization != AppConfig.organization) {
       return const SizedBox.shrink();
     }
     final copy =
         organizationWebmailCopy[context.locale.languageCode] ??
         organizationWebmailCopy['cs']!;
-    return IconButton(
-      tooltip: copy['title'],
-      icon: Icon(Icons.mail_outline, color: widget.color),
-      onPressed: () => openWebmail(widget.organization, userId: userId),
+    return ListTile(
+      leading: Icon(Icons.mail_outline, color: Theme.of(context).primaryColor),
+      title: Text(copy['title']!),
+      onTap: () {
+        if (_auth.currentUser?.id != widget.userId ||
+            widget.organization != AppConfig.organization) {
+          return;
+        }
+        openWebmail(widget.organization, userId: widget.userId);
+        Navigator.pop(context);
+      },
     );
   }
 }
