@@ -2,10 +2,80 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { m } from './paraglide/messages.js';
 import { MailError } from './notice';
 import { MAX_PREVIEW_BYTES, MAX_PREVIEW_TEXT, previewType } from './previewType';
-import { PdfPreview } from './pdfPreview';
+import { PdfPreview, pdfThumbnail } from './pdfPreview';
 import type { Attachment, MailApi, Message } from './api';
 
 type Preview = { kind: 'image'; url: string } | { kind: 'text'; content: string; truncated: boolean } | { kind: 'pdf'; bytes: Uint8Array };
+const maxImagePixels = 24_000_000;
+
+async function rasterThumbnail(blob: Blob, mime: string, signal: AbortSignal) {
+  const image = blob.slice(0, blob.size, mime);
+  if (typeof createImageBitmap !== 'function') return image;
+  const bitmap = await createImageBitmap(image);
+  try {
+    if (signal.aborted || bitmap.width * bitmap.height > maxImagePixels) return null;
+    const scale = Math.min(1, 384 / bitmap.width, 256 / bitmap.height);
+    if (scale === 1) return image;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+  } finally {
+    bitmap.close();
+  }
+}
+
+function AttachmentThumbnail({ api, mail, file }: { api: MailApi; mail: Message; file: Attachment }) {
+  const surface = useRef<HTMLSpanElement>(null);
+  const [thumbnail, setThumbnail] = useState<{ kind: 'image' | 'pdf'; url: string }>();
+
+  useEffect(() => {
+    const element = surface.current;
+    const isCandidate = /^(?:image\/(?:png|jpeg|gif|webp)|application\/pdf)$/i.test(file.type)
+      || /\.(?:png|jpe?g|gif|webp|pdf)$/i.test(file.name);
+    if (!element || !isCandidate || file.size > MAX_PREVIEW_BYTES) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let url: string | undefined;
+    const load = async () => {
+      const blob = await api.attachment(mail.mailboxId, mail.id, file.id, false, { signal, limit: MAX_PREVIEW_BYTES });
+      const type = previewType(file.name, new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+      if (signal.aborted || !type || type.kind === 'text') return;
+      const image = type.kind === 'pdf' ? await pdfThumbnail(blob, signal) : await rasterThumbnail(blob, type.mime, signal);
+      if (!image || signal.aborted) return;
+      url = URL.createObjectURL(image);
+      setThumbnail({ kind: type.kind, url });
+    };
+    const start = () => { void load().catch(() => undefined); };
+    const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer?.disconnect();
+      start();
+    }, { rootMargin: '96px' });
+    if (observer) observer.observe(element);
+    else start();
+
+    return () => {
+      observer?.disconnect();
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [api, mail.id, mail.mailboxId, file.id, file.name, file.size, file.type]);
+
+  return <span ref={surface} className="attachment-thumbnail" aria-hidden="true">
+    {thumbnail ? <img className={thumbnail.kind === 'pdf' ? 'attachment-thumbnail-page' : undefined}
+      src={thumbnail.url} alt="" decoding="async" onError={() => setThumbnail(undefined)} onLoad={(event) => {
+        if (event.currentTarget.naturalWidth * event.currentTarget.naturalHeight > maxImagePixels) setThumbnail(undefined);
+      }} /> :
+      <svg focusable="false" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+      </svg>}
+  </span>;
+}
 
 function AttachmentPreview({ api, mail, file, close, download }: {
   api: MailApi; mail: Message; file: Attachment; close: () => void; download: () => void;
@@ -60,7 +130,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
       {error ? <p role="status">{error()}</p> : !preview ? <p role="status">{m.previewLoading()}</p> :
         preview.kind === 'image' ? <img src={preview.url} alt={file.name} decoding="async"
           onError={() => setError(() => m.previewUnavailable)} onLoad={(event) => {
-            if (event.currentTarget.naturalWidth * event.currentTarget.naturalHeight > 24_000_000) setError(() => m.previewTooLarge);
+            if (event.currentTarget.naturalWidth * event.currentTarget.naturalHeight > maxImagePixels) setError(() => m.previewTooLarge);
           }} /> : preview.kind === 'text' ? <>{preview.truncated && <p>{m.previewTextLimited()}</p>}<pre>{preview.content}</pre></> :
             <PdfPreview bytes={preview.bytes} />}
     </div>
@@ -71,8 +141,16 @@ export function MessageAttachments({ api, mail, download }: { api: MailApi; mail
   const [active, show] = useState<Attachment | null>(null);
   return <section className="message-attachments" aria-label={m.attachments()}>
     <ul>{mail.attachments.map((file) => <li key={file.id}>
-      <button type="button" className="attachment-open" onClick={() => show(file)}><strong>{file.name}</strong><small>{Math.ceil(file.size / 1024)} kB</small></button>
-      <button type="button" className="quiet" aria-label={m.downloadNamedAttachment({ name: file.name })} onClick={() => download(file)}>{m.downloadAttachment()}</button>
+      <button type="button" className="attachment-open" onClick={() => show(file)}>
+        <AttachmentThumbnail api={api} mail={mail} file={file} />
+        <span className="attachment-details"><strong title={file.name}>{file.name}</strong><small>{Math.ceil(file.size / 1024)} kB</small></span>
+      </button>
+      <button type="button" className="quiet attachment-download" aria-label={m.downloadNamedAttachment({ name: file.name })}
+        title={m.downloadAttachment()} onClick={() => download(file)}>
+        <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 4v10m-4-4 4 4 4-4M5 16v4h14v-4" />
+        </svg>
+      </button>
     </li>)}</ul>
     {active && <AttachmentPreview key={active.id} api={api} mail={mail} file={active} close={() => show(null)} download={() => download(active)} />}
   </section>;

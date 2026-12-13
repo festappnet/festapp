@@ -181,10 +181,16 @@ textarea { min-height: 80px; resize: vertical; }
 .thread-mail > p, .mail-meta time { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .mail-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .mail-body { width: 100%; border: 0; display: block; margin: 12px 0; }
-.message-attachments ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.message-attachments li { display: flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
-.attachment-open { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; min-height: 44px; text-align: start; border: 0; }
+.message-attachments ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(124px, 22vw, 168px)), 1fr)); max-width: 60rem; gap: 8px; }
+.message-attachments li { position: relative; min-width: 0; }
+.attachment-open { width: 100%; height: 100%; display: grid; min-width: 0; min-height: 44px; padding: 0; overflow: hidden; text-align: start; border-radius: 8px; }
+.attachment-thumbnail { display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 10; background: var(--secondary-surface); color: var(--muted); }
+.attachment-thumbnail img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.attachment-thumbnail .attachment-thumbnail-page { object-fit: contain; padding: 6px; }
+.attachment-details { display: grid; gap: 2px; min-width: 0; padding: 7px 8px 7px 10px; padding-inline-end: 45px; font-size: 13px; }
+.attachment-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-open small { color: var(--muted); }
+.message-attachments .attachment-download { position: absolute; inset-inline-end: 1px; inset-block-end: 1px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; color: var(--link); }
 .attachment-dialog { padding: 0; border: 1px solid var(--line); border-radius: 12px; width: min(940px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; background: var(--surface); color: var(--ink); }
 .attachment-dialog::backdrop { background: color-mix(in srgb, CanvasText 42%, transparent); }
 .attachment-dialog .panel-heading { position: sticky; inset-block-start: 0; flex-wrap: wrap; background: var(--surface); }
