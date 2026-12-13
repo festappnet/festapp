@@ -23,7 +23,8 @@ spec.loader.exec_module(guard)
 
 RP_ID = 'vstupenky.online'
 RP_ORIGIN = 'https://' + RP_ID
-ORIGINS = ('https://hvezdamorska.festapp.net', 'https://app.absolventskyvelehrad.cz')
+PREVIOUS_ORIGINS = ('https://hvezdamorska.festapp.net', 'https://app.absolventskyvelehrad.cz')
+ORIGINS = (*PREVIOUS_ORIGINS, 'https://mail.absolventskyvelehrad.cz')
 SETTING = 'FESTAPP_PASSKEY_RP_ORIGINS'
 AUTH_SETTING = 'GOTRUE_WEBAUTHN_RP_ORIGINS'
 AUTH_CONTAINER = 'supabase-auth'
@@ -34,7 +35,8 @@ def planned_env(original):
     guard.require(len(lines) == 1, 'Expected exactly one pinned passkey origins setting.')
     current = lines[0].strip().strip('"\'')
     updated = ','.join((RP_ORIGIN, *ORIGINS))
-    guard.require(current in (RP_ORIGIN, updated), 'The installed passkey origins differ from the reviewed scope.')
+    previous = ','.join((RP_ORIGIN, *PREVIOUS_ORIGINS))
+    guard.require(current in (RP_ORIGIN, previous, updated), 'The installed passkey origins differ from the reviewed scope.')
     return re.sub(r'^' + SETTING + r'=.*$', SETTING + '=' + updated, original, flags=re.M), updated
 
 

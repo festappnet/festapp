@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,11 @@ let dedicatedOrigin = false;
 let assuranceOrganization;
 let deniedPassword = false;
 let requiresMfa = false;
+let googleChallenge;
+const googleAttempt = crypto.randomUUID();
+const googleCode = 'a'.repeat(43);
+const googleContinuation = 'b'.repeat(43);
+const passkeyCode = 'c'.repeat(43);
 const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -46,6 +52,59 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
     if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
+    if (pathname === '/functions/v1/google-auth-start') {
+      if (request.method === 'GET') {
+        if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
+        response.writeHead(303, { location: `/google-auth?google_attempt=${googleAttempt}&google_code=${googleCode}` });
+        return response.end();
+      }
+      const data = JSON.parse(await body(request));
+      if (!dedicatedOrigin || data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}`) return json(response, {}, 403);
+      if (data.operation === 'capability') return json(response, { enabled: true });
+      googleChallenge = data.challenge;
+      return json(response, { attempt: googleAttempt, url: `${loopback(server)}/functions/v1/google-auth-start?attempt=${googleAttempt}` });
+    }
+    if (pathname === '/functions/v1/google-auth-complete') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` ||
+          data.attempt !== googleAttempt || createHash('sha256').update(data.verifier).digest('base64url') !== googleChallenge) {
+        return json(response, {}, 403);
+      }
+      if (data.operation === 'claim' && data.code === googleCode) {
+        return json(response, { status: 'needs_account_proof', continuation: googleContinuation, email: 'tester@example.org' });
+      }
+      if (data.operation === 'prove_existing' && data.continuation === googleContinuation &&
+          data.email === 'tester@example.org' && data.password === 'example-password') {
+        return json(response, { status: 'authenticated', organization: 8, userId: user.id,
+          session: { access_token: token, refresh_token: 'fixture-google-refresh' } });
+      }
+      return json(response, { error: 'account_proof_failed' }, 400);
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/mfa/channel') {
+      if (url.searchParams.get('client_id') !== `8:web:${loopback(server)}` ||
+          url.searchParams.get('organization') !== '8' ||
+          url.searchParams.get('redirect_uri') !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
+      return json(response, { methods: { passkey: { offer: true, signIn: true } } });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/options') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` ||
+          data.redirectUri !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
+      googleChallenge = data.codeChallenge;
+      return json(response, { challenge_id: challengeId, options: { challenge: passkeyCode } });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/verify') {
+      const data = JSON.parse(await body(request));
+      if (data.challengeId !== challengeId || data.credential?.id !== 'fixture-key') return json(response, {}, 403);
+      return json(response, { callback: `${loopback(server)}/google-auth?passkey_code=${passkeyCode}` });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/exchange') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` || data.code !== passkeyCode ||
+          createHash('sha256').update(data.codeVerifier).digest('base64url') !== googleChallenge) return json(response, {}, 403);
+      return json(response, { organization: 8, userId: user.id,
+        session: { access_token: token, refresh_token: 'fixture-passkey-refresh' } });
+    }
     if (pathname === '/auth/v1/token') {
       const credentials = JSON.parse(await body(request));
       unexpectedCredentials ||= credentials.email !== user.email;
@@ -116,7 +175,7 @@ const server = createServer(async (request, response) => {
     }
     const asset = resolve(dist, '.' + pathname);
     if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
-    const path = pathname === '/' ? join(dist, 'index.html') : asset;
+    const path = pathname === '/' || pathname === '/google-auth' ? join(dist, 'index.html') : asset;
     const ext = path.split('.').at(-1);
     const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
     const content = await readFile(path).catch(() => undefined);
@@ -311,11 +370,8 @@ try {
   assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
   assert.equal(await direct.evaluate(() => document.activeElement?.getAttribute('name')), 'email');
   await direct.keyboard.press('Escape');
-  await login.waitFor({ state: 'hidden' });
-  const reopen = direct.getByRole('button', { name: 'Přihlásit se', exact: true });
-  await direct.waitForFunction(() => document.activeElement === document.querySelector('.login-landing button'));
-  await reopen.click();
-  await login.waitFor();
+  assert.equal(await login.isVisible(), true);
+  assert.equal(await login.getByRole('button', { name: 'Zavřít' }).count(), 0);
   deniedPassword = true;
   requiresMfa = true;
   await login.getByLabel('E-mail').fill('tester@example.org');
@@ -335,6 +391,30 @@ try {
   deniedPassword = false;
   requiresMfa = false;
   await direct.close();
+  const google = await browser.newPage({ colorScheme: 'light' });
+  await google.goto(loopback(server));
+  await google.getByRole('button', { name: 'Přihlásit se přes Google', exact: true }).click();
+  await google.getByText('Ověřte svůj stávající účet e-mailem a heslem.').waitFor();
+  assert.equal(new URL(google.url()).origin, loopback(server));
+  assert.equal(new URL(google.url()).search, '');
+  await google.getByLabel('Heslo').fill('example-password');
+  await google.getByRole('button', { name: 'Ověřit', exact: true }).click();
+  await google.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(google.url(), loopback(server) + '/');
+  await google.close();
+
+  const passkey = await browser.newPage({ colorScheme: 'light' });
+  await passkey.addInitScript(() => {
+    Object.defineProperty(navigator.credentials, 'get', {
+      value: async (options) => options.publicKey?.userVerification === 'required'
+        ? { toJSON: () => ({ id: 'fixture-key' }) } : null,
+    });
+  });
+  await passkey.goto(loopback(server));
+  await passkey.getByRole('button', { name: 'Použít přístupový klíč', exact: true }).click();
+  await passkey.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(passkey.url(), loopback(server) + '/');
+  await passkey.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
   await source.evaluate(({ mail, accessToken }) => {
