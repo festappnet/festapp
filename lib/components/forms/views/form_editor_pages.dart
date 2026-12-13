@@ -275,4 +275,7 @@ Future<({String pageId, FormFieldDraft? before})?> showFormFieldPlacement(
 String formEditorFieldTitle(FormFieldDraft field) =>
     field.definition.title?.trim().isNotEmpty == true
     ? field.definition.title!
-    : FormHelper.fieldTypeToLocale(field.definition.type ?? '');
+    : FormHelper.defaultFieldTitle(
+        field.definition.type,
+        isRequired: field.definition.isRequired ?? false,
+      );

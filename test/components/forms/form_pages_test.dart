@@ -564,7 +564,9 @@ void main() {
       final slider = inline(find.byType(Slider));
       expect(tester.widget<Slider>(slider).max, 200);
       final title = find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.decoration?.labelText == 'Text otázky',
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Dobrovolný příspěvek',
       );
       await tester.enterText(title, 'Podpořte kapelu');
       await tester.pumpAndSettle();
