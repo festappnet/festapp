@@ -138,6 +138,11 @@ textarea { min-height: 80px; resize: vertical; }
 .grant-count { font-size: 13px; color: var(--muted); }
 .grant-actions { padding-block-start: 10px; border-top: 1px solid var(--line); }
 @media (max-width: 700px) { .message-filters > button, .filter-period > summary { min-height: 44px; } .filter-dates { position: static; margin-top: 6px; box-shadow: none; } }
-@media (max-width: 700px) { .user-mailbox-grid th, .user-mailbox-grid td { font-size: 13px; } .user-mailbox-grid td button { padding: 5px; } }
+@media (max-width: 700px) {
+  .user-mailbox-grid table { table-layout: fixed; }
+  .user-mailbox-grid th, .user-mailbox-grid td { padding: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .user-mailbox-grid th:last-child { width: 86px; }
+  .user-mailbox-grid td button { min-height: 44px; padding: 4px 7px; }
+}
 
 select.language-picker { width: auto; justify-self: end; font-size: 13px; }

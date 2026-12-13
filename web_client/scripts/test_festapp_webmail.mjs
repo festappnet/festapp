@@ -14,6 +14,7 @@ const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'reg
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
+const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
 const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -60,7 +61,7 @@ const server = createServer(async (request, response) => {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true }], mailboxes: [first, second] });
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
-      if (action === 'organization_users') return json(response, [assignedUser]);
+      if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
       if (action === 'user_mailboxes') {
         if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
         assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
@@ -248,6 +249,12 @@ try {
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: 'Přidat všechny schránky sobě' }).click();
+    const selfEditor = page.locator('.grant-editor');
+    await selfEditor.getByRole('heading', { name: /Petr Dvořák/ }).waitFor();
+    assert.equal(await selfEditor.getByLabel('Přístup ke zprávám').count(), 2);
+    assert.deepEqual(await selfEditor.getByLabel('Přístup ke zprávám').evaluateAll((controls) => controls.map((control) => control.checked)), [true, true]);
+    await selfEditor.getByRole('button', { name: 'Zrušit', exact: true }).click();
     await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
     await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
     const firstGrant = page.getByRole('group', { name: /Registrace/ }).getByLabel('Přístup ke zprávám');
@@ -260,8 +267,8 @@ try {
     assert.equal(await assigned.getByLabel(`Odesílat jako ${second.address}`).isChecked(), true);
     await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
     await row.getByText(second.address, { exact: true }).waitFor();
-    assert.deepEqual(assignedUser.mailboxes.map((item) => item.id), [first.id, second.id]);
-    assert.deepEqual(assignedUser.mailboxes[1].sendAs, [second.address]);
+    assert.deepEqual(new Set(assignedUser.mailboxes.map((item) => item.id)), new Set([first.id, second.id]));
+    assert.deepEqual(assignedUser.mailboxes.find((item) => item.id === second.id).sendAs, [second.address]);
     assert.deepEqual(failures, []);
     await page.close();
   }
