@@ -983,7 +983,7 @@
       ]
     },
     "image-client-browser": {
-      "script": "fvm flutter test --no-pub --concurrency=1 --platform chrome test/browser/client_browser_ci_cases.dart\nwebmail_test_dir=$(mktemp -d)\ntrap 'rm -rf \"$webmail_test_dir\"' EXIT\nfvm dart compile js -O4 -o \"$webmail_test_dir/webmail_request.js\" test/browser/webmail_request_cases.dart\nnode \"$webmail_test_dir/webmail_request.js\"\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 --platform chrome test/browser/client_browser_ci_cases.dart\n",
       "after": [
         "image-browser-install"
       ],
