@@ -10,6 +10,7 @@ import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/editor_file_drop_region.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
+import 'package:fstapp/components/email_delivery/email_delivery_strings.dart';
 import 'package:fstapp/components/eshop/buyer_email_strings.dart';
 import 'package:fstapp/components/eshop/db_orders.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
@@ -590,6 +591,7 @@ void main() {
     var hasRecipients = false;
     var revision = 0;
     var statusChecks = 0;
+    Map<String, dynamic>? deliveryQuery;
     Map<String, dynamic>? savedDraft;
     Future<Map<String, dynamic>> command(Map<String, dynamic> input) async {
       expect(input['occasionId'], 42);
@@ -640,6 +642,29 @@ void main() {
           'state': 'queued',
           'counts': {++statusChecks == 1 ? 'sending' : 'unknown': 7},
         },
+        'deliveryPage' => {
+          'rows': [
+            {
+              'id': 'recipient-1',
+              'message_kind': 'newsletter',
+              'state': 'bounce',
+              'recipient': 'person1@example.invalid',
+              'opened_at': '2025-01-01T10:00:00Z',
+              'tracking_policy': 'open',
+            },
+          ],
+          'next': null,
+        },
+        'deliveryDetail' => {
+          'message': {
+            'tracking_policy': 'open',
+            'opened_at': '2025-01-01T10:00:00Z',
+          },
+          'events': [
+            {'type': 'delivery', 'at': '2025-01-01T09:00:00Z'},
+            {'type': 'bounce', 'at': '2025-01-01T12:00:00Z'},
+          ],
+        },
         _ => throw StateError('Unexpected newsletter action'),
       };
       if (input['action'] == 'save') {
@@ -648,6 +673,7 @@ void main() {
         savedDraft = (input['draft'] as Map).cast<String, dynamic>();
       }
       if (input['action'] == 'confirm') confirmation = input;
+      if (input['action'] == 'deliveryPage') deliveryQuery = input;
       return data;
     }
 
@@ -801,6 +827,20 @@ void main() {
     expect(find.text(newsletterText('result_unknown')), findsWidgets);
     await tester.pump(const Duration(seconds: 5));
     expect(statusChecks, 2);
+    await tap(tester, EmailDeliveryStrings.history);
+    expect(find.text('person1@example.invalid'), findsOneWidget);
+    expect(find.text(EmailDeliveryStrings.state('bounce').toUpperCase()), findsOneWidget);
+    expect(find.text(EmailDeliveryStrings.state('open')), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'person1');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(deliveryQuery?['search'], 'person1');
+    await tester.tap(find.byTooltip(CommonStrings.detailsLabel).last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(EmailDeliveryStrings.state('delivery')),
+      findsWidgets,
+    );
   });
 
   testWidgets('newsletter imports consent records and previews without forms', (

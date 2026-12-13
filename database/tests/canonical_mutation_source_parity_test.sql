@@ -978,6 +978,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_admission_class_v1(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='aab82191198265e40a9947c341d4e512'),'current SQL source parity: public.email_admission_class_v1(public.email_messages)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_banner_wrapper_internal(text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='8478cd56aa2e52edfecdda4eadbbbb50'),'current SQL source parity: public.email_banner_wrapper_internal(text,text)');
+-- supabase/migrations/20261213020000_newsletter_delivery_report.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_delivery_detail_internal(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='1b29cdb2b16307bc060689383e9b20a6'),'current SQL source parity: public.email_delivery_detail_internal(public.email_messages)');
 -- supabase/migrations/20261212150000_newsletter_delivery.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_intent_valid(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='6f4cb1962535920dc39fb5d17fcc3ef7'),'current SQL source parity: public.email_intent_valid(public.email_messages)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1252,8 +1254,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_banner_state_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='beb3c335a1f1979a596b39671776f7b4'),'current SQL source parity: public.get_email_banner_state_internal(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_confirmation_status(text)') AND md5(btrim(prosrc,E' \n\r\t'))='360664a375395ebab7857bd91e74c0ce'),'current SQL source parity: public.get_email_confirmation_status(text)');
--- supabase/migrations/20261212150000_newsletter_delivery.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_detail(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='f203aa3fd42e729a19c87a0e46107997'),'current SQL source parity: public.get_email_delivery_detail(uuid)');
+-- supabase/migrations/20261213020000_newsletter_delivery_report.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_detail(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='e6e3ca90f802e54b75ca691e580d0200'),'current SQL source parity: public.get_email_delivery_detail(uuid)');
 -- supabase/migrations/20261212150000_newsletter_delivery.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_overview(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='7e9643e8839b66e4c9bc997e427c8942'),'current SQL source parity: public.get_email_delivery_overview(bigint,bigint)');
 -- supabase/migrations/20261212150000_newsletter_delivery.sql

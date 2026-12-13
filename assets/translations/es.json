@@ -223,9 +223,13 @@
     "verifiedOn": "Fecha de verificación"
   },
   "EmailDelivery": {
+    "engagement": "Actividad",
+    "allStates": "Todos los estados",
     "title": "Correo electrónico",
     "history": "Historial de correos",
     "state": {
+      "waiting": "Pendiente de entrar en cola",
+      "skipped": "Omitido",
       "unavailable": "Estado del correo no disponible",
       "pending": "En cola",
       "preparing": "Preparando el mensaje",

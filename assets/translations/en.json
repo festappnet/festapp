@@ -281,9 +281,13 @@
     "verifiedOn": "Verified on"
   },
   "EmailDelivery": {
+    "engagement": "Activity",
+    "allStates": "All statuses",
     "title": "Email",
     "history": "Email history",
     "state": {
+      "waiting": "Waiting to be queued",
+      "skipped": "Skipped",
       "unavailable": "Email status unavailable",
       "pending": "Queued",
       "preparing": "Preparing message",

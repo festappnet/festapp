@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fstapp/services/locale_date_time.dart';
 import 'package:fstapp/components/notification_center/notification_detail_target.dart';
 import 'package:fstapp/components/notification_center/notification_center_strings.dart';
@@ -25,23 +27,129 @@ class EmailDeliveryHistory extends StatefulWidget {
   final bool compact;
   final int? orderId;
   final String? messageId;
+  final String? campaignId;
+  final Duration refreshInterval;
   final Future<dynamic> Function(String, Map<String, dynamic>)? read;
   const EmailDeliveryHistory({
     super.key,
     this.occasionId,
     this.messageId,
+    this.campaignId,
+    this.refreshInterval = const Duration(seconds: 30),
     this.orderId,
     this.organizationId,
     this.userId,
     this.embedded = false,
     this.compact = false,
     this.read,
-  });
+  }) : assert(campaignId == null || read != null);
   @override
   State<EmailDeliveryHistory> createState() => _EmailDeliveryHistoryState();
 }
 
 class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
+  static const _reportStates = [
+    'waiting',
+    'pending',
+    'retry_wait',
+    'preparing',
+    'sending',
+    'accepted',
+    'delivery',
+    'delay',
+    'open',
+    'click',
+    'bounce',
+    'complaint',
+    'reject',
+    'rendering_failure',
+    'post_action_failed',
+    'blocked',
+    'dead',
+    'unknown',
+    'suppressed',
+    'cancelled',
+    'skipped',
+    'unavailable',
+  ];
+  Timer? _pollTimer;
+  Timer? _searchTimer;
+  final _cursors = <String?>[null];
+  String? _next;
+  String? _state;
+  String _search = '';
+  bool _loadingPage = false;
+  bool _backgroundRefresh = false;
+  bool get _campaign => widget.campaignId != null;
+
+  void _schedulePoll() {
+    _pollTimer?.cancel();
+    if (!_campaign) return;
+    _pollTimer = Timer(widget.refreshInterval, () async {
+      final controller = _controller;
+      try {
+        if (controller != null && ModalRoute.of(context)?.isCurrent != false) {
+          _backgroundRefresh = true;
+          await controller.reloadIfClean(
+            canApply: () => mounted && identical(controller, _controller),
+          );
+        }
+      } catch (_) {
+        // Leave the last successful page visible on transient failures.
+      } finally {
+        _backgroundRefresh = false;
+        if (mounted) _schedulePoll();
+      }
+    });
+  }
+
+  Future<List<EmailDeliveryModel>> _loadCampaignPage(int generation) async {
+    if (generation != _generation) return [];
+    final page = await _read(
+      'deliveryPage',
+      params: {
+        'campaignId': widget.campaignId,
+        'limit': 50,
+        'afterId': ?_cursors.last,
+        'state': ?_state,
+        if (_search.isNotEmpty) 'search': _search,
+      },
+    );
+    if (!mounted || generation != _generation) return [];
+    if (page is! Map || page['rows'] is! List) {
+      throw const FormatException('Invalid campaign delivery page');
+    }
+    final rows = (page['rows'] as List)
+        .map(
+          (row) => EmailDeliveryModel.fromJson(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList();
+    setState(() {
+      _next = page['next'] as String?;
+      _loadingPage = false;
+    });
+    return rows;
+  }
+
+  void _changePage(VoidCallback change) {
+    setState(() {
+      change();
+      _next = null;
+      _loadingPage = true;
+      _controller = _createController();
+    });
+    _schedulePoll();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _searchTimer?.cancel();
+    super.dispose();
+  }
+
   bool _organizationScope = false;
   String? _openedTarget;
   void _openTarget() {
@@ -97,7 +205,10 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!widget.compact) {
-      _controller ??= _createController();
+      if (_controller == null) {
+        _controller = _createController();
+        _schedulePoll();
+      }
       _openTarget();
     }
   }
@@ -110,14 +221,19 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
         oldWidget.organizationId != widget.organizationId ||
         oldWidget.orderId != widget.orderId ||
         oldWidget.userId != widget.userId ||
+        oldWidget.campaignId != widget.campaignId ||
         oldWidget.read != widget.read) {
       _organizationScope = false;
+      _cursors
+        ..clear()
+        ..add(null);
       _controller = _createController();
+      _schedulePoll();
     }
   }
 
   SingleDataGridController<EmailDeliveryModel> _createController() {
-    _generation++;
+    final generation = ++_generation;
     final params = <String, dynamic>{
       'p_occasion': _organizationScope ? null : widget.occasionId,
       'p_organization': widget.organizationId,
@@ -131,13 +247,23 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
     return SingleDataGridController<EmailDeliveryModel>(
       context: context,
       loadData: () async {
+        if (_campaign && _backgroundRefresh) {
+          return _loadCampaignPage(generation);
+        }
         final result = await ExceptionHandler.guard(
           context,
           futureFunction: () async {
-            final rows = await EmailDeliveryModel.loadHistory(read, params);
-            return rows;
+            return _campaign
+                ? _loadCampaignPage(generation)
+                : EmailDeliveryModel.loadHistory(read, params);
           },
         );
+        if (_campaign &&
+            result == null &&
+            mounted &&
+            generation == _generation) {
+          setState(() => _loadingPage = false);
+        }
         return result ?? <EmailDeliveryModel>[];
       },
       fromPlutoJson: EmailDeliveryModel.fromPlutoJson,
@@ -148,10 +274,11 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
         areAllActionsEnabled: () => false,
       ),
       headerChildren: [
-        DataGridAction(
-          name: CommonStrings.update,
-          action: (controller, [originalAction]) => controller.reloadData(),
-        ),
+        if (!_campaign)
+          DataGridAction(
+            name: CommonStrings.update,
+            action: (controller, [originalAction]) => controller.reloadData(),
+          ),
       ],
       columns: [
         TrinaColumn(
@@ -159,9 +286,18 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
           field: 'id',
           hide: true,
           readOnly: true,
-          type: TrinaColumnType.number(),
+          type: _campaign ? TrinaColumnType.text() : TrinaColumnType.number(),
         ),
-        EshopColumns.orderSymbolColumn(),
+        if (_campaign)
+          TrinaColumn(
+            title: OrdersStrings.gridEmail,
+            field: 'recipient',
+            readOnly: true,
+            width: 250,
+            type: TrinaColumnType.text(),
+          )
+        else
+          EshopColumns.orderSymbolColumn(),
         TrinaColumn(
           title: CommonStrings.date,
           field: 'created_at',
@@ -173,13 +309,14 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
           width: 160,
           type: TrinaColumnType.text(),
         ),
-        TrinaColumn(
-          title: CommonStrings.type,
-          field: 'kind',
-          readOnly: true,
-          width: 240,
-          type: TrinaColumnType.text(),
-        ),
+        if (!_campaign)
+          TrinaColumn(
+            title: CommonStrings.type,
+            field: 'kind',
+            readOnly: true,
+            width: 240,
+            type: TrinaColumnType.text(),
+          ),
         TrinaColumn(
           title: OrdersStrings.gridState,
           field: 'state',
@@ -217,9 +354,17 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
             );
           },
           readOnly: true,
-          width: 280,
+          width: _campaign ? 170 : 280,
           type: TrinaColumnType.text(),
         ),
+        if (_campaign)
+          TrinaColumn(
+            title: EmailDeliveryStrings.engagement,
+            field: 'activity',
+            readOnly: true,
+            width: 170,
+            type: TrinaColumnType.text(),
+          ),
         TrinaColumn(
           title: CommonStrings.detailsLabel,
           field: 'detail',
@@ -230,11 +375,12 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
           renderer: (cell) => IconButton(
             tooltip: CommonStrings.detailsLabel,
             icon: const Icon(Icons.info_outline),
-            onPressed: () => _detail(
-              (cell.row.cells[EmailDeliveryModel.reference]!.value
-                      as EmailDeliveryModel)
-                  .messageId,
-            ),
+            onPressed: () {
+              final row =
+                  cell.row.cells[EmailDeliveryModel.reference]!.value
+                      as EmailDeliveryModel;
+              _detail(_campaign ? row.id as String : row.messageId);
+            },
           ),
         ),
       ],
@@ -244,8 +390,18 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
   Future<void> _detail(String messageId) async {
     final result = await ExceptionHandler.guard(
       context,
-      futureFunction: () =>
-          _read('get_email_delivery_detail', params: {'p_message': messageId}),
+      futureFunction: () => _campaign
+          ? _read(
+              'deliveryDetail',
+              params: {
+                'campaignId': widget.campaignId,
+                'recipientId': messageId,
+              },
+            )
+          : _read(
+              'get_email_delivery_detail',
+              params: {'p_message': messageId},
+            ),
     );
     if (!mounted || result is! Map) return;
     await showDialog<void>(
@@ -299,12 +455,96 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
                 _controller = _createController();
               }),
             ),
+          if (_campaign)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: TextField(
+                      maxLength: 254,
+                      decoration: InputDecoration(
+                        labelText: OrdersStrings.gridEmail,
+                        prefixIcon: const Icon(Icons.search),
+                        counterText: '',
+                      ),
+                      onChanged: (value) {
+                        _searchTimer?.cancel();
+                        _searchTimer = Timer(
+                          const Duration(milliseconds: 300),
+                          () {
+                            _changePage(() {
+                              _search = value.trim();
+                              _cursors
+                                ..clear()
+                                ..add(null);
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _state ?? '',
+                      decoration: InputDecoration(
+                        labelText: OrdersStrings.gridState,
+                      ),
+                      isExpanded: true,
+                      items: [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text(EmailDeliveryStrings.allStates),
+                        ),
+                        for (final state in _reportStates)
+                          DropdownMenuItem(
+                            value: state,
+                            child: Text(EmailDeliveryStrings.state(state)),
+                          ),
+                      ],
+                      onChanged: (value) => _changePage(() {
+                        _state = value == '' ? null : value;
+                        _cursors
+                          ..clear()
+                          ..add(null);
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: SingleTableDataGrid<EmailDeliveryModel>(
               _controller!,
               key: ObjectKey(_controller),
             ),
           ),
+          if (_campaign)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context)
+                      .previousPageTooltip,
+                  onPressed: _loadingPage || _cursors.length == 1
+                      ? null
+                      : () => _changePage(() => _cursors.removeLast()),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('${_cursors.length}'),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                  onPressed: _loadingPage || _next == null
+                      ? null
+                      : () => _changePage(() => _cursors.add(_next)),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
         ],
       ),
     );

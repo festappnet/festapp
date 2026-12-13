@@ -11,7 +11,7 @@ import 'email_delivery_strings.dart';
 class EmailDeliveryModel implements ITrinaRowModel {
   static const reference = 'email_model';
   @override
-  final int id;
+  final Object id;
   final String messageId;
   final String? recipient;
   final int? orderId;
@@ -21,6 +21,9 @@ class EmailDeliveryModel implements ITrinaRowModel {
   final String state;
   final String? lastError;
   final bool hasDeliveryEvidence;
+  final bool opened;
+  final bool clicked;
+  final bool trackingEnabled;
 
   /// Superseded schedules are audit records, not emails sent to the customer.
   bool get isSupersededReminderPlan =>
@@ -40,8 +43,15 @@ class EmailDeliveryModel implements ITrinaRowModel {
         'complained_at',
       ].any((key) => json[key] != null),
       recipient = json['recipient'] as String?,
-      id = (json['id'] as num).toInt(),
-      messageId = json['message_id'] as String,
+      opened = json['opened_at'] != null,
+      clicked = json['clicked_at'] != null,
+      trackingEnabled = json['tracking_policy'] != 'disabled',
+      id = switch (json['id']) {
+        final num id => id.toInt(),
+        final String id => id,
+        _ => throw const FormatException('Invalid email delivery identifier'),
+      },
+      messageId = json['message_id'] as String? ?? '',
       orderId = (json['order_id'] as num?)?.toInt(),
       orderSymbol = json['order_symbol'] as String?,
       createdAt = json['created_at'] == null
@@ -77,14 +87,15 @@ class EmailDeliveryModel implements ITrinaRowModel {
           .toList();
       int? previous = before;
       for (final row in page) {
-        if (previous != null && row.id >= previous) {
+        final id = row.id as int;
+        if (previous != null && id >= previous) {
           throw const FormatException('Email history cursor did not advance');
         }
-        previous = row.id;
+        previous = id;
       }
       rows.addAll(page);
       if (page.length < 100) return rows;
-      before = page.last.id;
+      before = previous;
     }
   }
 
@@ -98,6 +109,17 @@ class EmailDeliveryModel implements ITrinaRowModel {
             ? ''
             : DateFormat('yyyy-MM-dd HH:mm')
                   .format(createdAt!.toOccasionTime()),
+      ),
+      'recipient': TrinaCell(value: recipient ?? ''),
+      'activity': TrinaCell(
+        value: [
+          if (opened) EmailDeliveryStrings.state('open'),
+          if (clicked) EmailDeliveryStrings.state('click'),
+          if (!opened && !clicked)
+            EmailDeliveryStrings.state(
+              trackingEnabled ? 'not_observed' : 'tracking_disabled',
+            ),
+        ].join(' · '),
       ),
       'kind': TrinaCell(value: EmailDeliveryStrings.kind(kind)),
       'state': TrinaCell(value: EmailDeliveryStrings.state(state)),

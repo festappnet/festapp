@@ -673,9 +673,13 @@
     "emailBankUnsupported": "Die Verbindung für Bank-E-Mails wird für diese Bank noch nicht unterstützt. Sie können Zahlungen für dieses Konto manuell erfassen."
   },
   "EmailDelivery": {
+    "engagement": "Aktivität",
+    "allStates": "Alle Status",
     "title": "Email",
     "history": "Email history",
     "state": {
+      "waiting": "Wartet auf Einreihung",
+      "skipped": "Übersprungen",
       "unavailable": "Email status unavailable",
       "pending": "Queued",
       "preparing": "Preparing message",

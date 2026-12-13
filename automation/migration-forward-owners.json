@@ -2368,6 +2368,36 @@
           "public.form_requires_contribution_client_internal(bigint,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261213020000_newsletter_delivery_report.sql",
+      "active": true,
+      "header": "-- Report scoped newsletter delivery using the common redacted email history.",
+      "sources": [
+        "emails/email_reporting.sql",
+        "newsletter/reporting.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "emails/email_reporting.sql": [
+          "email_delivery_detail_internal",
+          "get_email_delivery_detail"
+        ],
+        "newsletter/commands.sql": [
+          "newsletter_campaign_summary_internal",
+          "newsletter_command"
+        ]
+      },
+      "privilegeSelectors": {
+        "emails/email_reporting.sql": [
+          "public.email_delivery_detail_internal(public.email_messages)",
+          "public.get_email_delivery_detail(uuid)"
+        ],
+        "newsletter/commands.sql": [
+          "public.newsletter_campaign_summary_internal(public.newsletter_campaigns)",
+          "public.newsletter_command(uuid,bigint,text,jsonb)"
+        ]
+      }
     }
   ]
 }

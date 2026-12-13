@@ -10,6 +10,8 @@ import 'package:uuid/uuid.dart';
 
 import '../_shared/common_strings.dart';
 import '../_shared/editor_action_bar.dart';
+import '../email_delivery/email_delivery_history.dart';
+import '../email_delivery/email_delivery_strings.dart';
 import '../email_templates/db_email_templates.dart';
 import '../email_templates/email_authoring_provider.dart';
 import '../email_templates/email_preview_html.dart';
@@ -891,6 +893,26 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ],
               ),
             ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                final campaignId = _campaign['id'] as String;
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => EmailDeliveryHistory(
+                    campaignId: campaignId,
+                    refreshInterval: Duration(
+                      seconds: _campaignInFlight ? 5 : 30,
+                    ),
+                    read: (action, params) => _command(action, params),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.history),
+              label: Text(EmailDeliveryStrings.history),
+            ),
+          ),
           const Divider(height: 28),
         ],
         if (_draft) ...[
