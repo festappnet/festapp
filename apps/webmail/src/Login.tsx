@@ -17,12 +17,12 @@ export function Login({ connection }: { connection: Connection }) {
   const dedicatedOrganization = connection.tenant;
   const appOrigin = dedicatedOrganization?.appOrigin;
   useEffect(() => {
-    if (appOrigin) return;
+    if (dedicatedOrganization) return;
     let live = true;
     setCanPasskey(false);
     void offersPasskey(connection, organizationId).then((available) => { if (live) setCanPasskey(available); });
     return () => { live = false; };
-  }, [connection, organizationId, appOrigin]);
+  }, [connection, organizationId, dedicatedOrganization]);
 
   async function passkey() {
     setBusy(true);
@@ -48,7 +48,7 @@ export function Login({ connection }: { connection: Connection }) {
 
   if (dedicatedOrganization) {
     const origin = appOrigin && exactAppOrigin(appOrigin);
-    const login = origin ? new URL('/settings/webmail', origin) : null;
+    const login = origin ? new URL('/settings/connections?webmail=1', origin) : null;
     return <main className="login-wrap"><div className="panel login">
       <LanguagePicker /><div className="brand"><i aria-hidden>✉</i>{m.brand()}</div><h1>{m.signInTitle()}</h1>
       <p>{dedicatedOrganization.name}</p>

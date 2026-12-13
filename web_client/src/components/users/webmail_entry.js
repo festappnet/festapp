@@ -10,35 +10,51 @@ export async function mountWebmailEntry(root) {
     const text = webmailEntryCopy[locale] ?? webmailEntryCopy.cs;
     const heading = document.createElement('h1');
     heading.textContent = webmailTitles[locale] ?? webmailTitles.cs;
+    const section = document.createElement('section');
+    section.style.padding = '24px';
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'btn-primary';
-    root.replaceChildren(heading, action);
+    action.hidden = true;
+    section.append(heading, action);
+    root.replaceChildren(section);
     root.style.display = 'block';
-    root.style.padding = '24px';
+    let modal;
+    const dispose = () => {
+        modal?.remove();
+        if (section.parentElement === root) {
+            section.remove();
+            root.style.display = 'none';
+        }
+    };
 
     if (!SupabaseService.isCanonicalBackend) {
         action.replaceWith(Object.assign(document.createElement('p'), { textContent: text.unavailable }));
-        return;
+        return dispose;
     }
     const openLogin = () => {
-        if (!document.querySelector('login-modal')) document.body.append(new LoginModal());
+        if (section.parentElement !== root || document.querySelector('login-modal')) return;
+        modal = new LoginModal();
+        document.body.append(modal);
     };
     const client = SupabaseService.getClient();
     const { data, error } = await client.auth.getSession();
-    if (!root.contains(action)) return;
+    if (!root.contains(action)) return dispose;
     if (!error && !data.session) {
         action.textContent = CommonStrings.signIn;
         action.onclick = openLogin;
+        action.hidden = false;
         openLogin();
-        return;
+        return dispose;
     }
     const launch = !error && await webmailLauncher(data?.session?.user?.id, AppConfig.organization).catch(() => null);
-    if (!root.contains(action)) return;
+    if (!root.contains(action)) return dispose;
     if (!launch) {
         action.replaceWith(Object.assign(document.createElement('p'), { textContent: text.unavailable }));
-        return;
+        return dispose;
     }
     action.textContent = text.open;
     action.onclick = launch;
+    action.hidden = false;
+    return dispose;
 }

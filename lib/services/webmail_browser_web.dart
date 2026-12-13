@@ -43,12 +43,8 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
 
   // Open synchronously from the click. Only this WindowProxy can request tokens.
   const webmailOrigin = AppConfig.webmailOrigin;
-  final url = Uri.parse('$webmailOrigin/').replace(
-    queryParameters: {
-      'festapp': '1',
-      if (admin) 'view': 'admin',
-    },
-  );
+  final url = Uri.parse('$webmailOrigin/')
+      .replace(queryParameters: {'festapp': '1', if (admin) 'view': 'admin'});
   final popup = web.window.open(url.toString(), '_blank');
   if (popup == null) return;
 

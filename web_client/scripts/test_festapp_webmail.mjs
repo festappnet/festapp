@@ -249,8 +249,9 @@ try {
   dedicatedOrigin = true;
   const direct = await browser.newPage({ colorScheme: 'light' });
   await direct.goto(loopback(server));
-  const enter = direct.getByRole('link', { name: 'Přihlásit se přes Festapp' });
-  assert.equal(await enter.getAttribute('href'), `${loopback(festappSource)}/settings/webmail`);
+  const enter = direct.locator(`a[href="${loopback(festappSource)}/settings/connections?webmail=1"]`);
+  try { await enter.waitFor({ timeout: 5000 }); }
+  catch { assert.fail(`Dedicated login did not render its Festapp link: ${await direct.locator('body').innerText()}`); }
   assert.equal(await direct.getByRole('combobox', { name: 'Organizace' }).count(), 0);
   assert.equal(await direct.getByLabel('Heslo').count(), 0);
   await direct.close();

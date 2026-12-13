@@ -203,6 +203,7 @@ async function handle(request: Request, env: Env) {
   if (request.method === 'GET' && url.pathname === '/mail-api/config') {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as { mailOrigin?: string }[];
     const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
+    if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
       organizations: dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin) });
   }

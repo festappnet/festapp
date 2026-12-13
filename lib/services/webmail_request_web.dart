@@ -9,7 +9,11 @@ final _nonce = RegExp(
 
 /// Check the exact popup before reading any request fields. Dart equality can
 /// probe runtime properties forbidden on a cross-origin WindowProxy.
-String? webmailRequestNonce(web.MessageEvent event, web.Window popup, String origin) {
+String? webmailRequestNonce(
+  web.MessageEvent event,
+  web.Window popup,
+  String origin,
+) {
   if (event.origin != origin || !event.source.strictEquals(popup).toDart) {
     return null;
   }
