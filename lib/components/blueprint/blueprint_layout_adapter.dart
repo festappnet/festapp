@@ -65,6 +65,36 @@ class BlueprintLayoutAdapter {
     }
   }
 
+  /// Effective capacity in the same inventory snapshot as the standing details.
+  /// Active holds and shared inventory limits are already reflected in availability.
+  ({int occupied, int capacity})? areaOccupancy(BlueprintAreaBinding binding) {
+    final availability = areaAvailability[binding.nodeId];
+    if (availability == null) return null;
+    final productId = availability['productId'];
+    final inventoryContextId = availability['inventoryContextId'];
+    if ((productId != null && productId != binding.productId) ||
+        (inventoryContextId != null &&
+            inventoryContextId != binding.inventoryContextId)) {
+      return null;
+    }
+    final reason = availability['reason'];
+    if (reason != null && reason != 'PRODUCT_CAPACITY_EXCEEDED') return null;
+
+    final capacity = (availability['capacity'] as num?)?.toInt();
+    final available = (availability['available'] as num?)?.toInt();
+    // The availability projection uses the maximum SQL int for unlimited stock.
+    const unlimitedCapacity = 2147483647;
+    if (capacity == null ||
+        capacity <= 0 ||
+        capacity == unlimitedCapacity ||
+        available == null ||
+        available < 0 ||
+        available > capacity) {
+      return null;
+    }
+    return (occupied: capacity - available, capacity: capacity);
+  }
+
   BlueprintSeatState state(BlueprintSeatBinding binding) => _resolveState(
     spots[binding.spotId]?.stateEnum,
     blocked: binding.blocked,

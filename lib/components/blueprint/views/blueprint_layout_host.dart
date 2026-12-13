@@ -1591,6 +1591,17 @@ class _BlueprintLayoutHostState extends State<BlueprintLayoutHost> {
     ].join('\n');
   }
 
+  Map<String, dynamic> get _standingPresentations => {
+        if (!_editingPlan)
+          for (final binding in controller.snapshot.areaBindings.values)
+            if (controller.adapter.areaOccupancy(binding) case final occupancy?)
+              binding.nodeId: {
+                'capacityOccupancy': occupancy,
+                'tooltip': BlueprintStrings.standingAvailability(
+                    occupancy.capacity - occupancy.occupied, occupancy.capacity),
+              },
+      };
+
   Map<String, dynamic> get _presentations => {
         if (!_editingPlan)
           for (final node in controller.layout.document.nodes)
@@ -2149,6 +2160,7 @@ class _BlueprintLayoutHostState extends State<BlueprintLayoutHost> {
                                               node.id,
                                         },
                                         seatPresentation: _presentations,
+                                        capacityPresentation: _standingPresentations,
                                         interactionEnabled: _editingPlan,
                                         showGallery: _editingPlan && _canEdit,
                                         onEditRequested: !_seatingOpen && !_editingPlan &&

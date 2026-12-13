@@ -55,6 +55,7 @@ class BlueprintPlanEditor extends StatefulWidget {
       this.viewSelectableIds,
       this.readOnlyLabelNodeIds = const {},
       this.seatPresentation = const {},
+      this.capacityPresentation = const {},
       this.interactionEnabled = true,
       this.nativeTextPreview = false,
       this.showGallery = true,
@@ -92,7 +93,7 @@ class BlueprintPlanEditor extends StatefulWidget {
   final ValueChanged<Set<String>>? onViewSelectionChanged;
   final String Function(String)? viewSelectionTarget;
   final Set<String> readOnlyLabelNodeIds;
-  final Map<String, dynamic> seatPresentation;
+  final Map<String, dynamic> seatPresentation, capacityPresentation;
   final ValueChanged<String>? onNodeActivated;
   final ValueChanged<Set<String>>? onEditRequested;
   @override
@@ -657,6 +658,7 @@ class _BlueprintPlanEditorState extends State<BlueprintPlanEditor> {
                               viewSelectableIds: widget.viewSelectableIds,
                               readOnlyLabelNodeIds: widget.readOnlyLabelNodeIds,
                               seatPresentation: widget.seatPresentation,
+                              capacityPresentation: widget.capacityPresentation,
                               interactionEnabled: widget.interactionEnabled,
                               nativeTextPreview: widget.nativeTextPreview,
                               showGallery: widget.showGallery,

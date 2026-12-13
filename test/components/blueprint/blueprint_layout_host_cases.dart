@@ -69,6 +69,47 @@ Map<String, dynamic> accepted(Map<String, dynamic> input) => {
       'areaBindings': []
     };
 void main() {
+  test('standing occupancy follows the current inventory snapshot', () {
+    const binding = BlueprintAreaBinding(
+        nodeId: node, productId: 9, inventoryContextId: 3);
+    BlueprintModel source({
+      int capacity = 128,
+      int available = 122,
+      int productId = 9,
+      int inventoryContextId = 3,
+      String? reason,
+    }) =>
+        BlueprintModel(areaAvailability: {
+          node: {
+            'capacity': capacity,
+            'available': available,
+            'productId': productId,
+            'inventoryContextId': inventoryContextId,
+            'reason': reason,
+          },
+        });
+
+    final adapter = BlueprintLayoutAdapter(source());
+    expect(adapter.areaOccupancy(binding), (occupied: 6, capacity: 128));
+
+    adapter.refresh(source(available: 128));
+    expect(adapter.areaOccupancy(binding), (occupied: 0, capacity: 128));
+
+    adapter.refresh(source(available: 0, reason: 'PRODUCT_CAPACITY_EXCEEDED'));
+    expect(adapter.areaOccupancy(binding), (occupied: 128, capacity: 128));
+
+    for (final snapshot in [
+      source(available: 0, reason: 'PRODUCT_HIDDEN'),
+      source(productId: 7),
+      source(inventoryContextId: 5),
+      source(capacity: 2147483647),
+      BlueprintModel(),
+    ]) {
+      adapter.refresh(snapshot);
+      expect(adapter.areaOccupancy(binding), isNull);
+    }
+  });
+
   test(
     'occupied seat symbols preserve lifecycle colors without selecting seats',
     () {
