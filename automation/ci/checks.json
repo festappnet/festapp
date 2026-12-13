@@ -76,6 +76,7 @@
       "steps": [
         "web-install",
         "web-startup",
+        "web-measurement-contract",
         "web-measurement",
         "renderer-install",
         "deploy-contract",
@@ -95,7 +96,6 @@
           "steps": [
             "web-install",
             "web-startup",
-            "web-measurement",
             "renderer-install",
             "deploy-contract"
           ],
@@ -132,6 +132,78 @@
             "automation/verify_image_service.mjs",
             "automation/release/help/**",
             "automation/release/render_help_pages.mjs"
+          ]
+        },
+        {
+          "steps": [
+            "web-measurement-contract"
+          ],
+          "inputs": [
+            "web_client/package.json",
+            "web_client/pnpm*",
+            "web_client/.npmrc",
+            "web_client/src/**",
+            "web_client/public/**",
+            "web_client/tests/forms/**",
+            "web_client/tests/core/**",
+            "web_client/tests/support/**",
+            "web_client/tests/fixtures/**",
+            "web_client/scripts/build_embed.mjs",
+            "web/**",
+            "assets/translations/**",
+            "workers/form-measurement/**",
+            "packages/festapp_contracts/**",
+            "packages/festapp_core/lib/src/forms/form_measurement_limits.dart",
+            "lib/components/unit/unit_settings_fields.dart",
+            "lib/data_services/authorization_capabilities.dart",
+            "supabase/functions/_shared/authorizationCapabilities.ts",
+            "database/functions/**",
+            "database/tables/tables.sql",
+            "database/tests/canonical_mutation_source_parity_test.sql",
+            "supabase/baseline/**",
+            "supabase/migrations/**",
+            "automation/baseline.py",
+            "automation/historical-sql-manifest.json",
+            "automation/historical-inputs/manifest.json",
+            "automation/generate_canonical_source_contract.py",
+            "automation/assemble-configuration-migration.py",
+            "automation/assemble-form-measurement*-migration.py",
+            "automation/lib/**",
+            "web_client/vendor/**",
+            "supabase/functions/_shared/communicationTone.ts",
+            "supabase/functions/_shared/numberFormatting.ts",
+            "supabase/functions/_shared/orderItemTerminology.ts",
+            "supabase/functions/_shared/paymentPresentation.ts",
+            "supabase/functions/_shared/ticketDate.ts",
+            "supabase/functions/_shared/wallet/presentation.js"
+          ]
+        },
+        {
+          "steps": [
+            "web-measurement"
+          ],
+          "inputs": [
+            "web_client/package.json",
+            "web_client/pnpm*",
+            "web_client/.npmrc",
+            "web_client/.env*",
+            "web_client/src/**",
+            "web_client/public/**",
+            "web_client/scripts/test_form_measurement*.mjs",
+            "web_client/scripts/native_browser.mjs",
+            "web_client/scripts/test_timings.mjs",
+            "web_client/tests/fixtures/form_measurement/**",
+            "web_client/tests/support/**",
+            "workers/form-measurement/**",
+            "assets/translations/**",
+            "packages/festapp_contracts/**",
+            "web_client/vendor/**",
+            "supabase/functions/_shared/communicationTone.ts",
+            "supabase/functions/_shared/numberFormatting.ts",
+            "supabase/functions/_shared/orderItemTerminology.ts",
+            "supabase/functions/_shared/paymentPresentation.ts",
+            "supabase/functions/_shared/ticketDate.ts",
+            "supabase/functions/_shared/wallet/presentation.js"
           ]
         },
         {
@@ -360,7 +432,10 @@
         "packages/festapp_contracts/**",
         "integrations/make/**",
         "automation/hetzner-supabase/runtime/Caddyfile.integrations",
-        "assets/translations/**",
+        "packages/festapp_core/lib/communication_tone.dart",
+        "packages/festapp_core/lib/src/email_templates/email_variables.dart",
+        "packages/festapp_core/lib/src/email_templates/waitlist_email_copy.dart",
+        "lib/components/unit/unit_settings_fields.dart",
         "automation/lib/**",
         "test/fixtures/**"
       ]
@@ -595,10 +670,25 @@
         "browser": 1
       }
     },
-    "web-measurement": {
-      "script": "node --test web_client/tests/forms/meta_purchase_consent.test.js web_client/tests/forms/form_measurement*.test.js web_client/tests/forms/form_datalayer.test.js web_client/tests/core/embed.test.js web_client/tests/core/embed_analytics.test.js web_client/tests/core/host_consent_mode.test.js web_client/tests/core/host_complianz.test.js web_client/tests/core/host_cookieconsent.test.js web_client/tests/core/host_cookiebot.test.js web_client/tests/core/host_consent_export.test.js web_client/tests/core/host_wix_consent.test.js web_client/tests/core/host_provider_live_state.test.js web_client/tests/forms/form_consent_link.test.js web_client/tests/forms/form_consent_link_cmp.test.js web_client/tests/forms/form_consent_link_cookieconsent.test.js web_client/tests/forms/form_consent_link_cookiebot.test.js web_client/tests/forms/order_submission_result_lifecycle.test.js\npnpm --dir web_client run test:measurement-browser -- --both\npnpm --dir web_client run test:measurement-runtime-browser\npnpm --dir web_client run test:measurement-nested-browser\npnpm --dir web_client run test:measurement-adversarial-browser\n",
+    "web-measurement-contract": {
+      "script": "node --test web_client/tests/forms/meta_purchase_consent.test.js web_client/tests/forms/form_measurement*.test.js web_client/tests/forms/form_datalayer.test.js web_client/tests/core/embed.test.js web_client/tests/core/embed_analytics.test.js web_client/tests/core/host_consent_mode.test.js web_client/tests/core/host_complianz.test.js web_client/tests/core/host_cookieconsent.test.js web_client/tests/core/host_cookiebot.test.js web_client/tests/core/host_consent_export.test.js web_client/tests/core/host_wix_consent.test.js web_client/tests/core/host_provider_live_state.test.js web_client/tests/forms/form_consent_link.test.js web_client/tests/forms/form_consent_link_cmp.test.js web_client/tests/forms/form_consent_link_cookieconsent.test.js web_client/tests/forms/form_consent_link_cookiebot.test.js web_client/tests/forms/order_submission_result_lifecycle.test.js\n",
       "after": [
         "web-startup"
+      ],
+      "requires": [
+        "web-install"
+      ],
+      "resources": {
+        "ramMiB": 1800
+      }
+    },
+    "web-measurement": {
+      "script": "pnpm --dir web_client run test:measurement-browser -- --both\npnpm --dir web_client run test:measurement-runtime-browser\npnpm --dir web_client run test:measurement-nested-browser\npnpm --dir web_client run test:measurement-adversarial-browser\n",
+      "after": [
+        "web-measurement-contract"
+      ],
+      "requires": [
+        "web-install"
       ],
       "resources": {
         "ramMiB": 1800,
@@ -706,6 +796,7 @@
         "ticket-client",
         "occasion-lifecycle",
         "seat-measurement",
+        "web-measurement-contract",
         "web-measurement",
         "mcp-auth-install",
         "mcp-api-prepare",
@@ -1264,7 +1355,6 @@
         "supabase/functions/deno.lock",
         "automation/**",
         "lib/**",
-        "assets/**",
         "packages/festapp_contracts/**",
         "web_client/scripts/run_db_tests.js",
         "web_client/scripts/db_*.mjs",
@@ -1751,7 +1841,6 @@
         "web_client/package.json",
         "web_client/pnpm*",
         "packages/festapp_contracts/**",
-        "assets/translations/**",
         "database/tests/eshop/payment_product_transition_concurrency.test.mjs",
         "database/tests/blueprint/seating_concurrency.test.mjs",
         "*database/tests/eshop/reminders/*",
@@ -1867,6 +1956,7 @@
         "ticket-client",
         "occasion-lifecycle",
         "seat-measurement",
+        "web-measurement-contract",
         "web-measurement",
         "mcp-auth-install",
         "mcp-api-prepare",
@@ -3351,6 +3441,52 @@
     "integrations/wix/tests/widget.test.js",
     "integrations/wordpress/test/dependency-compatibility.test.mjs",
     "integrations/wordpress/tests/measurement-defaults.test.mjs",
+    "packages/festapp_core/test/architecture_guard_test.dart",
+    "packages/festapp_core/test/email_templates/communication_tone_test.dart",
+    "packages/festapp_core/test/email_templates/email_composition_contract_test.dart",
+    "packages/festapp_core/test/email_templates/email_preview_context_test.dart",
+    "packages/festapp_core/test/email_templates/email_template_rules_test.dart",
+    "packages/festapp_core/test/eshop/bank_email_capabilities_test.dart",
+    "packages/festapp_core/test/eshop/customer_label_test.dart",
+    "packages/festapp_core/test/eshop/fio_fetch_time_test.dart",
+    "packages/festapp_core/test/eshop/iban_utils_test.dart",
+    "packages/festapp_core/test/eshop/occasion_report_test.dart",
+    "packages/festapp_core/test/eshop/product_model_meta_surcharge_test.dart",
+    "packages/festapp_core/test/eshop/product_price_scheduling_test.dart",
+    "packages/festapp_core/test/eshop/product_selection_test.dart",
+    "packages/festapp_core/test/eshop/product_snapshot_test.dart",
+    "packages/festapp_core/test/formatting/display_number_format_test.dart",
+    "packages/festapp_core/test/forms/customer_order_scope_test.dart",
+    "packages/festapp_core/test/forms/default_value_helper_test.dart",
+    "packages/festapp_core/test/forms/email_address_test.dart",
+    "packages/festapp_core/test/forms/email_domain_suffix_test.dart",
+    "packages/festapp_core/test/forms/form_definition_test.dart",
+    "packages/festapp_core/test/forms/form_metadata_test.dart",
+    "packages/festapp_core/test/forms/form_payment_options_test.dart",
+    "packages/festapp_core/test/forms/form_variable_symbol_policy_test.dart",
+    "packages/festapp_core/test/forms/login_qr_payload_test.dart",
+    "packages/festapp_core/test/forms/reception_command_error_test.dart",
+    "packages/festapp_core/test/forms/selection_definition_test.dart",
+    "packages/festapp_core/test/map/gpx_importer_test.dart",
+    "packages/festapp_core/test/map/map_path_direction_layout_test.dart",
+    "packages/festapp_core/test/map/maplibre_style_load_guard_test.dart",
+    "packages/festapp_core/test/map/maplibre_style_optimizer_test.dart",
+    "packages/festapp_core/test/map/offline_map_bundle_manifest_test.dart",
+    "packages/festapp_core/test/map/path_node_test.dart",
+    "packages/festapp_core/test/payments/configuration_test.dart",
+    "packages/festapp_core/test/payments/connector_test.dart",
+    "packages/festapp_core/test/program/event_model_duration_test.dart",
+    "packages/festapp_core/test/program/event_registration_state_test.dart",
+    "packages/festapp_core/test/program/event_snapshot_test.dart",
+    "packages/festapp_core/test/program/saved_program_mutation_coordinator_test.dart",
+    "packages/festapp_core/test/program/suspicious_event_detector_test.dart",
+    "packages/festapp_core/test/sync/client_command_response_test.dart",
+    "packages/festapp_core/test/sync/client_sync_projection_tracker_test.dart",
+    "packages/festapp_core/test/sync/client_sync_protocol_test.dart",
+    "packages/festapp_core/test/sync/client_sync_remote_test.dart",
+    "packages/festapp_core/test/sync/client_sync_service_test.dart",
+    "packages/festapp_core/test/sync/client_sync_store_test.dart",
+    "packages/festapp_core/test/sync/sync_lifecycle_test.dart",
     "supabase/functions/_shared/accountAssets_test.ts",
     "supabase/functions/_shared/accountDeletion_test.ts",
     "supabase/functions/_shared/accountSecurityEmail_test.ts",

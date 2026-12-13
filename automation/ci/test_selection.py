@@ -24,16 +24,71 @@ URL = 'https://github.com/fixture/repo/actions/runs/123'
 class CanonicalTranslationOwnershipTest(unittest.TestCase):
     def test_every_web_catalog_consumer_is_invalidated_by_the_canonical_source(self):
         consumers={name for name,job in CONTRACT['jobs'].items() if 'web_client/**' in selection.lane_inputs(job)}
-        for locale in ['cs','en','sk','de','pl','uk']:
+        # The database runner uses web_client SQL helpers, not its UI catalog.
+        consumers.remove('database-regressions')
+        for locale in ['cs','en','sk','de','pl','uk','es']:
             self.assertTrue(consumers.issubset(selection.owners(f'assets/translations/{locale}.json',CONTRACT)))
 
     def test_ui_catalogs_skip_audited_sql_units_but_invalidate_their_real_consumers(self):
         path = 'assets/translations/cs.json'
-        self.assertNotIn('seat-authorization', selection.unit_owners(path, 'seat-checkout', CONTRACT))
+        self.assertTrue({'seat-authorization', 'seat-orders'}.isdisjoint(
+            selection.unit_owners(path, 'seat-checkout', CONTRACT)))
         self.assertTrue({'seat-browser', 'seat-delivery'}.issubset(
             selection.unit_owners(path, 'seat-checkout', CONTRACT)))
-        self.assertTrue({'seat-google-auth', 'occasion-lifecycle'}.isdisjoint(
-            selection.unit_owners(path, 'database-regressions', CONTRACT)))
+        self.assertNotIn('database-regressions', selection.owners(path, CONTRACT))
+        for source in ['packages/festapp_contracts/waitlist-email-copy.json',
+                       'packages/festapp_core/lib/src/email_templates/email_variables.dart',
+                       'lib/components/unit/unit_settings_fields.dart', 'web_client/scripts/run_db_tests.js']:
+            self.assertIn('seat-measurement', selection.unit_owners(source, 'database-regressions', CONTRACT), source)
+
+
+class MeasurementOwnershipTest(unittest.TestCase):
+    def test_measurement_proofs_track_browser_and_generator_inputs_separately(self):
+        node = 'web-measurement-contract'
+        browser = 'web-measurement'
+        for expected, paths in (
+            ({node, browser}, [
+                'assets/translations/cs.json', 'web_client/public/assets/translations/en.json',
+                'workers/form-measurement/src/worker.mjs', 'web_client/pnpm-lock.yaml',
+                'web_client/src/components/forms/form_measurement_runtime.js',
+                'web_client/public/embed.js', 'unclassified/shared-input',
+                'web_client/vendor/venue-layout.tgz', 'web_client/pnpm-patches/example.patch',
+                'supabase/functions/_shared/communicationTone.ts', 'supabase/functions/_shared/numberFormatting.ts',
+                'automation/generate_authorization_projection.py',
+            ]),
+            ({node}, [
+                'web_client/tests/forms/form_measurement_contract.test.js',
+                'web_client/scripts/build_embed.mjs', 'web/index.html',
+                'automation/assemble-configuration-migration.py',
+                'lib/components/unit/unit_settings_fields.dart', 'database/functions/user_permissions/operation_rules.sql',
+                'supabase/migrations/new.sql', 'database/tests/canonical_mutation_source_parity_test.sql',
+            ]),
+            ({browser}, [
+                'web_client/scripts/native_browser.mjs', 'web_client/scripts/test_form_measurement_browser.mjs',
+                'web_client/scripts/test_form_measurement_runtime_adversarial.mjs',
+            ]),
+            (set(), ['automation/release/help/en/orders.html', 'automation/release/software-version.conf']),
+        ):
+            for path in paths:
+                with self.subTest(path=path):
+                    owners = selection.unit_owners(path, 'server-policy', CONTRACT)
+                    self.assertEqual(owners & {node, browser}, expected)
+
+    def test_measurement_units_install_dependencies_without_requiring_each_others_execution(self):
+        steps = CONTRACT['steps']
+        browser = 'web-measurement'
+        node = 'web-measurement-contract'
+        self.assertIn(node, steps[browser]['after'])
+        for unit in (node, browser):
+            self.assertEqual(steps[unit]['requires'], ['web-install'])
+            self.assertEqual(selection.provisioning_flags([unit], CONTRACT)['browser'], unit == browser)
+        self.assertIn('form_measurement*.test.js', steps[node]['script'])
+        self.assertEqual(steps[browser]['script'].splitlines(), [
+            'pnpm --dir web_client run test:measurement-browser -- --both',
+            'pnpm --dir web_client run test:measurement-runtime-browser',
+            'pnpm --dir web_client run test:measurement-nested-browser',
+            'pnpm --dir web_client run test:measurement-adversarial-browser',
+        ])
 
 
 class HelpDependencyOwnershipTest(unittest.TestCase):
@@ -41,7 +96,7 @@ class HelpDependencyOwnershipTest(unittest.TestCase):
         path = 'automation/release/help/en/orders.html'
         self.assertEqual(selection.owners(path, CONTRACT), {'server-policy'})
         self.assertEqual(selection.unit_owners(path, 'server-policy', CONTRACT),
-                         {'web-install', 'web-startup', 'web-measurement', 'renderer-install', 'deploy-contract'})
+                         {'web-install', 'web-startup', 'renderer-install', 'deploy-contract'})
 
     def test_shared_help_is_kept_for_all_of_its_consumers(self):
         for path, owners in (
@@ -70,7 +125,7 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
         self.assertCountEqual(groups, job['steps'])
         for path, expected in (
             ('workers/image-worker/src/index.ts', {'image-install', 'image-policy', 'image-preflight', 'image-storage'}),
-            ('automation/release/software-version.conf', {'web-install', 'web-startup', 'web-measurement', 'renderer-install', 'deploy-contract'}),
+            ('automation/release/software-version.conf', {'web-install', 'web-startup', 'renderer-install', 'deploy-contract'}),
             ('tools/festapp/src/remote/config.mjs', {unit for unit in job['steps'] if unit.startswith('mcp-')}),
         ):
             self.assertIn(lane, selection.owners(path, CONTRACT))
@@ -871,8 +926,9 @@ class SelectorBudgetTest(unittest.TestCase):
     def test_unverifiable_reuse_provisions_and_runs_all_lane_units(self):
         lane = 'database-service-regressions'
         units = CONTRACT['jobs'][lane]['steps']
-        result = {'run': False, 'execute': [], 'reuse': {unit: {} for unit in units}}
-        for error in (selection.BudgetExpired(), ValueError('Artifact expired')):
+        result = {'run': False, 'execute': [], 'reuse': {unit: {} for unit in units},
+                  'metrics': {'apiCalls': 5}}
+        for error, outcome in ((selection.BudgetExpired(), 'timeout'), (ValueError('Artifact expired'), 'unavailable')):
             with self.subTest(error=type(error).__name__), \
                  patch.object(selection,'definition',return_value='trusted'), \
                  patch.object(selection,'verify_plan',side_effect=error):
@@ -880,6 +936,8 @@ class SelectorBudgetTest(unittest.TestCase):
                 self.assertTrue(plan['run'])
                 self.assertEqual(plan['execute'],units)
                 self.assertEqual(plan['reuse'],{})
+                self.assertEqual(plan['metrics']['apiCalls'],5)
+                self.assertEqual(plan['metrics']['revalidation']['outcome'],outcome)
                 self.assertTrue(selection.provisioning_flags(plan['execute'],CONTRACT)['sql'])
 
     def test_runner_accepts_exact_prepared_plan_without_network(self):
@@ -891,6 +949,7 @@ class SelectorBudgetTest(unittest.TestCase):
              patch.object(selection,'verify_plan',side_effect=lambda plan,*_:plan), \
              patch.object(selection,'api') as api:
             plan = selection.prepare_plan(result,lane,SHA,'fixture/repo',CONTRACT)
+            self.assertEqual(plan['metrics']['revalidation']['outcome'],'verified')
             payload = json.dumps(plan).encode()
             digest = hashlib.sha256(payload).hexdigest()
             path = Path(directory)/'selection.json'
