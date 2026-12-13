@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 
 const MAX_RECORD = 100 * 1024 * 1024;
-const envelope = /^From \S+ (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2} \d\d:\d\d:\d\d\s+.+\d{4}(?:\s.*)?\r?\n?$/;
+const envelope = /^From \S+ (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[ \t]+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{1,2} \d\d:\d\d:\d\d[ \t]+(?:\S+[ \t]+)*\d{4}(?:[ \t][^\r\n]*)?\r?\n?$/;
 
 export async function* readMbox(file: string): AsyncGenerator<Buffer> {
   let remainder = Buffer.alloc(0);
