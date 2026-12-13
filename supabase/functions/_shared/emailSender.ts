@@ -23,7 +23,7 @@ export type EmailSenderDependencies = {
     engagement: boolean,
   ) => Promise<string>;
   config: SesConfig;
-  verifyNewsletter?: (message: PreparedEmail) => Promise<void>;
+  verifyNewsletter?: (message: PreparedEmail, policy: "disabled" | "open" | "engagement") => Promise<void>;
   verifyOrganizerOrder?: (message: PreparedEmail) => Promise<void>;
 };
 export async function sendEmailAttempt(
@@ -79,7 +79,7 @@ export async function sendEmailAttempt(
     );
     if (row.message_kind === "newsletter") {
       if (!d.verifyNewsletter) throw new SesFailure("dead", "newsletter_configuration_missing");
-      await d.verifyNewsletter(message);
+      await d.verifyNewsletter(message, sensitive ? "disabled" : row.tracking_policy === "engagement" ? "engagement" : "open");
     }
     if (senderResolution && !await d.rpc("record_organizer_order_sender_attempt", {
       p_attempt: attemptId, p_token: token,
@@ -141,6 +141,8 @@ export function createEmailSender() {
     engagementSet: Deno.env.get("EMAIL_SES_ENGAGEMENT_SET"),
     organizerOrderSet: Deno.env.get("EMAIL_SES_ORGANIZER_ORDER_SET"),
     newsletterSet: Deno.env.get("EMAIL_SES_NEWSLETTER_SET"),
+    newsletterOpenSet: Deno.env.get("EMAIL_SES_NEWSLETTER_OPEN_SET"),
+    newsletterEngagementSet: Deno.env.get("EMAIL_SES_NEWSLETTER_ENGAGEMENT_SET"),
     newsletterSender: Deno.env.get("EMAIL_SES_NEWSLETTER_FROM"),
     maxBytes: Number(Deno.env.get("EMAIL_MAX_BYTES") ?? "30000000"),
   };
@@ -190,8 +192,8 @@ export function createEmailSender() {
         verifyOrganizerOrder: (message) => verifySesOrganizerOrderConfiguration(
           config, message, Deno.env.get("EMAIL_SNS_TOPIC_ARN") ?? "",
         ),
-        verifyNewsletter: (message) => verifySesNewsletterConfiguration(
-          config, message, Deno.env.get("EMAIL_SNS_TOPIC_ARN") ?? "",
+        verifyNewsletter: (message, policy) => verifySesNewsletterConfiguration(
+          config, message, Deno.env.get("EMAIL_SNS_TOPIC_ARN") ?? "", undefined, undefined, policy,
         ),
         send: (message, tags, sensitive, engagement) =>
           sendSes(message, config, tags, sensitive, fetch, engagement),

@@ -22,10 +22,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'formIds',c.form_ids,'includeExternal',c.include_external,'senderId',c.sender_id,'queuedAt',c.queued_at,
   'counts',coalesce((
    SELECT jsonb_object_agg(state,total) FROM (
-    SELECT CASE WHEN r.message_id IS NOT NULL THEN coalesce(public.email_reporting_state(m),'unavailable')
-     WHEN r.skipped_at IS NOT NULL THEN 'skipped' WHEN c.state='stopped' THEN 'cancelled'
-     ELSE 'waiting' END state,count(*) total
-    FROM public.newsletter_recipients r LEFT JOIN public.email_messages m ON m.message_id=r.message_id
+    SELECT public.newsletter_recipient_state_internal(c,r,m) state,count(*) total
+    FROM public.newsletter_recipients r LEFT JOIN public.email_messages m
+     ON m.message_id=r.message_id AND m.message_kind='newsletter' AND m.organization=c.organization
+      AND m.occasion=c.occasion AND m.unit=c.unit_id
     WHERE r.campaign_id=c.id AND NOT r.test
     GROUP BY 1
    ) counts
@@ -210,10 +210,15 @@ BEGIN
  END IF;
  v_campaign_id:=(p_input->>'campaignId')::uuid;
  IF v_campaign_id IS NULL THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_campaign'; END IF;
- IF p_action='status' THEN
+ IF p_action IN ('status','deliveryPage','deliveryDetail') THEN
   SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND z.occasion=o.id AND z.organization=o.organization AND z.unit_id=o.unit;
   IF NOT FOUND THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
+  IF p_action='deliveryPage' THEN
+   RETURN public.newsletter_delivery_page_internal(c,identity,p_input);
+  ELSIF p_action='deliveryDetail' THEN
+   RETURN public.newsletter_delivery_detail_internal(c,(p_input->>'recipientId')::uuid);
+  END IF;
   RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object('testState',(
    SELECT coalesce(public.email_reporting_state(m),'unavailable')
    FROM public.newsletter_recipients r JOIN public.newsletter_runs rr ON rr.id=r.run_id

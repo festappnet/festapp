@@ -249,6 +249,16 @@ BEGIN
     PERFORM assert_eq(public.newsletter_command(actor,oc,'updateContactNames',
       correction||jsonb_build_object('contactId',gen_random_uuid())),'{"updated":false}'::jsonb,
       'unknown contact cannot be updated');
+    result:=public.newsletter_command(actor,oc,'importContacts',jsonb_build_object(
+      'consentConfirmed',true,'contacts',jsonb_build_array(jsonb_build_object(
+       'email','outside@example.invalid','source','Duplicate mailing consent','consentedAt','2020-04-02T09:00:00Z',
+       'activityConsentedAt','2020-05-01T10:00:00Z','activityConsentSource','Separate confirmation','activityConsentVersion',1))));
+    PERFORM assert_eq(result->>'activityUpdated','1'::text,'a later opt-in enriches existing contact evidence');
+    PERFORM assert_true(EXISTS(SELECT FROM public.newsletter_external_contacts WHERE id=contact_id
+      AND source='Signed list' AND activity_consent_source='Separate confirmation'),
+      'tracking import preserves original newsletter evidence');
+    SELECT to_jsonb(e)-'first_name'-'last_name' INTO STRICT evidence
+     FROM public.newsletter_external_contacts e WHERE e.id=contact_id;
     argument:=jsonb_build_object('campaignId',external_campaign,'revision',0,'title','External subscribers',
       'formIds',jsonb_build_array(f),'includeExternal',true,'contentHash',repeat('c',64),'content','{}'::jsonb);
     PERFORM public.newsletter_command(actor,oc,'save',argument);
@@ -413,7 +423,62 @@ BEGIN
      'pending newsletter reserves the last bulk slot');
    PERFORM assert_eq((SELECT public.bulk_email_remaining_internal(cap,clock_timestamp()) FROM public.email_capacity cap),
      0::numeric,'buyer notices share the same reservation');
+   DECLARE
+    report jsonb; next_page jsonb; test_recipient uuid:=gen_random_uuid(); waiting_recipient uuid:=gen_random_uuid();
+    args jsonb:=jsonb_build_object('campaignId',campaign); v_run uuid;
+   BEGIN
+    SELECT run_id INTO v_run FROM public.newsletter_recipients WHERE id=recipient_id;
+    INSERT INTO public.newsletter_recipients(id,campaign_id,run_id,email_digest,test,request_id)
+    VALUES(test_recipient,campaign,v_run,extensions.digest('test@example.invalid','sha256'),true,gen_random_uuid()),
+     (waiting_recipient,campaign,v_run,extensions.digest('removed@example.invalid','sha256'),false,NULL);
+    report:=public.newsletter_command(actor,oc,'deliveryPage',args||'{"limit":1}');
+    next_page:=public.newsletter_command(actor,oc,'deliveryPage',args||jsonb_build_object('limit',1,'afterId',report->'next'));
+    PERFORM assert_eq(jsonb_array_length(report->'rows')+jsonb_array_length(next_page->'rows'),2,'campaign cursor iterates actual recipients');
+    PERFORM assert_true(report#>>'{rows,0,id}'<>next_page#>>'{rows,0,id}','campaign report cursor advances');
+    PERFORM assert_true((report||next_page)::text NOT LIKE '%'||test_recipient::text||'%','test messages excluded');
+    report:=public.newsletter_command(actor,oc,'deliveryPage',args||'{"search":"BUYER@example.invalid"}');
+    PERFORM assert_eq(report#>>'{rows,0,recipient}',queued.recipient,'search operates on canonical campaign address');
+    report:=public.newsletter_command(actor,oc,'deliveryPage',args||'{"state":"waiting"}');
+    PERFORM assert_eq(report#>>'{rows,0,id}',waiting_recipient::text,'waiting state uses same campaign projection');
+    PERFORM assert_true(report#>>'{rows,0,recipient}' IS NULL,'unavailable frozen address stays private');
+    UPDATE public.email_messages SET opened_at=clock_timestamp(),delivered_at=clock_timestamp(),
+     bounced_at=clock_timestamp() WHERE message_id=queued.message_id;
+    INSERT INTO public.email_delivery_events(event_key,provider_message_id,recipient,event_type,provider_time,message_id)
+    VALUES(gen_random_uuid()::text,'test-provider-history',queued.recipient,'delivery',clock_timestamp()-interval '1 minute',queued.message_id),
+     (gen_random_uuid()::text,'test-provider-history',queued.recipient,'bounce',clock_timestamp(),queued.message_id);
+    report:=public.newsletter_command(actor,oc,'deliveryPage',args||'{"state":"open"}');
+    PERFORM assert_eq(report#>>'{rows,0,state}','bounce'::text,'open filter preserves later delivery failure as latest state');
+    report:=public.newsletter_command(actor,oc,'deliveryDetail',args||jsonb_build_object('recipientId',recipient_id));
+    PERFORM assert_eq(report#>>'{events,0,type}','delivery'::text,'shared detail keeps earlier delivery');
+    PERFORM assert_eq(report#>>'{events,1,type}','bounce'::text,'shared detail retains later failure');
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'deliveryDetail',args||jsonb_build_object('recipientId',test_recipient));
+     RAISE EXCEPTION 'report exposed test recipient';
+    EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command((x->>'editor')::uuid,oc,'deliveryPage',args);
+     RAISE EXCEPTION 'report exposed recipients without organizer authority';
+    EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+    END;
+    BEGIN
+     PERFORM public.newsletter_command(actor,oc,'deliveryPage',jsonb_build_object('campaignId',gen_random_uuid()));
+     RAISE EXCEPTION 'report allowed an unrelated campaign';
+    EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL;
+    END;
+    DELETE FROM public.email_delivery_events WHERE message_id=queued.message_id;
+    UPDATE public.email_messages SET opened_at=NULL,delivered_at=NULL,bounced_at=NULL WHERE message_id=queued.message_id;
+    DELETE FROM public.newsletter_recipients WHERE id IN (test_recipient,waiting_recipient);
+   END;
    token_text:=public.newsletter_token_internal(recipient_id);
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'newsletter consent alone does not permit activity tracking');
+   UPDATE public.form_newsletter_consents SET activity_consent_version=1 WHERE order_id=newsletter_order;
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'opt-in does not bypass organizer activation');
+   UPDATE public.newsletter_delivery_activation SET activity_tracking_enabled=true WHERE organization=(x->>'organization')::bigint;
+   PERFORM assert_true(public.newsletter_activity_allowed_internal(queued),'recorded activity consent allows tracking for the bound organizer');
+   PERFORM public.withdraw_newsletter_activity(token_text);
+   PERFORM assert_false(public.newsletter_activity_allowed_internal(queued),'withdrawal blocks tracking on prepared mail');
+   PERFORM assert_true(public.email_intent_valid(queued),'activity withdrawal keeps subscription active');
    PERFORM public.withdraw_newsletter_consent(token_text);
    PERFORM assert_false(public.email_intent_valid(queued),'withdrawal blocks a prepared or queued newsletter');
    PERFORM set_config('request.jwt.claim.sub',x->>'editor',true);

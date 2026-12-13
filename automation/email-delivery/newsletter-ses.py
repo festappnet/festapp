@@ -37,6 +37,8 @@ def setup(args):
     if not shutil.which('aws') or not shutil.which('dig'):
         raise SystemExit('Install AWS CLI v2 and dig on the authorized provisioning workstation.')
     expected_topic = f'arn:aws:sns:{SUPPORTED_REGION}:{EXPECTED_ACCOUNT}:'
+    if args.activity_tracking and not args.feedback_topic:
+        raise SystemExit('Activity tracking requires the canonical SNS feedback topic.')
     if args.feedback_topic and not re.fullmatch(re.escape(expected_topic) + r'[A-Za-z0-9_-]+', args.feedback_topic):
         raise SystemExit('Use the canonical feedback topic in the Festapp account and region.')
     call = lambda service, *params, **kwargs: aws(args.profile, service, *params, **kwargs)
@@ -72,22 +74,36 @@ def setup(args):
     print(f'TXT {mail_from} "v=spf1 include:amazonses.com ~all"')
     print('MAIL FROM:', mail_from_attrs.get('MailFromDomainStatus', 'PENDING'))
     configuration_set = 'festapp-organizer-transactional' if args.organizer_orders else WORKER_SET
+    event_types = list(EVENTS)
+    if args.activity_tracking:
+        configuration_set = f'festapp-marketing-{args.activity_tracking}'
+        event_types.append('OPEN')
+        if args.activity_tracking == 'engagement':
+            event_types.append('CLICK')
     if args.feedback_topic:
         config = call('sesv2', 'get-configuration-set', '--configuration-set-name', configuration_set, missing=True)
         if config is None and args.apply:
             call('sesv2', 'create-configuration-set', '--configuration-set-name', configuration_set)
             config = {'ConfigurationSetName': configuration_set}
+        if config is None and args.require_verified:
+            raise SystemExit('SES configuration set is absent.')
         if config is not None:
-            current_events = call('sesv2', 'get-configuration-set-event-destinations', '--configuration-set-name', configuration_set)
-            actual = [d for d in current_events['EventDestinations'] if d.get('Enabled')]
+            def active_destinations():
+                response = call('sesv2', 'get-configuration-set-event-destinations',
+                                '--configuration-set-name', configuration_set)
+                return [d for d in response['EventDestinations'] if d.get('Enabled')]
+            actual = active_destinations()
             if not actual and args.apply:
                 call('sesv2', 'create-configuration-set-event-destination',
                      '--configuration-set-name', configuration_set, '--event-destination-name', 'canonical-newsletter-feedback',
-                     '--event-destination', json.dumps({'Enabled': True, 'MatchingEventTypes': EVENTS,
+                     '--event-destination', json.dumps({'Enabled': True, 'MatchingEventTypes': event_types,
                                                          'SnsDestination': {'TopicArn': args.feedback_topic}}))
-            elif actual and (len(actual) != 1 or actual[0].get('SnsDestination', {}).get('TopicArn') != args.feedback_topic
-                             or set(actual[0].get('MatchingEventTypes', [])) != set(EVENTS)):
-                raise SystemExit('Existing newsletter feedback configuration differs. Review before changing it.')
+                actual = active_destinations()
+            if (actual or args.require_verified or args.apply) and (
+                len(actual) != 1 or actual[0].get('SnsDestination', {}).get('TopicArn') != args.feedback_topic
+                or set(actual[0].get('MatchingEventTypes', [])) != set(event_types)
+            ):
+                raise SystemExit('Newsletter feedback destination is missing or differs from the requested policy.')
     ready = bool(identity.get('VerifiedForSendingStatus') and details.get('Status') == 'SUCCESS' and
                  details.get('SigningEnabled') and dkim_ready)
     ready = ready and mail_from_attrs.get('MailFromDomainStatus') == 'SUCCESS'
@@ -101,7 +117,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile')
     parser.add_argument('--feedback-topic')
-    parser.add_argument('--organizer-orders', action='store_true', help='Provision the separate order-email configuration set.')
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument('--activity-tracking', choices=('open', 'engagement'), help='Provision the separate newsletter tracking configuration set.')
+    selector.add_argument('--organizer-orders', action='store_true', help='Provision the separate order-email configuration set.')
     parser.add_argument('--apply', action='store_true', help='Create missing additive SES resources.')
     parser.add_argument('--require-verified', action='store_true')
     setup(parser.parse_args())

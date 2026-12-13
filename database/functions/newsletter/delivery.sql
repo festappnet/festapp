@@ -66,6 +66,7 @@ BEGIN
  SELECT * INTO STRICT run FROM public.newsletter_runs WHERE id=r.run_id;
  RETURN run.render_context||jsonb_build_object(
    'content',run.content,'test',r.test,
+   'activityAllowed',public.newsletter_activity_allowed_internal(m),
    'token',CASE WHEN NOT r.test THEN public.newsletter_token_internal(r.id) END,
    'customSender',run.sender_id IS NOT NULL,
    'senderChallenge',(SELECT challenge FROM public.organizer_email_senders WHERE id=run.sender_id));

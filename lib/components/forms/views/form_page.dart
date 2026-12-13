@@ -793,6 +793,7 @@ class _FormPageState extends State<FormPage> {
           ? FormMetadata.newsletterPrivacyUrl(form!.definition.data)
           : null;
       var newsletterOptIn = false;
+      var newsletterActivity = false;
 
       final confirmed =
           await showModalBottomSheet<bool>(
@@ -806,6 +807,7 @@ class _FormPageState extends State<FormPage> {
                   organizationIdentity: identity,
                   newsletterPrivacyUrl: newsletterPrivacyUrl,
                   onNewsletterChanged: (value) => newsletterOptIn = value,
+                  onNewsletterActivityChanged: (value) => newsletterActivity = value,
                   formHolder: formHolder!,
                   totalPrice: confirmedTotal,
                   contribution: joinsWaitlist ? 0 : _contribution,
@@ -821,6 +823,7 @@ class _FormPageState extends State<FormPage> {
                           newsletterConsent: newsletterOptIn && identity != null
                               ? {
                                   'version': 1,
+                                  if (newsletterActivity) 'activityConsentVersion': 1,
                                   'unitId': identity.unitId,
                                   'organizerRevision': identity.revision,
                                   'privacyUrl': newsletterPrivacyUrl,

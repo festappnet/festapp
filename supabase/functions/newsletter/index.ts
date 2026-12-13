@@ -39,6 +39,8 @@ const keys: Record<string, string[]> = {
   removeContact: ["contactId"],
   get: ["campaignId"],
   status: ["campaignId"],
+  deliveryPage: ["campaignId", "afterId", "limit", "search", "state"],
+  deliveryDetail: ["campaignId", "recipientId"],
   stop: ["campaignId"],
   save: [
     "campaignId",
@@ -72,6 +74,9 @@ const importFields = [
   "consentedAt",
   "firstName",
   "lastName",
+  "activityConsentedAt",
+  "activityConsentSource",
+  "activityConsentVersion",
 ];
 
 const editFields = [
@@ -150,6 +155,15 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "deliveryPage" &&
+      (("afterId" in payload && !isUUID(payload.afterId)) ||
+        ("limit" in payload && (!Number.isSafeInteger(payload.limit) ||
+          payload.limit < 1 || payload.limit > 100)) ||
+        ("search" in payload && (typeof payload.search !== "string" ||
+          payload.search.length > 254)) ||
+        ("state" in payload && (typeof payload.state !== "string" ||
+          !/^[a-z_]{1,40}$/.test(payload.state))))) ||
+    (action === "deliveryDetail" && !isUUID(payload.recipientId)) ||
     (action === "contacts" &&
       (("offset" in payload &&
         (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
