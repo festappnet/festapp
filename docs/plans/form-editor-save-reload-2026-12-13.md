@@ -22,3 +22,7 @@ The redundant large-fixture reads returned up to 116,224 and 11,177 bytes of JSO
 ## Verification
 
 With the same 180 ms injected latency, the fixed HTTP fixture acknowledged the save in 38 ms and recorded zero editor rereads. This is a local simulation of network latency. The large-fixture database work and payload figures above describe the removed reads. The save RPC still performs the same write. The navigation fixture verifies that the content element and URL are retained and the catalogue is only read at entry.
+
+## Payment settings follow-up
+
+With the payment method section open, changing the form title previously triggered a second request for the payment recipient after the form save. The settings editor now retains its loaded or pending recipient lookup when the unit, occasion, provider, connection and cash mode still match. A new context loads its recipient separately. The existing payment settings test reproduces the duplicate lookup before the change and verifies a single lookup across opening the section and saving the title afterward.
