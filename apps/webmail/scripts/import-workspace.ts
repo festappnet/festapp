@@ -5,7 +5,13 @@ import PostalMime, { decodeWords } from 'postal-mime';
 import { gmailLabels, gmailState, readArchiveMessages, type ArchiveFiles } from './mbox';
 import { parseInbound, UUID } from '../worker/mail';
 
-type Source = ArchiveFiles & { source: string; recipient: string; expectedCount?: number; archiveLabels?: string[] };
+type Source = ArchiveFiles & {
+  source: string;
+  recipient: string;
+  expectedCount?: number;
+  archiveLabels?: string[];
+  emlLabelsBySha256?: Record<string, string[]>;
+};
 type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes: Source[] };
 type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
@@ -45,6 +51,7 @@ type ArchiveMessage = {
 
 async function* readSourceMessages(base: string, source: Source, mailbox: number): AsyncGenerator<ArchiveMessage> {
   const keys = new Map<string, string>();
+  const unmatchedEmlLabels = new Set(Object.keys(source.emlLabelsBySha256 ?? {}));
   const sourceAddress = source.source.trim().toLowerCase();
   for await (const raw of readArchiveMessages(base, source)) {
     const rawSha256 = digest(raw);
@@ -52,6 +59,12 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
     const parsed = await PostalMime.parse(bytes, { maxHeadersSize: 128 * 1024, maxNestingDepth: 20 });
     const header = (name: string) => parsed.headers.find((item) => item.key === name)?.value;
     const metadataId = header('x-gm-msgid') || header('x-gmail-message-id');
+    const exportedLabels = header('x-gmail-labels');
+    const verifiedEmlLabels = source.emlLabelsBySha256?.[rawSha256];
+    if (verifiedEmlLabels) {
+      if (exportedLabels !== undefined) throw new Error(`EML schránky ${mailbox} už obsahuje zdrojové štítky.`);
+      unmatchedEmlLabels.delete(rawSha256);
+    }
     const sourceKey = digest(`${sourceAddress}\n${metadataId || rawSha256}`);
     const previous = keys.get(sourceKey);
     if (previous !== undefined) {
@@ -65,10 +78,11 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
       parsed,
       sourceKey,
       rawSha256,
-      labels: gmailLabels(decodeWords(header('x-gmail-labels') || '')),
+      labels: verifiedEmlLabels ?? gmailLabels(decodeWords(exportedLabels ?? '')),
       sourceThread: header('x-gm-thrid') || header('x-gmail-thread-id'),
     };
   }
+  if (unmatchedEmlLabels.size) throw new Error(`Zdrojové štítky schránky ${mailbox} nemají odpovídající EML.`);
 }
 
 async function readReceipts(destination: Destination, recipient: string, mailboxId: string, keys: Map<string, string>) {
@@ -90,8 +104,12 @@ async function readReceipts(destination: Destination, recipient: string, mailbox
 }
 
 // Imported Sent and Draft labels also affect recipient history. Keep annotations display-only.
+function validLabel(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value === value.trim() && value.length <= 120 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+}
+
 function isArchiveLabel(value: unknown) {
-  if (typeof value !== 'string' || !value || value !== value.trim() || value.length > 120 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) return false;
+  if (!validLabel(value)) return false;
   const state = gmailState([value]);
   return state.folder === 'archive' && state.read && !state.starred;
 }
@@ -142,6 +160,10 @@ async function run() {
     const files = [source.mbox ?? [], source.eml ?? []];
     if (files.some((paths) => !Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path.trim()))
       || files.every((paths) => paths.length === 0)) throw new Error('Schránka vyžaduje seznam souborů MBOX nebo EML.');
+    const emlLabels = source.emlLabelsBySha256;
+    if (emlLabels !== undefined && (!emlLabels || typeof emlLabels !== 'object' || Array.isArray(emlLabels) || files[0].length > 0 ||
+      Object.entries(emlLabels).some(([hash, labels]) => !/^[0-9a-f]{64}$/.test(hash) || !Array.isArray(labels) ||
+        labels.length > 100 || !labels.every(validLabel)))) throw new Error('Neplatné zdrojové štítky EML.');
     if (sourceAddress.split('@').length !== 2 || (sourceAddress.split('@')[1] !== workspaceDomain && !additional.has(sourceAddress)) ||
       !recipient.includes('@') || sourceNames.has(sourceAddress) || recipients.has(recipient)) throw new Error('Neplatné nebo duplicitní mapování schránek.');
     sourceNames.add(sourceAddress);

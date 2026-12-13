@@ -51,7 +51,7 @@ Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webm
 
 Zprávy importované z koše Gmailu zůstávají v Koši i po uplynutí běžné doby uchování. Tato lhůta začne běžet, až zprávu ve Festapp Poště znovu přesunete do Koše. Vysypáním Koše odstraníte i zprávy importované z koše Gmailu.
 
-Připravte soukromý manifest s doménou zdrojového Workspace a jednoznačnou vazbou schránek. Každý zdroj má seznam cest k částem MBOX relativně k manifestu. Jako zdroj použijte úplný export schránky. Potvrzené skupinové archivy z jiné zdrojové domény lze přidat jednotlivě přes seznam `relatedSources` a konkrétní mapování v `mailboxes`. K dispozici může být také počet očekávaných zpráv z nezávislé inventury.
+Připravte soukromý manifest s doménou zdrojového Workspace a jednoznačnou vazbou schránek. Každý zdroj má seznam cest k částem MBOX relativně k manifestu. Jako zdroj použijte úplný export schránky. Potvrzené skupinové archivy z jiné zdrojové domény lze přidat jednotlivě přes seznam `relatedSources` a konkrétní mapování v `mailboxes`. K dispozici může být také počet očekávaných zpráv z nezávislé inventury. U dílčího importu originálů použijte `eml` se seznamem souborů. Pokud originál nemá hlavičku `X-Gmail-Labels`, lze ověřené štítky zprávy z Gmailu uvést v `emlLabelsBySha256` pod SHA-256 daného souboru. Původní bajty EML zůstanou zachované.
 
 ```json
 {

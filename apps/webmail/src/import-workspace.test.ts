@@ -103,6 +103,27 @@ test('Workspace apply checks all archive counts and destinations before writing'
       ['target', 'receipts', 'target', 'receipts', 'file', 'record', 'receipts', 'file', 'record', 'receipts']);
     assert.deepEqual(JSON.parse(await readFile(recorded, 'utf8')).gmailLabels, []);
 
+    const writeEmlDelta = (sha256: string) => writeFile(manifest, JSON.stringify({
+      workspaceDomain: 'example.org',
+      mailboxes: [{ source: 'first@example.org', recipient: 'first@example.org', eml: ['first.eml'], expectedCount: 1,
+        emlLabelsBySha256: { [sha256]: ['Inbox', 'Unread', 'Starred', 'Účet'] } }],
+    }));
+    await writeFile(calls, '');
+    await writeEmlDelta('a'.repeat(64));
+    const unmatched = apply();
+    assert.equal(unmatched.status, 1, unmatched.stderr);
+    assert.match(unmatched.stderr, /nemají odpovídající EML/);
+    assert.equal(await readFile(calls, 'utf8'), '');
+
+    await writeEmlDelta(sourceHash);
+    const emlDelta = apply();
+    assert.equal(emlDelta.status, 0, emlDelta.stderr);
+    const deltaRecord = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.deepEqual([deltaRecord.folder, deltaRecord.read, deltaRecord.starred], ['inbox', false, true]);
+    assert.deepEqual(deltaRecord.gmailLabels, ['Inbox', 'Unread', 'Starred', 'Účet']);
+    assert.equal(deltaRecord.rawSha256, sourceHash);
+    assert.equal(await readFile(uploaded, 'utf8'), original);
+
     const label = 'Google Skupiny: čeká na moderaci';
     const pending = 'X-GM-THRID: 81234567890\r\n' + original;
     await writeFile(join(tmp, 'pending.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n' + pending);
