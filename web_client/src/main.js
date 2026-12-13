@@ -125,7 +125,9 @@ class Main {
 
             // 3. Init UI Components
             // UserHeader is now a web component and auto-inits via tag in HTML
-            const unitPage = new UnitPage('events-grid');
+            const eventDiscovery = AppConfig.webLink === 'https://vstupenky.online'
+                && /^\/events\/?$/.test(window.location.pathname);
+            const unitPage = new UnitPage('events-grid', { eventDiscovery });
             unitPage.init('event-search');
             FeedbackFab.init('feedback-fab');
 
