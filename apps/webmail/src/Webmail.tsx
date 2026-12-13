@@ -19,6 +19,7 @@ import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type Dra
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
+import { readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -73,8 +74,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
   const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
-  const [mailboxId, setMailboxId] = useState(link.get('mailbox') || '');
-  const [folder, setFolder] = useState<string>('inbox');
+  const [position, setPosition] = useState<MailLocation>({ mailboxId: link.get('mailbox') || '', folder: 'inbox' });
+  const { mailboxId, folder } = position;
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState(clearMessageFilters);
@@ -127,6 +128,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [context, view, organization?.admin]);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  const canSavePosition = Boolean(organization?.enabled && mailbox);
+  useEffect(() => {
+    if (canSavePosition && organizationId !== null) saveMailLocation(userId, organizationId, position);
+  }, [canSavePosition, organizationId, position, userId]);
+
   const mailboxCounts = unread?.organization === organizationId && organization?.enabled ? unread : undefined;
   const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
     (org) => org.id === item.organization && org.enabled,
@@ -166,7 +172,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       const org = matchingOrganization ?? data.organizations.at(0);
       setOrganizationId(org?.id ?? null);
       const options = data.mailboxes.filter((item) => item.organization === org?.id);
-      setMailboxId((previous) => options.find((item) => item.id === previous)?.id ?? options.at(0)?.id ?? '');
+      const saved = org?.enabled ? readMailLocation(userId, org.id) : null;
+      const standardFolders = folders().map(([name]) => name);
+      setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved));
     } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
   });
 
@@ -195,7 +203,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     setLoading(false);
   }, [navigation]);
 
-  const refreshRows = useMailRefresh(mailboxId && organization?.enabled && view === 'mail' ? navigation : null,
+  const refreshRows = useMailRefresh(mailbox && organization?.enabled && view === 'mail' ? navigation : null,
     MESSAGE_REFRESH_MS, async (signal, interactive) => {
       if (interactive) setLoading(true);
       try {
@@ -235,18 +243,20 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     } catch { /* Retry without interrupting the open conversation. */ }
   }, false);
 
+  const linkedMailboxId = mailbox?.id;
   useEffect(() => {
     const threadId = link.get('thread');
-    if (!mailboxId || mailboxId !== link.get('mailbox') || !threadId || !organization?.enabled) return;
+    if (!linkedMailboxId || linkedMailboxId !== link.get('mailbox') || !threadId || !organization?.enabled) return;
     let live = true;
-    void api.call<Message[]>('thread', { mailboxId, threadId }).then((messages) => { if (live) setThread(messages); })
+    void api.call<Message[]>('thread', { mailboxId: linkedMailboxId, threadId }).then((messages) => { if (live) setThread(messages); })
       .catch((reason) => { if (live) reportError(reason); });
     return () => { live = false; };
-  }, [api, link, mailboxId, organization?.enabled]);
+  }, [api, link, linkedMailboxId, organization?.enabled]);
 
-  function navigateFolder(next: string) {
+  function navigateFolder(next: string, nextMailboxId = mailboxId) {
     if (next !== folder) setRows([]);
-    setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
+    setPosition({ mailboxId: nextMailboxId, folder: next });
+    setView('mail'); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
     window.scrollTo(0, 0);
   }
@@ -327,9 +337,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   return <div className="desk">
     <header className="topbar" inert={modalCompose || undefined}><MailBrandLabel />
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); setMailboxId(''); navigateFolder('inbox'); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
+        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('inbox', ''); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
-          unavailable={mailboxCounts?.unavailable} change={(id) => { setMailboxId(id); navigateFolder('inbox'); }} />
+          unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
       <form className="search" onSubmit={searchMail}>
       <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
