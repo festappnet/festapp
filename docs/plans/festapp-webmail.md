@@ -78,7 +78,11 @@ Pole Komu, Kopie a Skrytá kopie nabízí adresy z nedávné historie vybrané s
 
 Potvrzené adresáty zobrazují samostatné štítky se jménem a adresou. Každý štítek jde odebrat samostatně myší, dotykem nebo klávesnicí. Více adres lze vložit najednou. Rozepsané hledání zůstává oddělené od potvrzených adresátů. Opakovaná adresa ve Skryté kopii zůstává v původním poli a nedostane se do viditelných adresátů.
 
+Našeptávání hledá jméno i samostatné příjmení bez ohledu na diakritiku a pořadí slov. U jednoznačného kontaktu z adresáře zobrazí roli správce organizace a členství v jednotce s rolí podle stávajících oprávnění přihlášeného uživatele. U adres z historie pošty se zobrazí jen poštovní údaje. Popisky rolí se nepřenášejí do konceptu ani do odeslané zprávy.
+
 Velehrad používá název AV pošta nastavený v `WEBMAIL_BRAND_NAME` na své produkční větvi. Název se promítne do přihlášení, záhlaví a titulku karty. Při psaní zůstává na desktopu dostupný seznam nebo čtená zpráva. Editor konceptu lze sbalit, obnovit, zvětšit a přesunout k levému či pravému okraji. Rozpracované koncepty mají vlastní stav a průběžné ukládání. Na mobilu se aktivní editor otevře přes celou obrazovku a sbalené koncepty jsou dostupné ze spodní lišty.
+
+Celý pruh sbaleného konceptu otevře příslušnou zprávu v její předchozí velikosti. Zvětšení a zmenšení mají odlišné ovládací prvky. Ověření pokrývá obnovení místa psaní, přepínání mezi koncepty, zvětšení dvojklikem na předmět na desktopu a dostupné cíle pro dotyk na úzkém mobilním displeji.
 
 Z barev konfigurace používá Pošta primární odstín pro tlačítka a záhlaví konceptů, akcent pro označené zprávy a teplý odstín pro upozornění. Jemný podklad a neutrální dělicí čáry pomáhají odlišit navigaci, seznam a editor. Pole, aktivní složka a klávesový fokus mají samostatně ověřený kontrast.
 

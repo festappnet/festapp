@@ -261,11 +261,19 @@
   "minimizeDraft": "Minimize draft",
   "restoreDraft": "Restore draft size",
   "expandDraft": "Expand draft",
-  "moveDraftDock": "Move draft to the other side",
+  "moveDraftLeft": "Move draft to the left",
+  "moveDraftRight": "Move draft to the right",
+  "openNamedDraft": "Open draft {subject}",
   "tooManyDraftWindows": "Four drafts are open. You can save and close one in {mailbox}.",
   "removeRecipient": "Remove {email}",
   "clearRecipientInput": "Clear unfinished recipient in {field}",
   "recipientInvalid": "Choose a contact or enter a valid email address.",
   "recipientDuplicate": "This address is already among the recipients.",
-  "recipientLimit": "A message can have up to 50 recipients."
+  "recipientLimit": "A message can have up to 50 recipients.",
+  "recipientOrganizationAdmin": "Organization administrator",
+  "recipientUnitManager": "Unit manager",
+  "recipientUnitEditor": "Editor",
+  "recipientUnitViewer": "Read only",
+  "recipientUnitMember": "Member",
+  "recipientUnitRole": "{unit} · {role}"
 }

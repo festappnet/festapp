@@ -388,13 +388,13 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         </section>)}
     </main>
     <div className={`compose-dock dock-${dockSide}${modalCompose ? ' compose-modal' : ''}`}>
-      {drafts.map(({ initial, mode }) => {
+      {drafts.map(({ initial, mode, restoreMode }) => {
         const owner = authorizedDrafts?.find(({ id }) => id === initial.mailboxId);
         if (!owner) return null;
         const key = draftKey(initial);
         const visible = owner.id === mailbox?.id && (!modalCompose || key === activeKey);
-        return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode}
-          visible={visible} modal={modalCompose && key === activeKey} moveDock={() => setDockSide((side) => side === 'right' ? 'left' : 'right')}
+        return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
+          visible={visible} modal={modalCompose && key === activeKey} dockSide={dockSide} moveDock={() => setDockSide((side) => side === 'right' ? 'left' : 'right')}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
           close={() => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
