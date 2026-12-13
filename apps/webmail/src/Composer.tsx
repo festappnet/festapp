@@ -597,8 +597,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
                 if (scheduleOpen) closeSchedule(true);
                 else setScheduleOpen(true);
               }}>
-              <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m7 10 5 5 5-5" />
+              <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+                <path d="M2 4h8L6 8z" />
               </svg>
             </button>
           </div>

@@ -93,3 +93,5 @@ Saving an address cannot recall an email already being sent. Do not create a dup
 ## Verify the result
 
 Queued for sending confirms the request. Refresh the order and check the saved contact and the relevant message's subsequent status in the history.
+
+Once the mail server confirms delivery of the current tickets to the corrected address, the red warning for failed delivery to the previous address clears. Earlier attempts remain in the email history.
