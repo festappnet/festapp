@@ -242,9 +242,15 @@ CREATE OR REPLACE FUNCTION public.assert_room_form_internal(p_form bigint)
 RETURNS void LANGUAGE plpgsql SET search_path = public, extensions AS $$
 BEGIN
     IF EXISTS (
-        SELECT 1 FROM public.form_fields f
-        JOIN eshop.products p ON p.product_type = f.product_type AND NOT p.is_hidden
-        WHERE f.form = p_form AND NOT f.is_hidden AND public.room_product_requires_answer_internal(p.id)
+        WITH linked_pools AS MATERIALIZED (
+            SELECT DISTINCT c.inventory_pool
+            FROM public.form_fields f
+            JOIN eshop.products p ON p.product_type = f.product_type AND NOT p.is_hidden
+            JOIN eshop.product_inventory_contexts pic ON pic.product = p.id AND pic.quantity > 0
+            JOIN public.inventory_contexts c ON c.id = pic.inventory_context
+            WHERE f.form = p_form AND NOT f.is_hidden
+        )
+        SELECT 1 FROM linked_pools WHERE public.room_rules_apply_to_pool_internal(inventory_pool)
     ) AND (SELECT count(*) FROM public.form_fields
            WHERE form = p_form AND type = 'sex' AND is_ticket_field AND NOT is_hidden) <> 1
     THEN

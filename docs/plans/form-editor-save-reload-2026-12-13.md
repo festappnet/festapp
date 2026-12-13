@@ -26,3 +26,9 @@ With the same 180 ms injected latency, the fixed HTTP fixture acknowledged the s
 ## Payment settings follow-up
 
 With the payment method section open, changing the form title previously triggered a second request for the payment recipient after the form save. The settings editor now retains its loaded or pending recipient lookup when the unit, occasion, provider, connection and cash mode still match. A new context loads its recipient separately. The existing payment settings test reproduces the duplicate lookup before the change and verifies a single lookup across opening the section and saving the title afterward.
+
+## Room capacity check inside the save
+
+Profiling the same large fixture identified repeated room eligibility checks while validating the form. The save now gathers distinct inventory pools from visible products and fields and checks each pool at most once. Room forms still require exactly one visible ticket field for sex when an applicable pool is present.
+
+A paired benchmark alternated the original and updated room checks 36 times each on the same local form with 80 additional fields and 250 products. The check's median dropped from 165.433 ms to 0.190 ms, and p95 from 576.530 ms to 0.851 ms. These timings isolate the room check. Complete save timings varied under workstation load, so they do not establish an end-to-end speedup estimate.

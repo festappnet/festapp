@@ -2517,6 +2517,19 @@
           "public.can_open_unit_newsletters(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261213042000_form_room_guard_batch.sql",
+      "active": true,
+      "header": "-- Check each inventory pool linked to the form once during authoring.",
+      "sources": [
+        "inventory/room_capacity.sql"
+      ],
+      "selectors": {
+        "inventory/room_capacity.sql": [
+          "assert_room_form_internal"
+        ]
+      }
     }
   ]
 }
