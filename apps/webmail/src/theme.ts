@@ -1,12 +1,11 @@
 const color = /^#[0-9a-f]{6}$/i;
 
-function contrastText(background: string) {
+function luminance(background: string) {
   const [red, green, blue] = background.slice(1).match(/../g)!.map((pair) => {
     const channel = parseInt(pair, 16) / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  return luminance > 0.179 ? 'CanvasText' : 'Canvas';
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 export function readMailPalette(palette: unknown) {
@@ -21,7 +20,9 @@ export function mailTheme(palette: unknown): Record<string, string> | null {
   const colors = readMailPalette(palette);
   if (!colors) return null;
   const { primary, accent, tint, focus, background } = colors;
-  const onPrimary = contrastText(primary);
+  const primaryLuminance = luminance(primary);
+  const onPrimary = primaryLuminance > 0.179 ? 'CanvasText' : 'Canvas';
+  const visibleFocus = luminance(focus) <= 0.2 ? focus : primaryLuminance <= 0.2 ? primary : 'CanvasText';
   return {
     '--mail-primary': primary,
     '--mail-on-primary': onPrimary,
@@ -30,6 +31,7 @@ export function mailTheme(palette: unknown): Record<string, string> | null {
     '--mail-accent': accent,
     '--mail-tint': tint,
     '--mail-focus': focus,
+    '--mail-visible-focus': visibleFocus,
     ...(background ? { '--mail-background': background } : {}),
   };
 }
