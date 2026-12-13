@@ -38,17 +38,19 @@ BEGIN
   RETURN public.webmail_recipient_suggestions_internal(box,b.organization,contact_query);
  END IF;
  -- Serialize authorization changes with writes, including toggling an organization off.
- IF p_action NOT IN ('list','get','thread','attachment_scope') THEN
+ IF p_action NOT IN ('list','list_snapshot','get','thread','attachment_scope') THEN
   PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization
    WHERE x.id=box FOR SHARE OF s;
   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
   IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
  END IF;
  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
- IF p_action IN ('list','thread') THEN
-  SELECT coalesce(jsonb_agg(v.item ORDER BY v.changed_at DESC,v.id),'[]') INTO result FROM (
+ IF p_action IN ('list','list_snapshot','thread') THEN
+  -- Materialize just the requested page. The unread aggregate shares its MVCC snapshot
+  -- but is independent of page, folder and filters. Never project full mail for counts.
+  WITH page AS (
    SELECT x.id,x.changed_at,public.webmail_item_internal(x,who) item FROM mail.webmail_items x
-   WHERE x.mailbox=box AND x.deleted_at IS NULL AND (p_action='list' OR x.thread_id=(p_data->>'threadId')::uuid)
+   WHERE x.mailbox=box AND x.deleted_at IS NULL AND (p_action<>'thread' OR x.thread_id=(p_data->>'threadId')::uuid)
     AND (p_action='thread' OR new_folder IS NULL OR public.webmail_item_internal(x,who)->>'folder'=new_folder)
     AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
@@ -57,7 +59,25 @@ BEGIN
     AND (NOT coalesce((p_data->>'hasAttachments')::boolean,false) OR jsonb_array_length(x.content->'attachments')>0)
    ORDER BY x.changed_at DESC,x.id LIMIT greatest(1,least(coalesce((p_data->>'limit')::int,200),500))
     OFFSET greatest(0,(p_data->>'offset')::int)
-  ) v;
+  ), messages AS (
+   SELECT coalesce(jsonb_agg(v.item ORDER BY v.changed_at DESC,v.id),'[]') AS items FROM page v
+  )
+  SELECT CASE WHEN p_action<>'list_snapshot' THEN messages.items ELSE
+   jsonb_build_object('rows',messages.items,'inboxUnread',(
+    SELECT jsonb_agg(jsonb_build_object('mailboxId',counts.mailbox,'count',counts.unread) ORDER BY counts.mailbox)
+    FROM (
+     SELECT m.mailbox,count(x.id) FILTER (
+       WHERE NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
+     ) AS unread
+     FROM mail.webmail_members m JOIN mail.webmail_boxes other ON other.id=m.mailbox
+     LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder='inbox' AND x.deleted_at IS NULL
+     LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=who
+     WHERE other.organization=b.organization AND m.actor=who AND public.can_read_webmail(m.mailbox,who)
+     GROUP BY m.mailbox
+    ) counts
+   )) END INTO result FROM messages
+  WHERE public.can_read_webmail(box,who);
+  IF NOT FOUND THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
   RETURN result;
  ELSIF p_action='empty_trash' THEN
   IF NOT public.can_manage_webmail(box,who) THEN RAISE EXCEPTION 'webmail_manage_denied'; END IF;
@@ -132,9 +152,23 @@ BEGIN
   SELECT * INTO STRICT i FROM mail.webmail_items WHERE mailbox=box AND id=item_id AND deleted_at IS NULL;
   RETURN public.webmail_item_internal(i,who);
  END IF;
- IF p_action NOT IN ('save','send','cancel') OR item_id IS NULL THEN RAISE EXCEPTION 'webmail_invalid_action'; END IF;
+ IF p_action NOT IN ('save','send','cancel','discard_draft') OR item_id IS NULL THEN RAISE EXCEPTION 'webmail_invalid_action'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(box::text||item_id,0));
  SELECT * INTO i FROM mail.webmail_items WHERE mailbox=box AND id=item_id FOR UPDATE;
+ IF p_action='discard_draft' THEN
+  expected:=(p_data->>'revision')::int;
+  IF i.id IS NULL OR i.deleted_at IS NOT NULL THEN RETURN jsonb_build_object('conflict',true,'current',NULL); END IF;
+  IF i.author IS DISTINCT FROM who THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
+  -- Retry a lost response without extending retention or repeating the move.
+  IF i.kind='draft' AND i.folder='trash' AND expected>0 AND i.revision-1=expected
+   THEN RETURN '{"ok":true}'; END IF;
+  IF i.kind<>'draft' OR i.folder<>'drafts' OR expected IS DISTINCT FROM i.revision OR expected<1 THEN
+   RETURN jsonb_build_object('conflict',true,'current',public.webmail_item_internal(i,who));
+  END IF;
+  UPDATE mail.webmail_items SET folder='trash',trashed_at=clock_timestamp(),revision=revision+1
+   WHERE mailbox=box AND id=item_id;
+  RETURN '{"ok":true}';
+ END IF;
  IF i.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'webmail_missing_item'; END IF;
  expected:=(p_data->>'revision')::int;
  IF p_action='save' THEN

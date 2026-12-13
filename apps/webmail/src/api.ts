@@ -61,7 +61,7 @@ export class MailApi {
     const result = await (signal ? request.abortSignal(signal) : request);
     if (result.error) {
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(m.permissionsChanged);
-      if (result.error.code === '42501') throw new MailError(m.permissionDenied);
+      if (result.error.code === '42501' || result.error.message === 'webmail_access_denied') throw new MailError(m.permissionDenied);
       if (result.error.code === '23505') throw new MailError(m.alreadyExists);
       if (result.error.code === '22023') throw new MailError(m.invalidInput);
       throw new MailError(m.operationFailed);

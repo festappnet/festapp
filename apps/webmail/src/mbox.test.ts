@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { gmailLabels, gmailState, readMbox } from '../scripts/mbox';
+import { gmailLabels, gmailState, readArchiveMessages, readMbox } from '../scripts/mbox';
 
 test('export preserves mail bytes, mbox escaping, and Gmail label state', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'festapp-mbox-'));
@@ -23,5 +23,23 @@ test('export preserves mail bytes, mbox escaping, and Gmail label state', async 
     assert.deepEqual(labels, ['Inbox', 'Unread', 'event, old']);
     assert.deepEqual(gmailState(labels), { folder: 'inbox', read: false, starred: false });
     assert.deepEqual(gmailState(['Sent', 'Starred']), { folder: 'sent', read: true, starred: true });
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+});
+
+test('imports standalone originals together with MBOX while preserving exact MIME', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'festapp-export-'));
+  try {
+    const archived = Buffer.from('Subject: Doručená zpráva\n\nText\n');
+    const original = Buffer.concat([Buffer.from(
+      'Subject: Archivní příloha\r\nMIME-Version: 1.0\r\nContent-Type: application/octet-stream\r\n\r\n'),
+      Buffer.from([0xe9, 0x81, 13, 10])]);
+    await writeFile(join(tmp, 'messages.mbox'), Buffer.concat([
+      Buffer.from('From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n'), archived]));
+    await writeFile(join(tmp, 'original.eml'), original);
+    assert.deepEqual(await Array.fromAsync(readArchiveMessages(tmp, { mbox: ['messages.mbox'], eml: ['original.eml'] })),
+      [archived, original]);
+    assert.deepEqual(await Array.fromAsync(readArchiveMessages(tmp, { eml: ['original.eml'] })), [original]);
+    await writeFile(join(tmp, 'empty.eml'), '');
+    await assert.rejects(Array.fromAsync(readArchiveMessages(tmp, { eml: ['empty.eml'] })), /Empty EML/);
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });

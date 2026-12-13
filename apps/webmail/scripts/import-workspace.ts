@@ -2,12 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import PostalMime, { decodeWords } from 'postal-mime';
-import { gmailLabels, gmailState, readMbox } from './mbox';
+import { gmailLabels, gmailState, readArchiveMessages, type ArchiveFiles } from './mbox';
 import { parseInbound, UUID } from '../worker/mail';
 
-type Source = { source: string; recipient: string; mbox: string[]; expectedCount?: number };
+type Source = ArchiveFiles & { source: string; recipient: string; expectedCount?: number };
 type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes: Source[] };
-type Receipt = { sourceKey: string; rawSha256: string; id: string; purged?: boolean };
+type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
 class Destination {
@@ -33,6 +33,84 @@ class Destination {
   }
 }
 
+type ArchiveMessage = {
+  sourceKey: string;
+  rawSha256: string;
+  raw: Buffer;
+  bytes: ArrayBuffer;
+  parsed: Awaited<ReturnType<typeof PostalMime.parse>>;
+  labels: string[];
+  sourceThread?: string;
+};
+
+async function* readSourceMessages(base: string, source: Source, mailbox: number): AsyncGenerator<ArchiveMessage> {
+  const keys = new Map<string, string>();
+  const sourceAddress = source.source.trim().toLowerCase();
+  for await (const raw of readArchiveMessages(base, source)) {
+    const rawSha256 = digest(raw);
+    const bytes = Uint8Array.from(raw).buffer;
+    const parsed = await PostalMime.parse(bytes, { maxHeadersSize: 128 * 1024, maxNestingDepth: 20 });
+    const header = (name: string) => parsed.headers.find((item) => item.key === name)?.value;
+    const metadataId = header('x-gm-msgid') || header('x-gmail-message-id');
+    const sourceKey = digest(`${sourceAddress}\n${metadataId || rawSha256}`);
+    const previous = keys.get(sourceKey);
+    if (previous !== undefined) {
+      if (previous !== rawSha256) throw new Error(`Dvě různé verze zprávy v exportu schránky ${mailbox}.`);
+      continue;
+    }
+    keys.set(sourceKey, rawSha256);
+    yield {
+      raw,
+      bytes,
+      parsed,
+      sourceKey,
+      rawSha256,
+      labels: gmailLabels(decodeWords(header('x-gmail-labels') || '')),
+      sourceThread: header('x-gm-thrid') || header('x-gmail-thread-id'),
+    };
+  }
+}
+
+async function readReceipts(destination: Destination, recipient: string, mailboxId: string, keys: Map<string, string>) {
+  const verified = new Set<string>();
+  let conflicts = 0;
+  const all = [...keys.keys()];
+  for (let offset = 0; offset < all.length; offset += 400) {
+    const sourceKeys = all.slice(offset, offset + 400);
+    const receipts = await destination.send<Receipt[]>('receipts', { recipient, sourceKeys });
+    const matches = new Map(receipts.map((receipt) => [receipt.sourceKey, receipt]));
+    for (const key of sourceKeys) {
+      const receipt = matches.get(key);
+      if (!receipt) continue;
+      if (receipt.mailboxId === mailboxId && receipt.rawSha256 === keys.get(key) && !receipt.purged) verified.add(key);
+      else conflicts++;
+    }
+  }
+  return { verified, conflicts };
+}
+
+async function writeMessage(destination: Destination, recipient: string, mailboxId: string, message: ArchiveMessage) {
+  const { raw, bytes, parsed, labels, sourceKey, rawSha256, sourceThread } = message;
+  const state = gmailState(labels);
+  const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
+  const transportDigest = digest(`workspace:${sourceKey}`);
+  const prefix = `mail/${mailboxId}/incoming/${transportDigest}/${randomUUID()}`;
+  const rawKey = `${prefix}/original.eml`;
+  await destination.file(recipient, rawKey, raw, rawSha256);
+  const files = [];
+  for (const attachment of attachments) {
+    const { content, digest: sha256, ...fields } = attachment;
+    const id = randomUUID();
+    const key = `${prefix}/attachments/${id}`;
+    await destination.file(recipient, key, Buffer.from(content), sha256);
+    files.push({ ...fields, id, key, sha256 });
+  }
+  return destination.send<{ id?: string; duplicate?: boolean; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId,
+    bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],
+    recipient, rawKey, rawSize: raw.length, rawSha256, digest: transportDigest, sourceKey,
+    sourceThread, gmailLabels: labels, attachments: files });
+}
+
 async function run() {
   const [filename, mode] = process.argv.slice(2);
   if (!filename || !['--inventory', '--apply', '--check'].includes(mode)) throw new Error('Použití: import:workspace manifest.json --inventory|--apply|--check');
@@ -43,91 +121,81 @@ async function run() {
   const token = process.env.WEBMAIL_IMPORT_TOKEN;
   if (mode !== '--inventory' && (!origin || !token || !origin.startsWith('https://'))) throw new Error('Nastavte HTTPS cíl a chráněný importní token.');
   const destination = origin && token && mode !== '--inventory' ? new Destination(new URL(origin), token) : null;
+  const base = dirname(resolve(filename));
   const additional = new Set((manifest.relatedSources ?? []).map((source) => source.trim().toLowerCase()));
   const sourceNames = new Set<string>();
   const recipients = new Set<string>();
   for (const source of manifest.mailboxes) {
     const sourceAddress = source.source.trim().toLowerCase();
     const recipient = source.recipient.trim().toLowerCase();
+    const files = [source.mbox ?? [], source.eml ?? []];
+    if (files.some((paths) => !Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path.trim()))
+      || files.every((paths) => paths.length === 0)) throw new Error('Schránka vyžaduje seznam souborů MBOX nebo EML.');
     if (sourceAddress.split('@').length !== 2 || (sourceAddress.split('@')[1] !== workspaceDomain && !additional.has(sourceAddress)) ||
-      !recipient.includes('@') || !source.mbox.length || sourceNames.has(sourceAddress) || recipients.has(recipient)) throw new Error('Neplatné nebo duplicitní mapování schránek.');
+      !recipient.includes('@') || sourceNames.has(sourceAddress) || recipients.has(recipient)) throw new Error('Neplatné nebo duplicitní mapování schránek.');
     sourceNames.add(sourceAddress);
     recipients.add(recipient);
   }
-  let errors = 0;
+
+  const inventories = [];
   for (const [index, source] of manifest.mailboxes.entries()) {
     const mailbox = index + 1;
     const recipient = source.recipient.trim().toLowerCase();
-    const sourceAddress = source.source.trim().toLowerCase();
-    const base = dirname(resolve(filename));
-    const target = await destination?.send<{ mailboxId: string; mailboxQuotaBytes?: number; usedBytes?: number } | null>('target', { recipient });
-    if (destination && (!target || !UUID.test(target.mailboxId))) throw new Error(`Cíl schránky ${mailbox} nebyl nalezen.`);
     const keys = new Map<string, string>();
-    const counts: Record<string, number> = {};
+    const folders: Record<string, number> = {};
     let rawBytes = 0;
     let attachmentBytes = 0;
-    let imported = 0;
-    let verified = 0;
-    for (const part of source.mbox) {
-      for await (const raw of readMbox(resolve(base, part))) {
-        const rawSha256 = digest(raw);
-        const bytes = Uint8Array.from(raw).buffer;
-        const parsed = await PostalMime.parse(bytes, { maxHeadersSize: 128 * 1024, maxNestingDepth: 20 });
-        const header = (name: string) => parsed.headers.find((item) => item.key === name)?.value;
-        const labels = gmailLabels(decodeWords(header('x-gmail-labels') || ''));
-        const metadataId = header('x-gm-msgid') || header('x-gmail-message-id');
-        const sourceKey = digest(`${sourceAddress}\n${metadataId || rawSha256}`);
-        if (keys.has(sourceKey)) {
-          if (keys.get(sourceKey) !== rawSha256) throw new Error(`Dvě různé verze zprávy v exportu schránky ${mailbox}.`);
-          continue;
-        }
-        keys.set(sourceKey, rawSha256);
-        const state = gmailState(labels);
-        counts[state.folder] = (counts[state.folder] || 0) + 1;
-        rawBytes += raw.length;
-        attachmentBytes += parsed.attachments.reduce((sum, item) => sum + (item.content as ArrayBuffer).byteLength, 0);
-        if (mode !== '--apply' || !destination || !target) continue;
-        const existing = await destination.send<Receipt[]>('receipts', { recipient, sourceKeys: [sourceKey] });
-        if (existing.length) {
-          if (existing[0].rawSha256 !== rawSha256 || existing[0].purged) throw new Error(`Neshoda s dřívějším importem schránky ${mailbox}.`);
-          continue;
-        }
-        const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
-        const transportDigest = digest(`workspace:${sourceKey}`);
-        const prefix = `mail/${target.mailboxId}/incoming/${transportDigest}/${randomUUID()}`;
-        const rawKey = `${prefix}/original.eml`;
-        await destination.file(recipient, rawKey, raw, rawSha256);
-        const files = [];
-        for (const attachment of attachments) {
-          const { content, digest: sha256, ...fields } = attachment;
-          const id = randomUUID();
-          const key = `${prefix}/attachments/${id}`;
-          await destination.file(recipient, key, Buffer.from(content), sha256);
-          files.push({ ...fields, id, key, sha256 });
-        }
-        const result = await destination.send<{ id?: string; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId: target.mailboxId,
-          bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],
-          recipient, rawKey, rawSize: raw.length, rawSha256, digest: transportDigest, sourceKey,
-          sourceThread: header('x-gm-thrid') || header('x-gmail-thread-id'), gmailLabels: labels, attachments: files });
-        if (!result.id || result.quotaExceeded) throw new Error(`Zprávu ve schránce ${mailbox} nelze uložit. Prověřte kvótu a audit importu.`);
-        imported++;
-      }
+    for await (const item of readSourceMessages(base, source, mailbox)) {
+      keys.set(item.sourceKey, item.rawSha256);
+      const { folder } = gmailState(item.labels);
+      folders[folder] = (folders[folder] || 0) + 1;
+      rawBytes += item.raw.length;
+      attachmentBytes += item.parsed.attachments.reduce((sum, attachment) => sum + (attachment.content as ArrayBuffer).byteLength, 0);
     }
-    if (destination) {
-      const all = [...keys.keys()];
-      for (let offset = 0; offset < all.length; offset += 400) {
-        const batch = all.slice(offset, offset + 400);
-        const receipts = await destination.send<Receipt[]>('receipts', { recipient, sourceKeys: batch });
-        const matches = new Map(receipts.map((receipt) => [receipt.sourceKey, receipt]));
-        verified += batch.filter((key) => {
-          const receipt = matches.get(key);
-          return receipt && receipt.rawSha256 === keys.get(key) && !receipt.purged;
-        }).length;
-      }
-      if (verified !== keys.size) errors++;
+    const expected = source.expectedCount;
+    const summary = { mailbox, messages: keys.size, expected, folders, rawBytes, attachmentBytes, imported: 0, verified: 0 };
+    if (mode === '--apply' && expected !== undefined && expected !== keys.size) {
+      throw new Error(`Neshoda počtu zpráv ve schránce ${mailbox}: očekáváno ${expected}, v exportu ${keys.size}.`);
     }
-    if (source.expectedCount !== undefined && source.expectedCount !== keys.size) errors++;
-    console.log(JSON.stringify({ mailbox, messages: keys.size, expected: source.expectedCount, folders: counts, rawBytes, attachmentBytes, imported, verified }));
+    inventories.push({ source, recipient, keys, summary });
+  }
+
+  let errors = 0;
+  const targets = new Map<number, { mailboxId: string; verified: Set<string> }>();
+  if (destination) {
+    for (const { recipient, keys, summary } of inventories) {
+      const target = await destination.send<{ mailboxId: string } | null>('target', { recipient });
+      if (!target || !UUID.test(target.mailboxId)) throw new Error(`Cíl schránky ${summary.mailbox} nebyl nalezen.`);
+      const { verified, conflicts } = await readReceipts(destination, recipient, target.mailboxId, keys);
+      if (mode === '--apply' && conflicts) {
+        throw new Error(`Neshoda s dřívějším importem schránky ${summary.mailbox}.`);
+      }
+      targets.set(summary.mailbox, { mailboxId: target.mailboxId, verified });
+    }
+  }
+
+  for (const { source, recipient, keys, summary } of inventories) {
+    const target = targets.get(summary.mailbox);
+    if (mode === '--apply' && destination && target) {
+      const alreadyImported = target.verified;
+      let seen = 0;
+      for await (const item of readSourceMessages(base, source, summary.mailbox)) {
+        if (keys.get(item.sourceKey) !== item.rawSha256) throw new Error(`Export schránky ${summary.mailbox} se od kontroly změnil.`);
+        seen++;
+        if (alreadyImported.has(item.sourceKey)) continue;
+        const result = await writeMessage(destination, recipient, target.mailboxId, item);
+        if (!result.id || result.quotaExceeded) {
+          throw new Error(`Zprávu ve schránce ${summary.mailbox} nelze uložit. Prověřte kvótu a audit importu.`);
+        }
+        if (!result.duplicate) summary.imported++;
+      }
+      if (seen !== keys.size) throw new Error(`Export schránky ${summary.mailbox} se od kontroly změnil.`);
+      summary.verified = (await readReceipts(destination, recipient, target.mailboxId, keys)).verified.size;
+    } else if (target) summary.verified = target.verified.size;
+
+    if (destination && summary.verified !== keys.size) errors++;
+    if (summary.expected !== undefined && summary.expected !== keys.size) errors++;
+    console.log(JSON.stringify(summary));
   }
   if (errors) throw new Error(`Při porovnání exportu a importu zůstalo ${errors} neshod.`);
 }

@@ -177,6 +177,54 @@ BEGIN
    THEN RAISE EXCEPTION 'membership revocation scope or audit'; END IF;
   PERFORM public.webmail('member',params||jsonb_build_object('userId',first_actor));
   IF NOT public.can_read_webmail(box,first_actor) THEN RAISE EXCEPTION 'explicit cross-organization membership'; END IF;
+  -- Isolate synthetic pagination and race fixtures from the delivery and quota assertions below.
+  DECLARE snapshot jsonb; edit jsonb; stale jsonb; move jsonb; discarded_at timestamptz;
+  BEGIN
+   PERFORM public.webmail('mailbox',params||jsonb_build_object('name','Private','address','private@'||domain_name));
+   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'folder','inbox'));
+   INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content,deleted_at)
+    SELECT box,gen_random_uuid(),gen_random_uuid(),'received','inbox',
+     CASE WHEN n=52 THEN '{"initialRead":true}'::jsonb ELSE '{"initialRead":false}'::jsonb END,
+     CASE WHEN n=53 THEN now() END FROM generate_series(1,53) n;
+   snapshot:=public.webmail('list_snapshot',params||'{"folder":"archive","offset":4,"limit":1,"unread":true}');
+   IF snapshot->'rows' IS DISTINCT FROM '[]'::jsonb OR snapshot->'inboxUnread' IS DISTINCT FROM
+    jsonb_build_array(jsonb_build_object('mailboxId',box,'count',51))
+    THEN RAISE EXCEPTION 'inbox count affected by page, filters, initial state, deletion or implicit admin access'; END IF;
+   edit:=public.webmail('save',params||jsonb_build_object('id',gen_random_uuid(),'revision',0,'from',address));
+   PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
+   PERFORM set_config('request.jwt.claims',first_claims::text,true);
+   snapshot:=public.webmail('list_snapshot',params||'{"folder":"inbox","limit":1}');
+   IF snapshot->'rows' IS DISTINCT FROM public.webmail('list',params||'{"folder":"inbox","limit":1}')
+    OR snapshot->'inboxUnread' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('mailboxId',box,'count',52))
+    THEN RAISE EXCEPTION 'personal read flags, tenant isolation or list compatibility'; END IF;
+   snapshot:=public.webmail('list_snapshot',jsonb_build_object('mailboxId',first_box,'organization',org));
+   IF jsonb_array_length(snapshot->'inboxUnread')<>2 OR NOT snapshot->'inboxUnread' @> jsonb_build_array(
+    jsonb_build_object('mailboxId',first_box,'count',0),jsonb_build_object('mailboxId',second_box,'count',0))
+    THEN RAISE EXCEPTION 'readable sibling counts or selected organization spoofing'; END IF;
+   BEGIN
+    PERFORM public.webmail('discard_draft',edit);
+    RAISE EXCEPTION 'other author discarded draft';
+   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+   PERFORM set_config('request.jwt.claim.sub',person::text,true);
+   PERFORM set_config('request.jwt.claims',claims::text,true);
+   stale:=edit;
+   edit:=public.webmail('save',edit||'{"text":"Updated"}');
+   IF public.webmail('discard_draft',stale)->'current' IS DISTINCT FROM edit
+    OR public.webmail('discard_draft',edit-'revision')->'current' IS DISTINCT FROM edit
+    THEN RAISE EXCEPTION 'stale or absent discard revision accepted'; END IF;
+   IF public.webmail('discard_draft',edit) IS DISTINCT FROM '{"ok":true}'::jsonb THEN RAISE EXCEPTION 'discard failed'; END IF;
+   SELECT trashed_at INTO discarded_at FROM mail.webmail_items WHERE mailbox=box AND id=(edit->>'id')::uuid;
+   IF discarded_at IS NULL OR public.webmail('discard_draft',edit) IS DISTINCT FROM '{"ok":true}'::jsonb
+    OR public.webmail('save',edit)#>>'{current,folder}' IS DISTINCT FROM 'trash'
+    THEN RAISE EXCEPTION 'discard retry or stale autosave after discard'; END IF;
+   IF NOT EXISTS (SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(edit->>'id')::uuid
+    AND trashed_at=discarded_at AND revision=3) THEN RAISE EXCEPTION 'retry changed retention or revision'; END IF;
+   move:=params||jsonb_build_object('ids',jsonb_build_array(edit->>'id'),'folder','inbox');
+   PERFORM public.webmail('update',move);
+   IF NOT public.webmail('discard_draft',edit) @> '{"conflict":true,"current":{"folder":"drafts","text":"Updated","revision":4}}'::jsonb
+    THEN RAISE EXCEPTION 'retry discarded a restored draft'; END IF;
+   RAISE SQLSTATE 'Z0001';
+  EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
   -- One live Auth session switches A -> B -> another organization -> A.
   PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
   PERFORM set_config('request.jwt.claims',first_claims::text,true);
@@ -286,6 +334,8 @@ BEGIN
  msg:=public.webmail('save',msg||'{"text":"Hello"}');
  IF msg->>'revision'<>'2' THEN RAISE EXCEPTION 'draft revision failed'; END IF;
  sent:=public.webmail('send',msg||jsonb_build_object('sendAt',now()+interval '1 day'));
+ IF public.webmail('discard_draft',sent)->>'conflict' IS DISTINCT FROM 'true'
+  THEN RAISE EXCEPTION 'discard moved scheduled mail'; END IF;
  PERFORM public.webmail('send',msg);
  IF (SELECT count(*) FROM mail.webmail_deliveries WHERE mailbox=box)<>2 OR sent->>'status' IS DISTINCT FROM 'scheduled'
   OR public.webmail('save',msg)->>'conflict' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'duplicate send or stale autosave'; END IF;
