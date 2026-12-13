@@ -20,7 +20,29 @@ const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', '
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
+function makePdf() {
+  const contents = (text) => {
+    const body = `BT /F1 20 Tf 44 120 Td (${text}) Tj ET\n`;
+    return `<< /Length ${body.length} >>\nstream\n${body}endstream`;
+  };
+  const page = (stream) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 180] /Resources << /Font << /F1 7 0 R >> >> /Contents ${stream} 0 R >>`;
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+    page(4), contents('Program a registrace'), page(6), contents('Program pro hosty'), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let document = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = document.length;
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  return Buffer.from(`${document}xref\n0 8\n0000000000 65535 f \n${offsets.map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${document.length}\n%%EOF\n`);
+}
+const previewFiles = [
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', bytes: makePdf() },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e651', name: 'poznámka.txt', bytes: Buffer.from('Registrace začíná v devět.\n<script>window.fixturePreviewScript = true</script>') },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'značka.png', bytes: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRjUAAAAASUVORK5CYII=', 'base64') },
+];
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -73,9 +95,12 @@ const server = createServer(async (request, response) => {
       return json(response, requiresMfa && request.headers.authorization !== `Bearer ${verifiedToken}` ? 'mfa_required' : 'allowed');
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
-      const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
-      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/pdf' });
-      return response.end(upload?.contents ?? '%PDF-fixture');
+      const attachmentId = pathname.split('/').at(-1);
+      const upload = uploads.find((item) => item.attachment.id === attachmentId);
+      const contents = upload?.contents ?? previewFiles.find(({ id }) => id === attachmentId)?.bytes;
+      if (!contents) return json(response, { error: 'missing_attachment' }, 404);
+      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/octet-stream', 'content-length': String(contents.length) });
+      return response.end(contents);
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'POST') {
       const contents = Buffer.concat(await Array.fromAsync(request));
@@ -118,7 +143,7 @@ const server = createServer(async (request, response) => {
     if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
     const path = pathname === '/' ? join(dist, 'index.html') : asset;
     const ext = path.split('.').at(-1);
-    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
     const content = await readFile(path).catch(() => undefined);
     if (!content) return json(response, {}, 404);
     response.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
@@ -165,6 +190,40 @@ try {
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    assert.equal(await page.locator('table.message-list').count(), 0);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-zprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: /^program\.pdf/ }).click();
+    const pdfDialog = page.getByRole('dialog', { name: 'program.pdf' });
+    await pdfDialog.getByRole('img', { name: 'Strana 1 z 2' }).waitFor();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.pdf-preview canvas');
+      return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0;
+    });
+    await pdfDialog.getByRole('button', { name: 'Další' }).click();
+    await pdfDialog.getByRole('img', { name: 'Strana 2 z 2' }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await page.keyboard.press('Escape');
+    await pdfDialog.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: /^program\.pdf/ }).evaluate((element) => element === document.activeElement), true);
+    await page.getByRole('button', { name: /^poznámka\.txt/ }).click();
+    const textDialog = page.getByRole('dialog', { name: 'poznámka.txt' });
+    await textDialog.getByText('Registrace začíná v devět.', { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
+    await textDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: /^pozvánka\.html/ }).click();
+    const unsafeDialog = page.getByRole('dialog', { name: 'pozvánka.html' });
+    await unsafeDialog.getByText('Tento formát v prohlížeči otevřít nejde.', { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
+    await unsafeDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: /^značka\.png/ }).click();
+    const imageDialog = page.getByRole('dialog', { name: 'značka.png' });
+    await imageDialog.getByRole('img', { name: 'značka.png' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.attachment-preview-body img')?.naturalWidth === 1);
+    await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
+    await page.locator('table.message-list').waitFor();
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const releaseFile = Promise.withResolvers();
     const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
     await page.route(forwardFile, async (route) => {
@@ -184,7 +243,7 @@ try {
     await switcher.selectOption(second.id);
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('button', { name: 'Přeposlat' }).click();
-    await page.getByText('program.pdf', { exact: true }).waitFor();
+    await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
