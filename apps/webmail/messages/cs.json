@@ -261,6 +261,8 @@
   "attachFiles": "Přiložit soubory",
   "sendLater": "Odeslat později",
   "scheduleDate": "Datum a čas odeslání",
+  "scheduleTomorrow": "Zítra v 9:00",
+  "scheduleFuture": "Vyberte datum a čas v budoucnosti.",
   "platform_mail_title": "Pošta",
   "platform_mail_enabled": "Povolit webmail organizace",
   "platform_mail_user_access": "Uživatelé a přístup ke schránkám",
