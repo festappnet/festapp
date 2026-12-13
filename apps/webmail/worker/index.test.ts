@@ -43,6 +43,51 @@ test('public config does not leak service credentials and invalid storage auth f
   assert.equal(protectedFile.status, 403);
 });
 
+test('authenticated inline upload validates scope, records metadata and stores the original bytes', async (t) => {
+  const image = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  let recorded: { id: string; cid: string } | undefined;
+  const env = {
+    SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public', WEBMAIL_TRANSPORT_TOKEN: 'service-secret',
+    MAIL: { async put(key: string, value: ArrayBuffer) {
+      assert.equal(key, `mail/${box}/uploads/${recorded?.id}`);
+      assert.deepEqual(new Uint8Array(value), image);
+    } },
+  } as unknown as Parameters<typeof worker.fetch>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('user-agent'), 'Festapp-Webmail-Worker/1.0');
+    if (url.pathname === '/auth/v1/user') {
+      assert.equal(headers.get('authorization'), 'Bearer session');
+      return Response.json({ id: item });
+    }
+    if (url.pathname === '/rest/v1/rpc/webmail') {
+      assert.equal(headers.get('authorization'), 'Bearer session');
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        p_action: 'attachment_scope', p_data: { mailboxId: box, write: true, size: image.length },
+      });
+      return Response.json({ ok: true });
+    }
+    assert.equal(url.pathname, '/functions/v1/webmail-transport/webmail_register_upload');
+    assert.equal(headers.get('authorization'), 'Bearer service-secret');
+    const { p_data } = JSON.parse(String(init.body));
+    assert.equal(p_data.mailboxId, box);
+    assert.equal(p_data.userId, item);
+    assert.equal(p_data.type, 'image/png');
+    assert.equal(p_data.size, image.length);
+    recorded = p_data;
+    return Response.json({ ok: true });
+  });
+  const request = new Request(`https://mail.example.org/mail-api/files/${box}?name=detail.png&inline=1`, {
+    method: 'POST', headers: { authorization: 'Bearer session', 'content-length': String(image.length) }, body: image,
+  }) as Parameters<typeof worker.fetch>[0];
+  const result = await worker.fetch(request, env);
+  assert.equal(result.status, 201);
+  assert.ok(recorded);
+  assert.deepEqual(await result.json(), {
+    id: recorded.id, name: 'detail.png', type: 'image/png', size: image.length, cid: recorded.cid,
+  });
+});
+
 test('historical receipt requires the exact checksum of the stored original', async (t) => {
   const valid = 'ab'.repeat(32);
   const objectKey = `mail/${box}/incoming/${'d'.repeat(64)}/${item}/original.eml`;
