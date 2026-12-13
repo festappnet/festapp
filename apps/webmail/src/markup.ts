@@ -9,6 +9,7 @@ const allow = {
   ADD_URI_SAFE_ATTR: ['data-attachment-id'],
   ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|cid):)/i,
 };
+const pendingImage = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 export function escapeText(text: string) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -26,6 +27,7 @@ export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>,
     const url = cid && imageUrls.get(cid.replace(/^<|>$/g, ''));
     if (url) image.setAttribute('src', url);
     else if (removeMissing) image.remove();
+    else if (cid && image.hasAttribute('data-attachment-id')) image.setAttribute('src', pendingImage);
     else image.removeAttribute('src');
   }
   for (const link of fragment.querySelectorAll('a')) {

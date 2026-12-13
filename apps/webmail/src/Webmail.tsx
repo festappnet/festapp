@@ -2,7 +2,7 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
@@ -80,6 +80,9 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const mailbox = mailboxes.find((item) => item.id === mailboxId);
+  const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, page, filters]);
+  const currentNavigation = useRef(navigation);
+  useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
   async function refreshContext() {
     const data = await api.call<Context>('context');
@@ -108,13 +111,14 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
     offset: page * PAGE_SIZE, limit: PAGE_SIZE };
 
   async function refreshRows() {
+    if (currentNavigation.current !== navigation) return;
     if (!mailboxId || !organization?.enabled) { setRows([]); return; }
     setLoading(true);
     try {
       const messages = await api.call<Message[]>('list', listInput);
-      setRows(messages);
-    } catch (reason) { reportError(reason); }
-    finally { setLoading(false); }
+      if (currentNavigation.current === navigation) setRows(messages);
+    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
+    finally { if (currentNavigation.current === navigation) setLoading(false); }
   }
 
   useEffect(() => {
@@ -145,6 +149,7 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
   }, [api, link, mailboxId, organization?.enabled]);
 
   function navigateFolder(next: string) {
+    if (next !== folder) setRows([]);
     setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setDraft(null); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters({ unread: false, hasAttachments: false, after: '', before: '' });
   }
@@ -153,21 +158,25 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
     setError();
     try {
       await api.call('update', { mailboxId, ids, ...fields });
+      if (currentNavigation.current !== navigation) return;
       if (closeThread) { setThread([]); setSelected(''); }
       else setThread((current) => current.map((item) => ids.includes(item.id) ? { ...item, ...fields } : item));
       await refreshRows();
-    } catch (reason) { reportError(reason); }
+    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
   async function open(message: Message) {
     setError();
     try {
       const detail = await api.call<Message>('get', { mailboxId, id: message.id });
+      if (currentNavigation.current !== navigation) return;
       if (message.folder === 'drafts' && !detail.archivedSource) { setDraft(detail); return; }
       setSelected(message.id);
-      setThread(detail.threadId ? await api.call<Message[]>('thread', { mailboxId, threadId: detail.threadId }) : [detail]);
+      const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId, threadId: detail.threadId }) : [detail];
+      if (currentNavigation.current !== navigation) return;
+      setThread(messages);
       if (!detail.read) await update([detail.id], { read: true });
-    } catch (reason) { reportError(reason); }
+    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
   async function copyDraft(source: Message, forward: boolean) {
@@ -183,9 +192,10 @@ function Desk({ api, userId, signOut }: { api: MailApi; userId: string; signOut:
         : body;
       const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
       if ('conflict' in saved) throw new MailError(m.copyFailed);
+      if (currentNavigation.current !== navigation) return;
       setDraft((current) => current ?? saved);
       void refreshRows();
-    } catch (reason) { reportError(reason); }
+    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
     finally { setCopying(false); }
   }
 

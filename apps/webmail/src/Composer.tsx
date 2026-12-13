@@ -63,7 +63,6 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   const imagePreviews = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-  const ready = useRef(false);
 
   function update(partial: Partial<Message>) {
     const next = { ...latest.current, ...partial, revision: revision.current };
@@ -102,24 +101,24 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
   });
 
   useEffect(() => {
-    if (!editor || ready.current) return;
-    ready.current = true;
+    if (!editor) return;
     let active = true;
-    (async () => {
-      const content = latest.current;
-      for (const attachment of content.attachments) {
-        if (!attachment.cid) continue;
-        try {
-          const bytes = await api.attachment(mailbox.id, content.id, attachment.id, true);
-          imagePreviews.current.set(attachment.cid, await asDataUrl(bytes));
-        } catch { if (active) setError(m.imagesUnavailable); }
-      }
-      if (active && latest.current === content && content.html) {
-        editor.commands.setContent(mailMarkup(content.html, imagePreviews.current, false), { emitUpdate: false });
-      }
-    })();
-    return () => { active = false; ready.current = false; };
-  }, [api, editor, mailbox.id]);
+    for (const { id, cid } of draft.attachments) {
+      if (!cid || imagePreviews.current.has(cid)) continue;
+      void api.attachment(mailbox.id, draft.id, id, true).then(asDataUrl).then((src) => {
+        if (!active || editor.isDestroyed) return;
+        imagePreviews.current.set(cid, src);
+        const transaction = editor.state.tr;
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'image' && node.attrs.attachmentId === id) {
+            transaction.setNodeMarkup(pos, undefined, { ...node.attrs, src });
+          }
+        });
+        if (transaction.docChanged) editor.view.dispatch(transaction.setMeta('preventUpdate', true).setMeta('addToHistory', false));
+      }).catch(() => { if (active) setError(m.imagesUnavailable); });
+    }
+    return () => { active = false; };
+  }, [api, editor, mailbox.id, draft.id, draft.attachments]);
 
   useEffect(() => {
     uploadAction.current = async (files, inline) => {
@@ -134,10 +133,10 @@ export function Composer({ api, mailbox, initial, userId, close }: Props) {
       try {
         for (const file of files) {
           const attachment = await api.upload(mailbox.id, file, inline);
+          const url = inline && attachment.cid ? await asDataUrl(file) : undefined;
+          if (url && attachment.cid) imagePreviews.current.set(attachment.cid, url);
           update({ attachments: [...latest.current.attachments, attachment] });
-          if (inline && attachment.cid && editor) {
-            const url = await asDataUrl(file);
-            imagePreviews.current.set(attachment.cid, url);
+          if (url && editor) {
             editor.chain().focus().setTextSelection(editor.state.selection.to)
               .setImage({ src: url, alt: attachment.name, attachmentId: attachment.id } as never).run();
           }

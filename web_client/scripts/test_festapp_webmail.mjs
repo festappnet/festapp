@@ -113,6 +113,24 @@ try {
     }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    const releaseFile = Promise.withResolvers();
+    const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
+    await page.route(forwardFile, async (route) => {
+      await releaseFile.promise;
+      await route.continue();
+    }, { times: 1 });
+    const fetchStarted = page.waitForRequest(forwardFile);
+    const forwardSaved = page.waitForResponse((response) => response.url().endsWith('/rpc/webmail') &&
+      response.request().postDataJSON()?.p_action === 'save');
+    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await fetchStarted;
+    await switcher.selectOption(first.id);
+    releaseFile.resolve();
+    await forwardSaved;
+    await page.getByText('Tady zatím žádné zprávy nejsou.').waitFor();
+    assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).count(), 0);
+    await switcher.selectOption(second.id);
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('button', { name: 'Přeposlat' }).click();
     await page.getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
@@ -155,8 +173,20 @@ try {
     await switcher.selectOption(second.id);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Koncepty' }).click();
+    const releasePreview = Promise.withResolvers();
+    const imageFile = `**/mail-api/files/**/${uploads.at(-1).attachment.id}?inline=1`;
+    await page.route(imageFile, async (route) => {
+      await releasePreview.promise;
+      await route.continue();
+    }, { times: 1 });
+    const imageReadStarted = page.waitForRequest(imageFile);
     await page.getByRole('button', { name: /Program na Velehradě/ }).click();
     assert.equal(await page.getByLabel('Předmět', { exact: true }).inputValue(), 'Program na Velehradě');
+    await imageReadStarted;
+    await body.press('ControlOrMeta+Home');
+    await page.keyboard.type('Aktualizace: ');
+    releasePreview.resolve();
+    await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await page.getByRole('heading', { name: 'Nová zpráva' }).waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
@@ -164,6 +194,7 @@ try {
     assert.deepEqual(sends.at(-1).cc, ['eva@example.org']);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.match(sends.at(-1).html, /<strong>/);
+    assert.match(sends.at(-1).html, /Aktualizace/);
     assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
     assert.equal(uploads.at(-1).target, second.id);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
