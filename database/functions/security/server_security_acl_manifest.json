@@ -4184,6 +4184,66 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.get_webmail_render_context(uuid,uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail(text,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.webmail_purge_batch(integer)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_purge_ack(uuid[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_verify_domain(bigint,text,boolean,boolean)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_resolve_recipient(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_register_upload(jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_receive(jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_workspace_target(bigint,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_workspace_receipts(bigint,text,text[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_workspace_counts(bigint,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.webmail_import_workspace(jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
     }
   },
   "extension_client_execute": {
@@ -4274,7 +4334,12 @@
     "database/functions/users/set_user_password_token.sql",
     "database/functions/users/sign_in_email_policy.sql",
     "database/functions/users/preview_csv_sign_in_emails.sql",
-    "database/functions/organization/gmail_account_merges.sql"
+    "database/functions/organization/gmail_account_merges.sql",
+    "database/functions/webmail/delivery.sql",
+    "database/functions/webmail/rpc.sql",
+    "database/functions/webmail/storage.sql",
+    "database/functions/webmail/transport.sql",
+    "database/functions/webmail/workspace.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",
