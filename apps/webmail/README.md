@@ -23,7 +23,7 @@ Texty Pošty upravujte v `messages/cs.json` a `messages/en.json`. Oba katalogy p
 | Hodnota | Kde se používá |
 | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Cloudflare Worker, kanonický veřejný Auth/API endpoint a jeho veřejný klíč |
-| `LOGIN_ORGANIZATIONS` | Worker. sdílený JSON seznam pro přihlašovací formulář, např. `[{"id":8,"name":"Absolventský Velehrad"}]`. Deploy zachová existující proměnnou Workeru |
+| `LOGIN_ORGANIZATIONS` | Sdílený seznam organizací a ověřených webových adres Festappu. Pro Velehrad `[{"id":8,"name":"Absolventský Velehrad","appOrigin":"https://app.absolventskyvelehrad.cz"}]`. Deploy zachová existující hodnotu Workeru |
 | `WEBMAIL_TRANSPORT_TOKEN` | Worker a stejnojmenný Supabase Edge endpoint. Samostatný token minimálně 32 znaků |
 | `WEBMAIL_STORAGE_TOKEN` | Worker a `process-email-queue`. Samostatný token k odesílaným přílohám |
 | `WEBMAIL_STORAGE_URL` | `process-email-queue`, přesná HTTPS adresa Workeru |
@@ -38,6 +38,8 @@ SES identita musí být ověřená ve stejném regionu jako současná fronta a 
 ## Povolení pro tenant
 
 Vybraná tenant větev nastaví `WEBMAIL_ENABLED=true` v `automation/project.conf`. V administraci organizace se pak zobrazí nastavení Pošta s přístupem k tabulce uživatelů a jejich schránek. Po aktivaci organizace lze ze stejné větve spustit `bash automation/deploy_webmail.sh --build` nebo `--deploy`. U příkazu je potřeba aktuální ověřená relace organizace v chráněné proměnné `FESTAPP_WEBMAIL_ADMIN_JWT`. Při vypnuté větvi nebo organizaci se Expo nesestavuje. `--check-config` ověří jen flag větve.
+
+Tlačítko Pošta v záhlaví Festappu se zobrazí přihlášeným členům povolené schránky. Otevře novou kartu na `mail.festapp.net` a karta používá existující přihlášení z původního okna Festappu. Obě okna ověřují přesný původ, relaci i přístup ke schránce. Obnovovací token spravuje Festapp. Po zavření původního okna nebo odhlášení lze kartu otevřít znovu z Festappu nebo použít přímé přihlášení do Pošty.
 
 Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. Pro aktivní poštovní doménu výhradně s Cloudflare MX může správce použít `--configure-routing` pro založení společného směrování do Workeru. Příkaz zachová živý Google MX a existující aktivní catch-all. Založení dalších schránek ve správě se pak provádí na ověřené doméně bez změny DNS. Vyhrazená testovací subdoména může používat poštovní pravidla Cloudflare pro jednotlivé adresy při stejném DNS nastavení.
 

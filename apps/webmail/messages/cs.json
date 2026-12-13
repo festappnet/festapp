@@ -212,5 +212,6 @@
   "platform_mail_user_access": "Uživatelé a přístup ke schránkám",
   "platform_mail_settings_error": "Stav pošty se nepodařilo načíst nebo uložit.",
   "replyAttribution": "{sender} napsal/a:",
-  "forwardAttribution": "Přeposlaná zpráva od {sender}"
+  "forwardAttribution": "Přeposlaná zpráva od {sender}",
+  "festappSessionUnavailable": "Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo."
 }

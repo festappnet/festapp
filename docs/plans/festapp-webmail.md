@@ -30,6 +30,8 @@ První vydání je kompletní webmail. Integrace do Flutteru naváže na hotový
 
 ## Pošta v administraci organizace a nasazení podle větve
 
+V běžném webovém Festappu nabídnout tlačítko Pošta pouze přihlášeným uživatelům s přístupem k povolené schránce. Otevřít `mail.festapp.net` ve stejné ověřené relaci včetně stávajícího ověření účtu. Původní okno Festappu spravuje obnovu relace a předává krátkodobý přístupový token pouze ověřené kartě Pošty. Ověřit přechod bez zadávání hesla, odmítnutí jiného původu a odpojení po odhlášení nebo změně účtu.
+
 Stávající webová administrace organizace má sekci Pošta. Oprávněný správce v ní zapíná službu a otevře přehled Uživatelé a jejich schránky pro stejnou organizaci. Přehled je tabulka s vyhledáváním, se sloupcem E-mailové schránky a úpravou po uživatelích. Najednou lze přiřadit více schránek, odděleně nastavit čtení, správu a odesílání jako konkrétní adresy či aliasy. Změny jsou atomické a auditované. Při souběžné úpravě dbá editor na revizi a správce načte aktuální stav před dalším uložením. Stejná správa je použitelná na úzkém mobilním displeji.
 
 `WEBMAIL_ENABLED` v `automation/project.conf` je ve výchozím stavu vypnutý a přenáší se z konkrétní tenant větve do stávající webové administrace. Samostatný releasový příkaz se na vypnuté větvi ukončí před instalací závislostí nebo buildem Expo. Při zapnuté větvi ještě ověří autoritativní povolení organizace v databázi, původ tenant větve a kanonickou CI bránu. Vypnutá organizace se z buildu i nasazení vynechá. Existující ticketingový frontend má vlastní build.

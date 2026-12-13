@@ -3,12 +3,13 @@ import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
+import { festappSession } from './festappSession';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -288,21 +289,82 @@ export default function Webmail() {
 
 function MailSession() {
   const [connection, setConnection] = useState<Connection | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [assurance, setAssurance] = useState('loading');
   const [error, , reportError] = useNotice();
-  const api = useMemo(() => connection ? new MailApi(connection.client) : null, [connection]);
   useEffect(() => {
     let live = true;
-    let unsubscribe: (() => void) | undefined;
-    void connect().then((server) => {
-      if (!live) return;
-      setConnection(server);
-      const { data: { subscription } } = server.client.auth.onAuthStateChange((_event, current) => { if (live) setSession(current); });
-      unsubscribe = () => subscription.unsubscribe();
-    }).catch((reason) => { if (live) reportError(reason); });
-    return () => { live = false; unsubscribe?.(); };
+    const fromFestapp = new URLSearchParams(location.search).get('festapp') === '1';
+    void connect(fromFestapp).then((server) => { if (live) setConnection(server); }).catch((reason) => { if (live) reportError(reason); });
+    return () => { live = false; };
   }, []);
+  if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
+  const search = new URLSearchParams(location.search);
+  return search.get('festapp') === '1'
+    ? <FestappMailSession connection={connection} organization={Number(search.get('organization'))} />
+    : <DirectMailSession connection={connection} />;
+}
+
+function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
+  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p role="status">{message}</p>
+    {action && <button onClick={activate}>{action}</button>}</div></main>;
+}
+
+function FestappMailSession({ connection, organization }: { connection: Connection; organization: number }) {
+  const relay = useMemo(() => festappSession(connection.organizations, organization), [connection, organization]);
+  const [user, setUser] = useState<User | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const api = useMemo(() => {
+    if (!relay) return null;
+    const token = () => relay.getToken().catch((error) => { setUnavailable(true); throw error; });
+    return new MailApi(createClient(connection.origin, connection.publicKey, { accessToken: token }), token);
+  }, [connection, relay]);
+
+  useEffect(() => {
+    if (!api || !relay || unavailable) return;
+    let active = true;
+    const verify = async () => {
+      try {
+        const token = await relay.getToken();
+        const { data, error } = await connection.client.auth.getUser(token);
+        if (error || !data.user) throw new Error('festapp_session_unavailable');
+        const assurance = await api.client.rpc('get_account_assurance_v1');
+        if (assurance.error || assurance.data !== 'allowed') throw new Error('festapp_session_unavailable');
+        const context = await api.call<Context>('context');
+        const access = context.organizations.find((item) => item.id === organization && item.enabled);
+        if (!access || (!access.admin && !context.mailboxes.some((item) => item.organization === organization))) {
+          throw new Error('festapp_session_unavailable');
+        }
+        if (active) setUser(data.user);
+      } catch { if (active) setUnavailable(true); }
+    };
+    void verify();
+    const timer = window.setInterval(verify, 15_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [api, connection, organization, relay, unavailable]);
+
+  function exitFestappSession() {
+    const here = new URL(location.href);
+    here.searchParams.delete('festapp');
+    location.replace(here.toString());
+  }
+
+  if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
+  if (!user) return <SessionStatus message={m.verifying()} />;
+  return <Desk key={user.id} api={api} userId={user.id} signOut={() => {
+    clearRecoveries(user.id);
+    window.opener = null;
+    setUnavailable(true);
+  }} />;
+}
+
+function DirectMailSession({ connection }: { connection: Connection }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [assurance, setAssurance] = useState('loading');
+  const api = useMemo(() => new MailApi(connection.client), [connection]);
+
+  useEffect(() => {
+    const { data: { subscription } } = connection.client.auth.onAuthStateChange((_event, current) => setSession(current));
+    return () => subscription.unsubscribe();
+  }, [connection]);
 
   useEffect(() => {
     setAssurance('loading');
@@ -319,7 +381,6 @@ function MailSession() {
     void connection?.client.auth.signOut({ scope: 'local' });
   }
 
-  if (error || !connection || !api) return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p role="status">{error || m.loadingMail()}</p>{error && <button onClick={() => location.reload()}>{m.reload()}</button>}</div></main>;
   if (!session) return <Login connection={connection} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;

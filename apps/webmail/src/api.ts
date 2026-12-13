@@ -25,15 +25,18 @@ export type AdminData = {
     members: { userId: string; email?: string; manage: boolean; sendAs: string[] }[] }[];
 };
 export type Context = { mailboxes: Mailbox[]; organizations: Organization[] };
-type LoginOrganization = { id: number; name: string; prefixEmail?: boolean };
+export type LoginOrganization = { id: number; name: string; prefixEmail?: boolean; appOrigin?: string };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
-export async function connect() {
+export async function connect(fromFestapp = false) {
   const result = await fetch('/mail-api/config', { cache: 'no-store' });
   if (!result.ok) throw new MailError(m.configUnavailable);
   const config = await result.json() as Config;
   if (!config.url || !config.anonKey) throw new MailError(m.configMissing);
-  return { client: createClient(config.url, config.anonKey), organizations: config.organizations, origin: config.url };
+  const client = createClient(config.url, config.anonKey, fromFestapp ? {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  } : undefined);
+  return { client, organizations: config.organizations, origin: config.url, publicKey: config.anonKey };
 }
 
 export type Connection = Awaited<ReturnType<typeof connect>>;
@@ -44,7 +47,7 @@ export function namespacedEmail(email: string, organization: LoginOrganization) 
 }
 
 export class MailApi {
-  constructor(readonly client: SupabaseClient) {}
+  constructor(readonly client: SupabaseClient, private readonly sessionToken?: () => Promise<string>) {}
 
   async call<T>(action: string, data: object = {}) {
     const result = await this.client.rpc('webmail', { p_action: action, p_data: data });
@@ -59,6 +62,7 @@ export class MailApi {
   }
 
   async accessToken() {
+    if (this.sessionToken) return await this.sessionToken();
     const { data: { session } } = await this.client.auth.getSession();
     if (!session) throw new MailError(m.sessionExpired);
     return session.access_token;

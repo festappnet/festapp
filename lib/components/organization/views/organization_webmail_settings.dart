@@ -1,7 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
-import 'package:fstapp/services/launch_url_service.dart';
+import 'package:fstapp/services/webmail_browser.dart';
 import 'package:material_ui/material_ui.dart';
 
 class OrganizationWebmailSettings extends StatefulWidget {
@@ -87,12 +87,7 @@ class _OrganizationWebmailSettingsState
           enabled: _enabled == true && !_busy,
           onTap: _enabled != true || _busy
               ? null
-              : () => LaunchUrlService.openExternalUrl(
-                  Uri.https('mail.festapp.net', '/', {
-                    'view': 'admin',
-                    'organization': widget.organizationId.toString(),
-                  }).toString(),
-                ),
+              : () => openWebmail(widget.organizationId, admin: true),
         ),
       ],
     );

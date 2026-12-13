@@ -6,6 +6,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class DbOrganizations {
   static final _supabase = Supabase.instance.client;
 
+  static Future<bool> hasWebmailMailbox(int organizationId) async {
+    final result = await _supabase.rpc<Map<String, dynamic>>(
+      'webmail',
+      params: {'p_action': 'context'},
+    );
+    return (result['organizations'] as List).whereType<Map>().any(
+          (row) => row['id'] == organizationId && row['enabled'] == true,
+        ) &&
+        (result['mailboxes'] as List).whereType<Map>().any(
+          (row) => row['organization'] == organizationId,
+        );
+  }
+
   static Future<bool> webmailEnabled(int organizationId) async {
     final result = await _supabase.rpc<Map<String, dynamic>>(
       'webmail',

@@ -212,5 +212,6 @@
   "platform_mail_user_access": "Users and mailbox access",
   "platform_mail_settings_error": "Unable to load or save mail settings.",
   "replyAttribution": "{sender} wrote:",
-  "forwardAttribution": "Forwarded message from {sender}"
+  "forwardAttribution": "Forwarded message from {sender}",
+  "festappSessionUnavailable": "Open Mail from Festapp while signed in, or sign in here."
 }

@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
 const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
-const token = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
+const token = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', Buffer.from(JSON.stringify({ sub: user.id, session_id: crypto.randomUUID(), exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'c2lnbmF0dXJl'].join('.');
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
@@ -21,6 +21,12 @@ if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
 let unexpectedCredentials = false;
+const festappSource = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
+});
+
+const loopback = (listener) => `http://127.0.0.1:${listener.address().port}`;
 
 function json(response, value, status = 200) { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); }
 async function body(request) { return Buffer.concat(await Array.fromAsync(request)).toString(); }
@@ -28,11 +34,12 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: `http://127.0.0.1:${server.address().port}`, anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad' }] });
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource) }] });
     if (pathname === '/auth/v1/token') {
       unexpectedCredentials = JSON.parse(await body(request)).email !== user.email;
       return json(response, { access_token: token, refresh_token: 'fixture-refresh', token_type: 'bearer', expires_in: 3600, user });
     }
+    if (pathname === '/auth/v1/user') return request.headers.authorization === `Bearer ${token}` ? json(response, user) : json(response, { error: 'invalid' }, 401);
     if (pathname === '/rest/v1/rpc/get_account_assurance_v1') return json(response, 'allowed');
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
       const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
@@ -88,6 +95,7 @@ const server = createServer(async (request, response) => {
   } catch { json(response, { error: 'fixture_error' }, 500); }
 });
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+await new Promise((ready) => festappSource.listen(0, '127.0.0.1', ready));
 let browser;
 try {
   browser = await chromium.launch({ args: ['--mute-audio'] });
@@ -237,9 +245,47 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
+  const source = await browser.newPage({ colorScheme: 'light' });
+  await source.goto(loopback(festappSource));
+  await source.evaluate(({ mail, accessToken }) => {
+    let popup;
+    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1&organization=8`); });
+    window.addEventListener('message', (event) => {
+      if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
+      popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
+        accessToken: document.querySelector('[data-logout]') ? undefined : accessToken }, mail);
+    });
+  }, { mail: loopback(server), accessToken: token });
+  const popover = source.waitForEvent('popup');
+  await source.getByRole('button', { name: 'Pošta' }).click();
+  const mail = await popover;
+  await mail.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(await mail.getByLabel('Heslo').count(), 0);
+  assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
+  const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;
+  await mail.evaluate((key) => localStorage.setItem(key, 'offline draft'), recovery);
+  await source.evaluate(() => document.body.setAttribute('data-logout', ''));
+  await mail.getByRole('button', { name: 'Obnovit' }).click();
+  await mail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  assert.equal(await mail.evaluate((key) => localStorage.getItem(key), recovery), 'offline draft');
+  await source.evaluate(() => document.body.removeAttribute('data-logout'));
+  const signedOutPopup = source.waitForEvent('popup');
+  await source.getByRole('button', { name: 'Pošta' }).click();
+  const signedOutMail = await signedOutPopup;
+  await signedOutMail.getByRole('button', { name: 'Odhlásit se' }).click();
+  await signedOutMail.reload();
+  await signedOutMail.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  const unexpectedSource = await browser.newPage({ colorScheme: 'light' });
+  await unexpectedSource.goto(loopback(server));
+  const unexpected = unexpectedSource.waitForEvent('popup');
+  await unexpectedSource.evaluate((origin) => { window.open(`${origin}/?festapp=1&organization=8`); }, loopback(server));
+  const denied = await unexpected;
+  await denied.getByText('Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.').waitFor();
+  await unexpectedSource.close();
+  await source.close();
   assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop/mobile mailbox switching, draft recovery, To/Cc/Bcc, rich text, clipboard images, file drop, forwarding, grants, and locale passed.');
+  console.log('Expo webmail: desktop/mobile composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
 } finally {
   await browser?.close();
-  await new Promise((done) => server.close(done));
+  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
 }

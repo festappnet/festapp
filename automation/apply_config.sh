@@ -615,6 +615,8 @@ PY
         sed_inplace "s|static organization = .*;|static organization = $ORGANIZATION_ID;|g" "$APP_CONFIG"
     fi
     
+    sed_inplace "s|static webmailEnabled = .*;|static webmailEnabled = $WEBMAIL_ENABLED;|g" "$APP_CONFIG"
+
     # Update Flutter App URL
     if [ ! -z "${FLUTTER_APP_URL+x}" ]; then
          sed_inplace "s|static flutterAppUrl = '.*';|static flutterAppUrl = '$FLUTTER_APP_URL';|g" "$APP_CONFIG"
