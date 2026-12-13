@@ -7,7 +7,7 @@ import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
-import { Login, PasskeyVerification, Verification } from './Login';
+import { FestappSignInLink, Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 import { festappSession } from './festappSession';
 
@@ -362,7 +362,10 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
 
 function DirectMailSession({ connection }: { connection: Connection }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [assurance, setAssurance] = useState('loading');
+  const [checked, setChecked] = useState<{ token: string; decision: string }>();
+  const token = session?.access_token;
+  const organization = connection.tenant?.id;
+  const assurance = checked?.token === token ? checked?.decision : undefined;
   const api = useMemo(() => new MailApi(connection.client), [connection]);
 
   useEffect(() => {
@@ -371,14 +374,13 @@ function DirectMailSession({ connection }: { connection: Connection }) {
   }, [connection]);
 
   useEffect(() => {
-    setAssurance('loading');
-    if (!session || !connection) return;
+    if (!token) return;
     let live = true;
-    void connection.client.rpc('get_account_assurance_v1').then(({ data, error: resultError }) => {
-      if (live) setAssurance(!resultError && typeof data === 'string' ? data : 'unavailable');
+    void connection.client.rpc('get_account_assurance_v1', organization ? { p_organization: organization } : {}).then(({ data, error }) => {
+      if (live) setChecked({ token, decision: !error && typeof data === 'string' ? data : 'unavailable' });
     });
     return () => { live = false; };
-  }, [connection, session?.access_token]);
+  }, [connection, organization, token]);
 
   function signOut() {
     if (session) clearRecoveries(session.user.id);
@@ -388,6 +390,7 @@ function DirectMailSession({ connection }: { connection: Connection }) {
   if (!session) return <Login connection={connection} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
-  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p>{assurance === 'loading' ? m.verifying() : m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  if (!assurance) return <SessionStatus message={m.verifying()} />;
+  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1>{m.brand()}</h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button><FestappSignInLink connection={connection} /></div></main>;
   return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id} signOut={signOut} />;
 }

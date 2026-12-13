@@ -28,6 +28,21 @@ textarea { min-height: 80px; resize: vertical; }
 .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .login { width: min(440px, 100%); padding: 28px; display: grid; gap: 16px; }
 .login > h1 { margin-top: 10px; }
+.login-landing { display: grid; justify-items: center; gap: 20px; }
+.login-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; color: inherit; background: white; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 80px rgb(18 39 64 / 27%); }
+.login-dialog::backdrop { background: rgb(18 39 64 / 35%); }
+.login-form { padding: clamp(20px, 6vw, 32px); display: grid; gap: 16px; }
+.login-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.login-close { width: 44px; height: 44px; padding: 0; font-size: 24px; }
+.login-title { display: grid; gap: 5px; }
+.login-title h1 { font-size: clamp(24px, 6vw, 28px); }
+.login-title p, .login-language { color: var(--muted); font-size: 14px; }
+.login-form input, .login-form select, .login-form > button { min-height: 44px; }
+.login-form input { font-size: 16px; }
+.festapp-sign-in { color: var(--blue); font-size: 14px; text-underline-offset: 3px; }
+.login-form .festapp-sign-in { justify-self: center; padding: 6px 0; }
+.login-language { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
+.login-language select { min-height: 36px; }
 .desk { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; }
 .topbar { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 13px 22px; background: white; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
 .search { display: flex; gap: 8px; width: min(100%, 560px); }
