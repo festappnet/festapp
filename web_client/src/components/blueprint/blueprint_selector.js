@@ -64,8 +64,11 @@ export class BlueprintSelector {
         this.close?.();
         const previousFocus = document.activeElement;
         const restoreScroll = preserveCheckoutScroll();
+        const blueprint = field?.data?.blueprintId ?? session.formModel.blueprint;
+        const blueprintId = typeof blueprint === 'object' ? blueprint?.id : blueprint;
         const container = document.createElement('div');
         container.className = 'blueprint-modal-container';
+        if (blueprintId) container.dataset.blueprintId = blueprintId;
         container.setAttribute('role', 'dialog');
         container.setAttribute('aria-modal', 'true');
         container.setAttribute('aria-label', BlueprintStrings.layoutTitle);
@@ -137,8 +140,6 @@ export class BlueprintSelector {
             content.replaceChildren(loadingLabel);
             try {
                 const simulated = session.formModel.demoSimulation;
-                const blueprint = field?.data?.blueprintId ?? session.formModel.blueprint;
-                const blueprintId = typeof blueprint === 'object' ? blueprint?.id : blueprint;
                 if (!blueprintId) throw new Error(BlueprintStrings.layoutUnavailable);
                 const data = await DbForms.getBlueprint(simulated ? null : session.formModel.secret, session.formModel.key, blueprintId);
                 if (closed) return;

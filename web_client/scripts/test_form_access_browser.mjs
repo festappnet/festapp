@@ -474,7 +474,7 @@ try {
             await page.waitForFunction( visible('.fab-edit'));
             assert.equal((await target.locator('.fab-edit').count()), 1);
             await target.locator('.fab-edit').click();
-            await page.waitForFunction( 'window.__adminDestination === "/fixture-event/reservations"');
+            await page.waitForFunction( 'window.__adminDestination === "/fixture-event/reservations/forms/account-access/editor"');
         } else {
             assert.equal((await target.locator('.fab-edit').count()), 0, 'visitors must not receive editor controls');
         }

@@ -592,11 +592,10 @@ export class FormPage extends Component {
     }
 
     renderEditButton(link) {
-        // Prevent duplicates
-        if (this._fabBtn) return;
+        const occasionLink = RightsService.currentLink;
+        if (this._fabBtn || !occasionLink || !link) return;
 
         const btn = document.createElement('button');
-        // ... (rest of creation logic)
         btn.className = 'fab-edit';
         btn.type = 'button';
         btn.setAttribute('aria-label', CommonStrings.edit);
@@ -621,18 +620,17 @@ export class FormPage extends Component {
         btn.style.justifyContent = 'center';
         btn.style.zIndex = '3001'; // Keep editor access above the order result.
 
-        btn.onclick = async () => {
-             // Prioritize context.occasion.link (backend canonical link)
-             // Fallback to local link (form link)
-             const context = RightsService.context;
-             let occasionLink = context?.occasion?.link;
-
-             if (!occasionLink) {
-                 occasionLink = link;
-             }
-
-             const path = `/${occasionLink}/reservations`;
-             await RouterService.navigateToFlutterRoute(path);
+        const reservationsPath = `/${encodeURIComponent(occasionLink)}/reservations`;
+        btn.onclick = () => {
+            const picker = document.querySelector('.blueprint-modal-container');
+            if (picker) {
+                const blueprintId = picker.dataset.blueprintId;
+                const query = blueprintId ? `?${new URLSearchParams({ blueprintId })}` : '';
+                return RouterService.navigateToFlutterRoute(`${reservationsPath}/blueprint${query}`);
+            }
+            return RouterService.navigateToFlutterRoute(
+                `${reservationsPath}/forms/${encodeURIComponent(link)}/editor`,
+            );
         };
 
         document.body.appendChild(btn);
