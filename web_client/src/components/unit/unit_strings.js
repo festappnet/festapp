@@ -14,6 +14,26 @@ export class UnitStrings {
     static get onlyArchive() { return this.copy('onlyArchive', 'Momentálně nejsou zveřejněné žádné aktuální ani nadcházející akce. Starší akce najdete v archivu.', 'There are no current or upcoming events. Earlier events are available in the archive.'); }
     static get otherEvents() { return this.copy('otherEvents', 'Další akce', 'Other events'); }
 
+    static get dateFilter() { return this.copy('dateFilter', 'Termín akce', 'Event dates'); }
+    static get dateRanges() {
+        return {
+            all: this.copy('allDates', 'Všechny termíny', 'All dates'),
+            week: this.copy('thisWeek', 'Tento týden', 'This week'),
+            weekend: this.copy('thisWeekend', 'Tento víkend', 'This weekend'),
+            month: this.copy('nextThirtyDays', 'Příštích 30 dní', 'Next 30 days'),
+        };
+    }
+    static get emptyDateRange() {
+        return {
+            week: this.copy('emptyThisWeek', 'Tento týden jsme nenašli žádnou akci.', 'No events found for this week.'),
+            weekend: this.copy('emptyThisWeekend', 'Na tento víkend jsme nenašli žádnou akci.', 'No events found for this weekend.'),
+            month: this.copy('emptyNextThirtyDays', 'V příštích 30 dnech jsme nenašli žádnou akci.', 'No events found in the next 30 days.'),
+        };
+    }
+    static get showUpcoming() { return this.copy('showUpcoming', 'Zobrazit nejbližší akce', 'Show upcoming events'); }
+    static get showAllPast() { return this.copy('showAllPast', 'Zobrazit všechny proběhlé akce', 'Show all past events'); }
+    static get onlyArchivedMatches() { return this.copy('onlyArchivedMatches', 'Výsledky najdete mezi proběhlými akcemi.', 'Matches are available among past events.'); }
+
     static get search() { return LocalizationService.tr('Common.search'); }
     static get noEventsFound() { return LocalizationService.tr('Common.noEventsFound'); }
     static get happeningNow() { return LocalizationService.tr('Common.happeningNow'); }
