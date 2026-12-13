@@ -431,6 +431,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         const visible = owner.id === mailbox?.id;
         return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
           visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
+          timeZone={configuredOrganizations.find(({ id }) => id === owner.organization)?.timeZone}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
           close={() => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));

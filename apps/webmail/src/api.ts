@@ -31,7 +31,7 @@ export type RecipientSuggestion = {
   organizationAdmin?: boolean; units?: { title: string; role: RecipientUnitRole }[];
 };
 export type Context = { mailboxes: Mailbox[]; organizations: Organization[]; profile?: AccountProfile | null };
-export type LoginOrganization = { id: number; name: string; brandName?: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown };
+export type LoginOrganization = { id: number; name: string; brandName?: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown; timeZone?: string };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
 export async function connect(fromFestapp = false) {
