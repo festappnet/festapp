@@ -255,6 +255,8 @@
   "draftConflict": "Koncept má novější verzi na serveru. Vaše změny jsou uložené v tomto prohlížeči.",
   "useMine": "Použít moji verzi",
   "useServer": "Načíst serverovou verzi",
+  "scheduleReview": "Naplánovat",
+  "scheduleAddRecipient": "Doplnit příjemce",
   "scheduleSend": "Naplánovat odeslání",
   "send": "Odeslat",
   "uploading": "Nahrává se…",
