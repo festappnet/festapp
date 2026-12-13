@@ -7,11 +7,13 @@ import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, recoveries } from './Composer';
+import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, mailMarkup, textMarkup } from './markup';
 import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
+import { MessageAttachments } from './AttachmentPreview';
 
 const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
   ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
@@ -80,6 +82,24 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
   const [selected, setSelected] = useState('');
   const [showFolders, setShowFolders] = useState(false);
   const [copying, setCopying] = useState(false);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const readerHeading = useRef<HTMLHeadingElement>(null);
+  const listScroll = useRef(0);
+  const returnToList = useRef(false);
+  const openSequence = useRef(0);
+  const readerOpen = thread.length > 0;
+
+  useLayoutEffect(() => {
+    if (view !== 'mail') return;
+    if (readerOpen) {
+      window.scrollTo(0, 0);
+      readerHeading.current?.focus({ preventScroll: true });
+    } else if (returnToList.current) {
+      returnToList.current = false;
+      listHeading.current?.focus({ preventScroll: true });
+      window.scrollTo(0, listScroll.current);
+    }
+  }, [readerOpen, view]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
@@ -173,6 +193,13 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     if (next !== folder) setRows([]);
     setView('mail'); setFolder(next); setThread([]); setSelected(''); setPage(0); setDraft(null); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
+    window.scrollTo(0, 0);
+  }
+
+  function closeReader() {
+    returnToList.current = readerOpen;
+    setThread([]);
+    setSelected('');
   }
 
   async function update(ids: string[], fields: object, closeThread = false) {
@@ -180,24 +207,26 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
     try {
       await api.call('update', { mailboxId, ids, ...fields });
       if (currentNavigation.current !== navigation) return;
-      if (closeThread) { setThread([]); setSelected(''); }
+      if (closeThread) closeReader();
       else setThread((current) => current.map((item) => ids.includes(item.id) ? { ...item, ...fields } : item));
       await refreshRows();
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
   async function open(message: Message) {
+    const request = ++openSequence.current;
     setError();
     try {
       const detail = await api.call<Message>('get', { mailboxId, id: message.id });
-      if (currentNavigation.current !== navigation) return;
+      if (currentNavigation.current !== navigation || request !== openSequence.current) return;
       if (message.folder === 'drafts' && !detail.archivedSource) { setDraft(detail); return; }
-      setSelected(message.id);
       const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId, threadId: detail.threadId }) : [detail];
-      if (currentNavigation.current !== navigation) return;
+      if (currentNavigation.current !== navigation || request !== openSequence.current) return;
+      listScroll.current = window.scrollY;
+      setSelected(message.id);
       setThread(messages);
       if (!detail.read) await update([detail.id], { read: true });
-    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
+    } catch (reason) { if (currentNavigation.current === navigation && request === openSequence.current) reportError(reason); }
   }
 
   async function copyDraft(source: Message, forward: boolean) {
@@ -256,9 +285,8 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
           : <p>{m.askForMailbox()}</p>)}</section> :
-      <div className={`mail-grid ${thread.length ? 'has-thread' : ''}`}>
-        <section className="panel messages" aria-label={m.messagesList()}>
-          <header className="panel-heading"><div><h1>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
+      (!readerOpen ? <section className="panel messages" aria-label={m.messagesList()}>
+          <header className="panel-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{query ? m.wholeMailbox() : mailbox.address}</p></div><button className="quiet" onClick={() => void refreshRows()}>{m.refresh()}</button></header>
           <MessageFilters filters={filters} change={changeFilters} />
           {folder === 'trash' && !filtered && mailbox.manage && rows.length > 0 && <div className="actions bulk"><button onClick={() => {
             if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
@@ -273,23 +301,30 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
               }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
           </div>}
           {!loading && rows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
-          <ul className="message-list">{recovered?.map((row) => <li key={row.id}><button className="message-open" onClick={() => setDraft(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></li>)}
-            {rows.map((row) => <li className={`${row.read ? '' : 'unread'} ${selected === row.id ? 'selected' : ''}`} key={row.id}>
-              <input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} />
-              <button className="message-open" onClick={() => void open(row)}><span className="row-from">{folder === 'sent' ? row.to.join(', ') : row.from}<time>{date(row.date)}</time></span>
-                <strong>{row.subject || m.noSubject()}</strong><span>{row.text?.slice(0, 100)} {row.attachments.length > 0 ? ` · ${m.attachment()}` : ''}</span>
-                {row.labels.length > 0 && <span className="chips">{row.labels.map((label) => <small className="chip" key={label}>{label}</small>)}</span>}</button>
-              <button className="star" aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred })}>{row.starred ? '★' : '☆'}</button>
-            </li>)}
-          </ul>
+          {(rows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
+            <thead><tr><th className="message-control" scope="col" colSpan={2}>{m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
+            <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => setDraft(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
+            {rows.map((row) => {
+              const correspondent = row.folder === 'sent' ? row.to.join(', ') : row.from;
+              return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={row.id}
+                onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input')) void open(row); }}>
+                <td className="message-control"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} /></td>
+                <td className="message-control"><button type="button" className="star" aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred })}>{row.starred ? '★' : '☆'}</button></td>
+                <td className="message-sender"><span title={correspondent}>{correspondent}</span></td>
+                <td><button className="message-open" onClick={() => void open(row)}><span className="mobile-correspondent">{correspondent}<time>{date(row.date)}</time></span>
+                  <strong>{row.subject || m.noSubject()}</strong><span>{row.text?.slice(0, 100)} {row.attachments.length > 0 ? ` · ${m.attachment()}` : ''}</span>
+                  {row.labels.length > 0 && <span className="chips">{row.labels.map((label) => <small className="chip" key={label}>{label}</small>)}</span>}</button></td>
+                <td className="message-date"><time>{date(row.date)}</time></td>
+              </tr>;
+            })}</tbody>
+          </table>}
           {(page > 0 || hasMore) && <footer className="actions pagination"><button disabled={page === 0 || loading} onClick={() => changePage(page - 1)}>{m.previous()}</button><button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button></footer>}
-        </section>
-        <section className="panel thread" aria-label={m.thread()}>
-          {thread.length ? <><header className="panel-heading thread-heading"><h2>{thread[0].subject || m.noSubject()}</h2><div className="actions">
-            <button type="button" className="quiet" onClick={() => { setThread([]); setSelected(''); }}>{m.back()}</button>
+        </section> : <section className="panel thread" aria-labelledby="thread-heading">
+          <header className="panel-heading thread-heading"><div className="actions">
+            <button type="button" className="quiet" onClick={closeReader}>{m.backToMail()}</button>
             {activeMessage && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
             {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
-          </div></header>
+          </div><h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{activeMessage?.subject || thread[0].subject || m.noSubject()}</h1></header>
             {thread.map((mail) => <article key={mail.id} className="thread-mail">
               <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
               {mail.to.length > 0 && <p>{m.to()} {mail.to.join(', ')}</p>}{mail.cc.length > 0 && <p>{m.cc()} {mail.cc.join(', ')}</p>}
@@ -299,11 +334,10 @@ function Desk({ api, userId, signOut, tenant }: { api: MailApi; userId: string; 
               <MessageBody api={api} mail={mail} />
               {['received', 'imported'].includes(mail.status ?? '') && <button onClick={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))}>{m.downloadOriginal()}</button>}
               {mail.archivedSource && mail.folder === 'drafts' && canSend && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
-              {mail.attachments.length > 0 && <div className="chips">{mail.attachments.map((file) => <button key={file.id} onClick={() => void download(api, mail, file).catch((reason) => reportError(reason))}>{file.name} · {Math.ceil(file.size / 1024)} kB</button>)}</div>}
+              {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
               {canSend && <div className="actions reply"><button onClick={() => setDraft(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => setDraft(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button disabled={copying} onClick={() => void copyDraft(mail, true)}>{m.forward()}</button></div>}
-            </article>)}</> : <p className="empty">{m.pickMessage()}</p>}
-        </section>
-      </div>}
+            </article>)}
+        </section>)}
     </main>
     {draft && mailbox?.id === draft.mailboxId && organization?.enabled && <div className="compose-wrap"><Composer key={draft.id} api={api} mailbox={mailbox} initial={draft} userId={userId} close={() => { setDraft(null); void refreshRows(); }} /></div>}
   </div>;
@@ -315,6 +349,7 @@ export default function Webmail() {
 }
 
 function MailSession() {
+  const [callback] = useState(takeGoogleCallback);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
   useEffect(() => {
@@ -338,7 +373,7 @@ function MailSession() {
   const search = new URLSearchParams(location.search);
   return search.get('festapp') === '1'
     ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} />;
+    : <DirectMailSession connection={connection} callback={callback} />;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
@@ -394,8 +429,9 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
   }} />;
 }
 
-function DirectMailSession({ connection }: { connection: Connection }) {
-  const [session, setSession] = useState<Session | null>(null);
+function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+  const [session, setSession] = useState<Session | null>();
+  const callbackUsed = useRef(false);
   const [checked, setChecked] = useState<{ token: string; decision: string }>();
   const token = session?.access_token;
   const organization = connection.tenant?.id;
@@ -403,7 +439,10 @@ function DirectMailSession({ connection }: { connection: Connection }) {
   const api = useMemo(() => new MailApi(connection.client), [connection]);
 
   useEffect(() => {
-    const { data: { subscription } } = connection.client.auth.onAuthStateChange((_event, current) => setSession(current));
+    const { data: { subscription } } = connection.client.auth.onAuthStateChange((_event, current) => {
+      if (current) callbackUsed.current = true;
+      setSession(current);
+    });
     return () => subscription.unsubscribe();
   }, [connection]);
 
@@ -421,7 +460,8 @@ function DirectMailSession({ connection }: { connection: Connection }) {
     void connection?.client.auth.signOut({ scope: 'local' });
   }
 
-  if (!session) return <Login connection={connection} />;
+  if (session === undefined) return <SessionStatus message={m.verifying()} />;
+  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;

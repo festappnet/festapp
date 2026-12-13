@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,29 @@ const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', '
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: [{ id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', size: 12, type: 'application/pdf' }], labels: [], read: true, revision: 1 };
+function makePdf() {
+  const contents = (text) => {
+    const body = `BT /F1 20 Tf 44 120 Td (${text}) Tj ET\n`;
+    return `<< /Length ${body.length} >>\nstream\n${body}endstream`;
+  };
+  const page = (stream) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 180] /Resources << /Font << /F1 7 0 R >> >> /Contents ${stream} 0 R >>`;
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+    page(4), contents('Program a registrace'), page(6), contents('Program pro hosty'), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let document = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = document.length;
+    document += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  return Buffer.from(`${document}xref\n0 8\n0000000000 65535 f \n${offsets.map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${document.length}\n%%EOF\n`);
+}
+const previewFiles = [
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e650', name: 'program.pdf', bytes: makePdf() },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e651', name: 'poznámka.txt', bytes: Buffer.from('Registrace začíná v devět.\n<script>window.fixturePreviewScript = true</script>') },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
+  { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'značka.png', bytes: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRjUAAAAASUVORK5CYII=', 'base64') },
+];
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -31,6 +54,11 @@ let dedicatedOrigin = false;
 let assuranceOrganization;
 let deniedPassword = false;
 let requiresMfa = false;
+let googleChallenge;
+const googleAttempt = crypto.randomUUID();
+const googleCode = 'a'.repeat(43);
+const googleContinuation = 'b'.repeat(43);
+const passkeyCode = 'c'.repeat(43);
 const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -46,6 +74,59 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
     if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette } : {}) }] });
+    if (pathname === '/functions/v1/google-auth-start') {
+      if (request.method === 'GET') {
+        if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
+        response.writeHead(303, { location: `/google-auth?google_attempt=${googleAttempt}&google_code=${googleCode}` });
+        return response.end();
+      }
+      const data = JSON.parse(await body(request));
+      if (!dedicatedOrigin || data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}`) return json(response, {}, 403);
+      if (data.operation === 'capability') return json(response, { enabled: true });
+      googleChallenge = data.challenge;
+      return json(response, { attempt: googleAttempt, url: `${loopback(server)}/functions/v1/google-auth-start?attempt=${googleAttempt}` });
+    }
+    if (pathname === '/functions/v1/google-auth-complete') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` ||
+          data.attempt !== googleAttempt || createHash('sha256').update(data.verifier).digest('base64url') !== googleChallenge) {
+        return json(response, {}, 403);
+      }
+      if (data.operation === 'claim' && data.code === googleCode) {
+        return json(response, { status: 'needs_account_proof', continuation: googleContinuation, email: 'tester@example.org' });
+      }
+      if (data.operation === 'prove_existing' && data.continuation === googleContinuation &&
+          data.email === 'tester@example.org' && data.password === 'example-password') {
+        return json(response, { status: 'authenticated', organization: 8, userId: user.id,
+          session: { access_token: token, refresh_token: 'fixture-google-refresh' } });
+      }
+      return json(response, { error: 'account_proof_failed' }, 400);
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/mfa/channel') {
+      if (url.searchParams.get('client_id') !== `8:web:${loopback(server)}` ||
+          url.searchParams.get('organization') !== '8' ||
+          url.searchParams.get('redirect_uri') !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
+      return json(response, { methods: { passkey: { offer: true, signIn: true } } });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/options') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` ||
+          data.redirectUri !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
+      googleChallenge = data.codeChallenge;
+      return json(response, { challenge_id: challengeId, options: { challenge: passkeyCode } });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/verify') {
+      const data = JSON.parse(await body(request));
+      if (data.challengeId !== challengeId || data.credential?.id !== 'fixture-key') return json(response, {}, 403);
+      return json(response, { callback: `${loopback(server)}/google-auth?passkey_code=${passkeyCode}` });
+    }
+    if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/exchange') {
+      const data = JSON.parse(await body(request));
+      if (data.organization !== 8 || data.clientId !== `8:web:${loopback(server)}` || data.code !== passkeyCode ||
+          createHash('sha256').update(data.codeVerifier).digest('base64url') !== googleChallenge) return json(response, {}, 403);
+      return json(response, { organization: 8, userId: user.id,
+        session: { access_token: token, refresh_token: 'fixture-passkey-refresh' } });
+    }
     if (pathname === '/auth/v1/token') {
       const credentials = JSON.parse(await body(request));
       unexpectedCredentials ||= credentials.email !== user.email;
@@ -73,9 +154,12 @@ const server = createServer(async (request, response) => {
       return json(response, requiresMfa && request.headers.authorization !== `Bearer ${verifiedToken}` ? 'mfa_required' : 'allowed');
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
-      const upload = uploads.find((item) => item.attachment.id === pathname.split('/').at(-1));
-      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/pdf' });
-      return response.end(upload?.contents ?? '%PDF-fixture');
+      const attachmentId = pathname.split('/').at(-1);
+      const upload = uploads.find((item) => item.attachment.id === attachmentId);
+      const contents = upload?.contents ?? previewFiles.find(({ id }) => id === attachmentId)?.bytes;
+      if (!contents) return json(response, { error: 'missing_attachment' }, 404);
+      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/octet-stream', 'content-length': String(contents.length) });
+      return response.end(contents);
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'POST') {
       const contents = Buffer.concat(await Array.fromAsync(request));
@@ -116,9 +200,9 @@ const server = createServer(async (request, response) => {
     }
     const asset = resolve(dist, '.' + pathname);
     if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
-    const path = pathname === '/' ? join(dist, 'index.html') : asset;
+    const path = pathname === '/' || pathname === '/google-auth' ? join(dist, 'index.html') : asset;
     const ext = path.split('.').at(-1);
-    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
     const content = await readFile(path).catch(() => undefined);
     if (!content) return json(response, {}, 404);
     response.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
@@ -165,6 +249,40 @@ try {
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    assert.equal(await page.locator('table.message-list').count(), 0);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-zprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await page.getByRole('button', { name: /^program\.pdf/ }).click();
+    const pdfDialog = page.getByRole('dialog', { name: 'program.pdf' });
+    await pdfDialog.getByRole('img', { name: 'Strana 1 z 2' }).waitFor();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.pdf-preview canvas');
+      return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0;
+    });
+    await pdfDialog.getByRole('button', { name: 'Další' }).click();
+    await pdfDialog.getByRole('img', { name: 'Strana 2 z 2' }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await page.keyboard.press('Escape');
+    await pdfDialog.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: /^program\.pdf/ }).evaluate((element) => element === document.activeElement), true);
+    await page.getByRole('button', { name: /^poznámka\.txt/ }).click();
+    const textDialog = page.getByRole('dialog', { name: 'poznámka.txt' });
+    await textDialog.getByText('Registrace začíná v devět.', { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
+    await textDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: /^pozvánka\.html/ }).click();
+    const unsafeDialog = page.getByRole('dialog', { name: 'pozvánka.html' });
+    await unsafeDialog.getByText('Tento formát v prohlížeči otevřít nejde.', { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
+    await unsafeDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: /^značka\.png/ }).click();
+    const imageDialog = page.getByRole('dialog', { name: 'značka.png' });
+    await imageDialog.getByRole('img', { name: 'značka.png' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.attachment-preview-body img')?.naturalWidth === 1);
+    await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
+    await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
+    await page.locator('table.message-list').waitFor();
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const releaseFile = Promise.withResolvers();
     const forwardFile = `**/mail-api/files/**/${incoming.attachments[0].id}`;
     await page.route(forwardFile, async (route) => {
@@ -184,7 +302,7 @@ try {
     await switcher.selectOption(second.id);
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('button', { name: 'Přeposlat' }).click();
-    await page.getByText('program.pdf', { exact: true }).waitFor();
+    await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
@@ -311,11 +429,8 @@ try {
   assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
   assert.equal(await direct.evaluate(() => document.activeElement?.getAttribute('name')), 'email');
   await direct.keyboard.press('Escape');
-  await login.waitFor({ state: 'hidden' });
-  const reopen = direct.getByRole('button', { name: 'Přihlásit se', exact: true });
-  await direct.waitForFunction(() => document.activeElement === document.querySelector('.login-landing button'));
-  await reopen.click();
-  await login.waitFor();
+  assert.equal(await login.isVisible(), true);
+  assert.equal(await login.getByRole('button', { name: 'Zavřít' }).count(), 0);
   deniedPassword = true;
   requiresMfa = true;
   await login.getByLabel('E-mail').fill('tester@example.org');
@@ -335,6 +450,30 @@ try {
   deniedPassword = false;
   requiresMfa = false;
   await direct.close();
+  const google = await browser.newPage({ colorScheme: 'light' });
+  await google.goto(loopback(server));
+  await google.getByRole('button', { name: 'Přihlásit se přes Google', exact: true }).click();
+  await google.getByText('Ověřte svůj stávající účet e-mailem a heslem.').waitFor();
+  assert.equal(new URL(google.url()).origin, loopback(server));
+  assert.equal(new URL(google.url()).search, '');
+  await google.getByLabel('Heslo').fill('example-password');
+  await google.getByRole('button', { name: 'Ověřit', exact: true }).click();
+  await google.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(google.url(), loopback(server) + '/');
+  await google.close();
+
+  const passkey = await browser.newPage({ colorScheme: 'light' });
+  await passkey.addInitScript(() => {
+    Object.defineProperty(navigator.credentials, 'get', {
+      value: async (options) => options.publicKey?.userVerification === 'required'
+        ? { toJSON: () => ({ id: 'fixture-key' }) } : null,
+    });
+  });
+  await passkey.goto(loopback(server));
+  await passkey.getByRole('button', { name: 'Použít přístupový klíč', exact: true }).click();
+  await passkey.getByRole('combobox', { name: 'Schránka', exact: true }).waitFor();
+  assert.equal(passkey.url(), loopback(server) + '/');
+  await passkey.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
   await source.evaluate(({ mail, accessToken }) => {
