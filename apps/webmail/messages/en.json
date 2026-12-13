@@ -257,5 +257,10 @@
   "openFestapp": "Open Festapp",
   "recipientSuggestions": "Suggested recipients",
   "recipientFromParticipants": "Participants",
-  "recipientFromHistory": "Mail history"
+  "recipientFromHistory": "Mail history",
+  "minimizeDraft": "Minimize draft",
+  "restoreDraft": "Restore draft size",
+  "expandDraft": "Expand draft",
+  "moveDraftDock": "Move draft to the other side",
+  "tooManyDraftWindows": "Four drafts are open. You can save and close one in {mailbox}."
 }

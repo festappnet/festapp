@@ -19,7 +19,6 @@ export function useDocumentLocale() {
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = m.brand();
   }, [locale]);
 
   return (next: Locale) => {

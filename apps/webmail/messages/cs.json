@@ -257,5 +257,10 @@
   "openFestapp": "Otevřít Festapp",
   "recipientSuggestions": "Návrhy adresátů",
   "recipientFromParticipants": "Účastníci",
-  "recipientFromHistory": "Historie pošty"
+  "recipientFromHistory": "Historie pošty",
+  "minimizeDraft": "Sbalit koncept",
+  "restoreDraft": "Obnovit velikost konceptu",
+  "expandDraft": "Zvětšit koncept",
+  "moveDraftDock": "Přesunout koncept na druhou stranu",
+  "tooManyDraftWindows": "Jsou otevřené čtyři koncepty. Ve schránce {mailbox} můžete jeden uložit a zavřít."
 }

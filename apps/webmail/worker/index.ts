@@ -15,7 +15,7 @@ type Env = {
 
 type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
 type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
-type OrganizationConfig = { id: number; name: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown };
+type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown };
 const FILE_ROOT = 'mail';
 
 function response(value: unknown, status = 200) {
@@ -208,8 +208,9 @@ async function handle(request: Request, env: Env) {
     if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
     const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
-      organizations: selected.map(({ id, name, mailOrigin, appOrigin, prefixEmail, palette }) => ({
-        id, name, mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
+      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette }) => ({
+        id, name, brandName: typeof brandName === 'string' && brandName.length <= 80 ? brandName : undefined,
+        mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
       })) });
   }
   const token = authorization(request);

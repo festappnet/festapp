@@ -177,9 +177,24 @@ textarea { min-height: 80px; resize: vertical; }
 .settings .rule { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .settings fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .settings-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.compose-wrap { position: fixed; inset: 0; background: var(--overlay); display: grid; justify-items: end; align-items: end; padding: 15px; z-index: 5; }
-.composer { width: min(690px, 100%); padding: 0 17px 17px; max-height: calc(100dvh - 30px); overflow: auto; display: grid; gap: 8px; box-shadow: 0 12px 40px var(--shadow); }
-.composer .panel-heading { margin: 0 -17px; padding: 10px 17px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.compose-dock { position: fixed; bottom: 0; z-index: 5; width: min(600px, calc(100% - 24px)); display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; align-items: end; }
+.dock-right { right: 12px; }
+.dock-left { left: 12px; }
+.draft-window { width: 100%; pointer-events: auto; order: -1; }
+.draft-window[hidden], .compose-body[hidden], .compose-footer[hidden] { display: none; }
+.draft-window.minimized { order: 0; flex: 1 1 min(140px, 100%); min-width: 0; }
+.composer { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: min(680px, calc(100dvh - 90px)); border-radius: 12px 12px 0 0; box-shadow: 0 10px 36px var(--shadow); overflow: hidden; }
+.compose-heading { min-width: 0; padding: 7px 12px; background: var(--secondary-surface); }
+.compose-heading h2 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-controls { display: flex; gap: 2px; flex: none; }
+.compose-controls button { display: grid; place-items: center; padding: 0; min-width: 34px; min-height: 34px; line-height: 1; font-size: 18px; }
+.compose-body { display: grid; gap: 8px; padding: 12px 16px; overflow: auto; }
+.compose-fields { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.compose-footer { padding: 10px 16px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
+.compose-dock.compose-modal { inset: 0; width: auto; padding: 20px; display: grid; place-items: center; background: var(--overlay); pointer-events: auto; }
+.compose-modal .draft-window { width: min(850px, 100%); }
+.compose-modal .composer { max-height: calc(100dvh - 40px); border-radius: 12px; }
+.compose-modal .editor-shell .tiptap { min-height: min(30dvh, 300px); }
 .composer input[type=datetime-local] { width: auto; }
 .composer output { font-size: 12px; color: var(--muted); }
 .align-start { justify-self: start; }
@@ -194,7 +209,12 @@ textarea { min-height: 80px; resize: vertical; }
 @media (max-width: 700px) {
   .desk { display: block; } .rail { display: none; } .rail-open { display: flex; }
   .topbar { flex-wrap: wrap; padding: 9px 12px; gap: 8px; } .search { order: 2; width: 100%; }
-  .mobile-only { display: inline-block; } .compose-wrap { padding: 5px; } .composer { max-height: calc(100dvh - 10px); }
+  .mobile-only { display: inline-block; }
+  .compose-controls .desktop-compose { display: none; }
+  .compose-controls button { min-width: 42px; min-height: 42px; }
+  .compose-dock.compose-modal { padding: 0; }
+  .compose-modal .draft-window { width: 100%; }
+  .compose-modal .composer { height: 100dvh; max-height: none; border: 0; border-radius: 0; }
   .message-list thead, .message-list .message-sender, .message-list .message-date { display: none; }
   .message-list td { padding-inline: 4px; }
   .message-list .message-control { width: 33px; }
