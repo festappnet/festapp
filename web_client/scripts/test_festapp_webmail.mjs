@@ -313,7 +313,7 @@ try {
   await direct.keyboard.press('Escape');
   await login.waitFor({ state: 'hidden' });
   const reopen = direct.getByRole('button', { name: 'Přihlásit se', exact: true });
-  assert.equal(await reopen.evaluate((button) => button === document.activeElement), true);
+  await direct.waitForFunction(() => document.activeElement === document.querySelector('.login-landing button'));
   await reopen.click();
   await login.waitFor();
   deniedPassword = true;
