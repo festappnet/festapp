@@ -8,7 +8,9 @@ mirror remains available explicitly for diagnosis and offline work.
 ## One dependency map
 
 `checks.json` owns job inputs, independent documentation paths, scenario inventory
-and the 90-day evidence retention policy. `run.py affected` and `selection.py fingerprint`
+and the 90-day evidence retention policy. Preflight checks the paths of core
+Dart package tests along with app, web, backend and integration tests.
+`run.py affected` and `selection.py fingerprint`
 use the same `owners()` function. Unknown paths and unregistered tests select
 all jobs. Shared contracts have all consumers. Known Flutter package paths include
 locks and manifests; unknown packages remain conservative. Git tree entries bind
@@ -122,6 +124,8 @@ chooses which tools to provision. After confirming the run's current attempt,
 the recheck reads job status and artifact provenance concurrently under the
 same deadline. If the recheck fails or times out, the lane
 provisions and executes all its units.
+Selection logs keep lookup counters and elapsed time and report revalidation
+outcome, counters and elapsed time separately.
 Timeout before any proof is verified still runs the full lane. This avoids
 discarding valid coverage while searching older history for newly changed units.
 Run discovery pages newest workflow history while the lookup budget permits.
@@ -239,8 +243,14 @@ CMS fingerprints retain schemas, migrations, shared Function dependencies and
 all form code. A separate order Edge handler or unrelated browser script is
 owned by quick transport contracts rather than installed CMS preparation.
 Pure backend units declare their inputs instead of inheriting every checkout
-UI input. The canonical version file has an explicit release-contract owner;
-generated pubspec, package and HTML files retain their existing owning checks.
+UI input. The order and database regression tests can reuse proofs across
+translation-only changes. Checkout and delivery consumers still hash the
+canonical catalogs. The web measurement Node/SQL contracts and the
+measurement browser fixture have separate proofs and share one web package
+installation. Both track shared runtime inputs. Generator changes select
+the contract unit while browser harness changes select the browser unit.
+The canonical version file has an explicit release-contract owner. Generated
+pubspec, package and HTML files retain their owning checks.
 Unknown inputs, changed CI definitions and unregistered tests still run the
 conservative complete coverage path.
 

@@ -69,12 +69,18 @@ def candidate_runs(repository, workflow):
 
 @contextmanager
 def lookup(seconds=20):
-    token = LOOKUP.set({'deadline':time.monotonic()+seconds, 'cache':{},
+    started = time.monotonic()
+    token = LOOKUP.set({'started':started, 'deadline':started+seconds, 'cache':{},
                         'apiCalls':0, 'candidates':0, 'downloadedBytes':0})
     try:
         yield LOOKUP.get()
     finally:
         LOOKUP.reset(token)
+
+
+def lookup_metrics(state):
+    return {**{key:state[key] for key in ('apiCalls', 'candidates', 'downloadedBytes')},
+            'seconds':round(time.monotonic()-state['started'],3)}
 
 
 def command(argv):
@@ -583,15 +589,24 @@ def prepare_plan(result, lane, sha, repository, contract):
     plan={'execute':units,'reuse':{},**result,**binding}
     if not plan['reuse']:
         return plan
+    original_metrics = result.get('metrics', {})
     try:
-        with lookup():
-            return verify_plan(plan,lane,sha,repository,contract)
+        with lookup() as metrics:
+            verify_plan(plan,lane,sha,repository,contract)
     except BudgetExpired:
         reason='Reuse verification timed out; running all lane tests'
+        verification='timeout'
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError,
             IndexError, RuntimeError, zipfile.BadZipFile):
         reason='Reuse proof could not be reverified; running all lane tests'
-    return {**binding,'run':True,'reason':reason,'execute':units,'reuse':{}}
+        verification='unavailable'
+    else:
+        verification='verified'
+    combined_metrics={**original_metrics, 'lookupReason':plan.get('reason'),
+                      'revalidation':{**lookup_metrics(metrics), 'outcome':verification}}
+    if verification=='verified':
+        return {**plan, 'metrics':combined_metrics}
+    return {**binding,'run':True,'reason':reason,'execute':units,'reuse':{},'metrics':combined_metrics}
 
 
 def read_verified_plan(path, digest, lane, sha, contract):
@@ -613,14 +628,14 @@ def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=
     try:
         with lookup(seconds=budget) as metrics:
             result=reusable(lane,sha,repository,contract,policy,main_push=event == 'push', pr_head_sha=pr_head_sha)
-            result['metrics']={k:v for k,v in metrics.items() if k not in ('cache','deadline')}
+            result['metrics']=lookup_metrics(metrics)
             return result
     except BudgetExpired:
-        return {'run':True,'reason':'Selector 20s budget exhausted; running tests','metrics':{k:v for k,v in metrics.items() if k not in ('cache','deadline')}}
+        return {'run':True,'reason':'Selector 20s budget exhausted; running tests','metrics':lookup_metrics(metrics)}
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError, IndexError, RuntimeError, zipfile.BadZipFile):
         # No network, shallow history, malformed data or missing permission means
         # tests run. Selection failure must never manufacture a green result.
-        return {'run': True, 'reason': 'Reuse evidence unavailable; running tests'}
+        return {'run': True, 'reason': 'Reuse evidence unavailable; running tests','metrics':lookup_metrics(metrics)}
 
 
 def provisioning_flags(execute, contract):
