@@ -2,7 +2,7 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
@@ -93,6 +93,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const listHeading = useRef<HTMLHeadingElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
+  const draftTray = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   const returnToList = useRef(false);
   const openSequence = useRef(0);
@@ -131,6 +132,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const modalCompose = Boolean(activeWindow && authorizedDrafts?.some(({ id }) => id === activeWindow.initial.mailboxId)
     && (mobile || activeWindow.mode === 'expanded'));
   const activeKey = activeWindow ? draftKey(activeWindow.initial) : '';
+  const modalTitleId = useId();
   useEffect(() => {
     if (!context) return;
     setDrafts((current) => {
@@ -395,20 +397,25 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             </article>)}
         </section>)}
     </main>
-    <div className={`compose-dock${modalCompose ? ' compose-modal' : ''}`}>
+    <div ref={draftTray} className={`compose-dock${modalCompose ? ' compose-modal' : ''}`}
+      role={modalCompose ? 'dialog' : undefined} aria-modal={modalCompose || undefined} aria-labelledby={modalCompose ? modalTitleId : undefined}>
       {drafts.map(({ initial, mode, restoreMode }) => {
         const owner = authorizedDrafts?.find(({ id }) => id === initial.mailboxId);
         if (!owner) return null;
         const key = draftKey(initial);
-        const visible = owner.id === mailbox?.id && (!modalCompose || key === activeKey);
+        const visible = owner.id === mailbox?.id;
         return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
-          visible={visible} modal={modalCompose && key === activeKey} mobile={mobile}
+          visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
           close={() => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === mailbox?.id && currentNavigation.current === navigation) {
               void refreshRows();
-              requestAnimationFrame(() => { if (document.activeElement === document.body) composeButton.current?.focus(); });
+              requestAnimationFrame(() => {
+                if (document.activeElement !== document.body) return;
+                const currentTitle = draftTray.current?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) h2');
+                (currentTitle ?? composeButton.current)?.focus({ preventScroll: true });
+              });
             }
           }} />;
       })}
