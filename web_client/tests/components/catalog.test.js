@@ -151,3 +151,46 @@ test('unit catalogue passes its scope to the RPC and preserves it for retry', as
     await page.loadOccasions(1);
     assert.equal(introduction.hidden, true);
 });
+
+test('date filters keep recent archive visible and search finds older archive entries', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-26T12:00:00Z') });
+    t.mock.method(OccasionCard, 'create', occasion => {
+        const card = document.createElement('a');
+        card.textContent = occasion.title;
+        return card;
+    });
+    const dates = (title, start_time, end_time) => ({ title, start_time, end_time });
+    t.mock.method(DbOccasions, 'getPublicCatalogue', async () => ({ occasions: [
+        dates('Ends on Saturday at midnight', '2026-03-27T18:00:00Z', '2026-03-27T23:00:00Z'),
+        dates('Spans the weekend', '2026-03-27T21:00:00Z', '2026-03-28T15:00:00Z'),
+        dates('Late on Sunday after clock change', '2026-03-29T21:30:00Z', '2026-03-30T00:00:00Z'),
+        dates('Early on Monday after clock change', '2026-03-29T22:15:00Z', '2026-03-30T00:00:00Z'),
+        dates('In June', '2026-06-05T07:00:00Z', '2026-06-05T10:00:00Z'),
+        ...pastEvents(6, false),
+    ] }));
+    LocalizationService.currentLocale = 'en';
+    document.body.innerHTML = '<input id="search"><button id="clear-search"></button><div id="catalog"></div>';
+    const page = new UnitPage('catalog', { eventDiscovery: true });
+    page.init('search');
+    await page.loadOccasions(3);
+    const select = range => document.querySelector(`[data-range="${range}"]`).click();
+    const results = () => [...document.querySelectorAll('.catalog-section a')].map(card => card.textContent);
+    assert.equal(document.querySelector('.catalog-archive-link').getAttribute('href'), '#past-events');
+    assert.equal(document.querySelectorAll('#past-events > .catalog-grid a').length, 4);
+    assert.equal(document.querySelectorAll('#past-events details a').length, 2);
+    select('weekend');
+    assert.deepEqual(results(), ['Spans the weekend', 'Late on Sunday after clock change']);
+    assert.equal(document.querySelector('[data-range="weekend"]').getAttribute('aria-pressed'), 'true');
+    select('month');
+    assert.ok(results().includes('Early on Monday after clock change'));
+    assert.ok(!results().includes('In June'));
+    select('weekend');
+    const search = document.querySelector('#search');
+    search.value = 'Past event 5';
+    search.dispatchEvent(new Event('input'));
+    assert.match(document.querySelector('[role=status]').textContent, /this weekend/);
+    assert.equal(document.querySelector('#past-events a').textContent, 'Past event 5');
+    document.querySelector('[data-catalog-status] button').click();
+    assert.equal(document.activeElement.dataset.range, 'all');
+    assert.equal(search.value, 'Past event 5');
+});
