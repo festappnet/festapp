@@ -18,6 +18,11 @@ with verified completed main-branch producer runs:
   Missing, failed, skipped or ambiguous evidence preserves the candidate.
 - Unpublished candidates after the existing seven-day promotion window, including historical
   uploads whose original expiry was 30 days. Rebuild after expiry.
+- Superseded Absolventský Velehrad candidates only via manual dispatch with
+  their exact artifact IDs and SHA-256 digests of the verified archived ZIPs.
+  The workflow requires matching completed producers and proves that the
+  current AV branch is ahead of each candidate. It rechecks the branch and
+  active Android operations before deleting anything.
 - Raw AABs after their three-day recovery window, or immediately after a successful
   producer run stored the matching verified candidate. Failed verification keeps
   its raw recovery artifact for three days.
@@ -37,3 +42,6 @@ Apply through the serialized workflow:
 Manual dispatch defaults to dry run. Deletion is irreversible and restricted to
 this workflow. All artifact inventories are fully paginated. Monthly accrued
 GB-hours remain even after deletion; the billing display can lag by 6-12 hours.
+To retire superseded AV candidates, archive the encrypted ZIPs privately and
+verify each download against the GitHub artifact digest. Pass the JSON object
+mapping artifact IDs to those digests through the `retire_av_candidates` input.

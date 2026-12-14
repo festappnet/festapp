@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist/types/src/display/api';
 import { m } from './paraglide/messages.js';
 
@@ -8,6 +8,7 @@ type PdfRuntime = {
 };
 declare global { interface Window { FestappPdfPreview?: PdfRuntime } }
 let loadingRuntime: Promise<PdfRuntime> | undefined;
+const maxPreviewPages = 2000;
 
 function loadRuntime() {
   if (window.FestappPdfPreview) return Promise.resolve(window.FestappPdfPreview);
@@ -61,11 +62,11 @@ export async function pdfThumbnail(blob: Blob, signal: AbortSignal) {
   }
 }
 
-export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
-  const [pdf, setPdf] = useState<{ document: PDFDocumentProxy; runtime: PdfRuntime }>();
-  const [number, selectPage] = useState(1);
-  const [failed, setFailed] = useState(false);
-  const canvas = useRef<HTMLCanvasElement>(null);
+type LoadedPdf = { document: PDFDocumentProxy; runtime: PdfRuntime; pageRatio: number };
+
+export function PdfPreview({ bytes, scrollRoot }: { bytes: Uint8Array; scrollRoot: RefObject<HTMLDivElement | null> }) {
+  const [pdf, setPdf] = useState<LoadedPdf>();
+  const [error, setError] = useState<() => string>();
 
   useEffect(() => {
     let active = true;
@@ -74,40 +75,104 @@ export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
       if (!active) return;
       task = runtime.open(bytes.slice());
       const document = await task.promise;
-      if (active) setPdf({ document, runtime });
-    }).catch(() => { if (active) setFailed(true); });
+      if (!active) return;
+      if (document.numPages > maxPreviewPages) {
+        setError(() => m.previewTooLarge);
+        await task.destroy();
+        task = undefined;
+        return;
+      }
+      const { width, height } = naturalPageSize(await document.getPage(1));
+      if (active) setPdf({ document, runtime, pageRatio: width / height });
+    }).catch(() => { if (active) setError(() => m.previewUnavailable); });
     return () => { active = false; void task?.destroy().catch(() => undefined); };
   }, [bytes]);
 
+  if (error) return <p role="alert">{error()}</p>;
+  if (!pdf) return <p role="status">{m.previewLoading()}</p>;
+  return <PdfPages pdf={pdf} scrollRoot={scrollRoot} />;
+}
+
+function PdfPages({ pdf, scrollRoot }: { pdf: LoadedPdf; scrollRoot: RefObject<HTMLDivElement | null> }) {
+  const pages = useRef<HTMLDivElement>(null);
+  const [nearby, setNearby] = useState<Set<number>>(() => new Set());
+  const [pixelWidth, setPixelWidth] = useState(0);
+
+  useEffect(() => {
+    const list = pages.current;
+    const root = scrollRoot.current;
+    if (!root || !list) return;
+    const intersection = new IntersectionObserver((entries) => {
+      setNearby((previous) => {
+        const next = new Set(previous);
+        for (const entry of entries) {
+          const number = Number((entry.target as HTMLElement).dataset.pdfPage);
+          if (entry.isIntersecting) next.add(number);
+          else next.delete(number);
+        }
+        return next;
+      });
+    }, { root, rootMargin: '160px 0px' });
+    for (const page of list.children) intersection.observe(page);
+
+    const measure = () => setPixelWidth(Math.ceil(list.clientWidth * Math.min(window.devicePixelRatio || 1, 2)));
+    const resize = new ResizeObserver(measure);
+    resize.observe(list);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      intersection.disconnect();
+      resize.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [pdf, scrollRoot]);
+
+  return <div ref={pages} className="pdf-preview">
+    {Array.from({ length: pdf.document.numPages }, (_, index) => {
+      const number = index + 1;
+      return <PdfPage key={number} pdf={pdf} number={number} pixelWidth={nearby.has(number) ? pixelWidth : 0} />;
+    })}
+  </div>;
+}
+
+const PdfPage = memo(function PdfPage({ pdf, number, pixelWidth }: { pdf: LoadedPdf; number: number; pixelWidth: number }) {
+  const [ratio, setRatio] = useState(pdf.pageRatio);
+  const [failed, setFailed] = useState(false);
+  return <div className="pdf-page" data-pdf-page={number} style={{ aspectRatio: ratio }}>
+    {failed ? <p role="alert">{m.previewUnavailable()}</p> :
+      pixelWidth > 0 && <PdfCanvas key={pixelWidth} pdf={pdf} number={number} pixelWidth={pixelWidth}
+        onSize={setRatio} onError={setFailed} />}
+  </div>;
+});
+
+function PdfCanvas({ pdf, number, pixelWidth, onSize, onError }: {
+  pdf: LoadedPdf; number: number; pixelWidth: number;
+  onSize: (ratio: number) => void; onError: (failed: boolean) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
   useEffect(() => {
     const target = canvas.current;
-    if (!pdf || !target || failed) return;
+    if (!target) return;
     let active = true;
     let task: RenderTask | undefined;
     void pdf.document.getPage(number).then(async (page) => {
       if (!active) return;
       const natural = naturalPageSize(page);
-      const width = Math.max(300, target.parentElement?.clientWidth ?? 600);
-      const scale = Math.min(width * Math.min(window.devicePixelRatio || 1, 2) / natural.width,
-        2048 / Math.max(natural.width, natural.height));
+      onSize(natural.width / natural.height);
+      const scale = Math.min(pixelWidth / natural.width, 2048 / Math.max(natural.width, natural.height));
       const viewport = page.getViewport({ scale });
       target.width = Math.max(1, Math.floor(viewport.width));
       target.height = Math.max(1, Math.floor(viewport.height));
       task = pdf.runtime.render(page, target, viewport);
       await task.promise;
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; task?.cancel(); };
-  }, [pdf, number, failed]);
+    }).catch(() => { if (active) onError(true); });
+    return () => {
+      active = false;
+      task?.cancel();
+      target.width = target.height = 0;
+    };
+  }, [pdf, number, pixelWidth, onSize, onError]);
 
-  if (failed) return <p role="alert">{m.previewUnavailable()}</p>;
-  if (!pdf) return <p role="status">{m.previewLoading()}</p>;
-  const label = m.previewPdfPage({ page: number, total: pdf.document.numPages });
-  return <div className="pdf-preview">
-    {pdf.document.numPages > 1 && <div className="actions pdf-pages">
-      <button type="button" disabled={number === 1} onClick={() => selectPage(number - 1)}>{m.previous()}</button>
-      <output aria-live="polite">{label}</output>
-      <button type="button" disabled={number >= pdf.document.numPages} onClick={() => selectPage(number + 1)}>{m.next()}</button>
-    </div>}
-    <canvas key={number} ref={canvas} role="img" aria-label={label} />
-  </div>;
+  return <canvas ref={canvas} role="img" aria-label={m.previewPdfPage({ page: number, total: pdf.document.numPages })} />;
 }

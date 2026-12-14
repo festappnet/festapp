@@ -48,6 +48,34 @@ test('dry run is read only; apply removes exactly planned IDs and reports remain
   assert.equal(applied.retainedBytes, 300);
 });
 
+test('explicit AV retirement applies only to the exact archived superseded candidate', async () => {
+  const f = fixture();
+  const candidate = f.artifacts[1];
+  candidate.name = `android-candidate-absolventskyvelehrad-${sha}`;
+  candidate.digest = 'sha256:' + 'c'.repeat(64);
+  const newer = 'b'.repeat(40);
+  const options = {...f, retireAV: {[candidate.id]: candidate.digest}};
+  f.api.avHead = async () => newer;
+  f.api.isAncestor = async (source, head) => source === sha && head === newer;
+  const planned = await cleanArtifacts(options);
+  assert.deepEqual(planned.removed.map(artifact => artifact.id), [candidate.id]);
+  assert.deepEqual(f.deleted, []);
+
+  await assert.rejects(cleanArtifacts({...options, apply: true,
+    retireAV: {[candidate.id]: 'sha256:' + 'd'.repeat(64)}}), /not the archived/);
+  f.api.avHead = async () => sha;
+  await assert.rejects(cleanArtifacts({...options, apply: true}), /not the archived/);
+
+  let headReads = 0;
+  f.api.avHead = async () => ++headReads === 1 ? newer : 'e'.repeat(40);
+  await assert.rejects(cleanArtifacts({...options, apply: true}), /branch advanced/);
+  assert.deepEqual(f.deleted, []);
+
+  f.api.avHead = async () => newer;
+  await cleanArtifacts({...options, apply: true});
+  assert.deepEqual(f.deleted, [candidate.id]);
+});
+
 test('CI evidence counts toward total storage without consuming the Android budget', async () => {
   const f = fixture();
   f.artifacts[5].name = 'ci-server-policy-1';

@@ -28,6 +28,7 @@
   "previewUnsupported": "This format cannot be previewed in the browser. You can download the file.",
   "previewTooLarge": "The attachment is too large to preview. You can download the file.",
   "previewTextLimited": "This preview shows the beginning of the text file.",
+  "previewPdfDocument": "PDF preview",
   "previewPdfPage": "Page {page} of {total}",
   "cancel": "Cancel",
   "userMailboxHelp": "Choose another account in the organization directory.",
