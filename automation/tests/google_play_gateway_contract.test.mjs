@@ -102,7 +102,7 @@ test('read-only Play download checks the approved signer and a coherent QA split
     reject { PlayApks.validate!(request, 'different', 'refs/heads/main') }
     reject { PlayApks.validate!(request, 'absolventskyvelehrad', 'refs/heads/other') }
     Apk = Struct.new(:module_name, :variant_id, :split_id, :download_id)
-    Group = Struct.new(:certificate_sha256_hash, :generated_universal_apk, :generated_split_apks, :targeting_info)
+    Group = Struct.new(:certificate_sha256_hash, :generated_universal_apk, :generated_split_apks, :targeting_info, :unprotected_generated_split_apks)
     Target = Struct.new(:multi_abi_targeting, :texture_compression_format_targeting, :screen_density_targeting, :abi_targeting, :sdk_version_targeting)
     Sdk = Struct.new(:value, :alternatives)
     Variant = Struct.new(:variant_number, :targeting)
@@ -120,6 +120,12 @@ test('read-only Play download checks the approved signer and a coherent QA split
     reject { PlayApks.selection(group) }
     group.generated_universal_apk = Apk.new(nil, nil, nil, 'opaque-universal')
     raise unless PlayApks.selection(group) == [nil, {'' => group.generated_universal_apk}]
+    group.unprotected_generated_split_apks = expected.map { |s| Apk.new('base', 1, s, 'sideload-' + s) }
+    qa_variant, qa_selected = PlayApks.selection(group)
+    raise unless qa_variant == 1 && qa_selected.keys == expected
+    raise unless qa_selected.values.all? { |apk| apk.download_id.start_with?('sideload-') }
+    group.unprotected_generated_split_apks = nil
+
 
     service = Object.new
     groups = [Group.new('c'*64), group]
@@ -132,8 +138,9 @@ test('read-only Play download checks the approved signer and a coherent QA split
       File.binwrite(download_dest, 'fixture')
     end
     PlayApks.define_singleton_method(:tool) do |cmd, *args|
-      if cmd.end_with?('/apksigner')
-        'Signer #1 certificate SHA-256 digest: ' + 'a'*64
+      if cmd == 'java'
+        raise unless args[1].end_with?('/lib/apksigner.jar') && args[2].end_with?('/PlayApkSigner.java') && args[4] == '35'
+        'a'*64
       else
         "package: name='fstapp.AV25' versionCode='1335' versionName='0.20.731'"
       end
@@ -152,20 +159,7 @@ test('read-only Play download checks the approved signer and a coherent QA split
       reject { PlayApks.verify!(dir, 'mock', '', 1336, 'a'*64) }
       reject { PlayApks.verify!(dir, 'mock', '', 1335, 'f'*64) }
       reject { PlayApks.verify!(dir, 'mock', 'config.en', 1335, 'a'*64) }
-      PlayApks.define_singleton_method(:tool) do |cmd, *args|
-        if cmd.end_with?('/apksigner')
-          [
-            'Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ' + 'a'*64,
-            'Signer (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: ' + 'e'*64,
-            'Source Stamp Signer certificate SHA-256 digest: ' + 'f'*64,
-          ].join($/)
-        else
-          "package: name='fstapp.AV25' versionCode='1335' versionName='0.20.731'"
-        end
-      end
-      PlayApks.verify!(dir, 'mock', '', 1335, 'a'*64)
-      reject { PlayApks.verify!(dir, 'mock', '', 1335, 'e'*64) }
-      reject { PlayApks.verify!(dir, 'mock', '', 1335, 'f'*64) }
+
     end
   `], { encoding: 'utf8' });
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/google-play-gateway.yml'), 'utf8');

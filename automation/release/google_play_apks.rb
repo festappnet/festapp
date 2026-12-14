@@ -61,11 +61,16 @@ module PlayApks
   end
 
   def selection(group)
-    universal = group.generated_universal_apk
-    return [nil, { '' => universal }] if universal
-
-    variants = Array(group.generated_split_apks).select { |apk| apk.module_name == 'base' }
-                                               .group_by { |apk| apk.variant_id || 0 }
+    # Play's universal APK can require a Play Store install even when it
+    # verifies locally. Use Play's separately generated sideload splits for QA.
+    splits = Array(group.unprotected_generated_split_apks)
+    if splits.empty?
+      universal = group.generated_universal_apk
+      return [nil, { '' => universal }] if universal
+      splits = Array(group.generated_split_apks)
+    end
+    variants = splits.select { |apk| apk.module_name == 'base' }
+                     .group_by { |apk| apk.variant_id || 0 }
     variant = variant_id(group, variants.keys)
     apks = variants.fetch(variant).group_by { |apk| apk.split_id.to_s }
     names = ['', 'config.arm64_v8a', density_split(apks.keys)].compact
@@ -82,22 +87,11 @@ module PlayApks
 
   def verify!(tools, path, split, version, certificate)
     level = TARGET[:sdk].to_s
-    signed = tool(File.join(tools, 'apksigner'), 'verify', '--print-certs',
-                  '--min-sdk-version', level, '--max-sdk-version', level, path)
-    hashes = signed.each_line.filter_map do |line|
-      signer = line.strip.match(/\ASigner #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\z/i)
-      next signer[1].downcase if signer
-
-      # APKs with a signing lineage report their signer by SDK range.
-      rotation = line.strip.match(/\ASigner \(minSdkVersion=(\d+)( \(dev release=true\))?, maxSdkVersion=(\d+)\) certificate SHA-256 digest: ([0-9a-f]{64})\z/i)
-      next unless rotation
-      minimum = rotation[1].to_i + (rotation[2] ? 1 : 0)
-      next unless TARGET[:sdk].between?(minimum, rotation[3].to_i)
-      rotation[4].downcase
-    end
-    unless hashes == [certificate]
-      found = hashes.empty? ? 'none reported' : hashes.join(', ')
-      raise "Play APK signer mismatch for SDK #{level} (#{File.basename(path)}): #{found}"
+    verifier = File.expand_path('PlayApkSigner.java', __dir__)
+    apksig = File.join(tools, 'lib', 'apksigner.jar')
+    certificate_hash = tool('java', '-cp', apksig, verifier, path, level).strip
+    unless certificate_hash == certificate
+      raise "Play APK signer mismatch for SDK #{level} (#{File.basename(path)})"
     end
 
     manifest = tool(File.join(tools, 'aapt'), 'dump', 'badging', path)
