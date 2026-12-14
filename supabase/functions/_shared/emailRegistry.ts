@@ -1,4 +1,5 @@
 export const emailRegistry = {
+  webmail_unread_digest: { code: "WEBMAIL_UNREAD_DIGEST", sensitive: true },
   buyer_notice: { code: "BUYER_NOTICE", sensitive: true },
   admin_notification_digest: {
     code: "ADMIN_NOTIFICATION_DIGEST",

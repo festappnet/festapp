@@ -18,8 +18,11 @@ BEGIN
    'id',o.id,'name',o.title,'admin',public.can_manage_organization_settings(o.id),
    'enabled',coalesce(s.enabled,false),'receive',coalesce(s.receive,false),
    'trashRetentionDays',coalesce(s.trash_retention_days,30),'mailboxQuotaBytes',coalesce(s.mailbox_quota_bytes,1073741824),
+   'digestAgeHours',CASE WHEN c.started_at<=statement_timestamp() THEN s.digest_age_hours END,
+   'digestIntervalHours',CASE WHEN c.started_at<=statement_timestamp() THEN s.digest_interval_hours END,
    'historyCutoff',s.history_cutoff,'mobileIos',coalesce(s.mobile_ios,false),'mobileAndroid',coalesce(s.mobile_android,false)) ORDER BY o.id)
    FROM public.organizations o LEFT JOIN mail.webmail_settings s ON s.organization=o.id
+   LEFT JOIN mail.webmail_digest_config c ON c.organization=o.id
    WHERE public.can_manage_organization_settings(o.id) OR EXISTS(SELECT 1 FROM mail.webmail_boxes x
     WHERE x.organization=o.id AND public.can_read_webmail(x.id,who))),'[]'),
    'mailboxes',coalesce((SELECT jsonb_agg(public.webmail_box_internal(x,who) ORDER BY x.name,x.id)
@@ -142,6 +145,15 @@ BEGIN
     rules=coalesce(p_data->'rules',rules),vacation=coalesce(p_data->>'vacation',vacation),
     vacation_actor=CASE WHEN p_data ? 'vacation' THEN who ELSE vacation_actor END WHERE id=box RETURNING * INTO b;
    INSERT INTO mail.webmail_audit(organization,actor,action,mailbox) VALUES(b.organization,who,'settings',box);
+  END IF;
+  IF p_data ? 'unreadDigest' THEN
+   IF jsonb_typeof(p_data->'unreadDigest') IS DISTINCT FROM 'boolean' OR NOT EXISTS(
+    SELECT 1 FROM mail.webmail_digest_config WHERE organization=b.organization AND started_at<=statement_timestamp())
+    THEN RAISE EXCEPTION 'webmail_invalid_settings'; END IF;
+   INSERT INTO mail.webmail_digest_profiles AS p(organization,actor,enabled,since_at)
+   VALUES(b.organization,who,(p_data->>'unreadDigest')::boolean,clock_timestamp())
+   ON CONFLICT(organization,actor) DO UPDATE SET enabled=excluded.enabled,since_at=excluded.since_at,due_at=NULL
+    WHERE p.enabled IS DISTINCT FROM excluded.enabled;
   END IF;
   UPDATE mail.webmail_members SET notify=coalesce((p_data->>'notify')::boolean,notify),
    extended_preview=coalesce((p_data->>'extendedPreview')::boolean,extended_preview),

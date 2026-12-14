@@ -27,7 +27,7 @@ BEGIN
  p_recipient:=public.normalize_order_email_contact(p_recipient);
  PERFORM public.check_occasion_writable(v_occ);
  IF current_user NOT IN ('postgres','service_role') THEN PERFORM public.require_service_role(); END IF;
- IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('webmail','newsletter','buyer_notice','admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
+ IF (v_org IS NULL AND p_kind<>'admin_notification_digest') OR p_kind NOT IN ('webmail','webmail_unread_digest','newsletter','buyer_notice','admin_notification_digest','order_confirmation','order_payment_notice','order_tickets','order_reminder','order_update','order_storno','custom','registration','sign_in','reset_password','app_links','deletion_confirm','deletion_complete','google_mailbox','gotrue','waitlist_confirmation','waitlist_offer','sale_opening_opened')
  OR p_dedupe IS NULL OR length(p_dedupe)>512 OR (p_recipient IS NOT NULL AND (length(p_recipient)>320 OR position('@' in p_recipient)=0)) THEN RAISE EXCEPTION 'invalid_email_intent'; END IF;
  IF (v_org IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=v_org)) OR
  (v_occ IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.occasions WHERE id=v_occ AND organization=v_org AND (NOT p_context ? 'unit' OR unit IS NOT DISTINCT FROM v_unit))) THEN RAISE EXCEPTION 'email_scope_mismatch'; END IF;
@@ -39,6 +39,13 @@ BEGIN
    RAISE EXCEPTION 'email_recipient_scope_mismatch';
   END IF;
  END IF;
+ IF p_kind='webmail_unread_digest' AND (
+   v_unit IS NULL OR v_occ IS NOT NULL OR p_order IS NOT NULL OR p_expires IS NULL
+   OR p_code IS DISTINCT FROM 'WEBMAIL_UNREAD_DIGEST'
+   OR p_dedupe IS DISTINCT FROM 'webmail-unread:'||(p_data->>'dispatch')
+   OR public.webmail_digest_snapshot_internal(v_org,(p_context->>'recipient_user')::uuid,(p_data->>'dispatch')::uuid)
+    IS DISTINCT FROM jsonb_build_object('address',p_recipient,'unit',v_unit,'payload',p_data))
+ THEN RAISE EXCEPTION 'email_recipient_scope_mismatch'; END IF;
  IF p_kind='buyer_notice' THEN
   IF p_order IS NOT NULL OR p_context ? 'recipient_user' OR p_data IS DISTINCT FROM '{}'::jsonb
    OR NOT EXISTS(SELECT 1 FROM public.buyer_email_batches b
@@ -109,6 +116,10 @@ CREATE OR REPLACE FUNCTION public.email_intent_valid(p_message public.email_mess
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_order eshop.orders; v_pi eshop.payment_info; v_occ public.occasions; v_form public.forms; v_feature jsonb; v_deposit jsonb; v_template_epoch bigint; template_audit jsonb; bank_enabled boolean;
 BEGIN
+ IF p_message.message_kind='webmail_unread_digest' THEN
+  PERFORM public.require_service_role();
+  RETURN public.webmail_digest_valid_internal(p_message);
+ END IF;
  IF p_message.message_kind='webmail' THEN
   PERFORM public.require_service_role();
   RETURN public.webmail_intent_valid_internal(p_message);
@@ -678,13 +689,20 @@ BEGIN
  PERFORM public.require_service_role();
  -- Admit a bounded batch before taking the global worker gate.
  PERFORM public.continue_newsletters_internal();
+ BEGIN
+  PERFORM public.enqueue_webmail_digests_internal(10);
+ EXCEPTION WHEN OTHERS THEN
+  -- Keep unrelated recovery available even if a tenant configuration fails.
+  RAISE WARNING 'webmail_digest_recovery_failed %',SQLSTATE;
+ END;
  PERFORM 1 FROM public.email_capacity FOR UPDATE;
  PERFORM public.recover_email_leases();
  UPDATE public.email_messages SET workflow_state='expired',lease_token=NULL,lease_until=NULL
  WHERE expires_at<now() AND workflow_state IN ('pending','retry_wait','blocked','preparing');
  -- Erase sensitive body after terminal state/expiry; retain correlation and dedupe tombstones.
- UPDATE public.email_messages SET prepared=NULL,data=data-'ciphertext'
- WHERE message_kind IN ('registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
+ UPDATE public.email_messages SET prepared=NULL,data=CASE WHEN message_kind='webmail_unread_digest'
+  THEN jsonb_build_object('dispatch',data->'dispatch') ELSE data-'ciphertext' END
+ WHERE message_kind IN ('webmail_unread_digest','registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
  AND (workflow_state IN ('accepted','dead','cancelled','suppressed','expired') OR expires_at<now()) AND prepared IS NOT NULL;
  UPDATE public.email_messages SET prepared=NULL,data=jsonb_build_object('command_id',data->'command_id')
  WHERE created_at<now()-interval '30 days' AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired') AND prepared IS NOT NULL;
