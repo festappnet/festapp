@@ -26,8 +26,8 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   const [saved, setSaved] = useState(false);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
-  const [detail, setDetail] = useState(false);
-  const [granting, setGranting] = useState(false);
+  const [peopleOpened, setPeopleOpened] = useState(false);
+  const [directoryRequest, setDirectoryRequest] = useState(0);
   const editor = useRef<HTMLHeadingElement>(null);
   const [editing, setEditing] = useState<AdminData['mailboxes'][number] | null>(null);
   const [name, setName] = useState('');
@@ -59,9 +59,9 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   sections.push(['service', m.mailOrgNav()]);
   function navigate(next: Section) {
     setSection(next);
+    if (next === 'people') setPeopleOpened(true);
     setSaved(false);
     if (data) setError();
-    setGranting(false);
   }
   function openBox(row?: AdminData['mailboxes'][number]) {
     setSaved(false);
@@ -72,12 +72,12 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     setAddress(row?.address ?? '');
     setAliases(row?.aliases.join(', ') ?? '');
   }
-  useEffect(() => { editor.current?.focus(); }, [editing, creating]);
+  useEffect(() => { editor.current?.focus(); }, [active, editing, creating]);
   const sender = noticeTenant?.mailboxNoticeSender ?? noticeSender?.sendAs[0];
 
   return <section className="panel settings admin-settings" aria-label={m.organizationAdmin()}>
     <SettingsNav title={m.mailAdmin()} context={organization.name} sections={sections} value={active}
-      select={navigate} disabled={busy || creating || Boolean(editing) || (active === 'people' && detail)} />
+      select={navigate} disabled={busy} />
     {error && <div className="error settings-status" role="alert">{error}
       {!data && <button type="button" onClick={() => { setError(); void refresh().catch(reportError); }}>{m.reloadSettings()}</button>}
     </div>}
@@ -130,7 +130,10 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
         <button className="primary" type="button" onClick={() => openBox()}>{m.createMailbox()}</button>
       </div>
       <p className="help">{m.mailboxSetupHelp()}</p>
-      {saved && organization.enabled && <button className="next-action" type="button" onClick={() => { navigate('people'); setGranting(true); }}>{m.mailboxAccessSetup()}</button>}
+      {saved && organization.enabled && <button className="next-action" type="button" onClick={() => {
+        setDirectoryRequest((request) => request + 1);
+        navigate('people');
+      }}>{m.mailboxAccessSetup()}</button>}
       {!boxes?.length && <p>{search ? m.noMailboxesMatch() : m.addMailboxFirst()}</p>}
       <ul className="settings-list">{boxes?.map((row) => <li key={row.id}><div>
       <div className="mailbox-name-with-info"><strong>{row.name}</strong>
@@ -154,8 +157,10 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
         <button type="button" disabled={busy} onClick={() => { setEditing(null); setCreating(false); setError(); }}>{m.cancel()}</button></div>
     </form>}
     </section>}
-    {active === 'people' && organization.enabled && data && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} startInDirectory={granting} onDetail={setDetail}
-      noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
+    {peopleOpened && organization.enabled && data && <div hidden={active !== 'people'}>
+      <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} active={active === 'people'} directoryRequest={directoryRequest}
+        noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />
+    </div>}
     <AppVersion organization={organization.id} />
   </section>;
 }
