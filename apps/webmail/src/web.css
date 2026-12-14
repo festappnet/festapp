@@ -322,6 +322,7 @@ textarea { min-height: 80px; resize: vertical; }
   padding: 10px 24px max(12px, env(safe-area-inset-bottom)); background: var(--surface); border: 1px solid var(--line); border-bottom: 0;
 }
 .thread-actions p { flex: 1 0 100%; color: var(--muted); font-size: 13px; }
+.desk[data-embedded] .thread-actions { padding-block: 4px; }
 .thread-actions .reader-action {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto;
   min-height: 48px; padding-inline: 14px; border: 1px solid var(--control-line); font-size: 14px; font-weight: 600;
@@ -644,6 +645,7 @@ textarea { min-height: 80px; resize: vertical; }
     padding: max(8px, env(safe-area-inset-top)) 12px 8px; gap: 6px;
   }
   .topbar > .actions { display: contents; }
+  .desk[data-embedded] .topbar { padding-block: 4px; }
   .topbar .mobile-only { grid-area: 1 / 1; display: grid; place-items: center; padding: 0; border: 0; }
   .account-menu { grid-area: 1 / 3; justify-self: end; }
   .topbar > .brand, .topbar .brand-home { grid-area: 2 / 1; max-width: none; justify-self: center; }

@@ -642,7 +642,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const noticeSender = preferredNoticeSender ? mailboxes.find((item) => item.sendAs.includes(preferredNoticeSender))
     : canSend ? mailbox : mailboxes.find((item) => item.sendAs.length);
 
-  return <div className="desk">
+  return <div className="desk" data-embedded={mobileFestapp() ? '' : undefined}>
     <header className="topbar" inert={modalCompose || undefined}>
       {canSavePosition ? <button type="button" className="brand-home" title={m.folderInbox()} onClick={() => navigateFolder('inbox')}>
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
