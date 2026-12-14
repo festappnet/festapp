@@ -82,6 +82,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const scrollRoot = useRef<HTMLDivElement>(null);
   const imageArea = useRef<HTMLDivElement>(null);
   const [imageSize, setImageSize] = useState<{ width: number; height: number }>();
   const [canZoom, setCanZoom] = useState(false);
@@ -126,6 +127,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
   }, [api, mail.id, mail.mailboxId, file.id, file.name, file.size]);
 
   const isImage = !error && preview?.kind === 'image';
+  const isPdf = !error && preview?.kind === 'pdf';
   useLayoutEffect(() => {
     const area = imageArea.current;
     if (!area || !imageSize || !isImage) return;
@@ -138,15 +140,16 @@ function AttachmentPreview({ api, mail, file, close, download }: {
     return () => observer.disconnect();
   }, [imageSize, isImage]);
 
-  return <dialog ref={dialog} className={isImage ? 'attachment-dialog image-dialog' : 'attachment-dialog'} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
-    <header className="panel-heading"><h2 id="attachment-preview-title">{file.name}</h2><div className="actions">
+  return <dialog ref={dialog} className={`attachment-dialog${isImage ? ' image-dialog' : ''}${isPdf ? ' pdf-dialog' : ''}`} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
+    <header className="panel-heading"><h2 id="attachment-preview-title" title={file.name}>{file.name}</h2><div className="actions">
       {isImage && canZoom && <button type="button" onClick={() => setActualSize(!actualSize)}>
         {actualSize ? m.fitImage() : '100 %'}
       </button>}
       <button type="button" onClick={download}>{m.downloadAttachment()}</button>
       <button type="button" className="quiet" ref={closeButton} onClick={close}>{m.close()}</button>
     </div></header>
-    <div className="attachment-preview-body">
+    <div ref={scrollRoot} className="attachment-preview-body" tabIndex={isPdf ? 0 : undefined}
+      role={isPdf ? "region" : undefined} aria-label={isPdf ? m.previewPdfDocument() : undefined}>
       {error ? <p role="status">{error()}</p> : !preview ? <p role="status">{m.previewLoading()}</p> :
         preview.kind === 'image' ? <div ref={imageArea} className={actualSize ? 'image-area actual-size' : 'image-area'}
           tabIndex={actualSize ? 0 : undefined}>
@@ -156,7 +159,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
               else setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
             }} />
         </div> : preview.kind === 'text' ? <>{preview.truncated && <p>{m.previewTextLimited()}</p>}<pre>{preview.content}</pre></> :
-            <PdfPreview bytes={preview.bytes} />}
+            <PdfPreview bytes={preview.bytes} scrollRoot={scrollRoot} />}
     </div>
   </dialog>;
 }

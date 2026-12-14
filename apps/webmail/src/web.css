@@ -355,22 +355,23 @@ textarea { min-height: 80px; resize: vertical; }
 .attachment-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-open small { color: var(--muted); }
 .message-attachments .attachment-download { position: absolute; inset-inline-end: 1px; inset-block-end: 1px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; color: var(--link); }
-.attachment-dialog { padding: 0; border: 1px solid var(--line); border-radius: 12px; width: min(940px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; background: var(--surface); color: var(--ink); }
+.attachment-dialog { box-sizing: border-box; padding: 0; border: 1px solid var(--line); border-radius: 12px; width: min(940px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: hidden; background: var(--surface); color: var(--ink); }
+.attachment-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .attachment-dialog::backdrop { background: color-mix(in srgb, CanvasText 42%, transparent); }
-.attachment-dialog .panel-heading { position: sticky; inset-block-start: 0; flex-wrap: wrap; background: var(--surface); }
-.attachment-dialog .panel-heading h2 { overflow-wrap: anywhere; }
+.attachment-dialog .panel-heading { min-width: 0; padding: 10px 16px; gap: 8px; flex-wrap: wrap; background: var(--surface); }
+.attachment-dialog .panel-heading h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .attachment-dialog button { min-height: 44px; }
-.attachment-preview-body { padding: 16px; }
-.image-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
-.image-dialog .panel-heading { min-width: 0; padding: 10px 16px; gap: 8px; }
-.image-dialog .panel-heading h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.image-dialog .attachment-preview-body { min-width: 0; min-height: 0; }
+.attachment-preview-body { min-width: 0; min-height: 0; padding: 16px; overflow: auto; overscroll-behavior: contain; }
+.image-dialog, .pdf-dialog { height: 100dvh; }
+.image-dialog .attachment-preview-body { overflow: hidden; }
 .image-area { display: flex; height: 100%; overflow: auto; }
 .image-area img { flex: none; margin: auto; max-width: 100%; max-height: 100%; }
 .image-area.actual-size img { max-width: none; max-height: none; }
-.pdf-preview canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.pdf-dialog .attachment-preview-body { padding: clamp(8px, 2vw, 22px); background: var(--secondary-surface); scrollbar-gutter: stable both-edges; }
+.pdf-preview { display: grid; gap: 12px; margin-inline: auto; max-width: 800px; }
+.pdf-page { position: relative; display: grid; place-items: center; min-height: 72px; min-width: 0; background: var(--surface); box-shadow: 0 1px 3px color-mix(in srgb, CanvasText 20%, transparent); }
+.pdf-page > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .attachment-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pdf-pages { justify-content: center; margin-bottom: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; gap: 5px; align-items: center; background: var(--secondary-surface); border-radius: 5px; color: var(--ink); padding: 2px 6px; }
 .chip button { padding: 0 3px; border: 0; color: inherit; background: transparent; }

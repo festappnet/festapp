@@ -644,7 +644,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             <thead><tr><th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}>{globalSearch ? <span className="mail-sr-only">{m.searchStarColumn()}</span> : m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
             {mailboxRows.map((row) => {
-              const senders = row.threadParticipants?.length ? row.threadParticipants : [row];
+              const senders = [row, ...(row.threadParticipants ?? []).filter((sender) =>
+                sender.from.toLowerCase() !== row.from.toLowerCase() ||
+                Boolean(sender.sentByViewer) !== Boolean(row.sentByViewer))].slice(0, 3);
               const isSentList = folder === 'sent' && !query;
               const correspondent = isSentList ? row.to.join(', ') : senders.map(senderLabel).join(', ');
               const correspondentDetails = isSentList ? correspondent : senders.map(senderDetails).join(', ');

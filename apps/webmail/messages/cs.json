@@ -28,6 +28,7 @@
   "previewUnsupported": "Tento formát v prohlížeči otevřít nejde. Soubor si můžete stáhnout.",
   "previewTooLarge": "Příloha je pro náhled příliš velká. Soubor si můžete stáhnout.",
   "previewTextLimited": "Zobrazuje se začátek textového souboru.",
+  "previewPdfDocument": "Náhled PDF",
   "previewPdfPage": "Strana {page} z {total}",
   "cancel": "Zrušit",
   "userMailboxHelp": "Další účet vyberte v adresáři organizace.",
