@@ -90,7 +90,7 @@ Deno.test("webmail delivery uses the native app credential and never falls back 
       if (url.includes("/users/")) {
         assertEquals(url, `https://api.onesignal.com/apps/${app}/users/by/external_id/${account}`);
         return Promise.resolve(Response.json({ identity: { external_id: account }, subscriptions: [
-          { id: subscription, app_id: app, type: "Android", enabled: true, app_version: "0.20.729" },
+          { id: subscription, app_id: app, type: "AndroidPush", enabled: true, app_version: "1339" },
         ] }));
       }
       assertEquals(url, "https://api.onesignal.com/notifications");
@@ -123,7 +123,7 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
     notification_text: "První informace\n" + "ž".repeat(150),
     content: "private whole message",
   };
-  const supported = { id: subscription, app_id: app, type: "iOS", enabled: true, app_version: "0.20.729" };
+  const supported = { id: subscription, app_id: app, type: "iOSPush", enabled: true, app_version: "0.20.729" };
   const fetchUser: typeof fetch = (input, init) => {
     assertEquals(String(input), `https://api.onesignal.com/apps/${app}/users/by/external_id/${user}`);
     assertEquals(new Headers(init?.headers).get("authorization"), "Key fixture-secret");
@@ -179,4 +179,36 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
   assertEquals(await buildWebmailPush(
     { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
   ), null);
+});
+
+Deno.test("webmail uses the Android build code for push and reply eligibility", async () => {
+  const { buildWebmailPush } = await import("./webmailPush.ts");
+  const user = "51000000-0000-4000-8000-000000000001";
+  const app = "fixture-app";
+  const android = "51000000-0000-4000-8000-000000000002";
+  const admitted = {
+    id: notification, organization: 8, to: user,
+    mobile_ios: false, mobile_android: true, can_reply: true,
+    data: {
+      kind: "webmail_incoming", mailbox: "51000000-0000-4000-8000-000000000003",
+      message: "51000000-0000-4000-8000-000000000004",
+    } as const,
+  };
+  const deliverTo = (appVersion: string): typeof fetch => () => Promise.resolve(Response.json({
+    identity: { external_id: user },
+    subscriptions: [{ id: android, app_id: app, enabled: true, type: "AndroidPush", app_version: appVersion }],
+  }));
+  const policy = { minimumVersion: "0.20.731", label: "Odpovědět" };
+  assertEquals(await buildWebmailPush(admitted, app, "fixture-secret", deliverTo("1332"), policy), null);
+  const basic = await buildWebmailPush(admitted, app, "fixture-secret", deliverTo("1333"), policy);
+  assertEquals(basic?.include_subscription_ids, [android]);
+  assertEquals(basic?.buttons, undefined);
+  const reply = await buildWebmailPush(admitted, app, "fixture-secret", deliverTo("1339"), policy);
+  assertEquals(reply?.include_subscription_ids, [android]);
+  assertEquals(reply?.buttons, [{ id: "webmail_reply", text: "Odpovědět" }]);
+  const unknownPolicy = await buildWebmailPush(admitted, app, "fixture-secret", deliverTo("1339"), {
+    ...policy, minimumVersion: "0.21.0",
+  });
+  assertEquals(unknownPolicy?.include_subscription_ids, [android]);
+  assertEquals(unknownPolicy?.buttons, undefined);
 });
