@@ -17,7 +17,7 @@ const factor = { id: crypto.randomUUID(), factor_type: 'totp', status: 'verified
 const challengeId = crypto.randomUUID();
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
-const second = mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org');
+const second = { ...mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org'), labels: ['Program'] };
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
@@ -49,10 +49,11 @@ const previewFiles = [
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'plánek sálu.jpg', bytes: await readFile(new URL('../../web/organizers-media/layout-scout.jpg', import.meta.url)) },
 ];
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', from: 'jana@example.org', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', status: 'received', from: 'jana@example.org', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: ['Dovezené'], read: true, revision: 1 };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
 let newMail = [];
+let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
 let contextMailboxes = [first, second];
@@ -181,9 +182,11 @@ const server = createServer(async (request, response) => {
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
       const attachmentId = pathname.split('/').at(-1);
       const upload = uploads.find((item) => item.attachment.id === attachmentId);
-      const contents = upload?.contents ?? previewFiles.find(({ id }) => id === attachmentId)?.bytes;
+      const rawMessage = attachmentId === 'original' && pathname.split('/').at(-2) === incoming.id
+        ? Buffer.from('Subject: Podklady k programu\r\n\r\nZkušební původní zpráva.') : undefined;
+      const contents = upload?.contents ?? previewFiles.find(({ id }) => id === attachmentId)?.bytes ?? rawMessage;
       if (!contents) return json(response, { error: 'missing_attachment' }, 404);
-      response.writeHead(200, { 'content-type': upload?.attachment.type ?? 'application/octet-stream', 'content-length': String(contents.length) });
+      response.writeHead(200, { 'content-type': upload?.attachment.type ?? (rawMessage ? 'message/rfc822' : 'application/octet-stream'), 'content-length': String(contents.length) });
       return response.end(contents);
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'POST') {
@@ -220,14 +223,17 @@ const server = createServer(async (request, response) => {
       if (action === 'list' || action === 'list_snapshot') {
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
-          : data.folder === 'inbox' && data.mailboxId === second.id ? [incoming, ...newMail] : [];
+          : [];
+        if (data.mailboxId === second.id && openedMail.folder === data.folder) rows.push(openedMail);
+        if (data.mailboxId === second.id && data.folder === 'inbox') rows.push(...newMail);
         const inboxUnread = contextMailboxes.map((box) => ({
-          mailboxId: box.id, count: box.id === first.id ? 145 : newMail.filter((item) => !item.read).length,
+          mailboxId: box.id, count: box.id === first.id ? 145
+            : newMail.filter((item) => !item.read).length + Number(openedMail.folder === 'inbox' && !openedMail.read),
         }));
         return json(response, action === 'list' ? rows : { rows, inboxUnread });
       }
-      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), incoming]);
-      if (action === 'get') return json(response, data.id === incoming.id ? incoming
+      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+      if (action === 'get') return json(response, data.id === incoming.id ? openedMail
         : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id));
       if (action === 'discard_draft') {
         if (denyNextDiscard) {
@@ -244,6 +250,11 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'update') {
         for (const id of data.ids) {
+          if (id === incoming.id && data.mailboxId === second.id) {
+            const changes = ['read', 'starred', 'folder', 'labels']
+              .filter((key) => key in data).map((key) => [key, data[key]]);
+            openedMail = { ...openedMail, ...Object.fromEntries(changes) };
+          }
           const draft = drafts.get(id);
           if (draft && draft.mailboxId === data.mailboxId && draft.folder === 'trash' && data.folder === 'inbox') {
             drafts.set(id, { ...draft, folder: 'drafts', revision: draft.revision + 1 });
@@ -337,7 +348,7 @@ try {
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
 
     newMail = Array.from({ length: 42 }, (_, index) => ({
-      ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [],
+      ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [], cc: [],
       subject: `Přípravy programu ${index + 1}`, html: '', text: 'Poznámky k programu velehradu.\n'.repeat(65),
     }));
     await page.clock.runFor(16_000);
@@ -359,6 +370,7 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-seznam-scroll-${desktop ? 'desktop' : 'mobil'}.png`) });
     await listTarget.click();
     await page.getByRole('heading', { name: 'Přípravy programu 30', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 0);
     assert.equal(await workspace.evaluate((element) => element.scrollTop), 0, 'reader did not start at the top');
     await page.waitForFunction(() => {
       const area = document.querySelector('.workspace');
@@ -380,6 +392,75 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     assert.equal(await page.locator('table.message-list').count(), 0);
+    const readerToolbar = page.locator('.thread-heading');
+    const readerBack = readerToolbar.getByRole('button', { name: 'Zpět na zprávy', exact: true });
+    const archive = readerToolbar.getByRole('button', { name: 'Archivovat', exact: true });
+    const trash = readerToolbar.getByRole('button', { name: 'Do koše', exact: true });
+    const star = readerToolbar.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
+    const more = readerToolbar.getByRole('button', { name: 'Další akce', exact: true });
+    for (const action of [readerBack, archive, trash, star, more]) {
+      const area = await action.boundingBox();
+      assert.ok(area && area.width >= 44 && area.height >= 44, 'reader action must have a 44px touch target');
+      assert.equal(await action.locator('svg[aria-hidden="true"]').count(), 1);
+    }
+    const message = page.locator('.thread-mail').first();
+    const details = message.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await details.click();
+    assert.equal(await details.getAttribute('aria-expanded'), 'true');
+    await message.getByText('koordinace@example.org', { exact: true }).waitFor();
+    await message.getByText('program@example.org', { exact: true }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-detail-hlavicka-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await details.click();
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await more.click();
+    await readerToolbar.getByText('Přesunout do spamu', { exact: true }).waitFor();
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-detail-akce-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await more.press('Escape');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    assert.equal(await more.evaluate((element) => element === document.activeElement), true);
+    const messageLabels = readerToolbar.getByRole('combobox', { name: 'Štítky zprávy', exact: true });
+    const appliedLabels = page.locator('.reader-labels');
+    await more.click();
+    await messageLabels.selectOption('Program');
+    await appliedLabels.getByText('Program', { exact: true }).waitFor();
+    assert.deepEqual(openedMail.labels, ['Dovezené', 'Program']);
+    await more.click();
+    await messageLabels.selectOption('Program');
+    await appliedLabels.getByText('Program', { exact: true }).waitFor({ state: 'hidden' });
+    assert.deepEqual(openedMail.labels, ['Dovezené']);
+    await star.click();
+    const unstar = readerToolbar.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
+    await unstar.waitFor();
+    assert.equal(openedMail.starred, true);
+    await unstar.click();
+    await star.waitFor();
+    assert.equal(openedMail.starred, false);
+    await readerToolbar.getByRole('button', { name: 'Označit jako nepřečtené', exact: true }).click();
+    const unreadOriginal = page.locator('tr.unread').filter({ hasText: 'Podklady k programu' });
+    await unreadOriginal.waitFor();
+    assert.equal(openedMail.read, false);
+    await unreadOriginal.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    if (desktop) {
+      await more.click();
+      await readerToolbar.getByRole('button', { name: 'Přesunout do spamu', exact: true }).click();
+      await page.getByRole('heading', { name: 'Doručené', exact: true }).waitFor();
+      assert.equal(openedMail.folder, 'spam');
+      await page.getByRole('button', { name: 'Spam', exact: true }).click();
+      await page.getByRole('button', { name: /Podklady k programu/ }).click();
+      await readerToolbar.getByRole('button', { name: 'Přesunout do doručených', exact: true }).click();
+      await page.getByRole('heading', { name: 'Spam', exact: true }).waitFor();
+      assert.equal(openedMail.folder, 'inbox');
+      await page.getByRole('button', { name: 'Doručené', exact: true }).click();
+      await page.getByRole('button', { name: /Podklady k programu/ }).click();
+      await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    }
+    assert.equal(await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
+    const original = page.waitForEvent('download');
+    await message.getByRole('button', { name: 'Stáhnout originál', exact: true }).click();
+    assert.equal((await original).suggestedFilename(), `${incoming.id}.eml`);
     const pdfCard = page.getByRole('button', { name: /^program\.pdf/ });
     const imageCard = page.getByRole('button', { name: /^plánek sálu\.jpg/ });
     await pdfCard.scrollIntoViewIfNeeded();
@@ -945,7 +1026,23 @@ try {
   await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
-  if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
+  if (screenshotDir) {
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
+    const mailSwitcher = mail.getByRole('button', { name: 'Schránka', exact: true });
+    await mailSwitcher.click();
+    await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
+    await mail.getByRole('button', { name: /Podklady k programu/ }).click();
+    await mail.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
+    await mail.getByRole('button', { name: 'Podrobnosti zprávy', exact: true }).click();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-detail-desktop.png') });
+    const originalViewport = mail.viewportSize();
+    await mail.setViewportSize({ width: 390, height: 844 });
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-detail-mobil.png') });
+    if (originalViewport) await mail.setViewportSize(originalViewport);
+    await mail.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
+    await mailSwitcher.click();
+    await mail.getByRole('menuitemradio', { name: /Registrace/ }).click();
+  }
   await mail.getByRole('button', { name: 'Napsat zprávu' }).click();
   const composeWindow = mail.locator('.draft-window.docked:visible');
   await composeWindow.waitFor();
