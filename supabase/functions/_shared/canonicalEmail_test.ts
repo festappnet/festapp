@@ -1069,3 +1069,33 @@ Deno.test("structured email keeps a single inherited wrapper, family-owned links
   assert(!tiles.information.includes("Přihlásit se"));
   assert(Object.values(tiles).every((html) => html.includes("info@absolventskyvelehrad.cz")));
 });
+
+Deno.test("webmail folds validated References in order and appends the parent once", async () => {
+  const parent = "parent@example.invalid";
+  const recent = "a".repeat(55) + "@example.invalid";
+  const mail = await renderWebmail({
+    mailboxId: crypto.randomUUID(), from: "team@example.invalid",
+    to: [], cc: [], subject: "Reply", text: "Hello", html: "", attachments: [],
+    references: ["root@example.invalid", parent, "root@example.invalid", "x@@example.invalid",
+      "bad..id@example.invalid", "evil@example.invalid\r\nBcc: other@example.invalid", recent],
+    inReplyTo: parent,
+  }, "private@example.invalid");
+  const headers = () => {
+    const payload = sesTransportBody(mail, config, { message_kind: "webmail" }, true);
+    assert("Raw" in payload.Content);
+    return atob(payload.Content.Raw.Data).split("\r\n\r\n")[0];
+  };
+  const raw = headers();
+  assert(raw.includes("In-Reply-To: <" + parent + ">\r\n"));
+  assert(raw.includes("References: <root@example.invalid>\r\n <" + recent + ">\r\n <" + parent + ">\r\n"));
+  assert(!raw.includes("Bcc:") && !raw.includes("private@example.invalid"));
+  mail.webmail!.references = undefined;
+  assert(headers().includes("References: <" + parent + ">\r\n"));
+  mail.webmail!.inReplyTo = "x@y\r\nBcc: malicious@example.invalid";
+  assert(!/References:|In-Reply-To:|Bcc:/.test(headers()));
+  mail.webmail!.inReplyTo = undefined;
+  mail.webmail!.references = Array.from({ length: 110 }, (_, i) => i + "@example.invalid");
+  const noParent = headers();
+  assert(!noParent.includes("In-Reply-To:"));
+  assertEquals(noParent.match(/<\d+@example.invalid>/g)?.length, 100);
+});

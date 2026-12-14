@@ -17,6 +17,7 @@ export type WebmailContext = {
   cc: string[];
   attachments: FileRef[];
   inReplyTo?: string;
+  references?: string[];
   automatic?: boolean;
 };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -82,7 +83,7 @@ export async function renderWebmail(
           ">",
           "&gt;",
         ) + "</pre>",
-    webmail: { to, cc, inReplyTo, automatic },
+    webmail: { to, cc, inReplyTo, references: context.references, automatic },
   };
 }
 
@@ -103,6 +104,30 @@ function subjectWords(value: string) {
   return parts.map((part) =>
     "=?UTF-8?B?" + encodeAttachment(part, "binary") + "?="
   ).join("\r\n ");
+}
+
+// RFC 5322 dot-atoms and no-fold literals. Reject obsolete syntax and
+// control characters even when a queued payload predates ingestion checks.
+const dotAtom = /^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+function validMessageId(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 962) return false;
+  const at = value.indexOf("@");
+  const domain = value.slice(at + 1);
+  return at > 0 && dotAtom.test(value.slice(0, at)) &&
+    (dotAtom.test(domain) || /^\[[\x21-\x5a\x5e-\x7e]*\]$/.test(domain));
+}
+
+function idHeader(name: string, ids: string[]) {
+  let line = name + ":";
+  const lines: string[] = [];
+  for (const id of ids) {
+    if (line.length + id.length + 3 > 78) {
+      lines.push(line);
+      line = "";
+    }
+    line += " <" + id + ">";
+  }
+  return [...lines, line].join("\r\n");
 }
 
 // SES receives a single envelope destination per canonical queue row. MIME
@@ -132,15 +157,17 @@ export function webmailMime(message: PreparedEmail, maxBytes: number) {
       ? ["Auto-Submitted: auto-replied", "X-Auto-Response-Suppress: All"]
       : []),
   ];
-  if (
-    meta.inReplyTo &&
-    /^[^<>\s\x00-\x1f]{1,800}@[^<>\s\x00-\x1f]{1,160}$/.test(meta.inReplyTo)
-  ) {
-    lines.push(
-      "In-Reply-To: <" + meta.inReplyTo + ">",
-      "References: <" + meta.inReplyTo + ">",
-    );
+  const parent = validMessageId(meta.inReplyTo) ? meta.inReplyTo : undefined;
+  const references = Array.isArray(meta.references)
+    ? meta.references.slice(-100).filter(validMessageId)
+    : [];
+  const chain = new Set(references);
+  if (parent) {
+    lines.push(idHeader("In-Reply-To", [parent]));
+    chain.delete(parent);
+    chain.add(parent);
   }
+  if (chain.size) lines.push(idHeader("References", [...chain]));
   const multipart = (kind: string, boundary: string) =>
     lines.push(
       "Content-Type: multipart/" + kind + '; boundary="' + boundary + '"',

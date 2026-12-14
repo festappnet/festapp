@@ -50,3 +50,14 @@ test('auto replies require the first trusted aligned result and skip automated m
   assert.equal(mayAutoReply([auth], sender, 'other@example.net'), false);
   assert.equal(tidyFilename('folder/á\r\n.pdf'), 'folder_á__.pdf');
 });
+
+test('only one unambiguous In-Reply-To without References is a reply ancestry fallback', async () => {
+  const parse = (headers: string) => parseInbound(bytes(headers + '\r\n\r\nText'), 'a@example.net', 'b@example.net');
+  const one = 'In-Reply-To: <second@example.net>';
+  assert.equal((await parse(one)).singleParent, true);
+  assert.equal((await parse(one + '\r\nReferences: <first@example.net>')).singleParent, false);
+  assert.equal((await parse(one + '\r\n' + one)).singleParent, false);
+  const multiple = await parse(one + ' <third@example.net>');
+  assert.equal(multiple.inReplyTo, '<third@example.net>');
+  assert.equal(multiple.singleParent, false);
+});

@@ -63,7 +63,12 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
   const identity = await digest(JSON.stringify({ envelopeFrom, ...headers, date: mime.date,
     nonce: !headers.messageId && !mime.date ? crypto.randomUUID() : null,
     attachments: attachments.map(({ name, cid, digest }) => ({ name, cid, digest })) }));
+  // The legacy matching key keeps only the last ID. Only a single parent
+  // qualifies for RFC 5322 section 3.6.4 fallback. Keep this outside the digest.
+  const parents = mime.headers.filter(({ key }) => key === 'in-reply-to');
+  const singleParent = parents.length === 1 && parents[0].value.trim() === headers.inReplyTo;
   return { ...headers, recipient, digest: identity, attachments,
+    singleParent: singleParent && !mime.headers.some(({ key }) => key === 'references'),
     autoReplyAllowed: mayAutoReply(mime.headers, envelopeFrom, headers.from),
     date: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : new Date().toISOString() };
 }

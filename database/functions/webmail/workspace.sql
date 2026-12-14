@@ -88,7 +88,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM mail.webmail_items WHERE raw_key=raw) THEN RAISE EXCEPTION 'webmail_object_in_use'; END IF;
  SELECT coalesce(jsonb_agg(value-'key'),'[]') INTO files FROM jsonb_array_elements(files);
  labels_in:=ARRAY(SELECT jsonb_array_elements_text(p_data->'gmailLabels'));
- body:=jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
+ body:=public.webmail_reference_data_internal(p_data)||jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
   'replyTo',coalesce(p_data->'replyTo','[]'),'cc',coalesce(p_data->'cc','[]'),'bcc',coalesce(p_data->'bcc','[]'),
   'subject',coalesce(p_data->>'subject',''),'html',coalesce(p_data->>'html',''),'text',coalesce(p_data->>'text',''),
   'attachments',files,'archivedSource',true,'sourceKey',source_id,'sourceThread',source_conversation,

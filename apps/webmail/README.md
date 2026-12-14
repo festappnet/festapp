@@ -81,3 +81,9 @@ pnpm run import:workspace manifest.json --check
 ```
 
 Režimy `--apply` a `--check` používají `WEBMAIL_IMPORT_URL` a `WEBMAIL_IMPORT_TOKEN` z chráněného prostředí. Počty a soulad s potvrzeními jsou v souhrnu. Chybový návratový kód ponechá běh otevřený k opravě a opakování. Přístup k importnímu rozhraní po použití vypněte na Workeru i Edge endpointu a originální Workspace export uchovejte v chráněném úložišti podle doby uchování.
+
+## Vlákna odpovědí
+
+Nově přijaté a importované zprávy uchovávají v interních datech až 100 posledních ID z `References`. Pokud hlavička chybí, parser připustí jako náhradu právě jedno samostatné ID v `In-Reply-To`. Při odesílání odpovědi fronta ověří syntaxi ID, zachová pořadí předků a připojí známé `Message-ID` rodiče na konec `References` a do `In-Reply-To`. Příjemci skrytých kopií zůstávají pouze v obálce.
+
+Migrace `20261214123900` zpětně nečte uložená EML. Dříve přijaté zprávy a importy proto poskytují jen vlastní uložené ID. U vlastní pošty odeslané přes SES se mohou ID jednotlivých kopií lišit. Bez doloženého úplného `Message-ID` pro konkrétní kopii fronta nedoplňuje doménu k identifikátoru poskytovatele. V těchto případech nelze zaručit zařazení do stejného vlákna u příjemce.

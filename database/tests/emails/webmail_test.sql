@@ -64,8 +64,16 @@ BEGIN
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
   inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
-   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>');
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>',
+   'references',jsonb_build_array('<root@example.invalid>','<bad id@example.invalid>','<middle@example.invalid>'),
+   'inReplyTo','<ignored@example.invalid>');
   msg:=public.webmail_receive(inbound);
+  IF (SELECT public.webmail_item_internal(i,person) ? 'rfcReferences' FROM mail.webmail_items i
+      WHERE i.mailbox=box AND i.id=(msg->>'id')::uuid)
+    OR public.webmail_reference_data_internal('{"inReplyTo":"<ignored@example.invalid>","singleParent":false}')<>'{}'::jsonb
+    OR jsonb_array_length(public.webmail_reference_data_internal(jsonb_build_object('references',
+      (SELECT jsonb_agg('<'||n||'@example.invalid>') FROM generate_series(1,110) n)))->'rfcReferences')<>100
+   THEN RAISE EXCEPTION 'reference visibility, ambiguity or limit'; END IF;
   IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
     OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
   IF idx=2 AND public.webmail('search_mailboxes',jsonb_build_object('organization',first_org,'query','Reply'))<>'[]'::jsonb
@@ -414,6 +422,7 @@ BEGIN
  UPDATE public.email_messages SET lease_token=attempt,lease_until=now()+interval '1 minute',workflow_state='preparing'
  WHERE organization=org AND message_kind='webmail' AND recipient='one@test.invalid' AND workflow_state='pending' RETURNING * INTO STRICT stored;
  IF NOT public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) ? 'bcc'
+  OR public.get_webmail_render_context(stored.message_id,attempt)->'references' IS DISTINCT FROM '["root@example.invalid","middle@example.invalid"]'::jsonb
   OR public.get_webmail_render_context(stored.message_id,attempt)->>'inReplyTo' IS DISTINCT FROM 'hello@example.invalid'
   THEN RAISE EXCEPTION 'recipient privacy or threading'; END IF;
  BEGIN
@@ -439,6 +448,7 @@ BEGIN
     OR public.webmail_workspace_target(org,address)->>'mailboxId' IS DISTINCT FROM box::text
  THEN RAISE EXCEPTION 'workspace target isolation'; END IF;
  archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic',
+  'singleParent',true,'inReplyTo','<prior@example.invalid>',
   'digest',repeat('c',64),'rawSize',335,'rawSha256',repeat('d',64),'subject','Reply','from','user@test.invalid',
   'to',jsonb_build_array('legacy-recipient@test.invalid'),'bcc',jsonb_build_array('private@test.invalid'),
   'read',true,'starred',true,'gmailLabels',jsonb_build_array('Sent','Saved'),
@@ -448,6 +458,8 @@ BEGIN
   RAISE EXCEPTION 'cross-mailbox import';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_target' THEN RAISE; END IF; END;
  archived:=public.webmail_import_workspace(archive_data);
+ IF (SELECT content->'rfcReferences' FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid)
+     IS DISTINCT FROM '["prior@example.invalid"]'::jsonb THEN RAISE EXCEPTION 'archive single parent fallback'; END IF;
  IF archived->>'duplicate' IS DISTINCT FROM 'false' OR public.webmail_import_workspace(archive_data)->>'duplicate' IS DISTINCT FROM 'true'
   THEN RAISE EXCEPTION 'workspace retry'; END IF;
  BEGIN
