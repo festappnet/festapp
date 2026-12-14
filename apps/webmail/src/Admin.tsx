@@ -51,7 +51,7 @@ export function Admin({ api, organization, userId, change }: { api: MailApi; org
       <label>{m.historyCutoffUtc()}<input type="datetime-local" value={historyCutoff} onChange={(event) => setHistoryCutoff(event.target.value)} /></label>
       <button disabled={busy}>{m.saveHistoryCutoff()}</button>
     </form>
-    {error && <p className="error" role="alert">{error}</p>
+    {error && <p className="error" role="alert">{error}</p>}
     <h3>{m.domains()}</h3>
     <p>{m.domainsHelp()}</p>
     <ul className="settings-list">{data?.domains.map((row) => <li key={row.domain}><strong>{row.domain}</strong><span>{row.receive ? m.receiveVerified() : m.receivePending()} · {row.send ? m.sendVerified() : m.sendPending()}</span></li>)}</ul>
