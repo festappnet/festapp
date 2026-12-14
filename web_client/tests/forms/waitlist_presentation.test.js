@@ -188,10 +188,23 @@ test('single management entry needs no checkbox, multi-entry selects IDs and nev
     page.host.querySelector('button').click();
     assert.deepEqual(calls.pop(), ['withdraw', [8837]]);
     page.renderWaitlistManagement({ tickets: [first, { id: 9000, lifecycle: 'waiting', answers: { fields: [{2: 'Robin'}] } }] });
+    const withdrawal = page.host.querySelector('.customer-waitlist-withdraw');
+    assert.equal(withdrawal.open, false);
     assert.ok(page.host.querySelector('button').disabled);
-    assert.match(page.host.textContent, /Vyberte přihlášky/);
+    assert.match(withdrawal.textContent, /Vyberte přihlášky/);
+    withdrawal.open = true;
     page.host.querySelectorAll('input')[1].click(); page.host.querySelector('button').click();
     assert.deepEqual(calls.pop(), ['withdraw', [9000]]);
+    page.renderWaitlistManagement({
+        occasionTitle: 'Koncert v zahradě',
+        timeZone: 'Europe/Prague',
+        waitlistSummary: { pendingPlaces: 1, earliestExpiry: '2026-10-10T18:00:00Z' },
+        tickets: [{ ...first, lifecycle: 'offered', displayName: 'Alex' }, { id: 9000, lifecycle: 'waiting', displayName: 'Robin' }],
+    });
+    const status = page.host.querySelector('.customer-waitlist-status');
+    assert.equal(status.querySelector('h1').textContent, 'Koncert v zahradě');
+    assert.match(status.textContent, /Aktuální nabídka místa.*e-mailu.*Nabídnutá místa: 1/);
+    assert.deepEqual([...status.querySelectorAll('li')].map(row => row.textContent), ['AlexNabídnuto', 'RobinČeká']);
     page.renderWaitlistManagement({ tickets: [{ ...first, lifecycle: 'withdrawn' }] });
     assert.equal(page.host.querySelector('.result-title').textContent, 'Vyřazeno z náhradníků');
     assert.match(page.host.querySelector('.result-subtitle').textContent, /Vyřazené přihlášky/);
@@ -282,11 +295,11 @@ test('management and confirmation retain event and enrollment context without in
     };
     page.applyTheme = () => {};
     page.renderWaitlistManagement(bundle);
-    assert.equal(page.host.querySelector('.waitlist-context h1').textContent, 'Víkend <setkání>');
-    assert.equal(page.host.querySelector('.waitlist-order-symbol').textContent, 'Symbol přihlášky: ABC123');
-    assert.equal(page.host.querySelector('.waitlist-person-row strong').textContent, 'Alex');
-    assert.equal(page.host.querySelector('.waitlist-person-status').textContent, 'Zatím jste náhradník, místo ještě není potvrzené.');
-    assert.equal(page.host.querySelector('.waitlist-withdraw').textContent, 'Nemám již zájem se zúčastnit');
+    assert.equal(page.host.querySelector('.customer-waitlist-status h1').textContent, 'Víkend <setkání>');
+    assert.equal(page.host.querySelector('.customer-waitlist-details p').textContent, 'Symbol přihlášky: ABC123');
+    assert.equal(page.host.querySelector('.customer-waitlist-people strong').textContent, 'Alex');
+    assert.equal(page.host.querySelector('.customer-waitlist-status h2').textContent, 'Na čekací listině');
+    assert.equal(page.host.querySelector('.waitlist-withdraw').textContent, 'Odhlásit se z čekací listiny');
     assert.equal(page.host.querySelector('setkání'), null);
     const original = OrderPreview.show;
     try {
@@ -294,7 +307,7 @@ test('management and confirmation retain event and enrollment context without in
             assert.equal(presentation.occasionTitle, bundle.occasionTitle);
             assert.equal(presentation.orderSymbol, bundle.orderSymbol);
             assert.match(presentation.explanation, /^Ukončíte čekání na místo/);
-            assert.equal(presentation.title, 'Nemám již zájem se zúčastnit');
+            assert.equal(presentation.title, 'Odhlásit se z čekací listiny');
         };
         await page.resolveWaitlist('withdraw', [8837]);
     } finally { OrderPreview.show = original; }

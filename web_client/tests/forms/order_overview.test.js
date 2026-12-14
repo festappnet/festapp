@@ -396,7 +396,7 @@ test('cash overview preserves remaining balance and instructions with no bank or
  assert.equal(host.querySelector('.result-payment-qr'),null);assert.doesNotMatch(host.textContent,/123\/0100|VS:|IBAN/);
 });
 
-for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl']) {
+for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl', 'es']) {
     test(`overview uses effective tone in waiting, offers and refresh errors: ${locale}`, async t => {
         const host = setup(t);
         const original = LocalizationService.translations;
@@ -409,13 +409,15 @@ for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl']) {
             data.orders = []; data.offers = [];
             const suffix = tone === 'informal' ? '_informal' : '';
             renderOrderOverview(host, data);
-            assert.ok(host.querySelector('.overview-status').textContent.includes(strings[`not_required_yet${suffix}`]));
-            assert.ok(host.querySelector('.overview-status').textContent.includes(strings[`waitingExplanation${suffix}`]));
-            assert.ok(host.querySelector('.overview-history-card').textContent.includes(strings[`waitingExplanation${suffix}`]));
-            data.offers = [{ pendingPlaces: 1 }];
+            const waitlist = LocalizationService.translations.Waitlist;
+            const status = host.querySelector('.customer-waitlist-status');
+            assert.ok(status.textContent.includes(waitlist[`customerWaitingExplanation${suffix}`] ?? waitlist.customerWaitingExplanation));
+            assert.equal(host.querySelector('.customer-waitlist-details').open, false);
+            assert.equal(host.querySelector('.overview-timeline-current'), null);
+            data.offers = [{ pendingPlaces: 1, expiresAt: data.serverTime }];
             renderOrderOverview(host, data);
-            assert.ok(host.textContent.includes(strings[`offerReady${suffix}`]));
-            assert.ok(host.textContent.includes(strings[`offerEmail${suffix}`]));
+            assert.ok(host.querySelector('.customer-waitlist-status').textContent.includes(waitlist.activeOffer));
+            assert.ok(host.textContent.includes(waitlist[`customerOfferEmail${suffix}`] ?? waitlist.customerOfferEmail));
             await loadOrderOverview(host, { overview: async () => { throw new Error('offline'); } }, {}, null, false, true);
             assert.equal(host.querySelector('[role=alert]').textContent, strings[`failed${suffix}`]);
         }

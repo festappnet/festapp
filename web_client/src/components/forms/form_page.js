@@ -16,7 +16,7 @@ import { SupabaseService } from '../../services/supabase_service.js';
 import { OrganizationIdentityFooter } from './organization_identity_footer.js';
 import { parseOrderLocation, orderOverviewSearch, loadOrderOverview, stopOrderOverview, overviewText } from './order_overview.js';
 import { WaitlistCommands, parseWaitlistLocation, waitlistRegistrationPayload } from './waitlist_commands.js';
-import { prepareOfferSession, renderWaitlistControls, prefillOfferFields, ticketLabel, appendWaitlistContext } from './waitlist_form.js';
+import { prepareOfferSession, renderWaitlistControls, prefillOfferFields, ticketLabel, renderCustomerWaitlistStatus, appendWaitlistDetails } from './waitlist_form.js';
 import { WaitlistStrings as WaitlistStrings } from './waitlist_strings.js';
 import { FormModel } from './form_models.js';
 
@@ -373,7 +373,27 @@ export class FormPage extends Component {
         // Admin offer previews already use the authenticated offer bundle.
         // They have no customer capability and must not mint one just to render.
         if (!scope?.token) return;
-        const section = document.createElement('section'); section.className = 'order-overview'; this.host.prepend(section);
+        const bundle = this.waitlistBundle;
+        const tone = bundle?.form ? new FormModel(bundle.form).communicationTone : bundle?.communicationTone;
+        const details = this.host.querySelector(':scope > .customer-waitlist-details')
+            || appendWaitlistDetails(this.host, tone, bundle?.orderSymbol);
+        details.open = Boolean(bundle?.waitlistSummary?.counts?.admitted);
+        const panel = this.host.querySelector(':scope > .customer-waitlist-panel');
+        let panelState;
+        const onData = panel ? data => {
+            if (panel.contains(document.activeElement) || panel.querySelector('details[open]')) return;
+            const lifecycles = new Map(data.people.map(person => [person.id, person.effectiveLifecycle]));
+            const tickets = bundle.tickets.map(person => ({ ...person, lifecycle: lifecycles.get(person.id) ?? person.lifecycle }));
+            const offers = data.offers.filter(offer => offer.pendingPlaces > 0);
+            const state = JSON.stringify([tickets.map(person => person.lifecycle), offers]);
+            if (state === panelState) return;
+            panelState = state;
+            this.waitlistBundle = { ...bundle, tickets };
+            this.renderWaitlistRegistration(panel, this.waitlistBundle, offers, tone);
+        } : undefined;
+        const section = document.createElement('section');
+        section.className = 'order-overview';
+        details.appendChild(section);
         const load = async () => {
             section.replaceChildren();
             try {
@@ -382,11 +402,12 @@ export class FormPage extends Component {
                 if (!section.isConnected) return;
                 this.overviewScope = viewScope;
                 section._overviewEmbedBridge=this.embedBridge || null;
-                await loadOrderOverview(section, this.waitlistCommands, viewScope, null, true);
+                await loadOrderOverview(section, this.waitlistCommands, viewScope, null, true, false, undefined, { supplementaryWaitlist: true, onData });
             } catch (failure) {
                 if (!section.isConnected) return;
                 if (failure?.message === 'OVERVIEW_UNAVAILABLE') {
-                    section.remove();
+                    if (bundle?.orderSymbol) section.remove();
+                    else details.remove();
                     return;
                 }
                 const error = document.createElement('p'); error.textContent = overviewText('failed'); error.setAttribute('role', 'alert');
@@ -515,48 +536,69 @@ export class FormPage extends Component {
         }
         this.host.replaceChildren();
         if (bundle.form) this.applyTheme(new FormModel(bundle.form));
-        const content = document.createElement('section');
-        content.className = 'form-wrapper waitlist-management';
-        const title = document.createElement('h2');
-        appendWaitlistContext(content, bundle);
-        title.textContent = bundle.offerStatus ? WaitlistStrings.text(bundle.offerStatus) : (this.waitlistScope.offerId ? WaitlistStrings.expired : WaitlistStrings.text('registrationDetail'));
-        const intro = document.createElement('p');
-        intro.className = 'waitlist-intro';
-        intro.textContent = WaitlistStrings.text('managementExplanation', tone);
-        content.append(title, intro);
-        this.host.appendChild(content);
-        const eligible = bundle.tickets.filter(person => !['admitted', 'cancelled', 'withdrawn'].includes(person.lifecycle));
-        const selected = new Set(eligible.length === 1 ? [eligible[0].id] : []);
-        const button = document.createElement('button');
-        button.type = 'button'; button.className = 'btn btn-outline-secondary waitlist-withdraw';
-        button.textContent = eligible.length === 1 ? WaitlistStrings.text('withdrawInterest') : WaitlistStrings.withdraw;
-        button.disabled = !selected.size;
-        for (const [index, person] of bundle.tickets.entries()) {
-            const label = document.createElement('label'); label.className = 'waitlist-person-row form-field-card';
-            if (eligible.length > 1 && eligible.includes(person) && !this.waitlistScope.offerId) {
-                const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
-                checkbox.className = 'form-check-input';
-                checkbox.onchange = () => {
-                    checkbox.checked ? selected.add(person.id) : selected.delete(person.id);
-                    button.disabled = !selected.size;
-                };
-                label.appendChild(checkbox);
-            }
-            const name = document.createElement('strong');
-            name.textContent = ticketLabel(person, index, bundle.form, bundle.tickets.length);
-            const status = document.createElement('span'); status.className = 'waitlist-person-status';
-            status.textContent = WaitlistStrings.text(person.lifecycle === 'waiting' ? 'waitingStatus' : person.lifecycle, tone);
-            label.append(name, status); content.appendChild(label);
-        }
-        if (!this.waitlistScope.offerId && eligible.length) {
-            if (eligible.length > 1) {
-                const hint = document.createElement('p'); hint.textContent = WaitlistStrings.text('withdrawSelection', tone);
-                content.appendChild(hint);
-            }
-            button.onclick = () => this.resolveWaitlist('withdraw', [...selected]);
-            content.appendChild(button);
-        }
+        const panel = document.createElement('div');
+        panel.className = 'customer-waitlist-panel';
+        this.host.appendChild(panel);
+        const summary = bundle.waitlistSummary;
+        const offers = summary?.pendingPlaces > 0 && summary.earliestExpiry
+            ? [{ pendingPlaces: summary.pendingPlaces, expiresAt: summary.earliestExpiry }]
+            : [];
+        this.renderWaitlistRegistration(panel, bundle, offers, tone);
+        appendWaitlistDetails(this.host, tone, bundle.orderSymbol);
         return true;
+    }
+
+    renderWaitlistRegistration(panel, bundle, offers, tone) {
+        const people = bundle.tickets.map((person, index) => ({
+            ...person,
+            name: ticketLabel(person, index, bundle.form, bundle.tickets.length),
+        }));
+        const eligible = people.filter(person => !['admitted', 'cancelled', 'withdrawn', 'preparing'].includes(person.lifecycle));
+        let outcome;
+        if (!eligible.length && people.length) {
+            if (people.some(person => person.lifecycle === 'preparing')) outcome = 'preparing';
+            else outcome = people.some(person => person.lifecycle === 'admitted') ? 'accepted' : 'withdrawn';
+        }
+        panel.replaceChildren();
+        const status = renderCustomerWaitlistStatus(panel, {
+            title: bundle.occasionTitle, people, offers, timeZone: bundle.timeZone || undefined, tone, outcome,
+        });
+        if (!this.waitlistScope.offerId && eligible.length) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn waitlist-withdraw';
+            button.textContent = WaitlistStrings.text('customerWithdraw', tone);
+            if (eligible.length === 1) {
+                button.onclick = () => this.resolveWaitlist('withdraw', [eligible[0].id]);
+                status.appendChild(button);
+            } else {
+                const details = document.createElement('details');
+                details.className = 'customer-waitlist-withdraw';
+                const toggle = document.createElement('summary');
+                toggle.textContent = button.textContent;
+                const fields = document.createElement('fieldset');
+                const legend = document.createElement('legend');
+                legend.textContent = WaitlistStrings.text('withdrawSelection', tone);
+                fields.appendChild(legend);
+                const selected = new Set();
+                button.disabled = true;
+                for (const person of eligible) {
+                    const label = document.createElement('label');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.onchange = () => {
+                        if (checkbox.checked) selected.add(person.id);
+                        else selected.delete(person.id);
+                        button.disabled = !selected.size;
+                    };
+                    label.append(checkbox, person.name);
+                    fields.appendChild(label);
+                }
+                button.onclick = () => this.resolveWaitlist('withdraw', [...selected]);
+                details.append(toggle, fields, button);
+                status.appendChild(details);
+            }
+        }
     }
 
     async resolveWaitlist(operation, ticketIds) {
@@ -565,7 +607,7 @@ export class FormPage extends Component {
         const bundle = this.waitlistBundle;
         const tone = bundle?.form ? new FormModel(bundle.form).communicationTone : null;
         const title = operation === 'withdraw'
-            ? (ticketIds.length === 1 ? WaitlistStrings.text('withdrawInterest') : WaitlistStrings.withdraw)
+            ? WaitlistStrings.text('customerWithdraw', tone)
             : WaitlistStrings.text(ticketIds.length === 1 ? 'declineOne' : 'decline', tone);
         const model = new FormModel({ registrationMode: 'waitlist', fields: [] });
         OrderPreview.show(null, model, { totalPrice: 0, currency: 'CZK' }, async overlay => {
@@ -575,7 +617,12 @@ export class FormPage extends Component {
             try {
                 await this.waitlistCommands.command(operation, { ...this.waitlistScope, ticketIds });
                 RouterService.goBackProgrammatically();
-                this.renderWaitlistOutcome(operation === 'decline' ? 'declined' : 'withdrawn', bundle);
+                if (operation === 'withdraw' && bundle.tickets.some(person =>
+                    !ticketIds.includes(person.id) && !['cancelled', 'withdrawn'].includes(person.lifecycle))) {
+                    await this.init(this.currentLink, { forceReload: true });
+                } else {
+                    this.renderWaitlistOutcome(operation === 'decline' ? 'declined' : 'withdrawn', bundle);
+                }
             } catch (e) {
                 button.disabled = false;
                 overlay.querySelector('[role="alert"]')?.remove();
