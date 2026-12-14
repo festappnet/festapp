@@ -33,6 +33,7 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
   const currentId = useId();
   const addressId = useId();
   const unreadId = useId();
+  const otherUnreadId = useId();
   const current = items.find(({ id }) => id === value);
   const multiple = items.length > 1;
   const filter = foldMailSearch(query.trim());
@@ -102,11 +103,14 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
 
   if (!items.length) return null;
   const selected = current ?? items[0];
+  const otherUnread = items.some(({ id }) => id !== selected.id && (counts?.get(id) ?? 0) > 0);
+  const otherUnreadLabel = otherUnread ? m.otherMailboxesUnread() : undefined;
   const selection = <>
     <div className="mailbox-option-label">
       <div className="mailbox-name-with-info">
         {multiple ? <button className="mailbox-trigger" type="button" ref={trigger}
-          aria-label={m.mailbox()} aria-describedby={currentId + ' ' + addressId + ' ' + unreadId}
+          aria-label={m.mailbox()} title={otherUnreadLabel}
+          aria-describedby={[currentId, addressId, unreadId, ...(otherUnread ? [otherUnreadId] : [])].join(' ')}
           aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
           onClick={() => open ? close() : setOpen(true)} onKeyDown={(event) => {
             if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
@@ -128,7 +132,12 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
     if (open && !event.currentTarget.contains(event.relatedTarget)) close();
   }}>
     <div className="mailbox-choice mailbox-current">
-      {selection}<span className="mailbox-chevron" aria-hidden>⌄</span>
+      {selection}
+      {otherUnread && <>
+        <span className="mailbox-other-unread" aria-hidden />
+        <span className="mail-sr-only" id={otherUnreadId}>{otherUnreadLabel}</span>
+      </>}
+      <span className="mailbox-chevron" aria-hidden>⌄</span>
     </div>
     {open && <div className="mailbox-options" onKeyDown={handleKeys}>
       {items.length > 7 && <input ref={search} type="search" value={query} aria-label={m.searchMailboxes()}

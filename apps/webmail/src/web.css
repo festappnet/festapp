@@ -813,6 +813,11 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-option-label strong, .mailbox-option-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mailbox-option-label small { color: var(--muted); font-size: 12px; }
 .mailbox-chevron, .mailbox-option-mark { min-width: 1em; flex: none; text-align: center; }
+.mailbox-other-unread {
+  flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  background: var(--primary); forced-color-adjust: none;
+}
+@media (forced-colors: active) { .mailbox-other-unread { background: Highlight; } }
 .mailbox-options {
   position: absolute; z-index: 4; inset-block-start: calc(100% + 6px); inset-inline-start: 0;
   width: min(22rem, calc(100vw - 24px)); padding: 4px; background: var(--surface); border: 1px solid var(--control-line);
