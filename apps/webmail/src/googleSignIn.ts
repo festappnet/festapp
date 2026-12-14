@@ -1,3 +1,4 @@
+import { mailHash, parseMailHash } from './mailRoute';
 import type { Connection } from './api';
 import { MailError } from './notice';
 import { m } from './paraglide/messages.js';
@@ -7,7 +8,7 @@ const STORAGE_KEY = 'festapp-mail/google-attempt-v1';
 const OPAQUE = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-type Pending = { attempt: string; organization: number; verifier: string; expires: number };
+type Pending = { attempt: string; organization: number; verifier: string; expires: number; mailHash?: string };
 export type GoogleCallback = { organization: number; pending?: Pending; code?: string; cancelled: boolean };
 export type GoogleStep = {
   status: 'needs_account_proof'; continuation: string; email: string;
@@ -55,7 +56,9 @@ export async function startGoogle(connection: Connection, organization: number) 
   if (!UUID.test(result.attempt) || destination.origin !== new URL(connection.origin).origin ||
       destination.pathname !== '/functions/v1/google-auth-start' || destination.username || destination.password ||
       destination.searchParams.get('attempt') !== result.attempt) throw new MailError(m.googleFailed);
+  const route = parseMailHash(location.hash, organization);
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+    mailHash: route ? mailHash(route) : undefined,
     attempt: result.attempt, organization, verifier, expires: Date.now() + 600_000,
   } satisfies Pending));
   location.assign(destination.href);
@@ -120,7 +123,8 @@ export class GoogleSignIn {
         await this.connection.client.auth.signOut({ scope: 'local' });
         throw new MailError(m.invalidLogin);
       }
-      history.replaceState(history.state, '', '/');
+      const route = parseMailHash(this.pending.mailHash ?? '', organization);
+      history.replaceState(history.state, '', route ? '/' + mailHash(route) : '/');
       return null;
     }
     if ((result.status !== 'needs_account_proof' && result.status !== 'needs_mfa') || !OPAQUE.test(result.continuation)) {

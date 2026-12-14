@@ -57,6 +57,9 @@ const otherSearchResult = { ...incoming, mailboxId: first.id, threadId: undefine
   text: 'Seznam hostů je připravený.' };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
+const discardedReply = { ...liveReply, id: '9171b929-3fe8-440d-a4b3-e556c6f3e659',
+  from: second.address, fromName: undefined, author: ownUser.name, folder: 'trash',
+  status: 'draft', replyToId: incoming.id, subject: 'Zahozený koncept odpovědi' };
 let newMail = [];
 let pendingSearch;
 let openedMail = incoming;
@@ -386,7 +389,7 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
         if (threadBarrier) await threadBarrier;
-        return json(response, [...submittedReplies, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+        return json(response, [...submittedReplies, discardedReply, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
       }
       if (action === 'get') {
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
@@ -436,7 +439,7 @@ const server = createServer(async (request, response) => {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
         sends.push({ ...draft, sentByViewer: true, sendAt: data.sendAt });
-        const queued = { ...draft, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
+        const queued = { ...draft, author: ownUser.name, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -496,9 +499,13 @@ try {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
     await assertInboxRow(page);
+    await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
     const searchForm = page.getByRole('search');
+    assert.equal(await searchForm.getByRole('button', { name: 'Hledat', exact: true })
+      .locator('svg[aria-hidden="true"]').count(), 1);
+    assert.equal(await searchForm.locator('.search-scope svg[aria-hidden="true"]').count(), 1);
     pendingSearch = Promise.withResolvers();
     await searchForm.getByRole('searchbox').fill('program');
     assert.equal(await searchScope.inputValue(), 'all');
@@ -531,6 +538,15 @@ try {
     await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
     assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
     if (viewport.width > 700) await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
+    await page.waitForURL((url) => url.hash === `#mail/8/${first.id}/inbox?message=${otherSearchResult.id}`);
+    if (viewport.width > 700) {
+      await page.goBack();
+      await crossResult.waitFor();
+      assert.equal(await searchForm.getByRole('searchbox').inputValue(), 'program');
+      await page.goForward();
+      await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
+      assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+    }
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await crossResult.waitFor();
@@ -629,6 +645,10 @@ try {
     const offsetBefore = await workspace.evaluate((element) => element.scrollTop);
     assert.ok(offsetBefore > 0, 'long mailbox must scroll within the workspace');
     assert.equal(await page.evaluate(() => window.scrollY), 0);
+    assert.ok(await page.evaluate(() => {
+      const root = document.scrollingElement;
+      return root.scrollHeight <= root.clientHeight + 1;
+    }), 'only the workspace should scroll on the right');
     assert.equal((await header.boundingBox()).y, headerBefore.y, 'top navigation moved with the message list');
     if (desktop) assert.equal((await rail.boundingBox()).y, railBefore.y, 'folders moved with the message list');
     const listToolbar = await page.locator('.bulk').boundingBox();
@@ -689,6 +709,8 @@ try {
     }
     const message = page.locator('.thread-mail').first();
     assert.equal(await message.locator('.reader-sender strong').textContent(), 'Jana z programu');
+    assert.equal(await page.locator(`[data-message-id="${discardedReply.id}"]`).count(), 0);
+    assert.equal(await page.getByText('Odeslal/a Petr Dvořák', { exact: true }).count(), 0);
     const details = message.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
     assert.equal(await details.getAttribute('aria-expanded'), 'false');
     await details.click();
@@ -997,14 +1019,16 @@ try {
       const submitted = page.locator('.thread-mail').first();
       await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
+      assert.equal(await submitted.locator('.message-author').count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
       assert.equal(await page.locator('.thread-mail').count(), 2);
-      submittedReplies = [{ ...sends.at(-1), folder: 'sent', status: 'sent', read: true }];
+      submittedReplies = [{ ...sends.at(-1), author: ownUser.name, folder: 'sent', status: 'sent', read: true }];
     } finally {
       threadBarrier = undefined;
       releaseThread.resolve();
     }
     await page.locator('.thread-mail').first().getByText('Přijato službou SES', { exact: true }).waitFor();
+    await page.locator('.thread-mail').first().getByText('Odeslal/a Petr Dvořák', { exact: true }).waitFor();
     assert.equal(await page.locator('.thread-mail').count(), 2);
     submittedReplies = [];
 
@@ -1543,7 +1567,7 @@ try {
   await google.getByLabel('Heslo').fill('example-password');
   await google.getByRole('button', { name: 'Ověřit', exact: true }).click();
   await google.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
-  assert.equal(google.url(), loopback(server) + '/');
+  assert.equal(new URL(google.url()).origin + new URL(google.url()).pathname + new URL(google.url()).search, loopback(server) + '/');
   await google.close();
 
   const passkey = await browser.newPage({ colorScheme: 'light' });
@@ -1553,10 +1577,12 @@ try {
         ? { toJSON: () => ({ id: 'fixture-key' }) } : null,
     });
   });
-  await passkey.goto(loopback(server));
+  const readerLink = `${loopback(server)}/#mail/8/${second.id}/inbox?message=${incoming.id}`;
+  await passkey.goto(readerLink);
   await passkey.getByRole('button', { name: 'Použít přístupový klíč', exact: true }).click();
   await passkey.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
-  assert.equal(passkey.url(), loopback(server) + '/');
+  await passkey.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  assert.equal(passkey.url(), readerLink);
   await passkey.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
@@ -1585,6 +1611,14 @@ try {
   const darkMessage = mail.frameLocator('.mail-body');
   await darkMessage.locator('meta[name="color-scheme"][content="dark"]').waitFor({ state: 'attached' });
   assert.equal(await darkMessage.locator('html').evaluate((root) => getComputedStyle(root).colorScheme), 'dark');
+  await mail.waitForFunction(() => {
+    const thread = document.querySelector('.thread');
+    const body = thread?.querySelector('iframe.mail-body')?.contentDocument?.body;
+    return body && getComputedStyle(body).color === getComputedStyle(thread).color;
+  });
+  const darkReaderContrast = await measureContrast(mail, [['heading', '#thread-heading', '.thread']]);
+  assert.ok(darkReaderContrast.heading >= 4.5, 'Dark message heading contrast');
+  if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-detail-dark.png') });
   await mail.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
   await mail.getByText('0.20.732+1336', { exact: true }).waitFor();
   await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
