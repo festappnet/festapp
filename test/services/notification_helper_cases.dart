@@ -134,6 +134,32 @@ void main() {
     expect(client.logins, ['user-uuid']);
   });
 
+  test(
+    'restores a previously enabled installation without another toggle',
+    () async {
+      loggedIn = true;
+
+      await coordinator.synchronizeCurrentInstallation(restoreOptIn: true);
+
+      expect(client.optInCount, 1);
+      expect(client.logins, ['user-uuid']);
+    },
+  );
+
+  test(
+    'registration sync respects explicit opt-out and system permission',
+    () async {
+      loggedIn = true;
+
+      await coordinator.synchronizeCurrentInstallation(restoreOptIn: false);
+      permitted = false;
+      await coordinator.synchronizeCurrentInstallation(restoreOptIn: true);
+
+      expect(client.optInCount, 0);
+      expect(client.logins, ['user-uuid', 'user-uuid']);
+    },
+  );
+
   test('retries notification initialization when an offline start reconnects',
       () async {
     var initializeCount = 0;

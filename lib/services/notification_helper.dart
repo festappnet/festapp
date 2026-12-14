@@ -1,10 +1,12 @@
 import 'dart:async' as notification_helper;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/components/news/news_page.dart';
 import 'package:fstapp/router_service.dart';
+import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/services/dialog_helper.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/storage_helper.dart';
@@ -80,6 +82,17 @@ class NotificationAudienceCoordinator {
     await loginCurrentUser();
   }
 
+  notification_helper.Future<void> synchronizeCurrentInstallation({
+    required bool restoreOptIn,
+  }) async {
+    if (restoreOptIn && notificationsSupported() && notificationPermission()) {
+      await activateCurrentInstallation();
+      return;
+    }
+    await tagCurrentSubscription();
+    await loginCurrentUser();
+  }
+
   notification_helper.Future<void> logoutCurrentUser() async {
     if (!notificationsSupported()) return;
     await client.logout();
@@ -129,6 +142,8 @@ class NotificationHelper {
   static final JSInterop jsInterop = JSInterop();
   static bool _isNotificationDialogShown = false;
   static notification_helper.Future<void>? _runtimeInitialization;
+  static notification_helper.Future<void> _nativeRegistration =
+      notification_helper.Future.value();
   static final NotificationAudienceCoordinator _audience =
       NotificationAudienceCoordinator(
     client: _RuntimeNotificationAudienceClient(),
@@ -174,6 +189,16 @@ class NotificationHelper {
       return;
     }
 
+    await _ensureRuntimeInitialized();
+    if (!kIsWeb) {
+      await _synchronizeNativeInstallation();
+      return;
+    }
+    await tagCurrentSubscription();
+    await _audience.loginCurrentUser();
+  }
+
+  static notification_helper.Future<void> _ensureRuntimeInitialized() async {
     var initialization = _runtimeInitialization;
     if (initialization == null) {
       initialization = _initializeRuntime();
@@ -187,8 +212,6 @@ class NotificationHelper {
       }
       rethrow;
     }
-    await tagCurrentSubscription();
-    await loginCurrentUser();
   }
 
   static notification_helper.Future<void> _initializeRuntime() async {
@@ -196,7 +219,18 @@ class NotificationHelper {
       await jsInterop.callFutureMethod('initializeOneSignal', []);
       return;
     }
-    OneSignal.initialize(AppConfig.oneSignalAppId);
+    await OneSignal.initialize(AppConfig.oneSignalAppId);
+    OneSignal.Notifications.addPermissionObserver((allowed) {
+      if (allowed) {
+        notification_helper.unawaited(
+          _synchronizeNativeInstallation().catchError(
+            (Object error) => AppLogger.error(
+              'Notification registration refresh failed: $error',
+            ),
+          ),
+        );
+      }
+    });
     OneSignal.Notifications.addClickListener((event) {
       final data = event.notification.additionalData;
       if (data?['kind'] == 'webmail_incoming') {
@@ -206,6 +240,25 @@ class NotificationHelper {
       RouterService.navigateOccasionNoContext(NewsPage.ROUTE);
     });
   }
+
+  static notification_helper.Future<T> _serializeRegistration<T>(
+    notification_helper.Future<T> Function() action,
+  ) {
+    if (kIsWeb) return action();
+    final operation = _nativeRegistration.then((_) => action());
+    _nativeRegistration = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
+
+  static notification_helper.Future<void> _synchronizeNativeInstallation() =>
+      _serializeRegistration(() async {
+        final enabled = await StorageHelper.get(notificationAllowedAsked);
+        await _audience.synchronizeCurrentInstallation(
+          restoreOptIn:
+              enabled == 'true' &&
+              OneSignal.User.pushSubscription.optedIn != true,
+        );
+      });
 
   static notification_helper.Future<void> checkForNotificationPermission(
     BuildContext context, [
@@ -231,13 +284,8 @@ class NotificationHelper {
           ToastHelper.Show(context, CommonStrings.notificationsDisabled);
           return;
         }
-        var requestResult = await requestNotificationPermission();
-        await StorageHelper.set(
-          notificationAllowedAsked,
-          requestResult.toString(),
-        );
+        var requestResult = await turnNotificationOn();
         if (requestResult) {
-          await _audience.activateCurrentInstallation();
           ToastHelper.Show(context, CommonStrings.notificationsAllowed);
         } else {
           ToastHelper.Show(context, CommonStrings.notificationsDisabled);
@@ -246,25 +294,29 @@ class NotificationHelper {
     }
   }
 
-  static notification_helper.Future<bool> turnNotificationOn() async {
-    var currentPermission = getNotificationPermission();
-    if (!currentPermission) {
-      currentPermission = await requestNotificationPermission();
-    }
-    await StorageHelper.set(
-      notificationAllowedAsked,
-      currentPermission.toString(),
-    );
-    if (currentPermission) {
-      await _audience.activateCurrentInstallation();
-    }
-    return currentPermission;
-  }
+  static notification_helper.Future<bool> turnNotificationOn() =>
+      _serializeRegistration(() async {
+        if (!kIsWeb) await _ensureRuntimeInitialized();
+        var currentPermission = getNotificationPermission();
+        if (!currentPermission) {
+          currentPermission = await requestNotificationPermission();
+        }
+        await StorageHelper.set(
+          notificationAllowedAsked,
+          currentPermission.toString(),
+        );
+        if (currentPermission) {
+          await _audience.activateCurrentInstallation();
+        }
+        return currentPermission;
+      });
 
-  static notification_helper.Future<void> turnNotificationOff() async {
-    await StorageHelper.set(notificationAllowedAsked, false.toString());
-    await optOutNotifications();
-  }
+  static notification_helper.Future<void> turnNotificationOff() =>
+      _serializeRegistration(() async {
+        await StorageHelper.set(notificationAllowedAsked, false.toString());
+        if (!kIsWeb) await _ensureRuntimeInitialized();
+        await optOutNotifications();
+      });
 
   static notification_helper.Future<bool>
       requestNotificationPermission() async {
@@ -281,8 +333,8 @@ class NotificationHelper {
       _audience.tagCurrentSubscription();
 
   static notification_helper.Future<void> loginCurrentUser() =>
-      _audience.loginCurrentUser();
+      kIsWeb ? _audience.loginCurrentUser() : initialize();
 
   static notification_helper.Future<void> logoutCurrentUser() =>
-      _audience.logoutCurrentUser();
+      _serializeRegistration(_audience.logoutCurrentUser);
 }
