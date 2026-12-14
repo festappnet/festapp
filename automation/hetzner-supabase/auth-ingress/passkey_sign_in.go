@@ -72,6 +72,46 @@ func parseAndroidPasskeyOrigins(raw string) (map[string]string, error) {
 	return origins, nil
 }
 
+// Apple system credentials sign the HTTPS relying-party origin. They do not
+// identify the application in client data, so only the exact provisioned iOS
+// channel may substitute this origin for its registered callback host.
+func parseIOSPasskeyOrigins(raw string) (map[string]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var origins map[string]string
+	if err := json.Unmarshal([]byte(raw), &origins); err != nil {
+		return nil, err
+	}
+	for client, origin := range origins {
+		parts := strings.SplitN(client, ":", 3)
+		if len(parts) != 3 || parts[1] != "ios" || !validHTTPSOrigin(parts[2]) || !validHTTPSOrigin(origin) {
+			return nil, fmt.Errorf("invalid iOS passkey client or relying party")
+		}
+		organization, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || organization <= 0 {
+			return nil, fmt.Errorf("invalid iOS passkey organization")
+		}
+	}
+	return origins, nil
+}
+
+func (store *channelStore) nativePasskeyOrigin(platform, client string) string {
+	if platform == "ios" {
+		return store.iosPasskeyOrigins[client]
+	}
+	return store.androidPasskeyOrigins[client]
+}
+
+func matchesNativePasskeyOrigin(origins map[string]string, platform, requestOrigin, assertionOrigin string) bool {
+	for client, nativeOrigin := range origins {
+		if assertionOrigin == nativeOrigin && strings.HasSuffix(client, ":"+platform+":"+requestOrigin) {
+			return true
+		}
+	}
+	return false
+}
+
 func newPasskeySeal(key string) (cipher.AEAD, error) {
 	raw, err := hex.DecodeString(key)
 	if err != nil {
@@ -123,7 +163,7 @@ func (store *channelStore) startPasskeySignIn(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if policy == nil || !policy.Methods["passkey"].SignIn ||
-		(policy.Platform == "android" && store.androidPasskeyOrigins[input.ClientID] == "") {
+		((policy.Platform == "android" || policy.Platform == "ios") && store.nativePasskeyOrigin(policy.Platform, input.ClientID) == "") {
 		authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")
 		return
 	}
@@ -198,7 +238,9 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 		return
 	}
 	clientData := assertion.Response.CollectedClientData
-	originMatches := clientData.Origin == origin
+	originMatches := clientData.Origin == origin ||
+		matchesNativePasskeyOrigin(store.androidPasskeyOrigins, "android", origin, clientData.Origin) ||
+		matchesNativePasskeyOrigin(store.iosPasskeyOrigins, "ios", origin, clientData.Origin)
 	if !originMatches {
 		for client, nativeOrigin := range store.androidPasskeyOrigins {
 			if clientData.Origin == nativeOrigin && strings.HasSuffix(client, ":android:"+origin) {
@@ -228,8 +270,8 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 		return
 	}
 	assertionOrigin := origin
-	if scope.Platform == "android" {
-		assertionOrigin = store.androidPasskeyOrigins[scope.ClientID]
+	if scope.Platform == "android" || scope.Platform == "ios" {
+		assertionOrigin = store.nativePasskeyOrigin(scope.Platform, scope.ClientID)
 		if assertionOrigin == "" {
 			authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")
 			return

@@ -2,7 +2,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const isAssetLinks = url.pathname === '/.well-known/assetlinks.json';
-    if (url.origin !== `https://${env.RELYING_PARTY_ID}` || (!isAssetLinks && url.pathname !== '/.well-known/webauthn')) {
+    const isAppleAssociation = url.pathname === '/.well-known/apple-app-site-association';
+    if (url.origin !== `https://${env.RELYING_PARTY_ID}` || (!isAssetLinks && !isAppleAssociation && url.pathname !== '/.well-known/webauthn')) {
       return new Response(null, { status: 404 });
     }
 
@@ -39,6 +40,33 @@ export default {
         },
       };
       return new Response(request.method === 'HEAD' ? null : JSON.stringify([...existing, statement]), { headers });
+    }
+
+    if (isAppleAssociation) {
+      if (!env.IOS_PASSKEY_APP_ID) return fetch(request);
+      if (!/^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(env.IOS_PASSKEY_APP_ID)) {
+        return new Response(null, { status: 503, headers });
+      }
+      let existing;
+      try {
+        const upstream = await fetch(url, { redirect: 'error' });
+        if (!upstream.ok) return new Response(null, { status: 503, headers });
+        existing = await upstream.json();
+      } catch {
+        return new Response(null, { status: 503, headers });
+      }
+      if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+        return new Response(null, { status: 503, headers });
+      }
+      const apps = existing.webcredentials?.apps ?? [];
+      if (!Array.isArray(apps) || !apps.every(app => typeof app === 'string')) {
+        return new Response(null, { status: 503, headers });
+      }
+      const body = {
+        ...existing,
+        webcredentials: { ...existing.webcredentials, apps: [...new Set([...apps, env.IOS_PASSKEY_APP_ID])] },
+      };
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify(body), { headers });
     }
 
     let origins;

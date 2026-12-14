@@ -62,3 +62,24 @@ GoTrue independently verifies the assertion and the configured origin.
    offer and sign-in for this client with `set_mfa_channel_method_v1`, keeping
    registration disabled for this channel. Verify a signed Android install
    with an existing key and verify the corresponding web passkey flow.
+
+
+## iOS sign-in for Absolventský Velehrad
+
+1. Set `IOS_PASSKEY_RP_ID=vstupenky.online` on the AV overlay to add the
+   `webcredentials` entitlement. Keep the existing associated link domain.
+2. Add the signed AV app identifier `8WKBB6L8LT.festapp.absolventskyvelehrad`
+   to `webcredentials.apps` at
+   `https://vstupenky.online/.well-known/apple-app-site-association`. The
+   discovery worker uses `IOS_PASSKEY_APP_ID` to preserve existing associations.
+3. Set `FESTAPP_IOS_PASSKEY_ORIGINS` in Auth ingress to a JSON object mapping
+   `8:ios:https://app.absolventskyvelehrad.cz` to `https://vstupenky.online`.
+   Provision this exact channel for organization 8 with callback
+   `https://app.absolventskyvelehrad.cz/app/google-auth`; enable passkey offer
+   and sign-in only. AuthenticationServices produces an assertion for the
+   relying party, while the broker still binds it to the reserved client and
+   checks the proof with GoTrue.
+4. Verify the signed app has the entitlement and the published AASA contains
+   the exact app identifier before enabling the channel. On iOS 16 or newer,
+   verify from a signed install that an existing key signs in without a
+   browser, including an account that requires a passkey.
