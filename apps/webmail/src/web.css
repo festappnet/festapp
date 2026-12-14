@@ -450,6 +450,23 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-switcher select { width: auto; max-width: 255px; min-width: 125px; }
 
 .mail-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.mailbox-name-with-info { display: flex; align-items: center; gap: 6px; }
+.mailbox-transport-info { position: relative; flex: none; }
+.mailbox-transport-info summary {
+  display: grid; place-items: center; width: 32px; height: 32px; list-style: none;
+  cursor: pointer; color: var(--ink); border-radius: 6px;
+}
+.mailbox-transport-info summary::-webkit-details-marker { display: none; }
+.mailbox-transport-info summary span {
+  display: grid; place-items: center; width: 18px; height: 18px;
+  border: 1px solid currentColor; border-radius: 50%; font: bold 12px/1 system-ui;
+}
+.mailbox-transport-info p {
+  position: absolute; z-index: 5; inset-block-start: 100%; inset-inline-end: 0;
+  width: min(12rem, calc(100vw - 32px)); margin: 4px 0 0; padding: 8px 10px;
+  border: 1px solid var(--control-line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 8px 24px var(--shadow);
+}
 .mailbox-picker { position: relative; min-width: 0; }
 .mailbox-choice {
   display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; max-width: 17rem;

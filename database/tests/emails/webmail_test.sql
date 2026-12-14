@@ -54,8 +54,12 @@ BEGIN
   params:=params||jsonb_build_object('mailboxId',box);
   IF public.webmail_resolve_recipient(address) IS NOT NULL OR public.can_read_webmail(box,person)
    THEN RAISE EXCEPTION 'unverified address or implicit admin access'; END IF;
-  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
   PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'manage',true,'sendAs',jsonb_build_array(address)));
+  IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'true'::jsonb
+   THEN RAISE EXCEPTION 'disabled mail transport is missing from mailbox context'; END IF;
+  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+  IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'false'::jsonb
+   THEN RAISE EXCEPTION 'enabled mail transport was incorrectly marked disabled'; END IF;
   IF jsonb_array_length(public.webmail('context')->'mailboxes')<>1 OR jsonb_array_length(public.webmail('admin',params)->'domains')<>1
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
