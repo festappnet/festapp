@@ -75,6 +75,10 @@
       "node": "22.23.4",
       "steps": [
         "web-install",
+        "webmail-install",
+        "webmail-build",
+        "webmail-browser-desktop",
+        "webmail-browser-mobile",
         "webmail-contract",
         "web-startup",
         "web-measurement-contract",
@@ -95,6 +99,10 @@
       "inputGroups": [
         {
           "steps": [
+            "webmail-install",
+            "webmail-build",
+            "webmail-browser-desktop",
+            "webmail-browser-mobile",
             "webmail-contract"
           ],
           "inputs": [
@@ -109,10 +117,15 @@
             "automation/hetzner-supabase/runtime/functions-main/index.ts",
             "automation/tests/test_webmail_runtime.py",
             "lib/components/organization/organization_webmail_copy.g.dart",
+            "web_client/src/components/users/webmail_copy.g.js",
             "lib/components/organization/views/organization_webmail_settings.dart",
             "automation/project.conf",
             "supabase/functions/webmail-transport/**",
-            "web_client/scripts/test_festapp_webmail.mjs"
+            "web_client/scripts/test_festapp_webmail.mjs",
+            "web/organizers-media/layout-scout.jpg",
+            "web_client/package.json",
+            "web_client/pnpm-lock.yaml",
+            "supabase/functions/deno.lock"
           ]
         },
         {
@@ -309,7 +322,8 @@
         }
       ],
       "hostedResources": {
-        "ramMiB": 6000
+        "ramMiB": 6000,
+        "browser": 2
       }
     },
     "client-contract": {
@@ -683,6 +697,53 @@
         "ramMiB": 256
       }
     },
+    "webmail-install": {
+      "script": "python3 automation/ci/run.py install apps/webmail\npnpm --dir apps/webmail run build:catalog\n",
+      "after": [],
+      "resources": {
+        "ramMiB": 1200
+      }
+    },
+    "webmail-build": {
+      "script": "pnpm --dir apps/webmail run build:prepared\npnpm --dir apps/webmail run worker:check\n",
+      "after": [
+        "webmail-install"
+      ],
+      "resources": {
+        "ramMiB": 1800
+      }
+    },
+    "webmail-browser-desktop": {
+      "script": "node web_client/scripts/test_festapp_webmail.mjs desktop\n",
+      "after": [
+        "webmail-build",
+        "web-install"
+      ],
+      "resources": {
+        "ramMiB": 1800,
+        "browser": 1
+      }
+    },
+    "webmail-browser-mobile": {
+      "script": "node web_client/scripts/test_festapp_webmail.mjs mobile\n",
+      "after": [
+        "webmail-build",
+        "web-install"
+      ],
+      "resources": {
+        "ramMiB": 1800,
+        "browser": 1
+      }
+    },
+    "webmail-contract": {
+      "script": "python3 -m unittest automation.tests.test_webmail_runtime\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck:prepared\npnpm --dir apps/webmail run test:prepared\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
+      "after": [
+        "webmail-install"
+      ],
+      "resources": {
+        "ramMiB": 1800
+      }
+    },
     "web-startup": {
       "script": "bash automation/test_web_startup.sh\n\npnpm --dir web_client exec node --test tests/components/ticket_wallet_page.test.js\n",
       "after": [
@@ -737,19 +798,6 @@
       "after": [],
       "resources": {
         "ramMiB": 256
-      }
-    },
-    "webmail-contract": {
-      "script": "python3 -m unittest automation.tests.test_webmail_runtime\npython3 automation/ci/run.py install apps/webmail\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck\npnpm --dir apps/webmail run test\npnpm --dir apps/webmail run build\npnpm --dir apps/webmail run worker:check\nnode web_client/scripts/test_festapp_webmail.mjs\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
-      "after": [
-        "web-install"
-      ],
-      "requires": [
-        "web-install"
-      ],
-      "resources": {
-        "ramMiB": 1800,
-        "browser": 1
       }
     },
     "image-policy": {

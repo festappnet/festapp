@@ -42,6 +42,16 @@ class CanonicalTranslationOwnershipTest(unittest.TestCase):
             self.assertIn('seat-measurement', selection.unit_owners(source, 'database-regressions', CONTRACT), source)
 
 
+class WebmailOwnershipTest(unittest.TestCase):
+    def test_browser_harness_and_test_asset_invalidate_both_viewports(self):
+        for path in ('web_client/scripts/test_festapp_webmail.mjs',
+                     'web/organizers-media/layout-scout.jpg', 'web_client/pnpm-lock.yaml'):
+            matches = selection.unit_owners(path, 'server-policy', CONTRACT)
+            self.assertTrue({'webmail-browser-desktop', 'webmail-browser-mobile'}.issubset(matches))
+        self.assertIn('webmail-contract', selection.unit_owners(
+            'supabase/functions/deno.lock', 'server-policy', CONTRACT))
+
+
 class MeasurementOwnershipTest(unittest.TestCase):
     def test_measurement_proofs_track_browser_and_generator_inputs_separately(self):
         node = 'web-measurement-contract'

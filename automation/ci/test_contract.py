@@ -141,6 +141,31 @@ class MirrorContractTest(unittest.TestCase):
             self.assertTrue(set(unit['after']).issubset(contract['steps']))
             self.assertTrue(set(unit['resources']).issubset(contract['resources']))
 
+    def test_webmail_reuses_one_preparation_and_two_isolated_browser_scenarios(self):
+        contract = runner.CONTRACT
+        steps = contract['steps']
+        lane = contract['jobs']['server-policy']
+        self.assertEqual(contract['resources']['browser'], 1)
+        self.assertEqual(lane['hostedResources']['browser'], 2)
+        for unit in ('webmail-build', 'webmail-contract'):
+            self.assertEqual(steps[unit]['after'], ['webmail-install'])
+            self.assertNotIn('browser', steps[unit]['resources'])
+        self.assertIn('pnpm --dir apps/webmail run build:catalog', steps['webmail-install']['script'])
+        self.assertIn('pnpm --dir apps/webmail run worker:check', steps['webmail-build']['script'])
+        self.assertNotIn('worker:check', steps['webmail-contract']['script'])
+        for scenario in ('desktop', 'mobile'):
+            name = 'webmail-browser-' + scenario
+            self.assertIn(name, lane['steps'])
+            unit = steps[name]
+            self.assertEqual(set(unit['after']), {'web-install', 'webmail-build'})
+            self.assertEqual(unit['resources']['browser'], 1)
+            self.assertEqual(unit['script'].strip(), f'node web_client/scripts/test_festapp_webmail.mjs {scenario}')
+        workflow = yaml.safe_load((ROOT / '.github/workflows' / lane['workflow']).read_text())
+        node_setup, = [step['with'] for step in workflow['jobs']['server-policy']['steps']
+                       if step.get('uses', '').startswith('actions/setup-node@')]
+        self.assertEqual(node_setup['cache'], 'pnpm')
+        self.assertIn('apps/webmail/pnpm-lock.yaml', node_setup['cache-dependency-path'].splitlines())
+
     def test_worker_suite_has_one_owner_and_no_cross_workflow_dependency(self):
         scripts = {name: unit['script'] for name, unit in runner.CONTRACT['steps'].items()}
         self.assertEqual([name for name, script in scripts.items()

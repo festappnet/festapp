@@ -7,9 +7,12 @@
   "scripts": {
     "build:catalog": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy globalVariable baseLocale --emit-ts-declarations",
     "dev": "pnpm run build:catalog && node scripts/prepare-pdf-preview.mjs && expo start --web",
-    "build": "pnpm run build:catalog && node scripts/prepare-pdf-preview.mjs && expo export --clear --platform web --output-dir dist",
-    "typecheck": "pnpm run build:catalog && tsc --noEmit && tsc -p tsconfig.worker.json",
-    "test": "pnpm run build:catalog && tsx --test worker/*.test.ts src/*.test.ts",
+    "build": "pnpm run build:catalog && pnpm run build:prepared",
+    "build:prepared": "node scripts/prepare-pdf-preview.mjs && expo export --clear --platform web --output-dir dist",
+    "typecheck": "pnpm run build:catalog && pnpm run typecheck:prepared",
+    "typecheck:prepared": "tsc --noEmit && tsc -p tsconfig.worker.json",
+    "test": "pnpm run build:catalog && pnpm run test:prepared",
+    "test:prepared": "tsx --test worker/*.test.ts src/*.test.ts",
     "worker:check": "wrangler deploy --dry-run --outdir .wrangler/check",
     "import:workspace": "tsx scripts/import-workspace.ts"
   },
