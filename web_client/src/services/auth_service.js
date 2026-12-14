@@ -105,13 +105,16 @@ export class AuthService {
             throw new Error('invalid_session');
         }
         await this._onLoginSuccess();
-        this._syncPasskeyLabel(verification.passkeyUser, installed.session.user.email, verification.organization);
+        this._rememberPasskey(verification.passkeyUser, installed.session.user.email, verification.organization);
     }
 
-    static _syncPasskeyLabel(passkeyUser, email, organization) {
-        if (!passkeyUser || typeof email !== 'string' || !email || organization !== AppConfig.organization) return;
+    static _rememberPasskey(passkeyUser, email, organization) {
+        if (!passkeyUser || organization !== AppConfig.organization) return;
+        PasskeyService.rememberPasskey(passkeyUser);
+        if (typeof email !== 'string' || !email) return;
         const name = PasskeyService.accountLabel(email, organization);
-        void PasskeyService.signalUserDetails({ ...passkeyUser, name, displayName: name });
+        const { rpId, userId } = passkeyUser;
+        void PasskeyService.signalUserDetails({ rpId, userId, name, displayName: name });
     }
 
     static async cancelVerification(verification) {
@@ -245,7 +248,7 @@ export class AuthService {
         return data; // Returns { code: 200, email: "..." } or error code
     }
 
-    static async loginWithPasskey(signal, verification) {
+    static async loginWithPasskey(signal, verification, { useLastPasskey = false } = {}) {
         const client = SupabaseService.getClient();
         const requireExpectedSession = async () => {
             signal?.throwIfAborted();
@@ -256,7 +259,7 @@ export class AuthService {
                 : data?.session)) throw new Error('invalid_session');
         };
         await requireExpectedSession();
-        const result = await PasskeyService.signIn(signal);
+        const result = await PasskeyService.signIn(signal, { useLastPasskey: !verification && useLastPasskey });
         await requireExpectedSession();
         if (verification && result.userId !== verification.session.user.id) throw new Error('passkey_account_mismatch');
         return this._installExternalLogin(result, true);
@@ -284,7 +287,7 @@ export class AuthService {
             const profile = await client.from('user_info').select('id').eq('id', result.userId).eq('organization', AppConfig.organization).maybeSingle();
             if (profile.error || !profile.data) throw new Error('account_identity_inconsistent');
             await this._onLoginSuccess();
-            if (allowVerification) this._syncPasskeyLabel(result.passkeyUser, data.user.email, result.organization);
+            if (allowVerification) this._rememberPasskey(result.passkeyUser, data.user.email, result.organization);
         } catch (error) {
             if (await this._matchesSession(client, session)) await client.auth.signOut({ scope: 'local' });
             throw error;

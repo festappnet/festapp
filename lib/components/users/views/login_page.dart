@@ -2,6 +2,7 @@ import 'package:fstapp/services/help_destination.dart';
 import 'package:fstapp/services/organizer_destination.dart';
 import 'package:fstapp/services/launch_url_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -49,6 +50,8 @@ class _LoginPageState extends State<LoginPage> {
   bool _resolvingInitialSession = false;
   bool _initialNavigationFailed = false;
   bool _passkeyAvailable = false;
+  bool _hasLastPasskey = false;
+  bool _preferLastPasskey = false;
   LoginQrTransitionState? _qrTransition;
 
   final _emailController = TextEditingController();
@@ -75,8 +78,23 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _loadPasskeyAvailability() async {
     final available = await AccountMfaSettingsService.passkeySignInAvailable();
-    if (mounted && available) setState(() => _passkeyAvailable = true);
+    if (!mounted || !available) return;
+    final last = await AccountMfaSettingsService.lastPasskeyChoice();
+    if (mounted) {
+      setState(() {
+        _passkeyAvailable = true;
+        _hasLastPasskey = last.available;
+        _preferLastPasskey = last.preferred;
+      });
+    }
   }
+
+  Future<void> _signInWithPasskey({bool useLast = false}) => _signIn(
+    () => AuthService.loginWithPasskey(
+      isActive: () => mounted && !GoogleAuthService.isContinuation,
+      useLastPasskey: useLast,
+    ),
+  );
 
   Future<void> _signIn(Future<void> Function() authenticate) async {
     if (_isLoading) return;
@@ -237,16 +255,26 @@ class _LoginPageState extends State<LoginPage> {
                                           .result['returnPath'] as String?,
                                   useReplacement: true)),
                       if (!GoogleAuthService.isContinuation) ...[
-                        if (_passkeyAvailable && !AuthService.isLoggedIn())
+                        if (_passkeyAvailable && !AuthService.isLoggedIn()) ...[
                           OutlinedButton.icon(
                             onPressed: _isLoading
                                 ? null
-                                : () => _signIn(() => AuthService.loginWithPasskey(
-                                      isActive: () => mounted && !GoogleAuthService.isContinuation,
-                                    )),
+                                : () => _signInWithPasskey(useLast: _preferLastPasskey),
                             icon: const Icon(Icons.key),
-                            label: Text(UserStrings.passkeySignIn),
+                            label: Text(_preferLastPasskey
+                                ? UserStrings.passkeyLast
+                                : UserStrings.passkeySignIn),
                           ),
+                          if (_hasLastPasskey)
+                            TextButton(
+                              onPressed: _isLoading
+                                  ? null
+                                  : () => _signInWithPasskey(useLast: !_preferLastPasskey),
+                              child: Text(_preferLastPasskey
+                                  ? UserStrings.passkeyOther
+                                  : UserStrings.passkeyLast),
+                            ),
+                        ],
                         if (RightsService.occasionLinkModel?.organization
                                 ?.isRegistrationEnabled ??
                             false)
@@ -401,7 +429,17 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _onError(Object error) {
-    ToastHelper.Show(context, UserStrings.invalidCredentials,
+    var message = UserStrings.invalidCredentials;
+    if (error is AuthException && error.message == 'passkey_choose_again') {
+      setState(() {
+        _hasLastPasskey = false;
+        _preferLastPasskey = false;
+      });
+      message = UserStrings.passkeyChooseAgain;
+    } else if (error is AuthException && error.message == 'passkey_verification_failed') {
+      message = UserStrings.passkeyRetry;
+    }
+    ToastHelper.Show(context, message,
         severity: ToastSeverity.NotOk);
   }
 }
