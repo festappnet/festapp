@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Message } from './api';
-import { changeDraftMode, clearDraftWorkspace, mergeDraftWorkspace, openDraftWindow, readDraftWorkspace,
+import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, mergeDraftWorkspace, openDraftWindow, readDraftWorkspace,
   saveDraftWorkspace, type DraftWindow } from './draftWindows';
 import { readLastMailOrganization, saveMailLocation } from './mailLocation';
 
@@ -43,6 +43,12 @@ test('stores window identity and mode without copying message content, scoped to
   ]);
   assert.doesNotMatch([...values.values()].join(), /Secret subject|Confidential body|someone@example\.org/u);
   assert.deepEqual(readDraftWorkspace('different'), { windows: [], owner: '' });
+  const reply = { ...second, replyToId: first.id };
+  saveDraftWorkspace('operator', openDraftWindow([], reply, 'all'), mailboxA);
+  const reopened = readDraftWorkspace('operator').windows[0];
+  assert.equal(reopened.replyAction, 'all');
+  assert.equal(reopened.mode, 'inline');
+  assert.equal(reopened.restoreMode, 'inline');
   clearDraftWorkspace('operator');
   assert.deepEqual(readDraftWorkspace('operator'), { windows: [], owner: '' });
   assert.equal(readLastMailOrganization('operator'), 8);
@@ -63,4 +69,24 @@ test('reuses the existing draft window and preserves actions during asynchronous
   const resumed = openDraftWindow(merged, second);
   assert.equal(resumed.length, 3);
   assert.deepEqual(resumed.map(({ mode }) => mode), ['minimized', 'expanded', 'docked']);
+});
+
+test('inline replies follow their source message and pop out without replacing the draft', () => {
+  const source = message(mailboxA, 1);
+  const reply = { ...message(mailboxA, 2), replyToId: source.id, revision: 0 };
+  const existing = message(mailboxA, 3);
+  const drafts = openDraftWindow(openDraftWindow([], existing), reply, 'all');
+  assert.equal(drafts[0].mode, 'minimized');
+  assert.deepEqual(draftPlacement(drafts[1], [source]), { mode: 'inline', restoreMode: 'inline' });
+  for (const other of [[], [existing], [{ ...source, mailboxId: mailboxB }]]) {
+    assert.deepEqual(draftPlacement(drafts[1], other), { mode: 'minimized', restoreMode: 'docked' });
+  }
+  const key = draftKey(reply);
+  const minimized = changeDraftMode(drafts, key, 'minimized');
+  assert.deepEqual(draftPlacement(minimized[1], [source]), { mode: 'minimized', restoreMode: 'inline' });
+  const popped = changeDraftMode(drafts, key, 'docked');
+  assert.equal(popped.length, 2);
+  assert.equal(popped[1].initial, reply);
+  assert.deepEqual(draftPlacement(popped[1], []), { mode: 'docked', restoreMode: 'docked' });
+  assert.equal(openDraftWindow(minimized, reply)[1].mode, 'docked');
 });

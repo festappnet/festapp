@@ -502,7 +502,9 @@ try {
       await page.getByRole('button', { name: /Podklady k programu/ }).click();
       await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     }
-    assert.equal(await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
+    const replyBar = page.locator('.thread-actions');
+    assert.deepEqual(await replyBar.getByRole('button').allTextContents(), ['Odpovědět', 'Odpovědět všem', 'Přeposlat']);
+    assert.equal(await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
     const original = page.waitForEvent('download');
     await message.getByRole('button', { name: 'Stáhnout originál', exact: true }).click();
     assert.equal((await original).suggestedFilename(), `${incoming.id}.eml`);
@@ -586,7 +588,7 @@ try {
     }, { times: 1 });
     const forwardSaved = page.waitForResponse((response) => response.url().endsWith('/rpc/webmail') &&
       response.request().postDataJSON()?.p_action === 'save');
-    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await replyBar.getByRole('button', { name: 'Přeposlat' }).click();
     await fetchStarted.promise;
     await chooseMailbox(first);
     releaseFile.resolve();
@@ -595,12 +597,15 @@ try {
     assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).count(), 0);
     await chooseMailbox(second);
     await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
-    await page.getByRole('button', { name: 'Přeposlat' }).click();
+    await replyBar.getByRole('button', { name: 'Přeposlat' }).click();
     await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
 
-    await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    const inlineEditor = page.locator('.thread .draft-window.inline .tiptap');
+    await inlineEditor.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
     const reply = page.locator('.composer');
     const replyEditor = reply.getByLabel('Text zprávy');
     const quote = reply.locator('details.reply-quote');
@@ -614,6 +619,20 @@ try {
     await replyEditor.fill('Děkuji za podklady k programu.');
     await reply.getByText('Uloženo', { exact: true }).waitFor();
     const savedReply = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
+    const editorNode = await inlineEditor.elementHandle();
+    await backToMessages.click();
+    await page.locator('.compose-dock .draft-window.minimized').waitFor();
+    await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
+    await inlineEditor.waitFor();
+    assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
+    await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    assert.equal(await page.locator('.composer').count(), 1);
+    await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
+    const poppedOut = page.locator('.compose-dock .draft-window.docked .tiptap');
+    await poppedOut.waitFor();
+    assert.ok(await poppedOut.evaluate((node, before) => node === before && node === document.activeElement, editorNode));
+    assert.equal(await poppedOut.textContent(), 'Děkuji za podklady k programu.');
+    assert.equal(await page.locator('.composer').count(), 1);
     assert.equal(savedReply.replyToId, incoming.id);
     assert.equal(savedReply.threadId, incoming.threadId);
     assert.deepEqual(savedReply.to, ['program@example.org']);
@@ -639,7 +658,8 @@ try {
     if (!desktop) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Doručené', exact: true }).click();
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
-    await page.getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    await inlineEditor.waitFor();
     await quote.locator('summary').click();
     await quote.getByRole('button', { name: 'Odstranit citaci', exact: true }).click();
     await quote.waitFor({ state: 'hidden' });
