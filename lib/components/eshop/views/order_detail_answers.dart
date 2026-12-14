@@ -80,10 +80,38 @@ class OrderDetailAnswers extends StatelessWidget {
               .join(', ');
   }
 
+  Map<String, dynamic> get _answers => {
+    for (final row in detailRows(detail.json['answers'])) ...row,
+  };
+
+  bool _hasSelection(dynamic value) => value is List
+      ? value.any(_hasSelection)
+      : value != null && value.toString().trim().isNotEmpty;
+
+  Iterable<FormFieldDefinition> _fields(Map<String, dynamic> answers) =>
+      detail.fields.where((field) {
+        if (field.isTicketField == true ||
+            field.type == FormMetadata.fieldTypeTicket ||
+            field.type == FormMetadata.fieldTypeContribution ||
+            field.type == FormMetadata.fieldTypeSpot ||
+            !(includeField?.call(field) ?? true)) {
+          return false;
+        }
+        // Retired choices (including legacy discounts) are ordinary form
+        // fields. Only show them when the order has a historical selection.
+        if (field.isHidden == true &&
+            (field.type == FormMetadata.fieldTypeSelectOne ||
+                field.type == FormMetadata.fieldTypeSelectMany)) {
+          return _hasSelection(answers['${field.id}']);
+        }
+        return true;
+      });
+
+  bool get hasFields => _fields(_answers).isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
-    final values = detail.json['answers'];
-    final answers = {for (final row in detailRows(values)) ...row};
+    final answers = _answers;
     final data = {...answers};
     // Older responses stored the canonical phone only in order data. An
     // explicit empty/null response is a cleared value and must stay cleared.
@@ -96,23 +124,11 @@ class OrderDetailAnswers extends StatelessWidget {
         if (phone != null) data['${field.id}'] = phone;
       }
     }
-    final fields =
-        detail.fields
-            .where(
-              (f) =>
-                  (includeField?.call(f) ?? true) &&
-                  f.isTicketField != true &&
-                  f.type != FormMetadata.fieldTypeTicket &&
-                  f.type != FormMetadata.fieldTypeContribution &&
-                  f.type != FormMetadata.fieldTypeSpot,
-            )
-            .toList()
-          ..sort((a, b) {
-            final order = (a.order ?? 0x7fffffff).compareTo(
-              b.order ?? 0x7fffffff,
-            );
-            return order != 0 ? order : (a.id ?? 0).compareTo(b.id ?? 0);
-          });
+    final fields = _fields(answers).toList()
+      ..sort((a, b) {
+        final order = (a.order ?? 0x7fffffff).compareTo(b.order ?? 0x7fffffff);
+        return order != 0 ? order : (a.id ?? 0).compareTo(b.id ?? 0);
+      });
     final visibleNotes = fields.where(
       (field) =>
           field.type == FormMetadata.fieldTypeNote && field.isHidden != true,

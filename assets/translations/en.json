@@ -5857,7 +5857,7 @@
     "assignRequired": "Order-read and order-write access are required to assign seats.",
     "choosePlan": "Choose a seating plan",
     "repairPlan": "This plan needs repair before existing admissions can be assigned. Open and save it using the supported layout editor.",
-    "no_source": "Create a registration form before configuring existing admissions.",
+    "no_source": "Link a form to the plan or assign a product offered on the form to seats or an area.",
     "loading": "Loading seating work",
     "committing": "Saving reviewed assignments",
     "recovering": "Recovering the previous result. Do not submit another assignment.",
