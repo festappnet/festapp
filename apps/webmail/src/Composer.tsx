@@ -747,6 +747,17 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           )}
         </button>
       </div>
+      {confirmingDiscard && <div className="discard-confirmation" role="group"
+        aria-label={m.confirmDiscardDraft({ subject: title })} aria-describedby={`${headingId}-discard-note`}>
+        <div className="discard-copy">
+          <strong>{m.discardDraftQuestion()}</strong>
+          <p id={`${headingId}-discard-note`}>{attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
+        </div>
+        <div className="actions">
+          <button type="button" className="quiet" onClick={() => void discard()}>{m.discardDraft()}</button>
+          <button type="button" className="primary" ref={cancelDiscardButton} onClick={cancelDiscard}>{m.cancel()}</button>
+        </div>
+      </div>}
       <div className="compose-footer-meta">
         {showScheduleSummary && <p className="compose-schedule-summary" id={`${scheduleId}-summary`} role="status">
           <time dateTime={scheduled.toISOString()}>{new Intl.DateTimeFormat(getLocale(), {
@@ -755,13 +766,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         </p>}
         <output aria-live="polite">{status}</output>
       </div>
-      {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
-        <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
-        <div className="actions">
-          <button type="button" ref={cancelDiscardButton} onClick={cancelDiscard}>{m.cancel()}</button>
-          <button type="button" onClick={() => void discard()}>{m.discardDraft()}</button>
-        </div>
-      </div>}
     </footer>
   </form>
   </section>, host);

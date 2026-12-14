@@ -801,6 +801,10 @@ try {
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
     await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
     await discard.click();
+    await confirmation.getByText('Zahodit koncept?', { exact: true }).waitFor();
+    await confirmation.getByText(/obnovit z Koše/).waitFor();
+    assert.equal(await activeEditor.locator('.compose-footer-row').isVisible(), false);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-zahozeni-konceptu-${desktop ? 'desktop' : 'mobil'}.png`) });
     denyNextDiscard = true;
     await confirmation.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
     await activeEditor.getByText(/K této operaci nemáte oprávnění/).waitFor();

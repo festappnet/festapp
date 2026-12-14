@@ -392,7 +392,16 @@ textarea { min-height: 80px; resize: vertical; }
   .compose-footer-row .compose-icon { width: 36px; }
   .schedule-presets button { padding-block: 4px; }
 }
-.compose-footer .discard-confirmation { margin-block-start: 8px; }
+/* Keep the safe action on the trash trigger's side if the user taps twice. */
+.compose-footer:has(.discard-confirmation) .compose-footer-row { display: none; }
+.discard-confirmation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.discard-copy { flex: 1 1 16rem; font-size: 14px; line-height: 1.4; }
+.discard-copy p { margin-block-start: 2px; color: var(--muted); font-size: 13px; }
+.discard-confirmation .actions { margin-inline-start: auto; justify-content: flex-end; gap: 4px; }
+.discard-confirmation button { min-height: 44px; padding-inline: 12px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .discard-confirmation button { min-height: 36px; }
+}
 .compose-dock.compose-modal { inset: 0; width: auto; display: grid; grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 0 4px; background: var(--surface); pointer-events: auto; }
 .compose-modal .draft-window:not(.minimized) { grid-row: 1; grid-column: 1 / -1; min-height: 0; }
 .compose-modal .draft-window:not(.minimized) .composer { height: 100%; max-height: none; border: 0; border-radius: 0; }
@@ -539,8 +548,6 @@ textarea { min-height: 80px; resize: vertical; }
 .unread-count.pending { background: var(--secondary-surface); color: var(--muted); }
 .rail nav .folder-option { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .sender-address { padding-block: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.discard-confirmation { width: 100%; padding: 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--secondary-surface); }
-.discard-confirmation p { margin-block-end: 6px; }
 
 @media (max-height: 500px) {
   .desk { grid-template-rows: auto minmax(160px, 1fr); }

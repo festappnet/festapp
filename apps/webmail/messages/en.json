@@ -138,6 +138,7 @@
   "unreadCountOverflow": "99+",
   "senderUnavailable": "You no longer have permission to send from this address. Choose another.",
   "discardDraft": "Discard draft",
+  "discardDraftQuestion": "Discard draft?",
   "confirmDiscardDraft": "Discard draft “{subject}”?",
   "discardToTrash": "You can restore this saved draft from Trash.",
   "discardLocalDraft": "You cannot recover this unsaved draft after discarding it.",
