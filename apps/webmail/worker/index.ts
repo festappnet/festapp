@@ -242,8 +242,40 @@ async function appVersion(appOrigin?: string) {
     ? response({ version }) : response(null, 502);
 }
 
+function webmailBrand(name: unknown) {
+  return typeof name === 'string' && name.length <= 80 ? name : undefined;
+}
+
+async function webmailPage(request: Request, env: Env, origin: string) {
+  const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
+  const dedicated = organizations.filter(({ mailOrigin }) => mailOrigin === origin);
+  const brand = dedicated.length === 1 ? webmailBrand(dedicated[0].brandName) : undefined;
+  if (!brand || !['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
+
+  const headers = new Headers(request.headers);
+  headers.delete('if-none-match');
+  headers.delete('if-modified-since');
+  headers.delete('range');
+  const asset = await env.ASSETS.fetch(new Request(request, { headers }));
+  if (asset.status !== 200 || !asset.headers.get('content-type')?.startsWith('text/html')) return asset;
+
+  const branded = new Response(asset.body, asset);
+  branded.headers.delete('etag');
+  branded.headers.delete('last-modified');
+  if (!asset.body) return branded;
+  return new HTMLRewriter().on('title', {
+    element(title) {
+      title.setInnerContent(brand);
+      title.setAttribute('data-mail-brand', brand);
+    },
+  }).transform(branded);
+}
+
 async function handle(request: Request, env: Env) {
   const url = new URL(request.url);
+  if (!url.pathname.startsWith('/mail-api/') && !url.pathname.startsWith('/internal/')) {
+    return webmailPage(request, env, url.origin);
+  }
   if (request.method === 'GET' && ['/mail-api/config', '/mail-api/brand-logo', '/mail-api/app-version'].includes(url.pathname)) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
     const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
@@ -256,7 +288,7 @@ async function handle(request: Request, env: Env) {
     }
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
       organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
-        id, name, brandName: typeof brandName === 'string' && brandName.length <= 80 ? brandName : undefined,
+        id, name, brandName: webmailBrand(brandName),
         mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
         iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide,
         timeZone: typeof timeZone === 'string' && timeZone.length <= 64 ? timeZone : undefined,

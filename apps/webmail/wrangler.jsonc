@@ -13,7 +13,7 @@
     "binding": "ASSETS",
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/mail-api/*", "/internal/*"]
+    "run_worker_first": ["/", "/index.html", "/google-auth", "/google-auth/", "/mail-api/*", "/internal/*"]
   },
   "triggers": { "crons": ["7,27,47 * * * *"] },
   "r2_buckets": [

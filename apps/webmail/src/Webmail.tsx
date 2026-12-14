@@ -898,7 +898,7 @@ function MailSession() {
   }, []);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
-  const brand = connection?.tenant?.brandName || m.brand();
+  const brand = connection?.tenant?.brandName || document.querySelector('title[data-mail-brand]')?.getAttribute('data-mail-brand') || m.brand();
   useEffect(() => { document.title = brand; }, [brand]);
   useLayoutEffect(() => {
     const root = document.documentElement;
