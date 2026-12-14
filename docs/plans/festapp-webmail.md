@@ -30,11 +30,15 @@ Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůst
 
 Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
 
+## Obnovení rozpracovaných oken
+
+Web si ukládá poslední schránku a složku pro účet. Vedle stávající obnovy rozepsaného obsahu ukládá pouze identifikátory otevřených konceptů a stavy jejich oken. Po načtení ověří oprávnění a stav konceptu na serveru. Odeslaná zpráva ani koncept v koši se znovu neotevřou. Otevření stejného konceptu ze seznamu použije stávající okno včetně jeho režimu před minimalizací.
+
 ## Vyhledávání ve schránkách
 
 Výchozí rozsah zahrnuje všechny schránky aktuální organizace, ke kterým má uživatel přístup. Rozsah lze omezit na otevřenou schránku. Výsledek vždy ukáže adresu své schránky a otevře zprávu s jejími oprávněními. Návrat do seznamu zachová hledaný text, stránku i pozici v seznamu.
 
-PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá vážený fulltext pro předmět, hlavičky a prvních 120 000 znaků textu zprávy. Hledání ignoruje diakritiku a podporuje začátky slov. Pokud má organizace hranici ročníku, výsledky za touto hranicí jsou před staršími. V obou skupinách rozhoduje relevance, datum, ID zprávy a ID schránky. Obsah konceptů, spamu, koše a skryté kopie není ve výsledcích vyhledávání.
+PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá vážený fulltext pro předmět, hlavičky a prvních 120 000 znaků textu zprávy. Hledání ignoruje diakritiku a podporuje začátky slov. Pokud má organizace hranici ročníku, výsledky za touto hranicí jsou před staršími. V obou skupinách rozhoduje relevance, datum, ID zprávy a ID schránky. Uživatel může najít vlastní koncepty a otevřít je ve stávajícím okně. Koncepty jiných uživatelů, spam, koš a skryté kopie se ve výsledcích nezobrazují.
 
 ## Architektura
 

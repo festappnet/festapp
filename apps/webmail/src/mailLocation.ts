@@ -23,8 +23,19 @@ export function readMailLocation(userId: string, organization: number): MailLoca
   return null;
 }
 
+export function readLastMailOrganization(userId: string): number | null {
+  try {
+    const value = Number(mailStorage().getItem(`festapp-webmail-organization:${userId}`));
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  } catch { return null; }
+}
+
 export function saveMailLocation(userId: string, organization: number, position: MailLocation) {
-  try { mailStorage().setItem(locationKey(userId, organization), JSON.stringify(position)); }
+  try {
+    const storage = mailStorage();
+    storage.setItem(locationKey(userId, organization), JSON.stringify(position));
+    storage.setItem(`festapp-webmail-organization:${userId}`, String(organization));
+  }
   catch { /* Navigation still works when storage is unavailable. */ }
 }
 

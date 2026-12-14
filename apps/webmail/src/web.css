@@ -208,6 +208,7 @@ textarea { min-height: 80px; resize: vertical; }
 .message-open { border: 0; border-radius: 0; display: grid; width: 100%; min-height: 46px; grid-template-columns: minmax(0, 1fr); align-content: center; text-align: start; gap: 2px; padding: 5px 0; background: transparent; }
 .message-open > strong, .message-open > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .message-open > span { color: var(--muted); font-size: 12px; }
+.message-open > .draft-row-status { color: var(--mail-accent); font-weight: 650; }
 .message-open > .result-mailbox, .thread > .result-mailbox {
   color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere;
 }

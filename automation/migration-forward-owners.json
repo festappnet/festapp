@@ -2713,6 +2713,14 @@
         "webmail/search.sql",
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261214123400_webmail_search_own_drafts.sql",
+      "active": true,
+      "header": "-- Include the authenticated author's drafts in ranked search.",
+      "sources": [
+        "webmail/search.sql"
+      ]
     }
   ]
 }
