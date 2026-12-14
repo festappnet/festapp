@@ -7,6 +7,7 @@ import UIKit
   private var passkeyController: ASAuthorizationController?
   private var passkeyResult: FlutterResult?
   private var passkeyAnchor: ASPresentationAnchor?
+  private var passkeyTimeout: Task<Void, Never>?
 
   override func application(
     _ application: UIApplication,
@@ -46,14 +47,19 @@ import UIKit
   @available(iOS 16.0, *)
   private func getPasskey(options: String?, result: @escaping FlutterResult) {
     guard passkeyController == nil,
-      let data = options?.data(using: .utf8),
-      let requestOptions = try? JSONDecoder().decode(PasskeyRequestOptions.self, from: data),
-      let challenge = decodeBase64URL(requestOptions.challenge), !challenge.isEmpty,
       let anchor = UIApplication.shared.connectedScenes
         .compactMap({ $0 as? UIWindowScene })
         .first(where: { $0.activationState == .foregroundActive })?.keyWindow
     else {
-      result(FlutterError(code: "passkey_operation_unavailable", message: nil, details: nil))
+      result(FlutterError(code: "passkey_provider_unavailable", message: nil, details: nil))
+      return
+    }
+    guard let data = options?.data(using: .utf8),
+      let requestOptions = try? JSONDecoder().decode(PasskeyRequestOptions.self, from: data),
+      !requestOptions.rpId.isEmpty,
+      let challenge = decodeBase64URL(requestOptions.challenge), !challenge.isEmpty
+    else {
+      result(FlutterError(code: "passkey_response_invalid", message: nil, details: nil))
       return
     }
 
@@ -62,8 +68,8 @@ import UIKit
     let request = provider.createCredentialAssertionRequest(challenge: challenge)
     request.userVerificationPreference = .required
     for credential in requestOptions.allowCredentials ?? [] {
-      guard credential.type == "public-key", let id = decodeBase64URL(credential.id) else {
-        result(FlutterError(code: "passkey_operation_unavailable", message: nil, details: nil))
+      guard credential.type == "public-key", let id = decodeBase64URL(credential.id), !id.isEmpty else {
+        result(FlutterError(code: "passkey_response_invalid", message: nil, details: nil))
         return
       }
       request.allowedCredentials.append(ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: id))
@@ -74,16 +80,31 @@ import UIKit
     passkeyController = controller
     controller.delegate = self
     controller.presentationContextProvider = self
+    // The broker expires challenges after two minutes. Reserve time to submit the assertion.
+    passkeyTimeout = Task { @MainActor [weak self, weak controller] in
+      try? await Task.sleep(nanoseconds: 100_000_000_000)
+      guard !Task.isCancelled, let self, let controller,
+        self.passkeyController === controller
+      else { return }
+      self.failPasskey(controller, code: "passkey_timed_out")
+      controller.cancel()
+    }
     controller.performRequests()
   }
 
-  private func finishPasskey(_ controller: ASAuthorizationController, _ response: Any?) {
+  private func finishPasskey(_ controller: ASAuthorizationController, _ response: Any) {
     guard passkeyController === controller else { return }
     let result = passkeyResult
+    passkeyTimeout?.cancel()
+    passkeyTimeout = nil
     passkeyController = nil
     passkeyAnchor = nil
     passkeyResult = nil
-    result?(response ?? FlutterError(code: "passkey_operation_unavailable", message: nil, details: nil))
+    result?(response)
+  }
+
+  private func failPasskey(_ controller: ASAuthorizationController, code: String) {
+    finishPasskey(controller, FlutterError(code: code, message: nil, details: nil))
   }
 }
 
@@ -98,7 +119,7 @@ extension AppDelegate: ASAuthorizationControllerDelegate, ASAuthorizationControl
     guard #available(iOS 16.0, *),
       let assertion = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialAssertion
     else {
-      finishPasskey(controller, nil)
+      failPasskey(controller, code: "passkey_response_invalid")
       return
     }
     let id = encodeBase64URL(assertion.credentialID)
@@ -112,12 +133,24 @@ extension AppDelegate: ASAuthorizationControllerDelegate, ASAuthorizationControl
         "userHandle": encodeBase64URL(assertion.userID),
       ],
     ]
-    let json = try? JSONSerialization.data(withJSONObject: payload)
-    finishPasskey(controller, json.flatMap { String(data: $0, encoding: .utf8) })
+    guard let json = try? JSONSerialization.data(withJSONObject: payload),
+      let response = String(data: json, encoding: .utf8)
+    else {
+      failPasskey(controller, code: "passkey_response_invalid")
+      return
+    }
+    finishPasskey(controller, response)
   }
 
   func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
-    finishPasskey(controller, nil)
+    let code: String
+    switch (error as? ASAuthorizationError)?.code {
+    case .canceled: code = "passkey_cancelled"
+    case .notInteractive: code = "passkey_interrupted"
+    case .invalidResponse: code = "passkey_response_invalid"
+    default: code = "passkey_provider_failed"
+    }
+    failPasskey(controller, code: code)
   }
 }
 

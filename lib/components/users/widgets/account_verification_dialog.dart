@@ -127,7 +127,7 @@ class _RequiredPasskeyDialog extends StatefulWidget {
 
 class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
   bool _busy = false;
-  bool _failed = false;
+  String? _error;
 
   @override
   void initState() {
@@ -143,7 +143,7 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _failed = false;
+      _error = null;
     });
     try {
       final verify = widget.verify;
@@ -154,8 +154,14 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
         verified = await verify(context);
       }
       if (mounted) Navigator.of(context).pop(verified);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error is AuthException && widget.verify != null
+              ? UserStrings.passkeySignInError(error.message)
+              : UserStrings.accountSecurity('error');
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -174,10 +180,10 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
           Text(UserStrings.accountSecurity(widget.verify != null
               ? 'passkeyRequiredSignIn'
               : 'passkeyRequiredBrowser')),
-          if (_failed)
+          if (_error != null)
             Semantics(
               liveRegion: true,
-              child: Text(UserStrings.accountSecurity('error')),
+              child: Text(_error!),
             ),
         ],
       ),

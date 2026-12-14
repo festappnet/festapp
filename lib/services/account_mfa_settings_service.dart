@@ -68,14 +68,35 @@ class AccountMfaSettingsService {
     Map<String, Object?> options,
   ) async {
     if (!_usesNativePasskeys) return takeWebAuthnAssertion(options);
-    final answer = await _nativePasskeys.invokeMethod<String>(
-      'getCredential',
-      jsonEncode({...options, 'userVerification': 'required'}),
-    );
-    if (answer == null) {
-      throw const AuthException('passkey_operation_unavailable');
+    try {
+      final answer = await _nativePasskeys.invokeMethod<String>(
+        'getCredential',
+        jsonEncode({...options, 'userVerification': 'required'}),
+      );
+      if (answer == null) throw const AuthException('passkey_response_invalid');
+      final credential = jsonDecode(answer);
+      if (credential is! Map ||
+          credential['id'] is! String ||
+          credential['response'] is! Map) {
+        throw const AuthException('passkey_response_invalid');
+      }
+      return Map<String, Object?>.from(credential);
+    } on PlatformException catch (error) {
+      const knownCodes = {
+        'passkey_cancelled',
+        'passkey_interrupted',
+        'passkey_no_credential',
+        'passkey_provider_unavailable',
+        'passkey_provider_security',
+        'passkey_response_invalid',
+        'passkey_timed_out',
+      };
+      throw AuthException(
+        knownCodes.contains(error.code) ? error.code : 'passkey_provider_failed',
+      );
+    } on FormatException {
+      throw const AuthException('passkey_response_invalid');
     }
-    return Map<String, Object?>.from(jsonDecode(answer) as Map);
   }
 
 
@@ -164,7 +185,9 @@ class AccountMfaSettingsService {
         if (data != null) 'Content-Type': 'application/json',
       });
     if (data != null) request.body = jsonEncode(data);
-    final response = await http.Response.fromStream(await _http.send(request))
+    final response = await _http
+        .send(request)
+        .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 12));
     _requireRequestScope(session, anonymous);
     final result = jsonDecode(response.body);

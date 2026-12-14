@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fstapp/services/help_destination.dart';
 import 'package:fstapp/services/organizer_destination.dart';
 import 'package:fstapp/services/launch_url_service.dart';
@@ -51,6 +53,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _resolvingInitialSession = false;
   bool _initialNavigationFailed = false;
   bool _passkeyAvailable = false;
+  String? _passkeyError;
   LoginQrTransitionState? _qrTransition;
 
   final _emailController = TextEditingController();
@@ -85,11 +88,22 @@ class _LoginPageState extends State<LoginPage> {
     () => AuthService.loginWithPasskey(
       isActive: () => mounted && !GoogleAuthService.isContinuation,
     ),
+    reportError: (error) {
+      final code = error is AuthException ? error.message
+          : error is TimeoutException ? 'passkey_timed_out' : null;
+      setState(() => _passkeyError = UserStrings.passkeySignInError(code));
+    },
   );
 
-  Future<void> _signIn(Future<void> Function() authenticate) async {
+  Future<void> _signIn(
+    Future<void> Function() authenticate, {
+    void Function(Object)? reportError,
+  }) async {
     if (_isLoading) return;
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _passkeyError = null;
+    });
     try {
       if (!await signInWithAccountVerification(context, authenticate)) return;
       await finishSuccessfulSignIn(
@@ -98,7 +112,7 @@ class _LoginPageState extends State<LoginPage> {
         showFeedback: _showSignInSuccess,
       );
     } catch (error) {
-      if (mounted) _onError(error);
+      if (mounted) (reportError ?? _onError)(error);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -241,6 +255,7 @@ class _LoginPageState extends State<LoginPage> {
                           passkeyActions: _passkeyAvailable && !AuthService.isLoggedIn()
                               ? PasskeyLoginActions(
                                   onSignIn: _isLoading ? null : _signInWithPasskey,
+                                  feedback: _passkeyError,
                                 )
                               : null,
                           returnPath: widget.redirect,
@@ -405,11 +420,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _onError(Object error) {
-    var message = UserStrings.invalidCredentials;
-    if (error is AuthException && error.message == 'passkey_verification_failed') {
-      message = UserStrings.passkeyRetry;
-    }
-    ToastHelper.Show(context, message,
+    ToastHelper.Show(context, UserStrings.invalidCredentials,
         severity: ToastSeverity.NotOk);
   }
 }
