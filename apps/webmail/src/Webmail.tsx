@@ -228,7 +228,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         if (controller.signal.aborted || (reason instanceof MailError && reason.translate === m.permissionDenied)) return;
         if (reason instanceof MissingMailMessage) {
           if (recovery?.revision === 0) return window(recovery, true);
-          if (saved.blank && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
+          if (saved.blank && !saved.replyAction && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
           return;
         }
         if (recovery) return window(recovery, saved.blank);
@@ -648,10 +648,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
             </article>)}
-          <div className="thread-actions" ref={replyBar}>
+          {activeWindow?.mode !== 'inline' && <div className="thread-actions" ref={replyBar}>
             <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
               reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
-          </div>
+          </div>}
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>

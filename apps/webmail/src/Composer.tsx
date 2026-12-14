@@ -106,7 +106,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const recipientInputs = useRef<Partial<Record<RecipientField, HTMLInputElement | null>>>({});
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
-  const initialWork = initial.revision === 0 && Boolean(initial.replyToId || initial.subject ||
+  const initialWork = initial.revision === 0 && !initial.replyToId && Boolean(initial.subject ||
     initial.to.length || initial.cc.length || initial.bcc.length || initial.attachments.length);
   const dirty = useRef(Boolean(restored) || initialWork);
   const uploadInProgress = useRef(false);
@@ -117,6 +117,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const localHeadingId = useId();
   const headingId = modalTitleId ?? localHeadingId;
   const bodyId = useId();
+  const envelopeId = useId();
   const formattingId = useId();
   const scheduleId = useId();
   const formatToolbar = useRef<HTMLDivElement>(null);
@@ -126,6 +127,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const lastBodyFocus = useRef<HTMLElement | null>(null);
   const minimized = mode === 'minimized';
   const inline = mode === 'inline';
+  const [envelopeOpen, setEnvelopeOpen] = useState(false);
   // Keep the portal destination stable so moving a reply preserves the editor,
   // its undo stack, pending uploads and the single autosave lifecycle.
   const [host] = useState(() => document.createElement('div'));
@@ -141,6 +143,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
   const needsRecipient = !recipientFields.some((field) => draft[field].length || recipientQueries[field].trim());
+  const showEnvelope = !inline || envelopeOpen || !canSendFrom || needsRecipient;
   const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
@@ -580,9 +583,21 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           <path d="m7 14 5-5 5 5" />
         </svg>
       </button> :
-        <h2 id={headingId} ref={heading} tabIndex={-1}>{title}</h2>}
+        <h2 id={headingId} ref={heading} tabIndex={-1} className={inline ? 'mail-sr-only' : undefined}>{title}</h2>}
+      {inline && <button type="button" className="quiet inline-reply-addresses"
+        aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={!canSendFrom || needsRecipient}
+        onClick={() => {
+          if (envelopeOpen && !finishRecipientQueries()) return;
+          setEnvelopeOpen(!envelopeOpen);
+        }}>
+        <strong>{m.to()}</strong>
+        <span>{[...draft.to, ...draft.cc].join(', ')}</span>
+        <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </button>}
       <div className="compose-controls">
-        {!minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
+        {!inline && !minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
           aria-controls={bodyId} aria-expanded={true} disabled={confirmingDiscard || discarding} onClick={minimize}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
             <path d="M6 17h12" />
@@ -593,24 +608,24 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 5H5v14h14v-7M12 12l8-8m-7 0h7v7" />
           </svg>
-          <span>{m.popOutReply()}</span>
         </button>}
         {!inline && !minimized && !mobile && <button type="button" className="quiet" aria-label={resizeLabel} title={resizeLabel} onClick={resize}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <path d={mode === 'expanded' ? 'M5 9h4V5m10 4h-4V5M5 15h4v4m10-4h-4v4' : 'M9 5H5v4m10-4h4v4M5 15v4h4m10-4v4h-4'} />
           </svg>
         </button>}
-        <button type="button" className="quiet" aria-label={minimized ? m.closeNamedDraft({ subject: title }) : m.close()}
+        {!inline && <button type="button" className="quiet" aria-label={minimized ? m.closeNamedDraft({ subject: title }) : m.close()}
           title={minimized ? m.closeNamedDraft({ subject: title }) : m.close()} disabled={fieldsDisabled || uploading}
           onClick={() => void saveAndClose()}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
             <path d="m7 7 10 10M17 7 7 17" />
           </svg>
-        </button>
+        </button>}
       </div>
     </header>
     <div className="compose-body" id={bodyId} hidden={minimized}>
     <fieldset className="compose-fields" disabled={fieldsDisabled}>
+    <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
       : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>
@@ -628,6 +643,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       {recipientEditor('bcc', m.bcc())}
     </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
+    </div>
     <div className="editor-shell">
       <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen} role="group" aria-label={m.formatting()}>
         <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
@@ -731,6 +747,17 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           )}
         </button>
       </div>
+      {confirmingDiscard && <div className="discard-confirmation" role="group"
+        aria-label={m.confirmDiscardDraft({ subject: title })} aria-describedby={`${headingId}-discard-note`}>
+        <div className="discard-copy">
+          <strong>{m.discardDraftQuestion()}</strong>
+          <p id={`${headingId}-discard-note`}>{attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
+        </div>
+        <div className="actions">
+          <button type="button" className="quiet" onClick={() => void discard()}>{m.discardDraft()}</button>
+          <button type="button" className="primary" ref={cancelDiscardButton} onClick={cancelDiscard}>{m.cancel()}</button>
+        </div>
+      </div>}
       <div className="compose-footer-meta">
         {showScheduleSummary && <p className="compose-schedule-summary" id={`${scheduleId}-summary`} role="status">
           <time dateTime={scheduled.toISOString()}>{new Intl.DateTimeFormat(getLocale(), {
@@ -739,13 +766,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         </p>}
         <output aria-live="polite">{status}</output>
       </div>
-      {confirmingDiscard && <div className="discard-confirmation" role="group" aria-label={m.confirmDiscardDraft({ subject: title })}>
-        <p><strong>{m.confirmDiscardDraft({ subject: title })}</strong> {attemptedSave.current ? m.discardToTrash() : m.discardLocalDraft()}</p>
-        <div className="actions">
-          <button type="button" ref={cancelDiscardButton} onClick={cancelDiscard}>{m.cancel()}</button>
-          <button type="button" onClick={() => void discard()}>{m.discardDraft()}</button>
-        </div>
-      </div>}
     </footer>
   </form>
   </section>, host);

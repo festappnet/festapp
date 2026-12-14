@@ -138,6 +138,7 @@
   "unreadCountOverflow": "99+",
   "senderUnavailable": "Pro původní adresu chybí oprávnění k odesílání. Vyberte jinou adresu.",
   "discardDraft": "Zahodit koncept",
+  "discardDraftQuestion": "Zahodit koncept?",
   "confirmDiscardDraft": "Zahodit koncept „{subject}“?",
   "discardToTrash": "Uložený koncept bude možné obnovit z Koše.",
   "discardLocalDraft": "Tento koncept není uložený a po zahození ho nepůjde obnovit.",
