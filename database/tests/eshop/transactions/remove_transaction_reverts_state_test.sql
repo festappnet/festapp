@@ -37,8 +37,8 @@ BEGIN
     INSERT INTO public.occasions (unit, title, link, start_time, end_time)
     VALUES (v_unit_id, 'Test Occasion RTRS', 'test-link-rtrs-' || floor(random()*1000000)::text, now(), now() + interval '1 day')
     RETURNING id INTO v_occasion_id;
-    INSERT INTO public.occasion_users (occasion, "user", is_manager, is_editor, is_editor_order)
-    VALUES (v_occasion_id, v_user_id, true, true, true);
+    INSERT INTO public.occasion_users (occasion, "user", is_manager, is_editor, is_editor_order, is_editor_order_view)
+    VALUES (v_occasion_id, v_user_id, true, true, true, true);
 
     -- 4. Setup: payment_info (amount 200, paid 0) + order (price 200, state 'ordered')
     INSERT INTO eshop.payment_info (variable_symbol, amount, currency_code, bank_account, paid)
@@ -80,4 +80,48 @@ BEGIN
     END IF;
 
     RAISE NOTICE 'Test Passed: Order successfully reverted to ordered after transaction deletion.';
+
+    -- A cancelled order still allows a previously paired bank receipt to be unlinked.
+    INSERT INTO eshop.transactions (bank_account_id, amount, currency, date, transaction_type, ingest_source)
+    VALUES (v_bank_id, 200, 'CZK', now(), 'incoming', 'fio_api')
+    RETURNING id INTO v_trans_id;
+    PERFORM public.apply_transaction_pairing(v_trans_id, v_pi_id, 'manual_attach', 'user');
+    UPDATE eshop.orders SET state='storno' WHERE id=v_order_id;
+
+    UPDATE public.occasion_users SET is_editor_order=false
+    WHERE occasion=v_occasion_id AND "user"=v_user_id;
+    SET LOCAL ROLE authenticated;
+    PERFORM assert_false(
+        public.get_transactions_for_order(v_order_id)#>'{actions,removableTransactionIds}'
+            @> jsonb_build_array(v_trans_id),
+        'order read permission does not allow unlinking a cancelled order receipt');
+    BEGIN
+        PERFORM public.remove_transaction_from_payment_info_ws(v_trans_id, v_pi_id);
+        RAISE EXCEPTION 'Read-only actor unexpectedly unlinked a bank receipt';
+    EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM <> 'User is not editor.' THEN RAISE; END IF;
+    END;
+    RESET ROLE;
+    UPDATE public.occasion_users SET is_editor_order=true
+    WHERE occasion=v_occasion_id AND "user"=v_user_id;
+
+    SET LOCAL ROLE authenticated;
+    PERFORM assert_true(
+        public.get_transactions_for_order(v_order_id)#>'{actions,removableTransactionIds}'
+            @> jsonb_build_array(v_trans_id),
+        'cancelled order exposes unlink for a bank receipt to an authorized manager');
+    PERFORM public.remove_transaction_from_payment_info_ws(v_trans_id, v_pi_id);
+    RESET ROLE;
+    PERFORM assert_true(EXISTS(
+        SELECT FROM eshop.transactions WHERE id=v_trans_id AND payment_info IS NULL),
+        'unlink preserves the original movement and clears the order binding');
+    PERFORM assert_eq((SELECT paid FROM eshop.payment_info WHERE id=v_pi_id), 0::numeric,
+        'unlink recalculates the cancelled order payment total');
+    PERFORM assert_eq((SELECT state::text FROM eshop.orders WHERE id=v_order_id), 'storno',
+        'unlink preserves cancellation');
+    PERFORM assert_true(EXISTS(
+        SELECT FROM eshop.transaction_pairing_events
+        WHERE transaction_snapshot_id=v_trans_id AND method='manual_unlink'
+            AND old_payment_info_id=v_pi_id AND new_payment_info_id IS NULL),
+        'unlink retains the payment audit event');
 END $$;
