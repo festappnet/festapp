@@ -67,6 +67,16 @@ textarea { min-height: 80px; resize: vertical; }
 .account-link span { font-size: 22px; line-height: 1; }
 .account-link:hover, .account-link:focus-visible { background: var(--hover); }
 .account-language .language-picker { min-width: 100px; width: auto; }
+.account-appearance { min-width: 0; margin: 4px 12px; padding: 0; border: 0; }
+.account-appearance legend { margin-bottom: 6px; padding: 0; font-size: 14px; font-weight: 600; }
+.appearance-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; }
+.appearance-options label { position: relative; display: grid; place-items: center; min-height: 44px; padding: 4px; cursor: pointer; }
+.appearance-options label + label { border-inline-start: 1px solid var(--line); }
+.appearance-options label:first-child { border-start-start-radius: 7px; border-end-start-radius: 7px; }
+.appearance-options label:last-child { border-start-end-radius: 7px; border-end-end-radius: 7px; }
+.appearance-options label:has(input:checked) { background: var(--selected); color: var(--link); }
+.appearance-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+
 .account-actions button.quiet { color: var(--ink); }
 .recipient-field { position: relative; min-width: 0; display: grid; gap: 5px; }
 .recipient-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -458,7 +468,8 @@ textarea { min-height: 80px; resize: vertical; }
 .access-choice button[aria-pressed=true] { border-color: var(--line); background: var(--surface); font-weight: 650; box-shadow: 0 1px 3px var(--line); }
 .mail-service > section + section { padding-top: 20px; border-top: 1px solid var(--line); }
 .mail-service > section { margin-block: 2px; }
-.settings .user-search label { flex-basis: 150px; }
+.user-search { align-items: end; }
+.user-search label { flex: 1 1 150px; }
 .user-mailbox-grid table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 14px; }
 .user-mailbox-grid :is(th, td) { border-bottom: 1px solid var(--line); padding: 12px 6px; text-align: start; vertical-align: middle; }
 .user-mailbox-grid th { color: var(--muted); font-weight: 600; }

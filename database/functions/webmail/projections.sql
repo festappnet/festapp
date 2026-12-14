@@ -22,19 +22,42 @@ RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
    AND i.content->'archivedSource'='true' AND NOT i.workspace_folder_changed
    AND NOT coalesce(i.content->'gmailLabels' ? 'Google Skupiny: čeká na moderaci',false));
 $$;
-CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
+-- Share one actor- and tenant-scoped aggregate with background tabs. No mail
+-- bodies or participants are returned by the count-only endpoint.
+CREATE OR REPLACE FUNCTION public.webmail_unread_counts_internal(p_organization bigint,p_actor uuid,p_cutoff timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT jsonb_agg(jsonb_build_object('mailboxId',counts.mailbox,'count',counts.unread) ORDER BY counts.mailbox)
+ FROM (
+  SELECT m.mailbox,count(x.id) FILTER (
+    WHERE NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
+  ) AS unread
+  FROM mail.webmail_members m JOIN mail.webmail_boxes other ON other.id=m.mailbox
+  LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder IN ('inbox','archive') AND x.deleted_at IS NULL
+   AND public.webmail_inbox_item(p_cutoff,x)
+  LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=p_actor
+  WHERE other.organization=p_organization AND m.actor=p_actor AND public.can_read_webmail(m.mailbox,p_actor)
+  GROUP BY m.mailbox
+ ) counts;
+$$;
+REVOKE ALL ON FUNCTION public.webmail_unread_counts_internal(bigint,uuid,timestamptz)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- Folder filtering and message details share delivery semantics. Counting an
+-- outbox item requires only queue metadata, never a full message projection.
+CREATE OR REPLACE FUNCTION public.webmail_delivery_internal(
+ p_mailbox uuid,p_item uuid,p_revision integer,p_send_at timestamptz,p_folder text)
+RETURNS TABLE(status text,recipients jsonb,folder text) LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  WITH deliveries AS (
   SELECT d.recipient, CASE WHEN q.complained_at IS NOT NULL THEN 'complained'
    WHEN q.bounced_at IS NOT NULL THEN 'bounced' WHEN q.delivered_at IS NOT NULL THEN 'delivered'
    ELSE coalesce(q.workflow_state,'unknown') END AS state
   FROM mail.webmail_deliveries d LEFT JOIN public.email_messages q ON q.message_id=d.queue_id
-  WHERE d.mailbox=i.mailbox AND d.item=i.id AND d.revision=i.revision
+  WHERE d.mailbox=p_mailbox AND d.item=p_item AND d.revision=p_revision
  ), summary AS (
   SELECT CASE WHEN bool_or(state='blocked') THEN 'paused'
    WHEN bool_or(state='unknown') THEN 'unknown'
    WHEN bool_or(state='retry_wait') THEN 'retry'
-   WHEN bool_and(state='pending') AND i.send_at>now() THEN 'scheduled'
+   WHEN bool_and(state='pending') AND p_send_at>now() THEN 'scheduled'
    WHEN bool_or(state IN ('pending','preparing','sending')) THEN 'queued'
    WHEN bool_and(state='suppressed') THEN 'suppressed'
    WHEN bool_and(state='bounced') THEN 'bounced'
@@ -43,17 +66,26 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    WHEN bool_or(state IN ('accepted','delivered')) THEN 'partial' ELSE 'failed' END AS status,
    coalesce(jsonb_object_agg(recipient,state),'{}') AS recipients FROM deliveries
  )
+ SELECT s.status,s.recipients,CASE WHEN p_folder='outbox' AND s.status IN ('sent','delivered','partial','bounced') THEN 'sent' ELSE p_folder END
+ FROM summary s;
+$$;
+REVOKE ALL ON FUNCTION public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT (i.content-'rfcReferences')||jsonb_build_object('id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
   'fromName',i.from_name,
   'sentByViewer',i.kind='outgoing' AND coalesce(i.author=p_actor,false) AND i.content->'automatic' IS DISTINCT FROM 'true'::jsonb,
   'author',CASE WHEN i.author IS NOT NULL THEN (
     SELECT nullif(btrim(concat_ws(' ',u.name,u.surname)),'') FROM public.user_info u
     JOIN mail.webmail_boxes b ON b.organization=u.organization WHERE b.id=i.mailbox AND u.id=i.author) END,
-  'folder',CASE WHEN i.folder='outbox' AND s.status IN ('sent','delivered','partial','bounced') THEN 'sent' ELSE i.folder END,
+  'folder',s.folder,
   'labels',i.labels,'read',coalesce(f.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
   'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
   'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)
- FROM summary s LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=p_actor;
+ FROM public.webmail_delivery_internal(i.mailbox,i.id,i.revision,i.send_at,i.folder) s
+ LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=p_actor;
 $$;
 REVOKE ALL ON FUNCTION public.webmail_box_internal(mail.webmail_boxes,uuid),
  public.webmail_inbox_item(timestamptz,mail.webmail_items),

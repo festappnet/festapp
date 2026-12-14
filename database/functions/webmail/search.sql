@@ -55,8 +55,9 @@ BEGIN
    JOIN mail.webmail_settings s ON s.organization=b.organization
    WHERE m.actor=p_actor AND b.organization=p_organization AND (v_mailbox IS NULL OR b.id=v_mailbox)
     AND public.can_read_webmail(b.id,p_actor)
-  ), page AS MATERIALIZED (
-   SELECT x AS item,x.changed_at,x.id,x.mailbox,
+  ), matches AS MATERIALIZED (
+   -- Retain only keys and ranking data, never complete messages for all matches.
+   SELECT x.changed_at,x.id,x.mailbox,
     (b.history_cutoff IS NULL OR x.changed_at>=b.history_cutoff) AS current_edition,
     CASE
      WHEN v_query IN (public.f_unaccent(x.content->>'subject'),public.f_unaccent(x.content->>'from')) THEN 3
@@ -77,13 +78,20 @@ BEGIN
     AND (p_data->'unread' IS DISTINCT FROM 'true'::jsonb
       OR NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
     AND (p_data->'hasAttachments' IS DISTINCT FROM 'true'::jsonb OR jsonb_array_length(x.content->'attachments')>0)
-    AND (x.folder<>'outbox' OR public.webmail_item_internal(x,p_actor)->>'folder'='sent')
+    AND (x.folder<>'outbox' OR (SELECT d.folder FROM public.webmail_delivery_internal(
+     x.mailbox,x.id,x.revision,x.send_at,x.folder) d)='sent')
+  ), page AS (
+   SELECT * FROM matches x
    ORDER BY current_edition DESC,header_rank DESC,text_rank DESC,x.changed_at DESC,x.id,x.mailbox LIMIT v_limit OFFSET v_offset
+  ), messages AS (
+   SELECT coalesce(jsonb_agg(
+    (public.webmail_item_internal(i,p_actor)-'html'-'bcc'-'delivery')
+    ||jsonb_build_object('bcc','[]'::jsonb,'text',left(i.content->>'text',160))
+    ORDER BY p.current_edition DESC,p.header_rank DESC,p.text_rank DESC,p.changed_at DESC,p.id,p.mailbox),'[]'::jsonb) AS items
+   FROM page p JOIN mail.webmail_items i ON i.mailbox=p.mailbox AND i.id=p.id
   )
-  SELECT coalesce(jsonb_agg(
-    (public.webmail_item_internal(p.item,p_actor)-'html'-'bcc'-'delivery')
-    ||jsonb_build_object('bcc','[]'::jsonb,'text',left((p.item).content->>'text',160))
-    ORDER BY p.current_edition DESC,p.header_rank DESC,p.text_rank DESC,p.changed_at DESC,p.id,p.mailbox),'[]'::jsonb) FROM page p
+  SELECT CASE WHEN p_data->'includeTotal'='true'::jsonb THEN
+   jsonb_build_object('rows',items,'total',(SELECT count(*) FROM matches)) ELSE items END FROM messages
  );
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_search_mailboxes_internal(bigint,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;

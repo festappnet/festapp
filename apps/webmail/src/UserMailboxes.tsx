@@ -1,20 +1,24 @@
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { AdminData, LoginOrganization, MailApi, Mailbox } from './api';
 import { MailboxNoticePanel } from './MailboxNoticePanel';
+import { foldMailSearch } from './mailSearch';
 
 type Grant = { mailboxId: string; manage: boolean; sendAs: string[] };
-type UserRow = { userId: string; total?: number; name: string | null; email: string | null; revision: string;
+type UserRow = { userId: string; total?: number; organizationAdmin?: boolean; name: string | null; email: string | null; revision: string;
   mailboxes: { id: string; name: string; address: string; manage: boolean; sendAs: string[] }[] };
 const PAGE_SIZE = 30;
+const DIRECTORY_BATCH_SIZE = 100;
+const MIN_SEARCH_LENGTH = 2;
+const SEARCH_PAUSE_MS = 250;
 
-export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender, active, directoryRequest }: { api: MailApi; organization: number; userId: string;
-  active: boolean; directoryRequest: number;
+export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender, directoryRequest }: { api: MailApi; organization: number; userId: string;
+  directoryRequest: number;
   mailboxes: AdminData['mailboxes']; noticeTenant?: LoginOrganization; noticeSender?: Mailbox; onSaved: () => Promise<void> }) {
   const [directory, setDirectory] = useState(directoryRequest > 0);
-  const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
   const [page, setPage] = useState(0);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [refresh, setRefresh] = useState(0);
@@ -38,23 +42,44 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
   useEffect(() => {
     if (!directoryRequest) return;
     setDirectory(true);
-    setQueryInput('');
     setQuery('');
+    setAppliedQuery('');
     setPage(0);
   }, [directoryRequest]);
 
-  function load() {
-    return api.call<UserRow[]>('organization_users', { organization, query, limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE });
-  }
   useEffect(() => {
-    if (!active) return;
-    let current = true;
+    const controller = new AbortController();
     setLoading(true);
-    setUsers([]);
-    void load().then((rows) => { if (current) setUsers(rows); }).catch((reason) => { if (current) reportError(reason); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [active, api, organization, query, page, refresh]);
+    void (async () => {
+      const byId = new Map<string, UserRow>();
+      for (let offset = 0; ; offset += DIRECTORY_BATCH_SIZE) {
+        const batch = await api.call<UserRow[]>('mail_admin_directory',
+          { organization, limit: DIRECTORY_BATCH_SIZE, offset }, controller.signal);
+        for (const row of batch) byId.set(row.userId, row);
+        if (batch.length < DIRECTORY_BATCH_SIZE || (batch[0]?.total ?? Infinity) <= offset + batch.length) break;
+      }
+      if (!controller.signal.aborted) setUsers([...byId.values()]);
+    })().catch((reason) => {
+      if (!controller.signal.aborted) { setUsers([]); reportError(reason); }
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [api, organization, refresh]);
+
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < MIN_SEARCH_LENGTH) return;
+    const timeout = window.setTimeout(() => {
+      setAppliedQuery(term);
+      setPage(0);
+    }, SEARCH_PAUSE_MS);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
+
+  const indexedUsers = useMemo(() => users.map((user) => ({
+    user, key: foldMailSearch([user.name, user.email, user.userId].join(' ')),
+  })), [users]);
 
   function edit(row: UserRow, addAll = false) {
     setNotice(null);
@@ -75,15 +100,27 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
   }
 
   async function editOwnMailboxes() {
+    const own = users.find((row) => row.userId === userId);
+    if (own) {
+      edit(own, true);
+      return;
+    }
     setOpeningSelf(true);
     setError();
     try {
-      const users = await api.call<UserRow[]>('organization_users', { organization, query: userId, limit: 1 });
-      const own = users.find((row) => row.userId === userId);
-      if (own) edit(own, true);
+      const [row] = await api.call<UserRow[]>('organization_users', { organization, query: userId, limit: 1 });
+      if (row?.userId === userId) edit(row, true);
       else setError(m.selfNotMember);
     } catch (reason) { reportError(reason); }
     finally { setOpeningSelf(false); }
+  }
+
+  function searchDirectory(value: string) {
+    setQuery(value);
+    if (value.trim().length < MIN_SEARCH_LENGTH) {
+      setAppliedQuery('');
+      setPage(0);
+    }
   }
 
   async function save(event: FormEvent) {
@@ -104,14 +141,18 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     finally { setSaving(false); }
   }
 
-  // The SQL directory puts accounts with grants first, before LIMIT/OFFSET.
-  // Its total counts every matching account, never the number of grants.
-  const results = directory ? users : users.filter((user) => user.mailboxes.length > 0);
-  const visibleUsers = results.slice(0, PAGE_SIZE);
-  const total = directory ? users[0]?.total : undefined;
-  const paging = (page > 0 || results.length > PAGE_SIZE) && <div className="actions">
-    <button type="button" disabled={openingSelf || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button>
-    <button type="button" disabled={openingSelf || loading || results.length <= PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button>
+  // The paged RPC returns assigned users first. Search and table paging use
+  // the complete authorized snapshot, without reordering it.
+  const terms = foldMailSearch(appliedQuery).split(/\s+/).filter(Boolean);
+  const results = indexedUsers.filter(({ user, key }) =>
+    (directory ? user.organizationAdmin : user.mailboxes.length > 0) && terms.every((term) => key.includes(term)));
+  const lastPage = Math.max(0, Math.ceil(results.length / PAGE_SIZE) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const firstIndex = currentPage * PAGE_SIZE;
+  const visibleUsers = results.slice(firstIndex, firstIndex + PAGE_SIZE).map(({ user }) => user);
+  const paging = lastPage > 0 && <div className="actions">
+    <button type="button" disabled={loading || currentPage === 0} onClick={() => setPage(currentPage - 1)}>{m.previous()}</button>
+    <button type="button" disabled={loading || currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>{m.next()}</button>
   </div>;
 
   function switchList(next: boolean) {
@@ -119,8 +160,8 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     if (directory === next) return;
     setDirectory(next);
     setPage(0);
-    setQueryInput('');
     setQuery('');
+    setAppliedQuery('');
   }
 
   return <section className="user-mailboxes settings-content" aria-label={m.userMailboxes()}>
@@ -128,23 +169,23 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     {!editing && !notice && <>
     <div className="access-tools">
       <div className="access-choice" role="group" aria-label={m.userMailboxes()}>
-        <button type="button" disabled={openingSelf} aria-pressed={!directory} onClick={() => switchList(false)}>{m.accessList()}</button>
-        <button type="button" disabled={openingSelf} aria-pressed={directory} onClick={() => switchList(true)}>{m.orgDirectory()}</button>
+        <button type="button" aria-pressed={!directory} onClick={() => switchList(false)}>{m.accessList()}</button>
+        <button type="button" aria-pressed={directory} onClick={() => switchList(true)}>{m.orgDirectory()}</button>
       </div>
       {mailboxes.length > 0 && <details className="access-more">
         <summary>{m.accessMore()}</summary>
-        <button type="button" disabled={saving || openingSelf}
+        <button type="button" disabled={saving || loading || openingSelf}
           onClick={() => void editOwnMailboxes()}>{m.addAllOwnMailboxes()}</button>
       </details>}
     </div>
     <p className="help">{directory ? m.directoryScope() : m.userMailboxHelp()}</p>
-    <form className="actions user-search" onSubmit={(event) => { event.preventDefault(); setError(); setQuery(queryInput.trim()); setRefresh((value) => value + 1); setPage(0); setNotice(null); }}>
-      <label>{m.findUser()}<input ref={userSearch} type="search" value={queryInput} disabled={openingSelf} onChange={(event) => setQueryInput(event.target.value)} placeholder={m.nameOrEmail()} /></label><button disabled={openingSelf}>{m.search()}</button>
-      {query && <button type="button" disabled={openingSelf} onClick={() => {
-        setError(); setQueryInput(''); setQuery(''); setPage(0);
-      }}>{m.clearSearch()}</button>}
-    </form>
-    {total !== undefined && <output>{m.userDirectoryRange({ first: page * PAGE_SIZE + 1, last: page * PAGE_SIZE + visibleUsers.length, total })}</output>}
+    <div role="search" aria-label={m.findUser()} className="actions user-search">
+      <label>{m.findUser()}<input ref={userSearch} type="search" value={query} onChange={(event) => searchDirectory(event.target.value)} placeholder={m.nameOrEmail()} /></label>
+      {query && <button type="button" onClick={() => { searchDirectory(''); userSearch.current?.focus(); }}>{m.clearSearch()}</button>}
+    </div>
+    {!loading && !error && visibleUsers.length > 0 && directory && <output aria-live="polite">
+      {m.userDirectoryRange({ first: firstIndex + 1, last: firstIndex + visibleUsers.length, total: results.length })}
+    </output>}
     {visibleUsers.length > 0 && <div className="user-mailbox-grid">
       <table><thead><tr><th scope="col">{m.user()}</th><th scope="col">{m.mailboxes()}</th><th scope="col">{m.permissions()}</th></tr></thead>
         <tbody>{visibleUsers.map((user) => <tr key={user.userId}>
@@ -155,13 +196,16 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
             <small>{[m.mailGrantBasic(), ...(mailbox.manage ? [m.mailGrantManage()] : []),
               ...mailbox.sendAs.map((address) => address === mailbox.address ? m.mailGrantSend() : m.mailGrantSender({ address }))].join(' · ')}</small>
           </div>)}</div> : <span className="help">{m.noMailbox()}</span>}</td>
-          <td><button type="button" disabled={openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
+          <td><button type="button" aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
             {noticeTenant?.mailOrigin && user.email && user.mailboxes.length > 0 && <button type="button"
-              disabled={openingSelf} onClick={() => setNotice(user)}>{m.previewMailboxNotice()}</button>}</td>
+              onClick={() => setNotice(user)}>{m.previewMailboxNotice()}</button>}</td>
         </tr>)}</tbody>
       </table>
     </div>}
     {loading && <p role="status">{m.loadingUsers()}</p>}
+    {!loading && error && users.length === 0 && <button type="button" onClick={() => {
+      setError(); setRefresh((value) => value + 1);
+    }}>{m.reloadSettings()}</button>}
     {!loading && !error && !visibleUsers.length && <p>{directory ? m.noUsers() : m.noGrantedUsers()}</p>}
     {paging}
     </>}

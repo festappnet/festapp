@@ -8,9 +8,9 @@ const example = 'From: sender@example.com\r\nTo: hello@example.org\r\nMessage-ID
 
 test('SMTP only succeeds after the original is durable and inbound is recorded', async (t) => {
   const steps: string[] = [];
-  let reject = false;
+  let rejection: string | undefined;
   const email = () => ({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(example).body,
-    rawSize: example.length, setReject: () => { reject = true; } }) as unknown as ForwardableEmailMessage;
+    rawSize: example.length, setReject: (reason: string) => { rejection = reason; } }) as unknown as ForwardableEmailMessage;
   const env = { SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
     MAIL: { async put(key: string) { assert.match(key, new RegExp(`^mail/${box}/incoming/[0-9a-f]{64}/[a-f0-9-]{36}/original.eml$`)); steps.push('r2'); } } } as unknown as Parameters<typeof worker.email>[1];
   const request = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
@@ -26,11 +26,12 @@ test('SMTP only succeeds after the original is durable and inbound is recorded',
   assert.deepEqual(steps, ['resolve', 'r2', 'record']);
   request.mock.mockImplementation(async () => Response.json(null));
   await worker.email(email(), env);
-  assert.equal(reject, true);
+  assert.equal(rejection, 'Unknown or unavailable mailbox');
+  assert.deepEqual(steps, ['resolve', 'r2', 'record'], 'unknown recipients never reach storage');
   request.mock.mockImplementation(async () => Response.json({}, { status: 503 }));
-  reject = false;
+  rejection = undefined;
   await assert.rejects(worker.email(email(), env));
-  assert.equal(reject, false);
+  assert.equal(rejection, undefined, 'an unavailable directory is a retryable failure');
 });
 
 test('public config does not leak service credentials and invalid storage auth fails closed', async () => {

@@ -23,6 +23,9 @@ BEGIN
     has_function_privilege('authenticated','public.webmail_thread_participants_internal(uuid,uuid,uuid)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_directory_internal(bigint,text,integer,integer,uuid,boolean)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_unread_counts_internal(bigint,uuid,timestamptz)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_search_mailboxes_internal(bigint,uuid,jsonb)','EXECUTE') OR
     has_table_privilege('authenticated','mail.webmail_items','SELECT') OR
     has_function_privilege('anon','public.webmail(text,jsonb)','EXECUTE')
@@ -150,6 +153,17 @@ BEGIN
     OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','limit',1,'offset',1))#>>'{0,id}' IS DISTINCT FROM search_first::text
     OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','_'))<>'[]'::jsonb
    THEN RAISE EXCEPTION 'mailbox search scope, ranking, filtering or result privacy'; END IF;
+   IF public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','includeTotal',true,'limit',1,'offset',1))
+       IS DISTINCT FROM jsonb_build_object('rows',jsonb_build_array(search_results->1),'total',2)
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','includeTotal',true,'offset',3))
+       IS DISTINCT FROM '{"rows":[],"total":2}'::jsonb
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','includeTotal',true,'mailboxId',box))->'total'
+       IS DISTINCT FROM '1'::jsonb
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','includeTotal',true,'hasAttachments',true))->'total'
+       IS DISTINCT FROM '1'::jsonb
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','bladework','includeTotal',true))
+       IS DISTINCT FROM '{"rows":[],"total":0}'::jsonb
+    THEN RAISE EXCEPTION 'search totals must respect authorized matches, filters and private drafts before pagination'; END IF;
    UPDATE mail.webmail_items SET author=person WHERE mailbox=second_box AND id=search_draft;
    search_results:=public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni'));
    IF jsonb_array_length(search_results)<>3 OR NOT search_results @> jsonb_build_array(
@@ -199,6 +213,10 @@ BEGIN
    CONTINUE;
   END IF;
   BEGIN
+   PERFORM public.webmail('unread_counts',jsonb_build_object('mailboxId',first_box));
+   RAISE EXCEPTION 'foreign mailbox unread counts exposed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+  BEGIN
    PERFORM public.webmail('list',jsonb_build_object('mailboxId',first_box));
    RAISE EXCEPTION 'cross organization allowed';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
@@ -234,6 +252,15 @@ BEGIN
    OR jsonb_array_length(public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb))<>1
    OR public.webmail('organization_users',params||'{"limit":1,"offset":2}'::jsonb)<>'[]'::jsonb
   THEN RAISE EXCEPTION 'scoped user search or pagination'; END IF;
+  -- A non-admin with grants in another organization is not a candidate here.
+  IF directory_row ? 'organizationAdmin' OR public.webmail('mail_admin_directory',params||'{"query":"pavel novak","scope":"all"}')<>'[]'::jsonb
+    OR public.webmail('mail_admin_directory',params)#>>'{0,total}' IS DISTINCT FROM '1'
+   THEN RAISE EXCEPTION 'organization directory scope or legacy result changed'; END IF;
+  UPDATE public.organization_users SET is_admin=true WHERE organization=org AND "user"=first_actor;
+  selection:=public.webmail('mail_admin_directory',params||'{"limit":1,"offset":1}')->0;
+  IF selection IS DISTINCT FROM (directory_row||'{"organizationAdmin":true,"total":2}'::jsonb)
+   THEN RAISE EXCEPTION 'admin without grants missing or sorted before mailbox holders'; END IF;
+  UPDATE public.organization_users SET is_admin=false WHERE organization=org AND "user"=first_actor;
   change_request:=params||jsonb_build_object('userId',first_actor,'expectedRevision',directory_row->>'revision',
     'grants',jsonb_build_array(jsonb_build_object('mailboxId',box,'manage',true,'sendAs',jsonb_build_array(address))));
   BEGIN
@@ -246,6 +273,9 @@ BEGIN
    RAISE EXCEPTION 'foreign alias grant accepted';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_grants' THEN RAISE; END IF; END;
   directory_row:=public.webmail('user_mailboxes',change_request);
+  IF public.webmail('mail_admin_directory',params||'{"query":"pavel novak"}')->0
+     IS DISTINCT FROM (directory_row||'{"organizationAdmin":false}'::jsonb)
+   THEN RAISE EXCEPTION 'non-admin mailbox holder missing from scoped directory'; END IF;
   IF NOT public.can_send_webmail(box,first_actor,address) OR NOT public.can_manage_webmail(box,first_actor)
    OR directory_row#>>'{mailboxes,0,id}' IS DISTINCT FROM box::text THEN RAISE EXCEPTION 'user mailbox grant'; END IF;
   BEGIN
@@ -273,6 +303,16 @@ BEGIN
    IF snapshot->'rows' IS DISTINCT FROM '[]'::jsonb OR snapshot->'inboxUnread' IS DISTINCT FROM
     jsonb_build_array(jsonb_build_object('mailboxId',box,'count',51))
     THEN RAISE EXCEPTION 'inbox count affected by page, filters, initial state, deletion or implicit admin access'; END IF;
+   IF public.webmail('unread_counts',params||jsonb_build_object('organization',first_org))
+      IS DISTINCT FROM jsonb_build_object('inboxUnread',snapshot->'inboxUnread')
+    THEN RAISE EXCEPTION 'count-only response must match readable inboxes without any message payload'; END IF;
+   IF snapshot->'total' IS DISTINCT FROM '0'::jsonb THEN RAISE EXCEPTION 'empty folder count'; END IF;
+   snapshot:=public.webmail('list_snapshot',params||'{"folder":"inbox","offset":50,"limit":5,"unread":true}');
+   IF snapshot->'total' IS DISTINCT FROM '51'::jsonb OR jsonb_array_length(snapshot->'rows')<>1
+    THEN RAISE EXCEPTION 'filtered total must precede offset and limit'; END IF;
+   snapshot:=public.webmail('list_snapshot',params||'{"folder":"inbox","offset":100,"limit":1,"unread":true}');
+   IF snapshot->'total' IS DISTINCT FROM '51'::jsonb OR snapshot->'rows' IS DISTINCT FROM '[]'::jsonb
+    THEN RAISE EXCEPTION 'out-of-range page lost its filtered total'; END IF;
    edit:=public.webmail('save',params||jsonb_build_object('id',gen_random_uuid(),'revision',0,'from',address));
    PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
    PERFORM set_config('request.jwt.claims',first_claims::text,true);
@@ -316,6 +356,10 @@ BEGIN
    RAISE EXCEPTION 'read-only mailbox yielded recipient suggestions';
   EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
   BEGIN
+   PERFORM public.webmail('mail_admin_directory',params);
+   RAISE EXCEPTION 'non-admin read mail admin directory';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+  BEGIN
    PERFORM public.webmail('organization_users',params);
    RAISE EXCEPTION 'non-admin read member directory';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
@@ -358,6 +402,20 @@ BEGIN
  INSERT INTO public.units(title,organization) VALUES('Soukromá jednotka',org) RETURNING id INTO private_contacts_unit;
  INSERT INTO public.unit_users(unit,"user",is_manager,is_editor_view)
  VALUES(contacts_unit,first_actor,true,false),(contacts_unit,person,false,true),(private_contacts_unit,first_actor,true,false);
+ DECLARE attendee uuid:=gen_random_uuid(); holder uuid:=gen_random_uuid(); outsider uuid;
+ BEGIN
+  FOREACH outsider IN ARRAY ARRAY[attendee,holder] LOOP
+   INSERT INTO auth.users(id,email) VALUES(outsider,public.format_auth_email(org,outsider::text||'@test.invalid'));
+   INSERT INTO public.user_info(id,organization,email_readonly) VALUES(outsider,org,outsider::text||'@test.invalid');
+  END LOOP;
+  INSERT INTO public.occasion_users(occasion,"user",is_editor) VALUES(contacts_event,attendee,false);
+  INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(contacts_unit,holder,true);
+  IF public.webmail('organization_users',params)#>>'{0,total}' IS DISTINCT FROM '4'
+    OR public.webmail('mail_admin_directory',params)#>>'{0,total}' IS DISTINCT FROM '2'
+    OR public.webmail('mail_admin_directory',params||jsonb_build_object('query',attendee))<>'[]'::jsonb
+    OR public.webmail('mail_admin_directory',params||jsonb_build_object('query',holder))<>'[]'::jsonb
+   THEN RAISE EXCEPTION 'attendee or unit manager exposed in mail admin directory'; END IF;
+ END;
  -- Resolve the stored sender in the reader's scope, independently of send-as.
  DECLARE profile_id uuid:=gen_random_uuid(); request jsonb:=jsonb_build_object('mailboxId',box,'messageId',profile_id);
   sender_email text:=(SELECT email_readonly FROM public.user_info WHERE id=first_actor);

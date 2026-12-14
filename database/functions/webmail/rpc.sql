@@ -32,7 +32,7 @@ BEGIN
  IF p_action='search_mailboxes' THEN
   RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
  END IF;
- IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','user_mailboxes') THEN
+ IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','mail_admin_directory','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
@@ -72,39 +72,51 @@ BEGIN
   RETURN public.webmail_recipient_suggestions_internal(box,b.organization,contact_query);
  END IF;
  -- Serialize authorization changes with writes, including toggling an organization off.
- IF p_action NOT IN ('list','list_snapshot','get','thread','attachment_scope') THEN
+ IF p_action NOT IN ('list','list_snapshot','unread_counts','get','thread','attachment_scope') THEN
   PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization
    WHERE x.id=box FOR SHARE OF s;
   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
   IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
  END IF;
  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
- IF p_action IN ('list','list_snapshot','thread') THEN
+ IF p_action IN ('list','list_snapshot','unread_counts','thread') THEN
   SELECT s.history_cutoff INTO history_boundary FROM mail.webmail_settings s WHERE s.organization=b.organization;
-  -- Materialize just the requested page. The unread aggregate shares its MVCC snapshot
-  -- but is independent of page, folder and filters. Never project full mail for counts.
-  WITH page AS (
-   SELECT x.id,x.thread_id,x.changed_at,public.webmail_item_internal(x,who) item FROM mail.webmail_items x
+  IF p_action='unread_counts' THEN
+   RETURN jsonb_build_object('inboxUnread',public.webmail_unread_counts_internal(b.organization,who,history_boundary));
+  END IF;
+  -- Keep the page and exact total on one snapshot with the same predicates.
+  -- Inline matches so the indexed page can stop early. Only projected page rows
+  -- need message content beyond the fields used for filtering.
+  WITH matches AS NOT MATERIALIZED (
+   SELECT x.id,x.changed_at FROM mail.webmail_items x
+   LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=who
+   CROSS JOIN LATERAL (SELECT CASE WHEN x.folder='outbox' THEN
+     (SELECT d.folder FROM public.webmail_delivery_internal(x.mailbox,x.id,x.revision,x.send_at,x.folder) d)
+    ELSE x.folder END AS folder) visible
    WHERE x.mailbox=box AND x.deleted_at IS NULL AND (p_action<>'thread' OR x.thread_id=(p_data->>'threadId')::uuid)
     AND (p_action='thread' OR
      CASE
      WHEN p_data->'allMail'='true' OR p_data->'olderMail'='true' THEN
       (p_data->'olderMail' IS DISTINCT FROM 'true'::jsonb OR x.changed_at<history_boundary)
       AND x.folder NOT IN ('trash','spam','drafts')
-      AND (x.folder<>'outbox' OR public.webmail_item_internal(x,who)->>'folder'='sent')
+      AND (x.folder<>'outbox' OR visible.folder='sent')
      -- System workflows use their own queue. Vacation replies are mailbox
      -- items and remain in their threads, but are not personal Sent mail.
      WHEN new_folder='sent' THEN x.content->'automatic' IS DISTINCT FROM 'true'::jsonb
-      AND public.webmail_item_internal(x,who)->>'folder'='sent'
+      AND visible.folder='sent'
      WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
-     ELSE new_folder IS NULL OR public.webmail_item_internal(x,who)->>'folder'=new_folder END)
+     ELSE new_folder IS NULL OR visible.folder=new_folder END)
     AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
-    AND (NOT coalesce((p_data->>'unread')::boolean,false) OR public.webmail_item_internal(x,who)->'read'='false')
+    AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
     AND (NOT coalesce((p_data->>'hasAttachments')::boolean,false) OR jsonb_array_length(x.content->'attachments')>0)
-   ORDER BY x.changed_at DESC,x.id LIMIT greatest(1,least(coalesce((p_data->>'limit')::int,200),500))
+  ), page_ids AS (
+   SELECT id FROM matches ORDER BY changed_at DESC,id LIMIT greatest(1,least(coalesce((p_data->>'limit')::int,200),500))
     OFFSET greatest(0,(p_data->>'offset')::int)
+  ), page AS MATERIALIZED (
+   SELECT x.id,x.thread_id,x.changed_at,public.webmail_item_internal(x,who) item
+   FROM page_ids p JOIN mail.webmail_items x ON x.mailbox=box AND x.id=p.id
   ), participants AS MATERIALIZED (
    SELECT t.thread_id,public.webmail_thread_participants_internal(box,t.thread_id,who) AS summary
    FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox') t
@@ -113,20 +125,8 @@ BEGIN
    FROM page v LEFT JOIN participants p USING(thread_id)
   )
   SELECT CASE WHEN p_action<>'list_snapshot' THEN messages.items ELSE
-   jsonb_build_object('rows',messages.items,'inboxUnread',(
-    SELECT jsonb_agg(jsonb_build_object('mailboxId',counts.mailbox,'count',counts.unread) ORDER BY counts.mailbox)
-    FROM (
-     SELECT m.mailbox,count(x.id) FILTER (
-       WHERE NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
-     ) AS unread
-     FROM mail.webmail_members m JOIN mail.webmail_boxes other ON other.id=m.mailbox
-     LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder IN ('inbox','archive') AND x.deleted_at IS NULL
-      AND public.webmail_inbox_item(history_boundary,x)
-     LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=who
-     WHERE other.organization=b.organization AND m.actor=who AND public.can_read_webmail(m.mailbox,who)
-     GROUP BY m.mailbox
-    ) counts
-   )) END INTO result FROM messages
+   jsonb_build_object('rows',messages.items,'total',(SELECT count(*) FROM matches),'inboxUnread',public.webmail_unread_counts_internal(b.organization,who,history_boundary)
+   ) END INTO result FROM messages
   WHERE public.can_read_webmail(box,who);
   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
   RETURN result;

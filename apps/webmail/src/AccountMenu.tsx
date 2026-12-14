@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useId, useRef } from 'react';
 import type { AccountProfile } from './api';
 import { exactAppOrigin } from './festappSession';
 import { LanguagePicker } from './LanguagePicker';
+import { ChangeMailAppearance, MailAppearance } from './mailAppearance';
 import { m } from './paraglide/messages.js';
 
 export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }: {
@@ -9,6 +10,9 @@ export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
+  const appearance = useContext(MailAppearance);
+  const changeAppearance = useContext(ChangeMailAppearance);
+  const appearanceGroup = useId();
   const name = profile?.name || '';
   const email = profile?.email || '';
   const names = name.trim().split(/\s+/u).filter(Boolean);
@@ -44,6 +48,16 @@ export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }
       <div className="account-actions">
         {app && <a className="account-action account-link" href={app}>{m.openFestapp()}<span aria-hidden>›</span></a>}
         <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>
+        <fieldset className="account-appearance">
+          <legend>{m.appearance()}</legend>
+          <div className="appearance-options">
+            {(['dark', 'auto', 'light'] as const).map((mode) => <label key={mode}>
+              <input className="mail-sr-only" type="radio" name={appearanceGroup} value={mode}
+                checked={mode === appearance} onChange={() => changeAppearance(mode)} />
+              <span>{mode === 'dark' ? m.appearanceDark() : mode === 'light' ? m.appearanceLight() : m.appearanceAuto()}</span>
+            </label>)}
+          </div>
+        </fieldset>
         <button className="quiet account-action" type="button" onClick={signOut}>{inApp ? m.mobileCloseMail() : m.signOut()}</button>
       </div>
     </div>

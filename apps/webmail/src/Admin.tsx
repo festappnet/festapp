@@ -158,7 +158,7 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     </form>}
     </section>}
     {peopleOpened && organization.enabled && data && <div hidden={active !== 'people'}>
-      <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} active={active === 'people'} directoryRequest={directoryRequest}
+      <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} directoryRequest={directoryRequest}
         noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />
     </div>}
     <AppVersion organization={organization.id} />

@@ -70,6 +70,14 @@ let copyBarrier;
 let threadBarrier;
 let submittedReplies = [];
 let contextMailboxes = [first, second];
+let unreadOverride;
+function unreadSnapshot() {
+  return contextMailboxes.map((box) => ({
+    mailboxId: box.id, count: unreadOverride?.[box.id] ?? (box.id === first.id ? 145
+      : newMail.filter((item) => !item.read).length + Number(openedMail.folder === 'inbox' && !openedMail.read)),
+  }));
+}
+
 const drafts = new Map();
 async function measureContrast(page, samples) {
   return page.evaluate((samples) => {
@@ -148,6 +156,7 @@ async function assertInboxRow(page) {
 }
 
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
+const guideLogo = process.env.WEBMAIL_GUIDE_LOGO ? await readFile(process.env.WEBMAIL_GUIDE_LOGO) : null;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
@@ -224,7 +233,11 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
-    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), timeZone: 'Europe/Prague', ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
+    if (pathname === '/mail-api/brand-logo' && guideLogo) {
+      response.writeHead(200, { 'content-type': 'image/svg+xml' });
+      return response.end(guideLogo);
+    }
+    if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: dedicatedOrigin ? 'Absolventský Velehrad' : 'Velehrad', appOrigin: loopback(festappSource), timeZone: 'Europe/Prague', ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
     if (pathname === '/mail-api/app-version') return json(response, { version: '0.20.732+1336' });
     if (pathname === '/functions/v1/google-auth-start') {
       if (request.method === 'GET') {
@@ -344,13 +357,21 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'admin') return json(response, { domains: [{ domain: 'example.org', receive: true, send: true }],
         mailboxes: [first, second].map((item) => ({ ...item, members: assignedUser.mailboxes.filter((box) => box.id === item.id) })) });
-      if (action === 'organization_users') {
+      if (action === 'organization_users' || action === 'mail_admin_directory') {
         assert.equal(data.organization, 8);
-        const directory = [assignedUser, ownUser, ...Array.from({ length: 29 }, (_, index) => ({
-          userId: `test-${index}`, name: `Tomáš Nový ${index + 1}`, email: `tomas${index + 1}@example.org`, mailboxes: [],
-        }))].filter((row) => !data.query || row.userId === data.query || row.email === data.query);
+        const people = [{ ...assignedUser, organizationAdmin: true }, { ...ownUser, organizationAdmin: true },
+          ...Array.from({ length: 103 }, (_, index) => ({
+            userId: `test-${index}`, name: `Tomáš Nový ${index + 1}`, email: `tomas${index + 1}@example.org`,
+            mailboxes: [], organizationAdmin: true,
+          })),
+          { userId: 'unassigned-participant', name: 'Dana Účastníková', email: 'dana@example.org', mailboxes: [], organizationAdmin: false },
+        ];
+        if (action === 'organization_users') assert.ok(data.query, 'unrestricted directory must only serve individual lookups');
+        const directory = people.filter((row) =>
+          (action !== 'mail_admin_directory' || row.organizationAdmin || row.mailboxes.length > 0) &&
+          (!data.query || row.userId === data.query || row.email === data.query));
         const offset = data.offset ?? 0;
-        return json(response, directory.slice(offset, offset + data.limit).map((row) => ({ ...row, total: directory.length })));
+        return json(response, directory.slice(offset, offset + Math.min(data.limit, 100)).map((row) => ({ ...row, total: directory.length })));
       }
       if (action === 'user_mailboxes') {
         if (data.userId !== memberId || data.organization !== 8) return json(response, { error: 'wrong_scope' }, 409);
@@ -367,7 +388,11 @@ const server = createServer(async (request, response) => {
           row.subject.toLowerCase().includes(data.query.toLowerCase()) &&
           (!data.mailboxId || row.mailboxId === data.mailboxId) &&
           contextMailboxes.some((item) => item.id === row.mailboxId));
-        return json(response, candidates.slice(data.offset, data.offset + data.limit));
+        const pageRows = candidates.slice(data.offset, data.offset + data.limit);
+        return json(response, data.includeTotal ? { rows: pageRows, total: candidates.length } : pageRows);
+      }
+      if (action === 'unread_counts') {
+        return json(response, { inboxUnread: unreadSnapshot() });
       }
       if (action === 'list' || action === 'list_snapshot') {
         const rows = ['drafts', 'trash'].includes(data.folder)
@@ -381,11 +406,10 @@ const server = createServer(async (request, response) => {
           ],
         } : openedMail);
         if (data.mailboxId === second.id && data.folder === 'inbox') rows.push(...newMail);
-        const inboxUnread = contextMailboxes.map((box) => ({
-          mailboxId: box.id, count: box.id === first.id ? 145
-            : newMail.filter((item) => !item.read).length + Number(openedMail.folder === 'inbox' && !openedMail.read),
-        }));
-        return json(response, action === 'list' ? rows : { rows, inboxUnread });
+        const inboxUnread = unreadSnapshot();
+        const offset = data.offset ?? 0;
+        const pageRows = rows.slice(offset, offset + (data.limit ?? 200));
+        return json(response, action === 'list' ? pageRows : { rows: pageRows, total: rows.length, inboxUnread });
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
         if (threadBarrier) await threadBarrier;
@@ -500,6 +524,37 @@ try {
     }
     await assertInboxRow(page);
     await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
+    const badgedIcon = page.locator('head link[rel="icon"][data-mail-unread]');
+    await page.locator('head link[data-mail-unread="99+"]').waitFor({ state: 'attached' });
+    if (viewport.width >= 700) {
+      const backgroundReads = [];
+      const trackMailReads = (request) => {
+        if (request.url().endsWith('/rpc/webmail')) backgroundReads.push(request.postDataJSON()?.p_action);
+      };
+      unreadOverride = { [first.id]: 1, [second.id]: 2 };
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      page.on('request', trackMailReads);
+      try {
+        await page.clock.runFor(61_000);
+        await page.locator('head link[data-mail-unread="3"]').waitFor({ state: 'attached' });
+        assert.ok(backgroundReads.includes('unread_counts'));
+        assert.ok(!backgroundReads.includes('list_snapshot'), 'background tabs should request counts only');
+        unreadOverride = { [first.id]: 0, [second.id]: 0 };
+        await page.clock.runFor(61_000);
+        await badgedIcon.waitFor({ state: 'detached' });
+        assert.ok(await page.locator('head link[rel="icon"]').count() >= 1);
+      } finally {
+        page.off('request', trackMailReads);
+        unreadOverride = undefined;
+        await page.evaluate(() => {
+          delete document.visibilityState;
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      }
+    }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
     const searchForm = page.getByRole('search');
@@ -520,6 +575,10 @@ try {
       pendingSearch = undefined;
     }
     await skeleton.waitFor({ state: 'hidden' });
+    const searchCount = page.locator('.pagination').getByText(/^1 - [1-9]\d* z [1-9]\d*$/);
+    await searchCount.waitFor();
+    const matchingMessages = await page.locator('.message-row').count();
+    assert.equal(await searchCount.textContent(), `1 - ${matchingMessages} z ${matchingMessages}`);
     const crossResult = page.getByRole('button', { name: /Program registrací/ });
     const firstResultMailbox = crossResult.locator('.result-mailbox');
     await firstResultMailbox.waitFor();
@@ -613,7 +672,7 @@ try {
     assert.equal((await currentEdition).postDataJSON().p_data.folder, 'inbox');
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
 
-    newMail = Array.from({ length: 42 }, (_, index) => ({
+    newMail = Array.from({ length: 105 }, (_, index) => ({
       ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [], cc: [],
       status: 'imported', archivedSource: true,
       subject: `Přípravy programu ${index + 1}`, html: '<p>Poznámky k programu velehradu.</p>'.repeat(65), text: 'Poznámky k programu velehradu.\n'.repeat(65),
@@ -626,6 +685,17 @@ try {
     });
     Object.assign(newMail[1], { text: '\n'.repeat(140) + 'Sraz v hale.\r\n\r\nRegistrace je u vstupu.' });
     await page.clock.runFor(16_000);
+    const messagePages = page.locator('.pagination');
+    await messagePages.getByText('1 - 50 z 106', { exact: true }).waitFor();
+    await messagePages.getByRole('button', { name: 'Další', exact: true }).click();
+    await messagePages.getByText('51 - 100 z 106', { exact: true }).waitFor();
+    await messagePages.getByRole('button', { name: 'Další', exact: true }).click();
+    await messagePages.getByText('101 - 106 z 106', { exact: true }).waitFor();
+    assert.equal(await messagePages.getByRole('button', { name: 'Další', exact: true }).isEnabled(), false);
+    await messagePages.getByRole('button', { name: 'Předchozí', exact: true }).click();
+    await messagePages.getByText('51 - 100 z 106', { exact: true }).waitFor();
+    await messagePages.getByRole('button', { name: 'Předchozí', exact: true }).click();
+    await messagePages.getByText('1 - 50 z 106', { exact: true }).waitFor();
     for (const [subject, expected] of [
       ['Přípravy programu 1', 'Změna sálu Přednáška od 14 hodin. Vstup zdarma'],
       ['Přípravy programu 2', 'Sraz v hale. Registrace je u vstupu.'],
@@ -1450,7 +1520,7 @@ try {
     assert.deepEqual(writes.at(-1).data.aliases, ['hoste@example.org']);
     assert.equal(writes.at(-1).data.id, second.id);
     await admin.getByRole('button', { name: 'Přidělit přístup' }).click();
-    await admin.getByRole('button', { name: 'Adresář organizace', pressed: true }).waitFor();
+    await admin.getByRole('button', { name: 'Správci organizace', pressed: true }).waitFor();
     await admin.getByRole('button', { name: 'S přístupem', exact: true }).click();
     await admin.getByRole('button', { name: 'Schránky', exact: true }).click();
     await admin.getByRole('button', { name: 'Založit schránku' }).click();
@@ -1469,21 +1539,41 @@ try {
     await admin.getByRole('button', { name: 'Přístupy', exact: true }).click();
     await admin.getByText('Žádný účet s přístupem.').waitFor();
     assert.equal(await admin.getByRole('row').count(), 0);
-    await admin.getByRole('button', { name: 'Adresář organizace' }).click();
+    await admin.getByRole('button', { name: 'Správci organizace' }).click();
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const directory = page.locator('.user-mailboxes');
-    await directory.getByText('Uživatelé 1-30 z 31').waitFor();
+    await directory.getByText('Uživatelé 1-30 z 105').waitFor();
     assert.equal(await directory.locator('tbody tr').count(), 30);
-    await directory.getByRole('button', { name: 'Další', exact: true }).first().click();
-    await directory.getByText('Uživatelé 31-31 z 31').waitFor();
-    await directory.getByText('Tomáš Nový 29', { exact: true }).waitFor();
-    await directory.getByRole('searchbox').fill(assignedUser.email);
-    await directory.getByRole('button', { name: 'Hledat', exact: true }).click();
-    await directory.getByText('Uživatelé 1-1 z 1').waitFor();
-    await directory.getByRole('button', { name: 'Zrušit hledání' }).click();
-    await directory.getByText('Uživatelé 1-30 z 31').waitFor();
+    let listReads = 0;
+    const watchDirectory = (request) => {
+      if (request.url().endsWith('/rpc/webmail') && ['mail_admin_directory', 'organization_users'].includes(request.postDataJSON()?.p_action)) listReads++;
+    };
+    page.on('request', watchDirectory);
+    try {
+      await directory.getByRole('button', { name: 'Další', exact: true }).first().click();
+      await directory.getByText('Uživatelé 31-60 z 105').waitFor();
+      const finder = directory.getByRole('searchbox');
+      await finder.fill('n');
+      await page.clock.runFor(300);
+      await directory.getByText('Uživatelé 1-30 z 105').waitFor();
+      await finder.fill('novy tomas 103');
+      assert.equal(await directory.getByText('Tomáš Nový 103', { exact: true }).count(), 0);
+      await page.clock.runFor(300);
+      await directory.getByText('Uživatelé 1-1 z 1').waitFor();
+      await directory.getByText('Tomáš Nový 103', { exact: true }).waitFor();
+      await finder.fill('ucastnikova');
+      await page.clock.runFor(300);
+      await directory.getByText('Žádný uživatel neodpovídá hledání.').waitFor();
+      await finder.fill(assignedUser.email);
+      await page.clock.runFor(300);
+      await directory.getByText('Uživatelé 1-1 z 1').waitFor();
+      await directory.getByText(assignedUser.name, { exact: true }).waitFor();
+      await directory.getByRole('button', { name: 'Zrušit hledání' }).click();
+      await directory.getByText('Uživatelé 1-30 z 105').waitFor();
+      assert.equal(listReads, 0, 'local directory search or pagination reloaded users');
+    } finally { page.off('request', watchDirectory); }
     await directory.getByText('Další možnosti', { exact: true }).click();
     await page.getByRole('button', { name: 'Přidat všechny schránky sobě' }).click();
     const selfEditor = page.locator('.grant-editor');
@@ -1583,6 +1673,19 @@ try {
   await passkey.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   await passkey.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
   assert.equal(passkey.url(), readerLink);
+  const account = passkey.getByLabel('Účet', { exact: true });
+  await account.click();
+  const appearance = passkey.getByRole('group', { name: 'Vzhled', exact: true });
+  assert.equal(await appearance.getByRole('radio', { name: 'Automaticky', exact: true }).isChecked(), true);
+  await appearance.getByText('Tmavý', { exact: true }).click();
+  await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await passkey.reload();
+  await passkey.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await account.click();
+  assert.equal(await appearance.getByRole('radio', { name: 'Tmavý', exact: true }).isChecked(), true);
+  await appearance.getByText('Světlý', { exact: true }).click();
+  await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
   await passkey.close();
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
@@ -1646,6 +1749,10 @@ try {
     await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
     await mail.getByRole('button', { name: /Rozpis služeb/ }).waitFor();
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-seznam-desktop.png') });
+    await mailSwitcher.click();
+    await mail.getByRole('menuitemradio', { name: /Registrace/ }).waitFor();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-vyber-schranky.png') });
+    await mail.keyboard.press('Escape');
     await mail.setViewportSize({ width: 390, height: 844 });
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-seznam-mobil.png') });
     newMail = [];
