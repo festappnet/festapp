@@ -10,6 +10,6 @@ export function MailBrandLabel() {
     {brand?.hasLogo && !unavailable
       ? <img src="/mail-api/brand-logo" alt="" width={34} height={34} onError={() => setUnavailable(true)} />
       : <i aria-hidden>✉</i>}
-    {brand?.name || m.brand()}
+    <span>{brand?.name || m.brand()}</span>
   </span>;
 }
