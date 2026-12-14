@@ -742,8 +742,14 @@ void main() {
           (column) => column.field == EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
         );
         if (agreementEnabled && writable) {
-          expect(agreementColumns.single.title, 'Smlouva');
-          expect(agreementColumns.single.renderer, isNotNull);
+          final agreement = agreementColumns.single;
+          final columns = grid.controller.columns;
+          final index = columns.indexOf(agreement);
+          expect(agreement.title, isEmpty);
+          expect(agreement.width, 60);
+          expect(agreement.renderer, isNotNull);
+          expect(columns[index - 1].field, EshopColumnIds.ORDER_WAITLIST);
+          expect(columns[index + 1].field, EshopColumnIds.ORDER_PRICE);
         } else {
           expect(agreementColumns, isEmpty);
         }
