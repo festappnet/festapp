@@ -332,11 +332,12 @@ try {
     await page.getByLabel('Heslo').fill('fixture-password');
     await page.getByRole('dialog').getByRole('button', { name: 'Přihlásit se', exact: true }).click();
     const switcher = page.getByRole('button', { name: 'Schránka', exact: true });
+    const selectedMailbox = page.locator('.mailbox-current');
     const chooseMailbox = async (target) => {
       await switcher.click({ timeout: 8000 });
       await page.getByRole('menuitemradio', { name: new RegExp(target.name) }).click();
     };
-    await switcher.getByText('99+', { exact: true }).waitFor();
+    await selectedMailbox.getByText('99+', { exact: true }).waitFor();
     await switcher.press('ArrowDown');
     const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
     assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
@@ -373,7 +374,7 @@ try {
     assert.equal((await openedOther).postDataJSON().p_data.id, otherSearchResult.id);
     await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
     assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
-    await switcher.getByText(second.address, { exact: true }).waitFor();
+    await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await crossResult.waitFor();
     assert.equal(await crossResult.evaluate((element) => element === document.activeElement), true);
@@ -560,7 +561,7 @@ try {
     const arrivingRow = page.getByRole('row').filter({ hasText: 'Rozpis směn' });
     await arrivingRow.waitFor();
     assert.match(await arrivingRow.getAttribute('class'), /unread/u);
-    await switcher.getByText('1', { exact: true }).waitFor();
+    await selectedMailbox.getByText('1', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     newMail = [liveReply];
@@ -733,7 +734,7 @@ try {
     await secondDialog.locator('.draft-window:not(.minimized)').getByText('Uloženo', { exact: true }).waitFor();
     await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').fill(updatedSecondText);
     await page.reload();
-    await switcher.getByText(second.address, { exact: true }).waitFor();
+    await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await assertFullWindow(page, secondDialog);
     await openFirstDraft.waitFor();
     assert.equal(await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').textContent(), updatedSecondText);
@@ -1274,6 +1275,30 @@ try {
   await embedded.goto(embeddedUrl('android') + `&mailbox=${second.id}&message=${incoming.id}`);
   await embedded.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
   assert.equal(await embedded.getByRole('heading', { name: incoming.subject, exact: true }).count(), 0);
+  const archive = {
+    ...mailbox('a381109b-c46f-4811-bd03-cc60efc02bb3', 'Archiv týmu přednášek', 'prednasky@archiv.example.org'),
+    sendAs: [], transportDisabled: true,
+  };
+  contextMailboxes = [archive, second];
+  await embedded.goto(embeddedUrl('android') + `&mailbox=${archive.id}`);
+  const archiveCard = embedded.locator('.mailbox-current');
+  const archiveName = archiveCard.getByText(archive.name, { exact: true });
+  const archiveInfo = archiveCard.getByLabel('Příjem a odesílání pošty', { exact: true });
+  await archiveInfo.waitFor();
+  const placement = await archiveInfo.evaluate((element) => {
+    const icon = element.getBoundingClientRect();
+    const name = element.closest('.mailbox-name-with-info').querySelector('strong').getBoundingClientRect();
+    const card = element.closest('.mailbox-current').getBoundingClientRect();
+    return icon.left >= name.right && icon.left - name.right <= 8 && icon.right <= card.right && icon.bottom <= card.bottom;
+  });
+  assert.equal(placement, true, 'archive information belongs beside the name inside the mailbox switcher');
+  await archiveInfo.click();
+  await archiveCard.getByText('Tato schránka nepřijímá ani neodesílá poštu.').waitFor();
+  assert.equal(await embedded.getByRole('menuitemradio').count(), 0);
+  await archiveInfo.click();
+  await archiveName.click();
+  await embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ }).click();
+  assert.equal(await embedded.getByLabel('Příjem a odesílání pošty', { exact: true }).count(), 0);
   contextMailboxes = [first, second];
   await embedded.evaluate(() => window.switchMailAccount());
   await embedded.getByText(messageUnavailable).waitFor();
