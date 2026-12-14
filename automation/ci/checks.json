@@ -1916,7 +1916,7 @@
       ]
     },
     "seat-delivery": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/organizer-email-sender/index.ts supabase/functions/newsletter/index.ts supabase/functions/newsletter-unsubscribe/index.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY,DEFAULT_EMAIL supabase/functions/organizer-email-sender/provision_test.ts supabase/functions/_shared/canonicalEmail_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n\npython3 automation/assemble-buyer-email-migration.py --check\nnode automation/email-delivery/rehearse-buyer-email.mjs\nnode automation/email-delivery/buyer-email-concurrency.mjs\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-delivery-email\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY supabase/functions/organizer-contact/handler_test.ts\ndeno check --frozen --lock=supabase/functions/deno.lock supabase/functions/organizer-email-sender/index.ts supabase/functions/newsletter/index.ts supabase/functions/newsletter-unsubscribe/index.ts\ndeno test --frozen --lock=supabase/functions/deno.lock --allow-env=EMAIL_PAYLOAD_KEY,DEFAULT_EMAIL supabase/functions/organizer-email-sender/provision_test.ts supabase/functions/_shared/canonicalEmail_test.ts supabase/functions/_shared/webmailDigest_test.ts\nnode automation/email-delivery/rehearse-ticket-delivery.mjs\npython3 automation/assemble-ticket-wallet-queue-migrations.py --check\nnode --test database/tests/occasion_setup/wallet_queue_concurrency.test.mjs\nnode --test database/tests/occasion_setup/wallet_queue_upgrade.test.mjs\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\npython3 automation/assemble-apple-ticket-wallet-updates-migration.py --check\npython3 -m unittest automation/tests/test_apple_wallet_runtime.py\npython3 automation/assemble-order-item-terminology-migration.py --check\npnpm --dir web_client exec node --test tests/forms/order_item_terminology.test.js\n\npython3 automation/assemble-buyer-email-migration.py --check\nnode automation/email-delivery/rehearse-buyer-email.mjs\nnode automation/email-delivery/buyer-email-concurrency.mjs\n",
       "after": [
         "seat-database"
       ],
@@ -1955,7 +1955,9 @@
         "web_client/tests/database/*_fixture.js",
         "test/fixtures/**",
         "database/tests/buyer_email/**",
-        "database/tests/emails/webmail_test.sql"
+        "database/tests/emails/webmail_test.sql",
+        "database/tests/emails/webmail_unread_digest_test.sql",
+        "supabase/functions/_shared/webmailDigest_test.ts"
       ],
       "inputProjections": {
         "web_client/package.json": "package-version"
@@ -2269,7 +2271,8 @@
         "database/tests/buyer_email/delivery_test.sql",
         "database/tests/buyer_email/capacity_test.sql",
         "database/tests/buyer_email/payment_test.sql",
-        "database/tests/emails/webmail_test.sql"
+        "database/tests/emails/webmail_test.sql",
+        "database/tests/emails/webmail_unread_digest_test.sql"
       ]
     },
     "seat-order-admin": {
@@ -2452,6 +2455,7 @@
       "database/tests/emails/banner_wrapper_layout_test.sql",
       "database/tests/emails/canonical_email_queue_test.sql",
       "database/tests/emails/webmail_test.sql",
+      "database/tests/emails/webmail_unread_digest_test.sql",
       "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
       "database/tests/emails/email_authoring_payment_accounts_test.sql",
       "database/tests/emails/email_producer_health_test.sql",
@@ -3046,6 +3050,7 @@
     "database/tests/emails/banner_wrapper_layout_test.sql",
     "database/tests/emails/canonical_email_queue_test.sql",
     "database/tests/emails/webmail_test.sql",
+    "database/tests/emails/webmail_unread_digest_test.sql",
     "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
     "database/tests/emails/email_authoring_payment_accounts_test.sql",
     "database/tests/emails/email_producer_health_test.sql",
@@ -3543,6 +3548,7 @@
     "supabase/functions/_shared/barion/provider_test.ts",
     "supabase/functions/_shared/barion/sql_test.ts",
     "supabase/functions/_shared/canonicalEmail_test.ts",
+    "supabase/functions/_shared/webmailDigest_test.ts",
     "supabase/functions/_shared/communicationTone_test.ts",
     "supabase/functions/_shared/confirmationContent_test.ts",
     "supabase/functions/_shared/customerOrderAccess_test.ts",
