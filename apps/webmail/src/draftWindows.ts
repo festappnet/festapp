@@ -7,7 +7,7 @@ export type ReplyAction = 'reply' | 'all';
 export type DraftWindow = { initial: Message; mode: DraftMode; restoreMode: OpenDraftMode; replyAction?: ReplyAction; blank?: boolean };
 export const MAX_DRAFT_WINDOWS = 4;
 
-export function draftKey(message: Message) {
+export function draftKey(message: Pick<Message, 'id' | 'mailboxId'>) {
   return `${message.mailboxId}/${message.id}`;
 }
 
@@ -65,12 +65,14 @@ export function readDraftWorkspace(userId: string): DraftWorkspace {
   } catch { return { windows: [], owner: '' }; }
 }
 
-export function saveDraftWorkspace(userId: string, windows: DraftWindow[], owner: string) {
+export function saveDraftWorkspace(userId: string, windows: DraftWindow[], owner: string, unresolved: SavedDraftWindow[] = []) {
   try {
-    if (!windows.length) { mailStorage().removeItem(workspaceKey(userId)); return; }
+    if (!windows.length && !unresolved.length) { mailStorage().removeItem(workspaceKey(userId)); return; }
     const items: SavedDraftWindow[] = windows.map(({ initial, mode, restoreMode, replyAction, blank }) =>
       ({ id: initial.id, mailboxId: initial.mailboxId, mode, restoreMode, replyAction, blank }));
-    mailStorage().setItem(workspaceKey(userId), JSON.stringify({ windows: items, owner }));
+    const activeKeys = new Set(items.map(draftKey));
+    const saved = [...items, ...unresolved.filter((window) => !activeKeys.has(draftKey(window)))].slice(0, MAX_DRAFT_WINDOWS);
+    mailStorage().setItem(workspaceKey(userId), JSON.stringify({ windows: saved, owner }));
   } catch { /* Draft content still uses the normal recovery and server autosave. */ }
 }
 

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { mailStorage } from './mobileFestapp';
+import { openDraftRecoverySlot } from './draftRecoverySlot';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
@@ -7,7 +8,7 @@ import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
+import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
 import { RecipientInput } from './RecipientInput';
@@ -45,7 +46,12 @@ export function recoveryKey(userId: string, mailboxId: string, id: string) {
 }
 
 function readRecovery(key: string) {
-  try { return JSON.parse(mailStorage().getItem(key) || 'null') as Recovery | null; }
+  try { return parseRecovery(mailStorage().getItem(key)); }
+  catch { return null; }
+}
+
+function parseRecovery(raw: string | null) {
+  try { return JSON.parse(raw || 'null') as Recovery | null; }
   catch { return null; }
 }
 
@@ -67,8 +73,8 @@ export function clearRecoveries(userId: string) {
 }
 
 export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
-  const key = recoveryKey(userId, mailbox.id, initial.id);
-  const [restored] = useState(() => readRecovery(key));
+  const [recovery] = useState(() => openDraftRecoverySlot(recoveryKey(userId, mailbox.id, initial.id)));
+  const [restored] = useState(() => parseRecovery(recovery.initial));
   const [draft, setDraft] = useState<Message>(() => {
     if (!restored) return initial;
     const { discardRevision: _discardRevision, ...message } = restored;
@@ -90,12 +96,12 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const discardRevision = useRef(restored?.discardRevision ?? null);
   const [discardUncertain, setDiscardUncertain] = useState(discardRevision.current !== null);
   const discardLabel = discardUncertain ? m.retryDiscardDraft() : m.discardDraft();
-  const terminal = useRef<'sending' | 'closing' | 'discarding' | null>(null);
-  const copying = useRef(false);
+  const terminal = useRef<'sending' | 'closing' | 'discarding' | 'copying' | null>(null);
+  const [copying, setCopying] = useState(false);
   const attemptedSave = useRef(Boolean(restored || initial.revision > 0));
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscardButton = useRef<HTMLButtonElement>(null);
-  const fieldsDisabled = sending || closing || discarding || discardUncertain || confirmingDiscard;
+  const fieldsDisabled = sending || closing || copying || discarding || discardUncertain || confirmingDiscard;
   const [scheduled, setScheduled] = useState<Date | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleExpired, setScheduleExpired] = useState(false);
@@ -142,17 +148,23 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
-  const needsRecipient = !recipientFields.some((field) => draft[field].length || recipientQueries[field].trim());
-  const showEnvelope = !inline || envelopeOpen || !canSendFrom || needsRecipient;
+  const hasRecipient = recipientFields.some((field) => draft[field].length);
+  const needsRecipient = !hasRecipient && !recipientFields.some((field) => recipientQueries[field].trim());
+  const envelopeRequired = !canSendFrom || !hasRecipient;
+  const showEnvelope = !inline || envelopeOpen || envelopeRequired;
   const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
 
+  function backup(snapshot: Recovery) {
+    if (!recovery.write(JSON.stringify(snapshot))) throw new MailError(m.backupFailed);
+  }
+
   useLayoutEffect(() => {
     mounted.current = true;
     if (initialWork && !restored) {
-      try { mailStorage().setItem(key, JSON.stringify(latest.current)); }
+      try { backup(latest.current); }
       catch { setError(m.backupFailed); }
     }
     return () => { mounted.current = false; };
@@ -172,17 +184,18 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }, [visible, minimized, inline, host, modalTitleId, initial.subject, initial.text]);
 
   function update(partial: Partial<Message>) {
-    if (!isActive() || terminal.current === 'discarding' || discardRevision.current !== null) return;
+    if (!isActive() || terminal.current === 'copying' || terminal.current === 'discarding' || discardRevision.current !== null) return;
     const next = { ...latest.current, ...partial, revision: revision.current };
     latest.current = next;
     dirty.current = true;
-    try { mailStorage().setItem(key, JSON.stringify(next)); }
+    try { backup(next); }
     catch { setError(m.backupFailed); }
     setDraft(next);
     setStatus(m.pendingSave);
   }
 
   function changeRecipientQuery(field: RecipientField, text: string) {
+    if (inline && text) setEnvelopeOpen(true);
     const next = { ...currentQueries.current, [field]: text };
     currentQueries.current = next;
     setRecipientQueries(next);
@@ -342,7 +355,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (!isActive()) return;
       if ('conflict' in result) {
         setConflict(result.current);
-        setMissingDraft(!result.current || result.current.status !== 'draft');
+        setMissingDraft(!isEditableDraft(result.current));
         setStatus(m.draftChanged);
         throw new MailError(m.chooseDraft);
       }
@@ -350,10 +363,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       markPersisted();
       if (latest.current === snapshot) {
         dirty.current = false;
-        try { mailStorage().removeItem(key); } catch { /* The server has saved the draft. */ }
+        try { recovery.clear(); } catch { /* The server has saved the draft. */ }
         setStatus(m.saved);
       } else {
-        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { backup({ ...latest.current, revision: revision.current }); }
         catch { /* The editor retains the pending changes. */ }
         setStatus(m.pendingSave);
       }
@@ -411,19 +424,28 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
-      try { mailStorage().removeItem(key); } catch { /* The send is durable. */ }
+      try { recovery.clear(); } catch { /* The send is durable. */ }
       close();
     } catch (reason) { reportError(reason); }
     finally { terminal.current = null; setSending(false); }
   }
 
   async function saveCopy(content: Message) {
-    if (terminal.current || copying.current || discardRevision.current !== null) throw new MailError(m.copyFailed);
-    copying.current = true;
+    if (terminal.current || uploadInProgress.current || discardRevision.current !== null) throw new MailError(m.copyFailed);
+    terminal.current = 'copying';
+    setCopying(true);
     try {
       const result = await api.call<Message | Conflict>('save', { ...content, id: crypto.randomUUID(), revision: 0 });
       if ('conflict' in result) throw new MailError(m.copyFailed);
-    } finally { copying.current = false; }
+    } finally {
+      terminal.current = null;
+      setCopying(false);
+      requestAnimationFrame(() => {
+        if (isActive() && document.activeElement === document.body && !editor?.isDestroyed) {
+          editor?.view.dom.focus({ preventScroll: true });
+        }
+      });
+    }
   }
 
   async function chooseVersion(useLocal: boolean) {
@@ -441,7 +463,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         setRecipientIssues({});
         if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
-        try { mailStorage().removeItem(key); } catch { /* The server version is available. */ }
+        try { recovery.clear(); } catch { /* The server version is available. */ }
         const server = splitReply(conflict);
         setParts(server);
         editor?.commands.setContent(server.body.html ? mailMarkup(server.body.html, imagePreviews.current, false) : textMarkup(server.body.text), { emitUpdate: false });
@@ -477,7 +499,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }
 
   async function discard() {
-    if (terminal.current || copying.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
+    if (terminal.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
     terminal.current = 'discarding';
     setDiscarding(true);
     discardConfirmationOpen.current = false;
@@ -487,7 +509,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (pending.current) await pending.current;
       if (!isActive()) return;
       if (!attemptedSave.current) {
-        mailStorage().removeItem(key);
+        recovery.clear();
         close();
         return;
       }
@@ -497,7 +519,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         if (!isActive()) return;
         const expected = revision.current;
         if (expected < 1) throw new MailError(m.changesPending);
-        mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: expected, discardRevision: expected }));
+        backup({ ...latest.current, revision: expected, discardRevision: expected });
         discardRevision.current = expected;
       }
       const result = await api.call<{ ok: true } | Conflict>('discard_draft', {
@@ -507,17 +529,17 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if ('conflict' in result) {
         discardRevision.current = null;
         setDiscardUncertain(false);
-        setMissingDraft(!result.current || result.current.status !== 'draft' || result.current.folder !== 'drafts');
+        setMissingDraft(!isEditableDraft(result.current));
         setConflict(result.current);
         dirty.current = true;
         setStatus(m.draftChanged);
         setError(m.chooseDraft);
-        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { backup({ ...latest.current, revision: revision.current }); }
         catch { /* The editor retains the recovery in memory. */ }
         return;
       }
       dirty.current = false;
-      try { mailStorage().removeItem(key); } catch { /* The server has moved the draft durably. */ }
+      try { recovery.clear(); } catch { /* The server has moved the draft durably. */ }
       close();
     } catch (reason) {
       if (!isActive()) return;
@@ -525,8 +547,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         discardRevision.current = null;
         setDiscardUncertain(false);
         try {
-          if (dirty.current) mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current }));
-          else mailStorage().removeItem(key);
+          if (dirty.current) backup({ ...latest.current, revision: revision.current });
+          else recovery.clear();
         } catch { /* The editor retains the recovery in memory. */ }
         reportError(reason);
       } else if (discardRevision.current !== null) {
@@ -585,13 +607,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       </button> :
         <h2 id={headingId} ref={heading} tabIndex={-1} className={inline ? 'mail-sr-only' : undefined}>{title}</h2>}
       {inline && <button type="button" className="quiet inline-reply-addresses"
-        aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={!canSendFrom || needsRecipient}
+        aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={envelopeRequired}
         onClick={() => {
           if (envelopeOpen && !finishRecipientQueries()) return;
           setEnvelopeOpen(!envelopeOpen);
         }}>
         <strong>{m.to()}</strong>
         <span>{[...draft.to, ...draft.cc].join(', ')}</span>
+        {draft.bcc.length > 0 && <span className="inline-bcc-count">{m.bcc()} {draft.bcc.length}</span>}
         <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="m4 6 4 4 4-4" />
         </svg>
@@ -628,7 +651,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
-      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>
+      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => {
+        if (inline) setEnvelopeOpen(true);
+        update({ from: event.target.value });
+      }}>
         {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
         {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
       </select>{!canSendFrom && <small className="recipient-issue">{m.senderUnavailable()}</small>}</label>}
@@ -680,14 +706,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     }}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
-      <button type="button" onClick={() => {
+      <button type="button" disabled={uploading || copying} onClick={() => {
         if (!finishRecipientQueries()) return;
         void saveCopy(latest.current).then(() => {
-          if (isActive()) { mailStorage().removeItem(key); close(); }
+          if (isActive()) { recovery.clear(); close(); }
         }).catch((reason) => reportError(reason));
       }}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
-      <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
+      <div className="actions"><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
     {(scheduleOpen || scheduled) && <div className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
