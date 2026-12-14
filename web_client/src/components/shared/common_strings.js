@@ -55,6 +55,9 @@ export class CommonStrings {
     static get lastNameExample() { return LocalizationService.tr("FeatureUser.lastNameExample"); }
     static get passwordPlaceholder() { return LocalizationService.tr("FeatureUser.passwordPlaceholder"); }
     static get emailAlternative() { return LocalizationService.tr("FeatureUser.emailAlternative"); }
+    static get loginTitle() { return LocalizationService.tr("FeatureUser.loginTitle"); }
+    static get existingAccountMode() { return LocalizationService.tr("FeatureUser.existingAccountMode"); }
+    static get newAccountMode() { return LocalizationService.tr("FeatureUser.newAccountMode"); }
     static get existingAccountPrompt() { return LocalizationService.tr("FeatureUser.existingAccountPrompt"); }
     static get newAccountPrompt() { return LocalizationService.tr("FeatureUser.newAccountPrompt"); }
     static get createAccount() { return LocalizationService.tr("FeatureUser.createAccount"); }

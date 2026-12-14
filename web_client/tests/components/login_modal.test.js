@@ -162,6 +162,67 @@ describe('LoginModal Conditional Registration', () => {
         assert.equal(document.activeElement, modal.authContainer);
     });
 
+    it('keeps both mode controls outside the scrolling form and locks them during authentication', () => {
+        const modal = new LoginModal();
+        document.body.appendChild(modal);
+        const container = modal.authContainer;
+        const active = () => container.querySelector('.auth-modes [aria-pressed="true"]');
+        const footer = () => container.querySelector('.auth-switch-footer button');
+
+        assert.ok(modal.modal.classList.contains('account-entry'));
+        assert.ok(container.querySelector(':scope > .auth-header .modal-close-btn'));
+        assert.ok(container.querySelector(':scope > .auth-modes + .auth-body > #login-form'));
+        assert.ok(container.querySelector(':scope > .auth-body + .auth-switch-footer #link-register'));
+        assert.equal(active().dataset.authMode, 'login');
+        active().focus();
+        modal._updateContent(true);
+        assert.equal(document.activeElement, active());
+        footer().focus();
+        modal._updateContent(true);
+        assert.equal(document.activeElement, footer());
+        modal._setLoading(true);
+        assert.equal(container.querySelectorAll('[data-auth-mode]:disabled').length, 3);
+        footer().click();
+        assert.equal(modal.currentView, 'login');
+        modal._setLoading(false);
+        footer().click();
+        assert.equal(active().dataset.authMode, 'register');
+        assert.ok(container.querySelector(':scope > .auth-body > #register-form'));
+        footer().click();
+        assert.equal(active().dataset.authMode, 'login');
+        container.querySelector('#link-forgot').click();
+        assert.equal(container.querySelector('.auth-modes, .auth-switch-footer'), null);
+        assert.equal(modal.modal.classList.contains('account-entry'), false);
+    });
+
+    it('keeps native login labels and links invalid fields to their errors', async () => {
+        const modal = new LoginModal();
+        document.body.appendChild(modal);
+        const form = modal.authContainer.querySelector('#login-form');
+        const email = form.querySelector('#email');
+        const password = form.querySelector('#password');
+        for (const [input, autocomplete] of [[email, 'username'], [password, 'current-password']]) {
+            assert.equal(input.labels.length, 1);
+            assert.ok(input.labels[0].textContent);
+            assert.equal(input.placeholder.trim(), '');
+            assert.equal(input.autocomplete, autocomplete);
+            assert.ok(input.required);
+        }
+        await modal._handleLogin({ preventDefault() {} });
+        assert.equal(document.activeElement, email);
+        for (const input of [email, password]) {
+            assert.equal(input.getAttribute('aria-invalid'), 'true');
+            assert.equal(input.getAttribute('aria-describedby'), input.id + '-error');
+        }
+        email.value = 'jan@example.com';
+        password.value = 'example';
+        assert.ok(modal._validateForm('login-form'));
+        assert.equal(form.querySelector('[aria-invalid], [aria-describedby]'), null);
+        form.querySelector('.toggle-password').click();
+        assert.equal(password.type, 'text');
+        assert.equal(password.labels.length, 1);
+    });
+
     it('shows tenant legal links below registration submit in every supported locale', async () => {
         const { LocalizationService } = await import('../../src/services/localization_service.js');
         const { AppConfig } = await import('../../src/app_config.js');
@@ -210,6 +271,7 @@ describe('LoginModal Conditional Registration', () => {
         if (!modal.authContainer) modal._render();
 
         const html = modal.authContainer.innerHTML;
+        assert.equal(modal.authContainer.querySelector('.auth-modes, .auth-switch-footer'), null);
         assert.doesNotMatch(html, /id="link-register"/, 'Registration link should be HIDDEN');
         assert.doesNotMatch(html, /<span>\|<\/span>/, 'Separator should be HIDDEN');
     });
