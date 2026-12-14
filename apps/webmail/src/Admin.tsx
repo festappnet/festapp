@@ -1,9 +1,10 @@
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
-import { useEffect, useState, type FormEvent } from 'react';
-import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization, type Rule } from './api';
+import { useEffect, useState, useRef } from 'react';
+import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization } from './api';
 import { UserMailboxes } from './UserMailboxes';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
+import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
@@ -20,6 +21,14 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   const [intervalHours, setIntervalHours] = useState(String(organization.digestIntervalHours ?? ''));
   const [historyCutoff, setHistoryCutoff] = useState(() => organization.historyCutoff
     ? new Date(organization.historyCutoff).toISOString().slice(0, 16) : '');
+  type Section = 'boxes' | 'people' | 'service';
+  const [section, setSection] = useState<Section>(organization.enabled ? 'boxes' : 'service');
+  const [saved, setSaved] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [detail, setDetail] = useState(false);
+  const [granting, setGranting] = useState(false);
+  const editor = useRef<HTMLHeadingElement>(null);
   const [editing, setEditing] = useState<AdminData['mailboxes'][number] | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -29,10 +38,12 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   useEffect(() => { void refresh().catch((reason) => reportError(reason)); }, [api, organization.id]);
   async function apply(action: string, values: object) {
     setBusy(true);
+    setSaved(false);
     setError();
     try {
       await api.call(action, { organization: organization.id, ...values });
       await Promise.all([change(), refresh()]);
+      setSaved(true);
       return true;
     } catch (reason) { reportError(reason); return false; }
     finally { setBusy(false); }
@@ -40,8 +51,40 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
 
   const inactiveDomains = new Set(data?.domains.filter(({ receive, send }) => !receive && !send).map(({ domain }) => domain));
 
-  return <section className="panel settings" aria-label={m.organizationAdmin()}>
-    <h2>{m.mailAdmin()}</h2><p>{organization.name}</p>
+  const boxes = data?.mailboxes.filter((row) => [row.name, row.address, ...row.aliases]
+    .some((value) => value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
+  const active = !organization.enabled && section === 'people' ? 'service' : section;
+  const sections: [Section, string][] = [['boxes', m.mailBoxesNav()]];
+  if (organization.enabled) sections.push(['people', m.mailPeople()]);
+  sections.push(['service', m.mailOrgNav()]);
+  function navigate(next: Section) {
+    setSection(next);
+    setSaved(false);
+    if (data) setError();
+    setGranting(false);
+  }
+  function openBox(row?: AdminData['mailboxes'][number]) {
+    setSaved(false);
+    setError();
+    setCreating(!row);
+    setEditing(row ?? null);
+    setName(row?.name ?? '');
+    setAddress(row?.address ?? '');
+    setAliases(row?.aliases.join(', ') ?? '');
+  }
+  useEffect(() => { editor.current?.focus(); }, [editing, creating]);
+  const sender = noticeTenant?.mailboxNoticeSender ?? noticeSender?.sendAs[0];
+
+  return <section className="panel settings admin-settings" aria-label={m.organizationAdmin()}>
+    <SettingsNav title={m.mailAdmin()} context={organization.name} sections={sections} value={active}
+      select={navigate} disabled={busy || creating || Boolean(editing) || (active === 'people' && detail)} />
+    {error && <div className="error settings-status" role="alert">{error}
+      {!data && <button type="button" onClick={() => { setError(); void refresh().catch(reportError); }}>{m.reloadSettings()}</button>}
+    </div>}
+    {saved && <p className="settings-status" role="status">{m.settingsSaved()}</p>}
+    {!data && !error && <p className="settings-content" role="status">{m.loading()}</p>}
+    {active === 'service' && data && <section className="settings-content mail-service" aria-label={m.mailOrgNav()}>
+    <p className="help">{m.mailOrgHelp()}</p>
     <fieldset disabled={busy}><legend>{m.availability()}</legend>
       <label className="check"><input type="checkbox" checked={organization.enabled} onChange={(event) => void apply('configure', { enabled: event.target.checked })} />{m.enableMail()}</label>
       <label className="check"><input type="checkbox" checked={organization.receive} onChange={(event) => void apply('configure', { receive: event.target.checked })} />{m.receiveMail()}</label>
@@ -49,118 +92,70 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
       <label className="check"><input type="checkbox" checked={Boolean(organization.mobileAndroid)} onChange={(event) => void apply('configure', { mobileAndroid: event.target.checked })} />{m.enableAndroid()}</label>
     </fieldset>
     {organization.digestAgeHours != null && organization.digestIntervalHours != null &&
+      <section><h2>{m.mailDigest()}</h2>
       <form className="actions" onSubmit={(event) => {
         event.preventDefault();
         void apply('configure', { digestAgeHours: Number(ageHours), digestIntervalHours: Number(intervalHours) });
       }}>
         <label>{m.digestAge()}<input type="number" min="24" max="168" step="1" value={ageHours} onChange={(event) => setAgeHours(event.target.value)} required /></label>
         <label>{m.digestInterval()}<input type="number" min="24" max="168" step="1" value={intervalHours} onChange={(event) => setIntervalHours(event.target.value)} required /></label>
-        <button disabled={busy}>{m.saveLimits()}</button>
-      </form>}
+        <button disabled={busy}>{m.saveDigest()}</button>
+      </form></section>}
+    <section><h2>{m.storageLimits()}</h2>
     <form className="actions" onSubmit={(event) => { event.preventDefault(); void apply('configure', { mailboxQuotaBytes: Number(quota) * 1048576, trashRetentionDays: Number(retention) }); }}>
       <label>{m.mailboxQuota()}<input inputMode="numeric" type="number" min="1" max="1048576" step="1" value={quota} onChange={(event) => setQuota(event.target.value)} required /></label>
       <label>{m.trashRetention()}<input inputMode="numeric" type="number" min="1" max="3650" step="1" value={retention} onChange={(event) => setRetention(event.target.value)} required /></label>
       <button disabled={busy}>{m.saveLimits()}</button>
-    </form>
+    </form></section>
+    <section><h2>{m.mailHistory()}</h2>
     <form className="actions" onSubmit={(event) => {
       event.preventDefault();
       void apply('configure', { historyCutoff: historyCutoff ? new Date(historyCutoff + 'Z').toISOString() : null });
     }}>
       <label>{m.historyCutoffUtc()}<input type="datetime-local" value={historyCutoff} onChange={(event) => setHistoryCutoff(event.target.value)} /></label>
       <button disabled={busy}>{m.saveHistoryCutoff()}</button>
-    </form>
-    {error && <p className="error" role="alert">{error}</p>}
-    <h3>{m.domains()}</h3>
-    <p>{m.domainsHelp()}</p>
+    </form></section>
+    {sender && <section><h2>{m.noticeFrom()}</h2><p>{sender}</p></section>}
+    <section><h2>{m.domains()}</h2>
+    <p className="help">{m.domainsHelp()}</p>
     <ul className="settings-list">{data?.domains.map((row) => <li key={row.domain}><strong>{row.domain}</strong><span>{row.receive ? m.receiveVerified() : m.receivePending()} · {row.send ? m.sendVerified() : m.sendPending()}</span></li>)}</ul>
     <form className="actions" onSubmit={(event) => { event.preventDefault(); void apply('domain', { domain }).then((ok) => { if (ok) setDomain(''); }); }}>
       <label>{m.mailDomain()}<input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder={m.exampleDomain()} required /></label><button disabled={busy}>{m.addDomain()}</button>
     </form>
-    <h3>{m.mailboxesAndAliases()}</h3>
-    <p className="help">{m.mailboxSetupHelp()}</p>
-    <ul className="settings-list">{data?.mailboxes.map((row) => <li key={row.id}><div>
+    </section></section>}
+    {active === 'boxes' && data && <section className="settings-content" aria-label={m.mailboxesAndAliases()}>
+    {!editing && !creating ? <>
+      <div className="settings-tools">
+        <label>{m.searchMailboxes()}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <button className="primary" type="button" onClick={() => openBox()}>{m.createMailbox()}</button>
+      </div>
+      <p className="help">{m.mailboxSetupHelp()}</p>
+      {saved && organization.enabled && <button className="next-action" type="button" onClick={() => { navigate('people'); setGranting(true); }}>{m.mailboxAccessSetup()}</button>}
+      {!boxes?.length && <p>{search ? m.noMailboxesMatch() : m.addMailboxFirst()}</p>}
+      <ul className="settings-list">{boxes?.map((row) => <li key={row.id}><div>
       <div className="mailbox-name-with-info"><strong>{row.name}</strong>
         {[row.address, ...row.aliases].every((address) => address && inactiveDomains.has(address.split('@')[1])) && <MailboxTransportInfo />}
       </div>
-      {row.address}{row.aliases.length > 0 && <><br />{row.aliases.join(', ')}</>}
-    </div><button onClick={() => { setEditing(row); setName(row.name); setAddress(row.address); setAliases(row.aliases.join(', ')); }}>{m.edit()}</button></li>)}</ul>
-    <form onSubmit={async (event) => {
+      <span>{row.address}</span>{row.aliases.length > 0 && <p className="help">{m.aliases()} · {row.aliases.join(', ')}</p>}
+      <p className="help">{m.mailboxAccessCount({ count: row.members.length })}</p>
+    </div><button type="button" aria-label={m.editMailboxNamed({ name: row.name })} onClick={() => openBox(row)}>{m.edit()}</button></li>)}</ul>
+    </> : <form onSubmit={async (event) => {
       event.preventDefault();
-      if (await apply('mailbox', { id: editing?.id, name, address, aliases: addresses(aliases) })) { setEditing(null); setName(''); setAddress(''); setAliases(''); }
+      if (await apply('mailbox', { id: editing?.id, name, address, aliases: addresses(aliases) })) {
+        setEditing(null); setCreating(false); setSearch('');
+      }
     }}>
+      <h2 ref={editor} tabIndex={-1}>{editing ? m.editMailbox() : m.createMailbox()}</h2>
+      {editing && <p className="help">{m.mailboxAddressHelp()}</p>}
       <label>{m.mailboxName()}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
       <label>{m.address()}<input type="email" value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
       <label>{m.aliases()}<input value={aliases} onChange={(event) => setAliases(event.target.value)} /><span className="help">{m.aliasesHelp()}</span></label>
       <div className="actions"><button className="primary" disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
-        {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setName(''); setAddress(''); setAliases(''); }}>{m.cancel()}</button>}</div>
-    </form>
-    {organization.enabled && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data?.mailboxes ?? []}
+        <button type="button" disabled={busy} onClick={() => { setEditing(null); setCreating(false); setError(); }}>{m.cancel()}</button></div>
+    </form>}
+    </section>}
+    {active === 'people' && organization.enabled && data && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} startInDirectory={granting} onDetail={setDetail}
       noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
     <AppVersion organization={organization.id} />
   </section>;
-}
-
-export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbox: Mailbox; change: () => Promise<void> }) {
-  const [signature, setSignature] = useState(mailbox.signature ?? '');
-  const [vacation, setVacation] = useState(mailbox.vacation ?? '');
-  const [notify, setNotify] = useState(mailbox.notify);
-  const [unreadDigest, setUnreadDigest] = useState(mailbox.unreadDigest);
-  const supportsExtendedPreview = typeof mailbox.extendedPreview === 'boolean';
-  const [extendedPreview, setExtendedPreview] = useState(mailbox.extendedPreview ?? false);
-  const [folders, setFolders] = useState((mailbox.folders ?? []).join(', '));
-  const [labels, setLabels] = useState((mailbox.labels ?? []).join(', '));
-  const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
-  const [status, setStatus, reportStatus] = useNotice();
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setStatus();
-    try {
-      const names = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
-      await api.call('settings', { mailboxId: mailbox.id, signature, notify,
-        ...(typeof unreadDigest === 'boolean' && unreadDigest !== mailbox.unreadDigest ? { unreadDigest } : {}),
-        ...(supportsExtendedPreview ? { extendedPreview } : {}),
-        ...(mailbox.manage ? { folders: names(folders), labels: names(labels), rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)), vacation } : {}) });
-      await change();
-      setStatus(m.settingsSaved);
-    } catch (reason) { reportStatus(reason); }
-    finally { setBusy(false); }
-  }
-  return <form className="panel settings mailbox-settings" aria-labelledby="mailbox-settings-title" onSubmit={submit}>
-    <header>
-      <h2 id="mailbox-settings-title">{m.mailboxSettings()}</h2>
-      <p>{mailbox.address}</p>
-    </header>
-    <section aria-labelledby="personal-mailbox-settings">
-      <h3 id="personal-mailbox-settings">{m.personalMailboxSettings()}</h3>
-      <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
-      <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
-      {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
-        onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>}
-      {typeof unreadDigest === 'boolean' && <label className="check"><input type="checkbox" checked={unreadDigest}
-        onChange={(event) => setUnreadDigest(event.target.checked)} />{m.unreadDigest()}</label>}
-    </section>
-    {mailbox.manage && <section aria-labelledby="shared-mailbox-settings">
-      <h3 id="shared-mailbox-settings">{m.sharedMailboxSettings()}</h3>
-      <div className="mailbox-folders">
-        <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
-        <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
-      </div>
-      <fieldset><legend>{m.rules()}</legend>{rules.map((rule, index) => {
-        const changeRule = (replacement: Partial<Rule>) => setRules(rules.map((item, at) => at === index ? { ...item, ...replacement } : item));
-        return <div key={index} className="rule"><label>{m.field()}<select value={rule.field} onChange={(event) => changeRule({ field: event.target.value as Rule['field'] })}><option value="from">{m.from()}</option><option value="subject">{m.subject()}</option></select></label>
-          <label>{m.contains()}<input value={rule.contains} onChange={(event) => changeRule({ contains: event.target.value })} /></label>
-          <label>{m.moveTo()}<input value={rule.folder ?? ''} onChange={(event) => changeRule({ folder: event.target.value })} /></label>
-          <label>{m.addLabel()}<input value={rule.label ?? ''} onChange={(event) => changeRule({ label: event.target.value })} /></label>
-          <button type="button" onClick={() => setRules(rules.filter((_, at) => at !== index))}>{m.removeRule()}</button></div>;
-      })}<button type="button" onClick={() => setRules([...rules, { field: 'from', contains: '' }])}>{m.addRule()}</button></fieldset>
-      <label>{m.autoReply()}<textarea value={vacation} onChange={(event) => setVacation(event.target.value)} /></label>
-    </section>}
-    <AppVersion organization={mailbox.organization} />
-    <footer>
-      <output aria-live="polite">{status}</output>
-      <button type="submit" className="primary" disabled={busy}>{busy ? m.saving() : m.saveSettings()}</button>
-    </footer>
-  </form>;
 }

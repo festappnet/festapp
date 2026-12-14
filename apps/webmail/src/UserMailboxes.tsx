@@ -9,8 +9,10 @@ type UserRow = { userId: string; total?: number; name: string | null; email: str
   mailboxes: { id: string; name: string; address: string; manage: boolean; sendAs: string[] }[] };
 const PAGE_SIZE = 30;
 
-export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender }: { api: MailApi; organization: number; userId: string;
+export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender, startInDirectory, onDetail }: { api: MailApi; organization: number; userId: string;
+  startInDirectory: boolean; onDetail: (value: boolean) => void;
   mailboxes: AdminData['mailboxes']; noticeTenant?: LoginOrganization; noticeSender?: Mailbox; onSaved: () => Promise<void> }) {
+  const [directory, setDirectory] = useState(startInDirectory);
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -20,12 +22,20 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [error, setError, reportError] = useNotice();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [openingSelf, setOpeningSelf] = useState(false);
+  const userSearch = useRef<HTMLInputElement>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => { editorHeading.current?.focus(); }, [editing?.userId]);
+  const hadDetail = useRef(false);
+  useEffect(() => {
+    if (editing) editorHeading.current?.focus();
+    else if (!notice && hadDetail.current) userSearch.current?.focus({ preventScroll: true });
+    hadDetail.current = Boolean(editing || notice);
+  }, [editing?.userId, notice]);
+
+  useEffect(() => { onDetail(Boolean(editing || notice || openingSelf || saving)); }, [editing, notice, openingSelf, saving, onDetail]);
 
   function load() {
     return api.call<UserRow[]>('organization_users', { organization, query, limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE });
@@ -34,7 +44,6 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     let current = true;
     setLoading(true);
     setUsers([]);
-    setError();
     void load().then((rows) => { if (current) setUsers(rows); }).catch((reason) => { if (current) reportError(reason); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -72,7 +81,7 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!editing) return;
+    if (!editing || saving) return;
     setSaving(true);
     setError();
     try {
@@ -82,53 +91,78 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
       // A changed grant can move the user across pages.
       setPage(0);
       setRefresh((value) => value + 1);
-      setEditing(null);
       await onSaved();
+      setEditing(null);
     } catch (reason) { reportError(reason); }
     finally { setSaving(false); }
   }
 
-  const visibleUsers = users.slice(0, PAGE_SIZE);
-  const total = users[0]?.total;
-  const paging = (page > 0 || users.length > PAGE_SIZE) && <div className="actions">
-    <button type="button" disabled={Boolean(editing) || openingSelf || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button>
-    <button type="button" disabled={Boolean(editing) || openingSelf || loading || users.length <= PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button>
+  // The SQL directory puts accounts with grants first, before LIMIT/OFFSET.
+  // Its total counts every matching account, never the number of grants.
+  const results = directory ? users : users.filter((user) => user.mailboxes.length > 0);
+  const visibleUsers = results.slice(0, PAGE_SIZE);
+  const total = directory ? users[0]?.total : undefined;
+  const paging = (page > 0 || results.length > PAGE_SIZE) && <div className="actions">
+    <button type="button" disabled={openingSelf || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button>
+    <button type="button" disabled={openingSelf || loading || results.length <= PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button>
   </div>;
 
-  return <section className="user-mailboxes" aria-labelledby="user-mailboxes-heading">
-    <h3 id="user-mailboxes-heading">{m.userMailboxes()}</h3>
-    <p className="help">{m.userMailboxHelp()}</p>
-    {mailboxes.length > 0 && <div className="actions"><button type="button" disabled={saving || openingSelf || Boolean(editing)}
-      onClick={() => void editOwnMailboxes()}>{m.addAllOwnMailboxes()}</button></div>}
-    <form className="actions user-search" onSubmit={(event) => { event.preventDefault(); setQuery(queryInput.trim()); setPage(0); setNotice(null); }}>
-      <label>{m.findUser()}<input type="search" value={queryInput} disabled={Boolean(editing) || openingSelf} onChange={(event) => setQueryInput(event.target.value)} placeholder={m.nameOrEmail()} /></label><button disabled={Boolean(editing) || openingSelf}>{m.search()}</button>
-      {query && <button type="button" disabled={Boolean(editing) || openingSelf} onClick={() => {
-        setQueryInput(''); setQuery(''); setPage(0); setNotice(null);
+  function switchList(next: boolean) {
+    setError();
+    if (directory === next) return;
+    setDirectory(next);
+    setPage(0);
+    setQueryInput('');
+    setQuery('');
+  }
+
+  return <section className="user-mailboxes settings-content" aria-label={m.userMailboxes()}>
+    {error && !editing && <p className="error" role="alert">{error}</p>}
+    {!editing && !notice && <>
+    <div className="access-tools">
+      <div className="access-choice" role="group" aria-label={m.userMailboxes()}>
+        <button type="button" disabled={openingSelf} aria-pressed={!directory} onClick={() => switchList(false)}>{m.accessList()}</button>
+        <button type="button" disabled={openingSelf} aria-pressed={directory} onClick={() => switchList(true)}>{m.orgDirectory()}</button>
+      </div>
+      {mailboxes.length > 0 && <details className="access-more">
+        <summary>{m.accessMore()}</summary>
+        <button type="button" disabled={saving || openingSelf}
+          onClick={() => void editOwnMailboxes()}>{m.addAllOwnMailboxes()}</button>
+      </details>}
+    </div>
+    <p className="help">{directory ? m.directoryScope() : m.userMailboxHelp()}</p>
+    <form className="actions user-search" onSubmit={(event) => { event.preventDefault(); setError(); setQuery(queryInput.trim()); setRefresh((value) => value + 1); setPage(0); setNotice(null); }}>
+      <label>{m.findUser()}<input ref={userSearch} type="search" value={queryInput} disabled={openingSelf} onChange={(event) => setQueryInput(event.target.value)} placeholder={m.nameOrEmail()} /></label><button disabled={openingSelf}>{m.search()}</button>
+      {query && <button type="button" disabled={openingSelf} onClick={() => {
+        setError(); setQueryInput(''); setQuery(''); setPage(0);
       }}>{m.clearSearch()}</button>}
     </form>
-    {error && <p className="error" role="alert">{error}</p>}
     {total !== undefined && <output>{m.userDirectoryRange({ first: page * PAGE_SIZE + 1, last: page * PAGE_SIZE + visibleUsers.length, total })}</output>}
-    {paging}
-    <div className="user-mailbox-grid">
+    {visibleUsers.length > 0 && <div className="user-mailbox-grid">
       <table><thead><tr><th scope="col">{m.user()}</th><th scope="col">{m.mailboxes()}</th><th scope="col">{m.permissions()}</th></tr></thead>
         <tbody>{visibleUsers.map((user) => <tr key={user.userId}>
           <td><strong>{user.name || user.email || m.user()}</strong>
-            {user.mailboxes.length > 0 && <div><strong className="chip">{m.hasMailboxAccess()}</strong></div>}{user.email && user.name ? <small>{user.email}</small> : null}</td>
-          <td>{user.mailboxes.length ? <div className="chips">{user.mailboxes.map((mailbox) => <span className="chip" key={mailbox.id}>{mailbox.address}</span>)}</div> : <span className="help">{m.noMailbox()}</span>}</td>
-          <td><button type="button" disabled={Boolean(editing) || openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
+            {user.mailboxes.length > 0 && <div><strong className="access-label">{m.hasMailboxAccess()}</strong></div>}{user.email && user.name ? <small>{user.email}</small> : null}</td>
+          <td>{user.mailboxes.length ? <div className="access-addresses">{user.mailboxes.map((mailbox) => <div key={mailbox.id}>
+            <span>{mailbox.address}</span>
+            <small>{[m.mailGrantBasic(), ...(mailbox.manage ? [m.mailGrantManage()] : []),
+              ...mailbox.sendAs.map((address) => address === mailbox.address ? m.mailGrantSend() : m.mailGrantSender({ address }))].join(' · ')}</small>
+          </div>)}</div> : <span className="help">{m.noMailbox()}</span>}</td>
+          <td><button type="button" disabled={openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
             {noticeTenant?.mailOrigin && user.email && user.mailboxes.length > 0 && <button type="button"
-              disabled={Boolean(editing)} onClick={() => setNotice(user)}>{m.previewMailboxNotice()}</button>}</td>
+              disabled={openingSelf} onClick={() => setNotice(user)}>{m.previewMailboxNotice()}</button>}</td>
         </tr>)}</tbody>
       </table>
-    </div>
+    </div>}
     {loading && <p role="status">{m.loadingUsers()}</p>}
-    {!loading && users.length === 0 && <p>{m.noUsers()}</p>}
+    {!loading && !error && !visibleUsers.length && <p>{directory ? m.noUsers() : m.noGrantedUsers()}</p>}
     {paging}
+    </>}
     {notice && noticeTenant && <MailboxNoticePanel key={notice.userId} api={api} tenant={noticeTenant}
       sender={noticeSender} viewerId={userId} recipient={notice} close={() => setNotice(null)} />}
     {editing && <form className="grant-editor" onSubmit={save}>
       <div className="grant-heading">
-        <div><h4 ref={editorHeading} tabIndex={-1}>{m.mailboxesFor({ user: editing.name || editing.email || editing.userId })}</h4>
+        <div><h2 ref={editorHeading} tabIndex={-1}>{m.mailboxesFor({ user: editing.name || editing.email || editing.userId })}</h2>
           {editing.email && editing.name && <p className="help">{editing.email}</p>}</div>
         {mailboxes.length > 0 && <button type="button" disabled={saving || mailboxes.every(({ id }) => grants.some(({ mailboxId }) => mailboxId === id))}
           onClick={() => setGrants(withAllMailboxes)}>{m.addAllCurrentMailboxes()}</button>}
@@ -149,8 +183,19 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
             })} />{m.sendAs({ address })}</label>)}</>}
         </fieldset>;
       })}
-      <div className="actions grant-actions"><button className="primary" disabled={saving}>{m.savePermissions()}</button><button type="button" disabled={saving} onClick={() => setEditing(null)}>{m.cancel()}</button>
-        {error && <button type="button" disabled={saving} onClick={() => void load().then((rows) => { setUsers(rows); const next = rows.find(({ userId }) => userId === editing.userId); if (next) edit(next); else setEditing(null); }).catch((reason) => reportError(reason))}>{m.reloadSettings()}</button>}</div>
+      <div className="actions grant-actions">{error && <p className="error" role="alert">{error}</p>}<button className="primary" disabled={saving}>{m.savePermissions()}</button><button type="button" disabled={saving} onClick={() => { setError(); setEditing(null); }}>{m.cancel()}</button>
+        {error && <button type="button" disabled={saving} onClick={async () => {
+          setSaving(true);
+          try {
+            const rows = await api.call<UserRow[]>('organization_users', { organization, query: editing.userId, limit: 1 });
+            const current = rows.find((row) => row.userId === editing.userId);
+            await onSaved();
+            if (current) edit(current);
+            else { setEditing(null); setError(m.permissionsChanged); }
+            setRefresh((value) => value + 1);
+          } catch (reason) { reportError(reason); }
+          finally { setSaving(false); }
+        }}>{m.reloadSettings()}</button>}</div>
     </form>}
   </section>;
 }

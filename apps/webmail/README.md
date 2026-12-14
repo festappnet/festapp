@@ -14,6 +14,16 @@ Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlíže
 
 Informační ikonu najdete hned vedle názvu vybrané schránky v přepínači i ve správě schránek. Zobrazuje se, když mají všechny její adresy vypnutý příjem i odesílání. Historické zprávy v takové schránce zůstávají dostupné podle vašich oprávnění.
 
+## Nastavení schránky a správa pošty
+
+V **Nastavení schránky** zkontrolujte adresu a upravte podpis nebo upozornění. E-mailový souhrn zahrnuje všechny vaše schránky v organizaci. Pokud schránku spravujete, v části **Pro všechny** nastavíte sdílené složky, štítky, pravidla a automatickou odpověď. Každou část uložte samostatně.
+
+Ve **Správě pošty** zkontrolujte název organizace.
+
+- **Schránky** umožňují vyhledat název, adresu nebo alias. Po založení schránky klikněte na **Přidělit přístup**.
+- V části **Přístupy** uvidíte lidi s přidělenou schránkou. Dalšího člověka najděte přes **Adresář organizace**. Ověřte jeho e-mail a příslušnost k aktuálnímu týmu. Klikněte na **Upravit**, vyberte schránky, správu a adresy pro odesílání a uložte oprávnění. Přes **Náhled oznámení** zkontrolujte adresáta a obsah před odesláním.
+- V části **Provoz pošty** najdete dostupnost služby, intervaly souhrnů, limity, začátek ročníku a stav domén. Přepínače se ukládají okamžitě.
+
 ## Sestavení a kontrola
 
 ```sh
