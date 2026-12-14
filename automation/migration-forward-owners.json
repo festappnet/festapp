@@ -2638,11 +2638,12 @@
     },
     {
       "migration": "20261213160000_webmail_mailbox_controls.sql",
-      "active": true,
       "header": "-- Refresh mailbox rows and personal Inbox counts together and guard draft disposal by revision.",
       "sources": [
         "webmail/rpc.sql"
-      ]
+      ],
+      "sha256": "932d470bd9a53312ade85a772449306cbc937c1eab4f03e4416a68b33ebc186a",
+      "checkSources": true
     },
     {
       "migration": "20261213221000_shared_email_composition.sql",
@@ -2671,6 +2672,16 @@
           "public.buyer_email_command(uuid,bigint,text,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261214123000_webmail_all_mail.sql",
+      "active": true,
+      "header": "-- Combine active and historical mail with an optional organization-level edition boundary.\n\nALTER TABLE mail.webmail_settings ADD COLUMN history_cutoff timestamptz CHECK(isfinite(history_cutoff));\nALTER TABLE mail.webmail_items ADD COLUMN workspace_folder_changed boolean NOT NULL DEFAULT false;",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }

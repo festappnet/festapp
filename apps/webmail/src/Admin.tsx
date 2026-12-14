@@ -11,6 +11,8 @@ export function Admin({ api, organization, userId, change }: { api: MailApi; org
   const [domain, setDomain] = useState('');
   const [quota, setQuota] = useState(String((organization.mailboxQuotaBytes ?? 1073741824) / 1048576));
   const [retention, setRetention] = useState(String(organization.trashRetentionDays ?? 30));
+  const [historyCutoff, setHistoryCutoff] = useState(() => organization.historyCutoff
+    ? new Date(organization.historyCutoff).toISOString().slice(0, 16) : '');
   const [editing, setEditing] = useState<AdminData['mailboxes'][number] | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
@@ -42,7 +44,14 @@ export function Admin({ api, organization, userId, change }: { api: MailApi; org
       <label>{m.trashRetention()}<input inputMode="numeric" type="number" min="1" max="3650" step="1" value={retention} onChange={(event) => setRetention(event.target.value)} required /></label>
       <button disabled={busy}>{m.saveLimits()}</button>
     </form>
-    {error && <p className="error" role="alert">{error}</p>}
+    <form className="actions" onSubmit={(event) => {
+      event.preventDefault();
+      void apply('configure', { historyCutoff: historyCutoff ? new Date(historyCutoff + 'Z').toISOString() : null });
+    }}>
+      <label>{m.historyCutoffUtc()}<input type="datetime-local" value={historyCutoff} onChange={(event) => setHistoryCutoff(event.target.value)} /></label>
+      <button disabled={busy}>{m.saveHistoryCutoff()}</button>
+    </form>
+    {error && <p className="error" role="alert">{error}</p>
     <h3>{m.domains()}</h3>
     <p>{m.domainsHelp()}</p>
     <ul className="settings-list">{data?.domains.map((row) => <li key={row.domain}><strong>{row.domain}</strong><span>{row.receive ? m.receiveVerified() : m.receivePending()} · {row.send ? m.sendVerified() : m.sendPending()}</span></li>)}</ul>
