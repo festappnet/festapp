@@ -4,7 +4,7 @@ DECLARE
  who uuid:=auth.uid(); box uuid:=(p_data->>'mailboxId')::uuid; b mail.webmail_boxes;
  item_id uuid; i mail.webmail_items; result jsonb; attachment jsonb; files jsonb; payload jsonb;
  expected integer; reply_id uuid; thread uuid; ids uuid[]; new_folder text:=p_data->>'folder';
- file_id uuid; assurance text; contact_query text;
+ file_id uuid; assurance text; contact_query text; history_boundary timestamptz;
 BEGIN
  IF p_action IS NULL OR who IS NULL OR jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>2400000
  THEN RAISE EXCEPTION 'webmail_invalid_request'; END IF;
@@ -18,7 +18,7 @@ BEGIN
    'id',o.id,'name',o.title,'admin',public.can_manage_organization_settings(o.id),
    'enabled',coalesce(s.enabled,false),'receive',coalesce(s.receive,false),
    'trashRetentionDays',coalesce(s.trash_retention_days,30),'mailboxQuotaBytes',coalesce(s.mailbox_quota_bytes,1073741824),
-   'mobileIos',coalesce(s.mobile_ios,false),'mobileAndroid',coalesce(s.mobile_android,false)) ORDER BY o.id)
+   'historyCutoff',s.history_cutoff,'mobileIos',coalesce(s.mobile_ios,false),'mobileAndroid',coalesce(s.mobile_android,false)) ORDER BY o.id)
    FROM public.organizations o LEFT JOIN mail.webmail_settings s ON s.organization=o.id
    WHERE public.can_manage_organization_settings(o.id) OR EXISTS(SELECT 1 FROM mail.webmail_boxes x
     WHERE x.organization=o.id AND public.can_read_webmail(x.id,who))),'[]'),
@@ -46,12 +46,20 @@ BEGIN
  END IF;
  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
  IF p_action IN ('list','list_snapshot','thread') THEN
+  SELECT s.history_cutoff INTO history_boundary FROM mail.webmail_settings s WHERE s.organization=b.organization;
   -- Materialize just the requested page. The unread aggregate shares its MVCC snapshot
   -- but is independent of page, folder and filters. Never project full mail for counts.
   WITH page AS (
    SELECT x.id,x.changed_at,public.webmail_item_internal(x,who) item FROM mail.webmail_items x
    WHERE x.mailbox=box AND x.deleted_at IS NULL AND (p_action<>'thread' OR x.thread_id=(p_data->>'threadId')::uuid)
-    AND (p_action='thread' OR new_folder IS NULL OR public.webmail_item_internal(x,who)->>'folder'=new_folder)
+    AND (p_action='thread' OR
+     CASE
+     WHEN p_data->'allMail'='true' OR p_data->'olderMail'='true' THEN
+      (p_data->'olderMail' IS DISTINCT FROM 'true'::jsonb OR x.changed_at<history_boundary)
+      AND x.folder NOT IN ('trash','spam','drafts')
+      AND (x.folder<>'outbox' OR public.webmail_item_internal(x,who)->>'folder'='sent')
+     WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
+     ELSE new_folder IS NULL OR public.webmail_item_internal(x,who)->>'folder'=new_folder END)
     AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
@@ -70,7 +78,8 @@ BEGIN
        WHERE NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
      ) AS unread
      FROM mail.webmail_members m JOIN mail.webmail_boxes other ON other.id=m.mailbox
-     LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder='inbox' AND x.deleted_at IS NULL
+     LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder IN ('inbox','archive') AND x.deleted_at IS NULL
+      AND public.webmail_inbox_item(history_boundary,x)
      LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=who
      WHERE other.organization=b.organization AND m.actor=who AND public.can_read_webmail(m.mailbox,who)
      GROUP BY m.mailbox
@@ -142,6 +151,8 @@ BEGIN
    UPDATE mail.webmail_items SET folder=CASE WHEN kind='draft' AND new_folder='inbox' THEN 'drafts' ELSE coalesce(new_folder,folder) END,
     trashed_at=CASE WHEN new_folder IS NULL THEN trashed_at WHEN new_folder='trash' THEN coalesce(trashed_at,clock_timestamp()) END,
     revision=revision+CASE WHEN kind='draft' AND new_folder IS NOT NULL THEN 1 ELSE 0 END,
+    workspace_folder_changed=workspace_folder_changed OR (new_folder IS NOT NULL AND
+     coalesce(content->'archivedSource'='true',false)),
     labels=CASE WHEN p_data ? 'labels' THEN ARRAY(SELECT jsonb_array_elements_text(p_data->'labels')) ELSE labels END
     WHERE mailbox=box AND id=ANY(ids);
   END IF;
