@@ -91,6 +91,7 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
   const [signature, setSignature] = useState(mailbox.signature ?? '');
   const [vacation, setVacation] = useState(mailbox.vacation ?? '');
   const [notify, setNotify] = useState(mailbox.notify);
+  const [extendedPreview, setExtendedPreview] = useState(mailbox.extendedPreview ?? false);
   const [folders, setFolders] = useState((mailbox.folders ?? []).join(', '));
   const [labels, setLabels] = useState((mailbox.labels ?? []).join(', '));
   const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
@@ -102,7 +103,7 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
     setStatus();
     try {
       const names = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
-      await api.call('settings', { mailboxId: mailbox.id, signature, notify,
+      await api.call('settings', { mailboxId: mailbox.id, signature, notify, extendedPreview,
         ...(mailbox.manage ? { folders: names(folders), labels: names(labels), rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)), vacation } : {}) });
       await change();
       setStatus(m.settingsSaved);
@@ -112,6 +113,8 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
   return <form className="panel settings" onSubmit={submit}><h2>{m.mailboxSettings()}</h2>
     <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
     <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
+    <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
+      onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>
     {mailbox.manage && <>
       <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
       <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>

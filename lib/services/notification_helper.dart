@@ -200,7 +200,7 @@ class NotificationHelper {
     OneSignal.Notifications.addClickListener((event) {
       final data = event.notification.additionalData;
       if (data?['kind'] == 'webmail_incoming') {
-        WebmailPushNavigation.capture(data!);
+        WebmailPushNavigation.capture(data!, actionId: event.result.actionId);
         return;
       }
       RouterService.navigateOccasionNoContext(NewsPage.ROUTE);

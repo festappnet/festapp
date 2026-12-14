@@ -1268,10 +1268,26 @@ try {
   }
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
   await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
+
+  const notificationReply = `&mailbox=${second.id}&message=${incoming.id}&action=reply`;
+  for (const platform of ['ios', 'android']) {
+    await embedded.goto(embeddedUrl(platform) + notificationReply);
+    await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+    const reply = embedded.locator('.thread-reply .draft-window');
+    await reply.locator('.tiptap').waitFor();
+    await reply.getByText('program@example.org', { exact: true }).waitFor();
+    assert.equal(await reply.getByText('koordinace@example.org', { exact: true }).count(), 0);
+  }
+  contextMailboxes = [first, { ...second, sendAs: [] }];
+  await embedded.goto(embeddedUrl('ios') + notificationReply);
+  await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
+
   contextMailboxes = [first];
-  await embedded.goto(embeddedUrl('android') + `&mailbox=${second.id}&message=${incoming.id}`);
+  await embedded.goto(embeddedUrl('android') + notificationReply);
   await embedded.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
   assert.equal(await embedded.getByRole('heading', { name: incoming.subject, exact: true }).count(), 0);
   contextMailboxes = [first, second];

@@ -8,7 +8,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id),false),
   'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
    WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
-  'notify',m.notify,'signature',m.signature,'manage',m.manage,'labels',b.labels,'folders',b.folders,
+  'notify',m.notify,'extendedPreview',m.extended_preview,'signature',m.signature,
+  'manage',m.manage,'labels',b.labels,'folders',b.folders,
   'rules',b.rules,'vacation',b.vacation)
  FROM mail.webmail_members m WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
 $$;

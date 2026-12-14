@@ -46,7 +46,10 @@ Deno.serve(async (req) => {
         return Response.json({error:"webmail_notification_configuration"},{status:503});
       }
       onesignalRestApiKey = config.api_key;
-      payload = await buildWebmailPush(record, config.app_id, onesignalRestApiKey);
+      payload = await buildWebmailPush(record, config.app_id, onesignalRestApiKey, fetch, {
+        minimumVersion: config.reply_min_app_version,
+        label: config.reply_label,
+      });
     } catch {
       return Response.json({error:"notification_audience_unavailable"},{status:503});
     }

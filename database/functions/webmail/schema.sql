@@ -41,7 +41,8 @@ CREATE TABLE mail.webmail_members (
  mailbox uuid NOT NULL REFERENCES mail.webmail_boxes ON DELETE CASCADE,
  actor uuid NOT NULL REFERENCES public.user_info(id) ON DELETE CASCADE,
  manage boolean NOT NULL DEFAULT false, send_as text[] NOT NULL DEFAULT '{}',
- notify boolean NOT NULL DEFAULT true, signature text NOT NULL DEFAULT '',
+ notify boolean NOT NULL DEFAULT true, extended_preview boolean NOT NULL DEFAULT false,
+ signature text NOT NULL DEFAULT '',
  PRIMARY KEY(mailbox,actor)
 );
 CREATE INDEX webmail_access ON mail.webmail_members(actor);
