@@ -2928,6 +2928,30 @@
           "public.webmail_directory_internal(bigint,text,integer,integer,uuid,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261214125600_email_delivery_status_timestamps.sql",
+      "active": true,
+      "header": "-- Show timestamps from the event that produced the displayed email status.",
+      "sources": [
+        "emails/email_reporting.sql",
+        "newsletter/reporting.sql"
+      ],
+      "selectors": {
+        "emails/email_reporting.sql": [
+          "email_reporting_state_at_internal",
+          "get_order_email_summaries",
+          "email_delivery_detail_internal"
+        ],
+        "newsletter/reporting.sql": [
+          "newsletter_delivery_page_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "emails/email_reporting.sql": [
+          "public.email_reporting_state_at_internal(public.email_messages,text)"
+        ]
+      }
     }
   ]
 }

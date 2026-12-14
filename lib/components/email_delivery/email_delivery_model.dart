@@ -10,6 +10,14 @@ import 'email_delivery_strings.dart';
 /// Redacted reporting metadata. Delivery history has no write operations.
 class EmailDeliveryModel implements ITrinaRowModel {
   static const reference = 'email_model';
+  static const _stateTimestampFields = {
+    'accepted': 'accepted_at',
+    'delivery': 'delivered_at',
+    'open': 'opened_at',
+    'click': 'clicked_at',
+    'bounce': 'bounced_at',
+    'complaint': 'complained_at',
+  };
   @override
   final Object id;
   final String messageId;
@@ -17,6 +25,7 @@ class EmailDeliveryModel implements ITrinaRowModel {
   final int? orderId;
   final String? orderSymbol;
   final DateTime? createdAt;
+  final DateTime? stateAt;
   final String kind;
   final String state;
   final String? lastError;
@@ -54,9 +63,15 @@ class EmailDeliveryModel implements ITrinaRowModel {
       messageId = json['message_id'] as String? ?? '',
       orderId = (json['order_id'] as num?)?.toInt(),
       orderSymbol = json['order_symbol'] as String?,
-      createdAt = json['created_at'] == null
-          ? null
-          : DateTime.parse(json['created_at'] as String),
+      createdAt = switch (json['created_at']) {
+        final String timestamp => DateTime.tryParse(timestamp),
+        _ => null,
+      },
+      stateAt = switch (json['state_at'] ??
+          json[_stateTimestampFields[json['state']]]) {
+        final String timestamp => DateTime.tryParse(timestamp),
+        _ => null,
+      },
       kind = json['message_kind'] as String,
       state = json['state'] as String;
 
@@ -104,11 +119,10 @@ class EmailDeliveryModel implements ITrinaRowModel {
     cells: {
       'id': TrinaCell(value: id),
       EshopColumnIds.ORDER_SYMBOL: TrinaCell(value: orderSymbol ?? ''),
-      'created_at': TrinaCell(
-        value: createdAt == null
+      'state_at': TrinaCell(
+        value: stateAt == null
             ? ''
-            : DateFormat('yyyy-MM-dd HH:mm')
-                  .format(createdAt!.toOccasionTime()),
+            : DateFormat('yyyy-MM-dd HH:mm').format(stateAt!.toOccasionTime()),
       ),
       'recipient': TrinaCell(value: recipient ?? ''),
       'activity': TrinaCell(

@@ -50,7 +50,13 @@ BEGIN
  cross_order:=pg_temp.bulk_test_mail(ids[1],'order_confirmation','accepted',1);
  UPDATE public.email_messages SET bounced_at=now()-interval '1 day' WHERE message_id=cross_order;
  root:=pg_temp.bulk_test_mail(ids[1],'order_tickets','accepted',2);
- UPDATE public.email_messages SET delivered_at=now(),opened_at=now() WHERE message_id=root;
+ UPDATE public.email_messages SET delivered_at=now()-interval '1 hour',opened_at=now() WHERE message_id=root;
+ INSERT INTO public.email_attempts(message_id,lease_token,state,created_at,began_at,finished_at)
+ VALUES(root,gen_random_uuid(),'accepted',now()-interval '2 hours',now()-interval '90 minutes',now()-interval '1 hour');
+ PERFORM assert_eq(public.get_order_email_summary(ids[1])#>'{messages,0,at}',to_jsonb(now()),'open status uses opening time');
+ PERFORM assert_eq(public.get_order_email_summary(ids[1])#>'{messages,1,at}',to_jsonb(now()-interval '1 day'),'bounce status uses bounce time');
+ PERFORM assert_eq(public.email_delivery_detail_internal((SELECT m FROM public.email_messages m WHERE message_id=root))#>'{attempts,0,at}',
+  to_jsonb(now()-interval '1 hour'),'accepted attempt uses completion time');
  -- An unresolved repair chain, later mutated into a stale delivery.
  root:=pg_temp.bulk_test_mail(ids[2],'order_tickets','accepted',3);
  UPDATE public.email_messages SET bounced_at=now()-interval '1 day' WHERE message_id=root;

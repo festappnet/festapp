@@ -25,10 +25,14 @@ BEGIN
  WITH matching AS MATERIALIZED (
   SELECT r.id,m.message_id,'newsletter'::text message_kind,recipient.address recipient,
    r.order_id,ord.order_symbol,
-   coalesce((
-    SELECT max(e.provider_time) FROM public.email_delivery_events e
-    WHERE e.message_id=m.message_id AND e.event_type=delivery.state
-   ),m.complained_at,m.bounced_at,m.clicked_at,m.opened_at,m.delivered_at,m.accepted_at,r.skipped_at,m.created_at,c.queued_at) created_at,
+   coalesce(provider_event.at,m.complained_at,m.bounced_at,m.clicked_at,m.opened_at,m.delivered_at,m.accepted_at,r.skipped_at,m.created_at,c.queued_at) created_at,
+   CASE delivery.state
+    WHEN 'skipped' THEN r.skipped_at
+    WHEN 'reject' THEN provider_event.at
+    WHEN 'rendering_failure' THEN provider_event.at
+    WHEN 'delay' THEN provider_event.at
+    ELSE public.email_reporting_state_at_internal(m,delivery.state)
+   END state_at,
    m.accepted_at,m.delivered_at,m.opened_at,m.clicked_at,m.bounced_at,m.complained_at,
    coalesce(m.tracking_policy,'disabled') tracking_policy,delivery.state
   FROM public.newsletter_recipients r
@@ -45,6 +49,10 @@ BEGIN
   ) frozen ON true
   CROSS JOIN LATERAL (SELECT coalesce(m.recipient,frozen.email) address) recipient
   CROSS JOIN LATERAL (SELECT public.newsletter_recipient_state_internal(c,r,m) state) delivery
+  LEFT JOIN LATERAL (
+   SELECT max(e.provider_time) at FROM public.email_delivery_events e
+   WHERE e.message_id=m.message_id AND e.event_type=delivery.state
+  ) provider_event ON true
   WHERE r.campaign_id=c.id AND NOT r.test AND (v_after IS NULL OR r.id>v_after)
    AND (v_state IS NULL OR delivery.state=v_state OR (v_state='open' AND m.opened_at IS NOT NULL)
     OR (v_state='click' AND m.clicked_at IS NOT NULL))

@@ -135,6 +135,80 @@ void main() {
   );
 
   testWidgets(
+    'order email history sorts messages and events by the actual timestamps',
+    (tester) async {
+      const created = '2026-12-12T06:46:22Z';
+      const opened = '2026-12-13T06:47:04Z';
+      const openedLabel = 'Zaznamenáno otevření';
+      await open(
+        tester,
+        EmailDeliveryTimeline(
+          occasionId: 71,
+          orderId: 42,
+          read: (name, args) async {
+            if (name == 'get_email_delivery_page') {
+              return [
+                {
+                  ...row(2, 'delivery', kind: 'order_confirmation'),
+                  'created_at': created,
+                },
+                {...row(1, 'open'), 'created_at': created, 'opened_at': opened},
+              ];
+            }
+            expect(name, 'get_email_delivery_detail');
+            return {
+              'message': {'state': 'open', 'opened_at': opened},
+              'attempts': [
+                {'state': 'not_accepted'},
+                {'state': 'accepted', 'at': '2026-12-13T06:47:01.845Z'},
+              ],
+              'events': [
+                {'type': 'open', 'at': opened},
+                {'type': 'delivery', 'at': '2026-12-13T06:47:02.587Z'},
+                {'type': 'send', 'at': '2026-12-13T07:47:01.671+01:00'},
+              ],
+            };
+          },
+        ),
+      );
+
+      expect(
+        find.textContaining('$openedLabel · 13. 12. 2026'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('12. 12. 2026'), findsNothing);
+      expect(
+        find.text(
+          'host@example.invalid · Doručeno poštovnímu serveru příjemce',
+        ),
+        findsOneWidget,
+      );
+      final reminder = find.text('Připomínka platby');
+      expect(
+        tester.getTopLeft(reminder).dy,
+        lessThan(tester.getTopLeft(find.text('Potvrzení objednávky')).dy),
+      );
+
+      await tester.tap(reminder);
+      await tester.pumpAndSettle();
+      expect(find.text(openedLabel), findsNothing);
+      expect(
+        find.textContaining('$openedLabel - 13. 12. 2026'),
+        findsOneWidget,
+      );
+      final detailRows = [
+        find.textContaining('Přijato poskytovatelem - '),
+        find.textContaining('Odesláno. Doručení zatím nepotvrzeno. - '),
+        find.textContaining('Doručeno poštovnímu serveru příjemce - '),
+        find.textContaining('$openedLabel - '),
+        find.text('Poskytovatel zprávu nepřijal'),
+      ];
+      final positions = detailRows.map((row) => tester.getTopLeft(row).dy);
+      expect(positions, orderedEquals(positions.toList()..sort()));
+    },
+  );
+
+  testWidgets(
     'superseded schedule remains reachable through an explicit message target',
     (tester) async {
       await open(

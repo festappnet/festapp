@@ -16,6 +16,14 @@ $$;
 REVOKE ALL ON FUNCTION public.email_reporting_state(public.email_messages) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.email_reporting_state(public.email_messages) TO service_role;
 
+CREATE OR REPLACE FUNCTION public.email_reporting_state_at_internal(m public.email_messages,p_state text)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
+ SELECT CASE p_state WHEN 'accepted' THEN m.accepted_at WHEN 'delivery' THEN m.delivered_at
+  WHEN 'open' THEN m.opened_at WHEN 'click' THEN m.clicked_at
+  WHEN 'bounce' THEN m.bounced_at WHEN 'complaint' THEN m.complained_at END;
+$$;
+REVOKE ALL ON FUNCTION public.email_reporting_state_at_internal(public.email_messages,text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Current issues are explicit provenance chains, independent of historical counts.
 -- This invoker helper is only reachable through authorized reporting functions.
 -- Batched provenance chains retain order and message-kind boundaries. Events
@@ -117,7 +125,8 @@ BEGIN
  WITH selected_orders AS MATERIALIZED (
   SELECT o.id FROM eshop.orders o WHERE o.id=ANY(p_orders) AND o.occasion=p_occasion
  ), messages AS MATERIALIZED (
-  SELECT m.*,public.email_reporting_state(m) reporting_state FROM public.email_messages m
+  SELECT m.*,s.reporting_state,public.email_reporting_state_at_internal(m,s.reporting_state) state_at
+  FROM public.email_messages m CROSS JOIN LATERAL (SELECT public.email_reporting_state(m) reporting_state) s
   WHERE m.order_id=ANY(p_orders) AND m.occasion=p_occasion AND m.workflow_state NOT IN ('cancelled','expired')
  ), current_issues AS MATERIALIZED (
   SELECT b.order_id,b.issues FROM public.order_email_current_issues_bulk(p_orders) b
@@ -129,7 +138,7 @@ BEGIN
   FROM messages m JOIN current_issues i USING(order_id)
  ), histories AS MATERIALIZED (
   SELECT n.order_id,count(*) FILTER(WHERE n.rank=0) attention_count,
-   jsonb_agg(jsonb_build_object('kind',n.message_kind,'state',n.reporting_state,'at',coalesce(n.delivered_at,n.accepted_at,n.created_at)) ORDER BY n.created_at DESC) messages
+   jsonb_agg(jsonb_build_object('kind',n.message_kind,'state',n.reporting_state,'at',n.state_at) ORDER BY n.created_at DESC) messages
   FROM ranked n GROUP BY n.order_id
  ), latest AS (
   SELECT DISTINCT ON (r.order_id) * FROM ranked r ORDER BY r.order_id,r.rank,r.created_at DESC,r.id DESC
@@ -137,7 +146,7 @@ BEGIN
  SELECT coalesce(jsonb_object_agg(o.id,CASE WHEN r.order_id IS NULL
   THEN jsonb_build_object('state','unavailable','messages','[]'::jsonb,'current_issues',i.issues,'loaded_at',now())
   ELSE jsonb_build_object('state',r.reporting_state,'kind',r.message_kind,'recipient',r.recipient,'message_id',r.message_id,
-   'at',coalesce(r.clicked_at,r.opened_at,r.delivered_at,r.accepted_at,r.created_at),'current_issues',i.issues,
+   'at',r.state_at,'current_issues',i.issues,
    'scheduled_at',r.target_time,'attention_count',h.attention_count,'loaded_at',now(),'messages',h.messages) END),'{}')
  INTO v_summary FROM selected_orders o JOIN current_issues i ON i.order_id=o.id
  LEFT JOIN latest r ON r.order_id=o.id LEFT JOIN histories h ON h.order_id=o.id;
@@ -190,7 +199,9 @@ GRANT EXECUTE ON FUNCTION public.get_email_delivery_page(bigint,bigint,integer,b
 CREATE OR REPLACE FUNCTION public.email_delivery_detail_internal(m public.email_messages) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('message',jsonb_build_object('id',m.message_id,'kind',m.message_kind,'recipient',m.recipient,'created_at',m.created_at,'state',public.email_reporting_state(m),'tracking_policy',m.tracking_policy,'opened_at',m.opened_at,'clicked_at',m.clicked_at,'post_action',m.post_action_state,'last_error',m.last_error,'provider_id',m.provider_message_id,'requested_by',m.data->>'requested_by'),
- 'attempts',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',attempt_id,'state',state,'at',created_at,'error',error_code,'provider_id',provider_message_id) ORDER BY created_at),'[]') FROM public.email_attempts WHERE message_id=m.message_id),
+ 'attempts',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',attempt_id,'state',state,'at',
+  CASE state WHEN 'preparing' THEN created_at WHEN 'sending' THEN began_at ELSE finished_at END,
+  'error',error_code,'provider_id',provider_message_id) ORDER BY created_at),'[]') FROM public.email_attempts WHERE message_id=m.message_id),
  'events',(SELECT coalesce(jsonb_agg(jsonb_build_object('type',event_type,'at',provider_time) ORDER BY provider_time),'[]') FROM (SELECT event_type,provider_time FROM public.email_delivery_events WHERE message_id=m.message_id ORDER BY provider_time DESC LIMIT 100) e));
 $$;
 REVOKE ALL ON FUNCTION public.email_delivery_detail_internal(public.email_messages) FROM PUBLIC,anon,authenticated,service_role;

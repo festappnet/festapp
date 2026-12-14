@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:fstapp/services/locale_date_time.dart';
 import 'package:fstapp/components/notification_center/notification_detail_target.dart';
 import 'package:fstapp/components/notification_center/notification_center_strings.dart';
@@ -299,8 +300,8 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
         else
           EshopColumns.orderSymbolColumn(),
         TrinaColumn(
-          title: CommonStrings.date,
-          field: 'created_at',
+          title: EmailDeliveryStrings.stateTime,
+          field: 'state_at',
           formatter: (value) => LocaleDateTime.dateTimeCell(
             value,
             Localizations.localeOf(context).toString(),
@@ -552,40 +553,72 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
   }
 }
 
-Widget emailDeliveryMessageContent(BuildContext context, Map result) => Column(
-  mainAxisSize: MainAxisSize.min,
-  crossAxisAlignment: CrossAxisAlignment.start,
-  children: [
-    if (result['message']?['state'] case final String state)
-      Text(EmailDeliveryStrings.state(state)),
-    Text(
-      EmailDeliveryStrings.state(
-        result['message']?['tracking_policy'] == 'disabled'
-            ? 'tracking_disabled'
-            : result['message']?['clicked_at'] != null
-            ? 'click'
-            : result['message']?['opened_at'] != null
-            ? 'open'
-            : 'not_observed',
+int _compareEmailTimes(
+  DateTime? first,
+  DateTime? second, {
+  bool newestFirst = false,
+}) {
+  if (first == null) return second == null ? 0 : 1;
+  if (second == null) return -1;
+  return newestFirst ? second.compareTo(first) : first.compareTo(second);
+}
+
+Widget emailDeliveryMessageContent(
+  BuildContext context,
+  Map result, {
+  bool showState = true,
+}) {
+  final message = result['message'];
+  final state = message?['state'] as String?;
+  final trackingState = message?['tracking_policy'] == 'disabled'
+      ? 'tracking_disabled'
+      : message?['clicked_at'] != null
+      ? 'click'
+      : message?['opened_at'] != null
+      ? 'open'
+      : 'not_observed';
+  final locale = Localizations.localeOf(context).toString();
+  final history = [
+    for (final attempt in (result['attempts'] as List? ?? []))
+      (
+        state: attempt['error'] == 'preparation_failed'
+            ? 'preparation_failed'
+            : attempt['state'].toString(),
+        at: DateTime.tryParse(attempt['at']?.toString() ?? ''),
+        error: attempt['error'] == 'preparation_failed'
+            ? null
+            : attempt['error']?.toString(),
       ),
-    ),
-    if (result['message']?['last_error'] == 'post_action_failed')
-      Text(EmailDeliveryStrings.state('post_action_failed')),
-    for (final entry in (result['attempts'] as List? ?? []))
-      if (entry['error'] == 'preparation_failed')
+    for (final event in (result['events'] as List? ?? []))
+      (
+        state: event['type'].toString(),
+        at: DateTime.tryParse(event['at']?.toString() ?? ''),
+        error: null,
+      ),
+  ];
+  mergeSort(history, compare: (a, b) => _compareEmailTimes(a.at, b.at));
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (showState && state != null) Text(EmailDeliveryStrings.state(state)),
+      if (trackingState != state)
+        Text(EmailDeliveryStrings.state(trackingState)),
+      if (message?['last_error'] == 'post_action_failed' &&
+          state != 'post_action_failed')
+        Text(EmailDeliveryStrings.state('post_action_failed')),
+      for (final entry in history)
         Text(
-          '${EmailDeliveryStrings.state('preparation_failed')} - ${LocaleDateTime.instant(entry['at'], Localizations.localeOf(context).toString())}',
-        )
-      else
-        Text(
-          '${EmailDeliveryStrings.state(entry['state'].toString())} - ${LocaleDateTime.instant(entry['at'], Localizations.localeOf(context).toString())}${entry['error'] == null ? '' : ' - ${entry['error']}'}',
+          [
+            EmailDeliveryStrings.state(entry.state),
+            if (entry.at != null)
+              LocaleDateTime.instant(entry.at, locale, seconds: true),
+            if (entry.error case final String error) error,
+          ].join(' - '),
         ),
-    for (final entry in (result['events'] as List? ?? []))
-      Text(
-        '${EmailDeliveryStrings.state(entry['type'].toString())} - ${LocaleDateTime.instant(entry['at'], Localizations.localeOf(context).toString())}',
-      ),
-  ],
-);
+    ],
+  );
+}
 
 /// Narrow order timeline. Pagination and state semantics use the reporting owner.
 class EmailDeliveryTimeline extends StatefulWidget {
@@ -628,6 +661,14 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
           .toList();
       if (visible.isEmpty)
         return Text(EmailDeliveryStrings.recovery('noMessages'));
+      mergeSort(
+        visible,
+        compare: (a, b) => _compareEmailTimes(
+          a.stateAt ?? a.createdAt,
+          b.stateAt ?? b.createdAt,
+          newestFirst: true,
+        ),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -645,23 +686,21 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
                 [
                   message.recipient ?? '',
                   EmailDeliveryStrings.state(message.state),
-                  if (message.createdAt != null)
+                  if (message.stateAt case final timestamp?)
                     LocaleDateTime.instant(
-                      message.createdAt!.toIso8601String(),
+                      timestamp.toIso8601String(),
                       Localizations.localeOf(context).toString(),
                     ),
                 ].where((v) => v.isNotEmpty).join(' · '),
               ),
               onExpansionChanged: (open) {
-                if (open)
-                  setState(
-                    () => _details.putIfAbsent(
-                      message.messageId,
-                      () => widget.read('get_email_delivery_detail', {
-                        'p_message': message.messageId,
-                      }),
-                    ),
-                  );
+                if (!open || _details.containsKey(message.messageId)) return;
+                final detail = widget.read('get_email_delivery_detail', {
+                  'p_message': message.messageId,
+                });
+                setState(() {
+                  _details[message.messageId] = detail;
+                });
               },
               children: [
                 FutureBuilder<dynamic>(
@@ -687,6 +726,7 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
                         ? emailDeliveryMessageContent(
                             context,
                             detail.data as Map,
+                            showState: false,
                           )
                         : const CircularProgressIndicator(),
                   ),
