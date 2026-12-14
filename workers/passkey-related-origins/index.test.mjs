@@ -6,6 +6,7 @@ const origin = 'https://auth.example';
 const path = '/.well-known/webauthn';
 const env = {
   RELYING_PARTY_ID: 'auth.example',
+  ASSOCIATION_ORIGIN: 'https://auth-example.pages.dev',
   RELATED_ORIGINS: JSON.stringify(['https://first.example', 'https://second.example']),
 };
 
@@ -31,7 +32,11 @@ test('rejects malformed or inexact configured origins', async () => {
 
 test('adds a credential association while preserving existing App Links', async (t) => {
   const existing = [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app' } }];
-  t.mock.method(globalThis, 'fetch', async () => Response.json(existing));
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, env.ASSOCIATION_ORIGIN + '/.well-known/assetlinks.json');
+    assert.equal(options.redirect, 'error');
+    return Response.json(existing);
+  });
   const fingerprint = Array(32).fill('AB').join(':');
   const assetUrl = origin + '/.well-known/assetlinks.json';
   const response = await worker.fetch(new Request(assetUrl), {
