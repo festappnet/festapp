@@ -273,13 +273,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final (agreementEnabled, writable) in [
-    (true, true),
-    (false, true),
-    (true, false),
+  for (final (agreementEnabled, writable, width) in [
+    (true, true, 380.0),
+    (true, true, 800.0),
+    (false, true, 380.0),
+    (true, false, 380.0),
   ]) {
     testWidgets(
-      'agreement action is visible in the order header with feature=$agreementEnabled and write=$writable',
+      'agreement action follows the customer overview link with feature=$agreementEnabled, write=$writable, width=$width',
       (tester) async {
         await open(
           tester,
@@ -287,17 +288,20 @@ void main() {
           ticketsEnabled: false,
           agreementEnabled: agreementEnabled,
           writable: writable,
-          size: const Size(380, 1000),
+          size: Size(width, 1000),
         );
 
-        final action = find.widgetWithText(TextButton, 'Stáhnout smlouvu');
+        final action = find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == 'Stáhnout smlouvu',
+        );
         if (agreementEnabled && writable) {
-          expect(action, findsOneWidget);
-          expect(tester.widget<TextButton>(action).onPressed, isNotNull);
-          expect(
-            tester.getBottomLeft(action).dy,
-            lessThanOrEqualTo(tester.getTopLeft(find.byType(TabBar)).dy),
+          final overview = find.byWidgetPredicate(
+            (widget) => widget is IconButton && widget.tooltip == 'Zákaznický přehled',
           );
+          expect(action, findsOneWidget);
+          expect(tester.widget<IconButton>(action).onPressed, isNotNull);
+          expect(tester.getTopLeft(action).dx, tester.getTopRight(overview).dx);
+          expect(tester.getCenter(action).dy, tester.getCenter(overview).dy);
         } else {
           expect(action, findsNothing);
         }

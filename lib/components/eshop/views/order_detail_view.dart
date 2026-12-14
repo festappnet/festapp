@@ -1327,6 +1327,16 @@ class _OrderDetailViewState extends State<OrderDetailView>
                           alignment: Alignment.center,
                           icon: const Icon(Icons.open_in_new, size: 16),
                         );
+                        final orderLinks = [
+                          customerOverview,
+                          if (showAgreement)
+                            OrderAgreementDownloadButton(
+                              key: ValueKey(c.orderId),
+                              orderId: c.orderId,
+                              orderSymbol: d.model.orderSymbol,
+                              enabled: !c.busy && !c.stale,
+                            ),
+                        ];
                         final closeAction = IconButton(
                           constraints: const BoxConstraints(
                             minWidth: 44,
@@ -1369,7 +1379,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                       style: titleStyle,
                                     ),
                                   ),
-                                  customerOverview,
+                                  ...orderLinks,
                                 ],
                               ),
                             ] else
@@ -1385,7 +1395,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                             style: titleStyle,
                                           ),
                                         ),
-                                        customerOverview,
+                                        ...orderLinks,
                                       ],
                                     ),
                                   ),
@@ -1421,8 +1431,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   ),
                                   if ((d.canWrite &&
                                           d.model.allows('cancel')) ||
-                                      d.model.isWaitlisted ||
-                                      showAgreement)
+                                      d.model.isWaitlisted)
                                     Wrap(
                                       alignment: WrapAlignment.end,
                                       crossAxisAlignment:
@@ -1430,13 +1439,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                       spacing: 4,
                                       runSpacing: 4,
                                       children: [
-                                        if (showAgreement)
-                                          OrderAgreementDownloadButton(
-                                            key: ValueKey(c.orderId),
-                                            orderId: c.orderId,
-                                            orderSymbol: d.model.orderSymbol,
-                                            enabled: !c.busy && !c.stale,
-                                          ),
                                         if (d.canWrite &&
                                             d.model.allows('cancel'))
                                           TextButton.icon(

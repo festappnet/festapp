@@ -51,7 +51,6 @@ import 'views/order_history_dialog.dart';
 import 'views/order_agreement_download_button.dart';
 import 'views/order_state_display.dart';
 import 'views/order_state_cell.dart';
-import 'package:fstapp/components/features/features_strings.dart';
 import 'views/payment_operation_flow.dart';
 import 'payment_operation_strings.dart';
 
@@ -852,13 +851,13 @@ class EshopColumns {
         ],
         EshopColumnIds.ORDER_CONTRACT_DOWNLOAD: [
           TrinaColumn(
-            title: FeaturesStrings.contractTitle,
+            title: '',
             field: EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
             type: TrinaColumnType.text(),
             readOnly: true,
             enableEditingMode: false,
             enableSorting: false,
-            width: 110,
+            width: 60,
             renderer: (rendererContext) {
               final cells = rendererContext.row.cells;
               final orderId = cells[EshopColumnIds.ORDER_ID]!.value as int;
@@ -867,7 +866,6 @@ class EshopColumns {
                 orderId: orderId,
                 orderSymbol:
                     cells[EshopColumnIds.ORDER_SYMBOL]?.value?.toString(),
-                iconOnly: true,
               );
             },
           ),
