@@ -144,6 +144,12 @@ Po přechodu doručí Cloudflare nové zprávy přímo do příslušných schrá
 
 AV pošta počítá ročník 2027 od 1. září 2026 místního času. Aktuální příchozí zprávy jsou v Doručených. Minulé ročníky zobrazují běžnou poštu před nastavenou hranicí včetně odeslaných zpráv. Veškerá pošta nabízí společný pohled. Složky a stav importovaných originálů zůstávají zachované. Do Doručených řadíme také novější importované příspěvky ze skupin, které uživatel nepřesunul a které nečekají na moderaci. Organizace může hranici změnit v administraci.
 
+#### Úprava navigace po předchozích změnách
+
+V hlavní navigaci sloučit **Doručené**, **Minulé ročníky** a **Veškerou poštu** do jednoho výchozího pohledu **Doručené**. Bez nastaveného období zobrazit všechny doručené zprávy bez ohledu na ročník. Filtr **Období** nabídne aktuální ročník, minulé ročníky a vlastní rozsah. Hranici ročníku dál určuje konfigurace organizace. Aktivní období ukázat přímo na ovládacím prvku a umožnit ho jedním krokem zrušit.
+
+U dříve uložených pohledů a odkazů ověřit, že historické zprávy vedou do společného pohledu se správným obdobím. Změna nesmí přepisovat složku, datum, štítky ani stav zprávy. Ověřit přístup k importované historii a čitelnost na mobilu i desktopu. Tuto úpravu implementovat po dokončení dříve zadaných změn.
+
 ## Datové a provozní záruky
 
 ### Organizace a přístup
