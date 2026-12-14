@@ -5,7 +5,8 @@ import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicke
 import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
-import { Admin, MailboxSettings } from './Admin';
+import { Admin } from './Admin';
+import { MailboxSettings } from './MailboxSettings';
 import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
@@ -594,8 +595,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         {value === 'inbox' && <span id={inboxUnreadId}><UnreadCount count={mailboxCounts?.counts?.get(mailbox.id)}
           unavailable={mailboxCounts?.unavailable} /></span>}
       </button>)}</nav>}
-      <nav className="settings-links">{mailbox && <button onClick={() => { setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
-      {organization?.admin && <button onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
+      <nav className="settings-links">{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
+      {organization?.admin && <button aria-current={view === 'admin' ? 'page' : undefined} onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
     <main ref={workspace} className="workspace" tabIndex={0} inert={modalCompose || undefined}>
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}

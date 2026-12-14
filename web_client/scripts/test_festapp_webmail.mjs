@@ -15,7 +15,8 @@ const token = makeToken('aal1');
 const verifiedToken = makeToken('aal2');
 const factor = { id: crypto.randomUUID(), factor_type: 'totp', status: 'verified' };
 const challengeId = crypto.randomUUID();
-const mailbox = (id, name, address) => ({ id, name, address, organization: 8, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
+const writes = [];
+const mailbox = (id, name, address) => ({ id, name, address, organization: 8, extendedPreview: false, unreadDigest: true, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = { ...mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org'), labels: ['Program'] };
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
@@ -245,7 +246,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -257,7 +258,12 @@ const server = createServer(async (request, response) => {
           (token) => fold(`${contact.name || ''} ${contact.email}`).includes(token),
         )));
       }
-      if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
+      if (['settings', 'configure', 'mailbox'].includes(action)) {
+        writes.push({ action, data });
+        return json(response, { ok: true });
+      }
+      if (action === 'admin') return json(response, { domains: [{ domain: 'example.org', receive: true, send: true }],
+        mailboxes: [first, second].map((item) => ({ ...item, members: assignedUser.mailboxes.filter((box) => box.id === item.id) })) });
       if (action === 'organization_users') {
         assert.equal(data.organization, 8);
         const directory = [assignedUser, ownUser, ...Array.from({ length: 29 }, (_, index) => ({
@@ -267,7 +273,8 @@ const server = createServer(async (request, response) => {
         return json(response, directory.slice(offset, offset + data.limit).map((row) => ({ ...row, total: directory.length })));
       }
       if (action === 'user_mailboxes') {
-        if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
+        if (data.userId !== memberId || data.organization !== 8) return json(response, { error: 'wrong_scope' }, 409);
+        if (data.expectedRevision !== assignedUser.revision) return json(response, { message: 'webmail_revision_conflict' }, 409);
         assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
           mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
         return json(response, assignedUser);
@@ -1259,7 +1266,59 @@ try {
       assert.ok(scheduledMail.html.includes(`cid:${file.cid}`));
     }
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    const settingsShot = async (label) => {
+      const section = page.locator('.settings');
+      assert.ok(await section.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), label);
+      if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${label}-${desktop ? 'desktop' : 'mobil'}.png`) });
+    };
+    await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+    const personal = page.locator('.mailbox-settings');
+    await personal.getByLabel('Podpis').fill('Jana');
+    await personal.getByLabel('Delší úryvek').check();
+    await settingsShot('moje-nastaveni');
+    await personal.getByRole('button', { name: 'Pro všechny' }).click();
+    await personal.getByText('V druhé části máte neuložené změny.').waitFor();
+    await personal.getByLabel('Vlastní složky').fill('Hosté');
+    await personal.getByRole('button', { name: 'Uložit nastavení' }).click();
+    await personal.getByText(/Nastavení je uložené/).waitFor();
+    assert.deepEqual(writes.at(-1).data.folders, ['Hosté']);
+    assert.ok(!('signature' in writes.at(-1).data));
+    await personal.getByRole('button', { name: 'Moje nastavení' }).click();
+    await personal.getByRole('button', { name: 'Uložit nastavení' }).click();
+    await personal.getByText(/Nastavení je uložené/).waitFor();
+    assert.equal(writes.at(-1).data.signature, 'Jana');
+    assert.equal(writes.at(-1).data.extendedPreview, true);
+    assert.ok(!('folders' in writes.at(-1).data));
+    if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
     await page.getByRole('button', { name: 'Správa pošty' }).click();
+    const admin = page.locator('.admin-settings');
+    await admin.getByRole('button', { name: 'Upravit schránku Registrace' }).waitFor();
+    await settingsShot('schranky');
+    await admin.getByRole('searchbox').fill('prednasky');
+    assert.equal(await admin.locator('.settings-list li').count(), 1);
+    await admin.getByRole('button', { name: 'Upravit schránku Přednášky' }).click();
+    await admin.getByRole('textbox', { name: /Aliasy/ }).fill('hoste@example.org');
+    await admin.getByRole('button', { name: 'Uložit schránku' }).click();
+    await admin.getByRole('button', { name: 'Přidělit přístup' }).waitFor();
+    assert.deepEqual(writes.at(-1).data.aliases, ['hoste@example.org']);
+    assert.equal(writes.at(-1).data.id, second.id);
+    await admin.getByRole('button', { name: 'Založit schránku' }).click();
+    await admin.getByLabel('Název', { exact: true }).fill('Hosté');
+    await admin.getByLabel('Adresa', { exact: true }).fill('hoste@example.org');
+    await admin.getByRole('button', { name: 'Založit schránku' }).click();
+    await admin.getByRole('button', { name: 'Přidělit přístup' }).waitFor();
+    assert.equal(writes.at(-1).data.id, undefined);
+    assert.equal(writes.at(-1).data.name, 'Hosté');
+    await admin.getByRole('button', { name: 'Provoz pošty' }).click();
+    await admin.getByLabel('Nejkratší odstup').fill('36');
+    await admin.getByRole('button', { name: 'Uložit intervaly' }).click();
+    await admin.getByText('Nastavení je uložené.').waitFor();
+    assert.equal(writes.at(-1).data.digestIntervalHours, 36);
+    await settingsShot('provoz');
+    await admin.getByRole('button', { name: 'Přístupy', exact: true }).click();
+    await admin.getByText('Žádný účet s přístupem.').waitFor();
+    assert.equal(await admin.getByRole('row').count(), 0);
+    await admin.getByRole('button', { name: 'Adresář organizace' }).click();
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
@@ -1274,6 +1333,7 @@ try {
     await directory.getByText('Uživatelé 1-1 z 1').waitFor();
     await directory.getByRole('button', { name: 'Zrušit hledání' }).click();
     await directory.getByText('Uživatelé 1-30 z 31').waitFor();
+    await directory.getByText('Další možnosti', { exact: true }).click();
     await page.getByRole('button', { name: 'Přidat všechny schránky sobě' }).click();
     const selfEditor = page.locator('.grant-editor');
     await selfEditor.getByRole('heading', { name: /Petr Dvořák/ }).waitFor();
@@ -1282,6 +1342,14 @@ try {
     await selfEditor.getByRole('button', { name: 'Zrušit', exact: true }).click();
     await row.getByRole('button', { name: 'Upravit schránky uživatele Jana Nováková' }).click();
     await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    // A concurrent edit must not be overwritten. Reload the exact account before retrying.
+    assignedUser = { ...assignedUser, revision: assignedUser.revision + '-concurrent' };
+    await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
+    await selfEditor.getByRole('alert').filter({ hasText: 'Oprávnění mezitím' }).waitFor();
+    assert.equal(assignedUser.mailboxes.length, 0);
+    await selfEditor.getByRole('button', { name: 'Načíst aktuální stav' }).click();
+    await selfEditor.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
+    await settingsShot('opravneni');
     const firstGrant = page.getByRole('group', { name: /Registrace/ }).getByLabel('Přístup ke zprávám');
     const assigned = page.getByRole('group', { name: /Přednášky/ });
     assert.equal(await firstGrant.isChecked(), true);
@@ -1293,6 +1361,10 @@ try {
     await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
     await row.getByText(second.address, { exact: true }).waitFor();
     await row.getByText('Má přístup', { exact: true }).waitFor();
+    await directory.getByRole('button', { name: 'S přístupem', exact: true }).click();
+    await row.getByText('Zprávy · Odesílání', { exact: true }).waitFor();
+    await settingsShot('pristupy');
+    assert.equal(await directory.locator('tbody tr').count(), 1);
     assert.equal(await directory.getByText('Má přístup', { exact: true }).count(), 1);
     assert.deepEqual(new Set(assignedUser.mailboxes.map((item) => item.id)), new Set([first.id, second.id]));
     assert.deepEqual(assignedUser.mailboxes.find((item) => item.id === second.id).sendAs, [second.address]);
@@ -1478,6 +1550,7 @@ try {
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
   await mail.getByRole('button', { name: 'Správa pošty' }).click();
+  await mail.locator('.admin-settings').getByRole('button', { name: 'Přístupy', exact: true }).click();
   const noticeRow = mail.getByRole('row').filter({ hasText: 'Jana Nováková' });
   await noticeRow.getByRole('button', { name: 'Náhled oznámení' }).click();
   const notice = mail.getByRole('region', { name: 'Náhled oznámení' });

@@ -1,0 +1,89 @@
+import { useState, type FormEvent } from 'react';
+import { useNotice } from './notice';
+import { m } from './paraglide/messages.js';
+import type { MailApi, Mailbox, Rule } from './api';
+import { SettingsNav } from './SettingsNav';
+import { AppVersion } from './AppVersion';
+
+export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbox: Mailbox; change: () => Promise<void> }) {
+  const [signature, setSignature] = useState(mailbox.signature ?? '');
+  const [vacation, setVacation] = useState(mailbox.vacation ?? '');
+  const [notify, setNotify] = useState(mailbox.notify);
+  const [unreadDigest, setUnreadDigest] = useState(mailbox.unreadDigest);
+  const supportsExtendedPreview = typeof mailbox.extendedPreview === 'boolean';
+  const [extendedPreview, setExtendedPreview] = useState(mailbox.extendedPreview ?? false);
+  const [folders, setFolders] = useState((mailbox.folders ?? []).join(', '));
+  const [labels, setLabels] = useState((mailbox.labels ?? []).join(', '));
+  const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
+  const [status, setStatus, reportStatus] = useNotice();
+  const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<'personal' | 'shared'>('personal');
+  const shared = scope === 'shared' && mailbox.manage;
+  const [dirty, setDirty] = useState({ personal: false, shared: false });
+  function markDirty() {
+    setStatus();
+    setDirty((previous) => ({ ...previous, [scope]: true }));
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setStatus();
+    try {
+      const names = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
+      // Never rewrite another manager's shared settings when saving a personal preference.
+      const fields = shared ? {
+        folders: names(folders), labels: names(labels),
+        rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)),
+        ...(vacation !== mailbox.vacation ? { vacation } : {}),
+      } : {
+        signature, notify,
+        ...(typeof unreadDigest === 'boolean' && unreadDigest !== mailbox.unreadDigest ? { unreadDigest } : {}),
+        ...(supportsExtendedPreview ? { extendedPreview } : {}),
+      };
+      await api.call('settings', { mailboxId: mailbox.id, ...fields });
+      setDirty((previous) => ({ ...previous, [scope]: false }));
+      await change();
+      setStatus(m.settingsSaved);
+    } catch (reason) { reportStatus(reason); }
+    finally { setBusy(false); }
+  }
+  return <form className="panel settings mailbox-settings" aria-label={m.mailboxSettings()} onSubmit={submit} onChange={markDirty}>
+    <SettingsNav title={m.mailboxSettings()} context={mailbox.address}
+      sections={mailbox.manage ? [['personal', m.personalMailboxSettings()], ['shared', m.sharedMailboxSettings()]] : []}
+      value={shared ? 'shared' : 'personal'} disabled={busy} select={(next) => { setScope(next); setStatus(); }} />
+    {!shared ? <section className="settings-content" aria-label={m.personalMailboxSettings()}>
+      <p className="help">{m.myMailboxHelp()}</p>
+      <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
+      <fieldset><legend>{m.mailAlertPreferences()}</legend>
+      <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
+      {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
+        onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>}
+      </fieldset>
+      {typeof unreadDigest === 'boolean' && <fieldset><legend>{m.mailDigest()}</legend>
+        <label className="check"><input type="checkbox" checked={unreadDigest}
+          onChange={(event) => setUnreadDigest(event.target.checked)} />{m.unreadDigest()}</label>
+      </fieldset>}
+    </section> : <section className="settings-content" aria-label={m.sharedMailboxSettings()}>
+      <p className="help">{m.sharedMailboxHelp()}</p>
+      <h2>{m.mailFolderLabels()}</h2>
+      <div className="mailbox-folders">
+        <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
+        <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
+      </div>
+      <fieldset><legend>{m.rules()}</legend>{rules.map((rule, index) => {
+        const changeRule = (replacement: Partial<Rule>) => setRules(rules.map((item, at) => at === index ? { ...item, ...replacement } : item));
+        return <div key={index} className="rule"><label>{m.field()}<select value={rule.field} onChange={(event) => changeRule({ field: event.target.value as Rule['field'] })}><option value="from">{m.from()}</option><option value="subject">{m.subject()}</option></select></label>
+          <label>{m.contains()}<input value={rule.contains} onChange={(event) => changeRule({ contains: event.target.value })} /></label>
+          <label>{m.moveTo()}<input value={rule.folder ?? ''} onChange={(event) => changeRule({ folder: event.target.value })} /></label>
+          <label>{m.addLabel()}<input value={rule.label ?? ''} onChange={(event) => changeRule({ label: event.target.value })} /></label>
+          <button type="button" onClick={() => { markDirty(); setRules(rules.filter((_, at) => at !== index)); }}>{m.removeRule()}</button></div>;
+      })}<button type="button" onClick={() => { markDirty(); setRules([...rules, { field: 'from', contains: '' }]); }}>{m.addRule()}</button></fieldset>
+      <label>{m.autoReply()}<textarea value={vacation} onChange={(event) => setVacation(event.target.value)} /></label>
+    </section>}
+    <AppVersion organization={mailbox.organization} />
+    <footer>
+      <output aria-live="polite">{status} {dirty[shared ? 'personal' : 'shared'] && m.sectionDraft()}</output>
+      <button type="submit" className="primary" disabled={busy}>{busy ? m.saving() : m.saveSettings()}</button>
+    </footer>
+  </form>;
+}

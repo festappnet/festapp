@@ -125,7 +125,7 @@ Otevřený seznam zpráv a zobrazené vlákno se v popředí automaticky aktuali
 
 V běžném webovém Festappu nabídnout tlačítko Pošta pouze přihlášeným uživatelům s přístupem k povolené schránce. Otevřít nakonfigurovanou subdoménu Pošty ve stejné ověřené relaci včetně stávajícího ověření účtu. Původní okno Festappu spravuje obnovu relace a předává krátkodobý přístupový token pouze ověřené kartě Pošty. Ověřit přechod bez zadávání hesla, odmítnutí jiného původu a odpojení po odhlášení nebo změně účtu.
 
-Stávající webová administrace organizace má sekci Pošta. Oprávněný správce v ní zapíná službu a otevře přehled Uživatelé a jejich schránky pro stejnou organizaci. Přehled je tabulka s vyhledáváním, se sloupcem E-mailové schránky a úpravou po uživatelích. Najednou lze přiřadit více schránek, odděleně nastavit čtení, správu a odesílání jako konkrétní adresy či aliasy. Změny jsou atomické a auditované. Při souběžné úpravě dbá editor na revizi a správce načte aktuální stav před dalším uložením. Stejná správa je použitelná na úzkém mobilním displeji.
+Stávající webová administrace organizace má sekci Pošta. Oprávněný správce v ní zapíná službu a otevře Správu pošty pro stejnou organizaci. Přehled přidělených schránek najde v části Přístupy. Přehled je tabulka s vyhledáváním, se sloupcem E-mailové schránky a úpravou po uživatelích. Najednou lze přiřadit více schránek, odděleně nastavit čtení, správu a odesílání jako konkrétní adresy či aliasy. Změny jsou atomické a auditované. Při souběžné úpravě dbá editor na revizi a správce načte aktuální stav před dalším uložením. Stejná správa je použitelná na úzkém mobilním displeji.
 
 `WEBMAIL_ENABLED` v `automation/project.conf` je ve výchozím stavu vypnutý a přenáší se z konkrétní tenant větve do stávající webové administrace. Samostatný releasový příkaz se na vypnuté větvi ukončí před instalací závislostí nebo buildem Expo. Při zapnuté větvi ještě ověří autoritativní povolení organizace v databázi, původ tenant větve a kanonickou CI bránu. Vypnutá organizace se z buildu i nasazení vynechá. Existující ticketingový frontend má vlastní build.
 
@@ -190,6 +190,12 @@ Správa ukládání zahrne kvóty, retenční pravidla, vyprazdňování koše, 
 4. Ve světlém režimu ověřit dlouhý seznam, otevření a návrat, záhlaví a boční panel při posouvání, stránkování, filtry, přílohy a souběžné koncepty. Zachytit desktop a mobil s českými ukázkovými daty.
 
 Rozložení patří do sdíleného webmailu. Adresu webmailu, značku a případná odlišná nastavení dodá organizace svojí konfigurací. Příchozí zprávy směruje Cloudflare podle SMTP adresáta do odpovídající schránky a odeslané zprávy obsluhuje společná fronta Amazon SES. Přechod hlavní domény Velehradu se řídí ověřením popsaným výše.
+
+## Rozdělení nastavení podle rozsahu
+
+Nastavení schránky ukáže její adresu. Osobní volby a společné nastavení správců mají oddělené formuláře s vlastním uložením. Přepnutí zachová rozepsané hodnoty. Uložení podpisu neodešle pravidla ani automatickou odpověď. Souhrn nepřečtených zpráv je osobní volba pro celou organizaci.
+
+Správa pošty uvede název organizace a nabídne Schránky, Přístupy a Provoz pošty. Úprava schránky, změna oprávnění a náhled oznámení vždy nahradí seznam. Výchozí přehled přístupů zobrazuje účty s přidělenou schránkou. Využívá řazení podle přístupu před stránkováním v databázi. Adresář organizace zahrnuje i další účty a sám o sobě nedokládá účast v konkrétním ročníku. Správce před uložením ověří správný účet a rozsah oprávnění.
 
 ## Zpřístupnění schránek
 
