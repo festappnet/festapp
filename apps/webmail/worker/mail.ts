@@ -69,6 +69,8 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
   const singleParent = parents.length === 1 && parents[0].value.trim() === headers.inReplyTo;
   return { ...headers, recipient, digest: identity, attachments,
     singleParent: singleParent && !mime.headers.some(({ key }) => key === 'references'),
+    digestEligible: envelopeFrom.includes('@') && !automatedMail(mime.headers, headers.from) &&
+      !mime.headers.some(({ key, value }) => key === 'x-spam-flag' && /^yes/i.test(value.trim())),
     autoReplyAllowed: mayAutoReply(mime.headers, envelopeFrom, headers.from),
     date: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : new Date().toISOString() };
 }
@@ -76,10 +78,17 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
 
 export function mayAutoReply(headers: Array<{ key: string; value: string }>, envelopeFrom: string, from: string) {
   if (!envelopeFrom.includes('@') || envelopeFrom.toLowerCase() !== from.toLowerCase()) return false;
-  if (/^(mailer-daemon|postmaster|no[-_.]?reply)@/i.test(from)) return false;
-  if (headers.some(({ key, value }) => key.startsWith('list-') || key === 'x-auto-response-suppress' ||
+  if (automatedMail(headers, from)) return false;
+  return authenticatedSender(headers);
+}
+
+function automatedMail(headers: Array<{ key: string; value: string }>, from: string) {
+  return /^(mailer-daemon|postmaster|no[-_.]?reply)@/i.test(from) || headers.some(({ key, value }) => key.startsWith('list-') || key === 'x-auto-response-suppress' ||
     (key === 'auto-submitted' && value.trim().toLowerCase() !== 'no') ||
-    (key === 'precedence' && /^(bulk|list|junk)$/i.test(value.trim())))) return false;
+    (key === 'precedence' && /^(bulk|list|junk)$/i.test(value.trim())));
+}
+
+function authenticatedSender(headers: Array<{ key: string; value: string }>) {
   const first = headers.find(({ key }) => key === 'authentication-results')?.value;
   if (!first) return false;
   // Match a conservative subset of RFC 8601. Treat unsupported syntax as unavailable.

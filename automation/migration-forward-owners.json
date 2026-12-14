@@ -2728,7 +2728,6 @@
     },
     {
       "migration": "20261214123500_webmail_transport_status.sql",
-      "active": true,
       "header": "-- Show when a mailbox has no address with mail transport enabled.",
       "sources": [
         "webmail/projections.sql"
@@ -2737,11 +2736,12 @@
         "webmail/projections.sql": [
           "webmail_box_internal"
         ]
-      }
+      },
+      "sha256": "162444a5a246a85cc9e177061e6513be3bcbef5e88f0151ce0ecf3bc8b209213",
+      "checkSources": true
     },
     {
       "migration": "20261214123900_webmail_reply_references.sql",
-      "active": true,
       "header": "-- Preserve parsed reply ancestry for new inbound messages and Workspace imports.",
       "sources": [
         "webmail/transport.sql",
@@ -2771,15 +2771,65 @@
         "webmail/delivery.sql": [
           "public.get_webmail_render_context(uuid,uuid)"
         ]
-      }
+      },
+      "sha256": "1e2d1123ca17e2354b54d8517db5aafc1f0ef0d008b46a7979da2f04647e5a44",
+      "checkSources": true
     },
     {
       "migration": "20261214124000_webmail_sender_profile.sql",
-      "active": true,
       "header": "-- Resolve sender profiles within authorized events and exclude automatic replies from Sent.",
       "sources": [
         "webmail/rpc.sql"
-      ]
+      ],
+      "sha256": "31a346651b382242d8d2244d07daeed64de8f99d5f0e1bb7e1154dd74bf263ca",
+      "checkSources": true
+    },
+    {
+      "migration": "20261214125000_webmail_unread_digest.sql",
+      "active": true,
+      "header": "-- Optional tenant-scoped summaries for unread live mail. No tenant activation.",
+      "sources": [
+        "webmail/unread_digest.sql",
+        "webmail/projections.sql",
+        "webmail/transport.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql",
+        "emails/email_queue.sql",
+        "emails/email_reporting.sql",
+        "notification_center/email.sql",
+        "organizer_email/order_delivery.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/manage.sql": [
+          "webmail_admin_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "emails/email_queue.sql": [
+          "enqueue_email",
+          "email_intent_valid",
+          "recover_email_delivery"
+        ],
+        "emails/email_reporting.sql": [
+          "get_email_delivery_page",
+          "get_email_delivery_detail",
+          "get_email_delivery_overview"
+        ],
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ],
+        "organizer_email/order_delivery.sql": [
+          "get_organizer_order_email_sender",
+          "record_organizer_order_sender_attempt"
+        ]
+      }
     }
   ]
 }

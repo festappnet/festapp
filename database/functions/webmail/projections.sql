@@ -8,6 +8,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id),false),
   'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
    WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
+  'unreadDigest',(SELECT coalesce(p.enabled,true) FROM mail.webmail_digest_config c
+    LEFT JOIN mail.webmail_digest_profiles p ON p.organization=c.organization AND p.actor=p_actor
+    WHERE c.organization=b.organization AND c.started_at<=statement_timestamp()),
   'notify',m.notify,'extendedPreview',m.extended_preview,'signature',m.signature,
   'manage',m.manage,'labels',b.labels,'folders',b.folders,
   'rules',b.rules,'vacation',b.vacation)

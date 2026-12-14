@@ -15,7 +15,7 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>12
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>15
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;

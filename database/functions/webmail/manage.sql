@@ -33,9 +33,16 @@ BEGIN
   UPDATE mail.webmail_settings SET enabled=coalesce((p_data->>'enabled')::boolean,enabled),
    history_cutoff=CASE WHEN p_data ? 'historyCutoff' THEN (p_data->>'historyCutoff')::timestamptz ELSE history_cutoff END,
    receive=coalesce((p_data->>'receive')::boolean,receive),mobile_ios=coalesce((p_data->>'mobileIos')::boolean,mobile_ios),
+   digest_age_hours=coalesce((p_data->>'digestAgeHours')::integer,digest_age_hours),
+   digest_interval_hours=coalesce((p_data->>'digestIntervalHours')::integer,digest_interval_hours),
    trash_retention_days=coalesce((p_data->>'trashRetentionDays')::int,trash_retention_days),
    mailbox_quota_bytes=coalesce((p_data->>'mailboxQuotaBytes')::bigint,mailbox_quota_bytes),
    mobile_android=coalesce((p_data->>'mobileAndroid')::boolean,mobile_android) WHERE organization=org;
+  IF p_data ?| ARRAY['digestAgeHours','digestIntervalHours'] THEN
+   -- Re-evaluate the oldest pending receipt against the new thresholds on the next tick.
+   UPDATE mail.webmail_digest_profiles SET due_at=statement_timestamp()
+    WHERE organization=org AND due_at IS NOT NULL;
+  END IF;
   IF (p_data->>'enabled')::boolean IS FALSE THEN
    -- Sending/unknown attempts must finish or reconcile under the normal SES fence.
    UPDATE public.email_attempts a SET state='cancelled',finished_at=clock_timestamp(),error_code='webmail_disabled'

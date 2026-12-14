@@ -32,6 +32,7 @@ import { getTicketOrderUpdateTemplate } from "../send-email/getTicketOrderUpdate
 import { getTicketOrderStornoTemplate } from "../send-email/getTicketOrderStornoTemplate.ts";
 import { safeClickTracking } from "./emailTracking.ts";
 import { emailRpc } from "./emailQueueClient.ts";
+import { renderWebmailDigest } from "./webmailDigest.ts";
 import { renderWebmail } from "./webmailDelivery.ts";
 import { renderWaitlistEmail } from "./waitlistEmailRenderer.ts";
 export type EmailRow = {
@@ -132,6 +133,13 @@ export async function renderQueuedEmail(
   input: EmailRow,
   buyerContextRpc = emailRpc,
 ): Promise<{ prepared: PreparedEmail; postAction: Record<string, unknown> }> {
+  if (input.message_kind === "webmail_unread_digest") {
+    const current = await buyerContextRpc("get_organizer_order_email_sender", {
+      p_message: input.message_id, p_token: input.lease_token,
+    });
+    if (!input.recipient_user || !current?.sender || !input.organization) throw new Error("webmail_digest_unavailable");
+    return { prepared: renderWebmailDigest(input.data, input.organization, input.recipient, current.sender), postAction: {} };
+  }
   if (input.message_kind === "webmail") {
     const context = await buyerContextRpc("get_webmail_render_context", {
       p_message: input.message_id, p_token: input.lease_token,

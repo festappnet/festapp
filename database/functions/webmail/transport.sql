@@ -114,6 +114,13 @@ BEGIN
  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,labels,digest,raw_key,internet_id,content,incoming_bytes,trashed_at)
  VALUES(box,new_id,coalesce(parent,new_id),'received',destination,tags,fingerprint,p_data->>'rawKey',
   nullif(trim(both '<>' FROM p_data->>'messageId'),''),content_data,stored_size,CASE WHEN destination='trash' THEN now() END);
+ IF destination='inbox' AND p_data->'digestEligible'='true' THEN
+  BEGIN
+   PERFORM public.webmail_digest_receive_internal(box,new_id);
+  EXCEPTION WHEN OTHERS THEN
+   INSERT INTO mail.webmail_audit(organization,action,mailbox,target) VALUES(b.organization,'digest_capture_failed',box,new_id::text);
+  END;
+ END IF;
  -- Do not let a bad or rate-limited automatic response roll back inbound mail.
  IF p_data->'autoReplyAllowed'='true' AND destination NOT IN ('trash','spam') AND b.vacation<>''
   AND incoming_from ~ '^[a-z0-9._%+-]+@[a-z0-9.-]+$'

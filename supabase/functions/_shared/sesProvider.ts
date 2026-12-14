@@ -66,8 +66,12 @@ export function sesBody(
     : engagement ? config.newsletterEngagementSet : config.newsletterOpenSet;
   if (newsletter !== !!message.newsletter) throw new SesFailure("dead", "invalid_newsletter_payload");
   const address = message.from.match(/<([^<>]+)>$/)?.[1] ?? message.from;
+  const digest = tags.message_kind === "webmail_unread_digest";
   const organizerOrder = message.organizerOrderSender;
-  if (organizerOrder && (!isOrganizerOrderEmailKind(tags.message_kind) ||
+  if (digest && (!organizerOrder || !sensitive || message.attachments.length || message.replyTo !== message.from)) {
+    throw new SesFailure("dead", "invalid_webmail_digest");
+  }
+  if (organizerOrder && ((!digest && !isOrganizerOrderEmailKind(tags.message_kind)) ||
       !config.organizerOrderSet || [config.securitySet, config.transactionalSet, config.engagementSet, config.newsletterSet].includes(config.organizerOrderSet) ||
       address !== organizerOrder.address || address !== message.from ||
       !/^[^<>;,\s@]+@[a-z0-9.-]+$/.test(address) || !/^[0-9a-f]{48}$/.test(organizerOrder.challenge))) {
@@ -114,6 +118,10 @@ export function sesBody(
           Html: { Data: message.html, Charset: "UTF-8" },
           ...(newsletter || (tags.message_kind === "buyer_notice" && message.text) ? { Text: { Data: message.text, Charset: "UTF-8" } } : {}),
         },
+        ...(digest ? { Headers: [
+          { Name: "Auto-Submitted", Value: "auto-generated" },
+          { Name: "X-Auto-Response-Suppress", Value: "All" },
+        ] } : {}),
         ...(newsletter && message.newsletter?.unsubscribe ? { Headers: [
           { Name: "List-Unsubscribe", Value: `<${message.newsletter.unsubscribe}>` },
           { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },

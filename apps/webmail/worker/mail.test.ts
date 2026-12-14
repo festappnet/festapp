@@ -27,6 +27,7 @@ test('parses Czech MIME, envelope routing, references and CID without retaining 
   assert.equal(mail.attachments[0].cid, 'item@example.net');
   assert.equal(mail.attachments[0].type, 'image/png');
   assert.equal(mail.autoReplyAllowed, true);
+  assert.equal(mail.digestEligible, true);
 });
 
 test('deduplicates equivalent SMTP retries per mailbox without trusting Message-ID by itself', async () => {
@@ -60,4 +61,11 @@ test('only one unambiguous In-Reply-To without References is a reply ancestry fa
   const multiple = await parse(one + ' <third@example.net>');
   assert.equal(multiple.inReplyTo, '<third@example.net>');
   assert.equal(multiple.singleParent, false);
+});
+
+test('digest ignores auto-responses, mailing lists, spam and null reverse paths', async () => {
+  for (const header of ['Auto-Submitted: auto-generated', 'List-Id: team', 'Precedence: bulk', 'X-Spam-Flag: YES']) {
+    assert.equal((await parseInbound(bytes(header + '\r\n' + body), 'alice@example.net', 'a@example.org')).digestEligible, false);
+  }
+  assert.equal((await parseInbound(bytes(body), '', 'a@example.org')).digestEligible, false);
 });
