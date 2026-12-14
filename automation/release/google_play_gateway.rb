@@ -163,9 +163,13 @@ when 'app.inspect'
 when 'app.signing-certificates'
   version_code = request.fetch('versionCode')
   abort_unless(version_code.is_a?(Integer) && version_code.between?(1, 2_100_000_000), 'Invalid APK version code')
-  generated = service.list_generated_apks(package_name, version_code)
-  digests = Array(generated.generated_apks).map { |group| group.certificate_sha256_hash.to_s.downcase }.uniq.sort
-  abort_unless(!digests.empty? && digests.all? { |digest| digest.match?(/\A[0-9a-f]{64}\z/) }, 'Play did not return valid APK signing certificate hashes')
+  generated = service.list_generatedapks(package_name, version_code)
+  digests = Array(generated.generated_apks).map do |group|
+    digest = group.certificate_sha256_hash.to_s.downcase
+    abort_unless(digest.match?(/\A(?:[0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})\z/), 'Play returned an invalid APK signing certificate hash')
+    digest.delete(':')
+  end.uniq.sort
+  abort_unless(!digests.empty?, 'Play did not return APK signing certificate hashes')
   report[:versionCode] = version_code
   report[:apkSigningCertificateSha256] = digests
 when 'reviews.list'
