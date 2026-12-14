@@ -26,6 +26,7 @@ import '../../single_data_grid/data_grid_strings.dart';
 import '../../single_data_grid/single_data_grid_header.dart';
 import '../../email_delivery/email_delivery_history.dart';
 import '../../email_delivery/order_email_issue.dart';
+import '../../blueprint/seating_strings.dart';
 import '../../forms/waitlist_commands.dart';
 import '../../forms/widgets_view/form_helper.dart';
 import '../../forms/widgets_view/card_payment_status.dart';
@@ -270,14 +271,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
       !_visibleOrderPhone(field) &&
       !(field.type == FormMetadata.fieldTypeEmail && field.isHidden != true);
 
-  bool get _hasRemainingAnswers => d.fields.any(
-    (field) =>
-        field.isTicketField != true &&
-        field.type != FormMetadata.fieldTypeTicket &&
-        field.type != FormMetadata.fieldTypeSpot &&
-        _remainingAnswer(field),
-  );
-
   Widget _contact({bool recovery = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Column(
@@ -479,6 +472,11 @@ class _OrderDetailViewState extends State<OrderDetailView>
     final admission = ticket['admission'];
     final multiple = (admission?['spotCount'] as int? ?? 0) > 1;
     final reason = admission?['reason'] as String?;
+    // In the worklist projection PRODUCT_MISMATCH means missing plan
+    // coverage. A rejected seat assignment has its own command response.
+    if (!multiple && reason == 'PRODUCT_MISMATCH') {
+      return SeatingStrings.text('productCoverageMissing');
+    }
     return reason == null && !multiple ? null :
         OrderDetailStrings.admissionReason(reason ?? 'ADMISSION_DATA_AMBIGUOUS', multiple: multiple);
   }
@@ -657,7 +655,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
     ),
   );
 
-  Widget _answersView({bool Function(FormFieldDefinition)? includeField}) =>
+  OrderDetailAnswers _answersView({bool Function(FormFieldDefinition)? includeField}) =>
       OrderDetailAnswers(
         detail: d,
         includeField: includeField ?? _remainingAnswer,
@@ -751,6 +749,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
 
   Widget _overview() {
     final issues = OrderEmailIssue.fromSummary(d.emailSummary);
+    final answers = _answersView();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -828,7 +827,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
         ),
         const SizedBox(height: 28),
         _contents(),
-        if (_hasRemainingAnswers)
+        if (answers.hasFields)
           ExpansionTile(
             key: PageStorageKey(('order-answers', c.orderId)),
             shape: const Border(),
@@ -839,7 +838,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
             children: [
               KeyedSubtree(
                 key: const PageStorageKey('answers-content'),
-                child: _answersView(),
+                child: answers,
               ),
             ],
           ),

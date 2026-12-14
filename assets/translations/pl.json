@@ -3875,7 +3875,7 @@
     "assignRequired": "Do przypisania miejsc potrzebne są uprawnienia odczytu i edycji zamówień.",
     "choosePlan": "Wybierz plan miejsc",
     "repairPlan": "Przed przypisaniem istniejących biletów należy naprawić plan. Proszę otworzyć go i zapisać w obsługiwanym edytorze.",
-    "no_source": "Przed konfiguracją miejsc należy utworzyć formularz zapisów.",
+    "no_source": "Połącz formularz z planem lub przypisz produkt z oferty formularza do miejsc albo strefy.",
     "loading": "Ładowanie zgłoszeń",
     "committing": "Zapisywanie sprawdzonych przypisań",
     "recovering": "Sprawdzanie poprzedniego wyniku. Proszę nie wysyłać kolejnego przypisania.",

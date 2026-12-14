@@ -106,6 +106,7 @@ void main() {
     String? customerNote,
     String ticketState = 'ordered',
     String? admissionReason,
+    int? formBlueprint,
     bool hasTicketSnapshot = true,
     String orderState = 'ordered',
     Map<String, int>? waitlistCounts,
@@ -163,7 +164,11 @@ void main() {
             },
             if (waitlistCounts != null)
               'waitlistSummary': {'counts': waitlistCounts},
-            'form': {'id': 88, 'title': 'Přihláška na ples'},
+            'form': {
+              'id': 88,
+              'title': 'Přihláška na ples',
+              'blueprint': formBlueprint,
+            },
             'capabilities': {'write': writable},
             'orderRevision': revision?.call(),
             'payment':
@@ -307,6 +312,69 @@ void main() {
         }
       },
     );
+  }
+
+  const hiddenChoice = {
+    'id': 51,
+    'type': 'select_one',
+    'title': 'Zvýhodnění',
+    'is_hidden': true,
+  };
+  testWidgets('empty hidden choices leave no empty form section', (tester) async {
+    await open(tester, language: 'cs', extraFields: [hiddenChoice]);
+    expect(find.textContaining('Zvýhodnění'), findsNothing);
+    expect(find.byKey(const PageStorageKey(('order-answers', 42))), findsNothing);
+  });
+
+  testWidgets('historical selections and unanswered visible fields remain', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      language: 'cs',
+      writable: true,
+      extraFields: [
+        hiddenChoice,
+        {...hiddenChoice, 'id': 52, 'title': 'Doprava', 'is_hidden': false},
+        {...hiddenChoice, 'id': 53, 'title': 'Volby', 'type': 'select_many'},
+        {...hiddenChoice, 'id': 54, 'title': 'Strava'},
+      ],
+      answers: [
+        {'51': 'Student'},
+        {'53': []},
+        {'54': '  '},
+      ],
+    );
+    expect(find.textContaining('Zvýhodnění'), findsOneWidget);
+    expect(find.text('Student'), findsOneWidget);
+    expect(find.text('Doprava'), findsOneWidget);
+    expect(find.textContaining('Volby'), findsNothing);
+    expect(find.textContaining('Strava'), findsNothing);
+  });
+
+  for (final tab in ['overview', 'tickets']) {
+    for (final linked in [false, true]) {
+      testWidgets('plan coverage on $tab with linked plan=$linked', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          language: 'cs',
+          tab: tab,
+          ticketsEnabled: false,
+          maximum: 1,
+          formBlueprint: linked ? 7 : null,
+          admissionReason: linked ? 'PRODUCT_MISMATCH' : null,
+        );
+
+        expect(find.textContaining('Místo neodpovídá'), findsNothing);
+        expect(
+          find.textContaining('přiřaďte zakoupený produkt'),
+          linked ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Historical supper'), findsWidgets);
+      });
+    }
   }
 
   for (final tab in ['overview', 'tickets']) {
