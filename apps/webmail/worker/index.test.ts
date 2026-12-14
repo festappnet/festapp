@@ -56,14 +56,14 @@ test('a configured mail origin identifies only its own organization', async () =
   }
 });
 
-test('settings use the app version currently published by the configured tenant', async (t) => {
+test('settings use the configured tenant app version without following redirects', async (t) => {
   const env = { LOGIN_ORGANIZATIONS: JSON.stringify([
     { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
     { id: 3, mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
   ]) } as Parameters<typeof worker.fetch>[1];
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.href, 'https://app.example.org/festapp-version.json');
-    assert.equal(init.redirect, 'error');
+    assert.equal(init.redirect, 'manual');
     return Response.json({ version: '0.20.732+1336', deployment: 'unneeded metadata' });
   });
   const read = (organization: number) => worker.fetch(new Request(`https://mail.example.org/mail-api/app-version?organization=${organization}`) as Parameters<typeof worker.fetch>[0], env);
@@ -72,6 +72,9 @@ test('settings use the app version currently published by the configured tenant'
   const version = await read(8);
   assert.equal(version.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await version.json(), { version: '0.20.732+1336' });
+  upstream.mock.mockImplementation(async () => Response.redirect('https://elsewhere.example.org/festapp-version.json'));
+  assert.equal((await read(8)).status, 502);
+  assert.equal(upstream.mock.callCount(), 2);
   upstream.mock.mockImplementation(async () => Response.json({ version: 'invalid' }));
   assert.equal((await read(8)).status, 502);
 });

@@ -229,7 +229,9 @@ async function appVersion(appOrigin?: string) {
   const origin = configuredAppOrigin(appOrigin);
   if (!origin) return response(null, 404);
   const upstream = await fetch(new URL('/festapp-version.json', origin), {
-    redirect: 'error', signal: AbortSignal.timeout(5000),
+    // Older Worker compatibility dates reject the 'error' redirect mode.
+    // Inspect the status ourselves so the request never follows a redirect.
+    redirect: 'manual', signal: AbortSignal.timeout(5000),
   });
   if (!upstream.ok) {
     await upstream.body?.cancel();
