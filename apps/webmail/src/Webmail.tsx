@@ -619,7 +619,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             <span className="mail-sr-only">{m.searchingMessages()}</span>
             {[0, 1, 2, 3].map((row) => <div key={row} aria-hidden="true"><i /><i /><i /></div>)}
           </div>}
-          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
+          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">
+            {filtered ? m.noMatchingMessages() : folder === 'sent' ? m.emptySent() : m.emptyList()}
+          </p>}
           {(mailboxRows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
             <thead><tr><th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}>{globalSearch ? <span className="mail-sr-only">{m.searchStarColumn()}</span> : m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}

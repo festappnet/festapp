@@ -244,6 +244,7 @@
   "moveToFolder": "Přesunout do složky",
   "move": "Přesunout",
   "emptyList": "Tady zatím žádné zprávy nejsou.",
+  "emptySent": "V Odeslaných této schránky nejsou uložené žádné zprávy.",
   "noSubject": "Bez předmětu",
   "recoveredDraft": "Neuložený koncept z tohoto zařízení",
   "selectMessage": "Vybrat zprávu {subject}",

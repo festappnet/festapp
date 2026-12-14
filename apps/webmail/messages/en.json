@@ -244,6 +244,7 @@
   "moveToFolder": "Move to folder",
   "move": "Move",
   "emptyList": "No messages here yet.",
+  "emptySent": "No messages are stored in this mailbox’s Sent folder.",
   "noSubject": "No subject",
   "recoveredDraft": "Unsaved draft from this device",
   "selectMessage": "Select message {subject}",
