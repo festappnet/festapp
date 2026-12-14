@@ -59,6 +59,7 @@ let newMail = [];
 let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
+let copyBarrier;
 let contextMailboxes = [first, second];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -283,6 +284,7 @@ const server = createServer(async (request, response) => {
       if (action === 'save') {
         const existing = drafts.get(data.id);
         if (existing && data.revision !== existing.revision) return json(response, { conflict: true, current: existing });
+        if (!existing && copyBarrier) await copyBarrier;
         const draft = { ...data, status: 'draft', revision: data.revision + 1 };
         drafts.set(data.id, draft);
         return json(response, draft);
@@ -802,6 +804,32 @@ try {
     await cancelDiscard.click();
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
     await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
+    // A concurrent edit forces a snapshot copy before replacing local content.
+    const originalDraft = [...drafts.values()].find((item) => item.subject === throwaway);
+    drafts.set(originalDraft.id, { ...originalDraft, revision: originalDraft.revision + 1 });
+    const copySubject = 'Místní verze ' + viewport.width;
+    await activeEditor.getByLabel('Předmět').fill(copySubject);
+    const useServer = activeEditor.getByRole('button', { name: 'Načíst serverovou verzi' });
+    await useServer.waitFor();
+    const releaseCopy = Promise.withResolvers();
+    copyBarrier = releaseCopy.promise;
+    try {
+      const copying = page.waitForRequest((request) => request.url().endsWith('/rest/v1/rpc/webmail') &&
+        request.postDataJSON()?.p_action === 'save' && request.postDataJSON()?.p_data?.subject === copySubject);
+      await useServer.click();
+      await copying;
+      await activeEditor.locator('.tiptap[contenteditable="false"]').waitFor();
+      assert.equal(await activeEditor.getByLabel('Předmět').isDisabled(), true);
+      assert.equal(await activeEditor.locator('input[type="file"]').first().isDisabled(), true);
+      assert.equal(await useServer.isDisabled(), true);
+    } finally {
+      releaseCopy.resolve();
+      copyBarrier = undefined;
+    }
+    await useServer.waitFor({ state: 'hidden' });
+    await activeEditor.locator('.tiptap[contenteditable="true"]').waitFor();
+    assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
+    assert.equal([...drafts.values()].filter((item) => item.subject === copySubject).length, 1);
     await discard.click();
     await confirmation.getByText('Zahodit koncept?', { exact: true }).waitFor();
     await confirmation.getByText(/obnovit z Koše/).waitFor();

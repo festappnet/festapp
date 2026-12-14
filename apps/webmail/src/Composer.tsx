@@ -96,12 +96,12 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const discardRevision = useRef(restored?.discardRevision ?? null);
   const [discardUncertain, setDiscardUncertain] = useState(discardRevision.current !== null);
   const discardLabel = discardUncertain ? m.retryDiscardDraft() : m.discardDraft();
-  const terminal = useRef<'sending' | 'closing' | 'discarding' | null>(null);
-  const copying = useRef(false);
+  const terminal = useRef<'sending' | 'closing' | 'discarding' | 'copying' | null>(null);
+  const [copying, setCopying] = useState(false);
   const attemptedSave = useRef(Boolean(restored || initial.revision > 0));
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscardButton = useRef<HTMLButtonElement>(null);
-  const fieldsDisabled = sending || closing || discarding || discardUncertain || confirmingDiscard;
+  const fieldsDisabled = sending || closing || copying || discarding || discardUncertain || confirmingDiscard;
   const [scheduled, setScheduled] = useState<Date | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleExpired, setScheduleExpired] = useState(false);
@@ -184,7 +184,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }, [visible, minimized, inline, host, modalTitleId, initial.subject, initial.text]);
 
   function update(partial: Partial<Message>) {
-    if (!isActive() || terminal.current === 'discarding' || discardRevision.current !== null) return;
+    if (!isActive() || terminal.current === 'copying' || terminal.current === 'discarding' || discardRevision.current !== null) return;
     const next = { ...latest.current, ...partial, revision: revision.current };
     latest.current = next;
     dirty.current = true;
@@ -431,12 +431,21 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }
 
   async function saveCopy(content: Message) {
-    if (terminal.current || copying.current || discardRevision.current !== null) throw new MailError(m.copyFailed);
-    copying.current = true;
+    if (terminal.current || uploadInProgress.current || discardRevision.current !== null) throw new MailError(m.copyFailed);
+    terminal.current = 'copying';
+    setCopying(true);
     try {
       const result = await api.call<Message | Conflict>('save', { ...content, id: crypto.randomUUID(), revision: 0 });
       if ('conflict' in result) throw new MailError(m.copyFailed);
-    } finally { copying.current = false; }
+    } finally {
+      terminal.current = null;
+      setCopying(false);
+      requestAnimationFrame(() => {
+        if (isActive() && document.activeElement === document.body && !editor?.isDestroyed) {
+          editor?.view.dom.focus({ preventScroll: true });
+        }
+      });
+    }
   }
 
   async function chooseVersion(useLocal: boolean) {
@@ -490,7 +499,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }
 
   async function discard() {
-    if (terminal.current || copying.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
+    if (terminal.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
     terminal.current = 'discarding';
     setDiscarding(true);
     discardConfirmationOpen.current = false;
@@ -697,14 +706,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     }}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
-      <button type="button" onClick={() => {
+      <button type="button" disabled={uploading || copying} onClick={() => {
         if (!finishRecipientQueries()) return;
         void saveCopy(latest.current).then(() => {
           if (isActive()) { recovery.clear(); close(); }
         }).catch((reason) => reportError(reason));
       }}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
-      <div className="actions"><button type="button" onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
+      <div className="actions"><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
     {(scheduleOpen || scheduled) && <div className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
