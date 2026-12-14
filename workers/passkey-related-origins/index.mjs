@@ -46,15 +46,16 @@ export default {
     }
 
     if (isAppleAssociation) {
-      if (!env.IOS_PASSKEY_APP_ID) return fetch(request);
+      const upstream = new URL(url.pathname, env.ASSOCIATION_ORIGIN);
+      if (!env.IOS_PASSKEY_APP_ID) return fetch(upstream, { method: request.method, redirect: 'error' });
       if (!/^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(env.IOS_PASSKEY_APP_ID)) {
         return new Response(null, { status: 503, headers });
       }
       let existing;
       try {
-        const upstream = await fetch(url, { redirect: 'error' });
-        if (!upstream.ok) return new Response(null, { status: 503, headers });
-        existing = await upstream.json();
+        const response = await fetch(upstream, { redirect: 'error' });
+        if (!response.ok) return new Response(null, { status: 503, headers });
+        existing = await response.json();
       } catch {
         return new Response(null, { status: 503, headers });
       }

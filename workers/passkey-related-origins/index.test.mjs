@@ -55,7 +55,11 @@ test('adds a credential association while preserving existing App Links', async 
 
 test('adds an Apple passkey association without changing existing credentials or app links', async (t) => {
   const existing = { applinks: { details: [] }, webcredentials: { apps: ['ABCDEFGHIJ.example.other'] } };
-  t.mock.method(globalThis, 'fetch', async () => Response.json(existing));
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, env.ASSOCIATION_ORIGIN + '/.well-known/apple-app-site-association');
+    assert.equal(options.redirect, 'error');
+    return Response.json(existing);
+  });
   const appId = 'ABCDEFGHIJ.example.ios';
   const associationUrl = origin + '/.well-known/apple-app-site-association';
   const response = await worker.fetch(new Request(associationUrl), { ...env, IOS_PASSKEY_APP_ID: appId });
