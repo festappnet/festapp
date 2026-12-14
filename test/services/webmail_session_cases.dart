@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/organization/views/mobile_webmail_page.dart';
 import 'package:fstapp/services/webmail_session.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   Future<void> openMail(
