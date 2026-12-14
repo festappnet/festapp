@@ -78,9 +78,11 @@ class MeasurementOwnershipTest(unittest.TestCase):
         steps = CONTRACT['steps']
         browser = 'web-measurement'
         node = 'web-measurement-contract'
-        self.assertIn(node, steps[browser]['after'])
+        for unit in ('web-startup', node, browser):
+            self.assertEqual(steps[unit]['after'], ['web-install'])
+        self.assertEqual(steps['web-startup']['resources']['browser'], steps[browser]['resources']['browser'])
         for unit in (node, browser):
-            self.assertEqual(steps[unit]['requires'], ['web-install'])
+            self.assertEqual(steps[unit].get('requires', steps[unit]['after']), ['web-install'])
             self.assertEqual(selection.provisioning_flags([unit], CONTRACT)['browser'], unit == browser)
         self.assertIn('form_measurement*.test.js', steps[node]['script'])
         self.assertEqual(steps[browser]['script'].splitlines(), [
@@ -336,6 +338,8 @@ class InventoryPreflightTest(unittest.TestCase):
         self.assertEqual(flags([],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=False,python_yaml=False))
         self.assertEqual(flags(['ticket-edge'],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=True,python_yaml=False))
         self.assertTrue(flags(['ticket-core'],CONTRACT)['flutter'])
+        self.assertEqual(flags(['ticket-rendering-install','ticket-rendering-client'],CONTRACT),
+                         dict(flutter=True,sql=False,browser=False,go=False,deno=False,python_yaml=False))
         self.assertTrue(flags(['image-storage'],CONTRACT)['python_yaml'])
         self.assertTrue(flags(['mcp-edge-policy'],CONTRACT)['deno'])
         self.assertFalse(flags(['web-startup'],CONTRACT)['deno'])

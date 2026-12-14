@@ -28,6 +28,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       cache_writer: ${{ steps.plan.outputs.cache_writer }}
+      target_count: ${{ steps.plan.outputs.target_count }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,57 +42,54 @@ jobs:
           input="$RUNNER_TEMP/android-targets.json"
           printf '%s' "$TARGETS_JSON" > "$input"
           matrix="$(node automation/release/android_ci_plan.mjs candidate "$input")"
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "cache_writer=$(jq -r ' .include[0].tenant ' <<<"$matrix")" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "cache_writer=$(jq -r '.include[0].tenant' <<<"$matrix")"
+            echo "target_count=$(jq -r '.include | length' <<<"$matrix")"
+          } >> "$GITHUB_OUTPUT"
 
   warm-gradle-cache:
     needs: plan
+    if: inputs.reuse_build_cache && fromJSON(needs.plan.outputs.target_count) > 1
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Shared build cache disabled
-        if: ${{ !inputs.reuse_build_cache }}
-        run: echo 'Shared build caches disabled; tenant build will run cold.'
       - uses: actions/checkout@v7
-        if: inputs.reuse_build_cache
-      - uses: actions/setup-java@v6
-        if: inputs.reuse_build_cache
-        with:
-          distribution: temurin
-          java-version: '17'
-      - id: flutter-version
-        if: inputs.reuse_build_cache
-        run: echo "version=$(node automation/flutter_version.mjs)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
-        if: inputs.reuse_build_cache
-        with:
-          flutter-version: ${{ steps.flutter-version.outputs.version }}
-          channel: stable
-          cache: true
-      - name: Populate the shared Gradle dependency cache
-        if: inputs.reuse_build_cache
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: external
       - id: warm-cache-keys
         continue-on-error: true
-        if: inputs.reuse_build_cache
         env:
           FESTAPP_CACHE_RUSTC_VERSION: not-built
         run: node automation/release/android_build_cache.mjs >> "$GITHUB_OUTPUT"
-      - name: Restore shared Gradle build state
+      - name: Look up compatible Gradle cache
         id: warm-cache
-        if: ${{ inputs.reuse_build_cache && steps.warm-cache-keys.outcome == 'success' }}
+        if: steps.warm-cache-keys.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ steps.warm-cache-keys.outputs.gradle }}-${{ github.run_id }}-warm
+          key: ${{ steps.warm-cache-keys.outputs.gradle_snapshot }}
           restore-keys: ${{ steps.warm-cache-keys.outputs.gradle }}-
-      - shell: bash
-        if: inputs.reuse_build_cache
+          lookup-only: true
+      - uses: actions/setup-java@v6
+        if: steps.warm-cache.outcome == 'success' && steps.warm-cache.outputs.cache-matched-key == ''
+        with:
+          distribution: temurin
+          java-version: '17'
+      - id: flutter-version
+        if: steps.warm-cache.outcome == 'success' && steps.warm-cache.outputs.cache-matched-key == ''
+        run: echo "version=$(node automation/flutter_version.mjs)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        if: steps.flutter-version.outcome == 'success'
+        with:
+          flutter-version: ${{ steps.flutter-version.outputs.version }}
+          channel: stable
+          cache: true
+      - name: Populate the shared Gradle dependency cache
+        id: warm-dependencies
+        if: steps.flutter-version.outcome == 'success'
+        shell: bash
         run: |
           set -euo pipefail
           node automation/configure_fonts.js . --assets-only
@@ -99,16 +97,19 @@ jobs:
           printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > android/local.properties
           (cd android && ./gradlew dependencies --no-daemon --build-cache)
       - name: Save shared Gradle warm state
-        if: ${{ always() && inputs.reuse_build_cache && steps.warm-cache-keys.outcome == 'success' && steps.warm-cache.outputs.cache-matched-key == '' }}
+        if: steps.warm-dependencies.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ steps.warm-cache-keys.outputs.gradle }}-${{ github.run_id }}-warm
+          key: ${{ steps.warm-cache-keys.outputs.gradle_snapshot }}-dependencies
   build:
     needs: [plan, warm-gradle-cache]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.warm-gradle-cache.result == 'success' || needs.warm-gradle-cache.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: android-build-${{ matrix.tenant }}
@@ -202,8 +203,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ steps.build-cache-keys.outputs.gradle }}-${{ github.run_id }}-${{ matrix.tenant }}
-          restore-keys: ${{ steps.build-cache-keys.outputs.gradle }}-
+          key: ${{ steps.build-cache-keys.outputs.gradle_snapshot }}
+          restore-keys: |
+            ${{ steps.build-cache-keys.outputs.gradle_snapshot }}-dependencies
+            ${{ steps.build-cache-keys.outputs.gradle }}-
       - name: Restore shared native compilation artifacts
         id: native-cache
         if: ${{ inputs.reuse_build_cache && steps.build-cache-keys.outcome == 'success' }}
@@ -273,14 +276,16 @@ jobs:
             ~/.cargo/registry
           key: ${{ steps.build-cache-keys.outputs.native }}-${{ github.run_id }}-${{ matrix.tenant }}
       - name: Save shared Gradle compilation state
-        if: ${{ always() && inputs.reuse_build_cache && matrix.tenant == needs.plan.outputs.cache_writer && steps.build-cache-keys.outcome == 'success' }}
+        if: >-
+          success() && inputs.reuse_build_cache && matrix.tenant == needs.plan.outputs.cache_writer &&
+          steps.build-cache-keys.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ steps.build-cache-keys.outputs.gradle }}-${{ github.run_id }}-${{ matrix.tenant }}
+          key: ${{ steps.build-cache-keys.outputs.gradle_snapshot }}
       - name: Report build cache reuse
         if: always()
         env:

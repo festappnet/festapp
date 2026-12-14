@@ -9,14 +9,15 @@ const toolchainFiles = new Set([
   'android/gradle/wrapper/gradle-wrapper.properties',
   'android/gradle/wrapper/gradle-wrapper.jar',
 ]);
+const gradleDependencyFiles = ['pubspec.lock', 'android/build.gradle', 'android/app/build.gradle'];
 const selected = name => toolchainFiles.has(name) ||
-  ['pubspec.lock', 'android/build.gradle', 'android/app/build.gradle'].includes(name) ||
+  gradleDependencyFiles.includes(name) ||
   name.startsWith('packages/super_native_extensions/') ||
   name.startsWith('packages/irondash_engine_context/');
 
 // CargoKit artifacts contain generic native libraries. Tenant application IDs
 // affect final packaging, while every other app build setting stays in the key.
-function nativeInput(name, content) {
+function tenantIndependentInput(name, content) {
   if (name !== 'android/app/build.gradle') return content;
   return content.toString().replace(
     /^(\s*(?:namespace|applicationId)\s*(?:=\s*)?)["'][^"']+["'];?\s*$/gm,
@@ -35,15 +36,16 @@ export function androidBuildCacheKeys(files, runtime) {
     const hash = crypto.createHash('sha256').update(JSON.stringify(environment));
     for (const name of names.sort()) {
       hash.update('\0' + name + '\0');
-      hash.update(normalize ? nativeInput(name, files[name]) : files[name]);
+      hash.update(normalize ? tenantIndependentInput(name, files[name]) : files[name]);
     }
     return hash.digest('hex');
   };
-  const gradle = digest([...toolchainFiles], {
-    os: runtime.os, arch: runtime.arch, image: runtime.image,
-  });
+  const gradleRuntime = { os: runtime.os, arch: runtime.arch, image: runtime.image };
+  const gradle = `android-gradle-v1-${digest([...toolchainFiles], gradleRuntime)}`;
+  const dependencies = gradleDependencyFiles.filter(name => Object.hasOwn(files, name));
+  const gradleSnapshot = `${gradle}-snapshot-${digest(dependencies, {}, true)}`;
   const native = digest(Object.keys(files).filter(selected), runtime, true);
-  return { gradle: `android-gradle-v1-${gradle}`, native: `android-native-v1-${native}` };
+  return { gradle, gradleSnapshot, native: `android-native-v1-${native}` };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

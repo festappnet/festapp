@@ -24,14 +24,15 @@ class MirrorContractTest(unittest.TestCase):
         steps = yaml.safe_load((ROOT / action_path / 'action.yml').read_text())['runs']['steps']
         command = steps[0]['run']
         self.assertEqual(steps[1]['with']['key'], '${{ steps.key.outputs.chromium }}')
-        self.assertEqual(steps[2]['with']['key'], '${{ steps.key.outputs.wordpress }}')
-        self.assertEqual(steps[2]['if'], "inputs.profile == 'wordpress'")
-        chromium_paths = set(steps[1]['with']['path'].splitlines())
-        wordpress_paths = set(steps[2]['with']['path'].splitlines())
-        self.assertFalse(chromium_paths & wordpress_paths)
-        self.assertEqual(wordpress_paths, {'~/.cache/ms-playwright/firefox*', '~/.cache/ms-playwright/webkit*'})
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(set(steps[1]['with']['path'].splitlines()),
+                         {'~/.cache/ms-playwright/chromium*', '~/.cache/ms-playwright/ffmpeg*'})
+        cms = yaml.safe_load((ROOT / '.github/workflows/wix-checkout-compatibility.yml').read_text())
+        cms_cache, = [step for step in cms['jobs']['wix-checkout-compatibility']['steps']
+                      if step.get('uses') == action_path]
+        self.assertEqual(cms_cache['if'],
+                         "github.job == 'wix-checkout-compatibility' && steps.selection.outputs.cms == 'true'")
         for filename, job in (
-            ('wix-checkout-compatibility.yml', 'wordpress-checkout-compatibility'),
             ('wix-checkout-compatibility.yml', 'wix-checkout-compatibility'),
             ('seat-checkout-regressions.yml', 'seat-checkout'),
             ('image-upload-regressions.yml', 'server-policy'),
@@ -51,20 +52,17 @@ class MirrorContractTest(unittest.TestCase):
                 output.unlink(missing_ok=True)
                 result = subprocess.run(['bash', '-e', '-c', command], cwd=root, capture_output=True,
                     env={**os.environ, 'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'X64', 'ImageOS': 'ubuntu26',
-                         'ImageVersion': '20261111.82.6', 'PROFILE': 'chromium', 'GITHUB_OUTPUT': str(output),
+                         'ImageVersion': '20261111.82.6', 'GITHUB_OUTPUT': str(output),
                          'GITHUB_ENV': str(root / 'env'), **platform})
                 return result.returncode, output.read_text() if output.exists() else ''
 
             chromium = key()
             self.assertEqual(chromium, (0,
-                'chromium=playwright-binaries-v2-Linux-X64-ubuntu26-1.65.0-chromium\n'
-                'wordpress=playwright-binaries-v2-Linux-X64-ubuntu26-1.65.0-firefox-webkit\n'))
+                'chromium=playwright-binaries-v2-Linux-X64-ubuntu26-1.65.0-chromium\n'))
             self.assertEqual(chromium, key(app='2.0.0', ImageVersion='20261119.1'))
-            self.assertEqual(chromium, key(PROFILE='wordpress'))
             self.assertNotEqual(chromium, key(browser='1.66.0'))
             self.assertNotEqual(chromium, key(ImageOS='ubuntu24'))
             self.assertNotEqual(chromium, key(RUNNER_ARCH='ARM64'))
-            self.assertNotEqual(key(PROFILE='invalid')[0], 0)
             self.assertNotEqual(key(browser='^1.65.0')[0], 0)
             self.assertNotEqual(key(ImageOS='')[0], 0)
 
@@ -108,6 +106,11 @@ class MirrorContractTest(unittest.TestCase):
                         self.assertEqual(step['if'], f"steps.selection.outputs.{outputs[step['name']]} == 'true'")
                     elif step.get('uses','').startswith('actions/setup-go@'):
                         self.assertEqual(step['if'], "steps.selection.outputs.go == 'true'")
+                    elif name in ('ticket-preview-and-delivery', 'ticket-rendering-contracts') and step.get('name') in (
+                            'Restore pinned Deno dependencies', 'Install pinned Deno'):
+                        self.assertEqual(step['if'], "steps.selection.outputs.deno == 'true'")
+                    elif step.get('name') == 'Restore pinned Chromium test runner' and lane['workflow'] == 'wix-checkout-compatibility.yml':
+                        self.assertEqual(step['if'], "github.job == 'wix-checkout-compatibility' && steps.selection.outputs.cms == 'true'")
                     elif step.get('name') == 'Restore pinned WordPress core archive':
                         self.assertEqual(step['if'], "github.job == 'wordpress-checkout-compatibility' && steps.selection.outputs.cms == 'true'")
                     else:
