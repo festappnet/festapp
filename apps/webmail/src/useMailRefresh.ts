@@ -1,12 +1,14 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
-// Periodic reads run in the foreground. A manual read supersedes any
+// Message reads stay in the foreground. Only the small count snapshot opts into background refresh.
+// A manual read supersedes any
 // outstanding result, and a view change cancels all work from the old view.
 export function useMailRefresh(
   scope: object | null,
   interval: number,
   read: (signal: AbortSignal, interactive: boolean) => Promise<void>,
   initial = true,
+  visibility: 'foreground' | 'hidden' | 'always' = 'foreground',
 ) {
   const reader = useRef(read);
   const refresh = useRef<() => Promise<void>>(async () => {});
@@ -17,7 +19,8 @@ export function useMailRefresh(
     let active = true;
     let request: { controller: AbortController; interactive: boolean } | undefined;
     let timer: ReturnType<typeof setTimeout>;
-    const canRead = () => document.visibilityState === 'visible' && navigator.onLine;
+    const canRead = () => navigator.onLine && (visibility === 'always' ||
+      document.visibilityState === (visibility === 'hidden' ? 'hidden' : 'visible'));
 
     function schedule() {
       clearTimeout(timer);
@@ -45,8 +48,13 @@ export function useMailRefresh(
     function reconnect() { if (canRead()) void run(request?.interactive ?? false, true); }
 
     function visibilityChanged() {
-      if (document.visibilityState === 'visible') reconnect();
-      else clearTimeout(timer);
+      if (document.visibilityState === 'visible') {
+        if (visibility === 'hidden') {
+          clearTimeout(timer);
+          request?.controller.abort();
+        } else reconnect();
+      } else if (visibility === 'hidden') schedule();
+      else if (visibility === 'foreground') clearTimeout(timer);
     }
 
     refresh.current = () => run(true, true);
@@ -65,7 +73,7 @@ export function useMailRefresh(
       window.removeEventListener('focus', wake);
       window.removeEventListener('online', reconnect);
     };
-  }, [scope, interval, initial]);
+  }, [scope, interval, initial, visibility]);
 
   return useCallback(() => refresh.current(), []);
 }

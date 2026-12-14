@@ -6,6 +6,9 @@ DECLARE org bigint:=(p_data->>'organization')::bigint; box uuid:=(p_data->>'mail
  address_list text[]; result jsonb:='{"ok":true}';
 BEGIN
  IF public.can_manage_organization_settings(org) IS NOT TRUE THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
+ IF p_action='mail_admin_directory' THEN
+  RETURN public.webmail_directory_internal(org,p_data->>'query',(p_data->>'limit')::integer,(p_data->>'offset')::integer,NULL,true);
+ END IF;
  IF p_action='organization_users' THEN
   RETURN public.webmail_organization_users_internal(org,p_data->>'query',(p_data->>'limit')::integer,(p_data->>'offset')::integer);
  END IF;

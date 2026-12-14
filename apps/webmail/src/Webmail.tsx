@@ -3,7 +3,7 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
-import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin } from './Admin';
 import { MailboxSettings } from './MailboxSettings';
@@ -17,13 +17,14 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, se
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
-import { MailAppearance } from './mailAppearance';
+import { ChangeMailAppearance, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
 import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
+import { useMailFavicon } from './useMailFavicon';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
@@ -111,6 +112,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [rows, setRows] = useState<Message[]>([]);
   const [unread, setUnread] = useState<{ organization: number | null; counts?: ReadonlyMap<string, number>; unavailable?: boolean }>();
   const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState<number>();
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
   const [savedWorkspace] = useState(() => readDraftWorkspace(userId));
@@ -136,7 +138,6 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const workspace = useRef<HTMLElement>(null);
   const foldersButton = useRef<HTMLButtonElement>(null);
   const foldersPanel = useRef<HTMLElement>(null);
-  const countsRequest = useRef<AbortController | null>(null);
   const listScroll = useRef({ top: 0, mailboxId: '', messageId: '', offset: 0 });
   const returnToList = useRef(false);
   const openSequence = useRef(0);
@@ -217,6 +218,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [canSavePosition, organizationId, position, userId]);
 
   const mailboxCounts = unread?.organization === organizationId && organization?.enabled ? unread : undefined;
+  useMailFavicon(mailboxes, mailboxCounts?.counts);
   const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
     (org) => org.id === item.organization && org.enabled,
   ));
@@ -328,8 +330,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     ...(after ? { after } : {}), ...(before ? { before } : {}),
     offset: page * PAGE_SIZE, limit: PAGE_SIZE + 1 };
 
-  function applyRows(messages: Message[]) {
-    setHasMore(messages.length > PAGE_SIZE);
+  function applyRows(messages: Message[], count?: number) {
+    // Older servers only return the extra lookahead row. Never present that as a total.
+    setTotal(count);
+    setHasMore(count === undefined ? messages.length > PAGE_SIZE : (page + 1) * PAGE_SIZE < count);
     const visible = messages.slice(0, PAGE_SIZE);
     setRows(visible);
     setChecked((current) => current.filter((id) => visible.some((message) => message.id === id)));
@@ -341,39 +345,43 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     setRows([]);
     setChecked([]);
     setHasMore(false);
+    setTotal(undefined);
     setLoading(false);
   }, [navigation]);
 
-  // Imported messages can belong to the inbox even when filed in archive.
-  // Refresh the server counts only after a change that can affect them.
-  useLayoutEffect(() => () => countsRequest.current?.abort(), [navigation]);
-  async function refreshSearchCounts() {
-    countsRequest.current?.abort();
-    const controller = new AbortController();
-    countsRequest.current = controller;
+  // The foreground list already returns counts. In other views and background
+  // tabs only request the aggregate, without refreshing messages or search.
+  const countsScope = useMemo(() => canSavePosition ? {} : null, [api, organizationId, mailboxId, canSavePosition]);
+  const needsCounts = view !== 'mail' || Boolean(query);
+  function applyCounts(inboxUnread: { mailboxId: string; count: number }[]) {
+    setUnread({ organization: organizationId, counts: new Map(inboxUnread.map(({ mailboxId, count }) => [mailboxId, count])) });
+  }
+  const refreshSearchCounts = useMailRefresh(countsScope, 60_000, async (signal) => {
     try {
       const snapshot = await api.call<{ inboxUnread: { mailboxId: string; count: number }[] }>(
-        'list_snapshot', { mailboxId, folder: 'inbox', limit: 1 }, controller.signal);
-      if (!controller.signal.aborted) {
-        setUnread({ organization: organizationId, counts: new Map(snapshot.inboxUnread.map(({ mailboxId, count }) => [mailboxId, count])) });
-      }
-    } catch { /* Keep the last known counts until the next folder refresh. */ }
-  }
+        'unread_counts', { mailboxId }, signal);
+      if (!signal.aborted) applyCounts(snapshot.inboxUnread);
+    } catch { /* Keep the last known counts until the next successful refresh. */ }
+  }, needsCounts, needsCounts ? 'always' : 'hidden');
 
   const refreshRows = useMailRefresh(mailbox && organization?.enabled && view === 'mail' ? navigation : null,
     MESSAGE_REFRESH_MS, async (signal, interactive) => {
       if (interactive) setLoading(true);
       try {
         if (query) {
-          const messages = await api.call<Message[]>('search_mailboxes', listInput, signal);
-          if (!signal.aborted) applyRows(messages.filter((message) => globalSearch ? byId.has(message.mailboxId) : message.mailboxId === mailboxId));
+          const result = await api.call<Message[] | { rows: Message[]; total: number }>(
+            'search_mailboxes', { ...listInput, includeTotal: true }, signal);
+          if (signal.aborted) return;
+          const messages = Array.isArray(result) ? result : result.rows;
+          const authorized = messages.filter((message) => globalSearch ? byId.has(message.mailboxId) : message.mailboxId === mailboxId);
+          applyRows(authorized, Array.isArray(result) || authorized.length !== messages.length ? undefined : result.total);
           return;
         }
-        const snapshot = await api.call<{ rows: Message[]; inboxUnread: { mailboxId: string; count: number }[] }>(
+        const snapshot = await api.call<{ rows: Message[]; total?: number; inboxUnread: { mailboxId: string; count: number }[] }>(
           'list_snapshot', listInput, signal);
         if (!signal.aborted) {
-          applyRows(snapshot.rows);
-          setUnread({ organization: organizationId, counts: new Map(snapshot.inboxUnread.map(({ mailboxId, count }) => [mailboxId, count])) });
+          applyRows(snapshot.rows, snapshot.total);
+          applyCounts(snapshot.inboxUnread);
         }
       } catch (reason) {
         if (!signal.aborted) {
@@ -610,6 +618,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const labelsFor = (mailbox?: Mailbox) => new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const folderLabels = labelsFor(mailbox);
   const mailboxRows = rows.filter((item) => globalSearch ? byId.has(item.mailboxId) : item.mailboxId === mailboxId);
+  const range = mailboxRows.length ? `${page * PAGE_SIZE + 1} - ${page * PAGE_SIZE + mailboxRows.length}` : '0';
+  const showPager = page > 0 || hasMore;
   const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && !query && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
   const selectedIds = checked.filter((id) => rowIds.includes(id));
@@ -680,7 +690,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       (!readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div></header>
           <MessageFilters filters={filters} change={changeFilters} editions={Boolean(historyCutoff)} />
-          {((!globalSearch && mailboxRows.length > 0) || hasMore || page > 0) && <div className="actions bulk">
+          {((!globalSearch && mailboxRows.length > 0) || showPager || total !== undefined) && <div className="actions bulk">
             {!globalSearch && mailboxRows.length > 0 && <label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>}
             {mailboxRows.length > 0 && folder === 'trash' && !filtered && mailbox.manage && <button type="button" className="quiet" onClick={() => {
               if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
@@ -692,10 +702,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                 const label = event.target.value;
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
               }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
-            {(page > 0 || hasMore) && <div className="actions pagination">
-              {mailboxRows.length > 0 && <span>{page * PAGE_SIZE + 1} - {page * PAGE_SIZE + mailboxRows.length}</span>}
-              <button disabled={page === 0 || loading} onClick={() => changePage(page - 1)}>{m.previous()}</button>
-              <button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button>
+            {(showPager || total !== undefined) && <div className="actions pagination">
+              {total !== undefined ? <span>{m.messageRangeTotal({ range, total })}</span> : mailboxRows.length > 0 && <span>{range}</span>}
+              {showPager && <>
+                <button disabled={page === 0 || loading} onClick={() => changePage(page - 1)}>{m.previous()}</button>
+                <button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button>
+              </>}
             </div>}
           </div>}
           {loading && query && mailboxRows.length === 0 && <div role="status" className="search-loading">
@@ -840,7 +852,19 @@ export default function Webmail() {
 
 function MailSession() {
   const [callback] = useState(takeGoogleCallback);
-  const [colorMode, setColorMode] = useState(() => readMailColorMode(new URLSearchParams(location.search).get('theme')) ?? 'auto');
+  const parameters = new URLSearchParams(location.search);
+  const linked = Boolean(mobileFestapp()) || parameters.get('festapp') === '1';
+  const [appearance] = useState(() => readMailAppearance(linked));
+  const [colorMode, setColorMode] = useState(() => appearance ?? readMailColorMode(parameters.get('theme')) ?? 'auto');
+  const override = useRef(appearance !== undefined);
+  const changeAppearance = useCallback((mode: MailColorMode) => {
+    override.current = true;
+    writeMailAppearance(linked, mode);
+    setColorMode(mode);
+  }, [linked]);
+  const receiveAppearance = useCallback((mode: MailColorMode) => {
+    if (!override.current) setColorMode(mode);
+  }, []);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
   const brand = connection?.tenant?.brandName || m.brand();
@@ -850,6 +874,14 @@ function MailSession() {
     root.dataset.mailColorMode = colorMode;
     return () => { delete root.dataset.mailColorMode; };
   }, [colorMode]);
+  useEffect(() => {
+    if (linked) return;
+    const update = (event: StorageEvent) => {
+      if (event.key === 'theme' || event.key === null) setColorMode(readMailAppearance(false) ?? 'auto');
+    };
+    window.addEventListener('storage', update);
+    return () => window.removeEventListener('storage', update);
+  }, [linked]);
   useEffect(() => {
     let live = true;
     const fromFestapp = Boolean(mobileFestapp()) || new URLSearchParams(location.search).get('festapp') === '1';
@@ -869,10 +901,10 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return <MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
-    ? <FestappMailSession connection={connection} setColorMode={setColorMode}
+  return <ChangeMailAppearance.Provider value={changeAppearance}><MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
+    ? <FestappMailSession connection={connection} setColorMode={receiveAppearance}
         organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider></MailAppearance.Provider>;
+    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider></MailAppearance.Provider></ChangeMailAppearance.Provider>;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {

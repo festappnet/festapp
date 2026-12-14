@@ -4,7 +4,7 @@ import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 
-const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
+import { foldMailSearch } from './mailSearch';
 
 export function UnreadCount({ count, unavailable }: { count?: number; unavailable?: boolean }) {
   const format = new Intl.NumberFormat(getLocale());
@@ -35,8 +35,8 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
   const unreadId = useId();
   const current = items.find(({ id }) => id === value);
   const multiple = items.length > 1;
-  const filter = normalize(query.trim());
-  const options = items.filter(({ name, address }) => !filter || normalize(name + ' ' + address).includes(filter))
+  const filter = foldMailSearch(query.trim());
+  const options = items.filter(({ name, address }) => !filter || foldMailSearch(name + ' ' + address).includes(filter))
     .sort((left, right) => Number(Boolean(left.transportDisabled)) - Number(Boolean(right.transportDisabled)));
 
   function close(restore = false) {
@@ -89,10 +89,10 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
       entries[next].focus();
     } else if (index >= 0 && event.key.length === 1 && event.key !== ' ' && !event.metaKey && !event.ctrlKey && !event.altKey) {
       const now = Date.now();
-      const text = (now - prefix.current.time < 650 ? prefix.current.text : '') + normalize(event.key);
+      const text = (now - prefix.current.time < 650 ? prefix.current.text : '') + foldMailSearch(event.key);
       prefix.current = { text, time: now };
       const next = [...options.slice(index + 1), ...options.slice(0, index + 1)].find(({ name, address }) =>
-        [name, address].some((item) => normalize(item).startsWith(text)));
+        [name, address].some((item) => foldMailSearch(item).startsWith(text)));
       if (next) {
         event.preventDefault();
         entries.find((element) => element.dataset.mailbox === next.id)?.focus();

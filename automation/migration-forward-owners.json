@@ -2720,11 +2720,12 @@
     },
     {
       "migration": "20261214123400_webmail_search_own_drafts.sql",
-      "active": true,
       "header": "-- Include the authenticated author's drafts in ranked search.",
       "sources": [
         "webmail/search.sql"
-      ]
+      ],
+      "sha256": "e4ecd543beab3627e948ec9d212e95b28d4dafb99b73576ae361bb024a1cf116",
+      "checkSources": true
     },
     {
       "migration": "20261214123500_webmail_transport_status.sql",
@@ -2786,7 +2787,6 @@
     },
     {
       "migration": "20261214125000_webmail_unread_digest.sql",
-      "active": true,
       "header": "-- Optional tenant-scoped summaries for unread live mail. No tenant activation.",
       "sources": [
         "webmail/unread_digest.sql",
@@ -2829,11 +2829,12 @@
           "get_organizer_order_email_sender",
           "record_organizer_order_sender_attempt"
         ]
-      }
+      },
+      "sha256": "c82ff2bdfc30f442efb3d164217bdd5a550901c06d13f06ab4377e1487bbeea3",
+      "checkSources": true
     },
     {
       "migration": "20261214125100_webmail_directory_order.sql",
-      "active": true,
       "header": "-- Rank organization mailbox holders before pagination and return the filtered user count.",
       "sources": [
         "webmail/user_access.sql"
@@ -2842,7 +2843,9 @@
         "webmail/user_access.sql": [
           "webmail_organization_users_internal"
         ]
-      }
+      },
+      "sha256": "94043ca92cbc79c6090ed47c5f1b8c9df562b70ca1f5ab816270c9bdd2a52c4b",
+      "checkSources": true
     },
     {
       "migration": "20261214125200_webmail_unified_inbox.sql",
@@ -2854,6 +2857,75 @@
       "selectors": {
         "webmail/projections.sql": [
           "webmail_inbox_item"
+        ]
+      }
+    },
+    {
+      "migration": "20261214125300_webmail_sender_names.sql",
+      "sha256": "74111c8acce8b8b8b332c6bd8fe710482511986602ce62b288e7e303a0a6cc01",
+      "checkSources": true,
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/storage.sql",
+        "webmail/transport.sql",
+        "webmail/workspace.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/storage.sql": [
+          "webmail_purge_batch"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/workspace.sql": [
+          "webmail_import_workspace"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/transport.sql": [
+          "public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"
+        ],
+        "webmail/workspace.sql": [
+          "public.webmail_workspace_target(bigint,text),public.webmail_workspace_receipts(bigint,text,text[]),\n public.webmail_workspace_counts(bigint,text),public.webmail_import_workspace(jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261214125400_webmail_page_totals.sql",
+      "active": true,
+      "header": "-- Exact page totals, scoped mailbox administration and count-only background refresh.",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/search.sql",
+        "webmail/user_access.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_unread_counts_internal",
+          "webmail_delivery_internal",
+          "webmail_item_internal"
+        ],
+        "webmail/search.sql": [
+          "webmail_search_mailboxes_internal"
+        ],
+        "webmail/user_access.sql": [
+          "webmail_directory_internal",
+          "webmail_organization_users_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_unread_counts_internal(bigint,uuid,timestamptz)",
+          "public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)"
+        ],
+        "webmail/search.sql": [
+          "public.webmail_search_mailboxes_internal(bigint,uuid,jsonb)"
+        ],
+        "webmail/user_access.sql": [
+          "public.webmail_directory_internal(bigint,text,integer,integer,uuid,boolean)"
         ]
       }
     }
