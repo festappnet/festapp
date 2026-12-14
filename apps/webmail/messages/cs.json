@@ -1,5 +1,7 @@
 {
   "brand": "Festapp Pošta",
+  "appVersion": "Verze Festappu",
+  "appVersionUnavailable": "Verzi se nepodařilo načíst",
   "language": "Jazyk",
   "czech": "Čeština",
   "english": "English",

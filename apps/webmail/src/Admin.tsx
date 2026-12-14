@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization, type Rule } from './api';
 import { UserMailboxes } from './UserMailboxes';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
+import { AppVersion } from './AppVersion';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
   api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
@@ -95,6 +96,7 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     </form>
     {organization.enabled && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data?.mailboxes ?? []}
       noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
+    <AppVersion organization={organization.id} />
   </section>;
 }
 
@@ -146,5 +148,6 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
       })}<button type="button" onClick={() => setRules([...rules, { field: 'from', contains: '' }])}>{m.addRule()}</button></fieldset>
     </>}
     <button className="primary" disabled={busy}>{m.saveSettings()}</button><output aria-live="polite">{status}</output>
+    <AppVersion organization={mailbox.organization} />
   </form>;
 }

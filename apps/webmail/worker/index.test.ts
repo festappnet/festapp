@@ -56,6 +56,26 @@ test('a configured mail origin identifies only its own organization', async () =
   }
 });
 
+test('settings use the app version currently published by the configured tenant', async (t) => {
+  const env = { LOGIN_ORGANIZATIONS: JSON.stringify([
+    { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+    { id: 3, mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
+  ]) } as Parameters<typeof worker.fetch>[1];
+  const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://app.example.org/festapp-version.json');
+    assert.equal(init.redirect, 'error');
+    return Response.json({ version: '0.20.732+1336', deployment: 'unneeded metadata' });
+  });
+  const read = (organization: number) => worker.fetch(new Request(`https://mail.example.org/mail-api/app-version?organization=${organization}`) as Parameters<typeof worker.fetch>[0], env);
+  assert.equal((await read(3)).status, 404);
+  assert.equal(upstream.mock.callCount(), 0);
+  const version = await read(8);
+  assert.equal(version.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await version.json(), { version: '0.20.732+1336' });
+  upstream.mock.mockImplementation(async () => Response.json({ version: 'invalid' }));
+  assert.equal((await read(8)).status, 502);
+});
+
 test('authenticated inline upload validates scope, records metadata and stores the original bytes', async (t) => {
   const image = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
   let recorded: { id: string; cid: string } | undefined;

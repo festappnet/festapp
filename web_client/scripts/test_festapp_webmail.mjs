@@ -137,6 +137,7 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
     if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), timeZone: 'Europe/Prague', ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
+    if (pathname === '/mail-api/app-version') return json(response, { version: '0.20.732+1336' });
     if (pathname === '/functions/v1/google-auth-start') {
       if (request.method === 'GET') {
         if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
@@ -1321,6 +1322,7 @@ try {
     window.addEventListener('message', (event) => {
       if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
       popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
+        colorMode: document.documentElement.dataset.appTheme ?? 'dark',
         accessToken: document.querySelector('[data-logout]') ? undefined : accessToken }, mail);
     });
   }, { mail: loopback(server), accessToken: token });
@@ -1331,6 +1333,16 @@ try {
   await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
+  await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await mail.getByRole('button', { name: /Podklady k programu/ }).click();
+  await mail.frameLocator('.mail-body').locator('body').waitFor();
+  assert.equal(await mail.frameLocator('.mail-body').locator('body').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), true);
+  await mail.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+  await mail.getByText('0.20.732+1336', { exact: true }).waitFor();
+  await source.evaluate(() => { document.documentElement.dataset.appTheme = 'light'; });
+  await mail.reload();
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
+  await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
   if (screenshotDir) {
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
     const mailSwitcher = mail.getByRole('button', { name: 'Schránka', exact: true });

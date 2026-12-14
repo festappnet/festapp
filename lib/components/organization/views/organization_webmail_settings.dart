@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
 import 'package:fstapp/services/webmail_browser.dart';
+import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 class OrganizationWebmailSettings extends StatefulWidget {
@@ -87,7 +88,11 @@ class _OrganizationWebmailSettingsState
           enabled: _enabled == true && !_busy,
           onTap: _enabled != true || _busy
               ? null
-              : () => openWebmail(widget.organizationId, admin: true),
+              : () => openWebmail(
+                  widget.organizationId,
+                  admin: true,
+                  colorMode: webmailColorMode(context),
+                ),
         ),
       ],
     );

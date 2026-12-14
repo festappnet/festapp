@@ -1,5 +1,7 @@
 {
   "brand": "Festapp Mail",
+  "appVersion": "Festapp version",
+  "appVersionUnavailable": "Version unavailable",
   "language": "Language",
   "czech": "Čeština",
   "english": "English",

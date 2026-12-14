@@ -29,5 +29,5 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images }: {
     };
   }
   return <iframe className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={showHeight}
-    srcDoc={`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>body{display:flow-root;font:15px/1.5 system-ui;color:CanvasText;overflow-wrap:anywhere;margin:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}a{color:LinkText}</style>${safe}`} />;
+    srcDoc={`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>body{display:flow-root;font:15px/1.5 system-ui;color:CanvasText;overflow-wrap:anywhere;margin:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}a{color:LinkText}</style>${safe}`} />;
 });

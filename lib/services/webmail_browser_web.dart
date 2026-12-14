@@ -3,12 +3,18 @@ import 'dart:js_interop';
 
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/theme_preference/theme_preference_web.dart';
 import 'package:fstapp/services/webmail_request_web.dart';
 import 'package:fstapp/services/webmail_session.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 
-void openWebmail(int organization, {bool admin = false, String? userId}) {
+void openWebmail(
+  int organization, {
+  bool admin = false,
+  String? userId,
+  String? colorMode,
+}) {
   if (!AppConfig.webmailEnabled ||
       organization != AppConfig.backendActivationCanonicalOrganizationId) {
     return;
@@ -24,8 +30,14 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
 
   // Open synchronously from the click. Only this WindowProxy can request tokens.
   const webmailOrigin = AppConfig.webmailOrigin;
-  final url = Uri.parse('$webmailOrigin/')
-      .replace(queryParameters: {'festapp': '1', if (admin) 'view': 'admin'});
+  final preferences = createThemePreferenceStore();
+  final url = Uri.parse('$webmailOrigin/').replace(
+    queryParameters: {
+      'festapp': '1',
+      if (colorMode != null) 'theme': colorMode,
+      if (admin) 'view': 'admin',
+    },
+  );
   final popup = web.window.open(url.toString(), '_blank');
   if (popup == null) return;
 
@@ -73,6 +85,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
             session.expiresAt != null &&
             !session.isExpired)
           'accessToken': session.accessToken,
+        'colorMode': preferences.read() ?? colorMode,
       }.jsify(),
       webmailOrigin.toJS,
     );

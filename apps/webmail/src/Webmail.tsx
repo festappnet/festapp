@@ -15,7 +15,7 @@ import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
-import { mailTheme } from './theme';
+import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
@@ -748,10 +748,16 @@ export default function Webmail() {
 
 function MailSession() {
   const [callback] = useState(takeGoogleCallback);
+  const [colorMode, setColorMode] = useState(() => readMailColorMode(new URLSearchParams(location.search).get('theme')) ?? 'auto');
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
   const brand = connection?.tenant?.brandName || m.brand();
   useEffect(() => { document.title = brand; }, [brand]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.mailColorMode = colorMode;
+    return () => { delete root.dataset.mailColorMode; };
+  }, [colorMode]);
   useEffect(() => {
     let live = true;
     const fromFestapp = Boolean(mobileFestapp()) || new URLSearchParams(location.search).get('festapp') === '1';
@@ -772,7 +778,8 @@ function MailSession() {
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
   return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
-    ? <FestappMailSession connection={connection} organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
+    ? <FestappMailSession connection={connection} setColorMode={setColorMode}
+        organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
     : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
 }
 
@@ -781,9 +788,11 @@ function SessionStatus({ message, action, activate }: { message: string; action?
     {action && <button onClick={activate}>{action}</button>}</div></main>;
 }
 
-function FestappMailSession({ connection, organization }: { connection: Connection; organization: number }) {
+function FestappMailSession({ connection, organization, setColorMode }: {
+  connection: Connection; organization: number; setColorMode: (mode: MailColorMode) => void;
+}) {
   const mobile = mobileFestapp();
-  const relay = useMemo(() => festappSession(connection.organizations, organization), [connection, organization]);
+  const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode), [connection, organization, setColorMode]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const api = useMemo(() => {
@@ -822,6 +831,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
   function exitFestappSession() {
     const here = new URL(location.href);
     here.searchParams.delete('festapp');
+    here.searchParams.delete('theme');
     location.replace(here.toString());
   }
 
