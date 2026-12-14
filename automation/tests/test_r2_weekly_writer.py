@@ -89,6 +89,51 @@ class ArchiveWriterTest(unittest.TestCase):
                 mail = next(obj for obj in reconstructed['objects'] if obj['key']=='mail/original.eml')
                 self.assertEqual(mail['source_metadata']['Metadata']['content-type'], 'message/rfc822')
 
+    def test_cumulative_differences_restore_across_weekly_base_rotation(self):
+        public, private = archive.ASSET_BUCKETS
+        first = {(public, 'banner'): (b'old', {}), (private, 'message'): (b'private', {})}
+        monday = {**first, (public, 'banner'): (b'new', {})}
+        tuesday = {**monday, (public, 'extra'): (b'file', {})}
+        next_monday = {(public, 'banner'): (b'new', {}), (public, 'extra'): (b'file', {})}
+
+        def write_base(directory, values, object_prefix, name):
+            payload, _ = pack(values)
+            path = directory / name
+            path.write_bytes(payload)
+            with tarfile.open(path) as af:
+                index = json.load(af.extractfile('.r2-objects.json'))
+            return path, {
+                'index': index, 'base_prefix': object_prefix,
+                'base_asset_sha256': hashlib.sha256(payload).hexdigest(),
+            }
+
+        def difference(directory, values, base, name):
+            payload, _ = pack(values, base)
+            path = directory / name
+            path.write_bytes(payload)
+            return path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            older_path, older = write_base(directory, first, BASE, 'first-base.tar')
+            intermediate = difference(directory, monday, older, 'intermediate.tar')
+            newest_older = difference(directory, tuesday, older, 'last-older.tar')
+            intermediate.unlink()
+            later_prefix = state.ROOT + '/pilot-v3/weekly/20261220T143000Z'
+            later_path, later = write_base(directory, tuesday, later_prefix, 'later-base.tar')
+            newest = difference(directory, next_monday, later, 'last-new.tar')
+            for name, base_path, diff, expected, base in (
+                ('old', older_path, newest_older, tuesday, older),
+                ('new', later_path, newest, next_monday, later),
+            ):
+                target = directory / (name + '-restored.tar')
+                materialize(base_path, diff, target, base)
+                with tarfile.open(target) as recovered:
+                    files = {f'{bucket}/{key}' for bucket, key in expected}
+                    self.assertEqual(set(recovered.getnames()), files | {'.r2-objects.json'})
+                    for (bucket,key), (contents, _) in expected.items():
+                        self.assertEqual(recovered.extractfile(f'{bucket}/{key}').read(), contents)
+
     def test_large_object_changing_between_reads_aborts_difference(self):
         public, private = archive.ASSET_BUCKETS
         size = 4 * 1024 * 1024 + 1

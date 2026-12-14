@@ -10,7 +10,7 @@ Audit 31 skutečných sad naměřil 63,53 GB. Pro předpokládanou retenci 24 bo
 
 ## Formát, ochrana a ukončení běhu
 
-- Stávající plná sada v2 se zapíše jako týdenní základ do `backups/festapp-supabase-rehearsal-01/weekly-v3/weekly/<run_id>/`. První nový běh a první běh po uzavření dalšího týdne vytvoří základ. Základ se navíc přestane používat po nejvýše sedmi dnech. Chybějící nebo neověřený lokální index znamená nový plný základ.
+- Stávající plná sada v2 se zapíše jako týdenní základ do `backups/festapp-supabase-rehearsal-01/weekly-v3/weekly/<run_id>/`. První nový běh a první běh po nedělní hranici ve 12:00 UTC vytvoří základ. Základ se navíc přestane používat po nejvýše sedmi dnech. Chybějící nebo neověřený lokální index znamená nový plný základ.
 - Nové body mimo základ jsou pod `weekly-v3/daily/` pro odpolední běh a `weekly-v3/intraday/` pro ranní běh. Pilot používá stejné třídy v `pilot-v3/`. V3 manifest uchovává `base_prefix` a `base_asset_sha256` plného v2 základu ve stejném oddílu. Dokončený manifest se zapíše až po nahrání a kontrole čtyř archivů.
 - Uvnitř šifrovaného rozdílu je kompletní seznam cest, SHA-256, velikostí a metadat. Nepřítomná cesta v seznamu znamená smazání k okamžiku záběru. Chybějící obsah položky se smí převzít jen ze stejné cesty se stejnou velikostí a hashem v základu. Změny samotných metadat se obnoví z nového seznamu.
 - První verze změny ověřuje plným přečtením a porovnáním hashe každého souboru. Do rozdílu nahrává pouze změněná data. Pro velké změněné objekty se případné druhé čtení ověří proti prvnímu hashi. Citlivá data se dočasně neukládají v čitelné podobě. Lokální index cesty a hashe je přístupný jen rootu a naváže se až na skutečně ověřený uložený základ. Nezměněný počet bajtů sám o sobě neprokazuje shodný obsah.
@@ -26,3 +26,9 @@ Audit 31 skutečných sad naměřil 63,53 GB. Pro předpokládanou retenci 24 bo
 5. **Návrat při poruše.** Zakázat ostré mazání, ponechat existující chráněné sady a přepnout běžný časovač zpět na v2. V mezidobí neuvolňovat zámky. Ověřit čerstvou plnou zálohu a dostupnost nezávislé obnovy.
 
 Dokončení této fáze vyžaduje funkční ostrý časovač, načtené zámky, ověřené produkční body a konzistentní plán úklidu. První přirozená výměna základu je další časovaná kontrola. Lokální zkouška dokládá chování výměny před nasazením.
+
+## Doklad ověření 14. prosince 2026
+
+Základ z 13. prosince 02:36 UTC a sadu z 14. prosince 14:39 UTC jsme stáhli nezávislým čtecím přístupem a ověřili proti hashům manifestů. Na počítači mimo produkční server jsme vytvořili rozdíl o velikosti 413 336 280 bajtů a obnovili 5 053 objektů včetně 1 917 souborů privátní pošty. Obnovený soupis souborů se velikostmi, SHA-256 a metadaty shodoval s původní plnou sadou.
+
+V Cloudflare byla ověřena prázdná cesta `weekly-v3/` a byla pro ni nastavena a zpětně načtena tři pravidla 22, 14 a 7 dnů. Staré zálohy, oddíl pilotu a pgBackRest leží mimo tato pravidla. Jde o předběžnou přípravu nových prázdných cest. Zapisování nových ostrých bodů závisí na schválení zdroje, pilotním běhu a následném ověření podle kroků výše.
