@@ -1486,8 +1486,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_allowed_actions_internal_v1(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='e275b79d14fdedd0d87cda75d4a757d0'),'current SQL source parity: public.get_order_allowed_actions_internal_v1(bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_catalog_counts_internal(bigint[],bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='98b49073aefa6599d43361821da06e9e'),'current SQL source parity: public.get_order_catalog_counts_internal(bigint[],bigint[])');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_deletion_context_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='f37bfcda29eea58bc19d03714f1df428'),'current SQL source parity: public.get_order_deletion_context_v1(bigint,uuid)');
+-- supabase/migrations/20261214231000_waitlist_admin_delete_context.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_deletion_context_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='3b8c485cc9b68e969de7d68bd621e35f'),'current SQL source parity: public.get_order_deletion_context_v1(bigint,uuid)');
 -- supabase/migrations/20261214125600_email_delivery_status_timestamps.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_email_summaries(bigint,bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='00a84ce11fa583d0a22438f668f8746d'),'current SQL source parity: public.get_order_email_summaries(bigint,bigint[])');
 -- supabase/baseline/20261201150000_schema.sql
