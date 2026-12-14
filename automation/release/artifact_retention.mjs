@@ -58,7 +58,7 @@ export function publicationFromJob(run, job, log) {
   return {candidateName: name, candidateRunId, productionRunId: run.id, jobId: job.id, packageName, versionCode};
 }
 
-export function retentionPlan({artifacts, runs, publications = [], now = Date.now()}) {
+export function retentionPlan({artifacts, runs, publications = [], supersededAV = new Set(), now = Date.now()}) {
   const byRun = new Map(runs.map(run => [run.id, run]));
   const owned = artifact => {
     const match = candidateName.exec(artifact.name) ?? rawName.exec(artifact.name);
@@ -78,8 +78,12 @@ export function retentionPlan({artifacts, runs, publications = [], now = Date.no
     if (!Number.isFinite(age) || age < 0) continue;
     if (candidateName.test(artifact.name)) {
       const published = publications.find(p => p.candidateName === artifact.name && p.candidateRunId === run.id);
-      if (published || age >= 7 * day) remove.push({...artifact,
-        reason: published ? 'exact candidate published and confirmed on Google Play' : 'candidate promotion window expired',
+      const superseded = supersededAV.has(artifact.id) && run.conclusion === 'success' &&
+        candidateName.exec(artifact.name)[1] === 'absolventskyvelehrad';
+      if (published || superseded || age >= 7 * day) remove.push({...artifact,
+        reason: published ? 'exact candidate published and confirmed on Google Play'
+          : superseded ? 'archived AV candidate superseded by a newer release branch head'
+          : 'candidate promotion window expired',
         ...(published ? {publication: published} : {})});
     } else {
       const [, tenant, sha] = rawName.exec(artifact.name);
@@ -98,7 +102,7 @@ function isManagedAndroidArtifact(artifact) {
   return Boolean(match && match[1] !== 'festapp');
 }
 
-export async function cleanArtifacts({api, apply = false, now = Date.now()}) {
+export async function cleanArtifacts({api, apply = false, retireAV = {}, now = Date.now()}) {
   if ((await api.activeRuns()).some(run => consumerPaths.has(run.path))) {
     return {skipped: 'Android build, revalidation or publication is active or queued'};
   }
@@ -109,10 +113,30 @@ export async function cleanArtifacts({api, apply = false, now = Date.now()}) {
   const runs = [];
   for (const id of ids) runs.push(await api.run(id));
   const publications = await api.publications(artifacts);
-  const remove = retentionPlan({artifacts, runs, publications, now});
+  const retirementIds = Object.keys(retireAV);
+  const avHead = retirementIds.length ? await api.avHead() : null;
+  const supersededAV = new Set();
+  for (const id of retirementIds) {
+    const artifact = artifacts.find(item => String(item.id) === id && !item.expired);
+    const match = candidateName.exec(artifact?.name ?? '');
+    if (match?.[1] !== 'absolventskyvelehrad' ||
+        !/^sha256:[a-f0-9]{64}$/.test(retireAV[id]) || artifact.digest !== retireAV[id] ||
+        match[2] === avHead || !await api.isAncestor(match[2], avHead)) {
+      throw Error(`Artifact ${id} is not the archived, superseded AV candidate requested`);
+    }
+    supersededAV.add(artifact.id);
+  }
+  const plan = retentionPlan({artifacts, runs, publications, supersededAV, now});
+  const remove = retirementIds.length ? plan.filter(artifact => supersededAV.has(artifact.id)) : plan;
+  if (supersededAV.size && remove.length !== supersededAV.size) {
+    throw Error('A requested AV candidate has no verified completed producer');
+  }
   if (apply) {
     if ((await api.activeRuns()).some(run => consumerPaths.has(run.path))) {
       throw Error('Android operation started during planning; no artifacts deleted');
+    }
+    if (avHead && await api.avHead() !== avHead) {
+      throw Error('AV branch advanced during retirement planning; no artifacts deleted');
     }
     for (const artifact of remove) await api.remove(artifact.id);
   }
@@ -137,11 +161,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const gh = args => execFileSync('gh', ['api', ...args], {maxBuffer: 32 * 1024 * 1024});
   const list = (endpoint, key) => JSON.parse(gh([`repos/${repository}/${endpoint}`, '--paginate', '--slurp']))
     .flatMap(page => page[key]);
+  const retireAV = JSON.parse(process.env.RETIRE_AV_CANDIDATES || '{}');
+  if (!retireAV || Array.isArray(retireAV) || typeof retireAV !== 'object' ||
+      Object.keys(retireAV).some(id => !/^[1-9][0-9]*$/.test(id))) {
+    throw Error('Use an object mapping AV artifact IDs to archived ZIP digests');
+  }
   const api = {
     artifacts: async () => list('actions/artifacts?per_page=100', 'artifacts'),
     activeRuns: async () => ['in_progress', 'queued', 'waiting', 'pending', 'requested']
       .flatMap(status => list(`actions/runs?status=${status}&per_page=100`, 'workflow_runs')),
     run: async id => JSON.parse(gh([`repos/${repository}/actions/runs/${id}`])),
+    avHead: async () => JSON.parse(gh([`repos/${repository}/branches/prod/absolventskyvelehrad`])).commit.sha,
+    isAncestor: async (source, head) =>
+      JSON.parse(gh([`repos/${repository}/compare/${source}...${head}`])).status === 'ahead',
     publications: async artifacts => {
       const candidates = artifacts.filter(a => !a.expired && candidateName.test(a.name) &&
         candidateName.exec(a.name)[1] !== 'festapp');
@@ -161,5 +193,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     },
     remove: async id => { gh(['--method', 'DELETE', `repos/${repository}/actions/artifacts/${id}`]); },
   };
-  console.log(JSON.stringify(await cleanArtifacts({api, apply}), null, 2));
+  console.log(JSON.stringify(await cleanArtifacts({api, apply, retireAV}), null, 2));
 }
