@@ -605,6 +605,12 @@ try {
     await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     const inlineEditor = page.locator('.thread .draft-window.inline .tiptap');
     await inlineEditor.waitFor();
+    const widths = await page.locator('.thread-reply .composer').evaluate((form) => ({
+      actual: form.getBoundingClientRect().width,
+      available: form.closest('.thread-reply').firstElementChild.getBoundingClientRect().width,
+      cap: 60 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+    }));
+    assert.ok(Math.abs(widths.actual - Math.min(widths.available, widths.cap)) < 1, JSON.stringify(widths));
     assert.equal(await page.getByRole('dialog').count(), 0);
     const reply = page.locator('.composer');
     const replyEditor = reply.getByLabel('Text zprávy');
@@ -799,7 +805,10 @@ try {
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Koš', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(throwaway) }).click();
-    await page.getByRole('button', { name: 'Obnovit do konceptů' }).click();
+    const restoreDraft = page.getByRole('button', { name: 'Obnovit do konceptů' });
+    await restoreDraft.waitFor();
+    assert.equal(await replyBar.getByRole('button').count(), 0);
+    await restoreDraft.click();
     await page.waitForFunction(() => !document.querySelector('.panel.thread'));
     assert.equal(drafts.get(trashed[0].id)?.folder, 'drafts');
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();

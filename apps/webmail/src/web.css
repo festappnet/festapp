@@ -41,8 +41,8 @@ label { font-size: 13px; font-weight: 600; display: grid; gap: 5px; }
 input:not([type=checkbox]), select, textarea { width: 100%; padding: 8px 10px; min-height: 36px; border: 1px solid var(--control-line); border-radius: 7px; background: var(--surface); }
 input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 textarea { min-height: 80px; resize: vertical; }
-.check, .inline { display: flex; align-items: center; gap: 7px; }
-.inline input { width: auto; }
+.check, .inline:not(.draft-window) { display: flex; align-items: center; gap: 7px; }
+.inline:not(.draft-window) input { width: auto; }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .actions > label { flex: 0 1 auto; }
 .topbar > .actions { margin-inline-start: auto; }
@@ -239,6 +239,7 @@ textarea { min-height: 80px; resize: vertical; }
   border: 1px solid var(--control-line); font-size: 14px; font-weight: 600;
 }
 .thread-reply:not(:empty) { padding: 0 20px 20px; }
+.thread-reply .draft-window.inline:not([hidden]) { display: block; width: 100%; max-width: 60rem; }
 .thread-reply .composer { max-height: none; box-shadow: none; border-radius: 12px; }
 .thread-reply .compose-body { overflow: visible; }
 .thread-reply .tiptap { min-height: 132px; }

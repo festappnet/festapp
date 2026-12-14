@@ -130,7 +130,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   // A result owns its reader and replies, without replacing the saved folder.
   const readerMailbox = globalSearch && thread.length ? byId.get(thread[0].mailboxId) : mailbox;
   const readerMailboxId = readerMailbox?.id;
-  const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId && item.status !== 'draft');
+  const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId &&
+    !(item.folder === 'drafts' && item.status === 'draft' && !item.archivedSource));
   const readerOpen = mailboxThread.length > 0;
   useLayoutEffect(() => {
     if (thread.length && !readerOpen) { setThread([]); setSelected(''); }
