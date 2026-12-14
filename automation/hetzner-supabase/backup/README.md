@@ -20,7 +20,9 @@ flock -n /var/backups/festapp-supabase/.lock python3 /opt/festapp-backup/prune-o
 
 `--apply` performs deletion. Credentials are read only from the root-owned mode-0600 `/etc/festapp-backup/r2.env`; they must never be passed through command arguments or logs. The helper uses Cloudflare's supported [S3 ListObjectsV2/GetObject/DeleteObjects APIs](https://developers.cloudflare.com/r2/api/s3/api/).
 
-Override policy only through the explicit `FESTAPP_BACKUP_RETENTION_DAYS` and `FESTAPP_BACKUP_WEEKLY_COPIES` variables of the scheduled backup. The helper enforces a minimum of 7 daily days and 4 weekly copies. Install it together with the scheduled shell script using `install-online-backup.sh`.
+Configure retention through `FESTAPP_BACKUP_RETENTION_DAYS`, `FESTAPP_BACKUP_RETAIN_ALL_DAYS` and `FESTAPP_BACKUP_WEEKLY_COPIES`. The middle setting defaults to the full daily window. With `FESTAPP_BACKUP_RETAIN_ALL_DAYS=7` and the default 14-day window, the cleanup keeps all complete sets from the first seven days and the latest complete set per UTC day through day 14. The weekly copies and latest-three fallback still apply. The helper enforces a minimum of seven days at full frequency and four weekly copies.
+
+Before enabling a shorter full-frequency window, run the preview above with `--retain-all-days 7` and review the exact deletion list. A 14-day lock covering every set prevents objects in the second week from being deleted during that window. Install the helper and scheduled script together using `install-online-backup.sh`.
 
 Validation: `node --test automation/tests/hetzner_supabase_backup.test.mjs` (includes the Python selection/regression tests).
 
@@ -45,3 +47,34 @@ The upload receipt uses `rclone check --size-only --one-way`. It verifies remote
 object sizes; recorded SHA-256 values describe the local encrypted artifacts.
 Downloaded-content verification, decryption and a disposable restore are separate
 recovery checks. An enabled timer or successful upload is not restore proof.
+
+## Weekly R2 asset backups
+
+`FESTAPP_BACKUP_MODE=legacy` is the default. `pilot-v3` writes to an isolated
+prefix and skips pruning. `weekly-v3` writes the production weekly prefix and
+records the cleanup preview. Enable deletion for the combined inventory only
+with `FESTAPP_BACKUP_PRUNE_APPLY=1` after the reviewed preview. Set
+`FESTAPP_BACKUP_RETAIN_ALL_DAYS=7` with the 14-day window for one daily copy in
+the second week. Base dependencies remain protected until their last child
+has left the bucket. Keep the existing pgBackRest policy and timer.
+
+First verify the independent recovery kit with a complete v2 base and a v3
+differential from the pilot. Use [the recovery guide](../restore/RECOVERY.md)
+on a disposable recovery machine. A pilot is an ordinary encrypted backup
+using the production read paths. Its evidence is stored separately so it
+cannot advance the production backup freshness alarm.
+
+[The lock configuration](weekly-backup-locks.json) applies to the three
+production tiers only. On the management workstation, first read and save the
+current bucket lock and lifecycle rules. Check for overlapping rules. Add the
+three exact rules without replacing unrelated rules, then read the result
+back. The scoped rules use 22 days for weekly bases, 14 days for afternoon
+differentials and 7 days for morning differentials. If the afternoon capture
+fails, a retained morning copy still has the 7-day lock. The 5-minute safety
+margin used by the cleanup tool runs in addition to the provider lock.
+
+The producer rereads each source object and verifies its SHA-256. A new
+inventory records all original paths and metadata, then uploads only the
+changed or new payloads in the differential. The full base index is private
+to the backup host. A missing, old or inconsistent index forces a full base.
+Backups are verified before their remote manifest is published.

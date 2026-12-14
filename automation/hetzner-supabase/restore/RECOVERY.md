@@ -1,6 +1,6 @@
 # Independent recovery bootstrap
 
-New canonical asset sets use manifest version 2 (`format=festapp-assets`). They
+Full canonical asset sets use manifest version 2 (`format=festapp-assets`). They
 contain DB, globals, runtime and the complete public/private R2 asset archive;
 they reject a Storage archive. Version 1 remains an explicit reader for retained
 historical sets. Do not relabel old sets or infer atomic DB/file capture: inspect
@@ -9,16 +9,41 @@ selected asset snapshot. Daily logical backups do not establish the 15-minute
 database objective; healthy archived WAL and an independently verified PITR
 restore establish that boundary.
 
+Version 3 keeps the same four encrypted filenames. Only the R2 archive is
+differential. Its complete inventory selects bytes from the current payload or
+from one earlier weekly v2 base in the same cohort. It never needs an
+intermediate differential, live asset bucket, writer cache or running server.
+The selected manifest pins the base prefix and SHA-256 of the encrypted base
+asset. A missing or mismatched dependency makes the selected point unusable.
+Choose another verified point and preserve the failed inputs for investigation.
+
+List runs with `python3 download-backup.py` from the private kit. For a selected
+UTC run ID, pass `--run "$RUN_ID" --output "$NEW_DIR"`. Specify
+`--cohort pilot-v3` for a pilot, or `--cohort weekly-v3` or `--cohort legacy`
+to disambiguate live and historical runs. The downloader places the verified
+base manifest and encrypted asset in `$NEW_DIR/base/`. Keep that subdirectory
+with the selected set. The normal drill reconstructs a v2 TAR privately before
+checking references. Allow temporary space for both decrypted inputs and the
+reconstructed TAR in addition to the database and runtime. For a separate
+asset-only recovery, use a protected local filesystem with a private output
+directory. This command deliberately retains a plaintext archive containing
+private mail and files. Remove it once recovery is complete.
+
+```sh
+python3 r2_differential.py --backup-dir "$NEW_DIR" --identity "$IDENTITY" \
+  --output "$PRIVATE_DIR/recovered-assets.tar"
+```
+
 PITR target input must include a timezone. The helper normalizes ISO UTC `Z`
 and other explicit offsets to a PostgreSQL-compatible UTC timestamp before
 calling pgBackRest. PostgreSQL 17 rejects a literal `Z` recovery GUC value even
 though Python accepts that ISO input; failed startup is never a successful
 recovery proof. Both the requested and normalized target are recorded.
 
-The version 2 drill checks all current application fields, canonical registry
+The version 2 and 3 drill checks all current application fields, canonical registry
 hashes, sizes and MIME, plus private orphan provenance from the encrypted runtime
 archive. Its service smoke starts no Storage or imgproxy. Package
-`backup_manifest.py`, `current_asset_fields.sql`, `r2_archive.py`, the canonical
+`backup_manifest.py`, `r2_differential.py`, `current_asset_fields.sql`, `r2_archive.py`, the canonical
 `automation/image-migration/storage_references.py` parser and
 `automation/hetzner-supabase/merge/source-registry.json` at their repository-relative
 locations with the recovery sources. The current-field selector admits URL/decoder punctuation before structural

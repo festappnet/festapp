@@ -6,7 +6,8 @@ Actual production backup acquisition/key recovery remains an operational gate.
 import argparse,datetime,hashlib,json,os,re,shutil,subprocess,sys,tempfile,time,tarfile,traceback
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from backup_manifest import validate_artifacts
+from backup_manifest import ASSET, validate_artifacts, verify_file
+from r2_differential import recover, verify_base
 
 def run(args,**kw):
  return subprocess.run(args,check=True,**kw)
@@ -19,8 +20,8 @@ def validate_manifest(folder):
  assert m['source_database']=='festapp_rehearsal_20260909220601'
  for name in m['artifacts']:
   path=folder/name;a=m['artifacts'][name]
-  with path.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
-  assert path.stat().st_size==a['bytes'] and digest==a['sha256'],name
+  verify_file(path,a)
+ if m['version']==3:verify_base(folder,m)
  return m
 
 def storage_consistency(objects, files):
@@ -53,7 +54,7 @@ def main():
  p.add_argument('--rebuild-storage-metadata',action='store_true')
  p.add_argument('--consume-downloaded-artifacts',action='store_true',help='Delete each local encrypted input only after successful decryption; retain manifest and off-host backups')
  a=p.parse_args();m=validate_manifest(a.backup_dir)
- canonical_assets=m['version']==2
+ canonical_assets=m['version'] in (2,3)
  assert not canonical_assets or not (a.storage_consistency or a.rebuild_storage_metadata),'canonical recovery never restores Storage'
  assert not a.edge_cache_volume or a.gateway_smoke,'edge recovery requires gateway smoke'
  assert not a.gateway_smoke or a.service_smoke,'gateway drill requires service smoke'
@@ -77,10 +78,17 @@ def main():
   # Consumption is opt-in and only happens after the complete set passed hashes.
   sizes=[m['artifacts'][filename+'.age']['bytes'] for filename in filenames]
   required_free=(max(sizes) if a.consume_downloaded_artifacts else sum(sizes))+512*1024*1024
+  if m['version']==3:
+   # Decrypted base and differential coexist with the reconstructed archive.
+   required_free=sum(sizes)+2*(a.backup_dir/'base'/ASSET).stat().st_size+m['artifacts'][ASSET]['bytes']+512*1024*1024
   assert shutil.disk_usage(work).free>required_free,'Insufficient local disk space: free disk space or use --consume-downloaded-artifacts for this downloaded copy'
   for filename in filenames:
    source=a.backup_dir/(filename+'.age')
-   run(['age','-d','-i',str(a.identity),'-o',str(work/filename),str(source)],stdout=subprocess.DEVNULL)
+   if filename=='r2-images.tar' and m['version']==3:
+    recover(a.backup_dir,a.identity,work/filename,m)
+    if a.consume_downloaded_artifacts:(a.backup_dir/'base'/ASSET).unlink()
+   else:
+    run(['age','-d','-i',str(a.identity),'-o',str(work/filename),str(source)],stdout=subprocess.DEVNULL)
    if a.consume_downloaded_artifacts:source.unlink()
   # Inspect archive members without extracting or executing runtime config.
   counts={};storage_files={}
