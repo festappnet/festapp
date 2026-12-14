@@ -167,9 +167,14 @@ export class LoginModal extends HTMLElement {
         const previousFields = preserveFields && this.authContainer ? [...this.authContainer.querySelectorAll('input[id]:not([id=""])')].map(input => ({ id: input.id, value: input.value, checked: input.checked, focused: input === document.activeElement })) : [];
 
         if (!this.authContainer) return;
+        const activeModeButton = preserveFields && this.authContainer.contains(document.activeElement)
+            ? document.activeElement.closest('[data-auth-mode]') : null;
+        const modeGroup = activeModeButton?.closest('.auth-switch-footer') ? '.auth-switch-footer' : '.auth-modes';
+        const scrollTop = preserveFields ? this.authContainer.querySelector('.auth-body')?.scrollTop : 0;
         this._disposeEmailSuffix?.();
-        
+
         try {
+            this.modal?.classList.toggle('account-entry', ['login', 'register'].includes(this.currentView));
             this.authContainer.innerHTML = this._getContent();
             
             // Re-add Close Button as innerHTML wipe removes it
@@ -181,7 +186,8 @@ export class LoginModal extends HTMLElement {
                 closeBtn.setAttribute('aria-label', CommonStrings.googleClose);
                 closeBtn.textContent = '×';
                 closeBtn.onclick = () => this.modal.close();
-                this.authContainer.appendChild(closeBtn);
+                const header = this.authContainer.querySelector('.auth-header');
+                (header || this.authContainer).appendChild(closeBtn);
             }
 
             this.authContainer.setAttribute('role', 'dialog');
@@ -190,6 +196,10 @@ export class LoginModal extends HTMLElement {
             this.authContainer.setAttribute('aria-busy', String(this.isLoading));
             this._attachListeners();
             this._initPasswordToggles();
+            if (scrollTop) this.authContainer.querySelector('.auth-body').scrollTop = scrollTop;
+            if (activeModeButton) {
+                this.authContainer.querySelector(`${modeGroup} [data-auth-mode="${activeModeButton.dataset.authMode}"]`)?.focus();
+            }
             for (const previous of previousFields) {
                 const input = this.authContainer.querySelector(`#${previous.id}`);
                 if (input) { input.value = previous.value; input.checked = previous.checked; if(previous.focused) input.focus(); }
@@ -284,42 +294,54 @@ export class LoginModal extends HTMLElement {
         }
         if (this.currentView === 'google_proof') return `<h2>${this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</h2><p class="auth-subtitle">${this.googleResult?.intent === "unlink" ? CommonStrings.googleUnlinkProof : CommonStrings.googleProof}</p>${feedback}<form id="google-proof-form" novalidate>${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}<button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</button><div class="auth-links"><button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button><button type="button" class="btn-link" id="google-restart">${CommonStrings.googleRetry}</button></div></form>`;
         if (this.currentView === 'google_profile') return `<h2>${CommonStrings.googleProfile}</h2>${feedback}<form id="google-profile-form" novalidate><div class="form-row">${validatedField('firstName', CommonStrings.firstName, 'text', true, 0, '', 'given-name')}${validatedField('lastName', CommonStrings.lastName, 'text', true, 0, '', 'family-name')}</div><p id="google-profile-email"></p>${this.googleResult?.mailboxRequired ? `<p>${CommonStrings.googleMailbox}</p><button type="button" class="btn-secondary" id="google-send-code">${CommonStrings.googleSendCode}</button>${validatedField('mailbox-code',CommonStrings.googleCode,'text',false)}<button type="button" class="btn-secondary" id="google-verify-code">${CommonStrings.googleVerifyCode}</button>` : ''}<label class="auth-consent"><input type="checkbox" id="google-consent" required><span>${CommonStrings.googleConsent} <a href="${AppConfig.termsUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googleTerms}</a> <a href="${AppConfig.privacyUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googlePrivacy}</a></span></label><div class="google-profile-actions"><button type="submit" class="btn-primary" ${this.isLoading || this.googleResult?.mailboxRequired ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : CommonStrings.googleCreate}</button><button type="button" class="btn-link" id="google-link">${CommonStrings.googleLink}</button></div></form>`;
+        const entryHeader = title => `
+            <header class="auth-header"><h2>${title}</h2></header>
+            ${this._isRegistrationEnabled() ? `
+                <div class="auth-modes" role="group" aria-label="${title}">
+                    <button type="button" data-auth-mode="login" aria-pressed="${this.currentView === 'login'}" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.existingAccountMode}</button>
+                    <button type="button" data-auth-mode="register" aria-pressed="${this.currentView === 'register'}" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.newAccountMode}</button>
+                </div>` : ''}
+        `;
         if (this.currentView === 'login') {
             return `
-                <h2>${CommonStrings.signIn}</h2>
-                ${feedback}${passkeyAction}${googleAction || (passkeyAction ? `<div class="auth-divider">${CommonStrings.emailAlternative}</div>` : '')}
-                <form id="login-form" novalidate>
-                    ${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}
-                    ${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}
-                    <button type="submit" class="${this.passkeyEnabled ? 'btn-secondary' : 'btn-primary'}" ${this.isLoading ? 'disabled' : ''}>
-                        ${this.isLoading ? CommonStrings.loading : CommonStrings.signIn}
-                    </button>
-                    <div class="auth-links">
-                        <button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button>
-                    </div>
-                </form>
-                ${this._isRegistrationEnabled() ? `<div class="auth-switch-footer"><span>${CommonStrings.newAccountPrompt}</span><button type="button" class="btn-link" id="link-register" data-auth-mode="register">${CommonStrings.createAccount}</button></div>` : ''}
+                ${entryHeader(CommonStrings.loginTitle)}
+                <div class="auth-body">
+                    ${feedback}${passkeyAction}${googleAction || (passkeyAction ? `<div class="auth-divider">${CommonStrings.emailAlternative}</div>` : '')}
+                    <form id="login-form" novalidate>
+                        ${validatedField('email', CommonStrings.email, 'email', true, 0, ' ', 'username')}
+                        ${validatedField('password', CommonStrings.password, 'password', true, 0, ' ', 'current-password')}
+                        <button type="submit" class="${this.passkeyEnabled ? 'btn-secondary' : 'btn-primary'}" ${this.isLoading ? 'disabled' : ''}>
+                            ${this.isLoading ? CommonStrings.loading : CommonStrings.signIn}
+                        </button>
+                        <div class="auth-links">
+                            <button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button>
+                        </div>
+                    </form>
+                </div>
+                ${this._isRegistrationEnabled() ? `<div class="auth-switch-footer"><span>${CommonStrings.newAccountPrompt}</span><button type="button" class="btn-link" id="link-register" data-auth-mode="register" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.createAccount}</button></div>` : ''}
             `;
         } else if (this.currentView === 'register') {
              return `
-                <h2>${CommonStrings.createAccount}</h2>
-                ${feedback}${googleAction}
-                <form id="register-form" autocomplete="on" novalidate>
-                    ${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'email')}
-                    <div class="form-row">
-                        <div style="flex:1">
-                            ${validatedField('firstName', CommonStrings.firstName, 'text', true, 0, '', 'given-name')}
+                ${entryHeader(CommonStrings.createAccount)}
+                <div class="auth-body">
+                    ${feedback}${googleAction}
+                    <form id="register-form" autocomplete="on" novalidate>
+                        ${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'email')}
+                        <div class="form-row">
+                            <div style="flex:1">
+                                ${validatedField('firstName', CommonStrings.firstName, 'text', true, 0, '', 'given-name')}
+                            </div>
+                            <div style="flex:1">
+                                ${validatedField('lastName', CommonStrings.lastName, 'text', true, 0, '', 'family-name')}
+                            </div>
                         </div>
-                         <div style="flex:1">
-                            ${validatedField('lastName', CommonStrings.lastName, 'text', true, 0, '', 'family-name')}
-                        </div>
-                    </div>
-                    <button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>
-                        ${this.isLoading ? CommonStrings.loading : CommonStrings.createAccount}
-                    </button>
-                    ${registrationInformation}
-                </form>
-                <div class="auth-switch-footer"><span>${CommonStrings.existingAccountPrompt}</span><button type="button" class="btn-link" data-auth-mode="login">${CommonStrings.signIn}</button></div>
+                        <button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>
+                            ${this.isLoading ? CommonStrings.loading : CommonStrings.createAccount}
+                        </button>
+                        ${registrationInformation}
+                    </form>
+                </div>
+                <div class="auth-switch-footer"><span>${CommonStrings.existingAccountPrompt}</span><button type="button" class="btn-link" data-auth-mode="login" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.signIn}</button></div>
             `;
         } else if (this.currentView === 'reset_password') {
             if (this._resetLinkState !== 'valid') {
@@ -417,7 +439,7 @@ export class LoginModal extends HTMLElement {
         this.authContainer.querySelectorAll('[data-auth-mode]').forEach(button => {
             button.addEventListener('click', () => {
                 const mode = button.dataset.authMode;
-                if (mode === this.currentView) return;
+                if (this.isLoading || mode === this.currentView) return;
                 this._setView(mode);
                 this.authContainer.focus();
             });
@@ -482,7 +504,7 @@ export class LoginModal extends HTMLElement {
             submitBtn.textContent = loading ? CommonStrings.loading : this._getSubmitButtonLabel();
         }
 
-        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #webauthn-verify, #google-start');
+        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #webauthn-verify, #google-start, [data-auth-mode]');
         inputs.forEach(input => input.disabled = loading);
     }
 
@@ -507,6 +529,12 @@ export class LoginModal extends HTMLElement {
         
         // Reset errors
         form.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
+        if (formId === 'login-form') {
+            inputs.forEach(input => {
+                input.removeAttribute('aria-invalid');
+                input.removeAttribute('aria-describedby');
+            });
+        }
         form.querySelectorAll('.form-field-error').forEach(el => el.style.display = 'none');
         
         inputs.forEach(input => {
@@ -557,6 +585,10 @@ export class LoginModal extends HTMLElement {
             if (errorDiv) {
                 errorDiv.textContent = message;
                 errorDiv.style.display = 'block';
+                if (this.currentView === 'login') {
+                    input.setAttribute('aria-invalid', 'true');
+                    input.setAttribute('aria-describedby', errorDiv.id);
+                }
             }
         }
     }
@@ -565,7 +597,10 @@ export class LoginModal extends HTMLElement {
         e.preventDefault();
         if (this.isLoading) return;
         
-        if (!this._validateForm('login-form')) return;
+        if (!this._validateForm('login-form')) {
+            this.authContainer.querySelector('#login-form input.invalid')?.focus();
+            return;
+        }
         
         const emailInput = this.authContainer.querySelector('#email');
         const passwordInput = this.authContainer.querySelector('#password');

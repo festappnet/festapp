@@ -69,7 +69,7 @@ export class Modal extends HTMLElement {
         this.shadowRoot.innerHTML = `
             <style>${style}</style>
             <div class="backdrop"></div>
-            <div class="modal-content">
+            <div class="modal-content" part="content">
                 <slot></slot>
             </div>
         `;
