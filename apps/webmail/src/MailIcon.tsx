@@ -1,4 +1,8 @@
 const paths = {
+  menu: 'M3 5h18M3 12h14M3 19h18',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6',
+  compose: 'm4 15 12-12 5 5-12 12-6 1zM13 6l5 5',
+  send: 'M3 3l18 9-18 9 2-9zM5 12h16',
   back: 'M20 12H4m7-7-7 7 7 7',
   archive: 'M3 4h18v5H3zM5 9v11h14V9m-9 4h4',
   inbox: 'M3 13 6 5h12l3 8v6H3zm0 0h5l2 3h4l2-3h5',

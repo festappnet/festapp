@@ -1,5 +1,11 @@
 # Festapp Pošta v Expo
 
+## Mobilní rozložení Pošty
+
+Do šířky 700 px dáme na první řádek složky, hledání a účet. Zachováme domovský odkaz, výběr schránky a filtry období. V seznamu půjde přes iniciálu vybrat zprávu, vpravo uvidíme čas a hvězdičku. Tlačítko Napsat bude dostupné i při posunu seznamu.
+
+V detailu uvolníme místo zprávě. Nahoře bude návrat a správa zprávy, dole odpověď a přeposlání. Na telefonu otevřeme odpověď přes celou obrazovku s odesláním a přílohou nad editorem. Na větších displejích zůstane odpověď ve vlákně. Obě rozložení sdílejí editor, ukládání a obnovu konceptů i barvy organizace. Ověříme návrat do vlákna, práci s konceptem a šířku obsahu na úzkém displeji.
+
 ## Import historie Absolventského Velehradu
 
 **Převod celé dostupné historie všech schránek Absolventského Velehradu je podmínkou dokončení webmailu.** Rozsah zahrnuje jednotlivé a sdílené schránky, historii skupin a dostupnou poštu z archivovaných či dříve používaných adres. U každé položky zaznamenáme zdroj, aliasy, trasu doručení, dostupný archiv a cílovou schránku. Poštovní data počítáme podle schránky, do které byla skutečně doručena. Přístupy k cílovým schránkám ověříme před zpřístupněním historie.
@@ -32,7 +38,7 @@ Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůst
 
 Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
 
-Pod vláknem jsou pro vybranou zprávu také textová tlačítka Odpovědět, Odpovědět všem a Přeposlat. Dostupnost i adresáti odpovídají akcím v hlavičce. Odpověď z obou míst otevře editor pod poslední zprávou a přesune kurzor na začátek textu. Tlačítko Otevřít v okně přesune tentýž editor do běžného okna, na mobilu přes celou obrazovku. Přeposlání nadále otevře okno s kopií příloh.
+Pod vláknem jsou pro vybranou zprávu také tlačítka Odpovědět, Odpovědět všem a Přeposlat. Dostupnost i adresáti odpovídají akcím v hlavičce. Odpověď z obou míst přesune kurzor na začátek textu. Na telefonu se editor otevře přes celou obrazovku. Na počítači se objeví pod poslední zprávou a tlačítko Otevřít v okně přesune tentýž editor do běžného okna. Přeposlání nadále otevře okno s kopií příloh.
 
 ## Obnovení rozpracovaných oken
 
@@ -40,7 +46,7 @@ Kliknutí na Odpovědět nebo Odpovědět všem otevře editor ve vlákně bez z
 
 Web si ukládá poslední schránku a složku pro účet. Vedle stávající obnovy rozepsaného obsahu ukládá pouze identifikátory otevřených konceptů a stavy jejich oken. Po načtení ověří oprávnění a stav konceptu na serveru. Odeslaná zpráva ani koncept v koši se znovu neotevřou. Otevření stejného konceptu ze seznamu použije stávající okno včetně jeho režimu před minimalizací.
 
-Po odchodu z vlákna zůstane rozepsaná odpověď minimalizovaná v liště své schránky. Po návratu do stejné konverzace se znovu zobrazí pod zprávami, pokud ji uživatel mezitím sám neminimalizoval nebo neotevřel v okně. Přesun zachová příjemce, text, citaci, přílohy i probíhající automatické ukládání.
+Po odchodu z vlákna zůstane rozepsaná odpověď minimalizovaná v liště své schránky. Po návratu do stejné konverzace se znovu zobrazí v rozložení pro dané zařízení, pokud ji uživatel mezitím sám neminimalizoval nebo neotevřel v okně. Přesun zachová příjemce, text, citaci, přílohy i probíhající automatické ukládání.
 
 ## Vyhledávání ve schránkách
 
