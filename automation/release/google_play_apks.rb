@@ -1,4 +1,4 @@
-# Read-only Play download for the isolated AV Android 11 QA device.
+# Read-only Play download for the isolated AV Android 15 QA device.
 require 'digest'
 require 'open3'
 
@@ -6,7 +6,7 @@ module PlayApks
   module_function
 
   PACKAGE = 'fstapp.AV25'
-  TARGET = { sdk: 30, abi: 'arm64-v8a', density: 280, languages: %w[en cs] }.freeze
+  TARGET = { sdk: 35, abi: 'arm64-v8a', density: 280, languages: %w[en cs] }.freeze
   DENSITIES = { 'ldpi' => 120, 'mdpi' => 160, 'tvdpi' => 213, 'hdpi' => 240,
                 'xhdpi' => 320, 'xxhdpi' => 480, 'xxxhdpi' => 640 }.freeze
 
@@ -85,7 +85,10 @@ module PlayApks
     signed = tool(File.join(tools, 'apksigner'), 'verify', '--print-certs',
                   '--min-sdk-version', level, '--max-sdk-version', level, path)
     hashes = signed.scan(/^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$/i).flatten.map(&:downcase)
-    raise 'Play APK signer mismatch' unless hashes == [certificate]
+    unless hashes == [certificate]
+      found = hashes.empty? ? 'none reported' : hashes.join(', ')
+      raise "Play APK signer mismatch for SDK #{level} (#{File.basename(path)}): #{found}"
+    end
 
     manifest = tool(File.join(tools, 'aapt'), 'dump', 'badging', path)
     package = manifest.lines.find { |line| line.start_with?('package: ') }.to_s
