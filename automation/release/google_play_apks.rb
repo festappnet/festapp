@@ -61,11 +61,16 @@ module PlayApks
   end
 
   def selection(group)
-    universal = group.generated_universal_apk
-    return [nil, { '' => universal }] if universal
-
-    variants = Array(group.generated_split_apks).select { |apk| apk.module_name == 'base' }
-                                               .group_by { |apk| apk.variant_id || 0 }
+    # Play's universal APK can require a Play Store install even when it
+    # verifies locally. Use Play's separately generated sideload splits for QA.
+    splits = Array(group.unprotected_generated_split_apks)
+    if splits.empty?
+      universal = group.generated_universal_apk
+      return [nil, { '' => universal }] if universal
+      splits = Array(group.generated_split_apks)
+    end
+    variants = splits.select { |apk| apk.module_name == 'base' }
+                     .group_by { |apk| apk.variant_id || 0 }
     variant = variant_id(group, variants.keys)
     apks = variants.fetch(variant).group_by { |apk| apk.split_id.to_s }
     names = ['', 'config.arm64_v8a', density_split(apks.keys)].compact
