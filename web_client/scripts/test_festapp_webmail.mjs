@@ -6,6 +6,16 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+const scenario = process.argv[2] ?? 'all';
+if (!['all', 'desktop-and-origins', 'mobile'].includes(scenario) || process.argv.length > 3) {
+  throw new Error('Expected webmail browser scenario: all, desktop-and-origins, or mobile');
+}
+const desktopViewport = { width: 1366, height: 900 };
+const mobileViewport = { width: 390, height: 844 };
+const viewports = scenario === 'all'
+  ? [desktopViewport, mobileViewport]
+  : [scenario === 'mobile' ? mobileViewport : desktopViewport];
+
 const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
 const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
@@ -485,7 +495,7 @@ await new Promise((ready) => festappSource.listen(0, '127.0.0.1', ready));
 let browser;
 try {
   browser = await chromium.launch({ args: ['--mute-audio'] });
-  for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of viewports) {
     assignedUser = { ...assignedUser, mailboxes: [] };
     newMail = [];
     const page = await browser.newPage({ viewport, colorScheme: 'light', timezoneId: 'America/New_York', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
@@ -949,8 +959,16 @@ try {
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
     await page.context().setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
     newMail = [nextMail];
+    const reconnect = page.waitForResponse((response) => {
+      if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
+      const request = response.request().postDataJSON();
+      return request?.p_action === 'list_snapshot' && request.p_data?.mailboxId === second.id
+        && request.p_data?.folder === 'inbox';
+    });
     await page.context().setOffline(false);
+    await reconnect;
     await arrivingRow.waitFor({ timeout: 3000 });
     newMail = [];
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
@@ -1630,6 +1648,15 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
+  if (scenario !== 'mobile') await assertWebmailOrigins(browser);
+  assert.equal(unexpectedCredentials, false);
+  console.log(`Expo webmail browser scenarios passed: ${scenario}.`);
+} finally {
+  await browser?.close();
+  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
+}
+
+async function assertWebmailOrigins(browser) {
   dedicatedOrigin = true;
   const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true });
   await direct.goto(loopback(server));
@@ -1978,9 +2005,4 @@ try {
   await embedded.getByText(messageUnavailable).waitFor();
   assert.equal(await embedded.evaluate(() => window.nativeMailRequests.length), 0);
   await embedded.close();
-  assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop/mobile login, composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
-} finally {
-  await browser?.close();
-  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
 }
