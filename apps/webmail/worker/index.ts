@@ -15,7 +15,7 @@ type Env = {
 
 type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
 type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
-type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown; timeZone?: string };
+type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 const FILE_ROOT = 'mail';
 
 function response(value: unknown, status = 200) {
@@ -229,9 +229,10 @@ async function handle(request: Request, env: Env) {
     if (url.pathname === '/mail-api/brand-logo') return await brandLogo(dedicated[0]?.appOrigin);
     const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
-      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette, timeZone }) => ({
+      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
         id, name, brandName: typeof brandName === 'string' && brandName.length <= 80 ? brandName : undefined,
         mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
+        iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide,
         timeZone: typeof timeZone === 'string' && timeZone.length <= 64 ? timeZone : undefined,
       })) });
   }

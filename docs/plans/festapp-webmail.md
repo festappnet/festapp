@@ -123,6 +123,10 @@ Správa ukládání zahrne kvóty, retenční pravidla, vyprazdňování koše, 
 
 Rozložení patří do sdíleného webmailu. Adresu webmailu, značku a případná odlišná nastavení dodá organizace svojí konfigurací. Příchozí zprávy směruje Cloudflare podle SMTP adresáta do odpovídající schránky a odeslané zprávy obsluhuje společná fronta Amazon SES. Přechod hlavní domény Velehradu se řídí ověřením popsaným výše.
 
+## Zpřístupnění schránek
+
+Správce přiřazuje přístup ke schránce konkrétnímu účtu organizace. Potvrzeného člena schránky lze upozornit jedním e-mailem se seznamem všech jeho schránek. Náhled ve Správě pošty ukáže adresáta, odkazy na web a aplikaci a stručný postup přihlášení a výběru schránky. Testovací e-mail se odešle na adresu právě přihlášeného správce. Oznámení odchází běžnou doručovací frontou až po výslovném potvrzení. Odkazy do obchodů lze nastavit pro konkrétní tenant.
+
 ## Společné ověření hotového webmailu
 
 Schránka zobrazuje zprávy v tabulce. Otevření zprávy nahradí tabulku samostatným čtecím pohledem a návrat zachová složku, hledání, filtry i pozici v seznamu. Obrázky, PDF a textové přílohy mají náhled v přístupném modálu ze stejné soukromé cesty jako stažení. Přiložený kód HTML a SVG zůstává souborem ke stažení.
