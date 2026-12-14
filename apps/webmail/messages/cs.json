@@ -284,6 +284,8 @@
   "platform_mail_enabled": "Povolit webmail organizace",
   "platform_mail_user_access": "Uživatelé a přístup ke schránkám",
   "platform_mail_settings_error": "Stav pošty se nepodařilo načíst nebo uložit.",
+  "originalMessage": "Původní zpráva",
+  "removeQuote": "Odstranit citaci",
   "replyAttribution": "{sender} napsal/a:",
   "forwardAttribution": "Přeposlaná zpráva od {sender}",
   "mobileSessionUnavailable": "Poštu nelze otevřít. Zkontrolujte připojení a přístup ke schránce.",

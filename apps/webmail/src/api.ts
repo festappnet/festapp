@@ -1,4 +1,5 @@
 import { MailError } from './notice';
+import { replyContent } from './markup';
 import { m } from './paraglide/messages.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -165,6 +166,8 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
   const attribution = mode === 'forward' ? m.forwardAttribution({ sender: message.from }) : m.replyAttribution({ sender: message.from });
   return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
-    text: `${mailbox.signature || ''}\n\n${attribution}\n${message.text || ''}`,
+    ...(mode === 'forward'
+      ? { text: `${mailbox.signature || ''}\n\n${attribution}\n${message.text || ''}` }
+      : replyContent(mailbox.signature, attribution, message)),
   };
 }

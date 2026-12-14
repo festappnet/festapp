@@ -49,7 +49,7 @@ const previewFiles = [
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'plánek sálu.jpg', bytes: await readFile(new URL('../../web/organizers-media/layout-scout.jpg', import.meta.url)) },
 ];
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', from: 'jana@example.org', to: [second.address], cc: [], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', from: 'jana@example.org', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: [], read: true, revision: 1 };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
 let newMail = [];
@@ -334,6 +334,48 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
+
+    newMail = Array.from({ length: 42 }, (_, index) => ({
+      ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [],
+      subject: `Přípravy programu ${index + 1}`, html: '', text: 'Poznámky k programu velehradu.\n'.repeat(65),
+    }));
+    await page.clock.runFor(16_000);
+    const workspace = page.locator('.workspace');
+    const header = page.locator('.topbar');
+    const rail = page.locator('.rail');
+    const desktop = viewport.width >= 700;
+    const headerBefore = await header.boundingBox();
+    const railBefore = desktop ? await rail.boundingBox() : null;
+    const listTarget = page.getByRole('button', { name: /Přípravy programu 30(?:\s|$)/ });
+    await listTarget.scrollIntoViewIfNeeded();
+    const offsetBefore = await workspace.evaluate((element) => element.scrollTop);
+    assert.ok(offsetBefore > 0, 'long mailbox must scroll within the workspace');
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+    assert.equal((await header.boundingBox()).y, headerBefore.y, 'top navigation moved with the message list');
+    if (desktop) assert.equal((await rail.boundingBox()).y, railBefore.y, 'folders moved with the message list');
+    const listToolbar = await page.locator('.bulk').boundingBox();
+    assert.ok(listToolbar.y >= (await workspace.boundingBox()).y - 1, 'list actions scrolled away');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-seznam-scroll-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await listTarget.click();
+    await page.getByRole('heading', { name: 'Přípravy programu 30', exact: true }).waitFor();
+    assert.equal(await workspace.evaluate((element) => element.scrollTop), 0, 'reader did not start at the top');
+    await page.waitForFunction(() => {
+      const area = document.querySelector('.workspace');
+      return area.scrollHeight > area.clientHeight + 20;
+    });
+    await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    assert.ok(await workspace.evaluate((element) => element.scrollTop > 0));
+    const returnToMessages = page.getByRole('button', { name: 'Zpět na zprávy' });
+    assert.ok((await returnToMessages.boundingBox()).y >= (await workspace.boundingBox()).y - 1, 'reader actions scrolled away');
+    await returnToMessages.click();
+    await listTarget.waitFor();
+    assert.ok(Math.abs(await workspace.evaluate((element) => element.scrollTop) - offsetBefore) <= 2,
+      'return from a message did not restore the list scroll position');
+    assert.equal(await listTarget.evaluate((element) => element === document.activeElement), true);
+    newMail = [];
+    await page.clock.runFor(16_000);
+    await listTarget.waitFor({ state: 'detached' });
+
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     assert.equal(await page.locator('table.message-list').count(), 0);
@@ -430,6 +472,61 @@ try {
     await page.locator('.composer').getByText('program.pdf', { exact: true }).waitFor();
     await page.getByLabel('Text zprávy').locator('strong').getByText('Důležité informace').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
+
+    await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    const reply = page.locator('.composer');
+    const replyEditor = reply.getByLabel('Text zprávy');
+    const quote = reply.locator('details.reply-quote');
+    await quote.locator('summary').waitFor();
+    assert.equal(await quote.getAttribute('open'), null);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
+    assert.doesNotMatch(await replyEditor.textContent(), /Důležité informace/);
+    await quote.locator('summary').click();
+    await quote.locator('iframe').contentFrame().locator('strong').getByText('Důležité informace').waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-odpoved-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await replyEditor.fill('Děkuji za podklady k programu.');
+    await reply.getByText('Uloženo', { exact: true }).waitFor();
+    const savedReply = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
+    assert.equal(savedReply.replyToId, incoming.id);
+    assert.equal(savedReply.threadId, incoming.threadId);
+    assert.deepEqual(savedReply.to, ['program@example.org']);
+    assert.deepEqual(savedReply.cc, ['koordinace@example.org']);
+    assert.deepEqual(savedReply.bcc, []);
+    assert.match(savedReply.html, /<blockquote[^>]*type="cite"[\s\S]*<strong>Důležité informace<\/strong>/u);
+    assert.match(savedReply.text, /Děkuji za podklady k programu\.[\s\S]*> Důležité informace/u);
+    await reply.getByRole('button', { name: 'Zavřít', exact: true }).click();
+
+    if (!desktop) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Koncepty', exact: true }).click();
+    await page.getByRole('button', { name: /Re: Podklady k programu/ }).click();
+    await quote.locator('summary').waitFor();
+    assert.equal(await quote.getAttribute('open'), null);
+    assert.match(await replyEditor.textContent(), /Děkuji za podklady k programu/);
+    assert.doesNotMatch(await replyEditor.textContent(), /Důležité informace/);
+    await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await reply.waitFor({ state: 'hidden' });
+    assert.equal(sends.at(-1).html, savedReply.html);
+    assert.equal(sends.at(-1).text, savedReply.text);
+    assert.equal(sends.at(-1).replyToId, incoming.id);
+
+    if (!desktop) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Doručené', exact: true }).click();
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    await page.getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    await quote.locator('summary').click();
+    await quote.getByRole('button', { name: 'Odstranit citaci', exact: true }).click();
+    await quote.waitFor({ state: 'hidden' });
+    await replyEditor.fill('Děkuji, potvrzeno.');
+    await reply.getByText('Uloženo', { exact: true }).waitFor();
+    const unquoted = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
+    assert.deepEqual(unquoted.cc, []);
+    assert.doesNotMatch(unquoted.html, /Důležité informace/);
+    assert.doesNotMatch(unquoted.text, /Důležité informace/);
+    await reply.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await reply.getByRole('group', { name: /Zahodit koncept/ })
+      .getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await reply.waitFor({ state: 'hidden' });
+
     const activeEditor = page.locator('.draft-window.docked:visible');
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
