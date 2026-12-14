@@ -1,8 +1,6 @@
 -- Preserve parsed reply ancestry for new inbound messages and Workspace imports.
 
 -- SOURCE: webmail/transport.sql
--- Only transport and archive ingestion supply these headers. Keep them out
--- of client projections, and count them in the same quota as message content.
 CREATE OR REPLACE FUNCTION public.webmail_reference_data_internal(p_data jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
  WITH candidates AS (
@@ -17,8 +15,6 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
  )
  SELECT jsonb_strip_nulls(jsonb_build_object('rfcReferences',jsonb_agg(id ORDER BY ord))) FROM bounded;
 $$;
-REVOKE ALL ON FUNCTION public.webmail_reference_data_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
-
 CREATE OR REPLACE FUNCTION public.webmail_receive(p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent uuid; original uuid; original_key text; stored_size bigint;
@@ -109,6 +105,7 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('mailboxId',box,'id',new_id,'duplicate',false);
 END $$;
+REVOKE ALL ON FUNCTION public.webmail_reference_data_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: webmail/workspace.sql
 CREATE OR REPLACE FUNCTION public.webmail_import_workspace(p_data jsonb)
