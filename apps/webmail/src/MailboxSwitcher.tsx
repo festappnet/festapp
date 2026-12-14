@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Mailbox } from './api';
+import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 
@@ -30,6 +31,7 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
   const prefix = useRef({ text: '', time: 0 });
   const menuId = useId();
   const currentId = useId();
+  const addressId = useId();
   const unreadId = useId();
   const current = items.find(({ id }) => id === value);
   const multiple = items.length > 1;
@@ -99,25 +101,34 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
 
   if (!items.length) return null;
   const selected = current ?? items[0];
-  const selection = <><span className="mailbox-option-label" id={currentId}>
-    <strong>{selected.name}</strong><small>{selected.address}</small>
-  </span><span id={unreadId}><UnreadCount count={counts?.get(selected.id)} unavailable={unavailable} /></span></>;
+  const selection = <>
+    <div className="mailbox-option-label">
+      <div className="mailbox-name-with-info">
+        {multiple ? <button className="mailbox-trigger" type="button" ref={trigger}
+          aria-label={m.mailbox()} aria-describedby={currentId + ' ' + addressId + ' ' + unreadId}
+          aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+          onClick={() => open ? close() : setOpen(true)} onKeyDown={(event) => {
+            if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+              event.preventDefault();
+              setOpen(true);
+            }
+          }}>
+          <strong id={currentId}>{selected.name}</strong>
+        </button> : <strong>{selected.name}</strong>}
+        {selected.transportDisabled && <MailboxTransportInfo key={selected.id} />}
+      </div>
+      <small id={addressId}>{selected.address}</small>
+    </div>
+    <span id={unreadId}><UnreadCount count={counts?.get(selected.id)} unavailable={unavailable} /></span>
+  </>;
   if (!multiple) return <div className="mailbox-choice" role="group" aria-label={m.mailbox()}>{selection}</div>;
 
   return <div className="mailbox-picker" ref={root} onBlur={(event) => {
     if (open && !event.currentTarget.contains(event.relatedTarget)) close();
   }}>
-    <button className="mailbox-choice" type="button" ref={trigger}
-      aria-label={m.mailbox()} aria-describedby={currentId + ' ' + unreadId} aria-haspopup="menu" aria-expanded={open}
-      aria-controls={open ? menuId : undefined} onClick={() => open ? close() : setOpen(true)}
-      onKeyDown={(event) => {
-        if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-          event.preventDefault();
-          setOpen(true);
-        }
-      }}>
+    <div className="mailbox-choice mailbox-current">
       {selection}<span className="mailbox-chevron" aria-hidden>⌄</span>
-    </button>
+    </div>
     {open && <div className="mailbox-options" onKeyDown={handleKeys}>
       {items.length > 7 && <input ref={search} type="search" value={query} aria-label={m.searchMailboxes()}
         placeholder={m.searchMailboxes()} onChange={(event) => setQuery(event.target.value)} />}
