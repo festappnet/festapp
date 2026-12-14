@@ -16,10 +16,12 @@ class GoogleLoginPanel extends StatefulWidget {
   final Future<void> Function() onAuthenticated;
   final Future<bool> Function()? capability;
   final String? returnPath;
+  final Widget? passkeyActions;
   const GoogleLoginPanel(
       {super.key,
       required this.onAuthenticated,
       this.capability,
+      this.passkeyActions,
       this.returnPath});
   @override
   State<GoogleLoginPanel> createState() => _GoogleLoginPanelState();
@@ -191,7 +193,14 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
   Widget build(BuildContext context) {
     final state = GoogleAuthService.state.value;
     if (!_enabled && state.status == GoogleLoginStatus.idle) {
-      return const SizedBox.shrink();
+      if (widget.passkeyActions == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [widget.passkeyActions!, const _LoginDivider()],
+        ),
+      );
     }
     if (state.requiresPasskey) {
       return Padding(
@@ -374,7 +383,8 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                         onPressed: () => GoogleAuthService.start(
                             returnPath: widget.returnPath),
                         style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(double.infinity, 44),
+                            minimumSize: Size(double.infinity,
+                                widget.passkeyActions == null ? 44 : 50),
                             backgroundColor:
                                 dark ? const Color(0xff131314) : Colors.white,
                             foregroundColor: dark
@@ -394,14 +404,11 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                               const SizedBox(width: 12),
                               Flexible(child: Text(UserStrings.googleContinue))
                             ])),
-                    const SizedBox(height: 20),
-                    Row(children: [
-                      const Expanded(child: Divider()),
-                      Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(UserStrings.googleOr)),
-                      const Expanded(child: Divider())
-                    ]),
+                    if (widget.passkeyActions != null) ...[
+                      const SizedBox(height: 12),
+                      widget.passkeyActions!,
+                    ],
+                    _LoginDivider(withPasskey: widget.passkeyActions != null),
                   ],
                   if (proof || profile || (mfa && !busy))
                     TextButton(
@@ -409,5 +416,26 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
                             returnPath: widget.returnPath),
                         child: Text(UserStrings.googleRetry)),
                 ])));
+  }
+}
+
+class _LoginDivider extends StatelessWidget {
+  const _LoginDivider({this.withPasskey = true});
+
+  final bool withPasskey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(top: 20, bottom: withPasskey ? 20 : 0),
+      child: Row(children: [
+        const Expanded(child: Divider()),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(UserStrings.googleOr),
+        ),
+        const Expanded(child: Divider()),
+      ]),
+    );
   }
 }
