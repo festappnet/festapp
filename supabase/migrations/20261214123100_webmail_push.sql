@@ -1,10 +1,33 @@
 -- Deliver new mail through the existing notification outbox.
 
+ALTER TABLE public.organization_notification_secrets
+ ADD COLUMN onesignal_native_app_id uuid,
+ ADD COLUMN onesignal_native_rest_api_key text,
+ ADD CONSTRAINT organization_notification_secrets_native_pair CHECK (
+  (onesignal_native_app_id IS NULL AND onesignal_native_rest_api_key IS NULL)
+  OR (onesignal_native_app_id IS NOT NULL AND onesignal_native_rest_api_key IS NOT NULL
+      AND length(btrim(onesignal_native_rest_api_key)) > 0)
+ );
+
 ALTER TABLE public.log_notifications ALTER COLUMN occasion DROP NOT NULL;
 ALTER TABLE public.log_notifications ADD CONSTRAINT log_notifications_webmail_scope
  CHECK (occasion IS NOT NULL OR coalesce(data->>'kind', '') = 'webmail_incoming');
 
 -- SOURCE: webmail/push.sql
+CREATE OR REPLACE FUNCTION public.get_webmail_push_delivery_config(p_organization_id bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE result jsonb;
+BEGIN
+ PERFORM public.require_service_role();
+ SELECT jsonb_build_object('app_id',s.onesignal_native_app_id,'api_key',s.onesignal_native_rest_api_key)
+ INTO result FROM public.organization_notification_secrets s
+ WHERE s.organization=p_organization_id AND s.onesignal_native_app_id IS NOT NULL;
+ RETURN result;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.get_webmail_push_delivery_config(bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_webmail_push_delivery_config(bigint) TO service_role;
+
 -- Publish through the existing notification intent and OneSignal delivery adapter.
 CREATE OR REPLACE FUNCTION public.webmail_enqueue_incoming_push_internal(p_box uuid,p_item uuid)
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$

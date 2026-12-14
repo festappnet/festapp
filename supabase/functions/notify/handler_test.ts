@@ -60,6 +60,49 @@ Deno.test("unsigned push never reaches provider work",async()=>{
   await fixture(async(handle,calls)=>{assertEquals((await handle(request("wrong"))).status,401);assertEquals(calls.length,0);});
 });
 
+Deno.test("webmail delivery uses the native app credential and never falls back to the event app", async () => {
+  await fixture(async (handle) => {
+    const { supabaseAdmin } = await import("../_shared/supabaseUtil.ts");
+    const account = "51000000-0000-4000-8000-000000000001";
+    const app = "native-fixture-app";
+    const subscription = "51000000-0000-4000-8000-000000000002";
+    const calls: string[] = [];
+    let configured = false;
+    Object.defineProperty(supabaseAdmin, "rpc", { configurable: true, value: (name: string, args: unknown) => {
+      if (name === "admit_notification_delivery_v1") {
+        return { data: {
+          id: notification, allowed: true, organization: 8, to: account, mobile_android: true,
+          data: { kind: "webmail_incoming", mailbox: account, message: notification },
+        }, error: null };
+      }
+      assertEquals(name, "get_webmail_push_delivery_config");
+      assertEquals(args, { p_organization_id: 8 });
+      return { data: configured ? { app_id: app, api_key: "native-fixture-key" } : null, error: null };
+    } });
+    globalThis.fetch = (input, init) => {
+      const url = String(input);
+      calls.push(url);
+      assertEquals(new Headers(init?.headers).get("authorization"), "Key native-fixture-key");
+      if (url.includes("/users/")) {
+        assertEquals(url, `https://api.onesignal.com/apps/${app}/users/by/external_id/${account}`);
+        return Promise.resolve(Response.json({ identity: { external_id: account }, subscriptions: [
+          { id: subscription, app_id: app, type: "Android", enabled: true, app_version: "0.20.729" },
+        ] }));
+      }
+      assertEquals(url, "https://api.onesignal.com/notifications");
+      const payload = JSON.parse(String(init?.body));
+      assertEquals(payload.app_id, app);
+      assertEquals(payload.include_subscription_ids, [subscription]);
+      return Promise.resolve(Response.json({ id: "fixture-provider-receipt" }));
+    };
+    assertEquals((await handle(request())).status, 503);
+    assertEquals(calls, []);
+    configured = true;
+    assertEquals((await handle(request())).status, 202);
+    assertEquals(calls.length, 2);
+  });
+});
+
 Deno.test("webmail pushes contain a bounded preview and reach only supported native subscriptions", async () => {
   const { buildWebmailPush } = await import("./webmailPush.ts");
   const user = "51000000-0000-4000-8000-000000000001";

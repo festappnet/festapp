@@ -24,26 +24,10 @@ Deno.serve(async (req) => {
   if (record.discarded === true) return Response.json({status:"discarded"},{status:202});
   if (record.allowed !== true) return Response.json({error:"temporarily_limited"},{status:429});
   const organizationId = record.organization; // assuming `organization` is passed in `record`
-  const url = "https://onesignal.com/api/v1/notifications";
+  const legacyUrl = "https://onesignal.com/api/v1/notifications";
+  const nativeUrl = "https://api.onesignal.com/notifications";
 
-  let notificationConfig;
-  try {
-    notificationConfig = await loadOrganizationNotificationConfig(
-      supabaseAdmin,
-      organizationId,
-    );
-  } catch {
-    console.error("Required organization configuration is missing.");
-    return new Response(
-      JSON.stringify({ error: "Missing required organization configuration" }),
-      {
-        headers: { "Content-Type": "application/json" },
-        status: 400,
-      },
-    );
-  }
-  const { appId: onesignalAppId, restApiKey: onesignalRestApiKey, defaultUrl } =
-    notificationConfig;
+  let onesignalRestApiKey: string;
   const isWebmail = record.data?.kind === "webmail_incoming";
   // Optional deep-link target path within the occasion (e.g. "cleaning").
   // Falls back to "news" so existing notifications are unaffected.
@@ -55,19 +39,35 @@ Deno.serve(async (req) => {
   let payload;
   if (isWebmail) {
     try {
-      payload = await buildWebmailPush(record, onesignalAppId, onesignalRestApiKey);
+      const { data: config, error } = await supabaseAdmin.rpc(
+        "get_webmail_push_delivery_config", { p_organization_id: organizationId },
+      );
+      if (error || !config?.app_id || !config?.api_key) {
+        return Response.json({error:"webmail_notification_configuration"},{status:503});
+      }
+      onesignalRestApiKey = config.api_key;
+      payload = await buildWebmailPush(record, config.app_id, onesignalRestApiKey);
     } catch {
       return Response.json({error:"notification_audience_unavailable"},{status:503});
     }
     if (!payload) return Response.json({status:"no_subscribers"},{status:202});
   } else {
+    let notificationConfig;
+    try {
+      notificationConfig = await loadOrganizationNotificationConfig(supabaseAdmin, organizationId);
+    } catch {
+      console.error("Required organization configuration is missing.");
+      return Response.json({ error: "Missing required organization configuration" }, { status: 400 });
+    }
+    const { appId, restApiKey, defaultUrl, broadcastAudience } = notificationConfig;
     if (!defaultUrl) {
       console.error("Required organization configuration is missing.");
       return Response.json({ error: "Missing required organization configuration" }, { status: 400 });
     }
+    onesignalRestApiKey = restApiKey;
     payload = buildNotificationPayload({
-      appId: onesignalAppId,
-      broadcastAudience: notificationConfig.broadcastAudience,
+      appId,
+      broadcastAudience,
       defaultUrl,
       occasionLink: record.occasion_link,
       targetPath,
@@ -79,11 +79,11 @@ Deno.serve(async (req) => {
 
   // Send notification to OneSignal
   let response: Response;
-  try { response = await fetch(url, {
+  try { response = await fetch(isWebmail ? nativeUrl : legacyUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Basic ${onesignalRestApiKey}`,
+      Authorization: `${isWebmail ? "Key" : "Basic"} ${onesignalRestApiKey}`,
     },
     body: JSON.stringify({ ...payload, idempotency_key: record.id }),
     signal: AbortSignal.timeout(10000),
