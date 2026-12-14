@@ -630,8 +630,10 @@ export class FormPage extends Component {
                 overlay.querySelector('.order-preview-body').appendChild(error);
             }
         }, null, { fields: [], ticket: [] }, {
-            title, submitLabel: title,
-            occasionTitle: bundle?.occasionTitle, orderSymbol: bundle?.orderSymbol,
+            title,
+            submitLabel: operation === 'withdraw' ? WaitlistStrings.text('withdrawAction', tone) : title,
+            occasionTitle: bundle?.occasionTitle,
+            orderSymbol: operation === 'withdraw' ? undefined : bundle?.orderSymbol,
             explanation: WaitlistStrings.text(operation === 'withdraw' ? (ticketIds.length === 1 ? 'withdrawConfirmationOne' : 'withdrawConfirmation') : (ticketIds.length === 1 ? 'declineConfirmationOne' : 'declineConfirmation'), tone),
             people: (bundle?.tickets || []).flatMap((person, index) => ticketIds.includes(person.id) ? [ticketLabel(person, index, bundle.form, bundle.tickets.length)] : []),
         });
