@@ -1,7 +1,70 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/organization/views/mobile_webmail_page.dart';
 import 'package:fstapp/services/webmail_session.dart';
 
 void main() {
+  Future<void> openMail(
+    WidgetTester tester,
+    Future<bool> Function()? goBackInWebview,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('AV')),
+      ),
+    );
+    unawaited(
+      navigator.currentState!.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => MobileWebmailBackScope(
+            goBackInWebview: goBackInWebview,
+            child: const Scaffold(body: Text('Mail')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'system Back uses Mail history before leaving the Flutter route',
+    (tester) async {
+      var steps = 0;
+      await openMail(tester, () async => ++steps == 1);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Mail'), findsOneWidget);
+      expect(steps, 1);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('AV'), findsOneWidget);
+      expect(steps, 2);
+    },
+  );
+
+  testWidgets(
+    'a repeated system Back waits for the current Mail history check',
+    (tester) async {
+      final history = Completer<bool>();
+      var steps = 0;
+      await openMail(tester, () {
+        steps++;
+        return history.future;
+      });
+      await tester.binding.handlePopRoute();
+      await tester.binding.handlePopRoute();
+      expect(steps, 1);
+      history.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Mail'), findsOneWidget);
+    },
+  );
+
   const mailUrl =
       'https://mail.absolventskyvelehrad.cz/'
       '?festapp=1&mobile=android&organization=8&theme=dark&language=cs';
