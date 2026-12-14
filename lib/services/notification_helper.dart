@@ -83,9 +83,13 @@ class NotificationAudienceCoordinator {
   }
 
   notification_helper.Future<void> synchronizeCurrentInstallation({
-    required bool restoreOptIn,
+    required bool? notificationsEnabled,
+    required bool subscriptionOptedIn,
   }) async {
-    if (restoreOptIn && notificationsSupported() && notificationPermission()) {
+    if (notificationsEnabled != false &&
+        !subscriptionOptedIn &&
+        notificationsSupported() &&
+        notificationPermission()) {
       await activateCurrentInstallation();
       return;
     }
@@ -157,7 +161,8 @@ class NotificationHelper {
   static notification_helper.Future<bool> isNotificationOnOff() async {
     var isPermissionOn = getNotificationPermission();
     var isSetupAsOn = await StorageHelper.get(notificationAllowedAsked);
-    return isPermissionOn && isSetupAsOn == "true";
+    return isPermissionOn &&
+        (isSetupAsOn == 'true' || (!kIsWeb && isSetupAsOn == null));
   }
 
   static bool getNotificationPermission() {
@@ -254,9 +259,8 @@ class NotificationHelper {
       _serializeRegistration(() async {
         final enabled = await StorageHelper.get(notificationAllowedAsked);
         await _audience.synchronizeCurrentInstallation(
-          restoreOptIn:
-              enabled == 'true' &&
-              OneSignal.User.pushSubscription.optedIn != true,
+          notificationsEnabled: enabled == null ? null : enabled == 'true',
+          subscriptionOptedIn: OneSignal.User.pushSubscription.optedIn == true,
         );
       });
 

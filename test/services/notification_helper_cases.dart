@@ -139,10 +139,29 @@ void main() {
     () async {
       loggedIn = true;
 
-      await coordinator.synchronizeCurrentInstallation(restoreOptIn: true);
+      await coordinator.synchronizeCurrentInstallation(
+        notificationsEnabled: true,
+        subscriptionOptedIn: false,
+      );
 
       expect(client.optInCount, 1);
       expect(client.logins, ['user-uuid']);
+    },
+  );
+
+  test(
+    'system permission enables registration before an in-app choice',
+    () async {
+      await coordinator.synchronizeCurrentInstallation(
+        notificationsEnabled: null,
+        subscriptionOptedIn: false,
+      );
+      await coordinator.synchronizeCurrentInstallation(
+        notificationsEnabled: null,
+        subscriptionOptedIn: true,
+      );
+
+      expect(client.optInCount, 1);
     },
   );
 
@@ -151,9 +170,15 @@ void main() {
     () async {
       loggedIn = true;
 
-      await coordinator.synchronizeCurrentInstallation(restoreOptIn: false);
+      await coordinator.synchronizeCurrentInstallation(
+        notificationsEnabled: false,
+        subscriptionOptedIn: false,
+      );
       permitted = false;
-      await coordinator.synchronizeCurrentInstallation(restoreOptIn: true);
+      await coordinator.synchronizeCurrentInstallation(
+        notificationsEnabled: true,
+        subscriptionOptedIn: false,
+      );
 
       expect(client.optInCount, 0);
       expect(client.logins, ['user-uuid', 'user-uuid']);
