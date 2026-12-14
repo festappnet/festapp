@@ -64,8 +64,16 @@ BEGIN
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
   inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
-   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>');
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>',
+   'references',jsonb_build_array('<root@example.invalid>','<bad id@example.invalid>','<middle@example.invalid>'),
+   'inReplyTo','<ignored@example.invalid>');
   msg:=public.webmail_receive(inbound);
+  IF (SELECT public.webmail_item_internal(i,person) ? 'rfcReferences' FROM mail.webmail_items i
+      WHERE i.mailbox=box AND i.id=(msg->>'id')::uuid)
+    OR public.webmail_reference_data_internal('{"inReplyTo":"<ignored@example.invalid>","singleParent":false}')<>'{}'::jsonb
+    OR jsonb_array_length(public.webmail_reference_data_internal(jsonb_build_object('references',
+      (SELECT jsonb_agg('<'||n||'@example.invalid>') FROM generate_series(1,110) n)))->'rfcReferences')<>100
+   THEN RAISE EXCEPTION 'reference visibility, ambiguity or limit'; END IF;
   IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
     OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
   IF idx=2 AND public.webmail('search_mailboxes',jsonb_build_object('organization',first_org,'query','Reply'))<>'[]'::jsonb
@@ -336,6 +344,50 @@ BEGIN
  INSERT INTO public.units(title,organization) VALUES('Soukromá jednotka',org) RETURNING id INTO private_contacts_unit;
  INSERT INTO public.unit_users(unit,"user",is_manager,is_editor_view)
  VALUES(contacts_unit,first_actor,true,false),(contacts_unit,person,false,true),(private_contacts_unit,first_actor,true,false);
+ -- Resolve the stored sender in the reader's scope, independently of send-as.
+ DECLARE profile_id uuid:=gen_random_uuid(); request jsonb:=jsonb_build_object('mailboxId',box,'messageId',profile_id);
+  sender_email text:=(SELECT email_readonly FROM public.user_info WHERE id=first_actor);
+  auto_id uuid:=gen_random_uuid(); manual_id uuid:=gen_random_uuid(); older_id uuid:=gen_random_uuid();
+  sent_filter jsonb:=params||'{"folder":"sent"}'::jsonb;
+ BEGIN
+  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content) VALUES
+   (box,profile_id,profile_id,'received','inbox',jsonb_build_object('from',upper(sender_email))),
+   (box,auto_id,profile_id,'outgoing','sent','{"automatic":true}'),
+   (box,manual_id,profile_id,'outgoing','sent','{}'),
+   (box,older_id,profile_id,'received','sent','{"archivedSource":true,"gmailLabels":["Sent"]}');
+  IF jsonb_array_length(public.webmail('list',sent_filter))<>2
+   OR public.webmail('list_snapshot',sent_filter)->'rows' @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   OR NOT public.webmail('list',sent_filter) @> jsonb_build_array(jsonb_build_object('id',manual_id),jsonb_build_object('id',older_id))
+   OR NOT public.webmail('list',params||'{"allMail":true}') @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   OR NOT public.webmail('thread',params||jsonb_build_object('threadId',profile_id)) @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   THEN RAISE EXCEPTION 'Sent must hide only automated replies and keep them available outside Sent'; END IF;
+  UPDATE mail.webmail_members SET send_as='{}',manage=false WHERE mailbox=box AND actor=person;
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM
+    '{"name":"Pavel Novák","events":[{"title":"Recipient suggestions fixture","role":"participant"}]}'::jsonb
+   THEN RAISE EXCEPTION 'read-only mailbox participant profile'; END IF;
+  UPDATE public.occasion_users SET data='{"is_volunteer":true}' WHERE occasion=contacts_event AND "user"=first_actor;
+  IF public.webmail('sender_profile',request)#>>'{events,0,role}' IS DISTINCT FROM 'volunteer'
+   THEN RAISE EXCEPTION 'authorized volunteer role'; END IF;
+  BEGIN
+   PERFORM public.webmail('sender_profile',request||jsonb_build_object('mailboxId',first_box));
+   RAISE EXCEPTION 'foreign mailbox profile lookup allowed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('sender_profile',request||jsonb_build_object('email',sender_email));
+   RAISE EXCEPTION 'arbitrary sender profile input accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_request' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
+  PERFORM set_config('request.jwt.claims',first_claims::text,true);
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM 'null'::jsonb
+    OR public.webmail('sender_profile',request||jsonb_build_object('mailboxId',first_box)) IS DISTINCT FROM 'null'::jsonb
+   THEN RAISE EXCEPTION 'shared mailbox granted event visibility or resolved wrong mailbox'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',person::text,true);
+  PERFORM set_config('request.jwt.claims',claims::text,true);
+  UPDATE public.user_info SET email_readonly=sender_email WHERE id=person;
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM 'null'::jsonb
+   THEN RAISE EXCEPTION 'ambiguous participant profile exposed'; END IF;
+  RAISE SQLSTATE 'Z0001';
+ EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
  directory_row:=public.webmail('recipient_suggestions',params||'{"query":"novak pavel"}')->0;
  IF directory_row->>'name' IS DISTINCT FROM 'Pavel Novák'
   OR directory_row->>'organizationAdmin' IS DISTINCT FROM 'true'
@@ -378,7 +430,8 @@ BEGIN
   PERFORM public.webmail('save',payload||jsonb_build_object('attachments',jsonb_build_array(jsonb_build_object('id',gen_random_uuid()))));
   RAISE EXCEPTION 'forged attachment allowed';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_attachments' THEN RAISE; END IF; END;
- msg:=public.webmail('save',payload);
+ msg:=public.webmail('save',payload||'{"automatic":true}');
+ IF msg ? 'automatic' THEN RAISE EXCEPTION 'manual draft forged an automatic reply'; END IF;
  IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',draft,'attachmentId',upload))->>'key'
    IS DISTINCT FROM 'mail/'||box||'/uploads/'||upload THEN RAISE EXCEPTION 'upload path'; END IF;
  IF jsonb_array_length(public.webmail('thread',params||jsonb_build_object('threadId',msg->>'threadId')))<>2
@@ -414,6 +467,7 @@ BEGIN
  UPDATE public.email_messages SET lease_token=attempt,lease_until=now()+interval '1 minute',workflow_state='preparing'
  WHERE organization=org AND message_kind='webmail' AND recipient='one@test.invalid' AND workflow_state='pending' RETURNING * INTO STRICT stored;
  IF NOT public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) ? 'bcc'
+  OR public.get_webmail_render_context(stored.message_id,attempt)->'references' IS DISTINCT FROM '["root@example.invalid","middle@example.invalid"]'::jsonb
   OR public.get_webmail_render_context(stored.message_id,attempt)->>'inReplyTo' IS DISTINCT FROM 'hello@example.invalid'
   THEN RAISE EXCEPTION 'recipient privacy or threading'; END IF;
  BEGIN
@@ -439,6 +493,7 @@ BEGIN
     OR public.webmail_workspace_target(org,address)->>'mailboxId' IS DISTINCT FROM box::text
  THEN RAISE EXCEPTION 'workspace target isolation'; END IF;
  archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic',
+  'singleParent',true,'inReplyTo','<prior@example.invalid>',
   'digest',repeat('c',64),'rawSize',335,'rawSha256',repeat('d',64),'subject','Reply','from','user@test.invalid',
   'to',jsonb_build_array('legacy-recipient@test.invalid'),'bcc',jsonb_build_array('private@test.invalid'),
   'read',true,'starred',true,'gmailLabels',jsonb_build_array('Sent','Saved'),
@@ -448,6 +503,8 @@ BEGIN
   RAISE EXCEPTION 'cross-mailbox import';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_target' THEN RAISE; END IF; END;
  archived:=public.webmail_import_workspace(archive_data);
+ IF (SELECT content->'rfcReferences' FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid)
+     IS DISTINCT FROM '["prior@example.invalid"]'::jsonb THEN RAISE EXCEPTION 'archive single parent fallback'; END IF;
  IF archived->>'duplicate' IS DISTINCT FROM 'false' OR public.webmail_import_workspace(archive_data)->>'duplicate' IS DISTINCT FROM 'true'
   THEN RAISE EXCEPTION 'workspace retry'; END IF;
  BEGIN

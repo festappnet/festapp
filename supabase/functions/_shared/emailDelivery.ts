@@ -87,7 +87,7 @@ export class EmailTemplateNotFoundError extends Error {
 }
 
 export type PreparedEmail = {
-  webmail?: { to: string[]; cc: string[]; inReplyTo?: string; automatic?: boolean };
+  webmail?: { to: string[]; cc: string[]; inReplyTo?: string; references?: string[]; automatic?: boolean };
   organizerOrderSender?: OrganizerOrderSender & { platformFrom: string };
   text?: string;
   newsletter?: {

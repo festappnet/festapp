@@ -41,7 +41,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    WHEN bool_or(state IN ('accepted','delivered')) THEN 'partial' ELSE 'failed' END AS status,
    coalesce(jsonb_object_agg(recipient,state),'{}') AS recipients FROM deliveries
  )
- SELECT i.content||jsonb_build_object('id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
+ SELECT (i.content-'rfcReferences')||jsonb_build_object('id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
   'author',CASE WHEN i.author IS NOT NULL THEN coalesce((
     SELECT nullif(btrim(concat_ws(' ',u.name,u.surname)),'') FROM public.user_info u
     JOIN mail.webmail_boxes b ON b.organization=u.organization WHERE b.id=i.mailbox AND u.id=i.author),i.author::text) END,

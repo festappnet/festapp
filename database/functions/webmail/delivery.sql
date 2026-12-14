@@ -19,7 +19,8 @@ BEGIN
  SELECT * INTO q FROM public.email_messages WHERE message_id=p_message AND lease_token=p_token
   AND workflow_state IN ('preparing','sending') AND lease_until>now();
  IF NOT FOUND OR NOT public.webmail_intent_valid_internal(q) THEN RETURN NULL; END IF;
- RETURN (SELECT (i.content-'bcc')||jsonb_build_object('mailboxId',i.mailbox,'inReplyTo',r.internet_id)
+ RETURN (SELECT (i.content-'bcc')||jsonb_build_object('mailboxId',i.mailbox,'inReplyTo',r.internet_id,
+   'references',coalesce(r.content->'rfcReferences','[]'::jsonb))
    FROM mail.webmail_deliveries d JOIN mail.webmail_items i ON i.id=d.item AND i.mailbox=d.mailbox
    LEFT JOIN mail.webmail_items r ON r.mailbox=i.mailbox AND r.id=i.reply_to_id WHERE d.queue_id=q.message_id);
 END $$;

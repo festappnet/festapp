@@ -38,6 +38,24 @@ BEGIN
  RETURN '{"ok":true}';
 END $$;
 
+-- Only transport and archive ingestion supply these headers. Keep them out
+-- of client projections, and count them in the same quota as message content.
+CREATE OR REPLACE FUNCTION public.webmail_reference_data_internal(p_data jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
+ WITH candidates AS (
+  SELECT value,ord FROM jsonb_array_elements_text(p_data->'references') WITH ORDINALITY AS refs(value,ord)
+  UNION ALL
+  SELECT p_data->>'inReplyTo',1 WHERE p_data->'singleParent'='true'
+    AND coalesce(jsonb_array_length(p_data->'references'),0)=0
+ ), bounded AS (
+  SELECT substr(value,2,length(value)-2) AS id,ord FROM candidates
+  WHERE octet_length(value)<=252 AND value COLLATE "C" ~ '^<[!-;=?A-~]+@[!-;=?A-~]+>$'
+  ORDER BY ord DESC LIMIT 100
+ )
+ SELECT jsonb_strip_nulls(jsonb_build_object('rfcReferences',jsonb_agg(id ORDER BY ord))) FROM bounded;
+$$;
+REVOKE ALL ON FUNCTION public.webmail_reference_data_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.webmail_receive(p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent uuid; original uuid; original_key text; stored_size bigint;
@@ -83,7 +101,7 @@ BEGIN
    IF rule->>'label'=ANY(b.labels) THEN tags:=array_append(tags,rule->>'label'); END IF;
   END IF;
  END LOOP;
- content_data:=jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
+ content_data:=public.webmail_reference_data_internal(p_data)||jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
   'replyTo',coalesce(p_data->'replyTo','[]'),'cc',coalesce(p_data->'cc','[]'),'bcc','[]'::jsonb,'subject',coalesce(p_data->>'subject',''),
   'html',coalesce(p_data->>'html',''),'text',coalesce(p_data->>'text',''),'attachments',coalesce((SELECT jsonb_agg(value-'key') FROM jsonb_array_elements(p_data->'attachments')),'[]'));
  stored_size:=(p_data->>'rawSize')::bigint+coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(p_data->'attachments')),0);
