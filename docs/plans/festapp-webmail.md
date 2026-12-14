@@ -52,13 +52,21 @@ PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá v
 
 Odeslané zobrazují zprávy evidované v konkrétní schránce. Archiv Google Skupin není úplným přehledem osobní pošty jejich členů. Pro každou zdrojovou schránku ověříme skutečné Odeslané proti inventáři exportu a doplníme dostupné autorizované exporty. U historických zpráv použijeme vazbu `In-Reply-To` na `Message-ID` ve stejné schránce, pokud je jednoznačná. U ostatních zobrazíme „Odpověď nedoložena“.
 
+Potvrzení od odesílací fronty hned přidá odpověď do otevřeného vlákna a zobrazí skutečný stav. Další načtení aktualizuje stejnou zprávu podle doručení. Naplánovaná odpověď zůstane označená jako naplánovaná. Změna schránky během požadavku nesmí přenést odpověď do jiného vlákna.
+
 U nových zpráv spočítá server stav odpovědi podle `reply_to_id` a stavu doručení aktuální revize konkrétnímu adresátovi. Koncept, přeposlání a automatickou zprávu vynechá. Čekající, částečně úspěšnou a vrácenou odpověď odliší. Ověříme živé Doručené a Odeslané a práci s historií bez osobních Odeslaných.
+
+Pro odpovědi zachováme předmět s běžným prefixem „Re:“, skutečný identifikátor rodiče v `In-Reply-To` a řetězec `References` podle RFC. Při evidenci odchozích zpráv zohledníme, že SES přiděluje vlastní `Message-ID`. Párování ověříme na doručeném originálu včetně delšího vlákna a více příjemců. [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322.html#section-3.6.4) · [Amazon SES SendRawEmail](https://docs.aws.amazon.com/ses/latest/APIReference/API_SendRawEmail.html)
 
 ## Kontakt odesílatele a nevyžádaná pošta
 
 Přístup k profilu odvodíme ze schránky a zprávy na serveru. Zobrazíme jen roli, například účastník nebo dobrovolník, kterou už smí přihlášený uživatel vidět v příslušné organizaci nebo akci. Test pokryje sdílenou schránku, nejednoznačnou e-mailovou adresu a nepovolený přístup z jiné organizace.
 
 Ruční přesun do spamu a obnovení zůstanou dostupné. Pro budoucí zprávy doplníme přesná pravidla a samostatně vyhodnotíme důvěryhodný spamový signál příjmu. Odhlášení z odběru bude výslovná akce u ověřených distribučních zpráv. Před automatickým požadavkem ověříme původ hlaviček a omezíme cílové adresy na veřejné HTTPS bez přesměrování nebo předávání přihlašovacích údajů. [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
+
+Cloudflare ověřuje SPF, DKIM a DMARC na příjmu. Vlastní třídění provede soukromý Rspamd přes ověřené rozhraní příjmu pro povolenou doménu. Výchozí režim je vypnutý. Ve zkušebním režimu zaznamenáme výsledek bez změny složky. Po ověření lze zapnout přesun jednoznačného spamu do obnovitelné složky Spam. Originál se uloží. Výpadek skeneru zachová běžné doručení. [Cloudflare Email Worker](https://developers.cloudflare.com/workers/runtime-apis/handlers/email/) · [Protokol Rspamd](https://docs.rspamd.com/developers/protocol/)
+
+Reputační seznamy přidáme jako jeden ze signálů skóre. Podmínky veřejných DNSBL ověříme podle způsobu provozu a objemu dotazů. Spamhaus lze připojit podporovaným způsobem přes DQS. Podvržené hlavičky, výpadek seznamu ani jediný záznam na seznamu samy o sobě nerozhodnou o přesunu zprávy. [Podmínky Spamhaus DNSBL](https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/) · [Reputační signály Rspamd](https://docs.rspamd.com/modules/rbl/)
 
 ## Architektura
 
