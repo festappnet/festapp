@@ -243,6 +243,7 @@ class _FestappBootstrapState extends State<FestappBootstrap> {
     final baseTheme = ThemeConfig.theme();
     if (_startupFailed) {
       return MaterialApp(
+        title: AppConfig.appName,
         builder: DependencyMaterialBridge.builder,
         theme: baseTheme,
         darkTheme: ThemeConfig.theme(brightness: Brightness.dark),
@@ -259,6 +260,7 @@ class _FestappBootstrapState extends State<FestappBootstrap> {
       );
     }
     return MaterialApp(
+      title: AppConfig.appName,
       builder: DependencyMaterialBridge.builder,
       theme: baseTheme,
       darkTheme: ThemeConfig.theme(brightness: Brightness.dark),

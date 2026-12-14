@@ -8,7 +8,6 @@ import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/backend_activation_service.dart';
 import 'package:fstapp/services/google_auth_service.dart';
-import 'package:fstapp/services/passkey_preference.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -93,15 +92,12 @@ class AccountMfaSettingsService {
        _actor = _client.auth.currentUser?.id,
        _callback = Uri.parse(origin).resolve('/app/google-auth');
 
-  static String get _appOrigin =>
-      kIsWeb ? Uri.base.origin : Uri.parse(AppConfig.webLink).origin;
-
   static AccountMfaSettingsService open() => AccountMfaSettingsService(
     _backend!,
     Supabase.instance.client,
     http.Client(),
     GoogleAuthService.clientId,
-    origin: _appOrigin,
+    origin: kIsWeb ? Uri.base.origin : Uri.parse(AppConfig.webLink).origin,
   );
 
   final SupabaseClient _client;
@@ -114,44 +110,6 @@ class AccountMfaSettingsService {
   final String? _actor;
   final Uri _callback;
   bool _disposed = false;
-  ({String userId, Object? rpId, Object? rawId, bool narrowed})? _verifiedPasskey;
-
-  PasskeyPreference get _preference => PasskeyPreference(
-    organization: _organization,
-    endpoint: _endpoint,
-    origin: _origin,
-  );
-
-  static Future<({bool available, bool preferred})> lastPasskeyChoice() async {
-    final backend = _backend;
-    if (backend == null || backend.organizationId != AppConfig.organization) {
-      return (available: false, preferred: false);
-    }
-    final last = await PasskeyPreference(
-      organization: backend.organizationId,
-      endpoint: Uri.parse(backend.supabaseUrl),
-      origin: _appOrigin,
-    ).read();
-    return (
-      available: last != null && last.compatible != false,
-      preferred: last?.compatible == true,
-    );
-  }
-
-  Future<void> rememberSuccessfulPasskey() async {
-    final key = _verifiedPasskey;
-    if (key == null ||
-        _disposed ||
-        AppConfig.organization != _organization ||
-        _client.auth.currentUser?.id != key.userId) {
-      return;
-    }
-    await _preference.remember(
-      key.rpId,
-      key.rawId,
-      compatible: key.narrowed ? true : null,
-    );
-  }
 
   void dispose() {
     _disposed = true;
@@ -292,20 +250,14 @@ class AccountMfaSettingsService {
   Future<Session> signInWithPasskey({
     required bool Function() isActive,
     Session? replacingSession,
-    bool useLastPasskey = false,
   }) async {
-    _verifiedPasskey = null;
     bool canInstall() =>
-        !_disposed &&
         isActive() &&
         AppConfig.organization == _organization &&
         _client.auth.currentSession?.accessToken == replacingSession?.accessToken;
     if (!await _supportsPasskeySignIn() || !canInstall()) {
       throw const AuthException('passkey_operation_unavailable');
     }
-    final preferLast = useLastPasskey && replacingSession == null;
-    final selected = preferLast ? await _preference.read() : null;
-    if (!canInstall()) throw const AuthException('invalid_session');
     final proof = _pkce();
     final signIn = 'festapp/passkey/sign-in';
     final options = await _request(
@@ -321,26 +273,10 @@ class AccountMfaSettingsService {
       },
     );
     if (!canInstall()) throw const AuthException('invalid_session');
-    final request = Map<String, Object?>.from(options['options'] as Map);
-    final selection = preferLast
-        ? await _preference.narrow(request, selectedId: selected?.id)
-        : request;
+    final credential = await _takePasskeyAssertion(
+      Map<String, Object?>.from(options['options'] as Map),
+    );
     if (!canInstall()) throw const AuthException('invalid_session');
-    if (selection == null) throw const AuthException('passkey_choose_again');
-    final credential = await _takePasskeyAssertion(selection);
-    if (!canInstall()) throw const AuthException('invalid_session');
-    final narrowed = !identical(selection, request);
-    if (narrowed) {
-      // Some providers omit the user handle when allowCredentials is set.
-      // GoTrue requires it for discoverable login. Never construct it here.
-      final response = credential['response'];
-      final handle = response is Map ? response['userHandle'] : null;
-      final expected = (selection['allowCredentials'] as List).single['id'];
-      if (credential['rawId'] != expected || handle is! String || handle.isEmpty) {
-        await _preference.remember(request['rpId'], expected, compatible: false);
-        throw const AuthException('passkey_choose_again');
-      }
-    }
     final verification = await _request(
       '$signIn/verify',
       provider: true,
@@ -383,14 +319,6 @@ class AccountMfaSettingsService {
     if (!isActive()) {
       await _client.auth.signOut(scope: SignOutScope.local);
       throw const AuthException('invalid_session');
-    }
-    if (replacingSession == null) {
-      _verifiedPasskey = (
-        userId: userId,
-        rpId: request['rpId'],
-        rawId: credential['rawId'],
-        narrowed: narrowed,
-      );
     }
     return installed!;
   }

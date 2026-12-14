@@ -1,3 +1,4 @@
+import { AppConfig } from '../../app_config.js';
 import { Component } from '../base/component.js';
 import { DbOccasions } from '../occasion/db_occasions.js';
 import { OccasionCard } from '../occasion/occasion_card.js';
@@ -77,7 +78,7 @@ export class UnitPage extends Component {
                 heading.querySelector('h1').textContent = unitId ? catalogue.title || '' : '';
                 heading.querySelector('p').textContent = UnitStrings.organizerEvents;
             }
-            if (unitId && catalogue.title) document.title = `${catalogue.title} | ${window.location.hostname}`;
+            if (unitId && catalogue.title) document.title = `${catalogue.title} | ${AppConfig.appName}`;
             this.hasLoaded = true;
             const query = new URLSearchParams(window.location.search).get('q');
             if (query && this.searchInput && !this.searchInput.value) this.searchInput.value = query;

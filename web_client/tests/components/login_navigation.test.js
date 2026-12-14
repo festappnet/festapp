@@ -50,41 +50,36 @@ test('sign-in restores administration only from the generic home entry', async t
         });
     }
 
-    await t.test('the last passkey is promoted only after success and the full picker stays available', async t => {
+    await t.test('ordinary login exposes one passkey action after cancellation and rejection', async t => {
         globalThis.window = dom.window;
+        const previousPath = window.location.pathname + window.location.search + window.location.hash;
+        t.after(() => dom.window.history.replaceState(null, '', previousPath));
+        window.history.replaceState(null, '', '/login');
         const { PasskeyService } = await import('../../src/services/passkey_service.js');
-        t.mock.method(PasskeyService, 'capability', async () => true);
-        const hint = { rpId: 'example.test', id: 'AQID', compatible: null };
-        t.mock.method(PasskeyService, 'lastPasskey', () => hint);
-        const attempts = [];
-        t.mock.method(AuthService, 'loginWithPasskey', async (_signal, _pending, options) => {
-            attempts.push(options.useLastPasskey);
-            if (attempts.length === 2) throw new Error('passkey_choose_again');
-            throw new DOMException('Dismissed', 'NotAllowedError');
+        t.mock.method(PasskeyService, 'credentialSupport', () => true);
+        t.mock.method(PasskeyService, 'methods', async () => ({ passkey: { offer: true, signIn: true } }));
+        const outcomes = [
+            new DOMException('Dismissed', 'NotAllowedError'),
+            new Error('passkey_verification_failed'),
+        ];
+        const prompt = t.mock.method(AuthService, 'loginWithPasskey', async () => {
+            throw outcomes.shift();
         });
-        const error = t.mock.method(ToastHelper, 'showError', () => {});
         const modal = new LoginModal();
         document.body.append(modal);
         await new Promise(resolve => setImmediate(resolve));
-        const button = id => modal.authContainer.querySelector('#passkey-' + id);
-        assert.equal(button('start').textContent, 'FeatureUser.passkeySignIn');
-        assert.equal(button('other').textContent, 'FeatureUser.passkeyLast');
-        button('other').click();
-        await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(attempts, [true], 'cancellation did not open a second prompt');
-        hint.compatible = true;
-        modal._updateContent();
-        assert.equal(button('start').textContent, 'FeatureUser.passkeyLast');
-        assert.equal(button('other').textContent, 'FeatureUser.passkeyOther');
-        button('start').click();
-        await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(attempts, [true, true]);
-        assert.equal(error.mock.calls.at(-1).arguments[0], 'FeatureUser.passkeyChooseAgain');
-        assert.equal(button('start').textContent, 'FeatureUser.passkeySignIn');
-        assert.equal(button('other'), null);
-        button('start').click();
-        await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(attempts, [true, true, false]);
+        const container = modal.authContainer;
+        const button = container.querySelector('#passkey-start');
+        assert.equal(button.textContent, 'FeatureUser.passkeySignIn');
+        assert.equal(container.querySelectorAll('button[id^="passkey-"]').length, 1);
+        await modal._startPasskey();
+        assert.equal(prompt.mock.callCount(), 1);
+        assert.equal(container.querySelector('.passkey-feedback').textContent, 'FeatureUser.passkeyCancelled');
+        assert.equal(document.activeElement, button);
+        await modal._startPasskey();
+        assert.equal(prompt.mock.callCount(), 2);
+        assert.equal(container.querySelector('.passkey-feedback').textContent, 'FeatureUser.passkeyRetry');
+        assert.equal(container.querySelectorAll('button[id^="passkey-"]').length, 1);
         modal.remove();
     });
 
@@ -389,11 +384,15 @@ test('web passkey sign-in exchanges its PKCE verifier and refreshes the saved la
     t.after(() => { globalThis.PublicKeyCredential = originalCredential; });
     let callbackOrigin = 'https://other.test';
     t.mock.method(PasskeyService, 'channel', () => channel);
-    t.mock.method(PasskeyService, 'assertion', async () => ({ id: 'credential', response: { userHandle: 'YWN0b3I' } }));
+    const providerOptions = { rpId: 'app.test', allowCredentials: [] };
+    t.mock.method(PasskeyService, 'assertion', async options => {
+        assert.equal(options, providerOptions, 'system chooser receives the original server options');
+        return { id: 'credential', response: { userHandle: 'YWN0b3I' } };
+    });
     t.mock.method(PasskeyService, 'request', async (path, body) => {
         const stage = path.split('/').at(-1);
         calls.push({ stage, body });
-        if (stage === 'options') return { challenge_id: 'challenge', options: { rpId: 'app.test' } };
+        if (stage === 'options') return { challenge_id: 'challenge', options: providerOptions };
         if (stage === 'verify') return { callback: `${callbackOrigin}/google-auth?passkey_code=${code}` };
         return { userId: user.id, organization: channel.organization, session: tokens };
     });
@@ -414,100 +413,6 @@ test('web passkey sign-in exchanges its PKCE verifier and refreshes the saved la
     assert.equal(body.clientId, channel.clientId);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.codeVerifier));
     assert.equal(Buffer.from(digest).toString('base64url'), calls[0].body.codeChallenge);
-});
-
-test('passkey shortcuts stay local to a verified organization and reject missing handles before verification', async t => {
-    const { AppConfig } = await import('../../src/app_config.js');
-    const { AuthService } = await import('../../src/services/auth_service.js');
-    const { PasskeyService } = await import('../../src/services/passkey_service.js');
-    const { SupabaseService } = await import('../../src/services/supabase_service.js');
-    const { browserStorage } = await import('../../src/services/browser_storage.js');
-    const original = [globalThis.window, AppConfig.organization, SupabaseService._backend];
-    t.after(() => { [globalThis.window, AppConfig.organization, SupabaseService._backend] = original; });
-    globalThis.window = { location: { origin: 'https://app.test', pathname: '/' } };
-    AppConfig.organization = 8;
-    SupabaseService._backend = { supabaseUrl: 'https://auth.test' };
-    const stored = new Map();
-    t.mock.method(browserStorage, 'getItem', key => stored.get(key) ?? null);
-    t.mock.method(browserStorage, 'setItem', (key, value) => stored.set(key, value));
-    const user = { id: 'actor', email: '8+person@example.invalid' };
-    let session = null;
-    const client = {
-        rpc: async () => ({ data: 'allowed' }),
-        from: () => ({ select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: user }) }),
-        auth: {
-            getSession: async () => ({ data: { session } }),
-            setSession: async tokens => {
-                session = { ...tokens, user };
-                return { data: { session, user } };
-            },
-        },
-    };
-    t.mock.method(SupabaseService, 'getClient', () => client);
-    t.mock.method(AuthService, '_onLoginSuccess', async () => {});
-    const prompts = [], submitted = [];
-    let userHandle = 'YWN0b3I', rawId = 'AQID', rpId = 'app.test', reject = true, allowCredentials = [];
-    t.mock.method(PasskeyService, 'assertion', async options => {
-        prompts.push(options);
-        return { id: rawId, rawId, response: { userHandle } };
-    });
-    let challenge = 0;
-    t.mock.method(PasskeyService, 'request', async (path, body) => {
-        const stage = path.split('/').at(-1);
-        if (stage === 'options') {
-            assert.deepEqual(Object.keys(body).sort(), ['clientId', 'codeChallenge', 'organization', 'redirectUri']);
-            challenge++;
-            return { challenge_id: challenge, options: { rpId, challenge, allowCredentials } };
-        }
-        if (stage === 'verify') {
-            submitted.push(body.challengeId);
-            if (reject) throw new Error('passkey_verification_failed');
-            return { callback: `https://app.test/google-auth?passkey_code=${'x'.repeat(43)}` };
-        }
-        return { userId: user.id, organization: AppConfig.organization, session: { access_token: 'fixture', refresh_token: 'fixture' } };
-    });
-    const login = async (useLastPasskey = false) => {
-        session = null;
-        await AuthService.loginWithPasskey(undefined, undefined, { useLastPasskey });
-    };
-    await assert.rejects(login(), /passkey_verification_failed/);
-    assert.equal(stored.size, 0);
-    reject = false;
-    await login();
-    const key = PasskeyService.preferenceKey();
-    assert.deepEqual(JSON.parse(stored.get(key)), { rpId, id: rawId, compatible: null });
-    AppConfig.organization = 3;
-    assert.equal(PasskeyService.lastPasskey(), null);
-    AppConfig.organization = 8;
-    SupabaseService._backend = { supabaseUrl: 'https://other.test' };
-    assert.equal(PasskeyService.lastPasskey(), null);
-    SupabaseService._backend = { supabaseUrl: 'https://auth.test' };
-    await login(true);
-    assert.deepEqual(prompts.at(-1).allowCredentials, [{ type: 'public-key', id: rawId }]);
-    assert.equal(PasskeyService.lastPasskey().compatible, true);
-    userHandle = null;
-    await assert.rejects(login(true), /passkey_choose_again/);
-    assert.equal(prompts.length, 4);
-    assert.deepEqual(submitted, [1, 2, 3]);
-    assert.equal(PasskeyService.lastPasskey().compatible, false);
-    userHandle = 'YWN0b3I';
-    await login();
-    assert.deepEqual(prompts.at(-1).allowCredentials, []);
-    assert.deepEqual(submitted, [1, 2, 3, 5]);
-    assert.equal(PasskeyService.lastPasskey().compatible, false);
-    rawId = 'BAUG';
-    await login();
-    assert.deepEqual(PasskeyService.lastPasskey(), { rpId, id: rawId, compatible: null });
-    allowCredentials = [{ type: 'public-key', id: 'BwgJ' }];
-    await PasskeyService.signIn(undefined, { useLastPasskey: true });
-    assert.deepEqual(prompts.at(-1).allowCredentials, allowCredentials);
-    rpId = 'other.test';
-    allowCredentials = [];
-    const before = prompts.length;
-    await assert.rejects(PasskeyService.signIn(undefined, { useLastPasskey: true }), /passkey_choose_again/);
-    assert.equal(prompts.length, before, 'a stale shortcut cannot silently open a different picker');
-    stored.set(key, '{malformed');
-    assert.equal(PasskeyService.lastPasskey(), null);
 });
 
 test('account settings preserves the setup code and binds TOTP verification to the original session', async t => {
@@ -595,13 +500,12 @@ test('required passkey sign-in never installs a credential for another account',
     t.mock.method(SupabaseService, 'getClient', () => client);
     t.mock.method(AuthService, '_onLoginSuccess', async () => {});
     let resultUser = 'another-account';
-    t.mock.method(PasskeyService, 'signIn', async (_signal, options) => {
-        assert.equal(options.useLastPasskey, false, 'required proof cannot narrow to the last account');
-        return { userId: resultUser, organization: AppConfig.organization, session: { refresh_token: 'fresh' } };
-    });
+    t.mock.method(PasskeyService, 'signIn', async () => ({
+        userId: resultUser, organization: AppConfig.organization, session: { refresh_token: 'fresh' },
+    }));
     const verification = await AuthService.resumeVerification();
     assert.equal(verification.passkeyRequired, true);
-    await assert.rejects(AuthService.loginWithPasskey(undefined, verification, { useLastPasskey: true }), /passkey_account_mismatch/);
+    await assert.rejects(AuthService.loginWithPasskey(undefined, verification), /passkey_account_mismatch/);
     assert.equal(installed, 0);
     resultUser = first.user.id;
     await AuthService.loginWithPasskey(undefined, verification);

@@ -20,6 +20,9 @@ export async function handleOrganizerIntent() {
     const organizerRoute = new URL(AppConfig.webLink).hostname === 'vstupenky.online' &&
         ['/', '/events'].includes(window.location.pathname) && (create || login);
     if (!loginRoute && !organizerRoute) return false;
+    if (loginRoute) {
+        document.title = `${LocalizationService.tr('FeatureUser.signIn')} | ${AppConfig.appName}`;
+    }
     const url = new URL(window.location.href);
     await RightsService.updateAppData();
     if (create) {

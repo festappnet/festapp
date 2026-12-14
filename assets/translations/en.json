@@ -2301,10 +2301,7 @@
   },
   "FeatureUser": {
     "passkeySignIn": "Sign in with a passkey",
-    "passkeyLast": "Use last passkey",
-    "passkeyOther": "Use another passkey",
     "passkeyRetry": "We couldn’t verify the passkey. Choose the key for {appName} and try again.",
-    "passkeyChooseAgain": "Your passkey manager needs you to choose a key. Start sign-in again and select it from the list.",
     "passkeyCancelled": "Passkey verification was cancelled or timed out.",
     "passkeyFailed": "Could not verify your passkey or security key. Try again.",
     "mfaSecurityKey": "Security key",
