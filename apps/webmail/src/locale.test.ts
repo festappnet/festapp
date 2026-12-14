@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLocale } from './LanguagePicker';
+import { applyLocale, initialMailLocale } from './LanguagePicker';
 import { m } from './paraglide/messages.js';
 import { baseLocale, locales } from './paraglide/runtime.js';
 import { MailError } from './notice';
@@ -17,6 +17,14 @@ test('both ICU catalogs supply every message and the same placeholders', () => {
     assert.ok(cs[key].trim() && en[key].trim(), key);
     assert.deepEqual(placeholders(cs[key]), placeholders(en[key]), key);
   }
+});
+
+test('embedded mail uses the app language while the browser keeps its own preference', () => {
+  const browserLocale = () => 'en';
+  assert.equal(initialMailLocale('?language=cs', true, browserLocale), 'cs');
+  assert.equal(initialMailLocale('?language=en', true, browserLocale), 'en');
+  assert.equal(initialMailLocale('?language=invalid', true, browserLocale), 'cs');
+  assert.equal(initialMailLocale('?language=cs', false, browserLocale), 'en');
 });
 
 test('the active language controls messages, interpolation and existing errors', () => {

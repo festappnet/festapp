@@ -352,6 +352,7 @@
   "replyAttribution": "{sender} wrote:",
   "forwardAttribution": "Forwarded message from {sender}",
   "mobileSessionUnavailable": "Unable to open Mail. Check your connection and mailbox access.",
+  "mobileOpenLinkFailed": "Unable to open the link.",
   "mobileCloseMail": "Close Mail",
   "festappSessionUnavailable": "Open Mail from Festapp while signed in, or sign in here.",
   "appearance": "Appearance",
