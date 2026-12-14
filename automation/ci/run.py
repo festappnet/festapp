@@ -217,6 +217,10 @@ def _execute(names, *, pinned=False, command_started=None):
         receipt['cleanupSeconds']=time.monotonic()-cleanup
         receipt['seconds']=time.monotonic()-started
         receipt['inputsUnchanged']=input_identity(ROOT)['inputSha256']==identity['inputSha256']
+        if not receipt['inputsUnchanged']:
+            paths = subprocess.check_output(
+                ['git','status','--porcelain','--untracked-files=all'], cwd=ROOT, text=True)
+            print('CI input files changed during execution:\n' + paths.rstrip(), file=sys.stderr)
         receipt['complete'] &= receipt['inputsUnchanged']
         write_receipt(directory,receipt,CACHE)
     print('CI receipt: '+str(directory/'receipt.json'),flush=True)
