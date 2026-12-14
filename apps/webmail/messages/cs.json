@@ -138,6 +138,8 @@
   "mailboxNoticeQueued": "Jeden e-mail je zařazený k odeslání.",
   "mailboxNoticeSenderMissing": "K odeslání oznámení potřebujete oprávnění odesílat z adresy odesílatele.",
   "mailboxSettings": "Nastavení schránky",
+  "personalMailboxSettings": "Moje nastavení",
+  "sharedMailboxSettings": "Společné nastavení pro všechny uživatele schránky",
   "signature": "Podpis",
   "digestAge": "Připomenout nepřečtené zprávy po (hodinách)",
   "digestInterval": "Nejkratší odstup mezi souhrny (hodiny)",

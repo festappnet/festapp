@@ -127,17 +127,26 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
     } catch (reason) { reportStatus(reason); }
     finally { setBusy(false); }
   }
-  return <form className="panel settings" onSubmit={submit}><h2>{m.mailboxSettings()}</h2>
-    <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
-    <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
-    {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
-      onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>}
-    {typeof unreadDigest === 'boolean' && <label className="check"><input type="checkbox" checked={unreadDigest}
-      onChange={(event) => setUnreadDigest(event.target.checked)} />{m.unreadDigest()}</label>}
-    {mailbox.manage && <>
-      <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
-      <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
-      <label>{m.autoReply()}<textarea value={vacation} onChange={(event) => setVacation(event.target.value)} /></label>
+  return <form className="panel settings mailbox-settings" aria-labelledby="mailbox-settings-title" onSubmit={submit}>
+    <header>
+      <h2 id="mailbox-settings-title">{m.mailboxSettings()}</h2>
+      <p>{mailbox.address}</p>
+    </header>
+    <section aria-labelledby="personal-mailbox-settings">
+      <h3 id="personal-mailbox-settings">{m.personalMailboxSettings()}</h3>
+      <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
+      <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
+      {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
+        onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>}
+      {typeof unreadDigest === 'boolean' && <label className="check"><input type="checkbox" checked={unreadDigest}
+        onChange={(event) => setUnreadDigest(event.target.checked)} />{m.unreadDigest()}</label>}
+    </section>
+    {mailbox.manage && <section aria-labelledby="shared-mailbox-settings">
+      <h3 id="shared-mailbox-settings">{m.sharedMailboxSettings()}</h3>
+      <div className="mailbox-folders">
+        <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
+        <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
+      </div>
       <fieldset><legend>{m.rules()}</legend>{rules.map((rule, index) => {
         const changeRule = (replacement: Partial<Rule>) => setRules(rules.map((item, at) => at === index ? { ...item, ...replacement } : item));
         return <div key={index} className="rule"><label>{m.field()}<select value={rule.field} onChange={(event) => changeRule({ field: event.target.value as Rule['field'] })}><option value="from">{m.from()}</option><option value="subject">{m.subject()}</option></select></label>
@@ -146,8 +155,12 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
           <label>{m.addLabel()}<input value={rule.label ?? ''} onChange={(event) => changeRule({ label: event.target.value })} /></label>
           <button type="button" onClick={() => setRules(rules.filter((_, at) => at !== index))}>{m.removeRule()}</button></div>;
       })}<button type="button" onClick={() => setRules([...rules, { field: 'from', contains: '' }])}>{m.addRule()}</button></fieldset>
-    </>}
-    <button className="primary" disabled={busy}>{m.saveSettings()}</button><output aria-live="polite">{status}</output>
+      <label>{m.autoReply()}<textarea value={vacation} onChange={(event) => setVacation(event.target.value)} /></label>
+    </section>}
     <AppVersion organization={mailbox.organization} />
+    <footer>
+      <output aria-live="polite">{status}</output>
+      <button type="submit" className="primary" disabled={busy}>{busy ? m.saving() : m.saveSettings()}</button>
+    </footer>
   </form>;
 }

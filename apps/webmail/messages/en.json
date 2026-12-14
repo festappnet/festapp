@@ -138,6 +138,8 @@
   "mailboxNoticeQueued": "One email has been queued.",
   "mailboxNoticeSenderMissing": "You need permission to send from the notice sender’s address.",
   "mailboxSettings": "Mailbox settings",
+  "personalMailboxSettings": "My settings",
+  "sharedMailboxSettings": "Shared settings for everyone using this mailbox",
   "signature": "Signature",
   "digestAge": "Remind users after (hours unread)",
   "digestInterval": "Minimum time between summaries (hours)",
