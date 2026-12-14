@@ -67,6 +67,8 @@ Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webm
 
 Volitelné `WEBMAIL_BRAND_NAME` určuje název Pošty na poštovní doméně organizace, včetně titulku karty při načítání stránky.
 
+Odolný příjem příchozí pošty se zapíná pro přesné domény v `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Každá zvolená doména používá vlastní schválenou verzi směrování v D1. [Nasazení, obsluha a obnova příjmu](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
+
 ### Pošta v mobilní aplikaci
 
 V aplikaci pro iOS nebo Android otevřete nabídku svého účtu a zvolte **Pošta**. Položka se zobrazí po zapnutí dané platformy v nastavení Pošty organizace a přidělení přístupu alespoň k jedné schránce. Schránka se otevře pod stejným účtem Festapp. Šipkou zpět se vrátíte z Pošty do aplikace.

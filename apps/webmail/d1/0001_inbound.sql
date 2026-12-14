@@ -1,18 +1,29 @@
 CREATE TABLE inbound_route_versions (
   version INTEGER PRIMARY KEY CHECK (version > 0),
-  route_count INTEGER NOT NULL CHECK (route_count > 0)
+  domain TEXT NOT NULL CHECK (domain = lower(domain) AND instr(domain, '@') = 0),
+  route_count INTEGER NOT NULL CHECK (route_count > 0),
+  UNIQUE (domain, version)
 );
 
 CREATE TABLE inbound_routes (
-  version INTEGER NOT NULL REFERENCES inbound_route_versions(version),
-  recipient TEXT NOT NULL CHECK (recipient = lower(recipient) AND recipient LIKE '%@absolventskyvelehrad.cz'),
+  version INTEGER NOT NULL,
+  domain TEXT NOT NULL,
+  recipient TEXT NOT NULL CHECK (
+    recipient = lower(recipient) AND instr(recipient, '@') > 1 AND substr(recipient, instr(recipient, '@') + 1) = domain
+  ),
   mailbox_id TEXT NOT NULL,
-  PRIMARY KEY (version, recipient)
+  PRIMARY KEY (version, recipient),
+  FOREIGN KEY (domain, version) REFERENCES inbound_route_versions(domain, version)
+);
+
+CREATE TABLE inbound_route_domains (
+  domain TEXT PRIMARY KEY NOT NULL,
+  active_version INTEGER NOT NULL,
+  FOREIGN KEY (domain, active_version) REFERENCES inbound_route_versions(domain, version)
 );
 
 CREATE TABLE inbound_control (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  route_version INTEGER REFERENCES inbound_route_versions(version),
   delivery_paused INTEGER NOT NULL DEFAULT 0 CHECK (delivery_paused IN (0,1)),
   scan_after TEXT NOT NULL DEFAULT ''
 );

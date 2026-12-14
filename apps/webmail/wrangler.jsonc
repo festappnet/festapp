@@ -10,7 +10,7 @@
   ],
   "vars": {
     "SUPABASE_URL": "https://api.festapp.net",
-    "WEBMAIL_DURABLE_INBOUND": "off"
+    "WEBMAIL_DURABLE_INBOUND_DOMAINS": ""
   },
   "assets": {
     "binding": "ASSETS",

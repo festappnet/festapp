@@ -37,7 +37,6 @@ type Dependencies = {
   now?: () => number;
 };
 
-const DOMAIN = 'absolventskyvelehrad.cz';
 const PREFIX = 'inbound/v1/';
 const HASH = /^[a-f0-9]{64}$/;
 const LEASE_MS = 180_000;
@@ -45,8 +44,14 @@ const PAGE = 25;
 const BATCH = 6;
 const MAX_BACKOFF = 120_000;
 
-export function isPilot(recipient: string) {
-  return recipient.toLowerCase().endsWith('@' + DOMAIN);
+function recipientDomain(recipient: string) {
+  const at = recipient.lastIndexOf('@');
+  return at > 0 ? recipient.slice(at + 1).toLowerCase() : '';
+}
+
+export function usesDurableInbound(recipient: string, domains = '') {
+  const domain = recipientDomain(recipient);
+  return Boolean(domain) && domains.split(',').some(entry => entry.trim().toLowerCase() === domain);
 }
 
 function deliveryId(sender: string, recipient: string, rawHash: string) {
@@ -76,7 +81,7 @@ async function verifiedEnvelope(object: R2Object): Promise<Envelope> {
     throw new Blocked('invalid_original');
   }
   if (!envelope || !validEnvelopeAddress(envelope.sender) || !validEnvelopeAddress(envelope.recipient)
-    || !isPilot(envelope.recipient) || envelope.recipient !== envelope.recipient.toLowerCase()
+    || !recipientDomain(envelope.recipient) || envelope.recipient !== envelope.recipient.toLowerCase()
     || !UUID.test(envelope.mailboxId) || !Number.isSafeInteger(envelope.routeVersion) || envelope.routeVersion <= 0
     || !Number.isSafeInteger(envelope.acceptedAt) || envelope.acceptedAt <= 0
     || !HASH.test(envelope.id) || !HASH.test(envelope.rawHash) || key(envelope.id) !== object.key
@@ -145,10 +150,10 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       const route = await db!.prepare(`SELECT v.version AS version, r.mailbox_id,
         p.recipient IS NOT NULL AS paused,
         v.route_count=(SELECT count(*) FROM inbound_routes WHERE version=v.version) AS complete
-        FROM inbound_control c JOIN inbound_route_versions v ON v.version=c.route_version
+        FROM inbound_route_domains d JOIN inbound_route_versions v ON v.version=d.active_version AND v.domain=d.domain
         LEFT JOIN inbound_routes r ON r.version=v.version AND r.recipient=?
         LEFT JOIN inbound_paused_addresses p ON p.recipient=?
-        WHERE c.singleton=1`).bind(recipient, recipient)
+        WHERE d.domain=?`).bind(recipient, recipient, recipientDomain(recipient))
         .first<{ version: number; mailbox_id: string | null; paused: number; complete: number }>();
       if (!route?.complete || !Number.isSafeInteger(route.version) || route.version <= 0) {
         throw new Error('inbound_routes_unavailable');

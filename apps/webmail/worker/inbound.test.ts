@@ -9,6 +9,9 @@ import { webmailTransport } from '../../../supabase/functions/webmail-transport/
 
 const boxA = '00000000-0000-4000-8000-000000000001';
 const boxB = '00000000-0000-4000-8000-000000000002';
+const firstDomain = 'absolventskyvelehrad.cz';
+const secondDomain = 'receive.example.invalid';
+const otherAddress = 'fixture@' + secondDomain;
 const alias = 'fixture-alias@absolventskyvelehrad.cz';
 const addressA = 'fixture-a@absolventskyvelehrad.cz';
 const addressB = 'fixture-b@absolventskyvelehrad.cz';
@@ -69,9 +72,10 @@ function harness(t: TestContext) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(readFileSync(new URL('../d1/0001_inbound.sql', import.meta.url), 'utf8'));
-  db.exec(`INSERT INTO inbound_route_versions VALUES(1,3);
-      INSERT INTO inbound_routes VALUES(1,'${alias}','${boxA}'),(1,'${addressA}','${boxA}'),(1,'${addressB}','${boxB}');
-      UPDATE inbound_control SET route_version=1;`);
+  db.exec(`INSERT INTO inbound_route_versions VALUES(1,'${firstDomain}',3);
+      INSERT INTO inbound_routes VALUES(1,'${firstDomain}','${alias}','${boxA}'),
+        (1,'${firstDomain}','${addressA}','${boxA}'),(1,'${firstDomain}','${addressB}','${boxB}');
+      INSERT INTO inbound_route_domains VALUES('${firstDomain}',1);`);
   const raw = bucket();
   const mail = bucket();
   const signals: string[] = [];
@@ -96,7 +100,7 @@ function harness(t: TestContext) {
     SUPABASE_URL: 'https://backend.example.invalid',
     WEBMAIL_TRANSPORT_TOKEN: secret,
     WEBMAIL_INBOUND_OPERATIONS_TOKEN: secret,
-    WEBMAIL_DURABLE_INBOUND: 'on', MAIL: mail, INBOUND_RAW: raw,
+    WEBMAIL_DURABLE_INBOUND_DOMAINS: `${firstDomain}, ${secondDomain.toUpperCase()}`, MAIL: mail, INBOUND_RAW: raw,
     INBOUND_DB: {
       prepare: (sql: string) => ({ ...prepare(sql).bind(), ...prepare(sql) }),
       batch: (queries: { all(): unknown }[]) => Promise.all(queries.map(query => query.all())),
@@ -161,6 +165,25 @@ test('receipt of mail waits for verified R2 and D1, while route publishing fails
   assert.equal(h.db.prepare('SELECT mailbox_id FROM inbound_deliveries').get()?.mailbox_id, boxA);
   assert.deepEqual(h.signals, [h.signals[0], h.signals[0]]);
   assert.equal((await h.ops('status', 'GET', 'bad-token')).status, 403);
+});
+
+test('configured domains require their own complete route snapshot and preserve unconfigured ingress', async t => {
+  const h = harness(t);
+  const backend = t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
+    return Response.json(null);
+  });
+  const email = source('separate route version');
+  await assert.rejects(h.receive(email, otherAddress), /temporarily_unavailable/);
+  assert.equal(backend.mock.callCount(), 0);
+  assert.equal(await h.receive(email, 'fixture@not-' + firstDomain), 'Unknown or unavailable mailbox');
+  assert.equal(backend.mock.callCount(), 1);
+  h.db.exec(`INSERT INTO inbound_route_versions VALUES(2,'${secondDomain}',1);
+    INSERT INTO inbound_routes VALUES(2,'${secondDomain}','${otherAddress}','${boxB}');
+    INSERT INTO inbound_route_domains VALUES('${secondDomain}',2);`);
+  await Promise.all([h.receive(email, addressA), h.receive(email, otherAddress)]);
+  const rows = h.db.prepare('SELECT mailbox_id,route_version FROM inbound_deliveries ORDER BY route_version').all();
+  assert.deepEqual(rows.map(row => [row.mailbox_id, row.route_version]), [[boxA, 1], [boxB, 2]]);
 });
 
 const dbUrl = process.env.FESTAPP_INBOUND_TEST_DB === '1' ? process.env.DATABASE_URL : undefined;

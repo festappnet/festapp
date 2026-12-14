@@ -1,9 +1,9 @@
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
-import { inbound, isPilot, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
+import { inbound, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
-  WEBMAIL_DURABLE_INBOUND?: 'on' | 'off';
+  WEBMAIL_DURABLE_INBOUND_DOMAINS?: string;
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
   MAIL: R2Bucket;
@@ -80,7 +80,7 @@ async function receive(message: ForwardableEmailMessage, env: Env) {
     return;
   }
   const recipient = message.to.toLowerCase();
-  if (isPilot(recipient) && env.WEBMAIL_DURABLE_INBOUND === 'on') {
+  if (usesDurableInbound(recipient, env.WEBMAIL_DURABLE_INBOUND_DOMAINS)) {
     try {
       await durable(env).receive(message);
     } catch {

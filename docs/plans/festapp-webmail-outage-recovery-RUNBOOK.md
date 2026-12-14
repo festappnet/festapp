@@ -1,6 +1,6 @@
 # Pilot příjmu pošty při výpadku Festappu
 
-Pilot je určen pouze pro doménu `absolventskyvelehrad.cz`. Worker přepíná příchozí poštu této domény pomocí `WEBMAIL_DURABLE_INBOUND`. Úložiště, konzument a obnova evidence fungují nezávisle na přepínači příjmu.
+Worker zapíná odolný příjem pro přesné domény v seznamu `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Každá doména musí mít vlastní schválenou verzi tras v D1. Při inventuře produkce 14. prosince 2026 zpracovával Festapp Webmail příchozí poštu hlavní domény `absolventskyvelehrad.cz`. Oddělená testovací subdoména neměla aktivní vlastní schránku. Úložiště, konzument a obnova evidence fungují i bez aktivní domény.
 
 ## Příprava po samostatném schválení
 
@@ -10,7 +10,7 @@ Pilot je určen pouze pro doménu `absolventskyvelehrad.cz`. Worker přepíná p
    ```jsonc
    "vars": {
      "SUPABASE_URL": "https://api.festapp.net",
-     "WEBMAIL_DURABLE_INBOUND": "off"
+     "WEBMAIL_DURABLE_INBOUND_DOMAINS": ""
    },
    "r2_buckets": [
      { "binding": "MAIL", "bucket_name": "festapp-images-private" },
@@ -37,15 +37,18 @@ Pilot je určen pouze pro doménu `absolventskyvelehrad.cz`. Worker přepíná p
    ORDER BY a.address;
    ```
 
-4. Každý schválený export publikujte jako nové monotónní číslo verze v jedné transakční D1 dávce. Vložte verzi s očekávaným počtem adres, všechny trasy a až potom přepněte aktivní verzi v `inbound_control`. Používejte parametrizované hodnoty. Publikované řádky ponechte neměnné. Ukázka používá syntetická data. Publikaci opakujte při každé změně adresy, aliasu nebo oprávnění příjmu. Pro okamžité pozastavení adresy vložte její normalizovanou hodnotu do `inbound_paused_addresses`. Tím zastavíte nové příjmy na této adrese. Opakování již uložené zprávy použije původní obálku. Pokud měníte přiřazení adresy, nejprve ji pozastavte, doručte čekající zprávy do původní schránky, změňte mapování v PostgreSQL a D1 a pak pozastavení zrušte.
+4. Každý schválený export domény publikujte jako nové globálně unikátní rostoucí číslo verze v jedné transakční D1 dávce. Vložte verzi s doménou a očekávaným počtem adres, všechny trasy a až potom přepněte aktivní verzi dané domény v `inbound_route_domains`. Používejte parametrizované hodnoty. Publikované řádky ponechte neměnné. Ukázka používá syntetická data. Publikaci opakujte při každé změně adresy, aliasu nebo oprávnění příjmu. Pro okamžité pozastavení adresy vložte její normalizovanou hodnotu do `inbound_paused_addresses`. Tím zastavíte nové příjmy na této adrese. Opakování již uložené zprávy použije původní obálku. Pokud měníte přiřazení adresy, nejprve ji pozastavte, doručte čekající zprávy do původní schránky, změňte mapování v PostgreSQL a D1 a pak pozastavení zrušte.
 
    ```sql
-   INSERT INTO inbound_route_versions VALUES (1, 1);
-   INSERT INTO inbound_routes VALUES (1, 'fixture@absolventskyvelehrad.cz', '00000000-0000-4000-8000-000000000001');
-   UPDATE inbound_control SET route_version=1 WHERE singleton=1;
+   INSERT INTO inbound_route_versions VALUES (1, 'absolventskyvelehrad.cz', 1);
+   INSERT INTO inbound_routes VALUES
+     (1, 'absolventskyvelehrad.cz', 'fixture@absolventskyvelehrad.cz', '00000000-0000-4000-8000-000000000001');
+   INSERT INTO inbound_route_domains (domain, active_version) VALUES ('absolventskyvelehrad.cz', 1)
+   ON CONFLICT(domain) DO UPDATE SET active_version=excluded.active_version
+   WHERE active_version<excluded.active_version;
    ```
 
-5. Před přepnutím na `on` porovnejte konfiguraci a proveďte standardní release gates. Nastavte monitor běžící mimo Festapp webmail. Sledujte nedostupnost endpointu obsluhy, počet blokovaných položek, vývoj stáří nejstarší čekající zprávy a chyby `webmail_inbound_scan_failed` a `webmail_inbound_invalid_orphan`. Cíl je zahájit vybavování čekajících položek do pěti minut po obnově PostgreSQL. Před pilotem schvalte retenční okno R2 a evidence tak, aby pokrývalo podporované okno obnovy PostgreSQL a respektovalo pravidla mazání. Bucket drží originály a citlivé obálky odděleně od R2 objektů používaných webmailem. Při budoucí retenci vyřazujte jednotlivé ověřené doručené položky podle schváleného postupu. Počítejte s tím, že prosté smazání originálu při ponechání evidence znemožní potvrdit nový totožný SMTP pokus. Nikdy automaticky neodstraňujte záznamy ve stavu `pending` nebo `blocked`, ani originály bez známého výsledku.
+5. Před přidáním domény do seznamu `WEBMAIL_DURABLE_INBOUND_DOMAINS` porovnejte konfiguraci a proveďte standardní release gates. Pro aktuální rozsah nastavte `absolventskyvelehrad.cz`. Další domény oddělte čárkou. Pro každou doménu ověřte, že již přijímá do Festapp Webmailu, a připravte její schválený snímek tras. Pokud zvolená doména nemá kompletní snímek, Worker vyvolá dočasnou SMTP chybu. Nastavte monitor běžící mimo Festapp webmail. Sledujte nedostupnost endpointu obsluhy, počet blokovaných položek, vývoj stáří nejstarší čekající zprávy a chyby `webmail_inbound_scan_failed` a `webmail_inbound_invalid_orphan`. Cíl je zahájit vybavování čekajících položek do pěti minut po obnově PostgreSQL. Před pilotem schvalte retenční okno R2 a evidence tak, aby pokrývalo podporované okno obnovy PostgreSQL a respektovalo pravidla mazání. Bucket drží originály a citlivé obálky odděleně od R2 objektů používaných webmailem. Při budoucí retenci vyřazujte jednotlivé ověřené doručené položky podle schváleného postupu. Počítejte s tím, že prosté smazání originálu při ponechání evidence znemožní potvrdit nový totožný SMTP pokus. Nikdy automaticky neodstraňujte záznamy ve stavu `pending` nebo `blocked`, ani originály bez známého výsledku.
 6. Živý SMTP test vyžaduje samostatný souhlas. Jeho rozsah je nejvýše dvě minuty v izolovaném Workeru, se samostatnými vazbami, jedinou testovací adresou pilotní domény a záměrně nedostupným testovacím endpointem. Použijte testovací SMTP transkript k ověření finální odpovědi po `DATA`, potvrzení obou zápisů, reakce na vyhozenou výjimku a dalšího pokusu odesílajícího serveru. Ověřte také neznámou adresu, samostatné obálkové příjemce a velikostní limit. Ponechte produkční MX, databázi i příjem skutečné pošty v provozu. Chování poskytovatele při výjimce v Email Workeru je podmínka aktivace pilotu. [Cloudflare Email Worker](https://developers.cloudflare.com/workers/runtime-apis/handlers/email/)
 
 ## Obsluha a jednotlivé opravy
@@ -62,7 +65,7 @@ Pilot je určen pouze pro doménu `absolventskyvelehrad.cz`. Worker přepíná p
 
 ## Návrat ke starému příjmu
 
-Přepněte pouze `WEBMAIL_DURABLE_INBOUND` na `off`, když je stará cesta a databáze zdravá. Ponechte PostgreSQL potvrzení, Edge Function, všechny vazby, konzumenta a oba crony. Přijaté zprávy ještě ve frontě tím zůstávají doručitelné. Při přechodu může odesílatel opakovat zprávu přes druhou cestu. Stávající věcná deduplikace se uplatní u zpráv s použitelným Message-ID nebo datem. Při reprocesu beze spolehlivých hlaviček přepínejte cestu až po vyprázdnění čekajících položek, případně taková ID zkontrolujte ručně. Návrat celé dřívější verze Workeru připadá v úvahu až po vyřízení evidence, posledním úplném průchodu R2 bez nových nálezů a zajištění retenčního okna.
+Odeberte příslušnou doménu ze seznamu `WEBMAIL_DURABLE_INBOUND_DOMAINS`, když je stará cesta a databáze zdravá. Ponechte PostgreSQL potvrzení, Edge Function, všechny vazby, konzumenta a oba crony. Přijaté zprávy ještě ve frontě tím zůstávají doručitelné. Při přechodu může odesílatel opakovat zprávu přes druhou cestu. Stávající věcná deduplikace se uplatní u zpráv s použitelným Message-ID nebo datem. Při reprocesu beze spolehlivých hlaviček přepínejte cestu až po vyprázdnění čekajících položek, případně taková ID zkontrolujte ručně. Návrat celé dřívější verze Workeru připadá v úvahu až po vyřízení evidence, posledním úplném průchodu R2 bez nových nálezů a zajištění retenčního okna.
 
 ## Lokální ověření
 

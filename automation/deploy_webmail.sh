@@ -28,6 +28,24 @@ if (!config.routes.some(route => route.custom_domain === true && route.pattern =
   console.error('The configured Webmail origin needs an exact Worker custom domain.');
   process.exit(1);
 }
+const domains = (config.vars.WEBMAIL_DURABLE_INBOUND_DOMAINS ?? '').split(',').map(domain => domain.trim()).filter(Boolean);
+const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]{2,63}$/;
+if (new Set(domains).size !== domains.length || !domains.every(domain => dnsName.test(domain))) {
+  console.error('Use unique exact lowercase inbound email domains.');
+  process.exit(1);
+}
+if (domains.length) {
+  const producer = config.queues?.producers?.find(queue => queue.binding === 'INBOUND_SIGNAL');
+  const raw = config.r2_buckets?.find(bucket => bucket.binding === 'INBOUND_RAW');
+  const mail = config.r2_buckets?.find(bucket => bucket.binding === 'MAIL');
+  if (!raw?.bucket_name || !mail?.bucket_name || raw.bucket_name === mail.bucket_name ||
+      !config.d1_databases?.some(database => database.binding === 'INBOUND_DB' && database.database_id) ||
+      !producer?.queue || !config.queues?.consumers?.some(queue => queue.queue === producer.queue) ||
+      !config.triggers?.crons?.includes('* * * * *') || !config.triggers?.crons?.includes('7,27,47 * * * *')) {
+    console.error('Durable inbound email needs its private R2 bucket, D1, Queue and both scheduled jobs.');
+    process.exit(1);
+  }
+}
 JS
 if [[ "$MODE" == --check-config ]]; then
   printf 'Webmail is enabled for this branch.\n'
