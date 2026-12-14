@@ -6,6 +6,12 @@ and in GoTrue's exact origin allowlist. Authentication and registration still
 use each site's own client ID, callback, and organization. The optional
 passkey method applies to the web and Flutter web channels at both sites.
 
+The shared relying party display name is **Festapp**. To update that name alone,
+preflight `configure-passkey-related-origins.py --display-name-festapp` and use
+the same guarded Auth runtime procedure with `--apply`. The relying party ID and
+allowed origins remain the same. System dialogs can still show the domain
+`vstupenky.online` when they present the relying party ID.
+
 ## Release
 
 1. Qualify the exact GoTrue image and broker with disposable accounts. Cover
