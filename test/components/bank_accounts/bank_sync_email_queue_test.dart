@@ -1,3 +1,11 @@
+import '../../support/fixtures/widget_environment_fixture.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../support/fixtures/rights_context_fixture.dart';
+import '../navigation/object_route_access_cases.dart' show ObjectFixture, mount;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -33,34 +41,10 @@ class _Translations extends AssetLoader {
 
 class _UnitQueueBank implements SupabaseBankAccounts {
   final openedAccounts = <int>[];
-  int? openedUnit;
-
-  @override
-  Future<List<BankEmailQueueSummary>> getUnitEmailQueueSummary(
-    int unitId,
-  ) async {
-    openedUnit = unitId;
-    return const [
-      BankEmailQueueSummary(
-        connectionId: 1,
-        pendingCount: 2,
-        accounts: [
-          BankEmailQueueAccount(3, 'Festival account', '1007/2010'),
-          BankEmailQueueAccount(4, 'Festival alias', '1007/2010'),
-        ],
-      ),
-      BankEmailQueueSummary(
-        connectionId: 2,
-        pendingCount: 0,
-        accounts: [BankEmailQueueAccount(5, 'Empty account', '333/2010')],
-      ),
-      BankEmailQueueSummary(
-        connectionId: 3,
-        pendingCount: 1,
-        accounts: [BankEmailQueueAccount(6, 'Tickets account', '123/2010')],
-      ),
-    ];
-  }
+  static const accounts = [
+    BankEmailQueueAccount(3, 'Festival account', '1007/2010'),
+    BankEmailQueueAccount(4, 'Festival alias', '1007/2010'),
+  ];
 
   @override
   Future<Map<String, dynamic>> getEmailQueuePage(
@@ -68,7 +52,7 @@ class _UnitQueueBank implements SupabaseBankAccounts {
     Map<String, dynamic>? cursor,
   ) async {
     openedAccounts.add(accountId);
-    return _page(accountId == 5 ? [] : [_observation]);
+    return _page([_observation]);
   }
 
   @override
@@ -218,26 +202,35 @@ void main() {
     timezone_data.OccasionTimeContext.initializeTimeZones();
   });
 
-  test('incoming payments belong to an account; the old URL opens the list', () {
-    final matcher = AppRouter().matcher;
-    final account = flatten(matcher.match(
-      '/unit/5/edit/bank-accounts/9/incoming-payments',
-      includePrefixMatches: false,
-    )!).toList();
-    expect(account.last.name, 'BankAccountIncomingPaymentsRoute');
-    expect(
-      account.singleWhere((route) => route.name == 'BankAccountDetailRoute')
-          .params.getInt('accountId'),
-      9,
-    );
-    expect(
-      flatten(matcher.match(
-        '/unit/5/edit/incoming-payments',
-        includePrefixMatches: false,
-      )!).last.name,
-      'UnitBankAccountsListRoute',
-    );
-  });
+  test(
+    'incoming payments belong to an account; the old URL opens the list',
+    () {
+      final matcher = AppRouter().matcher;
+      final account = flatten(
+        matcher.match(
+          '/unit/5/edit/bank-accounts/9/incoming-payments',
+          includePrefixMatches: false,
+        )!,
+      ).toList();
+      expect(account.last.name, 'BankAccountIncomingPaymentsRoute');
+      expect(
+        account
+            .singleWhere((route) => route.name == 'BankAccountDetailRoute')
+            .params
+            .getInt('accountId'),
+        9,
+      );
+      expect(
+        flatten(
+          matcher.match(
+            '/unit/5/edit/incoming-payments',
+            includePrefixMatches: false,
+          )!,
+        ).last.name,
+        'UnitBankAccountsListRoute',
+      );
+    },
+  );
 
   testWidgets(
     'account detail opens only its shared queue and defaults to its alias',
@@ -245,10 +238,13 @@ void main() {
       final bank = _UnitQueueBank();
       await _pump(
         tester,
-        BankAccountIncomingPaymentsView(unitId: 17, accountId: 4, bank: bank),
+        BankAccountIncomingPaymentsView(
+          accountId: 4,
+          accounts: _UnitQueueBank.accounts,
+          bank: bank,
+        ),
       );
 
-      expect(bank.openedUnit, 17);
       expect(bank.openedAccounts, [4]);
       expect(find.byType(BankSyncEmailQueue), findsOneWidget);
       expect(
@@ -264,26 +260,106 @@ void main() {
     },
   );
 
-  testWidgets('empty and unavailable account queues have distinct states', (
-    tester,
-  ) async {
-    final bank = _UnitQueueBank();
-    await _pump(
-      tester,
-      BankAccountIncomingPaymentsView(unitId: 17, accountId: 5, bank: bank),
-    );
-    expect(find.text(BankAccountStrings.emailQueueEmpty), findsOneWidget);
-    expect(find.byType(DropdownButton<int>), findsNothing);
+  group('Incoming payments tab', () {
+    var pendingCount = 0;
+    var pageRequests = 0;
+    setUpAll(() async {
+      await Supabase.initialize(
+        url: 'https://fixture.invalid',
+        publishableKey: 'fixture',
+        authOptions: const FlutterAuthClientOptions(
+          autoRefreshToken: false,
+          localStorage: EmptyLocalStorage(),
+        ),
+        httpClient: MockClient((request) async {
+          final Object? response = switch (request.url.path) {
+            '/functions/v1/bank-sync-manage' => null,
+            '/rest/v1/rpc/get_unit_bank_email_queue_summary_v1' => [
+              {
+                'connection_id': 3,
+                'pending_count': pendingCount,
+                'accounts': [
+                  {'id': 9, 'title': 'Unit account'},
+                ],
+              },
+              {
+                'connection_id': 4,
+                'pending_count': 1,
+                'accounts': [
+                  {'id': 10, 'title': 'Other account'},
+                ],
+              },
+            ],
+            '/rest/v1/rpc/get_bank_sync_email_queue_page_v1' => _page(
+              ++pageRequests == 1 ? [_observation] : [],
+            ),
+            _ => fail('Unexpected request: ${request.url.path}'),
+          };
+          return http.Response(
+            response == null ? '' : jsonEncode(response),
+            response == null ? 204 : 200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+    });
+    tearDownAll(() => Supabase.instance.dispose());
+    setUp(() {
+      pendingCount = 0;
+      pageRequests = 0;
+      final rights = RightsContextFixture.bankAccounts(
+        unitId: 5,
+        canManageUnit: true,
+        manageableAccounts: {9},
+      );
+      addTearDown(rights.dispose);
+    });
 
-    await _pump(
+    testWidgets('empty account hides the tab and a direct link opens General', (
       tester,
-      BankAccountIncomingPaymentsView(unitId: 17, accountId: 999, bank: bank),
+    ) async {
+      final router = ObjectFixture();
+      await mount(
+        tester,
+        router,
+        '/unit/5/edit/bank-accounts/9/incoming-payments',
+      );
+
+      expect(find.text(BankAccountStrings.incomingPayments), findsNothing);
+      expect(find.text('ACCOUNT GENERAL'), findsOneWidget);
+      expect(router.currentUrl, '/unit/5/edit/bank-accounts/9/general');
+      expect(pageRequests, 0);
+    });
+
+    testWidgets(
+      'shows a pending payment and hides its tab after an empty refresh',
+      (tester) async {
+        pendingCount = 1;
+        final router = ObjectFixture();
+        await mount(
+          tester,
+          router,
+          '/unit/5/edit/bank-accounts/9/incoming-payments',
+          environment: WidgetEnvironmentFixture(
+            locale: const Locale('en'),
+            translations: await const _Translations().load('', const Locale('en')),
+          ),
+        );
+
+        expect(find.text(BankAccountStrings.incomingPayments), findsOneWidget);
+        expect(find.byType(BankSyncEmailQueue), findsOneWidget);
+        expect(
+          router.currentUrl,
+          '/unit/5/edit/bank-accounts/9/incoming-payments',
+        );
+
+        await _tap(tester, find.byTooltip(CommonStrings.refresh));
+        expect(find.text(BankAccountStrings.incomingPayments), findsNothing);
+        expect(router.currentUrl, '/unit/5/edit/bank-accounts/9/general');
+        expect(pageRequests, 2);
+      },
     );
-    expect(
-      find.text(BankAccountStrings.incomingPaymentsUnavailable),
-      findsOneWidget,
-    );
-    expect(bank.openedAccounts, [5]);
   });
 
   testWidgets(

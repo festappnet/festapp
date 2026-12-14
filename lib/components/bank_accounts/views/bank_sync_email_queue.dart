@@ -29,9 +29,11 @@ class BankSyncEmailQueue extends StatefulWidget {
     this.dismiss,
     this.accountLabel,
     this.title,
+    this.onEmpty,
   });
   final String? accountLabel;
   final String? title;
+  final ValueChanged<String?>? onEmpty;
   final ConfirmBankEmail confirm;
   final bool readOnly;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>? cursor)
@@ -75,6 +77,9 @@ class _BankSyncEmailQueueState extends State<BankSyncEmailQueue> {
       }
       _loading = false;
     });
+    if (page != null && _rows!.isEmpty && _cursor == null) {
+      widget.onEmpty?.call(_feedback);
+    }
   }
 
   Future<void> _confirm(Map<String, dynamic> row) async {
