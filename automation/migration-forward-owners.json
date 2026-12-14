@@ -2893,7 +2893,8 @@
     },
     {
       "migration": "20261214125400_webmail_page_totals.sql",
-      "active": true,
+      "sha256": "1ffe22bcd27f5bb28d546c17767098de5546b8c7aabc202862dcd1609dc77174",
+      "checkSources": true,
       "header": "-- Exact page totals, scoped mailbox administration and count-only background refresh.",
       "sources": [
         "webmail/projections.sql",
@@ -2952,6 +2953,14 @@
           "public.email_reporting_state_at_internal(public.email_messages,text)"
         ]
       }
+    },
+    {
+      "migration": "20261214135500_webmail_delete_trash_selection.sql",
+      "active": true,
+      "header": "-- Allow a mailbox manager to delete only the selected items in Trash.",
+      "sources": [
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }

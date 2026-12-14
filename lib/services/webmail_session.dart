@@ -2,6 +2,27 @@ import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+class WebmailDocumentScope {
+  WebmailDocumentScope(this.entry) {
+    // The mail router moves deep links into the fragment and strips the
+    // one-time opening parameters. The tenant and mobile relay stay pinned.
+    final relay = Map.of(entry.queryParameters)
+      ..remove('mailbox')
+      ..remove('message')
+      ..remove('action');
+    locations = List.unmodifiable({
+      entry.toString(),
+      entry.replace(queryParameters: relay).toString(),
+    });
+  }
+
+  final Uri entry;
+  late final List<String> locations;
+
+  bool accepts(String location) =>
+      locations.contains(location.split('#').first);
+}
+
 // Compare the session as well as the user, including after logout and re-login.
 // JWT verification and authorization remain on the server.
 String? webmailSessionId(Session? session) {

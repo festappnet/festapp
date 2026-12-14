@@ -130,11 +130,24 @@ BEGIN
   WHERE public.can_read_webmail(box,who);
   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
   RETURN result;
- ELSIF p_action='empty_trash' THEN
+ ELSIF p_action IN ('empty_trash','delete_trash_selection') THEN
   IF NOT public.can_manage_webmail(box,who) THEN RAISE EXCEPTION 'webmail_manage_denied'; END IF;
-  UPDATE mail.webmail_items SET deleted_at=clock_timestamp() WHERE mailbox=box AND folder='trash' AND deleted_at IS NULL;
+  IF p_action='delete_trash_selection' THEN
+   IF p_data-ARRAY['mailboxId','ids']<>'{}'::jsonb OR jsonb_typeof(p_data->'ids') IS DISTINCT FROM 'array'
+    THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_update'; END IF;
+   IF jsonb_array_length(p_data->'ids') NOT BETWEEN 1 AND 500
+    THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_update'; END IF;
+   ids:=ARRAY(SELECT DISTINCT value::uuid FROM jsonb_array_elements_text(p_data->'ids'));
+   PERFORM 1 FROM mail.webmail_items WHERE mailbox=box AND folder='trash' AND id=ANY(ids) ORDER BY id FOR UPDATE;
+   GET DIAGNOSTICS expected=ROW_COUNT;
+   IF expected<>cardinality(ids) THEN RAISE invalid_parameter_value USING MESSAGE='webmail_trash_changed'; END IF;
+  END IF;
+  UPDATE mail.webmail_items SET deleted_at=clock_timestamp()
+  WHERE mailbox=box AND folder='trash' AND deleted_at IS NULL AND (p_action='empty_trash' OR id=ANY(ids));
   GET DIAGNOSTICS expected=ROW_COUNT;
-  INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target) VALUES(b.organization,who,'empty_trash',box,expected::text);
+  IF expected>0 OR p_action='empty_trash' THEN
+   INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target) VALUES(b.organization,who,p_action,box,expected::text);
+  END IF;
   RETURN jsonb_build_object('ok',true,'count',expected);
  ELSIF p_action='settings' THEN
   IF p_data ?| ARRAY['folders','labels','vacation','rules'] THEN
