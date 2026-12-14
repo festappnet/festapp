@@ -1379,7 +1379,7 @@ try {
   await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
   await mail.getByRole('button', { name: /Podklady k programu/ }).click();
   await mail.frameLocator('.mail-body').locator('body').waitFor();
-  assert.equal(await mail.frameLocator('.mail-body').locator('body').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), true);
+  assert.equal(await mail.frameLocator('.mail-body').locator('body').evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
   await mail.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
   await mail.getByText('0.20.732+1336', { exact: true }).waitFor();
   await mail.getByRole('button', { name: 'Schránka', exact: true }).click();

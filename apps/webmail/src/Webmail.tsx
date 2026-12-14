@@ -16,6 +16,7 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderAc
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
+import { MailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
@@ -780,10 +781,10 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
+  return <MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
     ? <FestappMailSession connection={connection} setColorMode={setColorMode}
         organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
+    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider></MailAppearance.Provider>;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
