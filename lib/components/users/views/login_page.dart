@@ -4,6 +4,7 @@ import 'package:fstapp/services/launch_url_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
+import 'package:fstapp/components/users/widgets/passkey_login_actions.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/services/app_logger.dart';
@@ -236,7 +237,7 @@ class _LoginPageState extends State<LoginPage> {
         Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: StylesConfig.formMaxWidth),
+            constraints: const BoxConstraints(maxWidth: StylesConfig.formMaxWidthMid),
             child: SingleChildScrollView(
               child: Form(
                 key: _formKey,
@@ -247,6 +248,15 @@ class _LoginPageState extends State<LoginPage> {
                         height: 24,
                       ),
                       GoogleLoginPanel(
+                          passkeyActions: _passkeyAvailable && !AuthService.isLoggedIn()
+                              ? PasskeyLoginActions(
+                                  hasLast: _hasLastPasskey,
+                                  preferLast: _preferLastPasskey,
+                                  onSignIn: _isLoading
+                                      ? null
+                                      : (useLast) => _signInWithPasskey(useLast: useLast),
+                                )
+                              : null,
                           returnPath: widget.redirect,
                           onAuthenticated: () =>
                               RouterService.handlePostLoginNavigation(context,
@@ -255,56 +265,13 @@ class _LoginPageState extends State<LoginPage> {
                                           .result['returnPath'] as String?,
                                   useReplacement: true)),
                       if (!GoogleAuthService.isContinuation) ...[
-                        if (_passkeyAvailable && !AuthService.isLoggedIn()) ...[
-                          OutlinedButton.icon(
-                            onPressed: _isLoading
-                                ? null
-                                : () => _signInWithPasskey(useLast: _preferLastPasskey),
-                            icon: const Icon(Icons.key),
-                            label: Text(_preferLastPasskey
-                                ? UserStrings.passkeyLast
-                                : UserStrings.passkeySignIn),
-                          ),
-                          if (_hasLastPasskey)
-                            TextButton(
-                              onPressed: _isLoading
-                                  ? null
-                                  : () => _signInWithPasskey(useLast: !_preferLastPasskey),
-                              child: Text(_preferLastPasskey
-                                  ? UserStrings.passkeyOther
-                                  : UserStrings.passkeyLast),
-                            ),
-                        ],
-                        if (RightsService.occasionLinkModel?.organization
-                                ?.isRegistrationEnabled ??
-                            false)
-                          Container(
-                            padding: const EdgeInsets.all(12.0),
-                            child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(UserStrings.firstTime,
-                                      style: TextStyle(fontSize: 18)),
-                                  const SizedBox(
-                                    width: 16,
-                                  ),
-                                  TextButton(
-                                      onPressed: () => RouterService.navigate(
-                                          context,
-                                          HelpDestination.authenticationPath(
-                                              SignupPage.ROUTE,
-                                              widget.redirect)),
-                                      child: Text(UserStrings.signUp,
-                                          style: StylesConfig.normalTextStyle))
-                                ]),
-                          ),
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 15),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: InternalFormFields.email(_emailController),
                         ),
                         Padding(
                           padding: const EdgeInsets.only(
-                              left: 15.0, right: 15.0, top: 15, bottom: 0),
+                              left: 16, right: 16, top: 16),
                           child: PasswordField(
                               label: UserStrings.passwordOrCode,
                               controller: _passwordController,
@@ -340,6 +307,29 @@ class _LoginPageState extends State<LoginPage> {
                                     context, ForgotPasswordPage.ROUTE),
                                 child: Text(UserStrings.forgotPassword,
                                     style: StylesConfig.normalTextStyle))),
+                        if (RightsService.occasionLinkModel?.organization
+                                ?.isRegistrationEnabled ??
+                            false)
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Text(UserStrings.firstTime,
+                                    style: StylesConfig.normalTextStyle),
+                                TextButton(
+                                  onPressed: () => RouterService.navigate(
+                                      context,
+                                      HelpDestination.authenticationPath(
+                                          SignupPage.ROUTE, widget.redirect)),
+                                  child: Text(UserStrings.signUp,
+                                      style: StylesConfig.normalTextStyle),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ],
                   ),

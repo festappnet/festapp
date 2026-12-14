@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
+import 'package:fstapp/components/users/widgets/passkey_login_actions.dart';
+import 'package:fstapp/widgets/internal_form_fields.dart';
 import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
 import 'package:fstapp/services/google_auth_service.dart';
@@ -67,6 +69,10 @@ void main() {
     });
     final states = <String, GoogleLoginState>{
       'login': const GoogleLoginState(GoogleLoginStatus.idle),
+      'passkey-only': const GoogleLoginState(GoogleLoginStatus.idle),
+      'passkey-google': const GoogleLoginState(GoogleLoginStatus.idle),
+      'last-key': const GoogleLoginState(GoogleLoginStatus.idle),
+      'other-key': const GoogleLoginState(GoogleLoginStatus.idle),
       'proof': const GoogleLoginState(GoogleLoginStatus.needsAccountProof,
           result: {
             'status': 'needs_account_proof',
@@ -140,9 +146,24 @@ void main() {
             final boundary = GlobalKey();
             final navigation = Completer<void>();
             GoogleAuthService.navigationClaimed = false;
+            final preferLast = entry.key == 'last-key';
+            final hasLast = preferLast || entry.key == 'other-key';
+            final withPasskey = hasLast ||
+                entry.key == 'passkey-only' ||
+                entry.key == 'passkey-google';
+            final choices = <bool>[];
             final panel = GoogleLoginPanel(
-                capability: () async => true,
+                capability: () async => entry.key != 'passkey-only',
+                passkeyActions: withPasskey
+                    ? PasskeyLoginActions(
+                        hasLast: hasLast,
+                        preferLast: preferLast,
+                        onSignIn: choices.add,
+                      )
+                    : null,
                 onAuthenticated: () => navigation.future);
+            final email = TextEditingController();
+            addTearDown(email.dispose);
             final content = RepaintBoundary(
                 key: boundary,
                 child: Scaffold(
@@ -152,7 +173,14 @@ void main() {
                                 child: ConstrainedBox(
                                     constraints:
                                         const BoxConstraints(maxWidth: 500),
-                                    child: panel))))));
+                                    child: Column(children: [
+                                      panel,
+                                      if (withPasskey)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                                          child: InternalFormFields.email(email),
+                                        ),
+                                    ])))))));
             await pumpEnvironment(content);
             await tester.pumpAndSettle();
             final panelContext = tester.element(find.byType(GoogleLoginPanel));
@@ -170,6 +198,31 @@ void main() {
             await tester.pump(const Duration(milliseconds: 300));
             expect(tester.takeException(), isNull,
                 reason: '$width $language $dark ${entry.key}');
+            if (withPasskey) {
+              final primary = find.byType(FilledButton);
+              final button = tester.getRect(primary);
+              final field = tester.getRect(find.byType(TextFormField));
+              final divider = tester.getRect(find.text(UserStrings.googleOr));
+              expect(button.left, field.left);
+              expect(button.right, field.right);
+              expect(button.height, greaterThanOrEqualTo(48));
+              expect(divider.top - button.bottom, greaterThanOrEqualTo(16));
+              expect(field.top - divider.bottom, greaterThanOrEqualTo(16));
+              if (entry.key == 'passkey-only') {
+                expect(find.byType(OutlinedButton), findsNothing);
+              } else {
+                final google = tester.getRect(find.byType(OutlinedButton));
+                expect(google.width, button.width);
+                expect(button.top - google.bottom, greaterThanOrEqualTo(8));
+              }
+              await tester.tap(primary);
+              if (hasLast) {
+                await tester.tap(find.text(preferLast
+                    ? UserStrings.passkeyOther
+                    : UserStrings.passkeyLast));
+              }
+              expect(choices, [preferLast, if (hasLast) !preferLast]);
+            }
             if (entry.key == 'login') {
               expect(find.byType(GoogleLoginPanel), findsOneWidget,
                   reason: '$width $language $dark login panel');
