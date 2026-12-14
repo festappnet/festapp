@@ -27,28 +27,38 @@ Deno.test("checkout QR matches the confirmation email PNG and charges only the d
     payment_method: "bank",
     collectionAction: { method: "bank", purpose: "collect_payment", allowed: true },
   };
-  const order = {
-    payment_info: paymentInfo,
-    occasion: { title: "Žďárský ples" },
-    form: { data: { payment_message: { type: "occasion_title" } } },
+  const title = "Žďárský ples";
+  const issued = { id: 7, payment_info: paymentInfo };
+  const details = {
+    order: { id: issued.id, data: { name: "Jana", surname: "Malá" } },
+    payment_info: current,
+    occasion: { title },
+    form_data: { payment_message: { type: "occasion_title" } },
   };
-  const qr = await checkoutPaymentQr(order, current, "cs");
+  const qr = await checkoutPaymentQr(issued, details, "cs");
   assert.ok(qr?.png_base64);
   assert.equal(qr.amount, 150);
   assert.match(qr.payload, /\*AM:150\.00\*/);
   assert.equal(
     decodeURIComponent(qr.payload.split("*MSG:")[1]),
-    order.occasion.title,
+    title,
   );
   const email = await generateQrCode(
     confirmationQrPayment({ ...paymentInfo, ...current }),
-    order,
-    order.occasion.title,
+    { data: details.order.data, form: { data: details.form_data } },
+    title,
     "cs",
   );
   assert.equal(qr.png_base64, Buffer.from(email).toString("base64"));
-  assert.equal(await checkoutPaymentQr(order, { ...current, paid: 150 }, "cs"), null);
-  assert.equal(await checkoutPaymentQr(order, { ...current, collectionAction: null }, "cs"), null);
+  assert.equal(await checkoutPaymentQr(issued, {
+    ...details, payment_info: { ...current, paid: 150 },
+  }, "cs"), null);
+  assert.equal(await checkoutPaymentQr(issued, {
+    ...details, payment_info: { ...current, collectionAction: null },
+  }, "cs"), null);
+  assert.equal(await checkoutPaymentQr(issued, {
+    ...details, order: { ...details.order, id: 9 },
+  }, "cs"), null);
 });
 Deno.test("direct collection QR owner refuses missing purpose, disabled and gateway sources before rendering", async () => {
   const bank = {

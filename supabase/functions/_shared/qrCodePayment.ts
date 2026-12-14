@@ -145,27 +145,45 @@ function renderPresentedPaymentQr(
   });
 }
 
+interface CheckoutPaymentDetails {
+  order: { id: number; data?: Record<string, unknown> };
+  payment_info: any;
+  occasion: { title: string };
+  form_data?: Record<string, unknown> | null;
+}
+
 export async function checkoutPaymentQr(
-  order: any,
-  current: any,
+  issuedOrder: { id: number; payment_info: any },
+  details: CheckoutPaymentDetails,
   lang: unknown,
+  { artwork = true } = {},
 ) {
-  const issued = order.payment_info;
+  const { order, payment_info: current, occasion, form_data: formData } = details;
+  const issued = issuedOrder.payment_info;
   if (
-    !bankCollectionAllowed(current) || issued.id !== current.id ||
+    issuedOrder.id !== order.id || !bankCollectionAllowed(current) ||
+    issued.id !== current.id ||
     // On replay after a payment, the order overview shows the live balance.
     Number(current.paid ?? 0) !== Number(current.returned ?? 0)
   ) return null;
 
   const paymentInfo = confirmationQrPayment({ ...issued, ...current });
-  const title = order.occasion.title;
-  const payment = paymentForQr(paymentInfo, order, title);
+  const title = occasion.title;
+  // The checkout receipt does not carry the form policy. The order-details
+  // projection supplies the same persisted buyer and effective form as email.
+  const payment = paymentForQr(
+    paymentInfo,
+    { data: order.data, form: { data: formData } },
+    title,
+  );
   let pngBase64: string | undefined;
-  try {
-    const png = await renderPresentedPaymentQr(paymentInfo, payment, title, lang);
-    pngBase64 = Buffer.from(png).toString("base64");
-  } catch {
-    console.warn("Could not render checkout payment QR artwork");
+  if (artwork) {
+    try {
+      const png = await renderPresentedPaymentQr(paymentInfo, payment, title, lang);
+      pngBase64 = Buffer.from(png).toString("base64");
+    } catch {
+      console.warn("Could not render checkout payment QR artwork");
+    }
   }
   return { ...paymentQrResponse(paymentInfo, payment), png_base64: pngBase64 };
 }

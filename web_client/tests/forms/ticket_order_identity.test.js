@@ -72,7 +72,7 @@ test('same checkout retains its command after Meta consent disappears, changes, 
 });
 
 
-test('exact legacy consent recovers its old command and an unknown legacy purchase cannot create another',async()=>{
+test('exact legacy consent replays its command and unmatched legacy records allow a new checkout',async()=>{
  const s=storage(),endpoint='https://one',purchase={form:'f',ticket:[],metaPurchaseConsent:{timestamp:'original'}};
  const input=JSON.stringify(canonicalCommandPayload([endpoint,purchase.form,purchase]));
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
@@ -80,8 +80,15 @@ test('exact legacy consent recovers its old command and an unknown legacy purcha
  s.setItem(key,JSON.stringify({commandId:'older-command',clientId:'older-client',principal:'buyer'}));
  const retry=await claimTicketOrderIdentity(endpoint,purchase,'buyer',s);
  assert.equal(retry.commandId,'older-command');
- await assert.rejects(claimTicketOrderIdentity(endpoint,{form:'f',ticket:[]},'buyer',s),/PAYMENT_RECOVERY_REQUIRED/);
- assert.equal(s.data.size,1);
- retry.complete();
- assert.notEqual((await claimTicketOrderIdentity(endpoint,{form:'f',ticket:[]},'buyer',s)).commandId,'older-command');
+ const current={form:'f',ticket:[]};
+ await assert.rejects(claimTicketOrderIdentity(endpoint,current,'buyer',s,{requirePending:true}),/PAYMENT_RECOVERY_REQUIRED/);
+ const globalKey='client_command_pending:ticket_order';
+ s.setItem(globalKey,'legacy-global-command');
+ const fresh=await claimTicketOrderIdentity(endpoint,current,'buyer',s);
+ assert.notEqual(fresh.commandId,'older-command');
+ assert.equal(JSON.parse(s.getItem(key)).commandId,'older-command');
+ assert.equal(s.getItem(globalKey),'legacy-global-command');
+ fresh.complete();
+ const original=await claimTicketOrderIdentity(endpoint,purchase,'buyer',s,{requirePending:true});
+ assert.equal(original.commandId,retry.commandId);
 });

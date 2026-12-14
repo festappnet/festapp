@@ -25,17 +25,6 @@ import { formPaymentOptions } from './form_payment_options.js';
 import { renderPaymentMethodPicker } from './payment_method_picker.js';
 import { paymentMethodText } from './payment_method_strings.js';
 
-// Inject CSS
-if (typeof document !== 'undefined') {
-    const cssUrl = new URL('./order_preview.css', import.meta.url).href;
-    if (!document.querySelector(`link[href="${cssUrl}"]`)) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = cssUrl;
-        document.head.appendChild(link);
-    }
-}
-
 export class OrderPreview {
 
     static show(form, formModel, priceData, onConfirm, onClose, precalculatedPayload = null, presentation = {}) {
