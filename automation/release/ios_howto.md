@@ -6,7 +6,7 @@ The script does not prompt for release notes or submit the uploaded build.
 
 ## Prerequisites
 
-- macOS, Xcode and valid signing material for the exact app and extensions
+- macOS, Xcode 27 or later with iOS SDK 27 or later, and valid signing material for the exact app and extensions
 - FVM with the Flutter SDK pinned by `automation/project.conf`
 - Ruby/Bundler and the dependencies pinned in `fastlane/Gemfile.lock`
 - A clean, synchronized release checkout with the selected tenant overlay and
@@ -43,6 +43,11 @@ the tenant configuration. `automation/release/software-version.conf` on main
 supplies the shared software version and build number for every platform.
 
 ## Build and upload
+
+Select the installed Xcode 27 or newer per invocation with `DEVELOPER_DIR`.
+Both release scripts verify the selected SDK before signing and verify the
+SDK and iOS deployment target recorded in the archive before upload.
+
 
 Once the exact tenant upload is authorized, run from the repository root:
 

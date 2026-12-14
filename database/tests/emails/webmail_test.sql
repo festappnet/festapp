@@ -4,10 +4,11 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
- contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint;
+ contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
+ UPDATE public.notification_runtime SET endpoint=NULL WHERE singleton;
  IF EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
    WHERE has_schema_privilege(r,'mail','USAGE') OR has_schema_privilege(r,'mail','CREATE'))
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -43,7 +44,8 @@ BEGIN
   domain_name:='test-'||org||'.invalid';
   address:='hello@'||domain_name;
   params:=jsonb_build_object('organization',org);
-  PERFORM public.webmail('configure',params||'{"enabled":true,"receive":true}');
+  PERFORM public.webmail('configure',params||jsonb_build_object('enabled',true,'receive',true,'mobileIos',idx=1));
+  INSERT INTO mail.webmail_push_settings(organization,app_id,api_key) VALUES(org,gen_random_uuid(),'fixture-key');
   PERFORM public.webmail('domain',params||jsonb_build_object('domain',domain_name));
   box:=(public.webmail('mailbox',params||jsonb_build_object('name','Hello','address',address,
    'aliases',jsonb_build_array('alias@'||domain_name)))->>'id')::uuid;
@@ -56,11 +58,21 @@ BEGIN
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
   inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
-   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','messageId','<hello@example.invalid>');
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>');
   msg:=public.webmail_receive(inbound);
   IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
     OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
   IF idx=1 THEN
+   SELECT id INTO STRICT push_id FROM public.log_notifications
+   WHERE organization=org AND occasion IS NULL AND "to"=to_jsonb(person)
+    AND data=jsonb_build_object('kind','webmail_incoming','mailbox',box,'message',msg->>'id')
+    AND heading='Pošta' AND content='Přišla vám nová zpráva.';
+   push_delivery:=public.admit_notification_delivery_v1(push_id);
+   IF push_delivery->>'mobile_ios'<>'true' OR push_delivery->>'notification_subject'<>'Reply'
+    OR push_delivery->>'notification_text'<>'A short update' THEN RAISE EXCEPTION 'expected preview on authorized iOS push'; END IF;
+   PERFORM public.webmail('settings',params||'{"notify":false}');
+   IF public.admit_notification_delivery_v1(push_id)->>'discarded'<>'true' THEN RAISE EXCEPTION 'disabled mail preference was ignored'; END IF;
+   PERFORM public.webmail('settings',params||'{"notify":true}');
    SET LOCAL ROLE authenticated;
    BEGIN
     PERFORM 1 FROM mail.webmail_items LIMIT 1;

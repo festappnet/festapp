@@ -59,3 +59,97 @@ for (const rejection of ["quota","dispatch"] as const) Deno.test(`${rejection} r
 Deno.test("unsigned push never reaches provider work",async()=>{
   await fixture(async(handle,calls)=>{assertEquals((await handle(request("wrong"))).status,401);assertEquals(calls.length,0);});
 });
+
+Deno.test("webmail delivery uses the native app credential and never falls back to the event app", async () => {
+  await fixture(async (handle) => {
+    const { supabaseAdmin } = await import("../_shared/supabaseUtil.ts");
+    const account = "51000000-0000-4000-8000-000000000001";
+    const app = "native-fixture-app";
+    const subscription = "51000000-0000-4000-8000-000000000002";
+    const calls: string[] = [];
+    let configured = false;
+    Object.defineProperty(supabaseAdmin, "rpc", { configurable: true, value: (name: string, args: unknown) => {
+      if (name === "admit_notification_delivery_v1") {
+        return { data: {
+          id: notification, allowed: true, organization: 8, to: account, mobile_android: true,
+          data: { kind: "webmail_incoming", mailbox: account, message: notification },
+        }, error: null };
+      }
+      assertEquals(name, "get_webmail_push_delivery_config");
+      assertEquals(args, { p_organization_id: 8 });
+      return { data: configured ? { app_id: app, api_key: "native-fixture-key" } : null, error: null };
+    } });
+    globalThis.fetch = (input, init) => {
+      const url = String(input);
+      calls.push(url);
+      assertEquals(new Headers(init?.headers).get("authorization"), "Key native-fixture-key");
+      if (url.includes("/users/")) {
+        assertEquals(url, `https://api.onesignal.com/apps/${app}/users/by/external_id/${account}`);
+        return Promise.resolve(Response.json({ identity: { external_id: account }, subscriptions: [
+          { id: subscription, app_id: app, type: "Android", enabled: true, app_version: "0.20.729" },
+        ] }));
+      }
+      assertEquals(url, "https://api.onesignal.com/notifications");
+      const payload = JSON.parse(String(init?.body));
+      assertEquals(payload.app_id, app);
+      assertEquals(payload.include_subscription_ids, [subscription]);
+      return Promise.resolve(Response.json({ id: "fixture-provider-receipt" }));
+    };
+    assertEquals((await handle(request())).status, 503);
+    assertEquals(calls, []);
+    configured = true;
+    assertEquals((await handle(request())).status, 202);
+    assertEquals(calls.length, 2);
+  });
+});
+
+Deno.test("webmail pushes contain a bounded preview and reach only supported native subscriptions", async () => {
+  const { buildWebmailPush } = await import("./webmailPush.ts");
+  const user = "51000000-0000-4000-8000-000000000001";
+  const subscription = "51000000-0000-4000-8000-000000000002";
+  const mailbox = "51000000-0000-4000-8000-000000000003";
+  const message = "51000000-0000-4000-8000-000000000004";
+  const app = "fixture-app";
+  const admitted = {
+    id: notification, organization: 8, to: user,
+    mobile_ios: true, mobile_android: false,
+    data: { kind: "webmail_incoming", mailbox, message } as const,
+    notification_subject: "Program\r\nVelehradu",
+    notification_text: "První informace\n" + "ž".repeat(150),
+    content: "private whole message",
+  };
+  const supported = { id: subscription, app_id: app, type: "iOS", enabled: true, app_version: "0.20.729" };
+  const fetchUser: typeof fetch = (input, init) => {
+    assertEquals(String(input), `https://api.onesignal.com/apps/${app}/users/by/external_id/${user}`);
+    assertEquals(new Headers(init?.headers).get("authorization"), "Key fixture-secret");
+    return Promise.resolve(Response.json({
+      identity: { external_id: user },
+      subscriptions: [
+        supported, supported,
+        { ...supported, id: "51000000-0000-4000-8000-000000000005", app_version: "0.20.728" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000006", type: "Android" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000007", app_id: "foreign-app" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000008", enabled: false },
+      ],
+    }));
+  };
+  const payload = await buildWebmailPush(admitted, app, "fixture-secret", fetchUser);
+  assertExists(payload);
+  assertEquals(payload.include_subscription_ids, [subscription]);
+  assertEquals(payload.data, { ...admitted.data, organization: 8, recipient: user });
+  assertEquals(payload.idempotency_key, notification);
+  assertEquals(payload.headings, { en: "Program Velehradu", cs: "Program Velehradu" });
+  assertEquals(payload.contents.cs.length, 120);
+  assertEquals(payload.contents.cs.startsWith("První informace "), true);
+  assertEquals(payload.contents.cs.endsWith("…"), true);
+  assertEquals(JSON.stringify(payload).includes("private whole message"), false);
+  const htmlOnly = await buildWebmailPush({
+    ...admitted,
+    notification_text: "",
+    notification_html: "<head><style>.secret{}</style></head><body><p>Začínáme &amp; vítáme vás.</p><script>hidden</script><div>Přijďte včas.</div></body>",
+  }, app, "fixture-secret", fetchUser);
+  assertEquals(htmlOnly?.contents.cs, "Začínáme & vítáme vás. Přijďte včas.");
+  assertEquals(await buildWebmailPush(
+    { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
+  ), null);
+});

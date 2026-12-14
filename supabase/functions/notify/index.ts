@@ -1,4 +1,5 @@
 import { buildNotificationPayload } from "./notificationPayload.ts";
+import { buildWebmailPush } from "./webmailPush.ts";
 import { supabaseAdmin } from "../_shared/supabaseUtil.ts";
 import { loadOrganizationNotificationConfig } from "../_shared/organizationNotificationConfig.ts";
 import { webhookTokenMatches } from "./webhookAuth.ts";
@@ -20,36 +21,14 @@ Deno.serve(async (req) => {
   }
   const {data:record,error:admissionError}=await supabaseAdmin.rpc("admit_notification_delivery_v1",{p_notification:notificationId});
   if(admissionError || !record) return Response.json({error:"notification_unavailable"},{status:admissionError?.code==="PT429"?429:503});
+  if (record.discarded === true) return Response.json({status:"discarded"},{status:202});
   if (record.allowed !== true) return Response.json({error:"temporarily_limited"},{status:429});
   const organizationId = record.organization; // assuming `organization` is passed in `record`
-  const url = "https://onesignal.com/api/v1/notifications";
+  const legacyUrl = "https://onesignal.com/api/v1/notifications";
+  const nativeUrl = "https://api.onesignal.com/notifications";
 
-  let notificationConfig;
-  try {
-    notificationConfig = await loadOrganizationNotificationConfig(
-      supabaseAdmin,
-      organizationId,
-    );
-  } catch {
-    console.error("Required organization configuration is missing.");
-    return new Response(
-      JSON.stringify({ error: "Missing required organization configuration" }),
-      {
-        headers: { "Content-Type": "application/json" },
-        status: 400,
-      },
-    );
-  }
-  const { appId: onesignalAppId, restApiKey: onesignalRestApiKey, defaultUrl } =
-    notificationConfig;
-  if (!defaultUrl) {
-    console.error("Required organization configuration is missing.");
-    return new Response(
-      JSON.stringify({ error: "Missing required organization configuration" }),
-      { headers: { "Content-Type": "application/json" }, status: 400 },
-    );
-  }
-
+  let onesignalRestApiKey: string;
+  const isWebmail = record.data?.kind === "webmail_incoming";
   // Optional deep-link target path within the occasion (e.g. "cleaning").
   // Falls back to "news" so existing notifications are unaffected.
   const targetPath =
@@ -57,24 +36,54 @@ Deno.serve(async (req) => {
       ? record.data.path
       : "news";
 
-  const payload = buildNotificationPayload({
-    appId: onesignalAppId,
-    broadcastAudience: notificationConfig.broadcastAudience,
-    defaultUrl,
-    occasionLink: record.occasion_link,
-    targetPath,
-    recipient: record.to,
-    heading: record.heading,
-    content: record.content,
-  });
+  let payload;
+  if (isWebmail) {
+    try {
+      const { data: config, error } = await supabaseAdmin.rpc(
+        "get_webmail_push_delivery_config", { p_organization_id: organizationId },
+      );
+      if (error || !config?.app_id || !config?.api_key) {
+        return Response.json({error:"webmail_notification_configuration"},{status:503});
+      }
+      onesignalRestApiKey = config.api_key;
+      payload = await buildWebmailPush(record, config.app_id, onesignalRestApiKey);
+    } catch {
+      return Response.json({error:"notification_audience_unavailable"},{status:503});
+    }
+    if (!payload) return Response.json({status:"no_subscribers"},{status:202});
+  } else {
+    let notificationConfig;
+    try {
+      notificationConfig = await loadOrganizationNotificationConfig(supabaseAdmin, organizationId);
+    } catch {
+      console.error("Required organization configuration is missing.");
+      return Response.json({ error: "Missing required organization configuration" }, { status: 400 });
+    }
+    const { appId, restApiKey, defaultUrl, broadcastAudience } = notificationConfig;
+    if (!defaultUrl) {
+      console.error("Required organization configuration is missing.");
+      return Response.json({ error: "Missing required organization configuration" }, { status: 400 });
+    }
+    onesignalRestApiKey = restApiKey;
+    payload = buildNotificationPayload({
+      appId,
+      broadcastAudience,
+      defaultUrl,
+      occasionLink: record.occasion_link,
+      targetPath,
+      recipient: record.to,
+      heading: record.heading,
+      content: record.content,
+    });
+  }
 
   // Send notification to OneSignal
   let response: Response;
-  try { response = await fetch(url, {
+  try { response = await fetch(isWebmail ? nativeUrl : legacyUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Basic ${onesignalRestApiKey}`,
+      Authorization: `${isWebmail ? "Key" : "Basic"} ${onesignalRestApiKey}`,
     },
     body: JSON.stringify({ ...payload, idempotency_key: record.id }),
     signal: AbortSignal.timeout(10000),

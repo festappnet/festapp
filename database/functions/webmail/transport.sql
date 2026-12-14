@@ -118,6 +118,14 @@ BEGIN
    INSERT INTO mail.webmail_audit(organization,action,mailbox,target) VALUES(b.organization,'vacation_failed',box,new_id::text);
   END;
  END IF;
+ IF destination NOT IN ('trash','spam') THEN
+  BEGIN
+   PERFORM public.webmail_enqueue_incoming_push_internal(box,new_id);
+  EXCEPTION WHEN OTHERS THEN
+   INSERT INTO mail.webmail_audit(organization,action,mailbox,target)
+    VALUES(b.organization,'incoming_push_failed',box,new_id::text);
+  END;
+ END IF;
  RETURN jsonb_build_object('mailboxId',box,'id',new_id,'duplicate',false);
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),

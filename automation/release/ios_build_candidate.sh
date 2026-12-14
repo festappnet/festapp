@@ -43,6 +43,7 @@ if ! rg -Fq "PRODUCT_BUNDLE_IDENTIFIER = $bundle_id;" ios/Runner.xcodeproj/proje
 fi
 
 node automation/release/client_cutover_preflight.mjs --require-canonical-cutover
+bash "$SCRIPT_DIR/check_ios_store_sdk.sh"
 "$SCRIPT_DIR/prepare_signing_keychain.sh"
 fvm flutter pub get --enforce-lockfile
 if [ -n "$(git status --porcelain=v1)" ]; then
@@ -77,6 +78,7 @@ fvm flutter build ipa --release \
   --export-options-plist="$export_options"
 
 archive_app="$PROJECT_ROOT/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+bash "$SCRIPT_DIR/check_ios_store_sdk.sh" "$archive_app"
 if [ -d "$archive_app/Frameworks/OneSignalLocation.framework" ]; then
   echo "Release archive unexpectedly contains OneSignalLocation.framework."
   exit 1

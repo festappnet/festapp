@@ -51,6 +51,8 @@ Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webm
 
 V aplikaci pro iOS nebo Android otevřete nabídku svého účtu a zvolte **Pošta**. Položka se zobrazí po zapnutí dané platformy v nastavení Pošty organizace a přidělení přístupu alespoň k jedné schránce. Schránka se otevře pod stejným účtem Festapp. Šipkou zpět se vrátíte z Pošty do aplikace.
 
+Pokud v telefonu povolíte oznámení aplikace, oznámení nové zprávy zobrazí předmět a krátký úryvek, pokud má zpráva textovou verzi. Klepnutím otevřete zprávu a tlačítkem **Zpět na zprávy** přejdete do seznamu schránky. Oznámení pro jednotlivou schránku můžete vypnout volbou **Upozornění na nové zprávy** v jejím nastavení.
+
 
 ## Import z Google Workspace
 

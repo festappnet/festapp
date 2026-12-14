@@ -57,7 +57,7 @@ fi
 # Parse from the JSON object so direct Flutter and FVM output share one path.
 ACTUAL_FLUTTER_VERSION="$(python3 automation/ci/resources.py "${FLUTTER_CMD[@]}" --version --machine | node -e 'let input="";process.stdin.on("data",c=>input+=c);process.stdin.on("end",()=>{const start=input.indexOf("{");process.stdout.write(JSON.parse(input.slice(start)).frameworkVersion);});')"
 if [ "$ACTUAL_FLUTTER_VERSION" != "$FLUTTER_VERSION" ]; then
-    echo "Flutter ${FLUTTER_VERSION} required by automation/project.conf, found ${ACTUAL_FLUTTER_VERSION}." >&2
+    echo "Flutter ${FLUTTER_VERSION} required by automation/release/software-version.conf, found ${ACTUAL_FLUTTER_VERSION}." >&2
     exit 1
 fi
 

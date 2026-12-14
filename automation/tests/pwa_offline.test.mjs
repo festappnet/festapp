@@ -686,7 +686,7 @@ try {
   assert.match(sharedBuild, /flutter_version\.mjs/);
   assert.match(
     flutterVersionScript,
-    /project\.conf/,
+    /release\/software-version\.conf/,
   );
   assert.doesNotMatch(
     flutterVersionScript,
