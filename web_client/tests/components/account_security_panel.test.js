@@ -55,13 +55,16 @@ test('enrollment explains which change needs password verification and can be ca
     }
 });
 
-test('passkey enrollment displays the mailbox and respects excluded credentials and duplicates', async t => {
+test('passkey enrollment labels the service and mailbox and respects excluded credentials and duplicates', async t => {
     const originalOrganization = AppConfig.organization;
+    const originalAppName = AppConfig.appName;
     const originalBackend = SupabaseService._backend;
     AppConfig.organization = 3;
+    AppConfig.appName = 'vstupenky.online';
     SupabaseService._backend = { supabaseUrl: 'https://auth.example.invalid', anonKey: 'test' };
     t.after(() => {
         AppConfig.organization = originalOrganization;
+        AppConfig.appName = originalAppName;
         SupabaseService._backend = originalBackend;
     });
 
@@ -105,14 +108,14 @@ test('passkey enrollment displays the mailbox and respects excluded credentials 
 
     await enroll();
     assert.deepEqual(create.mock.calls[0].arguments[0], {
-        ...options, user: { ...options.user, name: 'jana+ples@example.invalid', displayName: 'jana+ples@example.invalid' },
+        ...options, user: { ...options.user, name: 'vstupenky.online · jana+ples@example.invalid', displayName: 'vstupenky.online · jana+ples@example.invalid' },
     });
     assert.match(panel.notice, /klíč už je zaregistrovaný/);
     assert.equal(panel.error, null);
     assert.equal(verificationCalls, 0);
     assert.deepEqual(updatedLabels, [{
         rpId: 'vstupenky.online', userId: 'user-handle',
-        name: 'jana+ples@example.invalid', displayName: 'jana+ples@example.invalid',
+        name: 'vstupenky.online · jana+ples@example.invalid', displayName: 'vstupenky.online · jana+ples@example.invalid',
     }]);
 
     browserError = 'NotAllowedError';
@@ -124,7 +127,7 @@ test('passkey enrollment displays the mailbox and respects excluded credentials 
     verificationStatus = 422;
     options.user.displayName = 'Jana Nováková';
     await enroll();
-    assert.equal(create.mock.calls[2].arguments[0].user.displayName, 'Jana Nováková');
+    assert.equal(create.mock.calls[2].arguments[0].user.displayName, 'vstupenky.online · Jana Nováková');
     assert.match(panel.notice, /klíč už je zaregistrovaný/);
     assert.equal(panel.error, null);
     assert.equal(verificationCalls, 1);

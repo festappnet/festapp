@@ -4,7 +4,6 @@ import { AppConfig } from '../app_config.js';
 import { RightsService } from './rights_service.js';
 import { PasskeyService } from './passkey_service.js';
 import { RouterService } from './router_service.js';
-import { displayAuthEmail } from '../logic/email_address.js';
 
 export class AuthService {
     static REFRESH_TOKEN_KEY = 'refresh'; // Typically handled by Supabase JS automatically, but we might mirror logic if needed.
@@ -111,7 +110,7 @@ export class AuthService {
 
     static _syncPasskeyLabel(passkeyUser, email, organization) {
         if (!passkeyUser || typeof email !== 'string' || !email || organization !== AppConfig.organization) return;
-        const name = displayAuthEmail(email, organization);
+        const name = PasskeyService.accountLabel(email, organization);
         void PasskeyService.signalUserDetails({ ...passkeyUser, name, displayName: name });
     }
 
