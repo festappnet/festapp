@@ -2675,7 +2675,8 @@
     },
     {
       "migration": "20261214123000_webmail_all_mail.sql",
-      "active": true,
+      "sha256": "86427b7dbd3f2215ee92ddd256d84b80b057020f5f11ff2c4cfd78f97aed2423",
+      "checkSources": true,
       "header": "-- Combine active and historical mail with an optional organization-level edition boundary.\n\nALTER TABLE mail.webmail_settings ADD COLUMN history_cutoff timestamptz CHECK(isfinite(history_cutoff));\nALTER TABLE mail.webmail_items ADD COLUMN workspace_folder_changed boolean NOT NULL DEFAULT false;",
       "sources": [
         "webmail/projections.sql",
@@ -2713,6 +2714,27 @@
         "webmail/search.sql",
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261214123400_webmail_search_own_drafts.sql",
+      "active": true,
+      "header": "-- Include the authenticated author's drafts in ranked search.",
+      "sources": [
+        "webmail/search.sql"
+      ]
+    },
+    {
+      "migration": "20261214123500_webmail_transport_status.sql",
+      "active": true,
+      "header": "-- Show when a mailbox has no address with mail transport enabled.",
+      "sources": [
+        "webmail/projections.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ]
+      }
     }
   ]
 }

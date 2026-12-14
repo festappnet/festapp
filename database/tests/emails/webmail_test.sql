@@ -54,8 +54,12 @@ BEGIN
   params:=params||jsonb_build_object('mailboxId',box);
   IF public.webmail_resolve_recipient(address) IS NOT NULL OR public.can_read_webmail(box,person)
    THEN RAISE EXCEPTION 'unverified address or implicit admin access'; END IF;
-  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
   PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'manage',true,'sendAs',jsonb_build_array(address)));
+  IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'true'::jsonb
+   THEN RAISE EXCEPTION 'disabled mail transport is missing from mailbox context'; END IF;
+  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+  IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'false'::jsonb
+   THEN RAISE EXCEPTION 'enabled mail transport was incorrectly marked disabled'; END IF;
   IF jsonb_array_length(public.webmail('context')->'mailboxes')<>1 OR jsonb_array_length(public.webmail('admin',params)->'domains')<>1
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
@@ -112,6 +116,7 @@ BEGIN
      '{"subject":"Školení","text":"Soukromý koncept","attachments":[]}'::jsonb),
     (search_hidden,search_second,search_second,'received','inbox',now(),
      '{"subject":"Školení","text":"Nepřístupná zpráva","attachments":[]}'::jsonb);
+   UPDATE mail.webmail_items SET author=gen_random_uuid() WHERE mailbox=second_box AND id=search_draft;
    search_results:=public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni'));
    IF jsonb_array_length(search_results)<>2 OR search_results#>>'{0,mailboxId}' IS DISTINCT FROM second_box::text
     OR search_results#>>'{1,mailboxId}' IS DISTINCT FROM box::text OR search_results->1->'bcc' IS DISTINCT FROM '[]'::jsonb
@@ -121,6 +126,11 @@ BEGIN
     OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','limit',1,'offset',1))#>>'{0,id}' IS DISTINCT FROM search_first::text
     OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','_'))<>'[]'::jsonb
    THEN RAISE EXCEPTION 'mailbox search scope, ranking, filtering or result privacy'; END IF;
+   UPDATE mail.webmail_items SET author=person WHERE mailbox=second_box AND id=search_draft;
+   search_results:=public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni'));
+   IF jsonb_array_length(search_results)<>3 OR NOT search_results @> jsonb_build_array(
+     jsonb_build_object('id',search_draft,'mailboxId',second_box,'folder','drafts'))
+    THEN RAISE EXCEPTION 'own draft missing from mailbox search'; END IF;
    DELETE FROM mail.webmail_items WHERE (mailbox,id) IN ((box,search_first),(second_box,search_second),(second_box,search_draft));
    DELETE FROM mail.webmail_boxes WHERE id=search_hidden;
    UPDATE mail.webmail_settings SET history_cutoff=NULL WHERE organization=org;

@@ -3,6 +3,7 @@ import { m } from './paraglide/messages.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization, type Rule } from './api';
 import { UserMailboxes } from './UserMailboxes';
+import { MailboxTransportInfo } from './MailboxTransportInfo';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
   api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
@@ -34,6 +35,8 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     finally { setBusy(false); }
   }
 
+  const inactiveDomains = new Set(data?.domains.filter(({ receive, send }) => !receive && !send).map(({ domain }) => domain));
+
   return <section className="panel settings" aria-label={m.organizationAdmin()}>
     <h2>{m.mailAdmin()}</h2><p>{organization.name}</p>
     <fieldset disabled={busy}><legend>{m.availability()}</legend>
@@ -63,7 +66,12 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     </form>
     <h3>{m.mailboxesAndAliases()}</h3>
     <p className="help">{m.mailboxSetupHelp()}</p>
-    <ul className="settings-list">{data?.mailboxes.map((row) => <li key={row.id}><div><strong>{row.name}</strong> · {row.address}<br />{row.aliases.join(', ')}</div><button onClick={() => { setEditing(row); setName(row.name); setAddress(row.address); setAliases(row.aliases.join(', ')); }}>{m.edit()}</button></li>)}</ul>
+    <ul className="settings-list">{data?.mailboxes.map((row) => <li key={row.id}><div>
+      <div className="mailbox-name-with-info"><strong>{row.name}</strong>
+        {[row.address, ...row.aliases].every((address) => address && inactiveDomains.has(address.split('@')[1])) && <MailboxTransportInfo />}
+      </div>
+      {row.address}{row.aliases.length > 0 && <><br />{row.aliases.join(', ')}</>}
+    </div><button onClick={() => { setEditing(row); setName(row.name); setAddress(row.address); setAliases(row.aliases.join(', ')); }}>{m.edit()}</button></li>)}</ul>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (await apply('mailbox', { id: editing?.id, name, address, aliases: addresses(aliases) })) { setEditing(null); setName(''); setAddress(''); setAliases(''); }

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
 import { replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import type { ReplyAction } from './draftWindows';
 import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
 
-function Action({ icon, label, ...props }: ComponentProps<'button'> & { icon: MailIconName; label: string }) {
+function Action({ icon, label, labeled, ...props }: ComponentProps<'button'> & { icon: MailIconName; label: string; labeled?: boolean }) {
   return <button type="button" className="reader-action" aria-label={label} title={label} {...props}>
-    <MailIcon name={icon} filled={props['aria-pressed'] === true} />
+    <MailIcon name={icon} filled={props['aria-pressed'] === true} />{labeled && label}
   </button>;
 }
 
@@ -93,13 +94,26 @@ function initials(from: string) {
   return words.slice(0, 2).map((word) => Array.from(word)[0]).join('').toLocaleUpperCase() || '@';
 }
 
-export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copying, download }: {
-  mail: Message; mailbox: Mailbox; timestamp: string; reply: (mode: 'reply' | 'all') => void;
-  forward: () => void; copying: boolean; download: () => void;
+type ReplyProps = {
+  mail: Message; mailbox: Mailbox; reply: (mode: ReplyAction) => void;
+  forward: () => void; copying: boolean;
+};
+
+export function ReplyActions({ mail, mailbox, reply, forward, copying, labeled }: ReplyProps & { labeled?: boolean }) {
+  if (!mailbox.sendAs.length || mail.status === 'draft') return null;
+  const targets = replyRecipients(mailbox, mail);
+  return <>
+    {targets.to.length > 0 && <Action icon="reply" label={m.reply()} labeled={labeled} onClick={() => reply('reply')} />}
+    {targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} labeled={labeled} onClick={() => reply('all')} />}
+    <Action icon="forward" label={m.forward()} labeled={labeled} disabled={copying} onClick={forward} />
+  </>;
+}
+
+export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copying, download }: ReplyProps & {
+  timestamp: string; download: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
-  const targets = replyRecipients(mailbox, mail);
   const summary = mail.to.length ? mail.to : mail.cc;
   const fields: [string, string[]][] = [
     [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mailbox, mail)],
@@ -118,11 +132,7 @@ export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copyin
     <div className="reader-context">
       <time dateTime={mail.date}>{timestamp}</time>
       <div className="reply">
-        {mailbox.sendAs.length > 0 && <>
-          {targets.to.length > 0 && <Action icon="reply" label={m.reply()} onClick={() => reply('reply')} />}
-          {targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} onClick={() => reply('all')} />}
-          <Action icon="forward" label={m.forward()} disabled={copying} onClick={forward} />
-        </>}
+        <ReplyActions mail={mail} mailbox={mailbox} reply={reply} forward={forward} copying={copying} />
         {['received', 'imported'].includes(mail.status ?? '') &&
           <Action icon="download" label={m.downloadOriginal()} onClick={download} />}
       </div>

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { mailStorage } from './mobileFestapp';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
@@ -5,7 +6,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
@@ -32,6 +33,8 @@ type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
+  markPersisted: () => void;
+  inlineSlot: RefObject<HTMLDivElement | null>; draftTray: RefObject<HTMLDivElement | null>;
   mobile: boolean; timeZone?: string;
 };
 const recoveryEpochs = new Map<string, number>();
@@ -46,6 +49,11 @@ function readRecovery(key: string) {
   catch { return null; }
 }
 
+export function readDraftRecovery(userId: string, mailboxId: string, id: string) {
+  const recovery = readRecovery(recoveryKey(userId, mailboxId, id));
+  return recovery?.id === id && recovery.mailboxId === mailboxId && recovery.folder === 'drafts' ? recovery : null;
+}
+
 export function recoveries(userId: string, mailboxId: string) {
   const prefix = recoveryKey(userId, mailboxId, '');
   return mailStorage().keys().filter((key) => key.startsWith(prefix)).map(readRecovery)
@@ -58,7 +66,7 @@ export function clearRecoveries(userId: string) {
   for (const key of mailStorage().keys()) if (key.startsWith(prefix)) mailStorage().removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile, timeZone }: Props) {
+export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState<Message>(() => {
@@ -98,7 +106,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const recipientInputs = useRef<Partial<Record<RecipientField, HTMLInputElement | null>>>({});
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
-  const dirty = useRef(Boolean(restored));
+  const initialWork = initial.revision === 0 && Boolean(initial.replyToId || initial.subject ||
+    initial.to.length || initial.cc.length || initial.bcc.length || initial.attachments.length);
+  const dirty = useRef(Boolean(restored) || initialWork);
   const uploadInProgress = useRef(false);
   const uploadAction = useRef<(files: File[], placement: UploadPlacement, position?: number) => Promise<void>>(async () => {});
   const imagePreviews = useRef(new Map<string, string>());
@@ -115,6 +125,18 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const restore = useRef<HTMLButtonElement>(null);
   const lastBodyFocus = useRef<HTMLElement | null>(null);
   const minimized = mode === 'minimized';
+  const inline = mode === 'inline';
+  // Keep the portal destination stable so moving a reply preserves the editor,
+  // its undo stack, pending uploads and the single autosave lifecycle.
+  const [host] = useState(() => document.createElement('div'));
+  useLayoutEffect(() => {
+    const target = inline ? inlineSlot.current : draftTray.current;
+    target?.appendChild(host);
+    return () => host.remove();
+  }, [host, inline, inlineSlot, draftTray]);
+  useLayoutEffect(() => {
+    host.classList.toggle('tray-item', minimized && visible);
+  }, [host, minimized, visible]);
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
@@ -126,6 +148,10 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
 
   useLayoutEffect(() => {
     mounted.current = true;
+    if (initialWork && !restored) {
+      try { mailStorage().setItem(key, JSON.stringify(latest.current)); }
+      catch { setError(m.backupFailed); }
+    }
     return () => { mounted.current = false; };
   }, []);
 
@@ -139,7 +165,8 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     const target = previous?.isConnected && !previous.matches(':disabled') ? previous :
       initial.subject || initial.text ? heading.current : recipientInputs.current.to;
     target?.focus({ preventScroll: true });
-  }, [visible, minimized, modalTitleId, initial.subject, initial.text]);
+    if (inline) host.scrollIntoView({ block: 'nearest' });
+  }, [visible, minimized, inline, host, modalTitleId, initial.subject, initial.text]);
 
   function update(partial: Partial<Message>) {
     if (!isActive() || terminal.current === 'discarding' || discardRevision.current !== null) return;
@@ -317,6 +344,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         throw new MailError(m.chooseDraft);
       }
       revision.current = result.revision;
+      markPersisted();
       if (latest.current === snapshot) {
         dirty.current = false;
         try { mailStorage().removeItem(key); } catch { /* The server has saved the draft. */ }
@@ -524,7 +552,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     if (restoreFocus) scheduleToggle.current?.focus();
   }
 
-  return <section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
+  return createPortal(<section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
       if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault();
         if (confirmingDiscard) cancelDiscard();
@@ -560,7 +588,14 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
             <path d="M6 17h12" />
           </svg>
         </button>}
-        {!minimized && !mobile && <button type="button" className="quiet" aria-label={resizeLabel} title={resizeLabel} onClick={resize}>
+        {inline && <button type="button" className="quiet pop-out-reply" onClick={() => modeChanged('docked')}
+          aria-label={m.popOutReply()} title={m.popOutReply()}>
+          <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 5H5v14h14v-7M12 12l8-8m-7 0h7v7" />
+          </svg>
+          <span>{m.popOutReply()}</span>
+        </button>}
+        {!inline && !minimized && !mobile && <button type="button" className="quiet" aria-label={resizeLabel} title={resizeLabel} onClick={resize}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <path d={mode === 'expanded' ? 'M5 9h4V5m10 4h-4V5M5 15h4v4m10-4h-4v4' : 'M9 5H5v4m10-4h4v4M5 15v4h4m10-4v4h-4'} />
           </svg>
@@ -713,5 +748,5 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       </div>}
     </footer>
   </form>
-  </section>;
+  </section>, host);
 }

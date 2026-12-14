@@ -7,7 +7,7 @@ export type Organization = { id: number; name: string; enabled: boolean; receive
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
   folders: string[]; labels: string[]; signature: string; notify: boolean; manage: boolean;
-  vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean;
+  vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
 };
 export type Rule = { field: 'from' | 'subject'; contains: string; folder?: string; label?: string };
 export type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
@@ -54,6 +54,10 @@ export function namespacedEmail(email: string, organization: LoginOrganization) 
   return organization.prefixEmail === false || normalized.startsWith(prefix) ? normalized : prefix + normalized;
 }
 
+export class MissingMailMessage extends MailError {
+  constructor() { super(m.operationFailed); }
+}
+
 export class MailApi {
   constructor(readonly client: SupabaseClient, private readonly sessionToken?: () => Promise<string>) {}
 
@@ -61,6 +65,7 @@ export class MailApi {
     const request = this.client.rpc('webmail', { p_action: action, p_data: data });
     const result = await (signal ? request.abortSignal(signal) : request);
     if (result.error) {
+      if (action === 'get' && result.error.code === 'P0002') throw new MissingMailMessage();
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(m.permissionsChanged);
       if (result.error.code === '42501' || result.error.message === 'webmail_access_denied') throw new MailError(m.permissionDenied);
       if (result.error.code === '23505') throw new MailError(m.alreadyExists);

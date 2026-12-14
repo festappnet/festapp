@@ -96,6 +96,63 @@ void main() {
     },
   );
 
+  testWidgets(
+    'account security aligns headings and spaces enrollment actions on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final methods = _AccountMethods();
+      methods.first.complete((
+        registrationMethods: {'totp', 'webauthn', 'passkey'},
+        factors: <Factor>[],
+        registrationLoaded: true,
+      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => DependencyMaterialBridge.builder(
+            context,
+            MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: child!,
+            ),
+          ),
+          home: Scaffold(
+            body: AccountSecuritySettings(
+              accountEmail: 'jana@example.invalid',
+              openMethods: () => methods,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final title = find.text(UserStrings.accountSecurity('title'));
+      final heading = find.text(
+        UserStrings.accountSecurity('additionalVerification'),
+      );
+      expect(tester.getTopLeft(title).dx, tester.getTopLeft(heading).dx);
+
+      final buttons = [
+        for (final method in ['addTotp', 'addKey', 'addPasskey'])
+          find.widgetWithText(
+            OutlinedButton,
+            UserStrings.accountSecurity(method),
+          ),
+      ];
+      final bounds = buttons.map(tester.getRect).toList();
+      expect(bounds[0].width, bounds[2].width);
+      expect(bounds[1].top - bounds[0].bottom, greaterThanOrEqualTo(8));
+      expect(bounds[2].top - bounds[1].bottom, greaterThanOrEqualTo(8));
+      expect(buttons.last.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('profile save carries target and optimistic version', () async {
     late String functionName;
     late Map<String, dynamic> parameters;
