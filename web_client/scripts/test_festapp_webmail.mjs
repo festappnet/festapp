@@ -97,9 +97,15 @@ async function assertReaderFooter(page, { disabled = false } = {}) {
       ? document.querySelector('.compose-dock').getBoundingClientRect().top : window.innerHeight;
     const rect = bar.getBoundingClientRect();
     const workspace = document.querySelector('.workspace').getBoundingClientRect();
-    return { gap: bottom - rect.bottom, overlap: workspace.bottom - rect.top, visible: workspace.height };
+    const first = bar.querySelector('[data-action="reply"]').getBoundingClientRect();
+    const last = bar.querySelector('[data-action="forward"]').getBoundingClientRect();
+    return { gap: bottom - rect.bottom, overlap: workspace.bottom - rect.top, visible: workspace.height,
+      sameRow: Math.abs(first.top - last.top) <= 1, occupied: (last.right - first.left) / rect.width };
   });
   assert.ok(Math.abs(geometry.gap) <= 1 && geometry.overlap <= 1 && geometry.visible > 0, JSON.stringify(geometry));
+  assert.ok(geometry.sameRow, JSON.stringify(geometry));
+  if (page.viewportSize().width <= 700) assert.ok(geometry.occupied > .9, 'mobile actions fill the footer');
+  if (page.viewportSize().width >= 1200) assert.ok(geometry.occupied < .6, 'desktop actions stay compact');
   for (const name of ['Odpovědět', 'Přeposlat']) {
     const action = footer.getByRole('button', { name, exact: true });
     assert.equal(await action.isDisabled(), disabled);

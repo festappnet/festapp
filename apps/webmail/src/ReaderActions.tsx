@@ -154,9 +154,11 @@ export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, c
   return <header className="mail-meta">
     <span className="reader-avatar" aria-hidden="true">{initials(mail.from)}</span>
     <div className="reader-identity">
-      <strong dir="auto">{mail.from}</strong>
-      {incoming && <button type="button" className="sender-profile-link" aria-expanded={showProfile}
-        aria-controls={profileId} onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>}
+      <div className="reader-sender">
+        <strong dir="auto">{mail.from}</strong>
+        {incoming && <button type="button" className="sender-profile-link" aria-expanded={showProfile}
+          aria-controls={profileId} onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>}
+      </div>
       <button type="button" className="reader-recipients" aria-expanded={expanded} aria-controls={detailsId}
         aria-label={m.messageDetails()} title={m.messageDetails()} onClick={() => setExpanded(!expanded)}>
         <span>{summary.length ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{summary.join(', ')}</bdi></> : m.messageDetails()}</span>
