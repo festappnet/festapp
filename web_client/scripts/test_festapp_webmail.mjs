@@ -386,12 +386,41 @@ try {
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.unread === true);
     await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).click();
     await filteredList;
-    await filterBar.getByText('Období', { exact: true }).click();
+    const periodToggle = filterBar.locator('button[aria-haspopup="dialog"]');
+    const period = filterBar.getByRole('dialog', { name: 'Období' });
+    const dateRequests = [];
+    const recordPeriod = (request) => {
+      if (!request.url().endsWith('/rpc/webmail')) return;
+      const { p_action, p_data } = request.postDataJSON();
+      if (p_action === 'list_snapshot' && (p_data.after || p_data.before)) dateRequests.push(p_data);
+    };
+    page.on('request', recordPeriod);
+    await periodToggle.click();
+    await period.getByRole('button', { name: 'Posledních 7 dní' }).click();
+    const from = period.getByLabel('Od data');
+    const through = period.getByLabel('Do data');
+    assert.equal(Date.parse(await through.inputValue()) - Date.parse(await from.inputValue()), 6 * 86_400_000);
+    await page.keyboard.press('Escape');
+    assert.equal(await periodToggle.evaluate((button) => button === document.activeElement), true);
+    await periodToggle.click();
+    assert.equal(await from.inputValue(), '');
+    await through.fill('2026-12-13');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    assert.equal(dateRequests.length, 0);
     const dateList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.before);
-    await filterBar.getByLabel('Do data').fill('2026-12-13');
+    await period.getByRole('button', { name: 'Použít' }).click();
     assert.equal((await dateList).postDataJSON().p_data.before, await page.evaluate(() => new Date('2026-12-14T00:00:00').toISOString()));
-    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await periodToggle.click();
+    await period.getByRole('button', { name: 'Dnes', exact: true }).click();
+    await page.getByRole('heading', { name: 'Doručené', exact: true }).click();
+    await period.waitFor({ state: 'hidden' });
+    await periodToggle.click();
+    assert.equal(await through.inputValue(), '2026-12-13');
+    await period.getByRole('button', { name: 'Vymazat období' }).click();
+    assert.equal(await periodToggle.innerText(), 'Období');
+    assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'true');
+    page.off('request', recordPeriod);
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
 
