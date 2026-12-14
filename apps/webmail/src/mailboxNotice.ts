@@ -1,3 +1,4 @@
+import { getLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
 import { escapeText } from './markup';
 import type { LoginOrganization, MailApi, Message } from './api';
@@ -5,38 +6,59 @@ import { MailError } from './notice';
 
 export type NoticeMailbox = { name: string; address: string };
 
+function safeUrl(value?: string) {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password) return url;
+  } catch { /* Omit malformed links. */ }
+}
+
+export function noticeGuide(tenant: LoginOrganization) {
+  const guide = tenant.mailboxNoticeGuide;
+  const origin = safeUrl(tenant.mailOrigin)?.origin;
+  if (getLocale() !== 'cs' || !guide || !origin || !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(origin) ||
+      guide.login !== origin + '/mailbox-guide/av-cs-login.png' ||
+      guide.mailbox !== origin + '/mailbox-guide/av-cs-mailbox.png') return;
+  return guide;
+}
+
 export function mailboxNotice(tenant: LoginOrganization, mailboxes: NoticeMailbox[], test = false) {
   const name = tenant.brandName || tenant.name;
-  const subject = test ? m.mailboxNoticeTestSubject({ name }) : m.mailboxNoticeSubject({ name });
   const title = m.mailboxNoticeSubject({ name });
   const intro = m.mailboxNoticeIntro();
-  const instructions = [m.mailboxNoticeSignIn(), m.mailboxNoticeChoose()];
-  const links = [
-    { label: m.mailboxNoticeWeb(), url: tenant.mailOrigin },
+  const guide = noticeGuide(tenant);
+  const steps = [
+    { text: m.mailboxNoticeSignIn({ name }), src: guide?.login, alt: m.mailboxNoticeLoginImage(), width: 260 },
+    { text: m.mailboxNoticeChoose(), src: guide?.mailbox, alt: m.mailboxNoticeMailboxImage(), width: 560 },
+  ];
+  const web: { label: string; url: string | undefined } = { label: m.mailboxNoticeWeb(), url: tenant.mailOrigin };
+  const apps = [
     { label: m.mailboxNoticeApp(), url: tenant.appOrigin },
     { label: 'App Store', url: tenant.iosStoreUrl },
     { label: 'Google Play', url: tenant.androidStoreUrl },
-  ].filter((link): link is { label: string; url: string } => {
-    if (!link.url) return false;
-    try {
-      const url = new URL(link.url);
-      return url.protocol === 'https:' && !url.username && !url.password;
-    } catch { return false; }
-  });
+  ];
   const unique = [...new Map(mailboxes.map((item) => [item.address, item])).values()];
   const rows = unique.map((item) => item.name && item.name !== item.address ? item.name + ' · ' + item.address : item.address);
+  const attr = (value: string) => escapeText(value).replaceAll('"', '&quot;');
   const p = (value: string) => '<p>' + escapeText(value) + '</p>';
-  const list = (tag: 'ol' | 'ul', values: string[]) =>
-    '<' + tag + '>' + values.map((value) => '<li>' + escapeText(value) + '</li>').join('') + '</' + tag + '>';
+  const link = ({ label, url }: typeof web) => url && safeUrl(url)
+    ? '<p><a href="' + attr(url) + '">' + escapeText(label) + '</a></p>' : '';
+  const plainLink = ({ label, url }: typeof web) => url && safeUrl(url) ? label + ' - ' + url : '';
   const appGuide = m.mailboxNoticeAppGuide();
+  const content = '<h1>' + escapeText(title) + '</h1>' + p(intro) +
+    '<ul>' + rows.map((row) => '<li>' + escapeText(row) + '</li>').join('') + '</ul>' + link(web) +
+    steps.map(({ text, src, alt, width }, i) => p((i + 1) + '. ' + text) + (src
+      ? '<img src="' + attr(src) + '" width="' + width + '" style="max-width:100%;height:auto" alt="' + attr(alt) + '">'
+      : '')).join('') + p(appGuide) + apps.map(link).join('');
+  const wrapper = tenant.mailboxNoticeWrapper;
+  const slot = '{{content}}';
   return {
-    subject,
-    text: [title, intro, rows.map((row) => '• ' + row).join('\n'),
-      instructions.map((step, index) => (index + 1) + '. ' + step).join('\n'),
-      links.map(({ label, url }) => label + ' — ' + url).join('\n'), appGuide].filter(Boolean).join('\n\n'),
-    html: '<h1>' + escapeText(title) + '</h1>' + p(intro) + list('ul', rows) + list('ol', instructions) +
-      links.map(({ label, url }) => '<p><a href="' + escapeText(url).replaceAll('"', '&quot;') + '">' +
-        escapeText(label) + '</a></p>').join('') + p(appGuide),
+    subject: test ? m.mailboxNoticeTestSubject({ name }) : title,
+    text: [title, intro, rows.map((row) => '• ' + row).join('\n'), plainLink(web),
+      ...steps.map(({ text, src, alt }, i) => (i + 1) + '. ' + text + (src ? '\n' + alt + ' - ' + src : '')),
+      appGuide, ...apps.map(plainLink)].filter(Boolean).join('\n\n'),
+    html: wrapper?.split(slot).length === 2 ? wrapper.replace(slot, () => content) : content,
   };
 }
 

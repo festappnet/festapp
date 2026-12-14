@@ -39,6 +39,33 @@ try {
     matchingHost[0][key] = url.href;
   }
 
+  const noticeSender = process.env.WEBMAIL_NOTICE_FROM?.trim();
+  if (noticeSender && !/^[a-z0-9._%+-]+@[a-z0-9.-]+$/.test(noticeSender)) throw new Error('Invalid notice sender');
+  if (noticeSender) matchingHost[0].mailboxNoticeSender = noticeSender;
+  else delete matchingHost[0].mailboxNoticeSender;
+  const guidePaths = {
+    login: process.env.WEBMAIL_NOTICE_GUIDE_LOGIN?.trim(),
+    mailbox: process.env.WEBMAIL_NOTICE_GUIDE_MAILBOX?.trim(),
+  };
+  if (guidePaths.login || guidePaths.mailbox) {
+    if (!Object.values(guidePaths).every((path) => /^\/mailbox-guide\/[a-z0-9.-]+\.png$/u.test(path ?? ''))) {
+      throw new Error('Invalid mailbox notice guide');
+    }
+    matchingHost[0].mailboxNoticeGuide = Object.fromEntries(
+      Object.entries(guidePaths).map(([key, path]) => [key, new URL(path, mailOrigin).href]),
+    );
+  } else delete matchingHost[0].mailboxNoticeGuide;
+
+  const wrapperPath = process.env.FESTAPP_WEBMAIL_NOTICE_WRAPPER_FILE;
+  if (wrapperPath) {
+    if ((statSync(wrapperPath).mode & 0o077) !== 0) throw new Error('Unprotected mailbox notice wrapper');
+    const { html } = JSON.parse(readFileSync(wrapperPath, 'utf8'));
+    if (typeof html !== 'string' || html.length > 16000 || html.split('{{content}}').length !== 2) {
+      throw new Error('Invalid mailbox notice wrapper');
+    }
+    matchingHost[0].mailboxNoticeWrapper = html;
+  } else delete matchingHost[0].mailboxNoticeWrapper;
+
   // Read the same generated colors used by Flutter administration, including its resolved light background.
   const theme = readFileSync(new URL('../../lib/theme_config.dart', import.meta.url), 'utf8');
   const roles = {

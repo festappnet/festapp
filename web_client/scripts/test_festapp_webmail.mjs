@@ -1018,7 +1018,9 @@ try {
   assert.deepEqual(sends.at(-1).to, [assignedUser.email]);
   assert.deepEqual(sends.at(-1).cc, []);
   assert.deepEqual(sends.at(-1).bcc, []);
-  assert.match(sends.at(-1).text, /registrace@example\.org[\s\S]*prednasky@example\.org/u);
+  for (const address of [first.address, second.address]) {
+    assert.equal(sends.at(-1).text.split(address).length, 2);
+  }
   if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-oznameni.png') });
   await notice.getByRole('button', { name: 'Zavřít', exact: true }).click();
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;

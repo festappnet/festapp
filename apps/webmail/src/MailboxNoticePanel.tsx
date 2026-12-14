@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { blankDraft, type LoginOrganization, type MailApi, type Mailbox } from './api';
-import { mailboxNotice, queueMailboxNotice, type NoticeMailbox } from './mailboxNotice';
+import { mailboxNotice, noticeGuide, queueMailboxNotice, type NoticeMailbox } from './mailboxNotice';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 
@@ -18,8 +18,14 @@ export function MailboxNoticePanel({ api, tenant, sender, viewerId, recipient, c
   const ids = useRef<Partial<Record<Destination, string>>>({});
   const notice = mailboxNotice(tenant, recipient.mailboxes);
 
+  const from = tenant.mailboxNoticeSender ?? sender?.sendAs[0];
+  const canSend = !!from && sender?.sendAs.includes(from);
+  const guide = noticeGuide(tenant);
+  const images = guide ? `img-src ${guide.login} ${guide.mailbox};` : '';
+  const preview = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; navigate-to 'none'; form-action 'none'; ${images}">` + notice.html;
+
   async function send(destination: Destination) {
-    if (!sender || inFlight.current || delivered.includes(destination)) return;
+    if (!sender || !from || !canSend || inFlight.current || delivered.includes(destination)) return;
     inFlight.current = true;
     setBusy(true);
     setError();
@@ -34,7 +40,7 @@ export function MailboxNoticePanel({ api, tenant, sender, viewerId, recipient, c
       if (!addressed?.email) throw new MailError(m.permissionDenied);
       const draft = blankDraft(sender);
       ids.current[destination] ??= draft.id;
-      await queueMailboxNotice(api, { ...draft, id: ids.current[destination]!, to: [addressed.email],
+      await queueMailboxNotice(api, { ...draft, from, id: ids.current[destination]!, to: [addressed.email],
         ...mailboxNotice(tenant, current.mailboxes, destination === 'test') });
       setDelivered((previous) => [...previous, destination]);
     } catch (reason) { reportError(reason); }
@@ -44,14 +50,14 @@ export function MailboxNoticePanel({ api, tenant, sender, viewerId, recipient, c
   return <section className="grant-editor mailbox-notice" aria-labelledby={title}>
     <h4 id={title}>{m.previewMailboxNotice()}</h4>
     <p>{m.mailboxNoticeRecipient()} <strong>{recipient.email}</strong></p>
-    {sender && <p>{m.from()} <strong>{sender.sendAs[0]}</strong></p>}
-    <iframe title={notice.subject} sandbox="" srcDoc={'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; navigate-to \'none\'">' + notice.html} />
-    {!sender && <p className="help">{m.mailboxNoticeSenderMissing()}</p>}
+    {from && <p>{m.from()} <strong>{from}</strong></p>}
+    <iframe title={notice.subject} sandbox="" referrerPolicy="no-referrer" srcDoc={preview} />
+    {!canSend && <p className="help">{m.mailboxNoticeSenderMissing()}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {delivered.length > 0 && <p role="status">{m.mailboxNoticeQueued()}</p>}
     <div className="actions">
-      <button type="button" disabled={!sender || busy || delivered.includes('test')} onClick={() => void send('test')}>{m.mailboxNoticeSendTest()}</button>
-      <button type="button" className="primary" disabled={!sender || busy || delivered.includes('member')} onClick={() => void send('member')}>{m.mailboxNoticeSend()}</button>
+      <button type="button" disabled={!canSend || busy || delivered.includes('test')} onClick={() => void send('test')}>{m.mailboxNoticeSendTest()}</button>
+      <button type="button" className="primary" disabled={!canSend || busy || delivered.includes('member')} onClick={() => void send('member')}>{m.mailboxNoticeSend()}</button>
       <button type="button" disabled={busy} onClick={close}>{m.close()}</button>
     </div>
   </section>;
