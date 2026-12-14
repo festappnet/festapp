@@ -2970,6 +2970,25 @@
         "eshop_transactions/apply_transaction_pairing.sql",
         "eshop_transactions/get_transactions_for_order.sql"
       ]
+    },
+    {
+      "migration": "20261214143100_webmail_inbound_receipts.sql",
+      "active": true,
+      "header": "-- Record durable inbound delivery receipts with the webmail item transaction.",
+      "sources": [
+        "webmail/inbound_receipts.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/transport.sql": [
+          "public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"
+        ]
+      }
     }
   ]
 }
