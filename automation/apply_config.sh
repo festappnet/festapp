@@ -918,14 +918,15 @@ PY
 
 # Public associated-domain and OneSignal app-group files are generated too.
 python3 - "$PROJECT_ROOT" "$IOS_DEVELOPMENT_TEAM" "$IOS_BUNDLE_ID" \
-    "$IOS_ONESIGNAL_APP_GROUP" "$IOS_ASSOCIATED_DOMAIN" <<'PY'
+    "$IOS_ONESIGNAL_APP_GROUP" "$IOS_ASSOCIATED_DOMAIN" "${IOS_PASSKEY_RP_ID:-}" <<'PY'
 from write_if_changed import write_text
 import json
 import pathlib
 import plistlib
+import re
 import sys
 
-root, team, bundle, app_group, associated_domain = sys.argv[1:]
+root, team, bundle, app_group, associated_domain, passkey_rp = sys.argv[1:]
 root = pathlib.Path(root)
 for relative in ('web/apple-app-site-association', 'web/.well-known/apple-app-site-association'):
     path = root / relative
@@ -962,6 +963,10 @@ for relative in (
         data['com.apple.security.application-groups'] = [app_group]
     if 'com.apple.developer.associated-domains' in data:
         data['com.apple.developer.associated-domains'] = [f'applinks:{associated_domain}']
+        if passkey_rp:
+            if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+', passkey_rp):
+                raise SystemExit('Invalid iOS passkey relying-party domain')
+            data['com.apple.developer.associated-domains'].append(f'webcredentials:{passkey_rp}')
     with path.open('wb') as destination:
         plistlib.dump(data, destination, sort_keys=False)
 PY

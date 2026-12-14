@@ -14,6 +14,8 @@ import (
 func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 	const webOrigin = "https://app.example"
 	const androidClient = "8:android:" + webOrigin
+	const iosClient = "8:ios:" + webOrigin
+	const iosOrigin = "https://rp.example"
 	androidOrigin := androidPasskeyOriginPrefix + base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	otherOrigin := androidPasskeyOriginPrefix + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
 	for _, tc := range []struct {
@@ -27,6 +29,10 @@ func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 		{"web assertion on web channel", "8:web:" + webOrigin, "web", webOrigin, true, false},
 		{"unverified assertion leaves challenge available", "8:web:" + webOrigin, "web", webOrigin, false, true},
 		{"Android assertion on web channel", "8:web:" + webOrigin, "web", androidOrigin, false, false},
+		{"iOS relying-party assertion", iosClient, "ios", iosOrigin, true, false},
+		{"iOS callback cannot replace relying-party origin", iosClient, "ios", webOrigin, false, false},
+		{"iOS assertion on web channel", "8:web:" + webOrigin, "web", iosOrigin, false, false},
+		{"unprovisioned iOS client", "9:ios:" + webOrigin, "ios", iosOrigin, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := make(chan struct{}, 1)
@@ -53,6 +59,7 @@ func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 			store := newChannelStore(policy, "test-token")
 			store.providerAuth = server.URL
 			store.androidPasskeyOrigins = map[string]string{androidClient: androidOrigin}
+			store.iosPasskeyOrigins = map[string]string{iosClient: iosOrigin}
 			clientData, _ := json.Marshal(map[string]string{"type": "webauthn.get", "challenge": "dGVzdA", "origin": tc.assertionOrigin})
 			authenticatorData := make([]byte, 37)
 			authenticatorData[32] = 0x01 // User present.

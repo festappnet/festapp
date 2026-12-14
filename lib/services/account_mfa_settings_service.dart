@@ -46,15 +46,17 @@ class AccountMfaSettingsService {
   static bool get supportsWebAuthnVerification =>
       supportsChannel && supportsWebAuthn;
 
-  static const _androidPasskeys = MethodChannel('festapp/passkey');
-  static bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static const _nativePasskeys = MethodChannel('festapp/passkey');
+  static bool get _usesNativePasskeys =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   static Future<bool> _supportsPasskeySignIn() async {
     if (!supportsChannel) return false;
-    if (!_isAndroid) return supportsWebAuthn;
+    if (!_usesNativePasskeys) return supportsWebAuthn;
     try {
-      return await _androidPasskeys.invokeMethod<bool>('isAvailable') == true;
+      return await _nativePasskeys.invokeMethod<bool>('isAvailable') == true;
     } on PlatformException {
       return false;
     } on MissingPluginException {
@@ -65,8 +67,8 @@ class AccountMfaSettingsService {
   static Future<Map<String, Object?>> _takePasskeyAssertion(
     Map<String, Object?> options,
   ) async {
-    if (!_isAndroid) return takeWebAuthnAssertion(options);
-    final answer = await _androidPasskeys.invokeMethod<String>(
+    if (!_usesNativePasskeys) return takeWebAuthnAssertion(options);
+    final answer = await _nativePasskeys.invokeMethod<String>(
       'getCredential',
       jsonEncode({...options, 'userVerification': 'required'}),
     );
