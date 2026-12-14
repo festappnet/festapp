@@ -99,7 +99,10 @@ expiry of existing artifacts.
 `Google Play gateway` is the generic store-management entry point for Festapp
 and future products such as Mendelio. It supports batches of up to thirty
 requests and provides track, listing, review, user and per-app grant inventory;
-localized listing updates; exact review replies; and per-app grant updates.
+localized listing updates; exact review replies; per-app grant updates; and
+read-only Play APK signing certificate lookup (`app.signing-certificates` with
+the exact `versionCode`). The lookup returns public certificate hashes from the
+Play-generated APKs for that version.
 
 The dispatch input contains only tenant, package, operation and the SHA-256 of
 the full request. The full request is supplied through the protected

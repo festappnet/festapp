@@ -28,3 +28,37 @@ passkey method applies to the web and Flutter web channels at both sites.
 To suspend rollout, disable registration for the affected channels using
 `set_mfa_channel_method_v1`. Retain sign-in and the origin of any already-issued
 keys until users with those keys have a verified alternative.
+
+
+## Android sign-in for Absolventský Velehrad
+
+Android sign-in reuses keys enrolled on the website for `vstupenky.online`.
+The Credential Manager prompt verifies the user on the device. The broker binds
+its assertion to the reserved Android client and Play signing certificate.
+GoTrue independently verifies the assertion and the configured origin.
+
+1. Read the Play-generated APK certificate for package `fstapp.AV25` and the
+   exact production version with the Google Play gateway
+   `app.signing-certificates` operation. Use the certificate for Play-delivered
+   APKs. If Play reports multiple certificates, qualify all supported signing
+   variants before enabling the channel.
+2. Publish the colon-separated SHA-256 fingerprint for `fstapp.AV25` under the
+   `delegate_permission/common.get_login_creds` relation at
+   `https://vstupenky.online/.well-known/assetlinks.json`. The existing worker
+   takes `ANDROID_PASSKEY_PACKAGE` and `ANDROID_PASSKEY_CERT_SHA256` and
+   preserves the origin site's existing links. Set the same Play certificate
+   as `ANDROID_APP_LINK_SHA256_FINGERPRINTS` in the AV overlay for
+   `https://app.absolventskyvelehrad.cz/.well-known/assetlinks.json` and set
+   `ANDROID_APP_LABEL="AV 2027"` for the Android launcher.
+3. Apply the Android passkey scope migration before configuring the Auth
+   ingress. Add the exact `android:apk-key-hash:` origin to GoTrue's existing
+   WebAuthn origin allowlist using unpadded base64url of the certificate hash
+   bytes. Preserve existing web origins. Add an exact mapping from
+   `8:android:https://app.absolventskyvelehrad.cz` to that same Android origin
+   in the ingress's `FESTAPP_ANDROID_PASSKEY_ORIGINS` JSON object.
+4. Provision the one Android client with organization `8`, origin
+   `https://app.absolventskyvelehrad.cz`, and callback
+   `https://app.absolventskyvelehrad.cz/app/google-auth`. Enable the passkey
+   offer and sign-in for this client with `set_mfa_channel_method_v1`, keeping
+   registration disabled for this channel. Verify a signed Android install
+   with an existing key and verify the corresponding web passkey flow.

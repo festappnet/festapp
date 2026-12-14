@@ -9,8 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 )
 
 const optionsPasskeySignInRoute = publicAuthPrefix + "/festapp/passkey/sign-in/options"
@@ -34,6 +37,37 @@ type passkeyIdentity struct {
 	UserID      string `json:"userId"`
 	SessionID   string `json:"sessionId"`
 	RequiresMFA bool   `json:"requiresMfa"`
+}
+
+const androidPasskeyOriginPrefix = "android:apk-key-hash:"
+
+// Native origins are bound to an exact provisioned Android client. The HTTP
+// Origin stays the registered HTTPS origin for policy and code exchange.
+func parseAndroidPasskeyOrigins(raw string) (map[string]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var origins map[string]string
+	if err := json.Unmarshal([]byte(raw), &origins); err != nil {
+		return nil, err
+	}
+	for client, origin := range origins {
+		parts := strings.SplitN(client, ":", 3)
+		if len(parts) != 3 || parts[1] != "android" || !validHTTPSOrigin(parts[2]) {
+			return nil, fmt.Errorf("invalid Android passkey client")
+		}
+		organization, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || organization <= 0 {
+			return nil, fmt.Errorf("invalid Android passkey organization")
+		}
+		digest, ok := strings.CutPrefix(origin, androidPasskeyOriginPrefix)
+		decoded, err := base64.RawURLEncoding.Strict().DecodeString(digest)
+		if !ok || err != nil || len(decoded) != sha256.Size ||
+			base64.RawURLEncoding.EncodeToString(decoded) != digest {
+			return nil, fmt.Errorf("invalid Android signing certificate digest")
+		}
+	}
+	return origins, nil
 }
 
 func newPasskeySeal(key string) (cipher.AEAD, error) {
@@ -86,7 +120,8 @@ func (store *channelStore) startPasskeySignIn(w http.ResponseWriter, r *http.Req
 		authError(w, http.StatusServiceUnavailable, "mfa_channel_unavailable")
 		return
 	}
-	if policy == nil || !policy.Methods["passkey"].SignIn {
+	if policy == nil || !policy.Methods["passkey"].SignIn ||
+		(policy.Platform == "android" && store.androidPasskeyOrigins[input.ClientID] == "") {
 		authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")
 		return
 	}
@@ -155,16 +190,26 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 		authError(w, http.StatusBadRequest, "invalid_passkey_sign_in")
 		return
 	}
-	if !requireWebAuthnCredential(w, input.Credential, false, origin) {
-		return
-	}
 	var scope *struct {
 		Organization int64  `json:"organization"`
 		RedirectURI  string `json:"redirectUri"`
+		ClientID     string `json:"clientId"`
+		Platform     string `json:"platform"`
 	}
 	if err := store.rpc(r.Context(), "reserve_passkey_sign_in_v1", store.token,
 		map[string]string{"p_id": input.ChallengeID, "p_origin": origin}, &scope); err != nil || scope == nil {
 		authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")
+		return
+	}
+	assertionOrigin := origin
+	if scope.Platform == "android" {
+		assertionOrigin = store.androidPasskeyOrigins[scope.ClientID]
+		if assertionOrigin == "" {
+			authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")
+			return
+		}
+	}
+	if !requireWebAuthnCredential(w, input.Credential, false, assertionOrigin) {
 		return
 	}
 	destination, err := url.Parse(scope.RedirectURI)

@@ -36,6 +36,7 @@ operation = ENV.fetch('PLAY_OPERATION')
 package_name = ENV.fetch('PLAY_PACKAGE')
 abort_unless(request['operation'] == operation, 'Operation selector mismatch')
 abort_unless(request['packageName'] == package_name, 'Package selector mismatch')
+abort_unless(package_name.downcase != 'fstapp.fstapp', 'Excluded Android package')
 
 service = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
 service.authorization = Google::Auth::ServiceAccountCredentials.make_creds(
@@ -159,6 +160,14 @@ when 'app.inspect'
     { listings: listings, tracks: tracks }
   end
   report[:reviews] = Array(service.list_reviews(package_name, max_results: max_reviews).reviews).map { |review| review_hash(review) }
+when 'app.signing-certificates'
+  version_code = request.fetch('versionCode')
+  abort_unless(version_code.is_a?(Integer) && version_code.between?(1, 2_100_000_000), 'Invalid APK version code')
+  generated = service.list_generated_apks(package_name, version_code)
+  digests = Array(generated.generated_apks).map { |group| group.certificate_sha256_hash.to_s.downcase }.uniq.sort
+  abort_unless(!digests.empty? && digests.all? { |digest| digest.match?(/\A[0-9a-f]{64}\z/) }, 'Play did not return valid APK signing certificate hashes')
+  report[:versionCode] = version_code
+  report[:apkSigningCertificateSha256] = digests
 when 'reviews.list'
   max_reviews = [[Integer(request.fetch('maxResults', 100)), 1].max, 100].min
   report[:reviews] = Array(service.list_reviews(package_name, max_results: max_reviews, translation_language: request['translationLanguage']).reviews).map { |review| review_hash(review) }
@@ -248,6 +257,10 @@ if operation == 'app.inspect'
       userFraction: release[:userFraction]
     }
   end
+end
+if operation == 'app.signing-certificates'
+  summary[:versionCode] = report[:versionCode]
+  summary[:apkSigningCertificateSha256] = report[:apkSigningCertificateSha256]
 end
 summary[:changed] = report[:changed] if operation == 'listing.update'
 puts JSON.generate(summary)

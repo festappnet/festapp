@@ -10,20 +10,39 @@ const env = {
 };
 
 test('serves the exact allowlist on the relying party discovery URL', async () => {
-  const response = worker.fetch(new Request(origin + path), env);
+  const response = await worker.fetch(new Request(origin + path), env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/json');
   assert.deepEqual(await response.json(), { origins: JSON.parse(env.RELATED_ORIGINS) });
 });
 
-test('rejects requests on other domains, paths and methods', () => {
-  assert.equal(worker.fetch(new Request('https://other.example' + path), env).status, 404);
-  assert.equal(worker.fetch(new Request(origin + '/login'), env).status, 404);
-  assert.equal(worker.fetch(new Request(origin + path, { method: 'POST' }), env).status, 405);
+test('rejects requests on other domains, paths and methods', async () => {
+  assert.equal((await worker.fetch(new Request('https://other.example' + path), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(origin + '/login'), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(origin + path, { method: 'POST' }), env)).status, 405);
 });
 
-test('rejects malformed or inexact configured origins', () => {
+test('rejects malformed or inexact configured origins', async () => {
   for (const RELATED_ORIGINS of ['{', '[]', '["http://example.test"]', '["https://example.test/path"]', '["https://*.example.test"]']) {
-    assert.equal(worker.fetch(new Request(origin + path), { ...env, RELATED_ORIGINS }).status, 503);
+    assert.equal((await worker.fetch(new Request(origin + path), { ...env, RELATED_ORIGINS })).status, 503);
   }
+});
+
+
+test('adds a credential association while preserving existing App Links', async (t) => {
+  const existing = [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app' } }];
+  t.mock.method(globalThis, 'fetch', async () => Response.json(existing));
+  const fingerprint = Array(32).fill('AB').join(':');
+  const assetUrl = origin + '/.well-known/assetlinks.json';
+  const response = await worker.fetch(new Request(assetUrl), {
+    ...env,
+    ANDROID_PASSKEY_PACKAGE: 'test.app',
+    ANDROID_PASSKEY_CERT_SHA256: fingerprint,
+  });
+  assert.deepEqual(await response.json(), [...existing, {
+    relation: ['delegate_permission/common.get_login_creds'],
+    target: { namespace: 'android_app', package_name: 'test.app', sha256_cert_fingerprints: [fingerprint] },
+  }]);
+  const invalid = await worker.fetch(new Request(assetUrl), { ...env, ANDROID_PASSKEY_PACKAGE: 'test.app' });
+  assert.equal(invalid.status, 503);
 });

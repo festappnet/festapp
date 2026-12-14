@@ -180,6 +180,10 @@ func main() {
 				log.Fatal("invalid protected passkey handoff key")
 			}
 		}
+		channel.androidPasskeyOrigins, err = parseAndroidPasskeyOrigins(os.Getenv("FESTAPP_ANDROID_PASSKEY_ORIGINS"))
+		if err != nil {
+			log.Fatal("invalid Android passkey origin configuration")
+		}
 		channel.providerAuth = target.String()
 		if !*direct {
 			channel.providerAuth += publicAuthPrefix

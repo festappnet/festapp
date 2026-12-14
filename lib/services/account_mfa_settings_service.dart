@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/backend_activation_service.dart';
@@ -44,6 +45,37 @@ class AccountMfaSettingsService {
 
   static bool get supportsWebAuthnVerification =>
       supportsChannel && supportsWebAuthn;
+
+  static const _androidPasskeys = MethodChannel('festapp/passkey');
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static Future<bool> _supportsPasskeySignIn() async {
+    if (!supportsChannel) return false;
+    if (!_isAndroid) return supportsWebAuthn;
+    try {
+      return await _androidPasskeys.invokeMethod<bool>('isAvailable') == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<Map<String, Object?>> _takePasskeyAssertion(
+    Map<String, Object?> options,
+  ) async {
+    if (!_isAndroid) return takeWebAuthnAssertion(options);
+    final answer = await _androidPasskeys.invokeMethod<String>(
+      'getCredential',
+      jsonEncode({...options, 'userVerification': 'required'}),
+    );
+    if (answer == null) {
+      throw const AuthException('passkey_operation_unavailable');
+    }
+    return Map<String, Object?>.from(jsonDecode(answer) as Map);
+  }
+
 
   AccountMfaSettingsService(
     ResolvedBackend backend,
@@ -198,7 +230,7 @@ class AccountMfaSettingsService {
   static Future<bool> passkeySignInAvailable({
     bool forCurrentSession = false,
   }) async {
-    if (!supportsWebAuthnVerification) return false;
+    if (!await _supportsPasskeySignIn()) return false;
     final service = open();
     try {
       final channel = forCurrentSession
@@ -221,7 +253,7 @@ class AccountMfaSettingsService {
         isActive() &&
         AppConfig.organization == _organization &&
         _client.auth.currentSession?.accessToken == replacingSession?.accessToken;
-    if (!supportsWebAuthnVerification || !canInstall()) {
+    if (!await _supportsPasskeySignIn() || !canInstall()) {
       throw const AuthException('passkey_operation_unavailable');
     }
     final proof = _pkce();
@@ -239,7 +271,7 @@ class AccountMfaSettingsService {
       },
     );
     if (!canInstall()) throw const AuthException('invalid_session');
-    final credential = await takeWebAuthnAssertion(
+    final credential = await _takePasskeyAssertion(
       Map<String, Object?>.from(options['options'] as Map),
     );
     if (!canInstall()) throw const AuthException('invalid_session');

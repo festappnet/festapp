@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:fstapp/components/occasion/past_occasion_years.dart';
 import 'package:fstapp/components/occasion/demo/demo_occasions_section.dart';
-import 'package:fstapp/data_services/auth_service.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_config.dart';
@@ -199,10 +198,11 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
             onSignIn: _handleSignIn,
             onAdminPressed: adminCallback,
           ),
-          if (AuthService.isLoggedIn())
+          if (RightsService.canUserSeeUnitWorkspace())
             SliverToBoxAdapter(
                 child: DemoOccasionsSection(
-                    key: ValueKey('demo-$_currentUnitId'))),
+                    key: ValueKey('demo-$_currentUnitId'),
+                    showLoadFailure: false)),
           // Search Bar
           SliverToBoxAdapter(
             child: Padding(
