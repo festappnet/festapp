@@ -56,6 +56,7 @@ const otherSearchResult = { ...incoming, mailboxId: first.id, threadId: undefine
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
 let newMail = [];
+let pendingSearch;
 let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
@@ -226,6 +227,7 @@ const server = createServer(async (request, response) => {
         return json(response, assignedUser);
       }
       if (action === 'search_mailboxes') {
+        if (pendingSearch) await pendingSearch.promise;
         assert.equal(data.organization, 8);
         const visibleDrafts = [...drafts.values()].filter((row) => row.folder === 'drafts');
         const candidates = [openedMail, otherSearchResult, ...visibleDrafts].filter((row) =>
@@ -357,10 +359,20 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
     const searchForm = page.getByRole('search');
+    pendingSearch = Promise.withResolvers();
     await searchForm.getByRole('searchbox').fill('program');
     assert.equal(await searchScope.inputValue(), 'all');
     await searchForm.getByRole('button', { name: 'Hledat', exact: true }).click();
     await page.getByRole('heading', { name: 'Výsledky hledání', exact: true }).waitFor();
+    const skeleton = page.locator('.search-loading');
+    try {
+      await skeleton.waitFor();
+      assert.equal(await skeleton.textContent(), 'Hledám zprávy…');
+    } finally {
+      pendingSearch.resolve();
+      pendingSearch = undefined;
+    }
+    await skeleton.waitFor({ state: 'hidden' });
     const crossResult = page.getByRole('button', { name: /Program registrací/ });
     const firstResultMailbox = crossResult.locator('.result-mailbox');
     await firstResultMailbox.waitFor();
@@ -382,7 +394,11 @@ try {
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await crossResult.waitFor();
     assert.equal(await crossResult.evaluate((element) => element === document.activeElement), true);
-    await searchForm.getByRole('button', { name: 'Zrušit hledání', exact: true }).click();
+    await page.locator('.topbar .brand-home').press('Enter');
+    await page.getByRole('heading', { name: 'Doručené', exact: true }).waitFor();
+    assert.equal(await searchForm.getByRole('searchbox').inputValue(), '');
+    await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
+    assert.equal(await skeleton.count(), 0);
     const filterBar = page.getByRole('group', { name: 'Filtry', exact: true });
     const filteredList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.unread === true);
@@ -582,6 +598,20 @@ try {
     const imageDialog = page.getByRole('dialog', { name: 'plánek sálu.jpg' });
     await imageDialog.getByRole('img', { name: 'plánek sálu.jpg' }).waitFor();
     await page.waitForFunction(() => document.querySelector('.attachment-preview-body img')?.naturalWidth > 384);
+    const imageArea = imageDialog.locator('.image-area');
+    const actualSize = imageDialog.getByRole('button', { name: '100 %', exact: true });
+    await actualSize.waitFor();
+    const fits = () => imageArea.evaluate((area) => area.scrollWidth <= area.clientWidth && area.scrollHeight <= area.clientHeight);
+    assert.ok(await fits());
+    await actualSize.press('Enter');
+    const fitImage = imageDialog.getByRole('button', { name: 'Přizpůsobit' });
+    await fitImage.waitFor();
+    assert.equal(await fits(), false);
+    assert.ok(await imageDialog.getByRole('img').evaluate((image) =>
+      image.clientWidth === image.naturalWidth && image.clientHeight === image.naturalHeight));
+    await fitImage.click();
+    await actualSize.waitFor();
+    assert.ok(await fits());
     await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
     const backToMessages = page.getByRole('button', { name: 'Zpět na zprávy' });
     assert.equal(await backToMessages.locator('svg[aria-hidden="true"]').count(), 1);

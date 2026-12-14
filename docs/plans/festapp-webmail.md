@@ -48,6 +48,18 @@ Výchozí rozsah zahrnuje všechny schránky aktuální organizace, ke kterým m
 
 PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá vážený fulltext pro předmět, hlavičky a prvních 120 000 znaků textu zprávy. Hledání ignoruje diakritiku a podporuje začátky slov. Pokud má organizace hranici ročníku, výsledky za touto hranicí jsou před staršími. V obou skupinách rozhoduje relevance, datum, ID zprávy a ID schránky. Uživatel může najít vlastní koncepty a otevřít je ve stávajícím okně. Koncepty jiných uživatelů, spam, koš a skryté kopie se ve výsledcích nezobrazují.
 
+## Odeslané zprávy a stav odpovědi
+
+Odeslané zobrazují zprávy evidované v konkrétní schránce. Archiv Google Skupin není úplným přehledem osobní pošty jejich členů. Pro každou zdrojovou schránku ověříme skutečné Odeslané proti inventáři exportu a doplníme dostupné autorizované exporty. U historických zpráv použijeme vazbu `In-Reply-To` na `Message-ID` ve stejné schránce, pokud je jednoznačná. U ostatních zobrazíme „Odpověď nedoložena“.
+
+U nových zpráv spočítá server stav odpovědi podle `reply_to_id` a stavu doručení aktuální revize konkrétnímu adresátovi. Koncept, přeposlání a automatickou zprávu vynechá. Čekající, částečně úspěšnou a vrácenou odpověď odliší. Ověříme živé Doručené a Odeslané a práci s historií bez osobních Odeslaných.
+
+## Kontakt odesílatele a nevyžádaná pošta
+
+Přístup k profilu odvodíme ze schránky a zprávy na serveru. Zobrazíme jen roli, například účastník nebo dobrovolník, kterou už smí přihlášený uživatel vidět v příslušné organizaci nebo akci. Test pokryje sdílenou schránku, nejednoznačnou e-mailovou adresu a nepovolený přístup z jiné organizace.
+
+Ruční přesun do spamu a obnovení zůstanou dostupné. Pro budoucí zprávy doplníme přesná pravidla a samostatně vyhodnotíme důvěryhodný spamový signál příjmu. Odhlášení z odběru bude výslovná akce u ověřených distribučních zpráv. Před automatickým požadavkem ověříme původ hlaviček a omezíme cílové adresy na veřejné HTTPS bez přesměrování nebo předávání přihlašovacích údajů. [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
+
 ## Architektura
 
 Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový export obsluhuje konfigurované subdomény jednotlivých organizací, pro Absolventský Velehrad `mail.absolventskyvelehrad.cz`. Každá povolená větev nastaví `WEBMAIL_ORIGIN`, svou adresu přidá mezi vlastní domény Workeru a propojí ji s organizací a adresou aplikace v `LOGIN_ORGANIZATIONS`. Webmail určí organizaci z adresy a přímé přihlášení vede na existující přihlašovací obrazovku Festappu. Povolené metody včetně passkey, Googlu a vícefaktorového ověření určuje její stávající konfigurace. Po dokončení webmailu otevře tentýž build stávající Flutter aplikace v sekci Pošta přes systémový WebView na iOS a Androidu. Editor používá webovou komponentu s přístupem k DOM, schránce a souborům. Odkazy na schránky a vlákna budou stabilní a web poběží i v mobilním prohlížeči. [Expo pro web](https://docs.expo.dev/workflow/web/) · [Flutter WebView](https://pub.dev/packages/webview_flutter)

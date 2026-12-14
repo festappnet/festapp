@@ -45,8 +45,10 @@ GoTrue independently verifies the assertion and the configured origin.
 2. Publish the colon-separated SHA-256 fingerprint for `fstapp.AV25` under the
    `delegate_permission/common.get_login_creds` relation at
    `https://vstupenky.online/.well-known/assetlinks.json`. The existing worker
-   takes `ANDROID_PASSKEY_PACKAGE` and `ANDROID_PASSKEY_CERT_SHA256` and
-   preserves the origin site's existing links. Set the same Play certificate
+   takes `ANDROID_PASSKEY_PACKAGE` and `ANDROID_PASSKEY_CERT_SHA256`. Before
+   publishing, read the current JSON from the verified Pages origin's
+   `/.well-known/assetlinks.json` and pass that exact array as
+   `ANDROID_ASSET_LINKS_BASE` to retain existing links. Set the same Play certificate
    as `ANDROID_APP_LINK_SHA256_FINGERPRINTS` in the AV overlay for
    `https://app.absolventskyvelehrad.cz/.well-known/assetlinks.json` and set
    `ANDROID_APP_LABEL="AV 2027"` for the Android launcher.

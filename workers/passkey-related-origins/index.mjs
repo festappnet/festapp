@@ -27,9 +27,7 @@ export default {
       }
       let existing;
       try {
-        const response = await fetch(upstream, { redirect: 'error' });
-        if (!response.ok) return new Response(null, { status: 503, headers });
-        existing = await response.json();
+        existing = JSON.parse(env.ANDROID_ASSET_LINKS_BASE);
       } catch {
         return new Response(null, { status: 503, headers });
       }
