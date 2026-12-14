@@ -149,8 +149,13 @@ export function importedDraft(mailbox: Mailbox, source: Message): Message {
     subject: source.subject, text: source.text, html: source.html };
 }
 
-export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward'): Message {
-  const draft = blankDraft(mailbox);
+export function visibleBcc(mailbox: Mailbox, message: Message) {
+  const sent = message.folder === 'sent' && message.status !== 'received';
+  return sent && mailbox.sendAs.some((address) => address.toLowerCase() === message.from.toLowerCase())
+    ? message.bcc : [];
+}
+
+export function replyRecipients(mailbox: Mailbox, message: Message) {
   const own = new Set([mailbox.address, ...mailbox.aliases, ...mailbox.sendAs].map((address) => address.toLowerCase()));
   const seen = new Set(own);
   const visibleRecipients = (addresses: string[]) => addresses.filter((address) => {
@@ -160,8 +165,16 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
     return true;
   });
   const recipients = own.has(message.from.toLowerCase()) ? message.to : message.replyTo?.length ? message.replyTo : [message.from];
-  const to = mode === 'forward' ? [] : visibleRecipients(recipients);
-  const cc = mode === 'all' ? visibleRecipients([...message.to, ...message.cc]) : [];
+  const to = visibleRecipients(recipients);
+  const cc = visibleRecipients([...message.to, ...message.cc]);
+  return { to, cc };
+}
+
+export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward'): Message {
+  const draft = blankDraft(mailbox);
+  const targets = replyRecipients(mailbox, message);
+  const to = mode === 'forward' ? [] : targets.to;
+  const cc = mode === 'all' ? targets.cc : [];
   const prefix = mode === 'forward' ? 'Fwd' : 'Re';
   const attribution = mode === 'forward' ? m.forwardAttribution({ sender: message.from }) : m.replyAttribution({ sender: message.from });
   return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,

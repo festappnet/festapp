@@ -24,6 +24,12 @@ Ukazatel u schránky a vedle složky Doručené používá stejný serverový po
 
 Počty a seznam se sladí po přečtení, označení jako nepřečtené, přesunu nebo obnovení zprávy a při běžné aktualizaci po návratu karty či připojení. Odpověď z dřívějšího výběru schránky se po přepnutí nebo odebrání oprávnění zahodí. Ověříme dvě identity ve stejné sdílené schránce, nepřečtenou importovanou poštu, více než jednu stránku výsledků a zachování fokusu během aktualizace.
 
+## Detail zprávy
+
+Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůstane dostupná pro návrat, archivaci nebo obnovení, přesun do koše, označení jako nepřečtené a hvězdičku. Další akce nabídnou spam, složky a štítky podle možností zprávy a schránky. Ikony používají barvy tématu Festappu, mají přístupné textové názvy a klikací plochu alespoň 44 px.
+
+Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
+
 ## Architektura
 
 Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový export obsluhuje konfigurované subdomény jednotlivých organizací, pro Absolventský Velehrad `mail.absolventskyvelehrad.cz`. Každá povolená větev nastaví `WEBMAIL_ORIGIN`, svou adresu přidá mezi vlastní domény Workeru a propojí ji s organizací a adresou aplikace v `LOGIN_ORGANIZATIONS`. Webmail určí organizaci z adresy a přímé přihlášení vede na existující přihlašovací obrazovku Festappu. Povolené metody včetně passkey, Googlu a vícefaktorového ověření určuje její stávající konfigurace. Po dokončení webmailu otevře tentýž build stávající Flutter aplikace v sekci Pošta přes systémový WebView na iOS a Androidu. Editor používá webovou komponentu s přístupem k DOM, schránce a souborům. Odkazy na schránky a vlákna budou stabilní a web poběží i v mobilním prohlížeči. [Expo pro web](https://docs.expo.dev/workflow/web/) · [Flutter WebView](https://pub.dev/packages/webview_flutter)

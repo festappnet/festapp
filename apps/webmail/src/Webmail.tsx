@@ -11,6 +11,7 @@ import { clearRecoveries, Composer, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, textMarkup } from './markup';
+import { MessageHeader, ReaderToolbar } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
@@ -390,7 +391,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
   const selectedIds = checked.filter((id) => rowIds.includes(id));
-  const activeMessage = mailboxThread.find(({ id }) => id === selected);
+  const moveFolders = [...folderLabels].filter(([key]) => ![ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, 'drafts', 'outbox', 'sent'].includes(key));
   const canSend = Boolean(mailbox?.sendAs.length);
   const noticeTenant = configuredOrganizations.find(({ id }) => id === organizationId);
   const preferredNoticeSender = noticeTenant?.mailboxNoticeSender;
@@ -447,7 +448,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             }}>{m.emptyTrash()}</button>}
             {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button><button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
-              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{[...folderLabels].filter(([key]) => ![ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, 'drafts', 'outbox', 'sent'].includes(key)).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
+              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{moveFolders.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
               {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
                 const label = event.target.value;
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
@@ -489,32 +490,24 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest('dialog'))) closeReader();
           }}>
-          <header className="panel-heading thread-heading"><div className="actions">
-            <button type="button" className="quiet thread-back" aria-label={m.backToMail()} title={m.backToMail()} onClick={closeReader}>
-              <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m11 5-7 7 7 7M4 12h16" />
-              </svg>
-            </button>
-            {activeMessage && activeMessage.status !== 'draft' && activeMessage.folder !== 'archive' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'archive' }, true)}>{m.archive()}</button>}
-            {activeMessage && activeMessage.folder !== 'trash' && <button type="button" onClick={() => void update([activeMessage.id], { folder: 'trash' }, true)}>{m.trash()}</button>}
-            {activeMessage?.folder === 'trash' && activeMessage.status === 'draft' && <button type="button" onClick={() =>
-              void update([activeMessage.id], { folder: 'inbox' }, true)}>{m.restoreToDrafts()}</button>}
-          </div></header>
-          <h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{activeMessage?.subject || thread[0].subject || m.noSubject()}</h1>
+          <ReaderToolbar key={readerMessage.id} mail={readerMessage} mailbox={mailbox} folders={moveFolders}
+            close={closeReader} update={update} multiple={mailboxThread.length > 1} />
+          <h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{readerMessage.subject || mailboxThread[0].subject || m.noSubject()}</h1>
+          {readerMessage.labels.length > 0 && <div className="chips reader-labels">
+            {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
+          </div>}
             {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
-              <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
-              {mail.to.length > 0 && <p>{m.to()} {mail.to.join(', ')}</p>}{mail.cc.length > 0 && <p>{m.cc()} {mail.cc.join(', ')}</p>}
-              {mail.bcc.length > 0 && <p>{m.bcc()} {mail.bcc.join(', ')}</p>}
+              <MessageHeader mail={mail} mailbox={mailbox} timestamp={date(mail.date)} copying={copying}
+                reply={(mode) => compose(replyDraft(mailbox, mail, mode))} forward={() => void copyDraft(mail, true)}
+                download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
               {mail.author && <p>{m.author({ name: mail.author })}</p>}{mail.status && DELIVERY.has(mail.status) && <p>{DELIVERY.get(mail.status)?.()}</p>}
               {mail.folder === 'outbox' && <button onClick={() => void api.call<Message>('cancel', { mailboxId, id: mail.id }).then((value) => {
                 if (currentNavigation.current !== navigation) return;
                 compose(value); setThread([]); return refreshRows();
               }).catch((reason) => reportError(reason))}>{m.returnToDrafts()}</button>}
               <MessageBody api={api} mail={mail} />
-              {['received', 'imported'].includes(mail.status ?? '') && <button onClick={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))}>{m.downloadOriginal()}</button>}
               {mail.archivedSource && mail.folder === 'drafts' && canSend && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
-              {canSend && <div className="actions reply"><button onClick={() => compose(replyDraft(mailbox, mail, 'reply'))}>{m.reply()}</button><button onClick={() => compose(replyDraft(mailbox, mail, 'all'))}>{m.replyAll()}</button><button disabled={copying} onClick={() => void copyDraft(mail, true)}>{m.forward()}</button></div>}
             </article>)}
         </section>)}
     </main>

@@ -1,0 +1,23 @@
+const paths = {
+  back: 'M20 12H4m7-7-7 7 7 7',
+  archive: 'M3 4h18v5H3zM5 9v11h14V9m-9 4h4',
+  inbox: 'M3 13 6 5h12l3 8v6H3zm0 0h5l2 3h4l2-3h5',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7',
+  unread: 'M12 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6M3 7l9 6 4-3M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  star: 'm12 2 3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z',
+  more: 'M5 12h.1m6.9 0h.1m6.9 0h.1',
+  spam: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 7v6m0 4h.01',
+  reply: 'M10 6 3 12l7 6v-4c5 0 8 1 11 5-1-7-4-10-11-10z',
+  replyAll: 'M8 6 2 12l6 6m5-12-6 6 6 6v-4c4 0 6 1 9 5-1-7-3-10-9-10z',
+  forward: 'm14 6 7 6-7 6v-4c-5 0-8 1-11 5 1-7 4-10 11-10z',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  chevron: 'm6 9 6 6 6-6',
+};
+
+export type MailIconName = keyof typeof paths;
+
+export function MailIcon({ name, filled = false }: { name: MailIconName; filled?: boolean }) {
+  return <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24"
+    fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={name === 'more' ? 3.5 : 1.75}
+    strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
