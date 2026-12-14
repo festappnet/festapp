@@ -67,6 +67,66 @@ let threadBarrier;
 let submittedReplies = [];
 let contextMailboxes = [first, second];
 const drafts = new Map();
+async function measureContrast(page, samples) {
+  return page.evaluate((samples) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    const luminance = (color) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const linear = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
+        const channel = value / 255;
+        return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+      });
+      return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+    };
+    const ratio = (foreground, background) => {
+      const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+      return (light + .05) / (dark + .05);
+    };
+    return Object.fromEntries(samples.map(([key, text, surface = text, property = 'color']) =>
+      [key, ratio(getComputedStyle(document.querySelector(text))[property],
+        getComputedStyle(document.querySelector(surface)).backgroundColor)]));
+  }, samples);
+}
+
+async function assertInboxRow(page) {
+  const row = page.locator('.message-row').first();
+  await row.waitFor();
+  const mobile = page.viewportSize().width < 700;
+  const time = row.locator('time:visible');
+  assert.equal(await time.getAttribute('datetime'), incoming.date);
+  const title = await time.getAttribute('title');
+  assert.ok(title.includes(':') && title.length > (await time.innerText()).length);
+  assert.equal(await time.getAttribute('aria-label'), title);
+  const subject = await row.locator('strong').boundingBox();
+  const preview = await row.locator('.message-preview').boundingBox();
+  const box = await row.boundingBox();
+  if (mobile) {
+    assert.ok(subject.y < preview.y && box.height >= 86);
+    assert.ok((await row.locator('.message-select').boundingBox()).width >= 44);
+    assert.ok((await row.locator('.star').boundingBox()).width >= 44);
+    return;
+  }
+  assert.ok(box.height >= 39 && box.height <= 42, `Desktop row height ${box.height}`);
+  assert.ok(Math.abs(subject.y - preview.y) <= 1 && preview.x > subject.x);
+  assert.ok((await row.locator('.message-open').boundingBox()).width > box.width * .6);
+  assert.ok((await row.locator('.message-sender').boundingBox()).width <= 220);
+  assert.ok((await row.locator('.message-date').boundingBox()).width <= 90);
+  assert.equal(await row.locator('.message-preview').evaluate((node) => getComputedStyle(node).fontSize), '14px');
+  const contrast = await measureContrast(page, ['.message-sender', '.message-preview', '.message-date', '.message-open strong']
+    .map((selector) => [selector, '.message-row ' + selector, '.panel:has(.message-list)']));
+  for (const [part, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${part} contrast: ${ratio}`);
+  const selection = row.getByRole('checkbox');
+  await selection.check();
+  assert.ok(await row.evaluate((node) => node.classList.contains('selected')));
+  await selection.uncheck();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.ok(await row.locator('.message-open').evaluate((node) => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle !== 'none'));
+}
+
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
@@ -412,7 +472,7 @@ try {
     try { await chooseMailbox(second); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
-    await page.locator('.message-list .message-open').first().waitFor();
+    await assertInboxRow(page);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
     const searchForm = page.getByRole('search');
@@ -627,6 +687,7 @@ try {
     const unreadOriginal = page.locator('tr.unread').filter({ hasText: 'Podklady k programu' });
     await unreadOriginal.waitFor();
     assert.equal(openedMail.read, false);
+    assert.equal(await unreadOriginal.locator('strong').evaluate((node) => getComputedStyle(node).fontWeight), '700');
     await unreadOriginal.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     if (desktop) {
@@ -1449,6 +1510,7 @@ try {
   await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
   await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
   await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
+  await assertInboxRow(mail);
   await mail.getByRole('button', { name: /Podklady k programu/ }).click();
   const darkMessage = mail.frameLocator('.mail-body');
   await darkMessage.locator('meta[name="color-scheme"][content="dark"]').waitFor({ state: 'attached' });
@@ -1465,7 +1527,6 @@ try {
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
     const mailSwitcher = mail.getByRole('button', { name: 'Schránka', exact: true });
     const originalViewport = mail.viewportSize();
-    await mail.setViewportSize({ width: 390, height: 844 });
     newMail = [
       ['Registrace', 'Rozpis služeb', 'Děkujeme za potvrzení sobotní služby.'],
       ['Petr Dvořák', 'Příjezd přednášejících', 'Na nádraží se potkáme v osm hodin.'],
@@ -1480,6 +1541,8 @@ try {
     await mailSwitcher.click();
     await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
     await mail.getByRole('button', { name: /Rozpis služeb/ }).waitFor();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-seznam-desktop.png') });
+    await mail.setViewportSize({ width: 390, height: 844 });
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-seznam-mobil.png') });
     newMail = [];
     if (originalViewport) await mail.setViewportSize(originalViewport);
@@ -1504,32 +1567,11 @@ try {
   await mail.getByRole('button', { name: 'Napsat zprávu' }).click();
   const composeWindow = mail.locator('.draft-window.docked:visible');
   await composeWindow.waitFor();
-  const contrast = await mail.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext('2d');
-    const luminance = (color) => {
-      context.fillStyle = color;
-      context.fillRect(0, 0, 1, 1);
-      const linear = Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
-        const channel = value / 255;
-        return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
-      });
-      return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
-    };
-    const ratio = (foreground, background) => {
-      const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
-      return (light + .05) / (dark + .05);
-    };
-    const heading = getComputedStyle(document.querySelector('.compose-heading'));
-    const field = getComputedStyle(document.querySelector('.draft-window .recipient-control'));
-    const active = getComputedStyle(document.querySelector('.rail nav button[aria-current]'));
-    return {
-      heading: ratio(heading.color, heading.backgroundColor),
-      field: ratio(field.borderTopColor, field.backgroundColor),
-      active: ratio(active.borderInlineStartColor, active.backgroundColor),
-    };
-  });
+  const contrast = await measureContrast(mail, [
+    ['heading', '.compose-heading'],
+    ['field', '.draft-window .recipient-control', undefined, 'borderTopColor'],
+    ['active', '.rail nav button[aria-current]', undefined, 'borderInlineStartColor'],
+  ]);
   assert.ok(contrast.heading >= 4.5, `Draft title contrast: ${contrast.heading}`);
   assert.ok(contrast.field >= 3, `Recipient field outline contrast: ${contrast.field}`);
   assert.ok(contrast.active >= 3, `Active folder indicator contrast: ${contrast.active}`);

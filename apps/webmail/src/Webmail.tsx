@@ -47,7 +47,8 @@ function date(value?: string, compact = false) {
   const now = new Date();
   const options: Intl.DateTimeFormatOptions = !compact ? { dateStyle: 'medium', timeStyle: 'short' }
     : timestamp.toDateString() === now.toDateString() ? { timeStyle: 'short' }
-    : { day: 'numeric', month: 'short', year: timestamp.getFullYear() === now.getFullYear() ? undefined : 'numeric' };
+    : timestamp.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' }
+    : { dateStyle: 'short' };
   return new Intl.DateTimeFormat(getLocale(), options).format(timestamp);
 }
 
@@ -640,6 +641,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
             {mailboxRows.map((row) => {
               const correspondent = row.folder === 'sent' ? row.to.join(', ') : row.from;
+              const fullDate = date(row.date);
+              const rowDate = fullDate && <time dateTime={row.date} title={fullDate} aria-label={fullDate}>{date(row.date, true)}</time>;
+              const resultAddress = globalSearch && byId.get(row.mailboxId)?.address;
               return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={`${row.mailboxId}/${row.id}`}
                 onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input,label')) void open(row); }}>
                 {!globalSearch && <td className="message-control"><label className="message-select"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} />
@@ -655,13 +659,20 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                     const next = event.key === 'ArrowDown' ? current?.nextElementSibling : current?.previousElementSibling;
                     event.preventDefault();
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
-                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span><time title={date(row.date)}>{date(row.date, true)}</time></span>
-                  {globalSearch && <span className="result-mailbox">{byId.get(row.mailboxId)?.address}</span>}
+                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span>{rowDate}</span>
+                  {!row.read && <span className="mail-sr-only">{m.unread()}</span>}
+                  {resultAddress && <span className="result-mailbox" title={resultAddress}>{resultAddress}</span>}
                   {row.folder === 'drafts' && !row.archivedSource &&
                     <span className="draft-row-status">{m.draftIndicator()}</span>}
-                  <strong>{row.subject || m.noSubject()}</strong><span>{row.text?.slice(0, 100)} {row.attachments.length > 0 ? ` · ${m.attachment()}` : ''}</span>
-                  {row.labels.length > 0 && <span className="chips">{row.labels.map((label) => <small className="chip" key={label}>{label}</small>)}</span>}</button></td>
-                <td className="message-date"><time>{date(row.date)}</time></td>
+                  <strong title={row.subject}>{row.subject || m.noSubject()}</strong>
+                  <span className="message-preview">
+                    <span>{row.text?.slice(0, 100)}</span>
+                    {row.attachments.length > 0 && <span className="message-attachment" title={m.attachment()}>
+                      <MailIcon name="attachment" /><span className="mail-sr-only">{m.attachment()}</span>
+                    </span>}
+                  </span>
+                  {row.labels.length > 0 && <span className="chips" title={row.labels.join(', ')}>{row.labels.map((label) => <small className="chip" key={label}>{label}</small>)}</span>}</button></td>
+                <td className="message-date">{rowDate}</td>
               </tr>;
             })}</tbody>
           </table>}

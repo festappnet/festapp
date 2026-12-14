@@ -1,9 +1,9 @@
 :root {
   color-scheme: light dark;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  --ink: CanvasText;
-  --surface: Canvas;
-  --page: color-mix(in srgb, var(--mail-background, Canvas) 24%, var(--surface));
+  --ink: color-mix(in srgb, CanvasText 90%, Canvas);
+  --surface: light-dark(Canvas, color-mix(in srgb, CanvasText 3%, Canvas));
+  --page: light-dark(color-mix(in srgb, var(--mail-background, Canvas) 24%, var(--surface)), Canvas);
   --primary: var(--mail-primary, Highlight);
   --accent: var(--mail-accent, Highlight);
   --tint: var(--mail-tint, CanvasText);
@@ -11,11 +11,11 @@
   --link: var(--mail-link, LinkText);
   --focus: var(--mail-visible-focus, Highlight);
   --line: color-mix(in srgb, var(--ink) 14%, var(--surface));
-  --control-line: color-mix(in srgb, var(--ink) 44%, var(--surface));
+  --control-line: color-mix(in srgb, CanvasText 44%, var(--surface));
   --secondary-surface: color-mix(in srgb, var(--primary) 4%, var(--surface));
-  --hover: color-mix(in srgb, var(--primary) 6%, var(--surface));
-  --selected: color-mix(in srgb, var(--primary) 12%, var(--surface));
-  --muted: color-mix(in srgb, var(--ink) 62%, var(--surface));
+  --hover: color-mix(in srgb, var(--focus) 8%, var(--surface));
+  --selected: color-mix(in srgb, var(--focus) 15%, var(--surface));
+  --muted: color-mix(in srgb, var(--ink) 73%, var(--surface));
   --star-ink: color-mix(in srgb, var(--accent) 48%, var(--ink));
   --notice: color-mix(in srgb, var(--tint) 12%, var(--surface));
   --overlay: color-mix(in srgb, var(--ink) 26%, transparent);
@@ -212,9 +212,37 @@ textarea { min-height: 80px; resize: vertical; }
 .message-open { border: 0; border-radius: 0; display: grid; width: 100%; min-height: 46px; grid-template-columns: minmax(0, 1fr); align-content: center; text-align: start; gap: 2px; padding: 5px 0; background: transparent; }
 .message-open > strong, .message-open > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .message-open > span { color: var(--muted); font-size: 12px; }
-.message-open > .draft-row-status { color: var(--mail-accent); font-weight: 650; }
+.message-open > .draft-row-status { color: var(--link); font-weight: 650; }
 .message-open > .result-mailbox, .thread > .result-mailbox {
   color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere;
+}
+.message-open > .message-preview { display: flex; align-items: center; gap: 8px; }
+.message-preview > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.message-attachment { display: flex; margin-inline-start: auto; }
+.message-attachment svg { width: 16px; height: 16px; }
+@media (min-width: 1000px) {
+  .message-list .message-control, .message-list th.message-control { width: 34px; padding: 0; }
+  .message-list th.message-control[colspan="2"] { width: 68px; }
+  .message-list .message-select, .message-list .star {
+    display: grid; place-items: center; width: 100%; min-height: 36px; cursor: pointer;
+  }
+  .message-list .star:focus-visible { outline-offset: -2px; }
+  .message-list .message-sender { width: clamp(160px, 16vw, 212px); }
+  .message-list .message-date { width: 88px; padding-inline: 0 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .message-row td { padding-block: 0; }
+  .message-row .message-open {
+    display: flex; align-items: center; min-height: 39px; gap: 8px; padding: 4px 0; line-height: 20px;
+  }
+  .message-open > .message-preview {
+    flex: 1 1 0; min-width: 36px; font-size: inherit;
+  }
+  .message-preview > span:first-child:not(:empty) {
+    padding-inline-start: 8px; border-inline-start: 1px solid var(--line);
+  }
+  .message-open > .result-mailbox { max-width: 34%; white-space: nowrap; background: var(--secondary-surface); padding-inline: 5px; border-radius: 4px; }
+  .message-open > .draft-row-status { flex: none; }
+  .message-open > .chips { max-width: 20%; flex-wrap: nowrap; }
+  .message-open .chip { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 }
 .thread > .result-mailbox { margin: 12px 16px 0; }
 .empty { padding: 22px; color: var(--muted); }
