@@ -1,4 +1,4 @@
-import { appendWaitlistDetails, renderCustomerWaitlistStatus } from './waitlist_form.js';
+import { renderCustomerWaitlistStatus } from './waitlist_form.js';
 import {currentPurchaseDenial} from './meta_purchase_consent.js';
 import {createEmbedConsentSource} from './form_measurement_embed_consent.js';
 import {isEmbed} from '../../services/embed_context.js';
@@ -14,7 +14,7 @@ import {renderCustomerOrderChanges} from './customer_order_changes.js';
 import {isCardPaymentMethod, paymentConnectors} from './payment_connector_registry.js';
 import { formatDisplayNumber, formatPrice } from '../../utils/formatters.js';
 import { renderCardPaymentStatus, formatCardMoney } from './card_payment_status.js';
-import { renderOverviewProducts, renderOverviewCustomer, renderOverviewAnswers, renderOverviewChanges } from './order_overview_details.js';
+import { renderOverviewHeader, renderOverviewProducts, renderOverviewCustomer, renderOverviewAnswers, renderOverviewChanges } from './order_overview_details.js';
 import { PublicOrderStrings } from './public_order_strings.js';
 import {paymentMethodText} from './payment_method_strings.js';
 import { renderPaymentDetails } from './payment_details.js';
@@ -87,18 +87,15 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
             lifecycle: person.effectiveLifecycle,
         }));
         const status = renderCustomerWaitlistStatus(host, {
-            title: data.root.title, people, offers: activeOffers, tone, canOpenOffer: Boolean(onContinue),
+            title: data.root.title, symbol: data.root.symbol, people, offers: activeOffers, tone, canOpenOffer: Boolean(onContinue),
         });
         if (onContinue && activeOffers.length) {
             const button = line(status, 'button', overviewText('continue'));
             button.type = 'button';
             button.onclick = onContinue;
         }
-        host = appendWaitlistDetails(host, tone, data.root.symbol);
-        host.dataset.overviewKey = 'waitlist';
     } else if (!supplementaryWaitlist) {
-        line(host, 'h1', `${overviewText('title')} ${data.root.symbol}`);
-        line(host, 'p', data.root.title || '').className = 'overview-event-title';
+        renderOverviewHeader(host, overviewText('title'), data.root.symbol, data.root.title);
     }
 
     const paymentLinks = new Map();
@@ -161,14 +158,16 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
                 };
             }
             if (person.label) line(content, 'p', person.label);
-            renderOverviewAnswers(content, person.answers, `ticket:${person.id}`);
+            renderOverviewAnswers(content, person.answers, `ticket:${person.id}`, { inline: !order && (waiting || waitlistDetails) });
             const items = (order?.items || []).filter(item => String(item.ticketId) === String(person.id));
             if (items.length) renderOverviewProducts(content, items, order.currency, order.discount ? (value, currency) => formatPrice(value, currency, 2, LocalizationService.currentLocale) : money, {originalPrices: Boolean(order.discount)});
         }
     };
     const pendingPeople = data.people.filter(person => !data.orders.some(order => String(order.id) === String(person.currentOrderId)));
     if (pendingPeople.length) {
-        const pending = section(host, waitlistDetails ? overviewText('submittedDetails') : `${overviewText('orderDetails')} ${data.root.symbol}`, 'order-overview-card');
+        const isWaitlist = waiting || waitlistDetails;
+        const pending = section(host, isWaitlist ? overviewText('submittedDetails') : `${overviewText('orderDetails')} ${data.root.symbol}`, 'order-overview-card');
+        if (isWaitlist) renderOverviewCustomer(pending, data.root.answers, `root:${data.root.id}`, { inline: true });
         renderAdmissions(pending, pendingPeople);
     }
     for (const order of data.orders) {
@@ -253,6 +252,7 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
         }
 
     }
+    if (waitlistDetails && !data.timeline?.length) return;
     const history = section(host, overviewText('history'), 'overview-history-card');
     const timeline = line(history, 'ol', ''); timeline.className = 'overview-timeline';
     for (const event of data.timeline || []) {

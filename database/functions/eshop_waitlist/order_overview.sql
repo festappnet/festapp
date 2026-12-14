@@ -205,6 +205,11 @@ BEGIN
    'usageStatus',CASE t.state WHEN 'ordered' THEN 'unused' WHEN 'paid' THEN 'unused' WHEN 'sent' THEN 'unused' WHEN 'used' THEN 'used' WHEN 'storno' THEN 'cancelled' ELSE 'unknown' END) ORDER BY t.id),'[]')
    FROM public.get_order_tickets_internal(o.id) t WHERE NOT public.ticket_transfer_completed_internal(t.id))) ORDER BY o.id),'[]')
   FROM eshop.orders o WHERE o.id=ANY(ids) AND o.state IS DISTINCT FROM 'waitlisted')) INTO result;
+ -- Waiting registrations retain their form-level answers on the root order,
+ -- while orders below only contains orders that have left the waitlist.
+ IF root.state='waitlisted' THEN
+  result:=jsonb_set(result,'{root,answers}',public.customer_order_answers_internal(f.id,root.data,false));
+ END IF;
  result:=result||jsonb_build_object('measurementFormLink',f.link);
  IF EXISTS(SELECT FROM analytics.meta_purchase_deliveries d
    WHERE d.order_id=ANY(ids) AND d.revoked_at IS NULL AND d.status IN ('pending','sent')) THEN

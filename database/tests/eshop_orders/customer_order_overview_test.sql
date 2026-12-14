@@ -76,10 +76,17 @@ DO $$
 DECLARE x jsonb:=pg_temp.fixture(2); y jsonb:=pg_temp.fixture(1); r jsonb; oid bigint; regular bigint; other bigint;
  ids bigint[]; w jsonb; child bigint; aborted_child bigint; view_token text:=encode(extensions.gen_random_bytes(32),'hex'); manage text:=encode(extensions.gen_random_bytes(32),'hex'); offer_token text:=encode(extensions.gen_random_bytes(32),'hex');
  delivery jsonb:=jsonb_build_object('tokenHash',encode(extensions.digest(view_token,'sha256'),'hex'),'sealed',jsonb_build_object('ciphertext','synthetic'),'contentHash',repeat('f',64));
- answer_field bigint; pid bigint; status text; raw text; source jsonb; replay jsonb; command uuid:=gen_random_uuid();
+ answer_field bigint; root_field bigint; hidden_field bigint; pid bigint; status text; raw text; source jsonb; replay jsonb; command uuid:=gen_random_uuid();
 BEGIN
  FOR i IN 1..2 LOOP r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); END LOOP;
  oid:=(pg_temp.register(x,2,manage)->>'order')::bigint;
+ INSERT INTO form_fields(form,type,title,is_ticket_field,is_hidden)
+ VALUES((x->>'form')::bigint,'text','Arrival time',false,false) RETURNING id INTO root_field;
+ INSERT INTO form_fields(form,type,title,is_ticket_field,is_hidden)
+ VALUES((x->>'form')::bigint,'text','Internal note',false,true) RETURNING id INTO hidden_field;
+ UPDATE eshop.orders SET data=data||jsonb_build_object('fields',jsonb_build_array(
+  jsonb_build_object(root_field::text,'After 17:00'),jsonb_build_object(hidden_field::text,'INTERNAL_ONLY')
+ )) WHERE id=oid;
  r:=public.create_ticket_order_internal_v1(pg_temp.checkout(y));
  other:=(pg_temp.register(y,1)->>'order')::bigint;
  ids:=pg_temp.ticket_ids(oid);
@@ -100,6 +107,8 @@ BEGIN
  UPDATE public.forms SET data=data-'communication_tone' WHERE id=(x->>'form')::bigint;
 
  PERFORM assert_eq(jsonb_array_length(r->'orders'),0,'waiting is not free order');
+ PERFORM assert_eq(r#>'{root,answers}','[{"title":"Arrival time","type":"text","value":"After 17:00"}]'::jsonb,
+  'overview shows submitted waitlist answers and filters hidden fields');
  PERFORM assert_eq(jsonb_array_length(r->'people'),2,'two stable tickets');
  PERFORM assert_eq(public.get_customer_order_overview(view_token,other)->>'code','403'::text,'wrong root and tenant denied');
  PERFORM assert_eq(public.get_customer_order_overview(manage,oid)->>'code','403'::text,'manage is not view');
@@ -114,6 +123,7 @@ BEGIN
  PERFORM assert_eq(r#>>'{data,code}','200'::text,'partial acceptance'); child:=(r#>>'{data,order,id}')::bigint;
  r:=public.get_customer_order_overview(view_token,oid);
  PERFORM assert_eq(jsonb_array_length(r->'orders'),1,'partial child included');
+ PERFORM assert_eq(r#>>'{root,answers,0,value}','After 17:00'::text,'partial acceptance retains the original application answers');
  PERFORM assert_eq((r#>>'{orders,0,id}')::bigint,child,'correct child');
  PERFORM assert_eq(jsonb_array_length(r#>'{orders,0,items}'),1,'stored item projection');
  PERFORM assert_eq((SELECT p->>'symbol' FROM jsonb_array_elements(r->'people') p WHERE p->>'id'=ids[2]::text),(SELECT ticket_symbol FROM eshop.tickets WHERE id=ids[2]),'known symbol belongs to scoped admission');

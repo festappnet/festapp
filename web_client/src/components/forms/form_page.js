@@ -375,10 +375,10 @@ export class FormPage extends Component {
         if (!scope?.token) return;
         const bundle = this.waitlistBundle;
         const tone = bundle?.form ? new FormModel(bundle.form).communicationTone : bundle?.communicationTone;
-        const details = this.host.querySelector(':scope > .customer-waitlist-details')
-            || appendWaitlistDetails(this.host, tone, bundle?.orderSymbol);
-        details.open = Boolean(bundle?.waitlistSummary?.counts?.admitted);
         const panel = this.host.querySelector(':scope > .customer-waitlist-panel');
+        // Only the offer form has its own primary content above the overview.
+        const details = panel ? null : appendWaitlistDetails(this.host, tone, bundle?.orderSymbol);
+        if (details) details.open = Boolean(bundle?.waitlistSummary?.counts?.admitted);
         let panelState;
         const onData = panel ? data => {
             if (panel.contains(document.activeElement) || panel.querySelector('details[open]')) return;
@@ -393,7 +393,7 @@ export class FormPage extends Component {
         } : undefined;
         const section = document.createElement('section');
         section.className = 'order-overview';
-        details.appendChild(section);
+        (details || this.host).appendChild(section);
         const load = async () => {
             section.replaceChildren();
             try {
@@ -406,7 +406,7 @@ export class FormPage extends Component {
             } catch (failure) {
                 if (!section.isConnected) return;
                 if (failure?.message === 'OVERVIEW_UNAVAILABLE') {
-                    if (bundle?.orderSymbol) section.remove();
+                    if (!details || bundle?.orderSymbol) section.remove();
                     else details.remove();
                     return;
                 }
@@ -537,14 +537,13 @@ export class FormPage extends Component {
         this.host.replaceChildren();
         if (bundle.form) this.applyTheme(new FormModel(bundle.form));
         const panel = document.createElement('div');
-        panel.className = 'customer-waitlist-panel';
+        panel.className = 'customer-waitlist-panel order-overview';
         this.host.appendChild(panel);
         const summary = bundle.waitlistSummary;
         const offers = summary?.pendingPlaces > 0 && summary.earliestExpiry
             ? [{ pendingPlaces: summary.pendingPlaces, expiresAt: summary.earliestExpiry }]
             : [];
         this.renderWaitlistRegistration(panel, bundle, offers, tone);
-        appendWaitlistDetails(this.host, tone, bundle.orderSymbol);
         return true;
     }
 
@@ -561,7 +560,7 @@ export class FormPage extends Component {
         }
         panel.replaceChildren();
         const status = renderCustomerWaitlistStatus(panel, {
-            title: bundle.occasionTitle, people, offers, timeZone: bundle.timeZone || undefined, tone, outcome,
+            title: bundle.occasionTitle, symbol: bundle.orderSymbol, people, offers, timeZone: bundle.timeZone || undefined, tone, outcome,
         });
         if (!this.waitlistScope.offerId && eligible.length) {
             const button = document.createElement('button');

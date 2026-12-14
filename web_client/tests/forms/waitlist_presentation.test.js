@@ -202,7 +202,7 @@ test('single management entry needs no checkbox, multi-entry selects IDs and nev
         tickets: [{ ...first, lifecycle: 'offered', displayName: 'Alex' }, { id: 9000, lifecycle: 'waiting', displayName: 'Robin' }],
     });
     const status = page.host.querySelector('.customer-waitlist-status');
-    assert.equal(status.querySelector('h1').textContent, 'Koncert v zahradě');
+    assert.equal(page.host.querySelector('.overview-event-title').textContent, 'Koncert v zahradě');
     assert.match(status.textContent, /Aktuální nabídka místa.*e-mailu.*Nabídnutá místa: 1/);
     assert.deepEqual([...status.querySelectorAll('li')].map(row => row.textContent), ['AlexNabídnuto', 'RobinČeká']);
     page.renderWaitlistManagement({ tickets: [{ ...first, lifecycle: 'withdrawn' }] });
@@ -286,6 +286,38 @@ test('waitlist validates into the classic preview and submits personal payload t
     }
 });
 
+test('management link shows the submitted order-level fields even without individual answers', async t => {
+    const d = dom();
+    t.after(() => d.window.close());
+    const { FormPage } = await import('../../src/components/forms/form_page.js');
+    const page = new FormPage('host');
+    page.waitlistScope = { orderId: 20, token: 'a'.repeat(64) };
+    const serverTime = '2026-10-15T12:00:00Z';
+    page.waitlistCommands = {
+        overviewAccess: async () => `https://example.test/order?order_id=20&token=${'b'.repeat(64)}`,
+        overview: async () => ({
+            root: { id: 20, symbol: 'ABC123', answers: [
+                { type: 'name', value: 'Alex' }, { type: 'surname', value: 'Novák' },
+                { type: 'email', value: 'alex@example.test' }, { type: 'note', value: 'Bez lepku' },
+            ] },
+            people: [{ id: 4, effectiveLifecycle: 'waiting', answers: [] }], orders: [], offers: [],
+            serverTime, timeline: [{ kind: 'waitlist_entered', at: serverTime }],
+        }),
+    };
+    page.renderWaitlistManagement({ orderSymbol: 'ABC123', tickets: [{ id: 4, lifecycle: 'waiting' }] });
+    await page.attachOverview();
+    const card = page.host.querySelector('.order-overview-card');
+    assert.equal(page.host.querySelectorAll('h1').length, 1);
+    assert.ok(page.host.querySelector('.overview-status .waitlist-withdraw'));
+    assert.equal(card.closest('details'), null);
+    assert.equal(card.querySelector('details'), null);
+    assert.equal(card.querySelector('h2').textContent, 'Zadané údaje');
+    assert.equal(card.querySelector('.overview-customer strong').textContent, 'Alex Novák');
+    assert.equal(card.querySelector('.overview-customer a').textContent, 'alex@example.test');
+    assert.equal(card.querySelector('.overview-answers dd').textContent, 'Bez lepku');
+    assert.ok(page.host.querySelector('.overview-history-card time'));
+});
+
 test('management and confirmation retain event and enrollment context without interpreting customer answers as markup', async () => {
     const d = dom(); const { FormPage } = await import('../../src/components/forms/form_page.js');
     const page = new FormPage('host'); page.waitlistScope = { orderId: 20 };
@@ -295,8 +327,8 @@ test('management and confirmation retain event and enrollment context without in
     };
     page.applyTheme = () => {};
     page.renderWaitlistManagement(bundle);
-    assert.equal(page.host.querySelector('.customer-waitlist-status h1').textContent, 'Víkend <setkání>');
-    assert.equal(page.host.querySelector('.customer-waitlist-details p').textContent, 'Symbol přihlášky: ABC123');
+    assert.equal(page.host.querySelector('.order-overview .overview-event-title').textContent, 'Víkend <setkání>');
+    assert.equal(page.host.querySelector('.order-overview h1').textContent, 'Podrobnosti přihlášky ABC123');
     assert.equal(page.host.querySelector('.customer-waitlist-people strong').textContent, 'Alex');
     assert.equal(page.host.querySelector('.customer-waitlist-status h2').textContent, 'Na čekací listině');
     assert.equal(page.host.querySelector('.waitlist-withdraw').textContent, 'Odhlásit se z čekací listiny');
