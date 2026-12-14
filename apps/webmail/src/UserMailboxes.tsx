@@ -1,19 +1,21 @@
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AdminData, MailApi } from './api';
+import type { AdminData, LoginOrganization, MailApi, Mailbox } from './api';
+import { MailboxNoticePanel } from './MailboxNoticePanel';
 
 type Grant = { mailboxId: string; manage: boolean; sendAs: string[] };
 type UserRow = { userId: string; name: string | null; email: string | null; revision: string;
   mailboxes: { id: string; name: string; address: string; manage: boolean; sendAs: string[] }[] };
 const PAGE_SIZE = 30;
 
-export function UserMailboxes({ api, organization, userId, mailboxes, onSaved }: { api: MailApi; organization: number; userId: string;
-  mailboxes: AdminData['mailboxes']; onSaved: () => Promise<void> }) {
+export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender }: { api: MailApi; organization: number; userId: string;
+  mailboxes: AdminData['mailboxes']; noticeTenant?: LoginOrganization; noticeSender?: Mailbox; onSaved: () => Promise<void> }) {
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [notice, setNotice] = useState<UserRow | null>(null);
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [error, setError, reportError] = useNotice();
@@ -37,6 +39,7 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved }:
   }, [api, organization, query, page]);
 
   function edit(row: UserRow, addAll = false) {
+    setNotice(null);
     setEditing(row);
     setError();
     const assigned = row.mailboxes.map(({ id, manage, sendAs }) => ({ mailboxId: id, manage, sendAs }));
@@ -95,13 +98,17 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved }:
         <tbody>{users.map((user) => <tr key={user.userId}>
           <td><strong>{user.name || user.email || m.user()}</strong>{user.email && user.name ? <small>{user.email}</small> : null}</td>
           <td>{user.mailboxes.length ? <div className="chips">{user.mailboxes.map((mailbox) => <span className="chip" key={mailbox.id}>{mailbox.address}</span>)}</div> : <span className="help">{m.noMailbox()}</span>}</td>
-          <td><button type="button" disabled={Boolean(editing) || openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button></td>
+          <td><button type="button" disabled={Boolean(editing) || openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
+            {noticeTenant?.mailOrigin && user.email && user.mailboxes.length > 0 && <button type="button"
+              disabled={Boolean(editing)} onClick={() => setNotice(user)}>{m.previewMailboxNotice()}</button>}</td>
         </tr>)}</tbody>
       </table>
     </div>
     {loading && <p role="status">{m.loadingUsers()}</p>}
     {!loading && users.length === 0 && <p>{m.noUsers()}</p>}
     {(page > 0 || users.length === PAGE_SIZE) && <div className="actions"><button type="button" disabled={Boolean(editing) || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button><button type="button" disabled={Boolean(editing) || loading || users.length !== PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button></div>}
+    {notice && noticeTenant && <MailboxNoticePanel key={notice.userId} api={api} tenant={noticeTenant}
+      sender={noticeSender} viewerId={userId} recipient={notice} close={() => setNotice(null)} />}
     {editing && <form className="grant-editor" onSubmit={save}>
       <div className="grant-heading">
         <div><h4 ref={editorHeading} tabIndex={-1}>{m.mailboxesFor({ user: editing.name || editing.email || editing.userId })}</h4>

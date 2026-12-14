@@ -263,8 +263,9 @@ const server = createServer(async (request, response) => {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
         sends.push({ ...draft, sendAt: data.sendAt });
-        drafts.set(data.id, { ...draft, folder: 'outbox' });
-        return json(response, draft);
+        const queued = { ...draft, folder: 'outbox' };
+        drafts.set(data.id, queued);
+        return json(response, queued);
       }
       return json(response, { error: action }, 400);
     }
@@ -993,6 +994,35 @@ try {
   if (screenshotDir) await mail.setViewportSize({ width: 1280, height: 720 });
   assert.equal(await mail.getByLabel('Heslo').count(), 0);
   assert.equal(await mail.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-auth-token'))), false);
+  await mail.getByRole('button', { name: 'Správa pošty' }).click();
+  const noticeRow = mail.getByRole('row').filter({ hasText: 'Jana Nováková' });
+  await noticeRow.getByRole('button', { name: 'Náhled oznámení' }).click();
+  const notice = mail.getByRole('region', { name: 'Náhled oznámení' });
+  const preview = notice.locator('iframe').contentFrame();
+  await preview.getByText('registrace@example.org', { exact: false }).waitFor();
+  await preview.getByText('prednasky@example.org', { exact: false }).waitFor();
+  const beforeNotices = sends.length;
+  await notice.getByRole('button', { name: 'Poslat test mně', exact: true }).click();
+  await notice.getByText('Jeden e-mail je zařazený k odeslání.').waitFor();
+  assert.equal(sends.length, beforeNotices + 1);
+  assert.deepEqual(sends.at(-1).to, [ownUser.email]);
+  assert.match(sends.at(-1).subject, /^\[Test\]/u);
+  const notifyMember = notice.getByRole('button', { name: 'Zařadit oznámení k odeslání', exact: true });
+  const memberQueued = mail.waitForResponse((response) =>
+    response.url().endsWith('/rpc/webmail') && response.request().postDataJSON()?.p_action === 'send');
+  await notifyMember.click();
+  await memberQueued;
+  await mail.waitForFunction(() => Array.from(document.querySelectorAll('.mailbox-notice button'))
+    .some((button) => button.textContent === 'Zařadit oznámení k odeslání' && button.disabled));
+  assert.equal(sends.length, beforeNotices + 2);
+  assert.deepEqual(sends.at(-1).to, [assignedUser.email]);
+  assert.deepEqual(sends.at(-1).cc, []);
+  assert.deepEqual(sends.at(-1).bcc, []);
+  for (const address of [first.address, second.address]) {
+    assert.equal(sends.at(-1).text.split(address).length, 2);
+  }
+  if (screenshotDir) await mail.screenshot({ path: join(screenshotDir, 'webmail-oznameni.png') });
+  await notice.getByRole('button', { name: 'Zavřít', exact: true }).click();
   const recovery = `festapp-mail/recovery/${user.id}/${first.id}/fixture`;
   await mail.evaluate((key) => localStorage.setItem(key, 'offline draft'), recovery);
   await source.evaluate(() => document.body.setAttribute('data-logout', ''));

@@ -465,3 +465,5 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
   .rail nav button[aria-current] { border-inline-start-color: Highlight; }
   .message-list .star[aria-pressed="true"] { color: CanvasText; }
 }
+.mailbox-notice { display: grid; gap: 10px; }
+.mailbox-notice iframe { background: var(--surface); width: 100%; min-height: 340px; border: 1px solid var(--line); border-radius: 8px; }
