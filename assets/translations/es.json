@@ -412,6 +412,7 @@
     "dateFormatDayMonth": "EEEE, d 'de' MMMM"
   },
   "FeatureSchedule": {
+    "emptyPublicProgram": "Todavía no hay actividades en el programa.",
     "programRemindersTitle": "Recordatorios del programa",
     "programRemindersDescription": "Elige cuándo quieres recibir un aviso antes de que empiecen las actividades de Mi programa.",
     "programRemindersToggle": "Avisarme antes de que empiece el programa",

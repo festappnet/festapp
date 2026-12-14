@@ -10,6 +10,7 @@ import 'package:fstapp/router_service.dart';
 import 'package:fstapp/components/timeline/schedule_tab_view.dart';
 import 'package:fstapp/components/timeline/schedule_helper.dart';
 import 'package:festapp_core/program.dart';
+import 'package:festapp_core/sync.dart' show ClientSyncComponent;
 import 'package:fstapp/components/_shared/async_reload_coordinator.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/data_services/data_extensions.dart';
@@ -48,6 +49,7 @@ class _ScheduleBasicPageState extends State<ScheduleBasicPage>
 
   List<TimeBlockItem> _dots = [];
   List<EventModel> _events = [];
+  bool _hasLoadedEvents = false;
   static final Map<int, String?> _eventDescriptions = {};
   String? userName;
 
@@ -83,6 +85,10 @@ class _ScheduleBasicPageState extends State<ScheduleBasicPage>
   }
 
   Future<void> _reloadProjectedEvents() async {
+    final token = ClientSyncRuntime.mutationContextToken;
+    final catalog =
+        await ClientSyncRuntime.readPublic(ClientSyncComponent.programCatalog);
+    if (catalog == null) return;
     var events = await OfflineDataService.getAllEvents();
     events = await OfflineDataService.updateEventsWithGroupName(events);
     await loadPlacesForEvents(
@@ -92,8 +98,9 @@ class _ScheduleBasicPageState extends State<ScheduleBasicPage>
         .where((event) => !event.isCounselingSlot)
         .map(TimeBlockItem.fromEventModelBasicTimeline)
         .toList();
-    if (!mounted) return;
+    if (!mounted || !ClientSyncRuntime.isCurrentMutationContext(token)) return;
     setState(() {
+      _hasLoadedEvents = true;
       _events = events;
       _dots = dots;
       for (final event in events) {
@@ -153,6 +160,7 @@ class _ScheduleBasicPageState extends State<ScheduleBasicPage>
     }
 
     _events = fast;
+    _hasLoadedEvents = true;
 
     _dots = _events
         .filterRootEvents()
@@ -297,6 +305,7 @@ class _ScheduleBasicPageState extends State<ScheduleBasicPage>
             child: ScheduleTabView(
               key: _dots.isEmpty ? UniqueKey() : ValueKey(_dots.length),
               events: _dots,
+              showEmptyMessage: _hasLoadedEvents,
               onEventPressed: _eventPressed,
               showAddNewEventButton: () => RightsService.hasCapability(
                   AuthorizationCapabilities.scheduleWrite),

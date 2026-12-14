@@ -423,6 +423,12 @@ class _SchedulePageState extends State<SchedulePage>
     final bool subScheduleIsEnabled = ((scheduleFeature is ScheduleFeature) &&
         scheduleFeature.enableChildren);
 
+    final showAddNewEvent = FeatureService.isFeatureEnabled(
+          FeatureConstants.mySchedule,
+        ) &&
+        subScheduleIsEnabled &&
+        RightsService.hasCapability(AuthorizationCapabilities.scheduleWrite);
+
     return Scaffold(
       backgroundColor: ThemeConfig.appBarColor(),
       body: SafeArea(
@@ -556,6 +562,17 @@ class _SchedulePageState extends State<SchedulePage>
                                       AuthorizationCapabilities
                                           .scheduleWrite) &&
                                   subScheduleIsEnabled),
+                          emptyContent: _hasLoadedEvents && !showAddNewEvent
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Text(
+                                      ScheduleStrings.emptyPublicProgram,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                )
+                              : null,
                           onAddNewEvent: _openAddDialog,
                           onSignInEvent: _handleSignIn,
                           onSignOutEvent: _handleSignOut,

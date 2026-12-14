@@ -1319,6 +1319,7 @@
     "prayers": "Gebete"
   },
   "FeatureSchedule": {
+    "emptyPublicProgram": "Im Programm gibt es noch keine Einträge.",
     "eventTypeCodeAlreadyUsed": "Ein anderer Veranstaltungstyp verwendet diesen Code bereits. Geben Sie einen eindeutigen Code ein.",
     "programRemindersTitle": "Programmerinnerungen",
     "programRemindersDescription": "Lege fest, wann du vor Beginn der Einträge in Mein Programm benachrichtigt wirst.",
