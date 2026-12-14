@@ -579,7 +579,22 @@ try {
       status: 'imported', archivedSource: true,
       subject: `Přípravy programu ${index + 1}`, html: '<p>Poznámky k programu velehradu.</p>'.repeat(65), text: 'Poznámky k programu velehradu.\n'.repeat(65),
     }));
+    Object.assign(newMail[0], {
+      text: '\r\n\u00a0\u200b',
+      html: '<div style="display: none !important">Skryté záhlaví</div><p>&nbsp;</p><script>Skrytý skript</script>' +
+        '<p><strong>Změna sálu</strong><br>Přednáška od 14&nbsp;hodin.</p>' +
+        '<table><tr><td>Vstup</td><td>zdarma</td></tr></table><span hidden>Skrytá poznámka</span>',
+    });
+    Object.assign(newMail[1], { text: '\n'.repeat(140) + 'Sraz v hale.\r\n\r\nRegistrace je u vstupu.' });
     await page.clock.runFor(16_000);
+    for (const [subject, expected] of [
+      ['Přípravy programu 1', 'Změna sálu Přednáška od 14 hodin. Vstup zdarma'],
+      ['Přípravy programu 2', 'Sraz v hale. Registrace je u vstupu.'],
+    ]) {
+      const message = page.locator('.message-open').filter({ has: page.getByText(subject, { exact: true }) });
+      await message.waitFor();
+      assert.equal(await message.locator('.message-preview > span:first-child').textContent(), expected);
+    }
     const workspace = page.locator('.workspace');
     const header = page.locator('.topbar');
     const rail = page.locator('.rail');

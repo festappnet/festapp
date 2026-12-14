@@ -3,7 +3,7 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin } from './Admin';
 import { MailboxSettings } from './MailboxSettings';
@@ -11,7 +11,7 @@ import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMa
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
-import { asDataUrl, copyMailMarkup, textMarkup } from './markup';
+import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup';
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
@@ -55,6 +55,10 @@ function date(value?: string, compact = false) {
 function messageButton(pane: HTMLElement, mailboxId: string, id: string) {
   return pane.querySelector<HTMLButtonElement>(`.message-open[data-mailbox-id="${CSS.escape(mailboxId)}"][data-message-id="${CSS.escape(id)}"]`);
 }
+
+const MessageSnippet = memo(function MessageSnippet({ text, html }: Pick<Message, 'text' | 'html'>) {
+  return <span>{messagePreview(text, html)}</span>;
+});
 
 function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
   const [images, setImages] = useState(new Map<string, string>());
@@ -666,7 +670,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                     <span className="draft-row-status">{m.draftIndicator()}</span>}
                   <strong title={row.subject}>{row.subject || m.noSubject()}</strong>
                   <span className="message-preview">
-                    <span>{row.text?.slice(0, 100)}</span>
+                    <MessageSnippet text={row.text} html={row.html} />
                     {row.attachments.length > 0 && <span className="message-attachment" title={m.attachment()}>
                       <MailIcon name="attachment" /><span className="mail-sr-only">{m.attachment()}</span>
                     </span>}
