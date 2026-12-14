@@ -10,6 +10,7 @@ class EmailDeliveryStrings {
   static String refreshed(String time) =>
       'EmailDelivery.refreshed'.tr(namedArgs: {'time': time});
   static String get engagement => 'EmailDelivery.engagement'.tr();
+  static String get stateTime => 'EmailDelivery.stateTime'.tr();
   static String get allStates => 'EmailDelivery.allStates'.tr();
   static String get history => 'EmailDelivery.history'.tr();
   static String get unavailable => 'EmailDelivery.state.unavailable'.tr();

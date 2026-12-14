@@ -677,6 +677,7 @@
     "emailBankUnsupported": "Połączenie e-maili bankowych nie jest jeszcze dostępne dla tego banku. Możesz używać tego konta do ręcznego rejestrowania płatności."
   },
   "EmailDelivery": {
+    "stateTime": "Czas statusu",
     "engagement": "Aktywność",
     "allStates": "Wszystkie stany",
     "title": "Email",

@@ -282,6 +282,7 @@
     "verifiedOn": "Ověřeno"
   },
   "EmailDelivery": {
+    "stateTime": "Čas stavu",
     "engagement": "Aktivita",
     "allStates": "Všechny stavy",
     "title": "E-mail",
