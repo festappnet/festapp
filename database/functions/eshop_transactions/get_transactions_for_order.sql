@@ -57,7 +57,9 @@ BEGIN
         'removableTransactionIds', (SELECT coalesce(jsonb_agg(t.id),'[]')
           FROM eshop.transactions t JOIN eshop.bank_accounts b ON b.id=t.bank_account_id
           WHERE t.payment_info=o.payment_info AND (o.state IN ('created','ordered','paid','sent')
-            OR (o.state='storno' AND t.transaction_type IS DISTINCT FROM 'manual')
+            OR (o.state='storno' AND t.transaction_type IS DISTINCT FROM 'manual' AND (
+                (t.amount<0 AND t.ingest_source IN ('banksync_api','fio_api'))
+                OR org.data->'CANCELLED_ORDER_BANK_UNLINK_ENABLED'='true'::jsonb))
             OR (o.state='expired' AND public.bank_sync_recovery_receipt_internal(t)))
           AND NOT public.payment_method_is_online_internal(pi.payment_method)
           AND NOT EXISTS(SELECT 1 FROM eshop.refund_settlements s WHERE s.transaction_id=t.id)
@@ -87,6 +89,8 @@ BEGIN
       ), '[]'::jsonb)||provider_rows
     )
     FROM eshop.orders o JOIN public.occasions oc ON oc.id=o.occasion
+    LEFT JOIN public.units u ON u.id=oc.unit
+    LEFT JOIN public.organizations org ON org.id=u.organization
     LEFT JOIN eshop.payment_info pi ON pi.id=o.payment_info
     WHERE o.id = order_id
   );

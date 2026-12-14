@@ -106,7 +106,12 @@ BEGIN
       -- Correcting a bank link can change the ledger, but cannot undo cancellation.
       IF v_order.state='storno' AND (v_bank_refund OR
         (p_method='manual_unlink' AND p_payment_info_id IS NULL
-          AND v_transaction.transaction_type IS DISTINCT FROM 'manual')) THEN
+          AND v_transaction.transaction_type IS DISTINCT FROM 'manual'
+          AND EXISTS (
+            SELECT FROM public.occasions oc JOIN public.units u ON u.id=oc.unit
+            JOIN public.organizations org ON org.id=u.organization
+            WHERE oc.id=v_order.occasion AND org.data->'CANCELLED_ORDER_BANK_UNLINK_ENABLED'='true'::jsonb
+          ))) THEN
         PERFORM public.check_occasion_writable(v_order.occasion);
       ELSE
         PERFORM public.check_order_is_mutable(v_order.id);

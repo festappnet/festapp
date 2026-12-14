@@ -88,6 +88,22 @@ BEGIN
     PERFORM public.apply_transaction_pairing(v_trans_id, v_pi_id, 'manual_attach', 'user');
     UPDATE eshop.orders SET state='storno' WHERE id=v_order_id;
 
+    SET LOCAL ROLE authenticated;
+    PERFORM assert_false(
+        public.get_transactions_for_order(v_order_id)#>'{actions,removableTransactionIds}'
+            @> jsonb_build_array(v_trans_id),
+        'cancelled order unlink remains hidden until the organization enables it');
+    BEGIN
+        PERFORM public.remove_transaction_from_payment_info_ws(v_trans_id, v_pi_id);
+        RAISE EXCEPTION 'Cancelled unlink unexpectedly enabled by default';
+    EXCEPTION WHEN object_not_in_prerequisite_state THEN
+        IF SQLERRM NOT LIKE 'ORDER_CANCELLED:%' THEN RAISE; END IF;
+    END;
+    RESET ROLE;
+    UPDATE public.organizations SET data=
+        coalesce(data, '{}'::jsonb) || '{"CANCELLED_ORDER_BANK_UNLINK_ENABLED":true}'::jsonb
+    WHERE id=v_org_id;
+
     UPDATE public.occasion_users SET is_editor_order=false
     WHERE occasion=v_occasion_id AND "user"=v_user_id;
     SET LOCAL ROLE authenticated;
