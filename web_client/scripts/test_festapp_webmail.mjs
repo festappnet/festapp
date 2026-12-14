@@ -59,6 +59,7 @@ let newMail = [];
 let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
+let unavailableDraftRead = '';
 let copyBarrier;
 let contextMailboxes = [first, second];
 const drafts = new Map();
@@ -247,6 +248,7 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
       if (action === 'get') {
+        if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
           : data.id === incoming.id && data.mailboxId === second.id ? openedMail
           : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id);
@@ -776,9 +778,14 @@ try {
     const updatedSecondText = 'Dobrý den, registrace bude otevřená od devíti hodin. Těšíme se na vás.';
     await secondDialog.locator('.draft-window:not(.minimized)').getByText('Uloženo', { exact: true }).waitFor();
     await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').fill(updatedSecondText);
+    unavailableDraftRead = [...drafts.values()].filter((item) => item.subject === 'Poznámky k programu').at(-1)?.id;
+    assert.ok(unavailableDraftRead);
     await page.reload();
     await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await assertFullWindow(page, secondDialog);
+    assert.equal(await openFirstDraft.isVisible(), false);
+    unavailableDraftRead = '';
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await openFirstDraft.waitFor();
     assert.equal(await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').textContent(), updatedSecondText);
     assert.equal(await page.locator('.draft-window:visible').count(), 2);
