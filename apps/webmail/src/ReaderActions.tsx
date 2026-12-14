@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
-import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message } from './api';
+import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message, type MessageSender } from './api';
 import type { ReplyAction } from './draftWindows';
 import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
@@ -94,6 +94,15 @@ export function initials(from: string) {
   return words.slice(0, 2).map((word) => Array.from(word)[0]).join('').toLocaleUpperCase() || '@';
 }
 
+export function senderLabel(sender: MessageSender) {
+  return sender.sentByViewer ? m.senderMe() : sender.fromName?.trim() || sender.from;
+}
+
+export function senderDetails(sender: MessageSender) {
+  const label = senderLabel(sender);
+  return label && sender.from && label !== sender.from ? `${label} <${sender.from}>` : label;
+}
+
 type ReplyProps = {
   mail: Message; mailbox: Mailbox; reply: (mode: ReplyAction) => void;
   forward: () => void; copying: boolean;
@@ -146,16 +155,17 @@ export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, c
   const profileId = useId();
   const [showProfile, setShowProfile] = useState(false);
   const incoming = mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
+  const sender = senderLabel(mail);
   const summary = mail.to.length ? mail.to : mail.cc;
   const fields: [string, string[]][] = [
     [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mailbox, mail)],
     [m.replyAddress(), mail.replyTo ?? []],
   ];
   return <header className="mail-meta">
-    <span className="reader-avatar" aria-hidden="true">{initials(mail.from)}</span>
+    <span className="reader-avatar" aria-hidden="true">{initials(sender)}</span>
     <div className="reader-identity">
       <div className="reader-sender">
-        <strong dir="auto">{mail.from}</strong>
+        <strong dir="auto" title={senderDetails(mail)}>{sender}</strong>
         {incoming && <button type="button" className="sender-profile-link" aria-expanded={showProfile}
           aria-controls={profileId} onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>}
       </div>

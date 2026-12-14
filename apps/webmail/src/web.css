@@ -191,15 +191,18 @@ textarea { min-height: 80px; resize: vertical; }
 .message-list th, .message-list td { text-align: start; border-bottom: 1px solid var(--line); padding-inline: 8px; }
 .message-list th { padding-block: 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .message-list tr:last-child td { border-bottom: 0; }
-.message-list tr.unread { background: var(--secondary-surface); }
+.message-list tr.unread { background: color-mix(in srgb, var(--focus) 12%, var(--surface)); }
 .message-list tr.selected { background: var(--selected); }
 .message-row { cursor: pointer; font-size: 14px; }
-.message-row .message-open > strong { font-weight: 500; }
+.message-row .message-open > strong { font-weight: 400; }
 .message-row.unread :is(.message-sender, .mobile-correspondent, .message-open > strong, time) { font-weight: 700; color: var(--ink); }
 .message-row.unread td:first-child { box-shadow: inset 3px 0 var(--focus); }
 .message-row .message-open:hover { background: transparent; }
 .message-open:focus-visible { outline-offset: -2px; }
 .message-row:not(.selected):hover, .message-row:not(.selected):focus-within { background: var(--hover); }
+.message-row.unread:not(.selected):hover, .message-row.unread:not(.selected):focus-within {
+  background: color-mix(in srgb, var(--focus) 17%, var(--surface));
+}
 .message-list .message-control { width: 42px; text-align: center; }
 .message-list th.message-control { width: 84px; }
 .message-list .message-sender { width: 22%; }

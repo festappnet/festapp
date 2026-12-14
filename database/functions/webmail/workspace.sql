@@ -111,9 +111,10 @@ BEGIN
  -- item can never satisfy webmail_submit_internal's live draft condition.
  -- Gmail Trash is historical placement. Only a later local move starts
  -- retention; explicitly emptying Trash still sets deleted_at.
- INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,changed_at,folder,labels,raw_key,internet_id,content,incoming_bytes)
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,changed_at,folder,labels,raw_key,internet_id,from_name,content,incoming_bytes)
  VALUES(box,entry,coalesce(parent,entry),'received',archived_at,destination,labels_in,raw,
-  nullif(trim(both '<>' FROM p_data->>'messageId'),''),body,storage_bytes);
+  nullif(trim(both '<>' FROM p_data->>'messageId'),''),
+  nullif(btrim(left(p_data->>'fromName',160)),''),body,storage_bytes);
  INSERT INTO mail.webmail_workspace_imports(mailbox,source_key,source_thread,item,source_digest,raw_sha256,raw_size)
  VALUES(box,source_id,source_conversation,entry,fingerprint,p_data->>'rawSha256',raw_size_bytes);
  UPDATE mail.webmail_boxes SET used_bytes=used_bytes+storage_bytes+octet_length(body::text) WHERE id=box;

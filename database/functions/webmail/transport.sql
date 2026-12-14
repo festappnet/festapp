@@ -111,9 +111,10 @@ BEGIN
   RETURN jsonb_build_object('mailboxId',box,'id',NULL,'quotaExceeded',true);
  END IF;
  UPDATE mail.webmail_boxes SET used_bytes=used_bytes+stored_size+octet_length(content_data::text) WHERE id=box;
- INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,labels,digest,raw_key,internet_id,content,incoming_bytes,trashed_at)
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,labels,digest,raw_key,internet_id,from_name,content,incoming_bytes,trashed_at)
  VALUES(box,new_id,coalesce(parent,new_id),'received',destination,tags,fingerprint,p_data->>'rawKey',
-  nullif(trim(both '<>' FROM p_data->>'messageId'),''),content_data,stored_size,CASE WHEN destination='trash' THEN now() END);
+  nullif(trim(both '<>' FROM p_data->>'messageId'),''),
+  nullif(btrim(left(p_data->>'fromName',160)),''),content_data,stored_size,CASE WHEN destination='trash' THEN now() END);
  IF destination='inbox' AND p_data->'digestEligible'='true' THEN
   BEGIN
    PERFORM public.webmail_digest_receive_internal(box,new_id);
