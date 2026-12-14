@@ -22,6 +22,7 @@ const request = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
 const operation = String(request.operation ?? '');
 const packageName = String(request.packageName ?? '');
 if (!/^[A-Za-z][A-Za-z0-9_.]*$/.test(packageName)) throw new Error('Invalid packageName');
+if (packageName.toLowerCase() === 'fstapp.fstapp') throw new Error('Excluded Android package');
 
 if (operation === 'listing.update') {
   const language = String(request.language ?? '');
@@ -45,6 +46,11 @@ if (operation === 'listing.update') {
   if (!developerId || !email || appLevelPermissions.length === 0) throw new Error('grant.update requires developerId, email and permissions');
   request.appLevelPermissions = appLevelPermissions;
   request.confirmation = `grant.update|${developerId}|${email}|${packageName}|${hash(encode({ appLevelPermissions }))}`;
+} else if (operation === 'app.signing-certificates') {
+  const { versionCode } = request;
+  if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {
+    throw new Error('app.signing-certificates requires an exact APK versionCode');
+  }
 } else if (!['app.inspect', 'reviews.list', 'users.inspect'].includes(operation)) {
   throw new Error(`Unsupported operation: ${operation}`);
 }
