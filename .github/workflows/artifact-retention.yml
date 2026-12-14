@@ -12,6 +12,10 @@ on:
         description: Remove expired Android candidates and redundant raw builds
         type: boolean
         default: false
+      retire_av_candidates:
+        description: JSON object mapping superseded AV candidate artifact IDs to verified archived ZIP digests
+        type: string
+        default: '{}'
 permissions:
   contents: read
   actions: write
@@ -34,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APPLY: ${{ github.event_name != 'workflow_dispatch' || inputs.apply }}
+          RETIRE_AV_CANDIDATES: ${{ inputs.retire_av_candidates }}
         shell: bash
         run: |
           set -euo pipefail
