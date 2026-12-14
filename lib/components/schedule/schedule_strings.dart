@@ -51,6 +51,8 @@ class ScheduleStrings {
       });
   static String get profile => 'FeatureUser.profile'.tr(); // "Profile"
   static String get noEvents => 'FeatureSchedule.noEvents'.tr(); // "No events"
+  static String get emptyPublicProgram =>
+      'FeatureSchedule.emptyPublicProgram'.tr();
   static String get today => 'FeatureSchedule.today'.tr(); // "Today"
   static String get addToSchedule =>
       'FeatureSchedule.addToSchedule'.tr(); // "Add To Schedule"

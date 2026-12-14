@@ -1541,6 +1541,7 @@
     "prayers": "Modlitby"
   },
   "FeatureSchedule": {
+    "emptyPublicProgram": "V programe zatiaľ nie sú žiadne položky.",
     "eventTypeCodeAlreadyUsed": "Tento kód už používa iný typ udalosti. Zadajte jedinečný kód.",
     "programRemindersTitle": "Pripomienky programu",
     "programRemindersDescription": "Nastavte si upozornenie pred začiatkom položiek v Mojom programe.",
