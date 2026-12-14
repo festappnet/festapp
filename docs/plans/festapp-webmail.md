@@ -30,6 +30,12 @@ Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůst
 
 Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
 
+## Vyhledávání ve schránkách
+
+Výchozí rozsah zahrnuje všechny schránky aktuální organizace, ke kterým má uživatel přístup. Rozsah lze omezit na otevřenou schránku. Výsledek vždy ukáže adresu své schránky a otevře zprávu s jejími oprávněními. Návrat do seznamu zachová hledaný text, stránku i pozici v seznamu.
+
+PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá vážený fulltext pro předmět, hlavičky a prvních 120 000 znaků textu zprávy. Hledání ignoruje diakritiku a podporuje začátky slov. Pokud má organizace hranici ročníku, výsledky za touto hranicí jsou před staršími. V obou skupinách rozhoduje relevance, datum, ID zprávy a ID schránky. Obsah konceptů, spamu, koše a skryté kopie není ve výsledcích vyhledávání.
+
 ## Architektura
 
 Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový export obsluhuje konfigurované subdomény jednotlivých organizací, pro Absolventský Velehrad `mail.absolventskyvelehrad.cz`. Každá povolená větev nastaví `WEBMAIL_ORIGIN`, svou adresu přidá mezi vlastní domény Workeru a propojí ji s organizací a adresou aplikace v `LOGIN_ORGANIZATIONS`. Webmail určí organizaci z adresy a přímé přihlášení vede na existující přihlašovací obrazovku Festappu. Povolené metody včetně passkey, Googlu a vícefaktorového ověření určuje její stávající konfigurace. Po dokončení webmailu otevře tentýž build stávající Flutter aplikace v sekci Pošta přes systémový WebView na iOS a Androidu. Editor používá webovou komponentu s přístupem k DOM, schránce a souborům. Odkazy na schránky a vlákna budou stabilní a web poběží i v mobilním prohlížeči. [Expo pro web](https://docs.expo.dev/workflow/web/) · [Flutter WebView](https://pub.dev/packages/webview_flutter)

@@ -26,6 +26,9 @@ BEGIN
     FROM mail.webmail_boxes x JOIN mail.webmail_members m ON m.mailbox=x.id AND m.actor=who
     WHERE public.can_read_webmail(x.id,who)),'[]'));
  END IF;
+ IF p_action='search_mailboxes' THEN
+  RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
+ END IF;
  IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;

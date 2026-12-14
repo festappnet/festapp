@@ -148,8 +148,9 @@ textarea { min-height: 80px; resize: vertical; }
   background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 4;
 }
 .topbar .brand { min-width: 0; max-width: 25%; overflow-wrap: anywhere; }
-.search { display: flex; gap: 6px; width: min(100%, 560px); min-width: 0; }
-.search input[type="search"] { min-width: 0; flex: 1; background: var(--secondary-surface); }
+.search { display: flex; flex-wrap: wrap; gap: 6px; width: min(100%, 640px); min-width: 0; }
+.search select { width: auto; font-size: 14px; }
+.search input[type="search"] { min-width: 0; flex: 1 1 140px; background: var(--secondary-surface); }
 .search input[type="search"]:focus { background: var(--surface); }
 .search button { flex: 0 0 auto; font-size: 14px; }
 .rail, .workspace { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
@@ -207,6 +208,10 @@ textarea { min-height: 80px; resize: vertical; }
 .message-open { border: 0; border-radius: 0; display: grid; width: 100%; min-height: 46px; grid-template-columns: minmax(0, 1fr); align-content: center; text-align: start; gap: 2px; padding: 5px 0; background: transparent; }
 .message-open > strong, .message-open > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .message-open > span { color: var(--muted); font-size: 12px; }
+.message-open > .result-mailbox, .thread > .result-mailbox {
+  color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere;
+}
+.thread > .result-mailbox { margin: 12px 16px 0; }
 .empty { padding: 22px; color: var(--muted); }
 .empty h1 { color: var(--ink); margin-bottom: 8px; }
 .thread { container-type: inline-size; }
@@ -407,6 +412,10 @@ textarea { min-height: 80px; resize: vertical; }
   .message-open { min-height: 70px; padding-inline-end: 6px; }
   .mobile-correspondent > span { overflow: hidden; text-overflow: ellipsis; }
   .topbar { flex-wrap: wrap; padding: 9px 12px; gap: 8px; } .search { order: 2; width: 100%; }
+  .search { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .search input[type="search"] { grid-row: 1; }
+  .search select { grid-row: 2; min-width: 0; }
+  .search button { min-height: 40px; }
   .mobile-only { display: inline-block; }
   .compose-controls button { min-height: 44px; }
   .compose-controls button { min-width: 44px; }
