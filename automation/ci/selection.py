@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import fnmatch
+from functools import lru_cache
 import hashlib
 import json
 import io
@@ -133,17 +134,31 @@ def lane_inputs(lane):
         yield from group['inputs']
 
 
+@lru_cache(maxsize=256)
+def _glob_matcher(patterns):
+    # Each translated glob is independently end-anchored. Like fnmatch, normalize
+    # both sides and match from the start, including slashes and newlines.
+    expression = '|'.join(fnmatch.translate(os.path.normcase(p)) for p in patterns)
+    return re.compile(expression or r'(?!)').match
+
+
+def _lane_matchers(contract):
+    return {name: _glob_matcher(tuple(lane_inputs(lane)))
+            for name, lane in contract['jobs'].items()}
+
+
 def _owners(path, contract):
     # The same map governs local affected selection and hosted input digests.
     if (path.startswith(('automation/ci/', '.github/workflows/', '.github/actions/')) or
             (path.endswith(('_test.sql', '.test.js', '.test.mjs', '_test.ts', '_test.dart'))
              and path not in known_tests(contract))):
         return set(contract['jobs'])
-    matches = {name for name, lane in contract['jobs'].items()
-               if any(fnmatch.fnmatch(path, pattern) for pattern in lane_inputs(lane))}
+    path = os.path.normcase(path)
+    matchers = cached(('lane-matchers', id(contract)), lambda: _lane_matchers(contract))
+    matches = {name for name, match in matchers.items() if match(path)}
     if matches:
         return matches
-    if any(fnmatch.fnmatch(path, pattern) for pattern in contract.get('independentInputs', [])):
+    if _glob_matcher(tuple(contract.get('independentInputs', ())))(path):
         return set()
     return set(contract['jobs'])
 
@@ -164,8 +179,10 @@ def _unit_owners(path, lane, policy):
             (path.endswith(('_test.sql','.test.js','.test.mjs','_test.ts','_test.dart')) and path not in known_tests(policy))):
         return set(units)
     job = policy['jobs'][lane]
+    path = os.path.normcase(path)
+
     def matches_inputs(patterns):
-        return any(fnmatch.fnmatch(path, pattern) for pattern in patterns)
+        return _glob_matcher(tuple(patterns))(path)
 
     def group_owners(group):
         inputs = group['inputs']

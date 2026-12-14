@@ -1,6 +1,8 @@
 """CI input invalidation and trusted executed-check reuse boundaries."""
 from datetime import datetime, timedelta, timezone
+import fnmatch
 import hashlib
+import os
 import json
 import copy
 from pathlib import Path
@@ -19,6 +21,24 @@ POLICY = json.loads((ROOT / selection.POLICY).read_text())
 SHA = 'a' * 40
 BASE = 'b' * 40
 URL = 'https://github.com/fixture/repo/actions/runs/123'
+
+
+class GlobOwnershipTest(unittest.TestCase):
+    def test_compiled_groups_match_fnmatch(self):
+        groups = [(), ('',), ('a/?/[!x].js', 'a/**/x*.js', 'čísla/[0-9]', 'literal[[]')]
+        for lane in CONTRACT['jobs'].values():
+            groups.append(tuple(selection.lane_inputs(lane)))
+            groups.extend(tuple(group['inputs']) for group in lane.get('inputGroups', []))
+        groups.append(tuple(CONTRACT.get('independentInputs', [])))
+        groups.extend(tuple(step['inputs']) for step in CONTRACT['steps'].values() if 'inputs' in step)
+        paths = ['', 'a/b/y.js', 'a/b/x.js', 'a/b/c/x\n.js', 'a/B/Y.JS', 'a/b/y.js.extra',
+                 'čísla/5', 'literal[', 'unknown/path', '.github/workflows/test.yml']
+        paths.extend(entry.split(b'\t', 1)[1].decode() for entry in selection.tree('HEAD')[::101] if entry)
+        for patterns in groups:
+            match = selection._glob_matcher(patterns)
+            for path in paths:
+                self.assertEqual(bool(match(os.path.normcase(path))),
+                                 any(fnmatch.fnmatch(path, p) for p in patterns), (path, patterns))
 
 
 class CanonicalTranslationOwnershipTest(unittest.TestCase):
