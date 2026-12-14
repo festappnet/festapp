@@ -38,7 +38,7 @@ class AppConfig {
   static const bool isOwnProgramSupported = true;
   static const bool isNotificationsSupported = true;
   static const bool isWebNotificationsSupported = true;
-  static const String oneSignalAppId = '236d66f9-f665-49c8-aebb-fe4f857a1f4c';
+  static const String oneSignalAppId = '7837e2c3-6e5e-463c-9672-4db6c55888da';
   static const String oneSignalWebAppId = '236d66f9-f665-49c8-aebb-fe4f857a1f4c';
   static const String pushAppGeneration = 'absolventskyvelehrad_cutover_v2';
   static const String effectivePushAppGeneration = String.fromEnvironment(

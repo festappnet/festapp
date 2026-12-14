@@ -4,6 +4,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
+ search_hidden uuid; search_first uuid:=gen_random_uuid(); search_second uuid:=gen_random_uuid(); search_draft uuid:=gen_random_uuid(); first_org bigint; search_results jsonb;
  contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
@@ -21,6 +22,7 @@ BEGIN
  IF has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_search_mailboxes_internal(bigint,uuid,jsonb)','EXECUTE') OR
     has_table_privilege('authenticated','mail.webmail_items','SELECT') OR
     has_function_privilege('anon','public.webmail(text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'webmail ACL exposed'; END IF;
@@ -62,6 +64,8 @@ BEGIN
   msg:=public.webmail_receive(inbound);
   IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
     OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
+  IF idx=2 AND public.webmail('search_mailboxes',jsonb_build_object('organization',first_org,'query','Reply'))<>'[]'::jsonb
+   THEN RAISE EXCEPTION 'cross-organization search leaked'; END IF;
   IF idx=1 THEN
    SELECT id INTO STRICT push_id FROM public.log_notifications
    WHERE organization=org AND occasion IS NULL AND "to"=to_jsonb(person)
@@ -96,6 +100,30 @@ BEGIN
    IF selection->>'userId' IS DISTINCT FROM person::text OR jsonb_array_length(public.webmail('context')->'mailboxes')<>2
       OR public.webmail('admin',params)#>>'{mailboxes,1,members,0,email}' IS DISTINCT FROM member_email
     THEN RAISE EXCEPTION 'exact canonical login email grant'; END IF;
+   first_org:=org;
+   INSERT INTO mail.webmail_boxes(organization,name) VALUES(org,'Unshared search fixture') RETURNING id INTO search_hidden;
+   UPDATE mail.webmail_settings SET history_cutoff=now()-interval '30 days' WHERE organization=org;
+   INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,changed_at,content) VALUES
+    (box,search_first,search_first,'received','archive',now()-interval '60 days',
+     '{"subject":"Školení","text":"Výuka","bcc":["bladework@example.invalid"],"attachments":[]}'::jsonb),
+    (second_box,search_second,search_second,'received','inbox',now(),
+     '{"subject":"Program","text":"Školení týmu","attachments":[{"name":"Podklady-výuka.pdf"}]}'::jsonb),
+    (second_box,search_draft,search_draft,'draft','drafts',now(),
+     '{"subject":"Školení","text":"Soukromý koncept","attachments":[]}'::jsonb),
+    (search_hidden,search_second,search_second,'received','inbox',now(),
+     '{"subject":"Školení","text":"Nepřístupná zpráva","attachments":[]}'::jsonb);
+   search_results:=public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni'));
+   IF jsonb_array_length(search_results)<>2 OR search_results#>>'{0,mailboxId}' IS DISTINCT FROM second_box::text
+    OR search_results#>>'{1,mailboxId}' IS DISTINCT FROM box::text OR search_results->1->'bcc' IS DISTINCT FROM '[]'::jsonb
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','bladework'))<>'[]'::jsonb
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','vyuka','hasAttachments',true))#>>'{0,id}' IS DISTINCT FROM search_second::text
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'mailboxId',box,'query','skol'))#>>'{0,id}' IS DISTINCT FROM search_first::text
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','skoleni','limit',1,'offset',1))#>>'{0,id}' IS DISTINCT FROM search_first::text
+    OR public.webmail('search_mailboxes',jsonb_build_object('organization',org,'query','_'))<>'[]'::jsonb
+   THEN RAISE EXCEPTION 'mailbox search scope, ranking, filtering or result privacy'; END IF;
+   DELETE FROM mail.webmail_items WHERE (mailbox,id) IN ((box,search_first),(second_box,search_second),(second_box,search_draft));
+   DELETE FROM mail.webmail_boxes WHERE id=search_hidden;
+   UPDATE mail.webmail_settings SET history_cutoff=NULL WHERE organization=org;
    BEGIN
     PERFORM public.webmail('member',params||jsonb_build_object('email',member_email,'userId',gen_random_uuid()));
     RAISE EXCEPTION 'mismatched login and ID';

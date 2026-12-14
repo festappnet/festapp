@@ -1954,7 +1954,8 @@
         "web_client/tests/database/runtime_workspace.js",
         "web_client/tests/database/*_fixture.js",
         "test/fixtures/**",
-        "database/tests/buyer_email/**"
+        "database/tests/buyer_email/**",
+        "database/tests/emails/webmail_test.sql"
       ],
       "inputProjections": {
         "web_client/package.json": "package-version"
@@ -2267,7 +2268,8 @@
         "database/tests/order_item_terminology_test.sql",
         "database/tests/buyer_email/delivery_test.sql",
         "database/tests/buyer_email/capacity_test.sql",
-        "database/tests/buyer_email/payment_test.sql"
+        "database/tests/buyer_email/payment_test.sql",
+        "database/tests/emails/webmail_test.sql"
       ]
     },
     "seat-order-admin": {

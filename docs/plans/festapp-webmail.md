@@ -30,6 +30,12 @@ Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůst
 
 Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
 
+## Vyhledávání ve schránkách
+
+Výchozí rozsah zahrnuje všechny schránky aktuální organizace, ke kterým má uživatel přístup. Rozsah lze omezit na otevřenou schránku. Výsledek vždy ukáže adresu své schránky a otevře zprávu s jejími oprávněními. Návrat do seznamu zachová hledaný text, stránku i pozici v seznamu.
+
+PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá vážený fulltext pro předmět, hlavičky a prvních 120 000 znaků textu zprávy. Hledání ignoruje diakritiku a podporuje začátky slov. Pokud má organizace hranici ročníku, výsledky za touto hranicí jsou před staršími. V obou skupinách rozhoduje relevance, datum, ID zprávy a ID schránky. Obsah konceptů, spamu, koše a skryté kopie není ve výsledcích vyhledávání.
+
 ## Architektura
 
 Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový export obsluhuje konfigurované subdomény jednotlivých organizací, pro Absolventský Velehrad `mail.absolventskyvelehrad.cz`. Každá povolená větev nastaví `WEBMAIL_ORIGIN`, svou adresu přidá mezi vlastní domény Workeru a propojí ji s organizací a adresou aplikace v `LOGIN_ORGANIZATIONS`. Webmail určí organizaci z adresy a přímé přihlášení vede na existující přihlašovací obrazovku Festappu. Povolené metody včetně passkey, Googlu a vícefaktorového ověření určuje její stávající konfigurace. Po dokončení webmailu otevře tentýž build stávající Flutter aplikace v sekci Pošta přes systémový WebView na iOS a Androidu. Editor používá webovou komponentu s přístupem k DOM, schránce a souborům. Odkazy na schránky a vlákna budou stabilní a web poběží i v mobilním prohlížeči. [Expo pro web](https://docs.expo.dev/workflow/web/) · [Flutter WebView](https://pub.dev/packages/webview_flutter)
@@ -45,6 +51,8 @@ Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový e
 
 1. Po uložení nové příchozí zprávy vytvořit záznam pro stávající OneSignal doručování. Ověřit členství a předvolbu upozornění při zařazení i před odesláním. Při duplicitním doručení, importu, spamu a koši se upozornění nevytvoří. Nedostupnost push nesmí zablokovat doručení e-mailu.
 2. Vybrat jen zapnutá předplatná iOS a Android u správného OneSignal účtu v aplikaci dané organizace. Použít minimální verzi, která umí na klepnutí otevřít Poštu. Do oznámení vložit předmět a nejvýše 120 znaků z textové verze zprávy. Zobrazení náhledu na zamčené obrazovce se řídí nastavením telefonu.
+   Mobilní aplikace Velehradu využívají stávající OneSignal aplikaci `absolventskyvelehrad` (`7837e2c3-6e5e-463c-9672-4db6c55888da`) s aktivními kanály APNs a FCM. Webová konfigurace OneSignalu má vlastní ID.
+
 3. Po klepnutí načíst stejnou mobilní stránku Pošty. Aplikace ověří přihlášený účet a server ověří přístup ke schránce i zprávě. Zobrazit adresovanou zprávu ve vlákně a umožnit návrat do schránky. Ověřit spuštění ze zavřené aplikace, klepnutí při otevřené aplikaci a účet bez přístupu.
 4. Pro další podepsanou iOS verzi použít stabilní Xcode 27 a iOS SDK 27 nebo novější. Ověřit SDK a minimální iOS přímo v archivní aplikaci. Dosavadní cílový iOS 15.6 splňuje novou hranici Applu. Ověřit zpracování nové IPA v App Store Connect a ověřit, že Apple po doručení znovu nehlásí ITMS-90725.
 5. Po vydání pro Absolventský Velehrad poslat zkušební poštu do schránky s výslovným souhlasem vlastníka. Ověřit OneSignal, klepnutí na obou platformách, návrat do schránky a vypnutí oznámení pro adresáta.
