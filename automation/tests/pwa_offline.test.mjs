@@ -221,6 +221,10 @@ try {
       networkCalls++;
       if (url === 'https://app.test/') return new Response('<html>live organizers</html>');
       if (url.includes('/organizers-media/') || url.includes('/web-assets/landing-')) return new Response('streamed marketing');
+      if (['/login', '/login/'].includes(new URL(url, 'https://app.test').pathname)) {
+        assert.equal(options?.cache, 'no-store');
+        return new Response('online web login');
+      }
       if (['/resetPassword', '/reset-password'].includes(new URL(url, 'https://app.test').pathname.replace(/\/$/, ''))) {
         assert.equal(options?.cache, 'no-store');
         return new Response('online password reset');
@@ -562,7 +566,7 @@ try {
   // before the page fetched the script which reports its build version.
   // Restart the actual generated worker with the same durable CacheStorage.
   cachePutFails = false;
-  const restartingNavigation = new Request('https://app.test/login');
+  const restartingNavigation = new Request('https://app.test/csmostrava2026/news');
   Object.defineProperty(restartingNavigation, 'mode', { value: 'navigate' });
   await dispatchFetch(restartingNavigation, '', 'restart-before-bootstrap');
   vm.runInNewContext(worker, { ...context, self: { ...context.self } });
@@ -574,7 +578,7 @@ try {
     'service worker restart must not strand a cold Flutter page before its first version report');
   assert.equal(await afterRestart.text(), '{}');
 
-  const olderRestartClient = { id: 'restart-old-tab', url: 'https://app.test/login', postMessage() {} };
+  const olderRestartClient = { id: 'restart-old-tab', url: 'https://app.test/csmostrava2026/news', postMessage() {} };
   clientsById.set(olderRestartClient.id, olderRestartClient);
   await reportVersion(olderRestartClient, '1.2.3+3');
   vm.runInNewContext(worker, { ...context, self: { ...context.self } });
@@ -587,7 +591,7 @@ try {
 
   const resumeMessages = [];
   const resumeClient = {
-    id: 'resume-without-durable-report', url: 'https://app.test/login',
+    id: 'resume-without-durable-report', url: 'https://app.test/csmostrava2026/news',
     postMessage(message) {
       resumeMessages.push(message.type);
       if (message.type === 'FESTAPP_REPORT_VERSION') {
@@ -777,9 +781,19 @@ try {
     assert.equal(cachedPuts.some(url => url.includes(pathname)), false);
   }
 
+  for (const pathname of ['/login', '/login/']) {
+    const login = new Request('https://app.test' + pathname + '?redirect=%2Fevents');
+    Object.defineProperty(login, 'mode', { value: 'navigate' });
+    networkAvailable = false;
+    await assert.rejects(dispatchFetch(login), /offline/, 'login must never return the cached app shell');
+    networkAvailable = true;
+    assert.equal(await (await dispatchFetch(login)).text(), 'online web login');
+    assert.equal(cachedPuts.some(url => url.includes(pathname)), false);
+  }
+
   // Online account documents can outlive the worker that controls the tab.
   // Their immutable imports must follow the network document, not the old shell.
-  for (const pathname of ['/settings/connections', '/settings/mcp-connect', '/google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
+  for (const pathname of ['/login', '/login/', '/settings/connections', '/settings/mcp-connect', '/google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
     const client = {
       id: 'online-account-client', url: 'https://app.test' + pathname,
       postMessage: () => {},

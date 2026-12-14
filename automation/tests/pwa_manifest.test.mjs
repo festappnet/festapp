@@ -180,7 +180,7 @@ test(`offline handoff uses the selected main and recovery scripts (immutable she
     assert.ok(!entries.has('/main.dart.1.0.0-1.js'), 'public install must omit Flutter');
     context.fetch = async () => Response.json({version:'1.0.0+1',main:'main.dart.1.0.0-1.js'});
     let preparation, prepared;
-    handlers.message({data:{type:'FESTAPP_QUERY_BUILD_VERSION',runtime:'flutter'}, source:{id:'mobile',url:'https://app.test/login'},
+    handlers.message({data:{type:'FESTAPP_QUERY_BUILD_VERSION',runtime:'flutter'}, source:{id:'mobile',url:'https://app.test/unit/1003/edit'},
       ports:[{postMessage:value=>prepared=value}],waitUntil:value=>preparation=value});
     await preparation;
     assert.equal(prepared.ready,true);
@@ -191,7 +191,7 @@ test(`offline handoff uses the selected main and recovery scripts (immutable she
         respondWith: (promise) => { response = promise; } });
       return response;
     }
-    const navigation = new Request('https://app.test/login?redirect=/unit/1003/edit');
+    const navigation = new Request('https://app.test/unit/1003/edit');
     Object.defineProperty(navigation, 'mode', { value: 'navigate' });
     assert.equal(await (await fetchThroughWorker(navigation)).text(), 'flutter');
     assert.equal(await (await fetchThroughWorker(new Request(
