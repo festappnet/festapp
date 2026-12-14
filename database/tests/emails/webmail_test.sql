@@ -424,8 +424,18 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid
    AND folder='trash' AND trashed_at IS NULL AND deleted_at IS NULL)
    OR public.webmail_purge_batch()<>'[]'::jsonb THEN RAISE EXCEPTION 'import started trash expiry'; END IF;
+ IF (SELECT value->'hasImportedHistory' FROM jsonb_array_elements(public.webmail('context')->'mailboxes')
+       WHERE value->>'id'=box::text) IS DISTINCT FROM 'true'::jsonb
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"allMail":true}')->'rows')
+       WHERE value->>'subject'='Reply' AND value->>'folder'='sent')
+  OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"allMail":true}')->'rows')
+       WHERE value->>'folder' IN ('trash','spam','drafts','outbox'))
+ THEN RAISE EXCEPTION 'combined history excludes archived Sent or includes special folders'; END IF;
  payload:=params||jsonb_build_object('ids',jsonb_build_array(archived->>'id'));
  PERFORM public.webmail('update',payload||'{"folder":"archive"}');
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"allMail":true}')->'rows')
+      WHERE value->>'id'=archived->>'id' AND value->>'folder'='archive')
+ THEN RAISE EXCEPTION 'combined history omitted an archived original'; END IF;
  PERFORM public.webmail('update',payload||'{"folder":"trash"}');
  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid AND trashed_at IS NOT NULL)
    THEN RAISE EXCEPTION 'manual move did not start trash expiry'; END IF;
@@ -437,6 +447,22 @@ BEGIN
  PERFORM public.webmail('empty_trash',params);
  IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))
    THEN RAISE EXCEPTION 'empty trash did not remove archived item'; END IF;
+ -- Edition views must split on the exact boundary without changing imported state.
+ PERFORM public.webmail('configure',params||'{"historyCutoff":"2019-09-01T00:00:00Z"}');
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:current','folder','archive',
+  'digest',repeat('1',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('1',64)),
+  'subject','Current edition','read',false,'gmailLabels','[]'::jsonb,'date','2019-09-01T00:00:00Z'));
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
+       WHERE value->>'id'=archived->>'id' AND value->>'folder'='archive')
+  OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')
+       WHERE value->>'id'=archived->>'id')
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')
+       WHERE value->>'subject'='Reply' AND value->>'folder'='sent')
+ THEN RAISE EXCEPTION 'edition split lost current or older mail'; END IF;
+ PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(archived->>'id'),'folder','archive'));
+ IF EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
+      WHERE value->>'id'=archived->>'id')
+ THEN RAISE EXCEPTION 'explicit archive did not remove the imported message from Inbox'; END IF;
  IF (SELECT used_bytes FROM mail.webmail_boxes WHERE id=box) IS DISTINCT FROM
   ((SELECT sum(body_bytes+incoming_bytes) FROM mail.webmail_items WHERE mailbox=box AND purged_at IS NULL)
     +(SELECT sum((metadata->>'size')::bigint) FROM mail.webmail_uploads WHERE mailbox=box))::bigint

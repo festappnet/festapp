@@ -2,12 +2,20 @@ CREATE OR REPLACE FUNCTION public.webmail_box_internal(b mail.webmail_boxes,p_ac
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('id',b.id,'organization',b.organization,'name',b.name,'usedBytes',b.used_bytes,
   'address',(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND is_primary),
+  'hasImportedHistory',EXISTS(SELECT 1 FROM mail.webmail_workspace_imports r WHERE r.mailbox=b.id),
   'aliases',ARRAY(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND NOT is_primary ORDER BY address),
   'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
    WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
   'notify',m.notify,'signature',m.signature,'manage',m.manage,'labels',b.labels,'folders',b.folders,
   'rules',b.rules,'vacation',b.vacation)
  FROM mail.webmail_members m WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
+$$;
+CREATE OR REPLACE FUNCTION public.webmail_inbox_item(p_cutoff timestamptz, i mail.webmail_items)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+ SELECT (p_cutoff IS NULL OR i.changed_at>=p_cutoff) AND
+  (i.folder='inbox' OR (p_cutoff IS NOT NULL AND i.folder='archive' AND i.kind='received'
+   AND i.content->'archivedSource'='true' AND NOT i.workspace_folder_changed
+   AND NOT coalesce(i.content->'gmailLabels' ? 'Google Skupiny: čeká na moderaci',false)));
 $$;
 CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
@@ -41,4 +49,5 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  FROM summary s LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=p_actor;
 $$;
 REVOKE ALL ON FUNCTION public.webmail_box_internal(mail.webmail_boxes,uuid),
+ public.webmail_inbox_item(timestamptz,mail.webmail_items),
  public.webmail_item_internal(mail.webmail_items,uuid) FROM PUBLIC,anon,authenticated,service_role;

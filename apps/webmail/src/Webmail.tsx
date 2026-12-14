@@ -20,10 +20,14 @@ import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type Dra
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
-import { readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
+import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, mailboxOpeningFolder, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 
-const folders = () => [['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()], ['outbox', m.folderOutbox()],
-  ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()]] as const;
+const folders = (hasHistoryCutoff: boolean): [string, string][] => [
+  ['inbox', m.folderInbox()],
+  ...(hasHistoryCutoff ? [[OLDER_MAIL_FOLDER, m.folderOlderMail()] as [string, string]] : []),
+  [ALL_MAIL_FOLDER, m.folderAllMail()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
+  ['outbox', m.folderOutbox()], ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()],
+];
 const PAGE_SIZE = 50;
 const MESSAGE_REFRESH_MS = 15_000;
 const DELIVERY = new Map(Object.entries({
@@ -87,7 +91,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
   const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
-  const [position, setPosition] = useState<MailLocation>({ mailboxId: link.get('mailbox') || '', folder: 'inbox' });
+  const [position, setPosition] = useState<MailLocation>({ mailboxId: link.get('mailbox') || '', folder: '' });
   const { mailboxId, folder } = position;
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -186,8 +190,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       setOrganizationId(org?.id ?? null);
       const options = data.mailboxes.filter((item) => item.organization === org?.id);
       const saved = org?.enabled ? readMailLocation(userId, org.id) : null;
-      const standardFolders = folders().map(([name]) => name);
-      setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved));
+      const hasHistoryCutoff = Boolean(org?.historyCutoff);
+      const standardFolders = folders(hasHistoryCutoff).map(([name]) => name);
+      setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved, hasHistoryCutoff));
     } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
   });
 
@@ -196,7 +201,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     date.setDate(date.getDate() + 1);
     return date.toISOString();
   };
-  const listInput = { mailboxId, ...(query ? { query } : { folder }),
+  const listScope = query ? { query }
+    : folder === ALL_MAIL_FOLDER ? { allMail: true }
+    : folder === OLDER_MAIL_FOLDER ? { olderMail: true }
+    : { folder };
+  const listInput = { mailboxId, ...listScope,
     ...(filters.unread ? { unread: true } : {}), ...(filters.hasAttachments ? { hasAttachments: true } : {}),
     ...(filters.after ? { after: new Date(filters.after + 'T00:00:00').toISOString() } : {}),
     ...(filters.before ? { before: dayAfter(filters.before) } : {}),
@@ -266,9 +275,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     return () => { live = false; };
   }, [api, link, linkedMailboxId, organization?.enabled]);
 
-  function navigateFolder(next: string, nextMailboxId = mailboxId) {
+  function navigateFolder(next: string, nextMailboxId = mailboxId, explicitFolder = true) {
     if (next !== folder) setRows([]);
-    setPosition({ mailboxId: nextMailboxId, folder: next });
+    setPosition({ mailboxId: nextMailboxId, folder: next, explicitFolder });
     setView('mail'); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
     window.scrollTo(0, 0);
@@ -339,7 +348,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   function changeFilters(next: MessageFilterState) { setFilters(next); changePage(0); }
   function searchMail(event: FormEvent) { event.preventDefault(); setQuery(search.trim()); changePage(0); }
   const filtered = Boolean(query || filters.after || filters.before || filters.unread || filters.hasAttachments);
-  const folderLabels = new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
+  const folderLabels = new Map<string, string>([...folders(Boolean(organization?.historyCutoff)), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const mailboxRows = rows.filter((item) => item.mailboxId === mailboxId);
   const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
@@ -350,9 +359,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   return <div className="desk">
     <header className="topbar" inert={modalCompose || undefined}><MailBrandLabel />
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('inbox', ''); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
+        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', '', false); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
-          unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
+          unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder(mailboxOpeningFolder(mailboxes.find((item) => item.id === id), Boolean(organization?.historyCutoff)), id, false)} />
       </div>}
       <form className="search" onSubmit={searchMail}>
       <input type="search" placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
@@ -390,7 +399,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           {mailboxRows.length > 0 && <div className="actions bulk"><label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>
             {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button><button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
-              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{[...folderLabels].filter(([key]) => !['drafts', 'outbox', 'sent'].includes(key)).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
+              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{[...folderLabels].filter(([key]) => ![ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, 'drafts', 'outbox', 'sent'].includes(key)).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
               {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
                 const label = event.target.value;
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
