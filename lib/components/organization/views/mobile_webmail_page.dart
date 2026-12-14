@@ -7,6 +7,7 @@ import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:fstapp/services/webmail_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -51,6 +52,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   Uri? _document;
   bool _failed = false;
   bool _downloading = false;
+  String _colorMode = 'auto';
 
   bool get _sameSession =>
       mounted &&
@@ -66,6 +68,12 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       if (!_sameSession) _closeDocument();
     }, onError: (Object _) => _closeDocument());
     unawaited(_open());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _colorMode = webmailColorMode(context);
   }
 
   Future<bool> _hasMailbox() => DbOrganizations.hasWebmailMailbox(
@@ -110,6 +118,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           'festapp': '1',
           'mobile': widget.platform,
           'organization': widget.organization.toString(),
+          'theme': _colorMode,
           if (widget.mailboxId != null) 'mailbox': widget.mailboxId!,
           if (widget.messageId != null) 'message': widget.messageId!,
           if (widget.reply &&
@@ -229,6 +238,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           final response = jsonEncode({
             'nonce': nonce,
             'accessToken': session.accessToken,
+            'colorMode': _colorMode,
           });
           // Evaluate only in the trusted main document. A channel message may
           // come from an iframe, so never return credentials to the caller.

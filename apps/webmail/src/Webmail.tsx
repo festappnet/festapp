@@ -15,7 +15,8 @@ import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
-import { mailTheme } from './theme';
+import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
+import { MailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
@@ -24,12 +25,10 @@ import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertS
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
-import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, mailboxOpeningFolder, readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
+import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 
-const folders = (hasHistoryCutoff: boolean): [string, string][] => [
-  ['inbox', m.folderInbox()],
-  ...(hasHistoryCutoff ? [[OLDER_MAIL_FOLDER, m.folderOlderMail()] as [string, string]] : []),
-  [ALL_MAIL_FOLDER, m.folderAllMail()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
+const folders = (): [string, string][] => [
+  ['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
   ['outbox', m.folderOutbox()], ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()],
 ];
 const PAGE_SIZE = 50;
@@ -96,7 +95,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [query, setQuery] = useState('');
   const [searchScope, setSearchScope] = useState<'all' | 'current'>('all');
   const [draftOwner, setDraftOwner] = useState('');
-  const [filters, setFilters] = useState(clearMessageFilters);
+  const [filterFields, setFilters] = useState(clearMessageFilters);
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Message[]>([]);
   const [unread, setUnread] = useState<{ organization: number | null; counts?: ReadonlyMap<string, number>; unavailable?: boolean }>();
@@ -187,6 +186,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [readerOpen, readerMailboxId, view, link, selected]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
+  const historyCutoff = organization?.historyCutoff;
+  const edition = historyCutoff ? position.edition : undefined;
+  const filters = useMemo(() => ({ ...filterFields, edition }), [filterFields, edition]);
   useEffect(() => {
     if (context && view === 'admin' && !organization?.admin) setView('mail');
   }, [context, view, organization?.admin]);
@@ -264,7 +266,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }, [drafts, draftOwner, savedWorkspace.owner, unresolvedDrafts, userId]);
 
   const searchAccess = globalSearch ? [...byId.keys()].sort().join(',') : '';
-  const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters]);
+  const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters, historyCutoff]);
   const currentNavigation = useRef(navigation);
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
@@ -284,12 +286,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       const matchingOrganization = data.organizations.find((item) => item.id === wantedOrganization);
       if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
       const org = matchingOrganization ?? data.organizations.at(0);
-      if (organizationId !== null && org?.id !== organizationId) navigateFolder('', '', false);
+      if (organizationId !== null && org?.id !== organizationId) navigateFolder('', '');
       setOrganizationId(org?.id ?? null);
       const options = data.mailboxes.filter((item) => item.organization === org?.id);
       const saved = org?.enabled ? readMailLocation(userId, org.id) : null;
       const hasHistoryCutoff = Boolean(org?.historyCutoff);
-      const standardFolders = folders(hasHistoryCutoff).map(([name]) => name);
+      const standardFolders = folders().map(([name]) => name);
       setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved, hasHistoryCutoff));
     } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
   });
@@ -299,14 +301,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     date.setDate(date.getDate() + 1);
     return date.toISOString();
   };
-  const listScope = query ? { organization: organizationId, query }
-    : folder === ALL_MAIL_FOLDER ? { allMail: true }
-    : folder === OLDER_MAIL_FOLDER ? { olderMail: true }
-    : { folder };
+  const listScope = query ? { organization: organizationId, query } : { folder };
+  const after = edition === 'current' ? historyCutoff : filters.after && new Date(filters.after + 'T00:00:00').toISOString();
+  const before = edition === 'previous' ? historyCutoff : filters.before && dayAfter(filters.before);
   const listInput = { ...(globalSearch ? {} : { mailboxId }), ...listScope,
     ...(filters.unread ? { unread: true } : {}), ...(filters.hasAttachments ? { hasAttachments: true } : {}),
-    ...(filters.after ? { after: new Date(filters.after + 'T00:00:00').toISOString() } : {}),
-    ...(filters.before ? { before: dayAfter(filters.before) } : {}),
+    ...(after ? { after } : {}), ...(before ? { before } : {}),
     offset: page * PAGE_SIZE, limit: PAGE_SIZE + 1 };
 
   function applyRows(messages: Message[]) {
@@ -403,11 +403,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     return () => { live = false; };
   }, [api, link, linkedMailboxId, organization?.enabled]);
 
-  function navigateFolder(next: string, nextMailboxId = mailboxId, explicitFolder = true) {
+  function navigateFolder(next: string, nextMailboxId = mailboxId) {
     ++openSequence.current;
     setDraftOwner('');
     if (next !== folder) setRows([]);
-    setPosition({ mailboxId: nextMailboxId, folder: next, explicitFolder });
+    setPosition({ mailboxId: nextMailboxId, folder: next });
     setView('mail'); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
     workspace.current?.scrollTo(0, 0);
@@ -536,16 +536,20 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       slot?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) .tiptap')?.focus();
     }
   }
-  function changeFilters(next: MessageFilterState) { setFilters(next); changePage(0); }
+  function changeFilters({ edition, ...next }: MessageFilterState) {
+    setFilters(next);
+    setPosition((previous) => previous.edition === edition ? previous : { ...previous, edition });
+    changePage(0);
+  }
   function searchMail(event: FormEvent) { event.preventDefault(); setView('mail'); setError(); setQuery(search.trim()); changePage(0); }
-  const filtered = Boolean(query || filters.after || filters.before || filters.unread || filters.hasAttachments);
-  const labelsFor = (mailbox?: Mailbox) => new Map<string, string>([...folders(Boolean(organization?.historyCutoff)), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
+  const filtered = Boolean(query || after || before || filters.unread || filters.hasAttachments);
+  const labelsFor = (mailbox?: Mailbox) => new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const folderLabels = labelsFor(mailbox);
   const mailboxRows = rows.filter((item) => globalSearch ? byId.has(item.mailboxId) : item.mailboxId === mailboxId);
   const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && !query && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
   const selectedIds = checked.filter((id) => rowIds.includes(id));
-  const moveFolders = [...labelsFor(readerMailbox)].filter(([key]) => ![ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, 'drafts', 'outbox', 'sent'].includes(key));
+  const moveFolders = [...labelsFor(readerMailbox)].filter(([key]) => !['drafts', 'outbox', 'sent'].includes(key));
   const canSend = Boolean(mailbox?.sendAs.length);
   const noticeTenant = configuredOrganizations.find(({ id }) => id === organizationId);
   const preferredNoticeSender = noticeTenant?.mailboxNoticeSender;
@@ -558,9 +562,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
       </button> : <MailBrandLabel />}
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', '', false); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
+        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', ''); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
-          unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder(mailboxOpeningFolder(mailboxes.find((item) => item.id === id), Boolean(organization?.historyCutoff)), id, false)} />
+          unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
       <form role="search" className="search" data-searching={Boolean(query || search) || undefined} onSubmit={searchMail}>
       <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
@@ -604,7 +608,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           : <p>{m.askForMailbox()}</p>)}</section> :
       (!readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div></header>
-          <MessageFilters filters={filters} change={changeFilters} />
+          <MessageFilters filters={filters} change={changeFilters} editions={Boolean(historyCutoff)} />
           {((!globalSearch && mailboxRows.length > 0) || hasMore || page > 0) && <div className="actions bulk">
             {!globalSearch && mailboxRows.length > 0 && <label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>}
             {mailboxRows.length > 0 && folder === 'trash' && !filtered && mailbox.manage && <button type="button" className="quiet" onClick={() => {
@@ -748,10 +752,16 @@ export default function Webmail() {
 
 function MailSession() {
   const [callback] = useState(takeGoogleCallback);
+  const [colorMode, setColorMode] = useState(() => readMailColorMode(new URLSearchParams(location.search).get('theme')) ?? 'auto');
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
   const brand = connection?.tenant?.brandName || m.brand();
   useEffect(() => { document.title = brand; }, [brand]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.mailColorMode = colorMode;
+    return () => { delete root.dataset.mailColorMode; };
+  }, [colorMode]);
   useEffect(() => {
     let live = true;
     const fromFestapp = Boolean(mobileFestapp()) || new URLSearchParams(location.search).get('festapp') === '1';
@@ -771,9 +781,10 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
-    ? <FestappMailSession connection={connection} organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
-    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
+  return <MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
+    ? <FestappMailSession connection={connection} setColorMode={setColorMode}
+        organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
+    : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider></MailAppearance.Provider>;
 }
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
@@ -781,9 +792,11 @@ function SessionStatus({ message, action, activate }: { message: string; action?
     {action && <button onClick={activate}>{action}</button>}</div></main>;
 }
 
-function FestappMailSession({ connection, organization }: { connection: Connection; organization: number }) {
+function FestappMailSession({ connection, organization, setColorMode }: {
+  connection: Connection; organization: number; setColorMode: (mode: MailColorMode) => void;
+}) {
   const mobile = mobileFestapp();
-  const relay = useMemo(() => festappSession(connection.organizations, organization), [connection, organization]);
+  const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode), [connection, organization, setColorMode]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const api = useMemo(() => {
@@ -822,6 +835,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
   function exitFestappSession() {
     const here = new URL(location.href);
     here.searchParams.delete('festapp');
+    here.searchParams.delete('theme');
     location.replace(here.toString());
   }
 

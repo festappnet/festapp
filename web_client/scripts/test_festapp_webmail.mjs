@@ -82,6 +82,7 @@ const googleCode = 'a'.repeat(43);
 const googleContinuation = 'b'.repeat(43);
 const passkeyCode = 'c'.repeat(43);
 const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
+const editionCutoff = '2026-08-31T22:00:00Z';
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
@@ -97,9 +98,15 @@ async function assertReaderFooter(page, { disabled = false } = {}) {
       ? document.querySelector('.compose-dock').getBoundingClientRect().top : window.innerHeight;
     const rect = bar.getBoundingClientRect();
     const workspace = document.querySelector('.workspace').getBoundingClientRect();
-    return { gap: bottom - rect.bottom, overlap: workspace.bottom - rect.top, visible: workspace.height };
+    const first = bar.querySelector('[data-action="reply"]').getBoundingClientRect();
+    const last = bar.querySelector('[data-action="forward"]').getBoundingClientRect();
+    return { gap: bottom - rect.bottom, overlap: workspace.bottom - rect.top, visible: workspace.height,
+      sameRow: Math.abs(first.top - last.top) <= 1, occupied: (last.right - first.left) / rect.width };
   });
   assert.ok(Math.abs(geometry.gap) <= 1 && geometry.overlap <= 1 && geometry.visible > 0, JSON.stringify(geometry));
+  assert.ok(geometry.sameRow, JSON.stringify(geometry));
+  if (page.viewportSize().width <= 700) assert.ok(geometry.occupied > .9, 'mobile actions fill the footer');
+  if (page.viewportSize().width >= 1200) assert.ok(geometry.occupied < .6, 'desktop actions stay compact');
   for (const name of ['Odpovědět', 'Přeposlat']) {
     const action = footer.getByRole('button', { name, exact: true });
     assert.equal(await action.isDisabled(), disabled);
@@ -137,6 +144,7 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
     if (pathname === '/mail-api/config') return json(response, { url: loopback(server), anonKey: 'fixture', organizations: [{ id: 8, name: 'Velehrad', appOrigin: loopback(festappSource), timeZone: 'Europe/Prague', ...(dedicatedOrigin ? { mailOrigin: loopback(server), palette: tenantPalette, brandName: 'AV pošta' } : {}) }] });
+    if (pathname === '/mail-api/app-version') return json(response, { version: '0.20.732+1336' });
     if (pathname === '/functions/v1/google-auth-start') {
       if (request.method === 'GET') {
         if (url.searchParams.get('attempt') !== googleAttempt) return json(response, {}, 400);
@@ -237,7 +245,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -250,7 +258,14 @@ const server = createServer(async (request, response) => {
         )));
       }
       if (action === 'admin') return json(response, { domains: [], mailboxes: [first, second].map((item) => ({ ...item, members: [] })) });
-      if (action === 'organization_users') return json(response, data.query === user.id ? [ownUser] : [assignedUser]);
+      if (action === 'organization_users') {
+        assert.equal(data.organization, 8);
+        const directory = [assignedUser, ownUser, ...Array.from({ length: 29 }, (_, index) => ({
+          userId: `test-${index}`, name: `Tomáš Nový ${index + 1}`, email: `tomas${index + 1}@example.org`, mailboxes: [],
+        }))].filter((row) => !data.query || row.userId === data.query || row.email === data.query);
+        const offset = data.offset ?? 0;
+        return json(response, directory.slice(offset, offset + data.limit).map((row) => ({ ...row, total: directory.length })));
+      }
       if (action === 'user_mailboxes') {
         if (data.userId !== memberId || data.organization !== 8 || data.expectedRevision !== assignedUser.revision) return json(response, { error: 'wrong_scope_or_revision' }, 409);
         assignedUser = { ...assignedUser, revision: `${assignedUser.revision}-next`,
@@ -477,6 +492,20 @@ try {
     page.off('request', recordPeriod);
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.getByRole('button', { name: 'Veškerá pošta', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Minulé ročníky', exact: true }).count(), 0);
+    await periodToggle.click();
+    const previousEdition = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.before === editionCutoff);
+    await period.getByRole('button', { name: 'Minulé ročníky', exact: true }).click();
+    assert.equal((await previousEdition).postDataJSON().p_data.folder, 'inbox');
+    assert.equal(await periodToggle.innerText(), 'Minulé ročníky');
+    await periodToggle.click();
+    const currentEdition = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.after === editionCutoff);
+    await period.getByRole('button', { name: 'Aktuální ročník', exact: true }).click();
+    assert.equal((await currentEdition).postDataJSON().p_data.folder, 'inbox');
+    await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
 
     newMail = Array.from({ length: 42 }, (_, index) => ({
       ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [], cc: [],
@@ -1234,6 +1263,17 @@ try {
     const row = page.getByRole('row').filter({ hasText: 'Jana Nováková' });
     await row.waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-sprava-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const directory = page.locator('.user-mailboxes');
+    await directory.getByText('Uživatelé 1-30 z 31').waitFor();
+    assert.equal(await directory.locator('tbody tr').count(), 30);
+    await directory.getByRole('button', { name: 'Další', exact: true }).first().click();
+    await directory.getByText('Uživatelé 31-31 z 31').waitFor();
+    await directory.getByText('Tomáš Nový 29', { exact: true }).waitFor();
+    await directory.getByRole('searchbox').fill(assignedUser.email);
+    await directory.getByRole('button', { name: 'Hledat', exact: true }).click();
+    await directory.getByText('Uživatelé 1-1 z 1').waitFor();
+    await directory.getByRole('button', { name: 'Zrušit hledání' }).click();
+    await directory.getByText('Uživatelé 1-30 z 31').waitFor();
     await page.getByRole('button', { name: 'Přidat všechny schránky sobě' }).click();
     const selfEditor = page.locator('.grant-editor');
     await selfEditor.getByRole('heading', { name: /Petr Dvořák/ }).waitFor();
@@ -1252,6 +1292,8 @@ try {
     assert.equal(await assigned.getByLabel(`Odesílat jako ${second.address}`).isChecked(), true);
     await page.getByRole('button', { name: 'Uložit oprávnění' }).click();
     await row.getByText(second.address, { exact: true }).waitFor();
+    await row.getByText('Má přístup', { exact: true }).waitFor();
+    assert.equal(await directory.getByText('Má přístup', { exact: true }).count(), 1);
     assert.deepEqual(new Set(assignedUser.mailboxes.map((item) => item.id)), new Set([first.id, second.id]));
     assert.deepEqual(assignedUser.mailboxes.find((item) => item.id === second.id).sendAs, [second.address]);
     assert.deepEqual(failures, []);
@@ -1321,6 +1363,7 @@ try {
     window.addEventListener('message', (event) => {
       if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
       popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
+        colorMode: document.documentElement.dataset.appTheme ?? 'dark',
         accessToken: document.querySelector('[data-logout]') ? undefined : accessToken }, mail);
     });
   }, { mail: loopback(server), accessToken: token });
@@ -1331,6 +1374,21 @@ try {
   await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
+  await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
+  await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
+  await mail.getByRole('button', { name: /Podklady k programu/ }).click();
+  const darkMessage = mail.frameLocator('.mail-body');
+  await darkMessage.locator('meta[name="color-scheme"][content="dark"]').waitFor({ state: 'attached' });
+  assert.equal(await darkMessage.locator('html').evaluate((root) => getComputedStyle(root).colorScheme), 'dark');
+  await mail.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+  await mail.getByText('0.20.732+1336', { exact: true }).waitFor();
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
+  await mail.getByRole('menuitemradio', { name: /Registrace/ }).click();
+  await source.evaluate(() => { document.documentElement.dataset.appTheme = 'light'; });
+  await mail.reload();
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
+  await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
   if (screenshotDir) {
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
     const mailSwitcher = mail.getByRole('button', { name: 'Schránka', exact: true });

@@ -1,5 +1,6 @@
 import type { LoginOrganization } from './api';
 import { mobileFestapp, postToMobile } from './mobileFestapp';
+import { readMailColorMode, type MailColorMode } from './theme';
 
 const REQUEST = 'festapp-mail:token-request';
 const RESPONSE = 'festapp-mail:token';
@@ -24,7 +25,7 @@ function tokenIdentity(token: string) {
   return null;
 }
 
-export function festappSession(organizations: LoginOrganization[], organization: number) {
+export function festappSession(organizations: LoginOrganization[], organization: number, setColorMode: (mode: MailColorMode) => void) {
   const app = organizations.find((entry) => entry.id === organization);
   const mobile = mobileFestapp();
   const origin = app?.appOrigin && exactAppOrigin(app.appOrigin);
@@ -38,18 +39,22 @@ export function festappSession(organizations: LoginOrganization[], organization:
     pending = new Promise<string>((resolve, reject) => {
       const nonce = crypto.randomUUID();
       const timer = window.setTimeout(() => finish(), 6000);
-      function finish(token?: string) {
+      function finish(token?: string, colorMode?: MailColorMode) {
         window.clearTimeout(timer);
         window.removeEventListener('message', receive);
         window.removeEventListener('festapp-mail:mobile-token', receiveMobile);
         const nextIdentity = token && tokenIdentity(token);
         if (!token || !nextIdentity || (identity && identity !== nextIdentity)) reject(new Error('festapp_session_unavailable'));
-        else { identity = nextIdentity; resolve(token); }
+        else {
+          identity = nextIdentity;
+          if (colorMode) setColorMode(colorMode);
+          resolve(token);
+        }
       }
-      function accept(data: { nonce?: unknown; accessToken?: unknown } | null) {
+      function accept(data: { nonce?: unknown; accessToken?: unknown; colorMode?: unknown } | null) {
         if (data?.nonce !== nonce) return;
         const token = data.accessToken;
-        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined);
+        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined, readMailColorMode(data.colorMode));
       }
       function receive(event: MessageEvent) {
         if (event.origin === origin && event.source === opener && event.data?.type === RESPONSE) accept(event.data);

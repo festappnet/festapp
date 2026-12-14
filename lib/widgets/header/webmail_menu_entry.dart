@@ -8,6 +8,7 @@ import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
 import 'package:fstapp/services/webmail_browser.dart';
+import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -115,7 +116,11 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
         final navigator = Navigator.of(context, rootNavigator: true);
         final platform = WebmailMenuEntry.mobilePlatform;
         if (platform == null) {
-          openWebmail(widget.organization, userId: widget.userId);
+          openWebmail(
+            widget.organization,
+            userId: widget.userId,
+            colorMode: webmailColorMode(context),
+          );
         }
         Navigator.pop(context);
         if (platform != null) {
