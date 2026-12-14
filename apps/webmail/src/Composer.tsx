@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { MailIcon } from './MailIcon';
 import { mailStorage } from './mobileFestapp';
 import { openDraftRecoverySlot } from './draftRecoverySlot';
 import { MailError, useNotice } from './notice';
@@ -7,7 +8,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
@@ -32,7 +33,7 @@ type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
 type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
-  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
+  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message) => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
   markPersisted: () => void;
   inlineSlot: RefObject<HTMLDivElement | null>; draftTray: RefObject<HTMLDivElement | null>;
@@ -132,7 +133,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const restore = useRef<HTMLButtonElement>(null);
   const lastBodyFocus = useRef<HTMLElement | null>(null);
   const minimized = mode === 'minimized';
-  const inline = mode === 'inline';
+  // The saved mode belongs to the conversation. Only the portal placement changes on phones.
+  const inline = mode === 'inline' && !mobile;
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   // Keep the portal destination stable so moving a reply preserves the editor,
   // its undo stack, pending uploads and the single autosave lifecycle.
@@ -421,11 +423,11 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
-      await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
+      const submitted = await api.call<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
       try { recovery.clear(); } catch { /* The send is durable. */ }
-      close();
+      close(submitted);
     } catch (reason) { reportError(reason); }
     finally { terminal.current = null; setSending(false); }
   }
@@ -577,15 +579,17 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     if (restoreFocus) scheduleToggle.current?.focus();
   }
 
-  return createPortal(<section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId} onKeyDown={(event) => {
-      if (event.key === 'Escape' && !minimized && !event.defaultPrevented && !event.nativeEvent.isComposing) {
-        event.preventDefault();
-        if (confirmingDiscard) cancelDiscard();
-        else if (scheduleOpen) {
-          if (!sending) closeSchedule(true);
-        } else if (!discarding) minimize();
-      }
-    }}>
+  function handleEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || minimized || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (confirmingDiscard) cancelDiscard();
+    else if (scheduleOpen) {
+      if (!sending) closeSchedule(true);
+    } else if (!discarding) minimize();
+  }
+
+  return createPortal(<section className={`draft-window ${mode}`} hidden={!visible} aria-labelledby={headingId}
+    onKeyDown={handleEscape}>
   <form className="composer panel" onSubmit={submit} onFocusCapture={(event) => {
     if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
         event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
@@ -605,7 +609,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           <path d="m7 14 5-5 5 5" />
         </svg>
       </button> :
-        <h2 id={headingId} ref={heading} tabIndex={-1} className={inline ? 'mail-sr-only' : undefined}>{title}</h2>}
+        <h2 id={headingId} ref={heading} tabIndex={-1} className={inline || mobile ? 'mail-sr-only' : undefined}>{title}</h2>}
       {inline && <button type="button" className="quiet inline-reply-addresses"
         aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={envelopeRequired}
         onClick={() => {
@@ -623,7 +627,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         {!inline && !minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
           aria-controls={bodyId} aria-expanded={true} disabled={confirmingDiscard || discarding} onClick={minimize}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-            <path d="M6 17h12" />
+            <path d={mobile ? "M20 12H4m7-7-7 7 7 7" : "M6 17h12"} />
           </svg>
         </button>}
         {inline && <button type="button" className="quiet pop-out-reply" onClick={() => modeChanged('docked')}
@@ -685,7 +689,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         }}>{m.link()}</button>
         <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
       </div>
-      <EditorContent editor={editor} className="editor-content" />
+      {/* Handle Escape before the rich-text keymap consumes it. Recipient menus still dismiss first. */}
+      <EditorContent editor={editor} className="editor-content" onKeyDownCapture={handleEscape} />
     </div>
     {parts.quote && <details className="reply-quote" onToggle={(event) => {
       if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
@@ -730,7 +735,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           <div className="compose-send-group">
             <button type={scheduled ? 'button' : 'submit'} className="primary compose-send" disabled={sendDisabled || scheduleOpen}
               aria-describedby={showScheduleSummary ? `${scheduleId}-summary` : undefined}
-              onClick={scheduled ? () => setScheduleOpen(true) : undefined}>{scheduled ? m.scheduleReview() : m.send()}</button>
+              aria-label={scheduled ? m.scheduleReview() : m.send()}
+              onClick={scheduled ? () => setScheduleOpen(true) : undefined}>
+              {mobile ? <MailIcon name={scheduled ? 'calendar' : 'send'} /> : scheduled ? m.scheduleReview() : m.send()}
+            </button>
             <button ref={scheduleToggle} type="button" className="primary compose-schedule-toggle" aria-label={m.sendLater()} title={m.sendLater()}
               aria-expanded={scheduleOpen} aria-controls={scheduleOpen || scheduled ? scheduleId : undefined}
               disabled={fieldsDisabled} onClick={() => {

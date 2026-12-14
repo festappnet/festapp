@@ -5,8 +5,8 @@ import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
 
 function Action({ icon, label, labeled, ...props }: ComponentProps<'button'> & { icon: MailIconName; label: string; labeled?: boolean }) {
-  return <button type="button" className="reader-action" aria-label={label} title={label} {...props}>
-    <MailIcon name={icon} filled={props['aria-pressed'] === true} />{labeled && label}
+  return <button type="button" className="reader-action" data-action={icon} aria-label={label} title={label} {...props}>
+    <MailIcon name={icon} filled={props['aria-pressed'] === true} />{labeled && <span>{label}</span>}
   </button>;
 }
 
@@ -89,7 +89,7 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
   </header>;
 }
 
-function initials(from: string) {
+export function initials(from: string) {
   const words = from.split(/[<@]/u)[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return words.slice(0, 2).map((word) => Array.from(word)[0]).join('').toLocaleUpperCase() || '@';
 }

@@ -21,6 +21,16 @@ export function changeDraftMode(windows: DraftWindow[], key: string, mode: Draft
   });
 }
 
+// Match the thread RPC's newest-first order. A poll can already have seen
+// either the hidden draft or a newer delivery status for the same item.
+export function insertSubmittedReply(thread: Message[], reply: Message) {
+  if (!reply.threadId || !reply.replyToId || !thread.some((mail) => mail.id === reply.replyToId &&
+    mail.mailboxId === reply.mailboxId && mail.threadId === reply.threadId)) return thread;
+  const prior = thread.find((mail) => mail.id === reply.id);
+  if (prior && prior.status !== 'draft') return thread;
+  return [reply, ...thread.filter((mail) => mail.id !== reply.id)];
+}
+
 // A reply stays mounted in the tray while its conversation is closed.
 export function draftPlacement(window: DraftWindow, thread: Message[]) {
   const { initial, mode, restoreMode } = window;

@@ -11,14 +11,15 @@ import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Comp
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, textMarkup } from './markup';
-import { MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
+import { MailIcon } from './MailIcon';
+import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
-import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
+import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
@@ -39,10 +40,15 @@ const DELIVERY = new Map(Object.entries({
   bounced: m.deliveryBounced, partial: m.deliveryPartial, scheduled: m.deliveryScheduled, suppressed: m.deliverySuppressed,
 }));
 
-function date(value?: string) {
+function date(value?: string, compact = false) {
   if (!value) return '';
   const timestamp = new Date(value);
-  return Number.isNaN(timestamp.valueOf()) ? '' : new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+  if (Number.isNaN(timestamp.valueOf())) return '';
+  const now = new Date();
+  const options: Intl.DateTimeFormatOptions = !compact ? { dateStyle: 'medium', timeStyle: 'short' }
+    : timestamp.toDateString() === now.toDateString() ? { timeStyle: 'short' }
+    : { day: 'numeric', month: 'short', year: timestamp.getFullYear() === now.getFullYear() ? undefined : 'numeric' };
+  return new Intl.DateTimeFormat(getLocale(), options).format(timestamp);
 }
 
 function messageButton(pane: HTMLElement, mailboxId: string, id: string) {
@@ -198,7 +204,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const placedDrafts = drafts.map((draft) => ({ ...draft, ...draftPlacement(draft, view === 'mail' ? mailboxThread : []) }));
   const activeWindow = placedDrafts.find(({ initial, mode }) => initial.mailboxId === composerMailboxId && mode !== 'minimized');
   const modalCompose = Boolean(activeWindow && authorizedDrafts?.some(({ id }) => id === activeWindow.initial.mailboxId)
-    && activeWindow.mode !== 'inline' && (mobile || activeWindow.mode === 'expanded'));
+    && (mobile || activeWindow.mode === 'expanded'));
   const activeKey = activeWindow ? draftKey(activeWindow.initial) : '';
   const modalTitleId = useId();
   const inboxUnreadId = useId();
@@ -364,7 +370,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const readerMessageId = readerThreadId ? undefined : readerMessage?.id;
   const readerScope = useMemo(() => readerThreadId || readerMessageId ? {} : null,
     [api, readerMailboxId, readerThreadId, readerMessageId]);
-  useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
+  const currentReader = useRef(readerScope);
+  useLayoutEffect(() => { currentReader.current = readerScope; }, [readerScope]);
+  const refreshThread = useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
     try {
       const messages = readerThreadId
         ? await api.call<Message[]>('thread', { mailboxId: readerMailboxId, threadId: readerThreadId }, signal)
@@ -522,7 +530,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     const existing = drafts.find(({ initial, replyAction }) => replyAction === mode &&
       initial.mailboxId === owner.id && initial.replyToId === mail.id);
     compose(existing?.initial ?? replyDraft(owner, mail, mode), mode);
-    if (existing && existing.mode !== 'minimized') {
+    if (!mobile && existing && existing.mode !== 'minimized') {
       const slot = existing.mode === 'inline' ? inlineSlot.current : draftTray.current;
       if (existing.mode === 'inline') slot?.scrollIntoView({ block: 'nearest' });
       slot?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) .tiptap')?.focus();
@@ -554,7 +562,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder(mailboxOpeningFolder(mailboxes.find((item) => item.id === id), Boolean(organization?.historyCutoff)), id, false)} />
       </div>}
-      <form role="search" className="search" onSubmit={searchMail}>
+      <form role="search" className="search" data-searching={Boolean(query || search) || undefined} onSubmit={searchMail}>
       <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
       {mailboxes.length > 1 && <select aria-label={m.searchScope()} value={searchScope} onChange={(event) => {
         setSearchScope(event.target.value === 'all' ? 'all' : 'current');
@@ -563,9 +571,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         <option value="all">{m.allMailboxes()}</option>
         <option value="current">{m.currentMailbox()}</option>
       </select>}
-      <button disabled={!mailbox}>{m.search()}</button>
+      <button disabled={!mailbox} aria-label={m.search()}><MailIcon name="search" /><span>{m.search()}</span></button>
       {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
-    </form><div className="actions"><button ref={foldersButton} className="mobile-only" aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button>
+    </form><div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
         appOrigin={mobileFestapp() ? undefined : configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} inApp={Boolean(mobileFestapp())} signOut={signOut} />
     </div></header>
@@ -575,7 +583,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         foldersButton.current?.focus();
       }
     }} className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()} inert={modalCompose || undefined}>
-      {canSend && mailbox && <button ref={composeButton} className="primary new-mail" onClick={() => { compose(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
+      {canSend && mailbox && <button ref={composeButton} className="primary new-mail" onClick={() => { compose(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}><MailIcon name="compose" />{m.compose()}</button>}
       {mailbox && <nav>{[...folderLabels].map(([value, name]) => <button key={value} className="folder-option"
         aria-current={folder === value && view === 'mail' ? 'page' : undefined} aria-label={value === 'inbox' ? name : undefined}
         aria-describedby={value === 'inbox' ? inboxUnreadId : undefined} onClick={() => navigateFolder(value)}>{name}
@@ -628,10 +636,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             {mailboxRows.map((row) => {
               const correspondent = row.folder === 'sent' ? row.to.join(', ') : row.from;
               return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={`${row.mailboxId}/${row.id}`}
-                onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input')) void open(row); }}>
-                {!globalSearch && <td className="message-control"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} /></td>}
-                <td className="message-control"><button type="button" className="star" aria-pressed={row.starred}
-                  aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred }, false, row.mailboxId)}>{row.starred ? '★' : '☆'}</button></td>
+                onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input,label')) void open(row); }}>
+                {!globalSearch && <td className="message-control"><label className="message-select"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} />
+                  <span aria-hidden="true">{initials(correspondent)}</span></label></td>}
+                <td className="message-control star-cell"><button type="button" className="star" aria-pressed={row.starred}
+                  aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred }, false, row.mailboxId)}><MailIcon name="star" filled={row.starred} /></button></td>
                 <td className="message-sender"><span title={correspondent}>{correspondent}</span></td>
                 <td><button className="message-open" data-mailbox-id={row.mailboxId} data-message-id={row.id}
                   onKeyDown={(event) => {
@@ -641,7 +650,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                     const next = event.key === 'ArrowDown' ? current?.nextElementSibling : current?.previousElementSibling;
                     event.preventDefault();
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
-                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span><time>{date(row.date)}</time></span>
+                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span><time title={date(row.date)}>{date(row.date, true)}</time></span>
                   {globalSearch && <span className="result-mailbox">{byId.get(row.mailboxId)?.address}</span>}
                   {row.folder === 'drafts' && !row.archivedSource &&
                     <span className="draft-row-status">{m.draftIndicator()}</span>}
@@ -662,7 +671,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           {readerMessage.labels.length > 0 && <div className="chips reader-labels">
             {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
           </div>}
-            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
+            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
               <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
@@ -693,18 +702,33 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           markPersisted={() => setDrafts((current) => current.some((entry) => draftKey(entry.initial) === key && entry.blank)
             ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
             : current)}
-          close={() => {
+          close={(submitted) => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === composerMailboxId && currentNavigation.current === navigation) {
+              const reply = submitted && initial.replyToId && submitted.replyToId === initial.replyToId &&
+                draftKey(submitted) === key && readerScope && currentReader.current === readerScope &&
+                submitted.mailboxId === readerMailboxId && submitted.threadId === readerThreadId ? submitted : undefined;
+              if (reply) {
+                setThread((current) => insertSubmittedReply(current, reply));
+                // Supersede any thread snapshot requested before send committed.
+                void refreshThread();
+              }
               void refreshRows();
               requestAnimationFrame(() => {
-                if (document.activeElement !== document.body) return;
+                if (document.activeElement !== document.body || currentNavigation.current !== navigation ||
+                    currentReader.current !== readerScope) return;
+                if (reply) {
+                  const row = workspace.current?.querySelector<HTMLElement>(`.thread-mail[data-message-id="${CSS.escape(reply.id)}"]`);
+                  row?.focus({ preventScroll: true });
+                  row?.scrollIntoView({ block: 'nearest' });
+                  return;
+                }
                 if (mode === 'inline' && replyBar.current) {
                   replyBar.current.querySelector('button')?.focus();
                   return;
                 }
                 const currentTitle = draftTray.current?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) h2');
-                (currentTitle ?? (mobile ? foldersButton.current : composeButton.current))?.focus({ preventScroll: true });
+                (currentTitle ?? composeButton.current ?? foldersButton.current)?.focus({ preventScroll: true });
               });
             }
           }} />;

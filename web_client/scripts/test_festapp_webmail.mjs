@@ -62,6 +62,8 @@ let loseNextDiscard = false;
 let denyNextDiscard = false;
 let unavailableDraftRead = '';
 let copyBarrier;
+let threadBarrier;
+let submittedReplies = [];
 let contextMailboxes = [first, second];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -93,8 +95,14 @@ async function assertFullWindow(page, composer) {
   assert.deepEqual(await composer.boundingBox(), viewport);
   const form = await composer.locator('.draft-window:not(.minimized) form.composer').boundingBox();
   assert.ok(form && form.x === 0 && form.y === 0 && form.width === viewport.width);
-  const footer = await composer.locator('.draft-window:not(.minimized) .compose-footer').boundingBox();
-  assert.ok(footer && footer.y + footer.height === form.height);
+  if (viewport.width <= 700) {
+    const actions = await composer.locator('.draft-window:not(.minimized) .compose-footer-row').boundingBox();
+    assert.ok(actions && actions.y < 48 && actions.x + actions.width <= viewport.width);
+    assert.ok(await composer.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth));
+  } else {
+    const footer = await composer.locator('.draft-window:not(.minimized) .compose-footer').boundingBox();
+    assert.ok(footer && footer.y + footer.height === form.height);
+  }
   if (!await composer.locator('.draft-window.minimized').count()) assert.equal(form.height, viewport.height);
 }
 
@@ -248,7 +256,10 @@ const server = createServer(async (request, response) => {
         }));
         return json(response, action === 'list' ? rows : { rows, inboxUnread });
       }
-      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
+        if (threadBarrier) await threadBarrier;
+        return json(response, [...submittedReplies, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+      }
       if (action === 'get') {
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
@@ -297,7 +308,7 @@ const server = createServer(async (request, response) => {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
         sends.push({ ...draft, sendAt: data.sendAt });
-        const queued = { ...draft, folder: 'outbox' };
+        const queued = { ...draft, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -356,6 +367,7 @@ try {
     try { await chooseMailbox(second); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
+    await page.locator('.message-list .message-open').first().waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
     const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
     const searchForm = page.getByRole('search');
@@ -390,8 +402,9 @@ try {
     assert.equal((await openedOther).postDataJSON().p_data.id, otherSearchResult.id);
     await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
     assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
-    await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
+    if (viewport.width > 700) await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
+    await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await crossResult.waitFor();
     assert.equal(await crossResult.evaluate((element) => element === document.activeElement), true);
     await page.locator('.topbar .brand-home').press('Enter');
@@ -463,6 +476,19 @@ try {
     const listToolbar = await page.locator('.bulk').boundingBox();
     assert.ok(listToolbar.y >= (await workspace.boundingBox()).y - 1, 'list actions scrolled away');
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-seznam-scroll-${desktop ? 'desktop' : 'mobil'}.png`) });
+    if (!desktop) {
+      const row = listTarget.locator('xpath=ancestor::tr');
+      const avatar = row.locator('.message-select');
+      const star = row.locator('.star');
+      assert.ok((await avatar.boundingBox()).x < (await listTarget.boundingBox()).x);
+      assert.ok((await star.boundingBox()).x > (await listTarget.boundingBox()).x);
+      await avatar.click();
+      assert.equal(await row.getByRole('checkbox').isChecked(), true);
+      await avatar.click();
+      assert.equal(await row.getByRole('checkbox').isChecked(), false);
+      const floating = await page.getByRole('button', { name: 'Napsat zprávu' }).boundingBox();
+      assert.ok(floating && floating.y > viewport.height - 100 && floating.y + floating.height <= viewport.height);
+    }
     await listTarget.click();
     await page.getByRole('heading', { name: 'Přípravy programu 30', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 0);
@@ -654,6 +680,7 @@ try {
       response.request().postDataJSON()?.p_action === 'save');
     await replyBar.getByRole('button', { name: 'Přeposlat' }).click();
     await fetchStarted.promise;
+    if (!desktop) await backToMessages.click();
     await chooseMailbox(first);
     releaseFile.resolve();
     await forwardSaved;
@@ -667,27 +694,35 @@ try {
     await page.getByRole('button', { name: 'Zavřít' }).click();
 
     await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
-    const inlineEditor = page.locator('.thread .draft-window.inline .tiptap');
+    const inlineEditor = page.locator('.draft-window.inline .tiptap');
     await inlineEditor.waitFor();
-    const widths = await page.locator('.thread-reply .composer').evaluate((form) => ({
-      actual: form.getBoundingClientRect().width,
-      available: form.closest('.thread-reply').firstElementChild.getBoundingClientRect().width,
-      cap: 60 * parseFloat(getComputedStyle(document.documentElement).fontSize),
-    }));
-    assert.ok(Math.abs(widths.actual - Math.min(widths.available, widths.cap)) < 1, JSON.stringify(widths));
-    assert.equal(await page.getByRole('dialog').count(), 0);
     const reply = page.locator('.composer');
-    const replyAddresses = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
-    assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'false');
-    assert.equal(await replyBar.isVisible(), false);
-    assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    if (!desktop) {
+      await assertFullWindow(page, page.getByRole('dialog'));
+      assert.equal(await reply.getByLabel('Předmět', { exact: true }).inputValue(), 'Re: Podklady k programu');
+    } else {
+      const widths = await page.locator('.thread-reply .composer').evaluate((form) => ({
+        actual: form.getBoundingClientRect().width,
+        available: form.closest('.thread-reply').firstElementChild.getBoundingClientRect().width,
+        cap: 60 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+      }));
+      assert.ok(Math.abs(widths.actual - Math.min(widths.available, widths.cap)) < 1, JSON.stringify(widths));
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      const replyAddresses = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
+      assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'false');
+      assert.equal(await replyBar.isVisible(), false);
+      assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    }
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-odpoved-kompaktni-${desktop ? 'desktop' : 'mobil'}.png`) });
-    await replyAddresses.click();
-    assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'true');
-    assert.equal(await reply.getByLabel('Předmět', { exact: true }).inputValue(), 'Re: Podklady k programu');
-    await replyAddresses.click();
-    assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    if (desktop) {
+      const replyAddresses = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
+      await replyAddresses.click();
+      assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'true');
+      assert.equal(await reply.getByLabel('Předmět', { exact: true }).inputValue(), 'Re: Podklady k programu');
+      await replyAddresses.click();
+      assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 750)));
     assert.equal([...drafts.values()].some((item) => item.replyToId === incoming.id && item.folder === 'drafts'), false);
     const replyEditor = reply.getByLabel('Text zprávy');
@@ -702,11 +737,15 @@ try {
     await reply.getByText('Uloženo', { exact: true }).waitFor();
     const savedReply = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
     const editorNode = await inlineEditor.elementHandle();
-    await backToMessages.click();
+    if (desktop) await backToMessages.click();
+    else await replyEditor.press('Escape');
     await page.locator('.compose-dock .draft-window.minimized').waitFor();
-    await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
+    if (desktop) await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
+    else await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     await inlineEditor.waitFor();
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
+    if (!desktop) await page.setViewportSize({ width: 900, height: 844 });
+    await page.locator('.thread .draft-window.inline .tiptap').waitFor();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     assert.equal(await page.locator('.composer').count(), 1);
     await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
@@ -715,6 +754,7 @@ try {
     assert.ok(await poppedOut.evaluate((node, before) => node === before && node === document.activeElement, editorNode));
     assert.equal(await poppedOut.textContent(), 'Děkuji za podklady k programu.');
     assert.equal(await page.locator('.composer').count(), 1);
+    if (!desktop) await page.setViewportSize(viewport);
     assert.equal(savedReply.replyToId, incoming.id);
     assert.equal(savedReply.threadId, incoming.threadId);
     assert.deepEqual(savedReply.to, ['program@example.org']);
@@ -724,7 +764,10 @@ try {
     assert.match(savedReply.text, /Děkuji za podklady k programu\.[\s\S]*> Důležité informace/u);
     await reply.getByRole('button', { name: 'Zavřít', exact: true }).click();
 
-    if (!desktop) await page.getByRole('button', { name: 'Složky' }).click();
+    if (!desktop) {
+      await backToMessages.click();
+      await page.getByRole('button', { name: 'Složky' }).click();
+    }
     await page.getByRole('button', { name: 'Koncepty', exact: true }).click();
     await page.getByRole('button', { name: /Re: Podklady k programu/ }).click();
     await quote.locator('summary').waitFor();
@@ -756,8 +799,29 @@ try {
       .getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
     await reply.waitFor({ state: 'hidden' });
 
+    // The accepted reply must be visible even with the next thread read blocked.
+    await replyBar.getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    await inlineEditor.fill('V sobotu se uvidíme.');
+    const releaseThread = Promise.withResolvers();
+    threadBarrier = releaseThread.promise;
+    try {
+      await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
+      await reply.waitFor({ state: 'hidden' });
+      const submitted = page.locator('.thread-mail').first();
+      await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
+      await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
+      assert.equal(await page.locator('.thread-mail').count(), 2);
+      submittedReplies = [{ ...sends.at(-1), folder: 'sent', status: 'sent', read: true }];
+    } finally {
+      threadBarrier = undefined;
+      releaseThread.resolve();
+    }
+    await page.locator('.thread-mail').first().getByText('Přijato službou SES', { exact: true }).waitFor();
+    assert.equal(await page.locator('.thread-mail').count(), 2);
+    submittedReplies = [];
+
     const activeEditor = page.locator('.draft-window.docked:visible');
-    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    if (!desktop) await backToMessages.click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     await activeEditor.getByLabel('Předmět').fill('Poznámky k programu');
     await activeEditor.getByLabel('Text zprávy').fill('Podklady pro sobotní setkání.');
@@ -1235,15 +1299,38 @@ try {
   if (screenshotDir) {
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
     const mailSwitcher = mail.getByRole('button', { name: 'Schránka', exact: true });
+    const originalViewport = mail.viewportSize();
+    await mail.setViewportSize({ width: 390, height: 844 });
+    newMail = [
+      ['Registrace', 'Rozpis služeb', 'Děkujeme za potvrzení sobotní služby.'],
+      ['Petr Dvořák', 'Příjezd přednášejících', 'Na nádraží se potkáme v osm hodin.'],
+      ['Tým programu', 'Změna sálu', 'Odpolední přednáška bude v hlavním sále.'],
+      ['Eva Malá', 'Fotografie ze setkání', 'Posílám odkaz na společné album.'],
+      ['Martin Novák', 'Páteční zkouška', 'Zvukovou techniku připravíme po obědě.'],
+      ['Dobrovolníci', 'Jmenovky', 'Můžeme si je vyzvednout u vstupu?'],
+    ].map(([from, subject, text], index) => ({
+      ...incoming, id: crypto.randomUUID(), threadId: undefined, from, subject, text, html: '',
+      attachments: [], labels: [], read: index > 1, starred: index === 1,
+    }));
     await mailSwitcher.click();
     await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
+    await mail.getByRole('button', { name: /Rozpis služeb/ }).waitFor();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-seznam-mobil.png') });
+    newMail = [];
+    if (originalViewport) await mail.setViewportSize(originalViewport);
     await mail.getByRole('button', { name: /Podklady k programu/ }).click();
     await mail.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     await mail.getByRole('button', { name: 'Podrobnosti zprávy', exact: true }).click();
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-detail-desktop.png') });
-    const originalViewport = mail.viewportSize();
+    await mail.getByRole('button', { name: 'Podrobnosti zprávy', exact: true }).click();
     await mail.setViewportSize({ width: 390, height: 844 });
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-detail-mobil.png') });
+    await mail.locator('.thread-actions').getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    const mobileReply = mail.getByRole('dialog');
+    await mobileReply.locator('.tiptap').waitFor();
+    await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-odpoved-mobil.png') });
+    await mobileReply.getByRole('button', { name: 'Zavřít', exact: true }).click();
+    await mobileReply.waitFor({ state: 'hidden' });
     if (originalViewport) await mail.setViewportSize(originalViewport);
     await mail.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await mailSwitcher.click();
@@ -1379,27 +1466,25 @@ try {
   }
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
   await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
-  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
+  assert.equal(await embedded.locator('.draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
 
   const notificationReply = `&mailbox=${second.id}&message=${incoming.id}&action=reply`;
   for (const platform of ['ios', 'android']) {
     await embedded.goto(embeddedUrl(platform) + notificationReply);
-    await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
-    const reply = embedded.locator('.thread-reply .draft-window');
+    const reply = embedded.getByRole('dialog');
+    await assertFullWindow(embedded, reply);
     await reply.locator('.tiptap').waitFor();
-    const recipients = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
-    await recipients.waitFor();
-    assert.equal(await recipients.getAttribute('aria-expanded'), 'false');
-    await recipients.click();
-    assert.equal(await recipients.getAttribute('aria-expanded'), 'true');
+    await reply.getByText('program@example.org', { exact: true }).waitFor();
     assert.equal(await reply.getByText('koordinace@example.org', { exact: true }).count(), 0);
+    await reply.getByRole('button', { name: 'Sbalit koncept' }).click();
+    await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
   }
   contextMailboxes = [first, { ...second, sendAs: [] }];
   await embedded.goto(embeddedUrl('ios') + notificationReply);
   await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
-  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
+  assert.equal(await embedded.locator('.draft-window').count(), 0);
 
   contextMailboxes = [first];
   await embedded.goto(embeddedUrl('android') + notificationReply);

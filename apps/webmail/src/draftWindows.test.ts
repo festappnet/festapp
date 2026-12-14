@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Message } from './api';
-import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, mergeDraftWorkspace, openDraftWindow, readDraftWorkspace,
+import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, mergeDraftWorkspace, openDraftWindow, readDraftWorkspace,
   saveDraftWorkspace, type DraftWindow } from './draftWindows';
 import { readLastMailOrganization, saveMailLocation } from './mailLocation';
 
@@ -96,4 +96,17 @@ test('inline replies follow their source message and pop out without replacing t
   assert.equal(popped[1].initial, reply);
   assert.deepEqual(draftPlacement(popped[1], []), { mode: 'docked', restoreMode: 'docked' });
   assert.equal(openDraftWindow(minimized, reply)[1].mode, 'docked');
+});
+
+test('submitted reply replaces a hidden draft only in its thread and preserves newer delivery evidence', () => {
+  const parent = { ...message(mailboxA, 1), folder: 'inbox', threadId: 'conversation' };
+  const draft = { ...message(mailboxA, 2), status: 'draft', threadId: parent.threadId, replyToId: parent.id };
+  const queued = { ...draft, folder: 'outbox', status: 'queued' };
+  assert.deepEqual(insertSubmittedReply([parent], queued), [queued, parent]);
+  assert.deepEqual(insertSubmittedReply([draft, parent], queued), [queued, parent]);
+  const delivered = [{ ...queued, folder: 'sent', status: 'delivered' }, parent];
+  assert.equal(insertSubmittedReply(delivered, queued), delivered);
+  for (const other of [[], [{ ...parent, mailboxId: mailboxB }], [{ ...parent, threadId: 'other' }], [{ ...parent, id: 'other' }]]) {
+    assert.equal(insertSubmittedReply(other, queued), other);
+  }
 });
