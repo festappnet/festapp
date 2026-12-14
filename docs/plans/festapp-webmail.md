@@ -148,6 +148,18 @@ AV pošta počítá ročník 2027 od 1. září 2026 místního času. **Doruče
 
 Filtr **Období** nabízí aktuální ročník, minulé ročníky a vlastní rozsah. Hranici ročníku určuje nastavení organizace. Aktivní období je přímo na ovládacím prvku a lze ho zrušit. Dříve uložené pohledy historie přejdou do Doručených, případně s filtrem Minulé ročníky. Složka, datum, štítky a stav originálů se při zobrazení nemění.
 
+### Čitelnost seznamu zpráv
+
+Na široké obrazovce má jeden řádek zprávy ukázat odesílatele, předmět, úryvek a čas na stejné úrovni. Ovládací prvky a čas mají kompaktní šířku, aby hlavní prostor patřil předmětu a úryvku. Nepřečtené zprávy jsou rozeznatelné podle písma i stavu řádku. Koncepty, přílohy a výsledky z více schránek si zachovají informaci potřebnou pro otevření správné zprávy. Mobilní seznam dál používá rozložení pro malou obrazovku.
+
+Ve světlém i tmavém režimu mají pozadí seznamu, vedlejšího panelu a aktivních řádků odlišitelné odstíny odvozené od nastavení Festappu. Ověřit čitelnost na širokém desktopu i mobilu, práci s klávesnicí, delší adresy a hledání napříč schránkami.
+
+### Kontrola přístupů pro nový ročník
+
+Správa zobrazuje zvlášť skutečné přístupy ke schránkám a adresář uživatelů, ze kterého správce vybírá při udělování přístupu. U Velehradu se tým nového ročníku kontroluje podle potvrzeného listu v kontaktní tabulce. Každé přiřazení spojuje konkrétní účet Festappu a adresu schránky. U shody ověřit účty a aliasy podle e-mailu a organizace. U rozdílů před změnou ověřit, zda jde o starší provozní přístup, archivní schránku nebo současnou výjimku správce.
+
+Porovnání připravit před změnami jako přehled přístupů k ponechání, přidání, odebrání a ověření. Právo odesílat nebo spravovat schránku vyžaduje doložené určení role. Skutečné změny použijí stávající správu přístupů, která kontroluje revizi a zapisuje audit.
+
 ## Datové a provozní záruky
 
 ### Organizace a přístup
