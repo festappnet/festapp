@@ -5,6 +5,7 @@
 .vscode/settings.json
 android/app/build.gradle
 android/app/src/main/AndroidManifest.xml
+android/app/src/main/res/values/strings.xml
 android/app/src/main/kotlin/fstapp/MainActivity.kt
 ios/OneSignalNotificationServiceExtension/Info.plist
 ios/OneSignalNotificationServiceExtension/OneSignalNotificationServiceExtensionRelease.entitlements
@@ -52,6 +53,8 @@ web_client/src/version.js
 # Generated verified-link files for the selected tenant.
 web/.well-known/assetlinks.json
 web_client/public/.well-known/assetlinks.json
+web/.well-known/webauthn
+web_client/public/.well-known/webauthn
 web_client/public/.well-known/apple-app-site-association
 web_client/public/apple-app-site-association
 web_client/public/_headers

@@ -571,7 +571,7 @@ async function routeRequest(request, env) {
       return response;
     }
 
-    if (["/.well-known/apple-app-site-association", "/apple-app-site-association", "/.well-known/assetlinks.json"].includes(path)) {
+    if (["/.well-known/apple-app-site-association", "/apple-app-site-association", "/.well-known/assetlinks.json", "/.well-known/webauthn"].includes(path)) {
       const response = await env.ASSETS.fetch(request);
       const headers = new Headers(response.headers);
       headers.set("content-type", "application/json");

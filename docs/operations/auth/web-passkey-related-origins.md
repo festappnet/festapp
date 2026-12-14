@@ -1,12 +1,55 @@
 # Passkeys on Hvězda Mořská and Absolventský Velehrad
 
+## Dedicated Absolventský Velehrad relying party
+
+The AV cutover uses the exact RP ID `app.absolventskyvelehrad.cz`. Tickets and
+Hvězda Mořská keep their current provider and RP ID. Do not edit the existing
+GoTrue RP settings as part of this cutover.
+
+1. Qualify the pinned Auth image with two RP IDs using a disposable database.
+   Verify successful sign-in on each RP, rejection of a credential from the
+   other RP, and acceptance of the AV session by the primary Auth service.
+2. Verify the canonical AV backend activation and exact provisioned channels
+   for organization 8. Record its legacy credential rows and verify no user
+   in this organization requires passkey-only access or has open recovery
+   before switching. Keep Tickets outside this inventory and all AV edits.
+3. Use the canonical AV tenant overlay's existing Play fingerprint. Set both
+   `ANDROID_PASSKEY_RP_ID` and `IOS_PASSKEY_RP_ID` to
+   `app.absolventskyvelehrad.cz`. Set `PASSKEY_RELATED_ORIGINS` to the JSON
+   array containing only `https://mail.absolventskyvelehrad.cz`. Publish and
+   verify the AV host's Digital Asset Links, AASA and WebAuthn discovery file
+   before enabling the new provider. The Webmail relation keeps the existing
+   organization and does not add a separate Webmail credential.
+4. Preflight `provision-av-passkey-auth.py` on the canonical host. After review,
+   apply it. The sidecar inherits the primary Auth deployment's pinned image,
+   verified database and signing settings. Its only published port is
+   `127.0.0.1:9998`. Do not add a public proxy route to this port.
+5. Install the exact tested ingress binary via its systemd service. Use an
+   isolated drop-in with `FESTAPP_AV_PASSKEY_AUTH_UPSTREAM=http://127.0.0.1:9998`.
+   Set the AV iOS client origin to `https://app.absolventskyvelehrad.cz` if
+   that channel is provisioned. Keep existing native origin entries for all
+   other organizations intact. Verify the broker returns AV RP options only
+   for the authorized AV channels and still returns the existing Tickets RP
+   elsewhere.
+6. Verify fresh AV registration and sign-in on the web, then on signed AV
+   mobile builds. Verify a pre-existing Tickets credential still works.
+   Retire only the recorded legacy AV credentials after the new route is
+   verified. Never delete on the basis of an organization-wide predicate
+   alone after registration on the new RP is open.
+
+Rollback by removing the scoped ingress override and restoring the previous
+binary and AV policy if needed. Keep the primary Auth process and the Tickets
+association files in place. A key registered for one RP cannot sign for the other.
+
+## Existing shared relying party
+
 The Hvězda Mořská and Absolventský Velehrad apps and Velehrad Webmail use the existing WebAuthn relying party ID
 `vstupenky.online`. The three web origins appear in its public discovery response
 and in GoTrue's exact origin allowlist. Authentication and registration still
 use each site's own client ID, callback, and organization. The optional
 passkey method applies to the web and Flutter web channels at both sites.
 
-The shared relying party display name is **Festapp**. To update that name alone,
+To set the shared relying party display name to **Festapp**,
 preflight `configure-passkey-related-origins.py --display-name-festapp` and use
 the same guarded Auth runtime procedure with `--apply`. The relying party ID and
 allowed origins remain the same. System dialogs can still show the domain

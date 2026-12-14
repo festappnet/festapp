@@ -172,7 +172,7 @@ func (store *channelStore) startPasskeySignIn(w http.ResponseWriter, r *http.Req
 	if input.CaptchaToken != "" {
 		payload["gotrue_meta_security"] = map[string]string{"captcha_token": input.CaptchaToken}
 	}
-	status, body := store.providerPOST(r, "/passkeys/authentication/options", payload)
+	status, body := store.passkeyProviderPOST(r, input.Organization, origin, "/passkeys/authentication/options", payload)
 	if status == 0 || status >= 500 {
 		authError(w, http.StatusBadGateway, "passkey_sign_in_unavailable")
 		return
@@ -288,7 +288,7 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	status, body := store.providerPOST(r, "/passkeys/authentication/verify",
+	status, body := store.passkeyProviderPOST(r, scope.Organization, origin, "/passkeys/authentication/verify",
 		map[string]any{"challenge_id": input.ChallengeID, "credential": input.Credential})
 	var session passkeySession
 	if status != http.StatusOK || json.Unmarshal(body, &session) != nil ||
