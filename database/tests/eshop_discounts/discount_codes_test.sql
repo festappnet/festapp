@@ -53,6 +53,10 @@ BEGIN
  q:=public.get_customer_order_overview(jsonb_build_object('token',token,'order_id',oid,'client_capabilities','["cash_reservations","no_payment_deadline"]'::jsonb));
  PERFORM assert_eq((q#>>'{orders,0,discount,net}')::numeric,90::numeric,'existing email overview still shows net after feature off');
  PERFORM assert_eq((SELECT net_amount FROM eshop.order_discounts WHERE order_id=oid),90::numeric,'snapshot survives off');
+ UPDATE eshop.discount_codes SET value=2500 WHERE id=(c->>'id')::bigint;
+ q:=public.get_order_agreement_data_v1(oid);
+ PERFORM assert_true(q#>'{data,agreement_discount}' IS NOT DISTINCT FROM
+  '{"amount":10,"currency":"CZK","basis_points":1000}'::jsonb,'agreement preserves the original granted rate and amount');
  PERFORM assert_true(NOT has_table_privilege('anon','eshop.discount_codes','SELECT'),'no public listing');
  PERFORM assert_true(NOT has_table_privilege('authenticated','eshop.order_discounts','INSERT'),'no direct write');
  PERFORM assert_true(NOT has_function_privilege('service_role','public.apply_order_discount_internal(bigint,jsonb,jsonb)','EXECUTE'),'private commit');
@@ -128,6 +132,9 @@ BEGIN
  PERFORM assert_eq(r#>>'{data,code}','200','cash discounted purchase: '||r::text);oid:=(r#>>'{data,order,id}')::bigint;
  PERFORM assert_eq(r#>>'{data,order,payment_info,payment_method}','cash','same cash engine');
  PERFORM assert_eq((SELECT price FROM eshop.orders WHERE id=oid),90::numeric,'cash net 90');
+ q:=public.get_order_agreement_data_v1(oid);
+ PERFORM assert_true(q#>'{data,agreement_discount}' IS NOT DISTINCT FROM
+  '{"amount":10,"currency":"CZK"}'::jsonb,'agreement shows only an amount for a fixed discount');
  failed:=false;BEGIN
   PERFORM public.create_ticket_order_client_sync_v1(jsonb_set(payload,'{discount,code}','"OTHER"'),orig,gen_random_uuid());
  EXCEPTION WHEN OTHERS THEN failed:=true;END;

@@ -282,6 +282,50 @@ Deno.test("notify rejects an unauthenticated public request", async () => {
   assertEquals(response.status, 401);
 });
 
+Deno.test("agreement PDF rejects an absent or disabled contract feature before reading assets", async () => {
+  const handler = await loadHandler("generate-order-agreement");
+  const originalFetch = globalThis.fetch;
+  const previousUrl = Deno.env.get("SUPABASE_URL");
+  const previousKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const calls: string[] = [];
+  let features: unknown;
+  try {
+    Deno.env.set("SUPABASE_URL", testEnvironment.SUPABASE_URL);
+    Deno.env.set("SUPABASE_ANON_KEY", testEnvironment.SUPABASE_ANON_KEY);
+    globalThis.fetch = (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      calls.push(url.pathname);
+      assertEquals(url.pathname, "/rest/v1/rpc/get_order_agreement_data_v1");
+      return Promise.resolve(Response.json({
+        code: 200,
+        data: { occasion: { features } },
+        abuseLimits: {
+          "document.input.bytes": 4096,
+          "document.asset.bytes": 4096,
+          "document.output.bytes": 4096,
+          "document.output.pages": 1,
+        },
+      }));
+    };
+    for (features of [[], [{ code: "contract", is_enabled: false }]]) {
+      const response = await handler(new Request("https://edge-test.invalid", {
+        method: "POST",
+        headers: { Authorization: "Bearer authorized-order-editor" },
+        body: JSON.stringify({ orderId: 7 }),
+      }));
+      assertEquals(response.status, 403);
+      assertEquals(await response.json(), { error: "Agreement feature is disabled" });
+    }
+    assertEquals(calls, Array(2).fill("/rest/v1/rpc/get_order_agreement_data_v1"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousUrl === undefined) Deno.env.delete("SUPABASE_URL");
+    else Deno.env.set("SUPABASE_URL", previousUrl);
+    if (previousKey === undefined) Deno.env.delete("SUPABASE_ANON_KEY");
+    else Deno.env.set("SUPABASE_ANON_KEY", previousKey);
+  }
+});
+
 Deno.test("download-ticket rejects invalid input before privileged reads", async () => {
   const handler = await loadHandler("download-ticket");
   const response = await handler(

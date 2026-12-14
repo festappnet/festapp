@@ -3007,6 +3007,24 @@
           "public.get_customer_order_overview_internal(text,bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261214213100_order_agreement_discount.sql",
+      "active": true,
+      "header": "-- Include the discount granted at purchase in the authorized agreement document data.",
+      "sources": [
+        "abuse/documents.sql"
+      ],
+      "selectors": {
+        "abuse/documents.sql": [
+          "get_order_agreement_data_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "abuse/documents.sql": [
+          "public.get_order_agreement_data_v1(bigint)"
+        ]
+      }
     }
   ]
 }

@@ -373,6 +373,11 @@
     "deadlineDefault": "Bez vyplnenej lehoty je storno možné do začiatku udalosti.",
     "deadlineTime": "Čas"
   },
+  "FeatureContract": {
+    "title": "Zmluva",
+    "downloadContract": "Stiahnuť zmluvu",
+    "generatingContract": "Generuje sa zmluva..."
+  },
   "FeatureCustomerSelfService": {
     "title": "Zákaznícka samoobsluha",
     "description": "Pravidlá storna nastavíte pre každý formulár v záložke Nastavenia - Zákaznícka samoobsluha. Samotné zapnutie storno nepovoľuje. Zákazník neupravuje odoslané odpovede."
