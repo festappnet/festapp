@@ -6,8 +6,8 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
-import { clearRecoveries, Composer, recoveries } from './Composer';
+import { blankDraft, connect, importedDraft, MailApi, MissingMailMessage, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
+import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, textMarkup } from './markup';
@@ -18,11 +18,12 @@ import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
-import { changeDraftMode, draftKey, MAX_DRAFT_WINDOWS, openDraftWindow, type DraftWindow } from './draftWindows';
+import { changeDraftMode, clearDraftWorkspace, draftKey, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
+  readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
-import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, mailboxOpeningFolder, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
+import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, mailboxOpeningFolder, readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 
 const folders = (hasHistoryCutoff: boolean): [string, string][] => [
   ['inbox', m.folderInbox()],
@@ -95,6 +96,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [hasMore, setHasMore] = useState(false);
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
+  const [savedWorkspace] = useState(() => readDraftWorkspace(userId));
+  const [workspaceReady, setWorkspaceReady] = useState(savedWorkspace.windows.length === 0);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
   const [checked, setChecked] = useState<string[]>([]);
@@ -183,7 +187,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
     (org) => org.id === item.organization && org.enabled,
   ));
-  const composerMailboxId = globalSearch && byId.has(draftOwner) && drafts.some(({ initial }) => initial.mailboxId === draftOwner)
+  const composerMailboxId = byId.has(draftOwner) && drafts.some(({ initial }) => initial.mailboxId === draftOwner)
     ? draftOwner : mailbox?.id;
   const activeWindow = drafts.find(({ initial, mode }) => initial.mailboxId === composerMailboxId && mode !== 'minimized');
   const modalCompose = Boolean(activeWindow && authorizedDrafts?.some(({ id }) => id === activeWindow.initial.mailboxId)
@@ -199,6 +203,52 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       return allowed.length === current.length ? current : allowed;
     });
   }, [context]);
+  useEffect(() => {
+    if (!context || workspaceReady) return;
+    const controller = new AbortController();
+    const available = context.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
+      (org) => org.enabled && org.id === item.organization));
+    let unavailable = false;
+    async function restore(saved: SavedDraftWindow): Promise<DraftWindow | undefined> {
+      const owner = available.find(({ id }) => id === saved.mailboxId);
+      if (!owner) return;
+      const window = (initial: Message, blank = false) => ({ initial, mode: saved.mode, restoreMode: saved.restoreMode, blank });
+      const recovery = readDraftRecovery(userId, owner.id, saved.id);
+      try {
+        const draft = await api.call<Message | null>('get', { mailboxId: owner.id, id: saved.id }, controller.signal);
+        if (draft && draft.mailboxId === owner.id && draft.id === saved.id &&
+          draft.folder === 'drafts' && draft.status === 'draft' && !draft.archivedSource) return window(draft);
+        if (draft) return;
+        throw new MissingMailMessage();
+      } catch (reason) {
+        if (controller.signal.aborted || (reason instanceof MailError && reason.translate === m.permissionDenied)) return;
+        if (reason instanceof MissingMailMessage) {
+          if (recovery?.revision === 0) return window(recovery, true);
+          if (saved.blank && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
+          return;
+        }
+        if (recovery) return window(recovery, saved.blank);
+        unavailable = true;
+      }
+    }
+    const retry = () => setRestoreAttempt((attempt) => attempt + 1);
+    window.addEventListener('online', retry);
+    void Promise.all(savedWorkspace.windows.map(restore)).then((windows) => {
+      if (controller.signal.aborted || unavailable) return;
+      const restored = windows.filter((entry): entry is DraftWindow => entry !== undefined);
+      setDrafts((current) => mergeDraftWorkspace(current, restored));
+      if (restored.some(({ initial }) => initial.mailboxId === savedWorkspace.owner)) {
+        setDraftOwner((current) => current || savedWorkspace.owner);
+      }
+      setWorkspaceReady(true);
+    });
+    return () => { controller.abort(); window.removeEventListener('online', retry); };
+  }, [api, context, restoreAttempt, savedWorkspace, userId, workspaceReady]);
+
+  useLayoutEffect(() => {
+    if (workspaceReady) saveDraftWorkspace(userId, drafts, draftOwner);
+  }, [drafts, draftOwner, userId, workspaceReady]);
+
   const searchAccess = globalSearch ? [...byId.keys()].sort().join(',') : '';
   const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters]);
   const currentNavigation = useRef(navigation);
@@ -216,7 +266,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       } : response;
       setContext(data);
       const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
-      const matchingOrganization = data.organizations.find((item) => item.id === (organizationId ?? selectedFromUrl?.organization));
+      const wantedOrganization = organizationId ?? selectedFromUrl?.organization ?? readLastMailOrganization(userId);
+      const matchingOrganization = data.organizations.find((item) => item.id === wantedOrganization);
       if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
       const org = matchingOrganization ?? data.organizations.at(0);
       if (organizationId !== null && org?.id !== organizationId) navigateFolder('', '', false);
@@ -554,6 +605,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
                   }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span><time>{date(row.date)}</time></span>
                   {globalSearch && <span className="result-mailbox">{byId.get(row.mailboxId)?.address}</span>}
+                  {row.folder === 'drafts' && !row.archivedSource &&
+                    <span className="draft-row-status">{m.draftIndicator()}</span>}
                   <strong>{row.subject || m.noSubject()}</strong><span>{row.text?.slice(0, 100)} {row.attachments.length > 0 ? ` · ${m.attachment()}` : ''}</span>
                   {row.labels.length > 0 && <span className="chips">{row.labels.map((label) => <small className="chip" key={label}>{label}</small>)}</span>}</button></td>
                 <td className="message-date"><time>{date(row.date)}</time></td>
@@ -594,6 +647,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
           timeZone={configuredOrganizations.find(({ id }) => id === owner.organization)?.timeZone}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
+          markPersisted={() => setDrafts((current) => current.some((entry) => draftKey(entry.initial) === key && entry.blank)
+            ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
+            : current)}
           close={() => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === composerMailboxId && currentNavigation.current === navigation) {
@@ -703,6 +759,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
   if (!user) return <SessionStatus message={m.verifying()} />;
   return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
     clearRecoveries(user.id);
+    clearDraftWorkspace(user.id);
     if (mobile) {
       clearMobileMailStorage();
       postToMobile({ type: 'close' });
@@ -740,7 +797,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   }, [connection, organization, token]);
 
   function signOut() {
-    if (session) clearRecoveries(session.user.id);
+    if (session) { clearRecoveries(session.user.id); clearDraftWorkspace(session.user.id); }
     void connection?.client.auth.signOut({ scope: 'local' });
   }
 

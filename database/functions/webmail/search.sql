@@ -22,6 +22,9 @@ CREATE INDEX IF NOT EXISTS webmail_message_search_vector ON mail.webmail_items
  USING gin (public.webmail_search_vector_internal(content))
  WHERE deleted_at IS NULL AND kind<>'draft' AND folder NOT IN ('trash','spam','drafts');
 
+CREATE INDEX IF NOT EXISTS webmail_search_own_drafts ON mail.webmail_items (author,mailbox,changed_at DESC,id)
+ WHERE deleted_at IS NULL AND kind='draft' AND folder='drafts';
+
 CREATE OR REPLACE FUNCTION public.webmail_search_mailboxes_internal(p_organization bigint,p_actor uuid,p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path=public,extensions AS $$
 DECLARE
@@ -64,7 +67,9 @@ BEGIN
      ts_rank_cd(public.webmail_search_vector_internal(x.content),v_prefix)) AS text_rank
    FROM accessible b JOIN mail.webmail_items x ON x.mailbox=b.id
    LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=p_actor
-   WHERE x.deleted_at IS NULL AND x.kind<>'draft' AND x.folder NOT IN ('trash','spam','drafts')
+   WHERE x.deleted_at IS NULL
+    AND ((x.kind<>'draft' AND x.folder NOT IN ('trash','spam','drafts'))
+      OR (x.kind='draft' AND x.folder='drafts' AND x.author=p_actor))
     AND (public.webmail_search_headers_internal(x.content) LIKE v_pattern
       OR public.webmail_search_vector_internal(x.content) @@ v_full
       OR public.webmail_search_vector_internal(x.content) @@ v_prefix)

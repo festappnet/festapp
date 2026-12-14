@@ -32,6 +32,7 @@ type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
   api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
+  markPersisted: () => void;
   mobile: boolean; timeZone?: string;
 };
 const recoveryEpochs = new Map<string, number>();
@@ -46,6 +47,11 @@ function readRecovery(key: string) {
   catch { return null; }
 }
 
+export function readDraftRecovery(userId: string, mailboxId: string, id: string) {
+  const recovery = readRecovery(recoveryKey(userId, mailboxId, id));
+  return recovery?.id === id && recovery.mailboxId === mailboxId && recovery.folder === 'drafts' ? recovery : null;
+}
+
 export function recoveries(userId: string, mailboxId: string) {
   const prefix = recoveryKey(userId, mailboxId, '');
   return mailStorage().keys().filter((key) => key.startsWith(prefix)).map(readRecovery)
@@ -58,7 +64,7 @@ export function clearRecoveries(userId: string) {
   for (const key of mailStorage().keys()) if (key.startsWith(prefix)) mailStorage().removeItem(key);
 }
 
-export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, mobile, timeZone }: Props) {
+export function Composer({ api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
   const key = recoveryKey(userId, mailbox.id, initial.id);
   const [restored] = useState(() => readRecovery(key));
   const [draft, setDraft] = useState<Message>(() => {
@@ -98,7 +104,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
   const recipientInputs = useRef<Partial<Record<RecipientField, HTMLInputElement | null>>>({});
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
-  const dirty = useRef(Boolean(restored));
+  const initialWork = initial.revision === 0 && Boolean(initial.replyToId || initial.subject ||
+    initial.to.length || initial.cc.length || initial.bcc.length || initial.attachments.length);
+  const dirty = useRef(Boolean(restored) || initialWork);
   const uploadInProgress = useRef(false);
   const uploadAction = useRef<(files: File[], placement: UploadPlacement, position?: number) => Promise<void>>(async () => {});
   const imagePreviews = useRef(new Map<string, string>());
@@ -126,6 +134,10 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
 
   useLayoutEffect(() => {
     mounted.current = true;
+    if (initialWork && !restored) {
+      try { mailStorage().setItem(key, JSON.stringify(latest.current)); }
+      catch { setError(m.backupFailed); }
+    }
     return () => { mounted.current = false; };
   }, []);
 
@@ -317,6 +329,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         throw new MailError(m.chooseDraft);
       }
       revision.current = result.revision;
+      markPersisted();
       if (latest.current === snapshot) {
         dirty.current = false;
         try { mailStorage().removeItem(key); } catch { /* The server has saved the draft. */ }

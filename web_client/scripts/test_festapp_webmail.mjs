@@ -225,7 +225,8 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'search_mailboxes') {
         assert.equal(data.organization, 8);
-        const candidates = [openedMail, otherSearchResult].filter((row) =>
+        const visibleDrafts = [...drafts.values()].filter((row) => row.folder === 'drafts');
+        const candidates = [openedMail, otherSearchResult, ...visibleDrafts].filter((row) =>
           row.subject.toLowerCase().includes(data.query.toLowerCase()) &&
           (!data.mailboxId || row.mailboxId === data.mailboxId) &&
           contextMailboxes.some((item) => item.id === row.mailboxId));
@@ -244,9 +245,13 @@ const server = createServer(async (request, response) => {
         return json(response, action === 'list' ? rows : { rows, inboxUnread });
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
-      if (action === 'get') return json(response, data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
-        : data.id === incoming.id && data.mailboxId === second.id ? openedMail
-        : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id));
+      if (action === 'get') {
+        const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
+          : data.id === incoming.id && data.mailboxId === second.id ? openedMail
+          : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id);
+        return item?.mailboxId === data.mailboxId ? json(response, item)
+          : json(response, { code: 'P0002', message: 'query returned no rows' }, 404);
+      }
       if (action === 'discard_draft') {
         if (denyNextDiscard) {
           denyNextDiscard = false;
@@ -355,12 +360,12 @@ try {
     const firstResultMailbox = crossResult.locator('.result-mailbox');
     await firstResultMailbox.waitFor();
     assert.equal(await firstResultMailbox.textContent(), first.address);
-    assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).locator('.result-mailbox')
-      .textContent(), second.address);
+    const sameMailboxResult = page.locator(`[data-mailbox-id="${second.id}"][data-message-id="${incoming.id}"]`);
+    assert.equal(await sameMailboxResult.locator('.result-mailbox').textContent(), second.address);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-hledani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await searchScope.selectOption('current');
     await crossResult.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: /Podklady k programu/ }).waitFor();
+    await sameMailboxResult.waitFor();
     await searchScope.selectOption('all');
     const openedOther = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'get' && request.postDataJSON()?.p_data.mailboxId === first.id);
@@ -685,6 +690,7 @@ try {
       await assertFullWindow(page, mobileEditor);
       await page.setViewportSize(viewport);
     }
+    await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
     await activeEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
     const firstDraft = page.locator('.draft-window.minimized').filter({ hasText: 'Poznámky k programu' });
     await firstDraft.waitFor();
@@ -697,18 +703,38 @@ try {
     await assertFullWindow(page, secondDialog);
     const openFirstDraft = firstDraft.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' });
     await openFirstDraft.waitFor();
+    const updatedSecondText = 'Dobrý den, registrace bude otevřená od devíti hodin. Těšíme se na vás.';
+    await secondDialog.locator('.draft-window:not(.minimized)').getByText('Uloženo', { exact: true }).waitFor();
+    await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').fill(updatedSecondText);
+    await page.reload();
+    await switcher.getByText(second.address, { exact: true }).waitFor();
+    await assertFullWindow(page, secondDialog);
+    await openFirstDraft.waitFor();
+    assert.equal(await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').textContent(), updatedSecondText);
+    assert.equal(await page.locator('.draft-window:visible').count(), 2);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-obnoveny-rozepsany-koncept-${desktop ? 'desktop' : 'mobil'}.png`) });
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-koncept-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await openFirstDraft.click();
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
+    await activeEditor.getByLabel('Text zprávy').focus();
     const openSecondDraft = page.getByRole('button', { name: 'Otevřít koncept Doplnění k registraci' });
     await openSecondDraft.click();
     await assertFullWindow(page, secondDialog);
     const secondEditor = secondDialog.locator('.draft-window:not(.minimized)');
-    assert.equal(await secondEditor.getByLabel('Text zprávy').textContent(), 'Dobrý den, registrace bude otevřená od devíti hodin.');
+    assert.equal(await secondEditor.getByLabel('Text zprávy').textContent(), updatedSecondText);
     await secondEditor.getByRole('button', { name: 'Sbalit koncept' }).click();
     assert.equal(await page.locator('.draft-window.minimized:visible').count(), 2);
-    await openSecondDraft.click();
+    const savedSecondId = [...drafts.values()].filter((item) => item.subject === 'Doplnění k registraci').at(-1)?.id;
+    assert.ok(savedSecondId);
+    await searchForm.getByRole('searchbox').fill('Doplnění k registraci');
+    await searchForm.getByRole('button', { name: 'Hledat', exact: true }).click();
+    const existingDraft = page.locator(`[data-message-id="${savedSecondId}"]`);
+    await existingDraft.getByText('Rozepsaná zpráva', { exact: true }).waitFor();
+    await existingDraft.click();
+    assert.equal(await page.locator('.draft-window:visible').count(), 2);
+    await assertFullWindow(page, secondDialog);
     await secondEditor.getByRole('button', { name: 'Zavřít' }).click();
+    await searchForm.getByRole('button', { name: 'Zrušit hledání', exact: true }).click();
     await firstDraft.getByRole('button', { name: 'Otevřít koncept Poznámky k programu' }).press('Enter');
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), 'Poznámky k programu');
     assert.equal(await activeEditor.getByLabel('Text zprávy').textContent(), 'Podklady pro sobotní setkání.');
