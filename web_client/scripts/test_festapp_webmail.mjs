@@ -773,14 +773,19 @@ try {
     const pdfScroll = pdfDialog.getByRole('region', { name: 'Náhled PDF' });
     const closePreview = pdfDialog.getByRole('button', { name: 'Zavřít' });
     const closeTop = (await closePreview.boundingBox()).y;
-    await pdfScroll.focus();
-    await page.keyboard.press('End');
+    if (viewport.width < 500) {
+      await pdfScroll.hover();
+      await page.mouse.wheel(0, 900);
+    } else {
+      await pdfScroll.focus();
+      await page.keyboard.press('End');
+    }
+    await page.waitForFunction(() => document.querySelector('.pdf-dialog .attachment-preview-body').scrollTop > 0);
     await pdfDialog.getByRole('img', { name: 'Strana 2 z 2' }).waitFor();
     await page.waitForFunction(() => {
       const canvas = document.querySelector('[data-pdf-page="2"] canvas');
       return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0;
     });
-    assert.ok(await pdfScroll.evaluate((element) => element.scrollTop > 0));
     assert.equal((await closePreview.boundingBox()).y, closeTop);
     assert.equal(await pdfDialog.getByRole('button', { name: 'Další', exact: true }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
