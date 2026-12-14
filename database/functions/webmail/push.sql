@@ -1,11 +1,17 @@
+CREATE TABLE mail.webmail_push_settings (
+ organization bigint PRIMARY KEY REFERENCES mail.webmail_settings(organization) ON DELETE CASCADE,
+ app_id uuid NOT NULL,
+ api_key text NOT NULL CHECK (length(btrim(api_key)) > 0)
+);
+REVOKE ALL ON TABLE mail.webmail_push_settings FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.get_webmail_push_delivery_config(p_organization_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE result jsonb;
 BEGIN
  PERFORM public.require_service_role();
- SELECT jsonb_build_object('app_id',s.onesignal_native_app_id,'api_key',s.onesignal_native_rest_api_key)
- INTO result FROM public.organization_notification_secrets s
- WHERE s.organization=p_organization_id AND s.onesignal_native_app_id IS NOT NULL;
+ SELECT jsonb_build_object('app_id',s.app_id,'api_key',s.api_key)
+ INTO result FROM mail.webmail_push_settings s WHERE s.organization=p_organization_id;
  RETURN result;
 END;
 $$;
@@ -19,6 +25,7 @@ DECLARE org bigint; recipients uuid[]; recipient uuid; notification uuid; policy
 BEGIN
  SELECT b.organization INTO org FROM mail.webmail_boxes b
  JOIN mail.webmail_settings s ON s.organization=b.organization
+ JOIN mail.webmail_push_settings p ON p.organization=b.organization
  JOIN mail.webmail_items i ON i.mailbox=b.id AND i.id=p_item
  WHERE b.id=p_box AND s.enabled AND (s.mobile_ios OR s.mobile_android)
  AND i.kind='received' AND i.deleted_at IS NULL AND i.folder NOT IN ('spam','trash');

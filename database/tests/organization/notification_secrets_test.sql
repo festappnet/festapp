@@ -11,6 +11,15 @@ SELECT assert_false(
   'service role must use the audited delivery-config RPC'
 );
 
+SELECT assert_false(
+  has_schema_privilege('service_role', 'mail', 'USAGE'),
+  'service role must use the audited mail push RPC'
+);
+SELECT assert_false(
+  has_table_privilege('authenticated', 'mail.webmail_push_settings', 'SELECT'),
+  'authenticated must not read mail push secrets directly'
+);
+
 DO $$
 DECLARE
   v_org bigint;
@@ -28,10 +37,9 @@ BEGIN
     onesignal_rest_api_key
   ) VALUES (v_org, 'server-only-test-value');
 
-  UPDATE public.organization_notification_secrets
-    SET onesignal_native_app_id = '51000000-0000-4000-8000-000000000001',
-        onesignal_native_rest_api_key = 'native-test-value'
-    WHERE organization = v_org;
+  INSERT INTO mail.webmail_settings(organization) VALUES(v_org);
+  INSERT INTO mail.webmail_push_settings(organization, app_id, api_key)
+  VALUES (v_org, '51000000-0000-4000-8000-000000000001', 'native-test-value');
 
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   SET LOCAL ROLE service_role;
@@ -41,7 +49,7 @@ BEGIN
   PERFORM assert_eq(v_config->>'onesignal_rest_api_key',
     'server-only-test-value',
     'service role should receive the server-only credential');
-  PERFORM assert_false(v_config ? 'onesignal_native_rest_api_key',
+  PERFORM assert_false(v_config::text LIKE '%native-test-value%',
     'event delivery does not read the native push credential');
   v_config := public.get_webmail_push_delivery_config(v_org);
   PERFORM assert_eq(v_config->>'app_id', '51000000-0000-4000-8000-000000000001',

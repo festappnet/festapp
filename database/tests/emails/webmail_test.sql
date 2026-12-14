@@ -45,6 +45,7 @@ BEGIN
   address:='hello@'||domain_name;
   params:=jsonb_build_object('organization',org);
   PERFORM public.webmail('configure',params||jsonb_build_object('enabled',true,'receive',true,'mobileIos',idx=1));
+  INSERT INTO mail.webmail_push_settings(organization,app_id,api_key) VALUES(org,gen_random_uuid(),'fixture-key');
   PERFORM public.webmail('domain',params||jsonb_build_object('domain',domain_name));
   box:=(public.webmail('mailbox',params||jsonb_build_object('name','Hello','address',address,
    'aliases',jsonb_build_array('alias@'||domain_name)))->>'id')::uuid;

@@ -3769,6 +3769,10 @@
       "signature": "public.webmail_purge_ack(uuid[])",
       "source": "database/functions/webmail/storage.sql"
     },
+    "416d46f30eeb374af75830059e5503550a856043e44af8d005ea77d2b729bc18": {
+      "signature": "public.get_webmail_push_delivery_config(bigint)",
+      "source": "database/functions/webmail/push.sql"
+    },
     "962c41b6a8be6b2856c75ef0dadb335077dbad71e3466af3834169c18f89e7de": {
       "signature": "public.webmail_verify_domain(bigint,text,boolean,boolean)",
       "source": "database/functions/webmail/transport.sql"
