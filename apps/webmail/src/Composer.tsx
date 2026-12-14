@@ -32,7 +32,7 @@ type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
 type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
-  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: () => void;
+  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message) => void;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
   markPersisted: () => void;
   inlineSlot: RefObject<HTMLDivElement | null>; draftTray: RefObject<HTMLDivElement | null>;
@@ -421,11 +421,11 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
-      await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
+      const submitted = await api.call<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
       try { recovery.clear(); } catch { /* The send is durable. */ }
-      close();
+      close(submitted);
     } catch (reason) { reportError(reason); }
     finally { terminal.current = null; setSending(false); }
   }

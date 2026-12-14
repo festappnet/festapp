@@ -62,6 +62,8 @@ let loseNextDiscard = false;
 let denyNextDiscard = false;
 let unavailableDraftRead = '';
 let copyBarrier;
+let threadBarrier;
+let submittedReplies = [];
 let contextMailboxes = [first, second];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -248,7 +250,10 @@ const server = createServer(async (request, response) => {
         }));
         return json(response, action === 'list' ? rows : { rows, inboxUnread });
       }
-      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+      if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
+        if (threadBarrier) await threadBarrier;
+        return json(response, [...submittedReplies, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+      }
       if (action === 'get') {
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
@@ -297,7 +302,7 @@ const server = createServer(async (request, response) => {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
         sends.push({ ...draft, sendAt: data.sendAt });
-        const queued = { ...draft, folder: 'outbox' };
+        const queued = { ...draft, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -755,6 +760,27 @@ try {
     await reply.getByRole('group', { name: /Zahodit koncept/ })
       .getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
     await reply.waitFor({ state: 'hidden' });
+
+    // The accepted reply must be visible even with the next thread read blocked.
+    await replyBar.getByRole('button', { name: 'Odpovědět', exact: true }).click();
+    await inlineEditor.fill('V sobotu se uvidíme.');
+    const releaseThread = Promise.withResolvers();
+    threadBarrier = releaseThread.promise;
+    try {
+      await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
+      await reply.waitFor({ state: 'hidden' });
+      const submitted = page.locator('.thread-mail').first();
+      await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
+      await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
+      assert.equal(await page.locator('.thread-mail').count(), 2);
+      submittedReplies = [{ ...sends.at(-1), folder: 'sent', status: 'sent', read: true }];
+    } finally {
+      threadBarrier = undefined;
+      releaseThread.resolve();
+    }
+    await page.locator('.thread-mail').first().getByText('Přijato službou SES', { exact: true }).waitFor();
+    assert.equal(await page.locator('.thread-mail').count(), 2);
+    submittedReplies = [];
 
     const activeEditor = page.locator('.draft-window.docked:visible');
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();

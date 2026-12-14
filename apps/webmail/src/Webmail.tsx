@@ -18,7 +18,7 @@ import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
-import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
+import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
@@ -364,7 +364,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const readerMessageId = readerThreadId ? undefined : readerMessage?.id;
   const readerScope = useMemo(() => readerThreadId || readerMessageId ? {} : null,
     [api, readerMailboxId, readerThreadId, readerMessageId]);
-  useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
+  const currentReader = useRef(readerScope);
+  useLayoutEffect(() => { currentReader.current = readerScope; }, [readerScope]);
+  const refreshThread = useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
     try {
       const messages = readerThreadId
         ? await api.call<Message[]>('thread', { mailboxId: readerMailboxId, threadId: readerThreadId }, signal)
@@ -662,7 +664,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           {readerMessage.labels.length > 0 && <div className="chips reader-labels">
             {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
           </div>}
-            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
+            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
               <MessageHeader mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
@@ -693,12 +695,27 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           markPersisted={() => setDrafts((current) => current.some((entry) => draftKey(entry.initial) === key && entry.blank)
             ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
             : current)}
-          close={() => {
+          close={(submitted) => {
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === composerMailboxId && currentNavigation.current === navigation) {
+              const reply = submitted && initial.replyToId && submitted.replyToId === initial.replyToId &&
+                draftKey(submitted) === key && readerScope && currentReader.current === readerScope &&
+                submitted.mailboxId === readerMailboxId && submitted.threadId === readerThreadId ? submitted : undefined;
+              if (reply) {
+                setThread((current) => insertSubmittedReply(current, reply));
+                // Supersede any thread snapshot requested before send committed.
+                void refreshThread();
+              }
               void refreshRows();
               requestAnimationFrame(() => {
-                if (document.activeElement !== document.body) return;
+                if (document.activeElement !== document.body || currentNavigation.current !== navigation ||
+                    currentReader.current !== readerScope) return;
+                if (reply) {
+                  const row = workspace.current?.querySelector<HTMLElement>(`.thread-mail[data-message-id="${CSS.escape(reply.id)}"]`);
+                  row?.focus({ preventScroll: true });
+                  row?.scrollIntoView({ block: 'nearest' });
+                  return;
+                }
                 if (mode === 'inline' && replyBar.current) {
                   replyBar.current.querySelector('button')?.focus();
                   return;
