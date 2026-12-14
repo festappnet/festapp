@@ -28,6 +28,8 @@
 .settings-app-version { color: var(--muted); font-size: 13px; }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: auto !important; }
+/* Only the workspace and rail scroll while signed in. Keep login pages scrollable. */
+html:has(.desk), body:has(.desk), #root:has(.desk) { height: 100dvh; overflow: hidden !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 1px solid var(--line); background: var(--surface); padding: 8px 12px; border-radius: 7px; cursor: pointer; }
 button:disabled, input:disabled { opacity: .58; cursor: default; }
@@ -142,7 +144,7 @@ textarea { min-height: 80px; resize: vertical; }
   .login-methods { gap: 8px; }
 }
 .desk {
-  display: grid; height: 100dvh; min-height: 0;
+  display: grid; height: 100dvh; min-height: 0; overflow: clip;
   grid-template-columns: clamp(200px, 17vw, 248px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -152,11 +154,36 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .topbar .brand-home { border: 0; padding: 0; min-height: 44px; text-align: start; }
 .topbar > .brand, .topbar .brand-home { min-width: 0; max-width: 25%; overflow-wrap: anywhere; }
-.search { display: flex; flex-wrap: wrap; gap: 6px; width: min(100%, 640px); min-width: 0; }
-.search select { width: auto; font-size: 14px; }
-.search input[type="search"] { min-width: 0; flex: 1 1 140px; background: var(--secondary-surface); }
-.search input[type="search"]:focus { background: var(--surface); }
-.search button { flex: 0 0 auto; font-size: 14px; }
+.search {
+  display: flex; align-items: center; min-width: 0; width: min(100%, 640px);
+  border: 1px solid var(--line); border-radius: 24px; background: var(--secondary-surface);
+}
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; background: var(--surface); }
+.search input[type="search"] { flex: 1 1 0; min-width: 0; background: transparent; padding-inline: 0; border: 0; outline: 0; }
+.search input:last-child { padding-inline-end: 14px; }
+.search input::placeholder { color: var(--muted); }
+.search:has(button[type="button"]) input::-webkit-search-cancel-button { display: none; }
+.search button, .search-scope {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+  color: var(--muted); padding: 0; border: 0; border-radius: 50%; background: transparent;
+}
+.search-scope { position: relative; }
+.search-scope[data-scope="current"] { background: var(--selected); color: var(--link); }
+.search-scope[data-scope="current"]::after {
+  content: ""; position: absolute; top: 6px; inset-inline-end: 6px; width: 6px; height: 6px;
+  background: var(--focus); border-radius: 50%; pointer-events: none;
+}
+.search-scope:hover { background: var(--hover); }
+.search-scope select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+@media (min-width: 701px) {
+  .search-scope { width: auto; border-radius: 22px; }
+  .search-scope svg { position: absolute; inset-inline-start: 12px; pointer-events: none; }
+  .search-scope select {
+    position: static; opacity: 1; width: auto; border: 0; appearance: none;
+    padding-inline: 38px 14px; background: transparent; font-size: 13px; font-weight: 500; outline: 0;
+  }
+}
+.search button:focus-visible, .search-scope:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -4px; }
 .rail, .workspace { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
 .rail {
   background: var(--secondary-surface); border-inline-end: 1px solid var(--line);
@@ -250,6 +277,7 @@ textarea { min-height: 80px; resize: vertical; }
 .thread > .result-mailbox { margin: 12px 16px 0; }
 .empty { padding: 22px; color: var(--muted); }
 .empty h1 { color: var(--ink); margin-bottom: 8px; }
+.thread, .mail-body { --reader-ink: light-dark(var(--ink), color-mix(in srgb, var(--ink) 86%, var(--surface))); color: var(--reader-ink); }
 .thread { container-type: inline-size; border-end-start-radius: 0; border-end-end-radius: 0; border-bottom: 0; }
 .thread-heading { justify-content: flex-start; gap: 6px; border-radius: 12px 12px 0 0; padding-block: 2px; }
 .reader-tools, .reply { display: flex; align-items: center; }
@@ -578,7 +606,7 @@ textarea { min-height: 80px; resize: vertical; }
 @media (max-width: 700px) { .reply-quote :is(summary, button) { min-height: 44px; } }
 .tiptap img { max-width: 100%; height: auto; }
 .message-select { place-items: center; }
-.message-select span, .search button svg, .new-mail svg, .mobile-only { display: none; }
+.message-select span, .new-mail svg, .mobile-only { display: none; }
 @media (max-width: 900px) { .desk { grid-template-columns: 175px minmax(0, 1fr); } .workspace { --pane-gap: 10px; } }
 @media (max-width: 700px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
@@ -608,14 +636,7 @@ textarea { min-height: 80px; resize: vertical; }
   .topbar .brand > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .topbar .mailbox-switcher { grid-area: 2 / 2 / 3 / -1; }
   .topbar .mailbox-options { inset-inline: auto 0; }
-  .search { grid-area: 1 / 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
-  .search input[type="search"] { grid-area: 1 / 1 / 2 / -1; min-height: 44px; padding-inline: 14px 44px; border-radius: 18px; border-color: var(--line); }
-  .search button:not(.quiet) { grid-area: 1 / 2; z-index: 1; width: 44px; border: 0; border-radius: 18px; background: transparent; }
-  .search button svg { display: block; }
-  .search button span, .search:not(:focus-within, [data-searching]) select { display: none; }
-  .search select, .search .quiet { grid-row: 2; min-width: 0; min-height: 44px; margin-top: 4px; font-size: 13px; padding-inline: 4px; }
-  .search select { width: 100%; }
-  .search button:not(.quiet) { justify-self: end; }
+  .search { grid-area: 1 / 2; }
   .workspace { --pane-gap: 0px; scroll-padding-block-end: 88px; }
   .messages, .thread, .thread-heading { border-radius: 0; border-inline: 0; }
   .list-heading { padding: 10px 12px 0; }
@@ -806,7 +827,6 @@ textarea { min-height: 80px; resize: vertical; }
 .sender-address { padding-block: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
 @media (max-height: 500px) {
-  .desk { grid-template-rows: auto minmax(160px, 1fr); }
   .bulk { position: static; max-height: none; }
 }
 @media (max-width: 950px) { .topbar { flex-wrap: wrap; } .search { order: 2; width: 100%; } }

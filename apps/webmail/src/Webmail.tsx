@@ -27,6 +27,7 @@ import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
+import { readMailRoute, writeMailRoute, type MailRoute } from './mailRoute';
 
 const folders = (): [string, string][] => [
   ['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
@@ -34,6 +35,7 @@ const folders = (): [string, string][] => [
 ];
 const PAGE_SIZE = 50;
 const MESSAGE_REFRESH_MS = 15_000;
+const SENT_STATUSES = new Set(['sent', 'delivered', 'partial']);
 const DELIVERY = new Map(Object.entries({
   queued: m.deliveryQueued, paused: m.deliveryPaused, sent: m.deliverySent, delivered: m.deliveryDelivered,
   retry: m.deliveryRetry, unknown: m.deliveryUnknown, failed: m.deliveryFailed,
@@ -93,16 +95,19 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
-  const notificationReply = link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
-  const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
-  const [position, setPosition] = useState<MailLocation>({ mailboxId: link.get('mailbox') || '', folder: '' });
+  const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
+  const notificationReply = !initialRoute && link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
+  const [organizationId, setOrganizationId] = useState<number | null>(initialRoute?.organization ?? requestedOrganization);
+  const [position, setPosition] = useState<MailLocation>({
+    mailboxId: initialRoute?.mailboxId ?? link.get('mailbox') ?? '', folder: initialRoute?.folder ?? '', edition: initialRoute?.edition,
+  });
   const { mailboxId, folder } = position;
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<'all' | 'current'>('all');
+  const [search, setSearch] = useState(initialRoute?.query ?? '');
+  const [query, setQuery] = useState(initialRoute?.query ?? '');
+  const [searchScope, setSearchScope] = useState<'all' | 'current'>(initialRoute?.scope ?? 'all');
   const [draftOwner, setDraftOwner] = useState('');
-  const [filterFields, setFilters] = useState(clearMessageFilters);
-  const [page, setPage] = useState(0);
+  const [filterFields, setFilters] = useState(initialRoute?.filters ?? clearMessageFilters);
+  const [page, setPage] = useState(initialRoute?.page ?? 0);
   const [rows, setRows] = useState<Message[]>([]);
   const [unread, setUnread] = useState<{ organization: number | null; counts?: ReadonlyMap<string, number>; unavailable?: boolean }>();
   const [hasMore, setHasMore] = useState(false);
@@ -114,7 +119,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
-  const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
+  const [view, setView] = useState<MailRoute['view']>(initialRoute?.view ?? (link.get('view') === 'admin' ? 'admin' : 'mail'));
   const [checked, setChecked] = useState<string[]>([]);
   const [error, setError, reportError] = useNotice();
   const [loading, setLoading] = useState(false);
@@ -135,7 +140,14 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const listScroll = useRef({ top: 0, mailboxId: '', messageId: '', offset: 0 });
   const returnToList = useRef(false);
   const openSequence = useRef(0);
-  const openedLink = useRef(false);
+  const replaceRoute = useRef(true);
+  const [target, setTarget] = useState(() => {
+    const message = initialRoute ? initialRoute.message : link.get('message');
+    const threadId = initialRoute ? null : link.get('thread');
+    return message || threadId ? { message, threadId, reply: notificationReply,
+      owner: initialRoute?.owner || mailboxId, mailboxId, organization: organizationId } : null;
+  });
+  const [linkedId, setLinkedId] = useState(target?.message);
   const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
   const globalSearch = Boolean(query) && searchScope === 'all' && mailboxes.length > 1;
   const byId = new Map(mailboxes.map((item) => [item.id, item]));
@@ -144,7 +156,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const readerMailbox = globalSearch && thread.length ? byId.get(thread[0].mailboxId) : mailbox;
   const readerMailboxId = readerMailbox?.id;
   const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId &&
-    !(item.folder === 'drafts' && item.status === 'draft' && !item.archivedSource));
+    !(item.status === 'draft' && ((item.folder === 'drafts' && !item.archivedSource) ||
+      (item.folder === 'trash' && item.id !== selected))));
   const readerOpen = mailboxThread.length > 0;
   useLayoutEffect(() => {
     if (thread.length && !readerOpen) { setThread([]); setSelected(''); }
@@ -170,7 +183,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     const pane = workspace.current;
     if (!pane || view !== 'mail') return;
     if (readerOpen) {
-      const article = readerMailboxId === link.get('mailbox') && selected === link.get('message') ? linkedArticle.current : null;
+      const article = selected === linkedId ? linkedArticle.current : null;
       if (article) {
         const padding = Number.parseFloat(getComputedStyle(pane).scrollPaddingBlockStart) || 0;
         pane.scrollTop += article.getBoundingClientRect().top - pane.getBoundingClientRect().top - padding;
@@ -189,7 +202,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         : top;
       (source ?? listHeading.current)?.focus({ preventScroll: true });
     }
-  }, [readerOpen, readerMailboxId, view, link, selected]);
+  }, [readerOpen, readerMailboxId, view, linkedId, selected]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const historyCutoff = organization?.historyCutoff;
@@ -394,23 +407,58 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     } catch { /* Retry without interrupting the open conversation. */ }
   }, false);
 
-  const linkedMailboxId = mailbox?.id;
+  // Back/Forward restores the list first. Only the resulting authorized navigation
+  // may load its reader, using the same request sequence as a row click.
+  const restoreRoute = useEffectEvent(() => {
+    const route = readMailRoute(userId, tenant);
+    if (!context) return;
+    const org = context.organizations.find((item) => item.id === route?.organization && item.enabled);
+    const options = context.mailboxes.filter((item) => item.organization === org?.id);
+    if (!route || !org || !options.some((item) => item.id === route.mailboxId)) {
+      replaceRoute.current = true;
+      navigateFolder('inbox');
+      return;
+    }
+    ++openSequence.current;
+    replaceRoute.current = true;
+    returnToList.current = readerOpen && route.view === 'mail' && !route.message;
+    setOrganizationId(org.id);
+    setPosition(resolveMailLocation(options, folders().map(([name]) => name),
+      { mailboxId: route.mailboxId, folder: route.folder, edition: route.edition }, null, !!org.historyCutoff));
+    setSearch(route.query); setQuery(route.query); setSearchScope(route.scope);
+    setFilters((current) => current.unread === route.filters.unread && current.hasAttachments === route.filters.hasAttachments &&
+      current.after === route.filters.after && current.before === route.filters.before ? current : route.filters);
+    setPage(route.page); setView(route.view === 'admin' && !org.admin ? 'mail' : route.view);
+    setDraftOwner(''); setThread([]); setSelected(''); setShowFolders(false); setError();
+    setLinkedId(route.message);
+    setTarget(route.message ? { message: route.message, owner: route.owner ?? route.mailboxId,
+      mailboxId: route.mailboxId, organization: org.id, reply: false, threadId: null } : null);
+  });
   useEffect(() => {
-    const threadId = link.get('thread');
-    if (openedLink.current || !linkedMailboxId || linkedMailboxId !== link.get('mailbox') || !threadId || !organization?.enabled) return;
-    const request = ++openSequence.current;
-    let live = true;
-    void api.call<Message[]>('thread', { mailboxId: linkedMailboxId, threadId }).then((messages) => {
-      if (live && request === openSequence.current && currentNavigation.current === navigation) {
-        setThread(messages.filter((item) => item.mailboxId === linkedMailboxId));
-      }
-    })
-      .catch((reason) => { if (live && request === openSequence.current && currentNavigation.current === navigation) reportError(reason); });
-    return () => { live = false; };
-  }, [api, link, linkedMailboxId, organization?.enabled]);
+    // Expo Router also handles popstate and would reset this scene and its private
+    // list state. Own only Desk fragments on this path and leave other routes to Expo.
+    const path = location.pathname;
+    const restore = (event: PopStateEvent) => {
+      if (location.pathname !== path || !location.hash.startsWith('#mail/')) return;
+      event.stopImmediatePropagation();
+      restoreRoute();
+    };
+    window.addEventListener('popstate', restore, true);
+    return () => window.removeEventListener('popstate', restore, true);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!canSavePosition || !organizationId || !folder || target || (view === 'admin' && !organization?.admin)) return;
+    const message = view === 'mail' ? readerMessage : undefined;
+    writeMailRoute({ organization: organizationId, mailboxId, folder, edition, view, page, filters: filterFields,
+      query, scope: searchScope, message: message?.id, owner: message?.mailboxId }, userId, replaceRoute.current);
+    replaceRoute.current = false;
+  }, [canSavePosition, organizationId, mailboxId, folder, edition, view, page, filterFields, query, searchScope,
+    readerMessage?.id, readerMessage?.mailboxId, userId, target, organization?.admin]);
 
   function navigateFolder(next: string, nextMailboxId = mailboxId) {
     ++openSequence.current;
+    setTarget(null); setLinkedId(null);
     setDraftOwner('');
     if (next !== folder) setRows([]);
     setPosition({ mailboxId: nextMailboxId, folder: next });
@@ -419,7 +467,15 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     workspace.current?.scrollTo(0, 0);
   }
 
+  function readerBack() {
+    const entry = history.state?.festappMail;
+    if (entry?.fromList && entry.userId === userId && entry.hash === location.hash) history.back();
+    else closeReader();
+  }
+
   function closeReader() {
+    replaceRoute.current = readerOpen;
+    setTarget(null); setLinkedId(null);
     ++openSequence.current;
     returnToList.current = readerOpen;
     setThread([]);
@@ -440,7 +496,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
-  async function open(message: Pick<Message, 'id' | 'mailboxId'>) {
+  async function open(message: Pick<Message, 'id' | 'mailboxId'>, linked = false) {
+    if (!linked) { setTarget(null); setLinkedId(null); }
     const ownerId = message.mailboxId;
     if (!byId.has(ownerId) || (!globalSearch && ownerId !== mailboxId)) return;
     const request = ++openSequence.current;
@@ -471,18 +528,29 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       replyTo(owner, mail, 'reply');
     }
   });
-  const openLinkedMessage = useEffectEvent(async (id: string) => {
-    const detail = await open({ id, mailboxId });
-    if (detail && notificationReply) replyToLinkedMessage(detail);
+  const openLinkedMessage = useEffectEvent(async (next: NonNullable<typeof target>) => {
+    try {
+      if ((next.organization && next.organization !== organizationId) || next.mailboxId !== mailboxId ||
+          !byId.has(next.owner) || view !== 'mail') return;
+      if (next.message) {
+        const detail = await open({ id: next.message, mailboxId: next.owner }, true);
+        if (detail && next.reply) replyToLinkedMessage(detail);
+      } else if (next.threadId) {
+        const request = ++openSequence.current;
+        try {
+          const messages = await api.call<Message[]>('thread', { mailboxId, threadId: next.threadId });
+          if (request === openSequence.current && currentNavigation.current === navigation) {
+            setThread(messages.filter((item) => item.mailboxId === mailboxId));
+          }
+        } catch (reason) {
+          if (request === openSequence.current && currentNavigation.current === navigation) reportError(reason);
+        }
+      }
+    } finally { setTarget((current) => current === next ? null : current); }
   });
   useEffect(() => {
-    const message = link.get('message');
-    if (!message || openedLink.current || !linkedMailboxId ||
-      linkedMailboxId !== link.get('mailbox') || !organization?.enabled ||
-      (notificationReply && !workspaceReady)) return;
-    openedLink.current = true;
-    void openLinkedMessage(message);
-  }, [link, linkedMailboxId, organization?.enabled, notificationReply, workspaceReady]);
+    if (target && canSavePosition && (workspaceReady || !target.reply)) void openLinkedMessage(target);
+  }, [target, canSavePosition, target?.reply && workspaceReady]);
 
   async function copyDraft(source: Message, forward: boolean) {
     const mailbox = byId.get(source.mailboxId);
@@ -518,6 +586,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   }
 
   function changePage(next: number) {
+    setTarget(null); setLinkedId(null);
     ++openSequence.current;
     setShowFolders(false);
     workspace.current?.scrollTo(0, 0);
@@ -572,18 +641,25 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
-      <form role="search" className="search" data-searching={Boolean(query || search) || undefined} onSubmit={searchMail}>
-      <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
-      {mailboxes.length > 1 && <select aria-label={m.searchScope()} value={searchScope} onChange={(event) => {
-        setSearchScope(event.target.value === 'all' ? 'all' : 'current');
-        if (query) { setError(); changePage(0); }
-      }}>
-        <option value="all">{m.allMailboxes()}</option>
-        <option value="current">{m.currentMailbox()}</option>
-      </select>}
-      <button disabled={!mailbox} aria-label={m.search()}><MailIcon name="search" /><span>{m.search()}</span></button>
-      {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
-    </form><div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
+      <form role="search" className="search" onSubmit={searchMail}>
+        <button type="submit" disabled={!mailbox} aria-label={m.search()} title={m.search()}><MailIcon name="search" /></button>
+        <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
+        {query && <button type="button" aria-label={m.clearSearch()} title={m.clearSearch()} onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>
+          <MailIcon name="close" />
+        </button>}
+        {mailboxes.length > 1 && <label className="search-scope" data-scope={searchScope}
+          title={`${m.searchScope()} - ${searchScope === 'all' ? m.allMailboxes() : m.currentMailbox()}`}>
+          <MailIcon name="sliders" />
+          <select aria-label={m.searchScope()} value={searchScope} onChange={(event) => {
+            setSearchScope(event.target.value === 'all' ? 'all' : 'current');
+            if (query) { setError(); changePage(0); }
+          }}>
+            <option value="all">{m.allMailboxes()}</option>
+            <option value="current">{m.currentMailbox()}</option>
+          </select>
+        </label>}
+      </form>
+      <div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
         appOrigin={mobileFestapp() ? undefined : configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} inApp={Boolean(mobileFestapp())} signOut={signOut} />
     </div></header>
@@ -687,20 +763,22 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           </table>}
         </section> : <section className="panel thread" aria-labelledby="thread-heading"
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest('dialog'))) closeReader();
+            if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest('dialog'))) readerBack();
           }}>
           <ReaderToolbar key={readerMessage.id} mail={readerMessage} mailbox={readerMailbox} folders={moveFolders}
-            close={closeReader} update={(ids, fields, close) => update(ids, fields, close, readerMailbox.id)} multiple={mailboxThread.length > 1} />
+            close={readerBack} update={(ids, fields, close) => update(ids, fields, close, readerMailbox.id)} multiple={mailboxThread.length > 1} />
           {globalSearch && <p className="result-mailbox">{readerMailbox.address}</p>}
           <h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{readerMessage.subject || mailboxThread[0].subject || m.noSubject()}</h1>
           {readerMessage.labels.length > 0 && <div className="chips reader-labels">
             {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
           </div>}
-            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
+            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === linkedId ? linkedArticle : undefined}>
               <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
-              {mail.author && <p>{m.author({ name: mail.author })}</p>}{mail.status && DELIVERY.has(mail.status) && <p>{DELIVERY.get(mail.status)?.()}</p>}
+              {mail.author && mail.status && SENT_STATUSES.has(mail.status) && <p className="message-author">{m.author({ name: mail.author })}</p>}
+              {mail.status === 'draft' && mail.folder === 'trash' && <p className="message-delivery-status">{m.discardedDraft()}</p>}
+              {mail.status && DELIVERY.has(mail.status) && <p className="message-delivery-status">{DELIVERY.get(mail.status)?.()}</p>}
               {mail.folder === 'outbox' && <button onClick={() => void cancelScheduled(mail)}>{m.returnToDrafts()}</button>}
               <MessageBody api={api} mail={mail} />
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
@@ -713,7 +791,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       activeWindow?.mode !== 'inline' && readerMessage.status !== 'draft' &&
       <div className="thread-actions" ref={replyBar} inert={modalCompose || undefined} role="group"
         aria-label={m.messageActionsFor({ sender: readerMessage.from })}
-        onKeyDown={(event) => { if (event.key === 'Escape') closeReader(); }}>
+        onKeyDown={(event) => { if (event.key === 'Escape') readerBack(); }}>
         <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
           reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
       </div>}
