@@ -545,7 +545,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     : canSend ? mailbox : mailboxes.find((item) => item.sendAs.length);
 
   return <div className="desk">
-    <header className="topbar" inert={modalCompose || undefined}><MailBrandLabel />
+    <header className="topbar" inert={modalCompose || undefined}>
+      {canSavePosition ? <button type="button" className="brand-home" title={m.folderInbox()} onClick={() => navigateFolder('inbox')}>
+        <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
+      </button> : <MailBrandLabel />}
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
         {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', '', false); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
@@ -612,7 +615,13 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               <button disabled={!hasMore || loading} onClick={() => changePage(page + 1)}>{m.next()}</button>
             </div>}
           </div>}
-          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">{filtered ? m.noMatchingMessages() : m.emptyList()}</p>}
+          {loading && query && mailboxRows.length === 0 && <div role="status" className="search-loading">
+            <span className="mail-sr-only">{m.searchingMessages()}</span>
+            {[0, 1, 2, 3].map((row) => <div key={row} aria-hidden="true"><i /><i /><i /></div>)}
+          </div>}
+          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">
+            {filtered ? m.noMatchingMessages() : folder === 'sent' ? m.emptySent() : m.emptyList()}
+          </p>}
           {(mailboxRows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
             <thead><tr><th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}>{globalSearch ? <span className="mail-sr-only">{m.searchStarColumn()}</span> : m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}

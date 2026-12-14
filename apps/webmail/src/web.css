@@ -147,7 +147,8 @@ textarea { min-height: 80px; resize: vertical; }
   grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 10px 18px;
   background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 4;
 }
-.topbar .brand { min-width: 0; max-width: 25%; overflow-wrap: anywhere; }
+.topbar .brand-home { border: 0; padding: 0; min-height: 44px; text-align: start; }
+.topbar > .brand, .topbar .brand-home { min-width: 0; max-width: 25%; overflow-wrap: anywhere; }
 .search { display: flex; flex-wrap: wrap; gap: 6px; width: min(100%, 640px); min-width: 0; }
 .search select { width: auto; font-size: 14px; }
 .search input[type="search"] { min-width: 0; flex: 1 1 140px; background: var(--secondary-surface); }
@@ -304,7 +305,14 @@ textarea { min-height: 80px; resize: vertical; }
 .attachment-dialog .panel-heading h2 { overflow-wrap: anywhere; }
 .attachment-dialog button { min-height: 44px; }
 .attachment-preview-body { padding: 16px; }
-.attachment-preview-body img, .pdf-preview canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.image-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
+.image-dialog .panel-heading { min-width: 0; padding: 10px 16px; gap: 8px; }
+.image-dialog .panel-heading h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.image-dialog .attachment-preview-body { min-width: 0; min-height: 0; }
+.image-area { display: flex; height: 100%; overflow: auto; }
+.image-area img { flex: none; margin: auto; max-width: 100%; max-height: 100%; }
+.image-area.actual-size img { max-width: none; max-height: none; }
+.pdf-preview canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .attachment-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pdf-pages { justify-content: center; margin-bottom: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -436,7 +444,8 @@ textarea { min-height: 80px; resize: vertical; }
   .rail-open { display: flex; border: 0; }
   .rail-open + .workspace { visibility: hidden; }
   .rail nav button, .mobile-only, .bulk button, .thread-heading button { min-height: 44px; }
-  .topbar .brand { max-width: calc(100% - 135px); font-size: 16px; }
+  .topbar > .brand, .topbar .brand-home { max-width: calc(100% - 135px); }
+  .topbar .brand { font-size: 16px; }
   .workspace { --pane-gap: 0px; }
   .messages, .thread, .thread-heading { border-radius: 0; border-inline: 0; }
   .list-heading { padding: 10px 12px 0; }
@@ -502,6 +511,13 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-switcher label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mailbox-switcher select { width: auto; max-width: 255px; min-width: 125px; }
 
+.search-loading > div { display: grid; grid-template-columns: 24% 1fr 12%; gap: 8%; padding: 18px; border-bottom: 1px solid var(--line); }
+.search-loading i { height: 10px; border-radius: 5px; background: var(--line); }
+.search-loading > div:nth-child(odd) i:nth-child(2) { width: 70%; }
+@media (prefers-reduced-motion: no-preference) {
+  .search-loading > div { animation: search-pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes search-pulse { from { opacity: .5; } to { opacity: .9; } }
+}
 .mail-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .mailbox-name-with-info { display: flex; align-items: center; gap: 6px; }
 .mailbox-transport-info { position: relative; flex: none; }

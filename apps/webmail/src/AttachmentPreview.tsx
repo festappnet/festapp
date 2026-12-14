@@ -82,6 +82,10 @@ function AttachmentPreview({ api, mail, file, close, download }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const imageArea = useRef<HTMLDivElement>(null);
+  const [imageSize, setImageSize] = useState<{ width: number; height: number }>();
+  const [canZoom, setCanZoom] = useState(false);
+  const [actualSize, setActualSize] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<(() => string)>();
 
@@ -121,17 +125,37 @@ function AttachmentPreview({ api, mail, file, close, download }: {
     return () => { controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl); };
   }, [api, mail.id, mail.mailboxId, file.id, file.name, file.size]);
 
-  return <dialog ref={dialog} className="attachment-dialog" aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
+  const isImage = !error && preview?.kind === 'image';
+  useLayoutEffect(() => {
+    const area = imageArea.current;
+    if (!area || !imageSize || !isImage) return;
+    const observer = new ResizeObserver(() => {
+      const larger = imageSize.width > area.clientWidth || imageSize.height > area.clientHeight;
+      setCanZoom(larger);
+      if (!larger) setActualSize(false);
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [imageSize, isImage]);
+
+  return <dialog ref={dialog} className={isImage ? 'attachment-dialog image-dialog' : 'attachment-dialog'} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="panel-heading"><h2 id="attachment-preview-title">{file.name}</h2><div className="actions">
+      {isImage && canZoom && <button type="button" onClick={() => setActualSize(!actualSize)}>
+        {actualSize ? m.fitImage() : '100 %'}
+      </button>}
       <button type="button" onClick={download}>{m.downloadAttachment()}</button>
       <button type="button" className="quiet" ref={closeButton} onClick={close}>{m.close()}</button>
     </div></header>
     <div className="attachment-preview-body">
       {error ? <p role="status">{error()}</p> : !preview ? <p role="status">{m.previewLoading()}</p> :
-        preview.kind === 'image' ? <img src={preview.url} alt={file.name} decoding="async"
-          onError={() => setError(() => m.previewUnavailable)} onLoad={(event) => {
-            if (event.currentTarget.naturalWidth * event.currentTarget.naturalHeight > maxImagePixels) setError(() => m.previewTooLarge);
-          }} /> : preview.kind === 'text' ? <>{preview.truncated && <p>{m.previewTextLimited()}</p>}<pre>{preview.content}</pre></> :
+        preview.kind === 'image' ? <div ref={imageArea} className={actualSize ? 'image-area actual-size' : 'image-area'}
+          tabIndex={actualSize ? 0 : undefined}>
+          <img src={preview.url} alt={file.name} decoding="async"
+            onError={() => setError(() => m.previewUnavailable)} onLoad={({ currentTarget: image }) => {
+              if (image.naturalWidth * image.naturalHeight > maxImagePixels) setError(() => m.previewTooLarge);
+              else setImageSize({ width: image.naturalWidth, height: image.naturalHeight });
+            }} />
+        </div> : preview.kind === 'text' ? <>{preview.truncated && <p>{m.previewTextLimited()}</p>}<pre>{preview.content}</pre></> :
             <PdfPreview bytes={preview.bytes} />}
     </div>
   </dialog>;
