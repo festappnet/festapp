@@ -2,7 +2,9 @@ import datetime as dt
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('retention', Path(__file__).parents[1] / 'hetzner-supabase/backup/prune-online-backups.py')
 module = importlib.util.module_from_spec(spec)
@@ -14,6 +16,17 @@ def prefix(day):
 
 
 class RetentionTest(unittest.TestCase):
+    def test_scoped_lock_rules_match_cleanup_wait(self):
+        path = Path(__file__).parents[1] / 'hetzner-supabase/backup/weekly-backup-locks.json'
+        rules = json.loads(path.read_bytes())['rules']
+        self.assertEqual(len(rules), len(module.LOCK_DAYS))
+        self.assertEqual(
+            {rule['prefix']: rule['condition'] for rule in rules if rule['enabled']},
+            {f'{module.PREFIX}weekly-v3/{tier}/': {'type': 'Age', 'maxAgeSeconds': days * 86400}
+             for tier, days in module.LOCK_DAYS.items()},
+        )
+
+
     def test_daily_window_and_four_completed_weeks_across_year_boundary(self):
         now = dt.datetime(2027, 1, 7, 12, tzinfo=dt.timezone.utc)
         sets = {prefix(now - dt.timedelta(days=days, hours=10)) for days in range(50)}
@@ -30,6 +43,48 @@ class RetentionTest(unittest.TestCase):
                 weekly[week] = p
         self.assertTrue({weekly[w] for w in sorted(weekly)[-4:]} <= keep)
         self.assertTrue(remove)
+
+    def test_keeps_latest_complete_set_per_utc_day_in_second_week(self):
+        now = dt.datetime(2026, 12, 14, 12, tzinfo=dt.timezone.utc)
+        morning = now.replace(hour=3)
+        afternoon = now.replace(hour=15)
+        sets = {
+            prefix(stamp - dt.timedelta(days=days))
+            for days in range(32)
+            for stamp in (morning, afternoon)
+            if stamp - dt.timedelta(days=days) <= now
+        }
+        missing_later_set = prefix(afternoon - dt.timedelta(days=9))
+        sets.remove(missing_later_set)
+        keep, remove = module.choose_sets(sets, now, retain_all_days=7)
+        boundary_morning = prefix(morning - dt.timedelta(days=7))
+        boundary_afternoon = prefix(afternoon - dt.timedelta(days=7))
+        second_week_morning = prefix(morning - dt.timedelta(days=8))
+        second_week_afternoon = prefix(afternoon - dt.timedelta(days=8))
+        only_complete_on_its_day = prefix(morning - dt.timedelta(days=9))
+        self.assertIn(boundary_afternoon, keep)
+        self.assertIn(boundary_morning, remove)
+        self.assertIn(second_week_morning, remove)
+        self.assertIn(second_week_afternoon, keep)
+        self.assertIn(only_complete_on_its_day, keep)
+        self.assertIn(prefix(morning - dt.timedelta(days=6)), keep)
+        self.assertTrue(set(sorted(sets)[-3:]) <= keep)
+        for days in (1, 8, 15, 22):
+            self.assertIn(prefix(afternoon - dt.timedelta(days=days)), keep)
+        keep_default, _ = module.choose_sets(sets, now)
+        self.assertIn(second_week_morning, keep_default)
+
+    def test_retains_weekly_candidate_outside_shorter_window(self):
+        now = dt.datetime(2027, 1, 7, 23, tzinfo=dt.timezone.utc)
+        older = {prefix(now - dt.timedelta(days=days)) for days in (10, 17, 24, 31)}
+        recent = {prefix(now - dt.timedelta(hours=hours)) for hours in (1, 13, 25)}
+        self.assertEqual(module.choose_sets(older | recent, now, retain_all_days=7)[0], older | recent)
+
+    def test_rejects_full_frequency_window_outside_retention_bounds(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        for retain_all_days in (6, 15):
+            with self.subTest(retain_all_days=retain_all_days), self.assertRaises(ValueError):
+                module.choose_sets(set(), now, retain_all_days=retain_all_days)
 
     def test_preserves_three_latest_even_when_backup_schedule_has_stopped(self):
         now = dt.datetime(2026, 10, 8, tzinfo=dt.timezone.utc)
@@ -80,6 +135,157 @@ class RetentionTest(unittest.TestCase):
         # Fewer than three complete recovery points abort the cleanup entirely.
         with self.assertRaisesRegex(RuntimeError, 'Fewer than three'):
             module.complete_sets(FakeStore(), [row])
+
+
+class WeeklyRetentionTest(unittest.TestCase):
+    now = dt.datetime(2026, 12, 14, 12, tzinfo=dt.timezone.utc)
+
+    def setUp(self):
+        self.rows = []
+        self.manifests = {}
+        self.store = mock.Mock()
+        self.store.request.side_effect = lambda method, key: json.dumps(self.manifests[key.rsplit('/', 1)[0]])
+        self.store.list.side_effect = lambda: list(self.rows)
+        def delete(keys):
+            self.rows = [row for row in self.rows if row['Path'] not in keys]
+
+        self.store.delete.side_effect = delete
+        for days in (1, 8, 15, 22):
+            self.add(days)
+        self.base = self.add(50, 'weekly')
+        self.child = self.add(49, 'daily', self.base)
+
+    def add(self, days, tier='', base=None):
+        stamp = self.now - dt.timedelta(days=days)
+        run = stamp.strftime('%Y%m%dT%H%M%SZ')
+        name = module.WEEKLY_PREFIX + tier + '/' + run if tier else prefix(stamp)
+        manifest = {
+            'run_id': run, 'version': 3 if base else 2, 'format': 'festapp-assets',
+            'source_host': module.HOST, 'source_database': 'festapp_rehearsal_20260909220601',
+            'encrypted': True, 'storage_extended_attributes': False,
+            'consistency': 'online-operational-backup-not-promotion-rpo0',
+            'destination': {'bucket': module.BUCKET, 'prefix': name},
+            'artifacts': {a: {'bytes': 42, 'sha256': 'a' * 64} for a in module.ASSET_ARTIFACTS},
+        }
+        if base:
+            manifest.update(base_prefix=base, base_asset_sha256='a' * 64)
+        self.manifests[name] = manifest
+        self.rows.extend({'Path': name + '/' + a, 'Size': 42, 'ModTime': stamp.isoformat()}
+                         for a in sorted(module.ASSET_ARTIFACTS | {'manifest.json'}))
+        return name
+
+    def plan(self, include=True):
+        self.inventory = module.scoped_inventory(self.rows, include)
+        evidence = module.plan_cleanup(self.store, self.inventory, self.now, 14, 4, 7)
+        evidence['include_weekly'] = include
+        return evidence
+
+    def test_latest_three_and_daily_selection_use_time_across_tiers(self):
+        day = self.now - dt.timedelta(days=9)
+        older = module.WEEKLY_PREFIX + 'weekly/' + day.strftime('%Y%m%dT010000Z')
+        newer = prefix(day)
+        sets = {older, newer, prefix(self.now), prefix(self.now - dt.timedelta(days=1))}
+        keep, remove = module.choose_sets(sets, self.now, retain_all_days=7)
+        self.assertIn(newer, keep)
+        self.assertEqual(remove, [older])
+        keep, remove = module.choose_sets(sets, self.now + dt.timedelta(days=60))
+        self.assertEqual(remove, [older])
+        self.assertEqual(len(keep), 3)
+
+    def test_multiple_copies_of_same_run_count_as_one_recovery_point(self):
+        day = self.now - dt.timedelta(days=50)
+        sets = {prefix(day - dt.timedelta(hours=hours)) for hours in (0, 1, 2)}
+        sets.add(module.WEEKLY_PREFIX + 'weekly/' + day.strftime('%Y%m%dT%H%M%SZ'))
+        keep, remove = module.choose_sets(sets, self.now)
+        self.assertEqual(keep, sets)
+        self.assertFalse(remove)
+
+    def test_pilot_and_unrelated_paths_never_enter_cleanup(self):
+        self.rows.extend({'Path': module.PREFIX + path} for path in
+                         ('pilot-v3/daily/20261201T000000Z/manifest.json', 'logs/unrelated'))
+        self.assertEqual(self.plan(False)['selected_sets'], 0)
+        self.assertEqual(len(self.inventory), 20)
+        self.assertEqual(len(self.plan()['selected']), 5)
+        self.assertEqual(len(self.inventory), 30)
+        with self.assertRaises(ValueError):
+            module.Store.delete(self.store, [self.rows[-2]['Path']])
+
+    def test_base_is_only_eligible_in_later_inventory(self):
+        evidence = self.plan()
+        self.assertEqual(evidence['referenced_bases'], [self.base])
+        self.assertEqual({row['Path'].rsplit('/', 1)[0] for row in evidence['selected']}, {self.child})
+        with tempfile.TemporaryDirectory() as tmp:
+            module.apply_cleanup(self.store, self.inventory, evidence, Path(tmp) / 'receipt.json')
+        self.assertEqual(evidence['status'], 'deleted_and_verified')
+        self.assertEqual({row['Path'].rsplit('/', 1)[0] for row in self.plan()['selected']}, {self.base})
+
+    def test_incomplete_child_still_pins_base_until_its_manifest_is_absent(self):
+        self.rows = [row for row in self.rows if row['Path'] != self.child + '/postgres.dump.age']
+        self.assertEqual(self.plan()['selected_sets'], 0)
+        self.rows = [row for row in self.rows if row['Path'] != self.child + '/manifest.json']
+        self.assertEqual({row['Path'].rsplit('/', 1)[0] for row in self.plan()['selected']}, {self.base})
+
+    def test_manifestless_set_with_an_unexpected_artifact_aborts(self):
+        self.rows = [row for row in self.rows if row['Path'] != self.child + '/manifest.json']
+        self.rows.append({'Path': self.child + '/unexpected', 'Size': 1})
+        with self.assertRaisesRegex(RuntimeError, 'unexpected artifacts'):
+            self.plan()
+
+    def test_missing_incomplete_or_untrusted_base_aborts(self):
+        manifest = self.manifests[self.child]
+        for field, value in [('base_prefix', self.base.replace('weekly-v3', 'pilot-v3')),
+                             ('base_prefix', self.base.replace('20261025', '20261024')),
+                             ('base_asset_sha256', 'b' * 64)]:
+            with self.subTest(field=field, value=value), mock.patch.dict(manifest, {field: value}):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    self.plan()
+        self.rows = [row for row in self.rows if row['Path'] != self.base + '/globals.sql.age']
+        with self.assertRaisesRegex(RuntimeError, 'incomplete weekly base'):
+            self.plan()
+
+    def test_lock_uses_latest_server_timestamp_and_guard_for_every_tier(self):
+        for tier, days in [('weekly', 22), ('daily', 14), ('intraday', 7)]:
+            name = self.add(45, tier, self.base if tier != 'weekly' else None)
+            for artifact in module.ASSET_ARTIFACTS | {'manifest.json'}:
+                with self.subTest(tier=tier, artifact=artifact):
+                    row = next(r for r in self.rows if r['Path'] == name + '/' + artifact)
+                    boundary = self.now - dt.timedelta(days=days, minutes=5)
+                    row['ModTime'] = (boundary + dt.timedelta(seconds=1)).isoformat()
+                    evidence = self.plan()
+                    self.assertIn(name, evidence['locked_until'])
+                    self.assertIn(name, evidence['preserved_sets'])
+                    row['ModTime'] = boundary.isoformat().replace('+00:00', 'Z')
+                    self.assertNotIn(name, self.plan()['preserved_sets'])
+                    row['ModTime'] = (self.now - dt.timedelta(days=45)).isoformat()
+
+    def test_missing_server_timestamp_blocks_cleanup(self):
+        self.rows[-1]['ModTime'] = '2026-10-25T00:00:00'
+        with self.assertRaisesRegex(ValueError, 'time zone'):
+            self.plan()
+
+    def test_new_dependency_aborts_preflight(self):
+        evidence = self.plan()
+        self.add(48, 'intraday', self.base)
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(RuntimeError, 'before deletion'):
+            module.apply_cleanup(self.store, self.inventory, evidence, Path(tmp) / 'receipt.json')
+        self.store.delete.assert_not_called()
+
+    def test_partial_or_blocked_deletion_cannot_record_success(self):
+        for failure in (RuntimeError('blocked'), None):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                evidence = self.plan()
+                self.store.delete.side_effect = failure
+                path = Path(tmp) / 'receipt.json'
+                with self.assertRaises(RuntimeError):
+                    module.apply_cleanup(self.store, self.inventory, evidence, path)
+                self.assertEqual(json.loads(path.read_text())['status'], 'failed')
+
+    def test_provider_partial_error_in_successful_http_response_is_failure(self):
+        self.store.request.side_effect = None
+        self.store.request.return_value = (
+            f'<DeleteResult xmlns="{module.NS["s"]}"><Error><Code>AccessDenied</Code></Error></DeleteResult>')
+        with self.assertRaisesRegex(RuntimeError, 'partial deletion'):
+            module.Store.delete(self.store, [self.child + '/manifest.json'])
 
 
 if __name__ == '__main__':

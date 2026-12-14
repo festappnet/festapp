@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "id": "festapp-weekly-v3-base",
+      "enabled": true,
+      "prefix": "backups/festapp-supabase-rehearsal-01/weekly-v3/weekly/",
+      "condition": {"type": "Age", "maxAgeSeconds": 1900800}
+    },
+    {
+      "id": "festapp-weekly-v3-daily",
+      "enabled": true,
+      "prefix": "backups/festapp-supabase-rehearsal-01/weekly-v3/daily/",
+      "condition": {"type": "Age", "maxAgeSeconds": 1209600}
+    },
+    {
+      "id": "festapp-weekly-v3-intraday",
+      "enabled": true,
+      "prefix": "backups/festapp-supabase-rehearsal-01/weekly-v3/intraday/",
+      "condition": {"type": "Age", "maxAgeSeconds": 604800}
+    }
+  ]
+}
