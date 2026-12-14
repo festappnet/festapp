@@ -175,6 +175,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
         : const <Factor>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         Text(UserStrings.accountSecurity('freshProof')),
         if (totp.isNotEmpty || securityKeys.isNotEmpty)
@@ -231,6 +232,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
 
   Widget _enrollment(TotpSetup setup) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
     children: [
       AuthenticatorSetupDetails(setup: setup),
       AuthenticatorCodeForm(
@@ -253,6 +255,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
     final last = _factors.length == 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
       children: [
         Text(
           UserStrings.mfaFactorName(
@@ -268,6 +271,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
           ),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               FilledButton(
                 onPressed: _busy
@@ -318,7 +322,13 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
     return PopScope(
       canPop: !_busy,
       child: AppAlertDialog(
-        title: Text(UserStrings.accountSecurity('title')),
+        title: Text(
+          UserStrings.accountSecurity('title'),
+          textAlign: TextAlign.start,
+        ),
+        titlePadding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 0),
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         onClose: () => Navigator.of(context).pop(false),
         dismissible: !_busy,
         scrollable: true,
@@ -326,6 +336,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
           width: 420,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
             children: [
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
@@ -339,12 +350,16 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
               else ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  minLeadingWidth: 24,
+                  horizontalTitleGap: 12,
+                  minTileHeight: 48,
                   leading: const Icon(Icons.lock_reset),
                   title: Text(UserStrings.changePassword),
                   trailing: Icon(
                     _confirmPasswordReset
                         ? Icons.expand_less
                         : Icons.expand_more,
+                    size: 20,
                   ),
                   onTap: _busy
                       ? null
@@ -358,7 +373,6 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                   Text(UserStrings.passwordResetEmailMissing),
                 if (_confirmPasswordReset && hasEmail) ...[
                   Text(UserStrings.resetPasswordProceedConfirm),
-                  const SizedBox(height: 8),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: FilledButton(
@@ -367,12 +381,14 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                     ),
                   ),
                 ],
-                const Divider(height: 24),
-                Text(
-                  UserStrings.accountSecurity('additionalVerification'),
-                  style: Theme.of(context).textTheme.titleSmall,
+                const Divider(height: 1),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    UserStrings.accountSecurity('additionalVerification'),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                 ),
-                const SizedBox(height: 8),
                 if (_loading)
                   Semantics(
                     liveRegion: true,
@@ -397,14 +413,17 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                 if (!_loading)
                   for (final factor in _factors) _factor(factor),
                 if (!_loading && _registrationMethods.contains('totp'))
-                  FilledButton(
+                  OutlinedButton(
                     onPressed: _busy
                         ? null
                         : () => _run(() async {
                             final setup = await _service!.enrollTotp();
                             if (mounted) _setup = setup;
                           }),
-                    child: Text(UserStrings.accountSecurity('addTotp')),
+                    child: Text(
+                      UserStrings.accountSecurity('addTotp'),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 for (final method in const ['webauthn', 'passkey'])
                   if (!_loading && _registrationMethods.contains(method))
@@ -427,6 +446,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                         UserStrings.accountSecurity(
                           method == 'webauthn' ? 'addKey' : 'addPasskey',
                         ),
+                        textAlign: TextAlign.center,
                       ),
                     ),
               ],
