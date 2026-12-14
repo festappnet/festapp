@@ -33,6 +33,7 @@ export function messagePreview(text?: string | null, html?: string | null) {
       ...allow, ADD_TAGS: previewBreaks, ALLOWED_ATTR: ['hidden', 'aria-hidden', 'style'],
       ADD_FORBID_CONTENTS: ['noscript', 'template'], RETURN_DOM_FRAGMENT: true,
     });
+    if (!fragment) return '';
     for (const element of fragment.querySelectorAll('[hidden], [aria-hidden="true" i], [style]')) {
       const style = element.getAttribute('style') ?? '';
       if (element.matches('[hidden], [aria-hidden="true" i]') ||
