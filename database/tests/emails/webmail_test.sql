@@ -344,6 +344,50 @@ BEGIN
  INSERT INTO public.units(title,organization) VALUES('Soukromá jednotka',org) RETURNING id INTO private_contacts_unit;
  INSERT INTO public.unit_users(unit,"user",is_manager,is_editor_view)
  VALUES(contacts_unit,first_actor,true,false),(contacts_unit,person,false,true),(private_contacts_unit,first_actor,true,false);
+ -- Resolve the stored sender in the reader's scope, independently of send-as.
+ DECLARE profile_id uuid:=gen_random_uuid(); request jsonb:=jsonb_build_object('mailboxId',box,'messageId',profile_id);
+  sender_email text:=(SELECT email_readonly FROM public.user_info WHERE id=first_actor);
+  auto_id uuid:=gen_random_uuid(); manual_id uuid:=gen_random_uuid(); older_id uuid:=gen_random_uuid();
+  sent_filter jsonb:=params||'{"folder":"sent"}'::jsonb;
+ BEGIN
+  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content) VALUES
+   (box,profile_id,profile_id,'received','inbox',jsonb_build_object('from',upper(sender_email))),
+   (box,auto_id,profile_id,'outgoing','sent','{"automatic":true}'),
+   (box,manual_id,profile_id,'outgoing','sent','{}'),
+   (box,older_id,profile_id,'received','sent','{"archivedSource":true,"gmailLabels":["Sent"]}');
+  IF jsonb_array_length(public.webmail('list',sent_filter))<>2
+   OR public.webmail('list_snapshot',sent_filter)->'rows' @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   OR NOT public.webmail('list',sent_filter) @> jsonb_build_array(jsonb_build_object('id',manual_id),jsonb_build_object('id',older_id))
+   OR NOT public.webmail('list',params||'{"allMail":true}') @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   OR NOT public.webmail('thread',params||jsonb_build_object('threadId',profile_id)) @> jsonb_build_array(jsonb_build_object('id',auto_id))
+   THEN RAISE EXCEPTION 'Sent must hide only automated replies and keep them available outside Sent'; END IF;
+  UPDATE mail.webmail_members SET send_as='{}',manage=false WHERE mailbox=box AND actor=person;
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM
+    '{"name":"Pavel Novák","events":[{"title":"Recipient suggestions fixture","role":"participant"}]}'::jsonb
+   THEN RAISE EXCEPTION 'read-only mailbox participant profile'; END IF;
+  UPDATE public.occasion_users SET data='{"is_volunteer":true}' WHERE occasion=contacts_event AND "user"=first_actor;
+  IF public.webmail('sender_profile',request)#>>'{events,0,role}' IS DISTINCT FROM 'volunteer'
+   THEN RAISE EXCEPTION 'authorized volunteer role'; END IF;
+  BEGIN
+   PERFORM public.webmail('sender_profile',request||jsonb_build_object('mailboxId',first_box));
+   RAISE EXCEPTION 'foreign mailbox profile lookup allowed';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+  BEGIN
+   PERFORM public.webmail('sender_profile',request||jsonb_build_object('email',sender_email));
+   RAISE EXCEPTION 'arbitrary sender profile input accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_request' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
+  PERFORM set_config('request.jwt.claims',first_claims::text,true);
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM 'null'::jsonb
+    OR public.webmail('sender_profile',request||jsonb_build_object('mailboxId',first_box)) IS DISTINCT FROM 'null'::jsonb
+   THEN RAISE EXCEPTION 'shared mailbox granted event visibility or resolved wrong mailbox'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',person::text,true);
+  PERFORM set_config('request.jwt.claims',claims::text,true);
+  UPDATE public.user_info SET email_readonly=sender_email WHERE id=person;
+  IF public.webmail('sender_profile',request) IS DISTINCT FROM 'null'::jsonb
+   THEN RAISE EXCEPTION 'ambiguous participant profile exposed'; END IF;
+  RAISE SQLSTATE 'Z0001';
+ EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
  directory_row:=public.webmail('recipient_suggestions',params||'{"query":"novak pavel"}')->0;
  IF directory_row->>'name' IS DISTINCT FROM 'Pavel Novák'
   OR directory_row->>'organizationAdmin' IS DISTINCT FROM 'true'
@@ -386,7 +430,8 @@ BEGIN
   PERFORM public.webmail('save',payload||jsonb_build_object('attachments',jsonb_build_array(jsonb_build_object('id',gen_random_uuid()))));
   RAISE EXCEPTION 'forged attachment allowed';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_attachments' THEN RAISE; END IF; END;
- msg:=public.webmail('save',payload);
+ msg:=public.webmail('save',payload||'{"automatic":true}');
+ IF msg ? 'automatic' THEN RAISE EXCEPTION 'manual draft forged an automatic reply'; END IF;
  IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',draft,'attachmentId',upload))->>'key'
    IS DISTINCT FROM 'mail/'||box||'/uploads/'||upload THEN RAISE EXCEPTION 'upload path'; END IF;
  IF jsonb_array_length(public.webmail('thread',params||jsonb_build_object('threadId',msg->>'threadId')))<>2

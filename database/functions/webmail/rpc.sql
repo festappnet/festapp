@@ -33,6 +33,34 @@ BEGIN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
+ IF p_action='sender_profile' THEN
+  -- A shared mailbox confers no participant rights. Resolve only the stored
+  -- From address, and check ambiguity before projecting any event roles.
+  IF p_data-ARRAY['mailboxId','messageId']<>'{}'::jsonb THEN RAISE EXCEPTION 'webmail_invalid_request'; END IF;
+  SELECT lower(btrim(x.content->>'from')),mb.organization INTO contact_query,b.organization
+   FROM mail.webmail_items x JOIN mail.webmail_boxes mb ON mb.id=x.mailbox
+   WHERE x.mailbox=box AND x.id=(p_data->>'messageId')::uuid AND x.deleted_at IS NULL
+    AND x.kind='received' AND x.folder NOT IN ('sent','drafts')
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(x.content->'gmailLabels') l(label)
+     WHERE lower(btrim(l.label)) IN ('draft','drafts','koncept','koncepty','sent','odeslané','odeslané zprávy'));
+  IF nullif(contact_query,'') IS NULL THEN RETURN 'null'::jsonb; END IF;
+  WITH matches AS MATERIALIZED (
+   SELECT u.id, nullif(btrim(concat_ws(' ',u.name,u.surname)),'') AS name,
+    o.id AS occasion,o.title,ou.data->>'is_volunteer'='true' AS volunteer
+   FROM public.user_info u JOIN public.occasion_users ou ON ou."user"=u.id
+   JOIN public.occasions o ON o.id=ou.occasion AND o.organization=b.organization
+   WHERE lower(btrim(u.email_readonly))=contact_query
+    AND public.can_read_participant_contacts(o.id) IS TRUE
+    AND public.organization_member_visible_internal(b.organization,u.id)
+  )
+  SELECT jsonb_build_object('name',min(p.name),'events',jsonb_agg(jsonb_build_object(
+   'title',p.title,'role',CASE WHEN p.volunteer THEN 'volunteer' ELSE 'participant' END)
+   ORDER BY p.title,p.occasion)) INTO result
+  FROM matches p WHERE public.can_manage_occasion_participants(p.occasion) IS TRUE
+   AND (SELECT count(DISTINCT id) FROM matches)=1
+  HAVING count(*)>0;
+  RETURN coalesce(result,'null'::jsonb);
+ END IF;
  IF p_action='recipient_suggestions' THEN
   SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
   IF NOT public.can_send_webmail(box,who,NULL) THEN RAISE insufficient_privilege USING MESSAGE='webmail_send_denied'; END IF;
@@ -61,6 +89,10 @@ BEGIN
       (p_data->'olderMail' IS DISTINCT FROM 'true'::jsonb OR x.changed_at<history_boundary)
       AND x.folder NOT IN ('trash','spam','drafts')
       AND (x.folder<>'outbox' OR public.webmail_item_internal(x,who)->>'folder'='sent')
+     -- System workflows use their own queue. Vacation replies are mailbox
+     -- items and remain in their threads, but are not personal Sent mail.
+     WHEN new_folder='sent' THEN x.content->'automatic' IS DISTINCT FROM 'true'::jsonb
+      AND public.webmail_item_internal(x,who)->>'folder'='sent'
      WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
      ELSE new_folder IS NULL OR public.webmail_item_internal(x,who)->>'folder'=new_folder END)
     AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)

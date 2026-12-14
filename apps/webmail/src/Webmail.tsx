@@ -663,7 +663,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
           </div>}
             {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
-              <MessageHeader mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
+              <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
               {mail.author && <p>{m.author({ name: mail.author })}</p>}{mail.status && DELIVERY.has(mail.status) && <p>{DELIVERY.get(mail.status)?.()}</p>}

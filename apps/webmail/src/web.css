@@ -265,6 +265,12 @@ textarea { min-height: 80px; resize: vertical; }
 .mail-meta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
 .reader-avatar { display: grid; place-items: center; width: 40px; height: 40px; background: var(--selected); color: var(--ink); border-radius: 50%; font-size: 14px; font-weight: 650; }
 .reader-identity { font-size: 14px; }
+.sender-profile-link {
+  min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--link);
+  font-size: 13px; text-decoration: underline; text-underline-offset: 3px;
+}
+.sender-profile { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.sender-profile ul { margin: 0; padding-inline-start: 1.25em; }
 .reader-recipients {
   display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 44px; min-width: 44px; margin-block: -6px;
   padding: 0; font-size: 13px; background: transparent; border: 0; color: var(--muted);

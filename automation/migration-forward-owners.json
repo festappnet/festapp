@@ -2708,7 +2708,8 @@
     },
     {
       "migration": "20261214123200_webmail_cross_mailbox_search.sql",
-      "active": true,
+      "sha256": "1eea1aa3253d769c173c992ab1e1a08c0a355601ea5fa708f0c472957c8aae88",
+      "checkSources": true,
       "header": "-- Search across the mailboxes readable within an organization without changing private message state.",
       "sources": [
         "webmail/search.sql",
@@ -2735,6 +2736,14 @@
           "webmail_box_internal"
         ]
       }
+    },
+    {
+      "migration": "20261214124000_webmail_sender_profile.sql",
+      "active": true,
+      "header": "-- Resolve sender profiles within authorized events and exclude automatic replies from Sent.",
+      "sources": [
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }

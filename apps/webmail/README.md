@@ -2,6 +2,12 @@
 
 Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Nové tabulky patří do privátního schématu `mail`. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
 
+## Profil odesílatele a Odeslané
+
+U přijaté zprávy otevře tlačítko **Profil odesílatele** přehled akcí a rolí. Server vyhledá adresu z uložené zprávy ve vybrané schránce. Zobrazí jen jednoznačnou shodu v organizaci schránky a jen akce, u kterých smíte číst kontakty a spravovat účastníky. Samotné sdílení schránky tato práva neuděluje. Shoda adresy nepotvrzuje totožnost autora zprávy.
+
+**Odeslané** obsahují ručně odeslané zprávy a importovanou odeslanou poštu. Pozvánky do týmu (šablona `TEAM_INVITATION`, typ `custom`) a automatické e-maily k objednávkám (typy `order_*`) procházejí společnou frontou mimo záznamy schránky. Automatické odpovědi v nepřítomnosti zůstávají ve vlákně a ve veškeré poště. Ze složky Odeslané je vyřazuje příznak `automatic`, který nastavuje server.
+
 ## Návrat do schránky
 
 Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlížeči vrátíte do naposledy použité schránky a složky v dané organizaci. Odkaz na konkrétní schránku má přednost. Pokud ke schránce už nemáte přístup, otevře se první dostupná schránka. Pokud uložená složka zmizela, otevře se složka Doručené.
