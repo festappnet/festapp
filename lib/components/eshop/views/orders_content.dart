@@ -616,15 +616,15 @@ class _OrdersContentState extends State<OrdersContent> {
       EshopColumnIds.ORDER_SEQUENCE,
       EshopColumnIds.ORDER_SYMBOL,
       EshopColumnIds.ORDER_DATA,
-      if (RightsService.canUpdateOrders() &&
-          FeatureService.isFeatureEnabled(FeatureConstants.contract))
-        EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
       EshopColumnIds.ORDER_EMAIL,
       if (!FeatureService.isFeatureEnabled(FeatureConstants.ticket))
         EshopColumnIds.TICKET_PRODUCTS,
       EshopColumnIds.ORDER_CREATED_AT,
       EshopColumnIds.ORDER_STATE,
       EshopColumnIds.ORDER_WAITLIST,
+      if (RightsService.canUpdateOrders() &&
+          FeatureService.isFeatureEnabled(FeatureConstants.contract))
+        EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
       EshopColumnIds.ORDER_PRICE,
       EshopColumnIds.PAYMENT_INFO_PAID,
       EshopColumnIds.PAYMENT_INFO_RETURNED,

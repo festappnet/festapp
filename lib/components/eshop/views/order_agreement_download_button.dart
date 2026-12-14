@@ -10,13 +10,11 @@ class OrderAgreementDownloadButton extends StatelessWidget {
     super.key,
     required this.orderId,
     required this.orderSymbol,
-    this.iconOnly = false,
     this.enabled = true,
   });
 
   final int orderId;
   final String? orderSymbol;
-  final bool iconOnly;
   final bool enabled;
 
   Future<void> _download() async {
@@ -35,6 +33,6 @@ class OrderAgreementDownloadButton extends StatelessWidget {
     label: FeaturesStrings.downloadContract,
     loadingLabel: FeaturesStrings.generatingContract,
     onDownload: enabled ? _download : null,
-    iconOnly: iconOnly,
+    iconOnly: true,
   );
 }
