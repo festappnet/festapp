@@ -72,12 +72,16 @@ Deno.test("webmail delivery uses the native app credential and never falls back 
       if (name === "admit_notification_delivery_v1") {
         return { data: {
           id: notification, allowed: true, organization: 8, to: account, mobile_android: true,
+          can_reply: true,
           data: { kind: "webmail_incoming", mailbox: account, message: notification },
         }, error: null };
       }
       assertEquals(name, "get_webmail_push_delivery_config");
       assertEquals(args, { p_organization_id: 8 });
-      return { data: configured ? { app_id: app, api_key: "native-fixture-key" } : null, error: null };
+      return { data: configured ? {
+        app_id: app, api_key: "native-fixture-key",
+        reply_min_app_version: "0.20.729", reply_label: "Odpovědět",
+      } : null, error: null };
     } });
     globalThis.fetch = (input, init) => {
       const url = String(input);
@@ -93,6 +97,7 @@ Deno.test("webmail delivery uses the native app credential and never falls back 
       const payload = JSON.parse(String(init?.body));
       assertEquals(payload.app_id, app);
       assertEquals(payload.include_subscription_ids, [subscription]);
+      assertEquals(payload.buttons, [{ id: "webmail_reply", text: "Odpovědět" }]);
       return Promise.resolve(Response.json({ id: "fixture-provider-receipt" }));
     };
     assertEquals((await handle(request())).status, 503);
@@ -138,6 +143,9 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
   assertEquals(payload.include_subscription_ids, [subscription]);
   assertEquals(payload.data, { ...admitted.data, organization: 8, recipient: user });
   assertEquals(payload.idempotency_key, notification);
+  assertEquals(payload.thread_id, `webmail:${mailbox}`);
+  assertEquals(payload.android_group, payload.thread_id);
+  assertEquals("collapse_id" in payload, false);
   assertEquals(payload.headings, { en: "Program Velehradu", cs: "Program Velehradu" });
   assertEquals(payload.contents.cs.length, 120);
   assertEquals(payload.contents.cs.startsWith("První informace "), true);
@@ -149,6 +157,25 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
     notification_html: "<head><style>.secret{}</style></head><body><p>Začínáme &amp; vítáme vás.</p><script>hidden</script><div>Přijďte včas.</div></body>",
   }, app, "fixture-secret", fetchUser);
   assertEquals(htmlOnly?.contents.cs, "Začínáme & vítáme vás. Přijďte včas.");
+  const policy = { minimumVersion: "0.20.730", label: "Odpovědět" };
+  const supportedReply = { ...supported, app_version: "0.20.730" };
+  const deliverTo = (...subscriptions: typeof supported[]): typeof fetch => () =>
+    Promise.resolve(Response.json({ identity: { external_id: user }, subscriptions }));
+  const rich = {
+    ...admitted, extended_preview: true, can_reply: true,
+    notification_text: "", notification_html: "<p>" + "ž".repeat(420) + "</p>",
+  };
+  const reply = await buildWebmailPush(rich, app, "fixture-secret", deliverTo(supportedReply), policy);
+  assertEquals(reply?.contents.cs, "ž".repeat(359) + "…");
+  assertEquals(reply?.buttons, [{ id: "webmail_reply", text: "Odpovědět" }]);
+  assertEquals((await buildWebmailPush(
+    { ...rich, can_reply: false }, app, "fixture-secret", deliverTo(supportedReply), policy,
+  ))?.buttons, undefined);
+  const old = { ...supported, id: "51000000-0000-4000-8000-000000000009" };
+  const mixed = await buildWebmailPush(rich, app, "fixture-secret", deliverTo(old, supportedReply), policy);
+  assertEquals(mixed?.include_subscription_ids, [old.id, supportedReply.id]);
+  assertEquals(mixed?.buttons, undefined);
+  assertEquals(mixed?.idempotency_key, notification);
   assertEquals(await buildWebmailPush(
     { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
   ), null);

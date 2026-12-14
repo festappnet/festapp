@@ -15,17 +15,22 @@ class WebmailPushDestination {
     this.organization,
     this.recipient,
     this.mailbox,
-    this.message,
-  );
+    this.message, {
+    required this.reply,
+  });
 
   final int organization;
   final String recipient;
   final String mailbox;
   final String message;
+  final bool reply;
 
   static final _id = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
 
-  static WebmailPushDestination? parse(Map<String, dynamic> data) {
+  static WebmailPushDestination? parse(
+    Map<String, dynamic> data, {
+    String? actionId,
+  }) {
     final organization = data['organization'];
     final recipient = data['recipient'];
     final mailbox = data['mailbox'];
@@ -41,7 +46,13 @@ class WebmailPushDestination {
         !_id.hasMatch(message)) {
       return null;
     }
-    return WebmailPushDestination(organization, recipient, mailbox, message);
+    return WebmailPushDestination(
+      organization,
+      recipient,
+      mailbox,
+      message,
+      reply: actionId == 'webmail_reply',
+    );
   }
 }
 
@@ -71,8 +82,8 @@ class WebmailPushNavigation {
     _pending = null;
   }
 
-  static void capture(Map<String, dynamic> data) {
-    final destination = WebmailPushDestination.parse(data);
+  static void capture(Map<String, dynamic> data, {String? actionId}) {
+    final destination = WebmailPushDestination.parse(data, actionId: actionId);
     if (destination == null ||
         !AppConfig.webmailEnabled ||
         destination.organization !=
@@ -134,6 +145,7 @@ class WebmailPushNavigation {
             copy: copy,
             mailboxId: destination.mailbox,
             messageId: destination.message,
+            reply: destination.reply,
           ),
         ),
       ),

@@ -6,7 +6,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, MissingMailMessage, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
@@ -82,6 +82,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
+  const notificationReply = link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
   const [organizationId, setOrganizationId] = useState<number | null>(requestedOrganization);
   const [position, setPosition] = useState<MailLocation>({ mailboxId: link.get('mailbox') || '', folder: '' });
   const { mailboxId, folder } = position;
@@ -228,7 +229,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         if (controller.signal.aborted || (reason instanceof MailError && reason.translate === m.permissionDenied)) return;
         if (reason instanceof MissingMailMessage) {
           if (recovery?.revision === 0) return window(recovery, true);
-          if (saved.blank && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
+          if (saved.blank && !saved.replyAction && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
           return;
         }
         if (recovery) return window(recovery, saved.blank);
@@ -443,17 +444,28 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       setSelected(message.id);
       setThread(messages.filter((item) => item.mailboxId === ownerId));
       if (!detail.read) await update([detail.id], { read: true }, false, ownerId);
+      if (currentNavigation.current === navigation && request === openSequence.current) return detail;
     } catch (reason) { if (currentNavigation.current === navigation && request === openSequence.current) reportError(reason); }
   }
 
-  const openLinkedMessage = useEffectEvent((id: string) => { void open({ id, mailboxId }); });
+  const replyToLinkedMessage = useEffectEvent((mail: Message) => {
+    const owner = byId.get(mail.mailboxId);
+    if (owner?.sendAs.length && mail.status === 'received' && replyRecipients(owner, mail).to.length) {
+      replyTo(owner, mail, 'reply');
+    }
+  });
+  const openLinkedMessage = useEffectEvent(async (id: string) => {
+    const detail = await open({ id, mailboxId });
+    if (detail && notificationReply) replyToLinkedMessage(detail);
+  });
   useEffect(() => {
     const message = link.get('message');
     if (!message || openedLink.current || !linkedMailboxId ||
-      linkedMailboxId !== link.get('mailbox') || !organization?.enabled) return;
+      linkedMailboxId !== link.get('mailbox') || !organization?.enabled ||
+      (notificationReply && !workspaceReady)) return;
     openedLink.current = true;
-    openLinkedMessage(message);
-  }, [link, linkedMailboxId, organization?.enabled]);
+    void openLinkedMessage(message);
+  }, [link, linkedMailboxId, organization?.enabled, notificationReply, workspaceReady]);
 
   async function copyDraft(source: Message, forward: boolean) {
     const mailbox = byId.get(source.mailboxId);
@@ -648,10 +660,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
             </article>)}
-          <div className="thread-actions" ref={replyBar}>
+          {activeWindow?.mode !== 'inline' && <div className="thread-actions" ref={replyBar}>
             <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
               reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
-          </div>
+          </div>}
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
