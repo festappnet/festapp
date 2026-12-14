@@ -51,9 +51,10 @@ GoTrue independently verifies the assertion and the configured origin.
    `https://app.absolventskyvelehrad.cz/.well-known/assetlinks.json` and set
    `ANDROID_APP_LABEL="AV 2027"` for the Android launcher.
 3. Apply the Android passkey scope migration before configuring the Auth
-   ingress. Add the exact `android:apk-key-hash:` origin to GoTrue's existing
-   WebAuthn origin allowlist using unpadded base64url of the certificate hash
-   bytes. Preserve existing web origins. Add an exact mapping from
+   ingress. Run `configure-passkey-related-origins.py` with
+   `--av-android-signing-sha256` and the verified Play certificate digest to
+   check the proposed Auth configuration. Follow the guarded queue pause,
+   `--apply`, and health-check steps above. Add an exact mapping from
    `8:android:https://app.absolventskyvelehrad.cz` to that same Android origin
    in the ingress's `FESTAPP_ANDROID_PASSKEY_ORIGINS` JSON object.
 4. Provision the one Android client with organization `8`, origin

@@ -1295,7 +1295,11 @@ try {
     await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
     const reply = embedded.locator('.thread-reply .draft-window');
     await reply.locator('.tiptap').waitFor();
-    await reply.getByText('program@example.org', { exact: true }).waitFor();
+    const recipients = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
+    await recipients.waitFor();
+    assert.equal(await recipients.getAttribute('aria-expanded'), 'false');
+    await recipients.click();
+    assert.equal(await recipients.getAttribute('aria-expanded'), 'true');
     assert.equal(await reply.getByText('koordinace@example.org', { exact: true }).count(), 0);
   }
   contextMailboxes = [first, { ...second, sendAs: [] }];
