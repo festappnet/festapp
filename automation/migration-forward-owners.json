@@ -2581,7 +2581,8 @@
     },
     {
       "migration": "20261213055100_webmail_workspace.sql",
-      "active": true,
+      "sha256": "6bd486990c9f45ffc8b0caa0121aec36e5f777aa12d04bb8d1f467db6b384b76",
+      "checkSources": true,
       "header": "-- Import historical Workspace mail without triggering live delivery or automation.",
       "sources": [
         "webmail/workspace.sql"
@@ -2686,7 +2687,8 @@
     },
     {
       "migration": "20261214123100_webmail_push.sql",
-      "active": true,
+      "sha256": "37741872d5c8f9cc71ab5521b666be29df922f12e8c608701c7cfdada95ba177",
+      "checkSources": true,
       "header": "-- Deliver new mail through the existing notification outbox.\n\nALTER TABLE public.log_notifications ALTER COLUMN occasion DROP NOT NULL;\nALTER TABLE public.log_notifications ADD CONSTRAINT log_notifications_webmail_scope\n CHECK (occasion IS NOT NULL OR coalesce(data->>'kind', '') = 'webmail_incoming');",
       "sources": [
         "webmail/push.sql",
@@ -2708,7 +2710,8 @@
     },
     {
       "migration": "20261214123200_webmail_cross_mailbox_search.sql",
-      "active": true,
+      "sha256": "1eea1aa3253d769c173c992ab1e1a08c0a355601ea5fa708f0c472957c8aae88",
+      "checkSources": true,
       "header": "-- Search across the mailboxes readable within an organization without changing private message state.",
       "sources": [
         "webmail/search.sql",
@@ -2735,6 +2738,48 @@
           "webmail_box_internal"
         ]
       }
+    },
+    {
+      "migration": "20261214123900_webmail_reply_references.sql",
+      "active": true,
+      "header": "-- Preserve parsed reply ancestry for new inbound messages and Workspace imports.",
+      "sources": [
+        "webmail/transport.sql",
+        "webmail/workspace.sql",
+        "webmail/projections.sql",
+        "webmail/delivery.sql"
+      ],
+      "selectors": {
+        "webmail/transport.sql": [
+          "webmail_reference_data_internal",
+          "webmail_receive"
+        ],
+        "webmail/workspace.sql": [
+          "webmail_import_workspace"
+        ],
+        "webmail/projections.sql": [
+          "webmail_item_internal"
+        ],
+        "webmail/delivery.sql": [
+          "get_webmail_render_context"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/transport.sql": [
+          "public.webmail_reference_data_internal(jsonb)"
+        ],
+        "webmail/delivery.sql": [
+          "public.get_webmail_render_context(uuid,uuid)"
+        ]
+      }
+    },
+    {
+      "migration": "20261214124000_webmail_sender_profile.sql",
+      "active": true,
+      "header": "-- Resolve sender profiles within authorized events and exclude automatic replies from Sent.",
+      "sources": [
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }

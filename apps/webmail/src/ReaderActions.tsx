@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
-import { replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message } from './api';
 import type { ReplyAction } from './draftWindows';
 import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
@@ -109,11 +109,39 @@ export function ReplyActions({ mail, mailbox, reply, forward, copying, labeled }
   </>;
 }
 
-export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copying, download }: ReplyProps & {
+type SenderProfile = { name: string | null; events: { title: string; role: 'participant' | 'volunteer' }[] };
+
+function SenderDetails({ api, mailboxId, messageId }: { api: MailApi; mailboxId: string; messageId: string }) {
+  const [profile, setProfile] = useState<SenderProfile | null | 'error'>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setProfile(undefined);
+    void api.call<SenderProfile | null>('sender_profile', { mailboxId, messageId }, signal)
+      .then((result) => { if (!signal.aborted) setProfile(result); })
+      .catch(() => { if (!signal.aborted) setProfile('error'); });
+    return () => controller.abort();
+  }, [api, mailboxId, messageId]);
+
+  return <div role="status" className="reader-details">
+    {profile === undefined ? m.loading() : profile === 'error' ? m.operationFailed() : !profile ? m.noSenderProfile() : <>
+      {profile.name && <strong dir="auto">{profile.name}</strong>}
+      <ul>{profile.events.map((event, index) => <li key={index}>
+        <bdi>{event.title}</bdi> - {event.role === 'volunteer' ? m.senderVolunteer() : m.senderParticipant()}
+      </li>)}</ul>
+    </>}
+  </div>;
+}
+
+export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, copying, download }: ReplyProps & {
+  api: MailApi;
   timestamp: string; download: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
+  const profileId = useId();
+  const [showProfile, setShowProfile] = useState(false);
+  const incoming = mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
   const summary = mail.to.length ? mail.to : mail.cc;
   const fields: [string, string[]][] = [
     [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mailbox, mail)],
@@ -123,6 +151,8 @@ export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copyin
     <span className="reader-avatar" aria-hidden="true">{initials(mail.from)}</span>
     <div className="reader-identity">
       <strong dir="auto">{mail.from}</strong>
+      {incoming && <button type="button" className="sender-profile-link" aria-expanded={showProfile}
+        aria-controls={profileId} onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>}
       <button type="button" className="reader-recipients" aria-expanded={expanded} aria-controls={detailsId}
         aria-label={m.messageDetails()} title={m.messageDetails()} onClick={() => setExpanded(!expanded)}>
         <span>{summary.length ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{summary.join(', ')}</bdi></> : m.messageDetails()}</span>
@@ -137,6 +167,9 @@ export function MessageHeader({ mail, mailbox, timestamp, reply, forward, copyin
           <Action icon="download" label={m.downloadOriginal()} onClick={download} />}
       </div>
     </div>
+    {incoming && <div id={profileId} className="sender-profile" hidden={!showProfile}>
+      {showProfile && <SenderDetails key={mailbox.id + mail.id} api={api} mailboxId={mailbox.id} messageId={mail.id} />}
+    </div>}
     <dl className="reader-details" id={detailsId} hidden={!expanded}>
       {expanded && fields.filter(([, values]) => values.length).map(([label, values]) =>
         <div key={label}><dt>{label}</dt><dd dir="auto">{values.join(', ')}</dd></div>)}
