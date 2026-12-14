@@ -238,6 +238,36 @@ test('withdraw and decline use shared preview and only execute after its confirm
     } finally { OrderPreview.show = show; d.window.close(); }
 });
 
+test('waitlist action confirmation focuses Cancel and only confirms from the submission button', async t => {
+    const d = dom();
+    t.after(() => d.window.close());
+    const { RouterService } = await import('../../src/services/router_service.js');
+    const goBack = t.mock.method(RouterService, 'goBackProgrammatically', () => {});
+    t.mock.method(RouterService, 'pushOverlayState', () => {});
+    const confirm = t.mock.fn();
+    const model = new FormModel({ registrationMode: 'waitlist', fields: [] });
+
+    OrderPreview.show(null, model, { totalPrice: 0, currency: 'CZK' }, confirm, null, { fields: [], ticket: [] }, {
+        title: 'Odhlásit se z čekací listiny',
+        submitLabel: 'Odhlásit',
+        explanation: 'Kdo bude chtít místo, musí se znovu přihlásit.',
+        occasionTitle: 'Koncert v zahradě',
+        people: ['<Alex>', 'Robin'],
+    });
+
+    const dialog = document.querySelector('.waitlist-confirmation');
+    const cancel = dialog.querySelector('.btn-back-to-form');
+    assert.equal(document.activeElement, cancel);
+    assert.ok(document.getElementById(dialog.getAttribute('aria-describedby')));
+    assert.equal(dialog.querySelector('[data-payment-methods]'), null);
+    assert.deepEqual([...dialog.querySelectorAll('li')].map(person => person.textContent), ['<Alex>', 'Robin']);
+    cancel.click();
+    assert.equal(goBack.mock.callCount(), 1);
+    assert.equal(confirm.mock.callCount(), 0);
+    dialog.querySelector('.btn-submit-order').click();
+    assert.equal(confirm.mock.callCount(), 1);
+});
+
 test('waitlist validates into the classic preview and submits personal payload through the shared result lifecycle', async () => {
     const d = dom();
     const [{ FormPage }, { RouterService }, { FormValidator }, { FormNetwork }] = await Promise.all([
@@ -337,11 +367,22 @@ test('management and confirmation retain event and enrollment context without in
     try {
         OrderPreview.show = (form, model, price, confirm, close, payload, presentation) => {
             assert.equal(presentation.occasionTitle, bundle.occasionTitle);
-            assert.equal(presentation.orderSymbol, bundle.orderSymbol);
-            assert.match(presentation.explanation, /^Ukončíte čekání na místo/);
+            assert.equal(presentation.orderSymbol, undefined);
+            assert.deepEqual(presentation.people, ['Alex']);
+            assert.equal(presentation.submitLabel, 'Odhlásit');
+            assert.equal(presentation.explanation, 'Pokud budete chtít místo, přihlaste se znovu.');
             assert.equal(presentation.title, 'Odhlásit se z čekací listiny');
         };
         await page.resolveWaitlist('withdraw', [8837]);
+        bundle.form.data = { communication_tone: 'informal' };
+        OrderPreview.show = (form, model, price, confirm, close, payload, presentation) => {
+            assert.equal(presentation.explanation, presentation.people.length === 1
+                ? 'Pokud budeš chtít místo, přihlas se znovu.'
+                : 'Kdo bude chtít místo, musí se znovu přihlásit.');
+        };
+        await page.resolveWaitlist('withdraw', [8837]);
+        bundle.tickets.push({ id: 8838, lifecycle: 'waiting', displayName: 'Robin' });
+        await page.resolveWaitlist('withdraw', [8837, 8838]);
     } finally { OrderPreview.show = original; }
     page.waitlistScope = { offerId: 'expired' };
     page.renderWaitlistManagement({ offerStatus: 'expired', form: null, tickets: [] });
