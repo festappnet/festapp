@@ -22,6 +22,9 @@
 /.well-known/assetlinks.json
   Content-Type: application/json
   Cache-Control: public, max-age=3600
+/.well-known/webauthn
+  Content-Type: application/json
+  Cache-Control: no-store
 /google-auth
   Cache-Control: no-store
   Referrer-Policy: no-referrer
