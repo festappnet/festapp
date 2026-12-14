@@ -105,6 +105,8 @@
   "addDomain": "Add domain",
   "mailboxesAndAliases": "Mailboxes and aliases",
   "edit": "Edit",
+  "mailboxSendDenied": "You do not have permission to send from this mailbox.",
+  "noReplyRecipient": "There is no recipient to reply to.",
   "mailboxTransportInfo": "Mail delivery and sending",
   "mailboxTransportDisabled": "This mailbox cannot receive or send email.",
   "mailboxTransportInactive": "Sending and receiving off",

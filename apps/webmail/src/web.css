@@ -169,7 +169,7 @@ textarea { min-height: 80px; resize: vertical; }
 .workspace { --pane-gap: 12px; padding: 0 var(--pane-gap) var(--pane-gap); scroll-padding-block: 64px 10px; }
 .workspace > :first-child { margin-block-start: var(--pane-gap); }
 .workspace:focus-visible { outline-offset: -3px; }
-.desk:has(.draft-window.minimized:not([hidden])) .workspace { padding-block-end: 72px; scroll-padding-block-end: 72px; }
+.desk:has(.draft-window.minimized:not([hidden])) .workspace:not(:has(.thread)) { padding-block-end: 72px; scroll-padding-block-end: 72px; }
 .messages, .thread { min-height: calc(100% - var(--pane-gap)); }
 .list-heading { padding: 12px 16px 0; border: 0; }
 .list-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; overflow-wrap: anywhere; }
@@ -234,11 +234,25 @@ textarea { min-height: 80px; resize: vertical; }
 .reader-options :is(button, select) { min-height: 44px; min-width: 0; }
 #thread-heading { margin: 18px 20px 0; overflow-wrap: anywhere; font-size: clamp(18px, 2.5cqi, 21px); font-weight: 650; line-height: 1.35; }
 .reader-labels { margin: 8px 20px 0; overflow-wrap: anywhere; }
-.thread-actions:not(:empty) { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 16px; }
-.thread-actions .reader-action {
-  display: inline-flex; align-items: center; gap: 8px; width: auto; padding-inline: 14px;
-  border: 1px solid var(--control-line); font-size: 14px; font-weight: 600;
+/* Keep the actions and minimized drafts outside the scrolling message, including tall HTML frames. */
+.desk:has(.thread) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.desk:has(.thread) .rail { grid-row: 2 / -1; }
+.desk:has(.thread) .workspace { grid-area: 2 / -2 / 3 / -1; padding-block-end: 0; scroll-padding-block-end: 12px; }
+.desk:has(.thread) .compose-dock:not(.compose-modal):has(.tray-item):not(:has(.draft-window:not(.minimized, [hidden]))) {
+  grid-area: 4 / -2 / 5 / -1; position: static; justify-self: end; margin-inline: 12px;
+  max-height: 28dvh; overflow-y: auto; pointer-events: auto; padding-bottom: env(safe-area-inset-bottom);
 }
+.thread-actions {
+  grid-area: 3 / -2 / 4 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 10px 20px max(12px, env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+}
+.thread-actions p { flex: 1 0 100%; color: var(--muted); font-size: 13px; }
+.thread-actions .reader-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 0; flex: 1;
+  min-height: 48px; padding-inline: 8px; border: 1px solid var(--control-line); border-radius: 16px;
+  background: var(--selected); font-size: 15px; font-weight: 650;
+}
+.thread-actions [data-action="reply"]:enabled { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .thread-reply:not(:empty) { padding: 0 20px 20px; }
 .thread-reply .draft-window.inline:not([hidden]) { display: block; width: 100%; max-width: 60rem; }
 .thread-reply .composer { max-height: none; box-shadow: none; border-radius: 12px; }
@@ -255,8 +269,6 @@ textarea { min-height: 80px; resize: vertical; }
 .inline-reply-addresses .inline-bcc-count { flex: none; color: var(--muted); font-size: 12px; }
 .inline-reply-addresses[aria-expanded="true"] svg { transform: rotate(180deg); }
 @container (max-width: 520px) {
-  .thread-actions:not(:empty) { padding: 0 12px 12px; gap: 4px; }
-  .thread-actions .reader-action { gap: 4px; padding-inline: 8px; font-size: 13px; }
   .thread-reply:not(:empty) { padding: 0 6px 12px; }
 }
 .thread-mail { padding: 16px 20px; overflow-wrap: anywhere; }
@@ -491,14 +503,10 @@ textarea { min-height: 80px; resize: vertical; }
   .thread-mail { padding: 16px 12px; margin: 10px 8px; border-radius: 16px; background: var(--surface); }
   #thread-heading { margin: 16px 16px 4px; font-size: 21px; font-weight: 550; }
   .reader-labels { margin-inline: 16px; }
-  .thread-actions:not(:empty) {
-    position: sticky; bottom: 0; z-index: 1; margin-block-start: auto; gap: 6px;
-    padding: 10px 12px max(12px, env(safe-area-inset-bottom)); background: var(--secondary-surface);
-  }
-  .thread-actions .reader-action { flex: 1; justify-content: center; background: var(--selected); border: 0; border-radius: 16px; min-height: 48px; }
+  .thread-actions { padding-inline: 10px; gap: 6px; }
+  .thread-actions .reader-action { gap: 4px; padding-inline: 4px; font-size: 14px; }
   .thread-actions .reader-action[data-action="replyAll"] { flex: 0 0 48px; }
   .thread-actions [data-action="replyAll"] span { display: none; }
-  .desk:has(.draft-window.minimized:not([hidden])) .thread-actions { bottom: 72px; }
   .compose-controls button { min-height: 44px; min-width: 44px; }
   .compose-modal .draft-window:not(.minimized) .composer {
     grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr);

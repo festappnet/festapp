@@ -100,12 +100,16 @@ type ReplyProps = {
 };
 
 export function ReplyActions({ mail, mailbox, reply, forward, copying, labeled }: ReplyProps & { labeled?: boolean }) {
-  if (!mailbox.sendAs.length || mail.status === 'draft') return null;
+  const readOnly = !mailbox.sendAs.length || Boolean(mailbox.transportDisabled);
+  if (mail.status === 'draft' || (readOnly && !labeled)) return null;
   const targets = replyRecipients(mailbox, mail);
+  const canReply = !readOnly && targets.to.length > 0;
   return <>
-    {targets.to.length > 0 && <Action icon="reply" label={m.reply()} labeled={labeled} onClick={() => reply('reply')} />}
-    {targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} labeled={labeled} onClick={() => reply('all')} />}
-    <Action icon="forward" label={m.forward()} labeled={labeled} disabled={copying} onClick={forward} />
+    {labeled && readOnly && <p>{mailbox.transportDisabled ? m.mailboxTransportDisabled() : m.mailboxSendDenied()}</p>}
+    {labeled && !readOnly && !canReply && <p>{m.noReplyRecipient()}</p>}
+    {(labeled || canReply) && <Action icon="reply" label={m.reply()} labeled={labeled} disabled={!canReply} onClick={() => reply('reply')} />}
+    {!readOnly && targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} labeled={labeled} onClick={() => reply('all')} />}
+    <Action icon="forward" label={m.forward()} labeled={labeled} disabled={readOnly || copying} onClick={forward} />
   </>;
 }
 
