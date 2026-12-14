@@ -531,7 +531,8 @@ try {
       const trackMailReads = (request) => {
         if (request.url().endsWith('/rpc/webmail')) backgroundReads.push(request.postDataJSON()?.p_action);
       };
-      unreadOverride = { [first.id]: 1, [second.id]: 2 };
+      const otherUnread = page.locator('.mailbox-other-unread');
+      unreadOverride = { [first.id]: 3, [second.id]: 0 };
       await page.evaluate(() => {
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
         document.dispatchEvent(new Event('visibilitychange'));
@@ -540,11 +541,19 @@ try {
       try {
         await page.clock.runFor(61_000);
         await page.locator('head link[data-mail-unread="3"]').waitFor({ state: 'attached' });
+        await otherUnread.waitFor();
+        assert.match(await switcher.getAttribute('title'), /Nepřečtené zprávy v dalších schránkách/u);
+        assert.equal(await page.locator('.mailbox-current .unread-count').count(), 0);
         assert.ok(backgroundReads.includes('unread_counts'));
         assert.ok(!backgroundReads.includes('list_snapshot'), 'background tabs should request counts only');
+        unreadOverride = { [first.id]: 0, [second.id]: 3 };
+        await page.clock.runFor(61_000);
+        await otherUnread.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.mailbox-current .unread-count').innerText(), '3');
         unreadOverride = { [first.id]: 0, [second.id]: 0 };
         await page.clock.runFor(61_000);
         await badgedIcon.waitFor({ state: 'detached' });
+        await otherUnread.waitFor({ state: 'detached' });
         assert.ok(await page.locator('head link[rel="icon"]').count() >= 1);
       } finally {
         page.off('request', trackMailReads);

@@ -158,6 +158,7 @@
   "unreadCountLoading": "Loading unread count",
   "unreadCountUnavailable": "Unread count unavailable",
   "unreadCountOverflow": "99+",
+  "otherMailboxesUnread": "Unread messages in other mailboxes",
   "senderUnavailable": "You no longer have permission to send from this address. Choose another.",
   "discardDraft": "Discard draft",
   "discardDraftQuestion": "Discard draft?",

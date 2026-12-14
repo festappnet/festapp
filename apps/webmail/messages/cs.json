@@ -158,6 +158,7 @@
   "unreadCountLoading": "Načítá se počet nepřečtených zpráv",
   "unreadCountUnavailable": "Počet nepřečtených zpráv je nedostupný",
   "unreadCountOverflow": "99+",
+  "otherMailboxesUnread": "Nepřečtené zprávy v dalších schránkách",
   "senderUnavailable": "Pro původní adresu chybí oprávnění k odesílání. Vyberte jinou adresu.",
   "discardDraft": "Zahodit koncept",
   "discardDraftQuestion": "Zahodit koncept?",
