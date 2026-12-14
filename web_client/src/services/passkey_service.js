@@ -1,11 +1,16 @@
 import { AppConfig } from '../app_config.js';
 import { displayAuthEmail } from '../logic/email_address.js';
+import { browserStorage } from './browser_storage.js';
 import { SupabaseService } from './supabase_service.js';
 
 const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
     .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
+const validHint = hint => typeof hint?.rpId === 'string' && hint.rpId.length > 0 &&
+    (hint.compatible == null || typeof hint.compatible === 'boolean') &&
+    typeof hint.id === 'string' && hint.id.length <= 1364 && hint.id.length % 4 !== 1 &&
+    /^[A-Za-z0-9_-]+$/.test(hint.id);
 
 export class PasskeyService {
     static accountLabel(value, organization) {
@@ -191,14 +196,67 @@ export class PasskeyService {
         }
     }
 
-    static async signIn(signal) {
+    // Same storage key as Flutter web. This hint only narrows the chooser.
+    static preferenceKey() {
+        if (!SupabaseService.endpoint) return null;
+        return `festapp.passkey.v1:${AppConfig.organization}:${new URL(SupabaseService.endpoint).origin}:${window.location.origin}`;
+    }
+
+    static lastPasskey() {
+        const key = this.preferenceKey();
+        if (!key) return null;
+        try {
+            const hint = JSON.parse(browserStorage.getItem(key));
+            return validHint(hint) ? hint : null;
+        } catch {
+            return null;
+        }
+    }
+
+    static rememberPasskey({ preferenceKey, rpId, rawId, compatible }) {
+        const hint = { rpId, id: rawId };
+        if (preferenceKey && preferenceKey === this.preferenceKey() && validHint(hint)) {
+            const previous = this.lastPasskey();
+            const same = previous?.id === rawId && previous.rpId === rpId;
+            if (compatible === false && !same) return;
+            hint.compatible = compatible ?? (same ? previous.compatible : null);
+            browserStorage.setItem(preferenceKey, JSON.stringify(hint));
+        }
+    }
+
+    static async signIn(signal, { useLastPasskey = false } = {}) {
         const channel = this.channel();
+        const preferenceKey = this.preferenceKey();
+        const selected = useLastPasskey ? this.lastPasskey() : null;
         const settings = { signal };
         const { codeVerifier, codeChallenge } = await this.pkce();
         const { challenge_id, options } = await this.request('festapp/passkey/sign-in/options', {
             ...channel, codeChallenge,
         }, settings);
-        const credential = await this.assertion(options, signal);
+        signal?.throwIfAborted();
+        if (preferenceKey !== this.preferenceKey() || channel.organization !== AppConfig.organization) {
+            throw new Error('invalid_session');
+        }
+        const last = useLastPasskey ? this.lastPasskey() : null;
+        const discoverable = options.allowCredentials == null ||
+            (Array.isArray(options.allowCredentials) && !options.allowCredentials.length);
+        if (useLastPasskey && discoverable && (!last || !selected || last.id !== selected.id ||
+            last.rpId !== selected.rpId || last.compatible === false || last.rpId !== options.rpId)) {
+            throw new Error('passkey_choose_again');
+        }
+        const selection = discoverable && last
+            ? { ...options, allowCredentials: [{ type: 'public-key', id: last.id }] }
+            : options;
+        const credential = await this.assertion(selection, signal);
+        signal?.throwIfAborted();
+        const narrowed = selection !== options;
+        const userId = credential.response?.userHandle;
+        if (narrowed && (credential.rawId !== last.id || typeof userId !== 'string' || !userId)) {
+            // GoTrue's discoverable login requires the original user handle.
+            // Some providers omit it under allowCredentials. Retry only on request.
+            this.rememberPasskey({ preferenceKey, rpId: options.rpId, rawId: last.id, compatible: false });
+            throw new Error('passkey_choose_again');
+        }
         const { callback } = await this.request('festapp/passkey/sign-in/verify', {
             challengeId: challenge_id, credential,
         }, settings);
@@ -208,7 +266,8 @@ export class PasskeyService {
         }, settings);
         return {
             ...result,
-            passkeyUser: { rpId: options.rpId, userId: credential.response?.userHandle },
+            passkeyUser: { rpId: options.rpId, userId, rawId: credential.rawId,
+                preferenceKey, compatible: narrowed ? true : null },
         };
     }
 }

@@ -1,6 +1,10 @@
 import 'package:crypto/crypto.dart';
 import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/services/backend_activation_service.dart';
+import 'package:fstapp/services/passkey_preference.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/testing.dart';
 
 import 'package:festapp_core/program.dart' as occasion_time;
@@ -426,5 +430,107 @@ void main() {
       'enroll',
       'verify',
     ]);
+  });
+
+  test('native passkey shortcut needs a handle and an explicit fresh retry', () async {
+    SharedPreferences.setMockInitialValues({});
+    final backend = ResolvedBackend(
+      supabaseUrl: 'https://auth.fixture.invalid',
+      anonKey: 'fixture-only',
+      organizationId: AppConfig.organization,
+      profileSha256: '',
+      isCanonical: true,
+    );
+    const origin = 'https://app.fixture.invalid';
+    const rpId = 'fixture.invalid';
+    const id = 'AQID';
+    PasskeyPreference preference(int organization) => PasskeyPreference(
+      organization: organization,
+      endpoint: Uri.parse(backend.supabaseUrl),
+      origin: origin,
+    );
+    final hint = preference(backend.organizationId);
+    await hint.remember(rpId, id);
+    expect(await preference(backend.organizationId + 1).read(), isNull);
+    final restricted = {
+      'rpId': rpId,
+      'allowCredentials': [{'type': 'public-key', 'id': 'BAUG'}],
+    };
+    expect(await hint.narrow(restricted, selectedId: id), same(restricted));
+    final otherRp = {'rpId': 'other.invalid'};
+    expect(await hint.narrow(otherRp, selectedId: id), isNull);
+    expect(await hint.narrow({'rpId': rpId}, selectedId: 'BAUG'), isNull);
+
+    AccountMfaSettingsService.configure(backend);
+    final client = SupabaseClient(
+      backend.supabaseUrl,
+      backend.anonKey,
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((_) => throw StateError('Unexpected session install')),
+    );
+    addTearDown(client.dispose);
+    const channel = MethodChannel('festapp/passkey');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+    final prompts = <Map>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'isAvailable') return true;
+      expect(call.method, 'getCredential');
+      prompts.add(jsonDecode(call.arguments as String) as Map);
+      return jsonEncode({
+        'id': id, 'rawId': id, 'type': 'public-key',
+        'response': {'userHandle': prompts.length.isOdd ? null : 'YWN0b3I'},
+      });
+    });
+    final steps = <String>[];
+    final broker = MockClient((request) async {
+      final step = request.url.pathSegments.last;
+      steps.add(step);
+      if (step == 'options') {
+        expect(jsonDecode(request.body), isNot(contains('allowCredentials')));
+        return http.Response(jsonEncode({
+          'challenge_id': 'challenge-${steps.length}',
+          'options': {'rpId': rpId, 'challenge': 'fresh-${steps.length}'},
+        }), 200);
+      }
+      expect(step, 'verify');
+      expect(jsonDecode(request.body)['challengeId'], 'challenge-${steps.length - 1}');
+      return http.Response('{"code":"passkey_verification_failed"}', 403);
+    });
+    final service = AccountMfaSettingsService(
+      backend, client, broker, 'fixture-native', origin: origin,
+    );
+    addTearDown(service.dispose);
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      debugDefaultTargetPlatformOverride = platform;
+      await hint.remember(rpId, id, compatible: true);
+      steps.clear();
+      prompts.clear();
+      await expectLater(
+        service.signInWithPasskey(isActive: () => true, useLastPasskey: true),
+        throwsA(isA<AuthException>().having(
+          (e) => e.message, 'message', 'passkey_choose_again',
+        )),
+      );
+      expect(steps, ['options']);
+      expect(prompts.single['allowCredentials'], [{'type': 'public-key', 'id': id}]);
+      expect(prompts.single['userVerification'], 'required');
+      expect((await hint.read())?.compatible, false);
+      await expectLater(
+        service.signInWithPasskey(isActive: () => true),
+        throwsA(isA<AuthException>().having(
+          (e) => e.message, 'message', 'passkey_verification_failed',
+        )),
+      );
+      expect(steps, ['options', 'options', 'verify']);
+      expect(prompts.last['challenge'], 'fresh-2');
+      expect(prompts.last['allowCredentials'], isNull);
+      await hint.remember(rpId, id);
+      expect((await hint.read())?.compatible, false);
+      expect(client.auth.currentSession, isNull);
+    }
   });
 }
