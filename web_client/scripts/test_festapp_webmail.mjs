@@ -59,6 +59,8 @@ let newMail = [];
 let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
+let unavailableDraftRead = '';
+let copyBarrier;
 let contextMailboxes = [first, second];
 const drafts = new Map();
 const screenshotDir = process.env.WEBMAIL_SCREENSHOT_DIR;
@@ -246,6 +248,7 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
       if (action === 'get') {
+        if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
           : data.id === incoming.id && data.mailboxId === second.id ? openedMail
           : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id);
@@ -283,6 +286,7 @@ const server = createServer(async (request, response) => {
       if (action === 'save') {
         const existing = drafts.get(data.id);
         if (existing && data.revision !== existing.revision) return json(response, { conflict: true, current: existing });
+        if (!existing && copyBarrier) await copyBarrier;
         const draft = { ...data, status: 'draft', revision: data.revision + 1 };
         drafts.set(data.id, draft);
         return json(response, draft);
@@ -384,12 +388,41 @@ try {
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.unread === true);
     await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).click();
     await filteredList;
-    await filterBar.getByText('Období', { exact: true }).click();
+    const periodToggle = filterBar.locator('button[aria-haspopup="dialog"]');
+    const period = filterBar.getByRole('dialog', { name: 'Období' });
+    const dateRequests = [];
+    const recordPeriod = (request) => {
+      if (!request.url().endsWith('/rpc/webmail')) return;
+      const { p_action, p_data } = request.postDataJSON();
+      if (p_action === 'list_snapshot' && (p_data.after || p_data.before)) dateRequests.push(p_data);
+    };
+    page.on('request', recordPeriod);
+    await periodToggle.click();
+    await period.getByRole('button', { name: 'Posledních 7 dní' }).click();
+    const from = period.getByLabel('Od data');
+    const through = period.getByLabel('Do data');
+    assert.equal(Date.parse(await through.inputValue()) - Date.parse(await from.inputValue()), 6 * 86_400_000);
+    await page.keyboard.press('Escape');
+    assert.equal(await periodToggle.evaluate((button) => button === document.activeElement), true);
+    await periodToggle.click();
+    assert.equal(await from.inputValue(), '');
+    await through.fill('2026-12-13');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    assert.equal(dateRequests.length, 0);
     const dateList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.before);
-    await filterBar.getByLabel('Do data').fill('2026-12-13');
+    await period.getByRole('button', { name: 'Použít' }).click();
     assert.equal((await dateList).postDataJSON().p_data.before, await page.evaluate(() => new Date('2026-12-14T00:00:00').toISOString()));
-    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-filtry-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    await periodToggle.click();
+    await period.getByRole('button', { name: 'Dnes', exact: true }).click();
+    await page.getByRole('heading', { name: 'Doručené', exact: true }).click();
+    await period.waitFor({ state: 'hidden' });
+    await periodToggle.click();
+    assert.equal(await through.inputValue(), '2026-12-13');
+    await period.getByRole('button', { name: 'Vymazat období' }).click();
+    assert.equal(await periodToggle.innerText(), 'Období');
+    assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'true');
+    page.off('request', recordPeriod);
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
 
@@ -745,9 +778,14 @@ try {
     const updatedSecondText = 'Dobrý den, registrace bude otevřená od devíti hodin. Těšíme se na vás.';
     await secondDialog.locator('.draft-window:not(.minimized)').getByText('Uloženo', { exact: true }).waitFor();
     await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').fill(updatedSecondText);
+    unavailableDraftRead = [...drafts.values()].filter((item) => item.subject === 'Poznámky k programu').at(-1)?.id;
+    assert.ok(unavailableDraftRead);
     await page.reload();
     await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await assertFullWindow(page, secondDialog);
+    assert.equal(await openFirstDraft.isVisible(), false);
+    unavailableDraftRead = '';
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await openFirstDraft.waitFor();
     assert.equal(await secondDialog.locator('.draft-window:not(.minimized)').getByLabel('Text zprávy').textContent(), updatedSecondText);
     assert.equal(await page.locator('.draft-window:visible').count(), 2);
@@ -802,6 +840,32 @@ try {
     await cancelDiscard.click();
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
     await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
+    // A concurrent edit forces a snapshot copy before replacing local content.
+    const originalDraft = [...drafts.values()].find((item) => item.subject === throwaway);
+    drafts.set(originalDraft.id, { ...originalDraft, revision: originalDraft.revision + 1 });
+    const copySubject = 'Místní verze ' + viewport.width;
+    await activeEditor.getByLabel('Předmět').fill(copySubject);
+    const useServer = activeEditor.getByRole('button', { name: 'Načíst serverovou verzi' });
+    await useServer.waitFor();
+    const releaseCopy = Promise.withResolvers();
+    copyBarrier = releaseCopy.promise;
+    try {
+      const copying = page.waitForRequest((request) => request.url().endsWith('/rest/v1/rpc/webmail') &&
+        request.postDataJSON()?.p_action === 'save' && request.postDataJSON()?.p_data?.subject === copySubject);
+      await useServer.click();
+      await copying;
+      await activeEditor.locator('.tiptap[contenteditable="false"]').waitFor();
+      assert.equal(await activeEditor.getByLabel('Předmět').isDisabled(), true);
+      assert.equal(await activeEditor.locator('input[type="file"]').first().isDisabled(), true);
+      assert.equal(await useServer.isDisabled(), true);
+    } finally {
+      releaseCopy.resolve();
+      copyBarrier = undefined;
+    }
+    await useServer.waitFor({ state: 'hidden' });
+    await activeEditor.locator('.tiptap[contenteditable="true"]').waitFor();
+    assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
+    assert.equal([...drafts.values()].filter((item) => item.subject === copySubject).length, 1);
     await discard.click();
     await confirmation.getByText('Zahodit koncept?', { exact: true }).waitFor();
     await confirmation.getByText(/obnovit z Koše/).waitFor();
@@ -1333,6 +1397,13 @@ try {
   assert.equal(await embedded.getByRole('menuitemradio').count(), 0);
   await archiveInfo.click();
   await archiveName.click();
+  const activeMailboxOption = embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ });
+  const disabledMailboxOption = embedded.getByRole('menuitemradio', { name: /Archiv týmu přednášek.*Příjem a odesílání vypnuté/ });
+  assert.equal(await embedded.getByRole('menuitemradio').first().getAttribute('data-mailbox'), second.id);
+  assert.equal(await embedded.getByRole('menuitemradio').last().getAttribute('data-mailbox'), archive.id);
+  assert.equal(await disabledMailboxOption.isEnabled(), true);
+  await disabledMailboxOption.press('Home');
+  assert.equal(await activeMailboxOption.evaluate((element) => element === document.activeElement), true);
   await embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ }).click();
   assert.equal(await embedded.getByLabel('Příjem a odesílání pošty', { exact: true }).count(), 0);
   contextMailboxes = [first, second];

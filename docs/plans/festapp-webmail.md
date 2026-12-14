@@ -20,6 +20,8 @@ V horní liště použijeme dvouřádkový ovladač inspirovaný přepínačem o
 
 Při jedné povolené schránce nebo odesílací adrese stačí textový údaj. Výběr se nabídne při více možnostech. Pokud odesílací adresa otevřeného konceptu ztratí oprávnění, zobrazíme původní adresu a nabídneme potvrzenou náhradu. Klávesnice otevře nabídku, pohybuje se šipkami, Home a End a potvrdí výběr Enterem. Escape vrátí fokus na spouštěč. Rozpracované koncepty zůstanou ve svých schránkách a aktualizace počtů zachová pořadí položek i klávesový fokus. Ověříme dotykové cíle o rozměru nejméně 44 px a celé adresy dostupné čtečce obrazovky.
 
+Schránky s vypnutým příjmem a odesíláním se zobrazují na konci přepínače, zůstávají volitelné pro čtení historie a jejich stav je uvedený textem.
+
 Ukazatel u schránky a vedle složky Doručené používá stejný serverový počet jednotlivých nepřečtených zpráv v Doručené poště, včetně importovaných. Stav přečtení se řídí pravidly přihlášeného uživatele i ve sdílené schránce. Server vrátí počty dávkově jen pro povolené schránky v aktuální organizaci, nezávisle na stránkování a filtrech seznamu. Nulu v nabídce skryjeme, velké číslo můžeme zkrátit na 99+ s přesnou hodnotou pro čtečku. Stav načítání a chybu zobrazíme jako odlišné stavy.
 
 Počty a seznam se sladí po přečtení, označení jako nepřečtené, přesunu nebo obnovení zprávy a při běžné aktualizaci po návratu karty či připojení. Odpověď z dřívějšího výběru schránky se po přepnutí nebo odebrání oprávnění zahodí. Ověříme dvě identity ve stejné sdílené schránce, nepřečtenou importovanou poštu, více než jednu stránku výsledků a zachování fokusu během aktualizace.
