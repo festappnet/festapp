@@ -1,31 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/webmail_request_web.dart';
+import 'package:fstapp/services/webmail_session.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
-
-// Compare the session as well as the user, including after logout and re-login.
-// JWT verification and authorization remain on the server.
-String? _sessionId(Session? session) {
-  if (session == null) return null;
-  try {
-    final payload = session.accessToken.split('.')[1];
-    final claims = jsonDecode(
-      utf8.decode(base64Url.decode(base64Url.normalize(payload))),
-    );
-    final id = claims['session_id'];
-    if (claims['sub'] == session.user.id && id is String && id.isNotEmpty) {
-      return id;
-    }
-  } catch (_) {
-    return null;
-  }
-  return null;
-}
 
 void openWebmail(int organization, {bool admin = false, String? userId}) {
   if (!AppConfig.webmailEnabled ||
@@ -34,7 +15,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
   }
   final auth = Supabase.instance.client.auth;
   final owner = auth.currentUser?.id;
-  final sessionId = _sessionId(auth.currentSession);
+  final sessionId = webmailSessionId(auth.currentSession);
   if (owner == null ||
       sessionId == null ||
       (userId != null && userId != owner)) {
@@ -56,7 +37,7 @@ void openWebmail(int organization, {bool admin = false, String? userId}) {
   bool sameSession() =>
       !stopped &&
       auth.currentUser?.id == owner &&
-      _sessionId(auth.currentSession) == sessionId;
+      webmailSessionId(auth.currentSession) == sessionId;
 
   void stop() {
     if (stopped) return;

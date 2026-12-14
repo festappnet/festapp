@@ -4,8 +4,8 @@ import { exactAppOrigin } from './festappSession';
 import { LanguagePicker } from './LanguagePicker';
 import { m } from './paraglide/messages.js';
 
-export function AccountMenu({ profile, organization, appOrigin, signOut }: {
-  profile?: AccountProfile | null; organization?: string; appOrigin?: string; signOut: () => void;
+export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }: {
+  profile?: AccountProfile | null; organization?: string; appOrigin?: string; inApp?: boolean; signOut: () => void;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
@@ -44,7 +44,7 @@ export function AccountMenu({ profile, organization, appOrigin, signOut }: {
       <div className="account-actions">
         {app && <a className="account-action account-link" href={app}>{m.openFestapp()}<span aria-hidden>›</span></a>}
         <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>
-        <button className="quiet account-action" type="button" onClick={signOut}>{m.signOut()}</button>
+        <button className="quiet account-action" type="button" onClick={signOut}>{inApp ? m.mobileCloseMail() : m.signOut()}</button>
       </div>
     </div>
   </details>;

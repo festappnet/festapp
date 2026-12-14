@@ -10,6 +10,8 @@ const keys = {
   enabled: 'platform_mail_enabled',
   userAccess: 'platform_mail_user_access',
   error: 'platform_mail_settings_error',
+  unavailable: 'mobileSessionUnavailable',
+  downloadFailed: 'downloadFailed',
 };
 const literal = (value) => JSON.stringify(value).replaceAll('$', '\\$');
 const entries = ['cs', 'en'].flatMap((locale) => {

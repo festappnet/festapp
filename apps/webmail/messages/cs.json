@@ -282,6 +282,8 @@
   "platform_mail_settings_error": "Stav pošty se nepodařilo načíst nebo uložit.",
   "replyAttribution": "{sender} napsal/a:",
   "forwardAttribution": "Přeposlaná zpráva od {sender}",
+  "mobileSessionUnavailable": "Poštu nelze otevřít. Zkontrolujte připojení a přístup ke schránce.",
+  "mobileCloseMail": "Zavřít poštu",
   "festappSessionUnavailable": "Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.",
   "accountMenu": "Účet",
   "openFestapp": "Otevřít Festapp",

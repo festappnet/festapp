@@ -282,6 +282,8 @@
   "platform_mail_settings_error": "Unable to load or save mail settings.",
   "replyAttribution": "{sender} wrote:",
   "forwardAttribution": "Forwarded message from {sender}",
+  "mobileSessionUnavailable": "Unable to open Mail. Check your connection and mailbox access.",
+  "mobileCloseMail": "Close Mail",
   "festappSessionUnavailable": "Open Mail from Festapp while signed in, or sign in here.",
   "accountMenu": "Account",
   "openFestapp": "Open Festapp",
