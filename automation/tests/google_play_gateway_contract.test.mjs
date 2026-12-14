@@ -106,16 +106,16 @@ test('read-only Play download checks the approved signer and a coherent QA split
     Target = Struct.new(:multi_abi_targeting, :texture_compression_format_targeting, :screen_density_targeting, :abi_targeting, :sdk_version_targeting)
     Sdk = Struct.new(:value, :alternatives)
     Variant = Struct.new(:variant_number, :targeting)
-    variants = [24, 31].map.with_index do |sdk, i|
+    variants = [24, 35, 36].map.with_index do |sdk, i|
       Variant.new(i, Target.new(nil, nil, nil, nil, Sdk.new([Struct.new(:min).new(sdk)], [])))
     end
     info = Struct.new(:package_name, :variant).new('fstapp.AV25', variants)
     splits = ['', 'config.arm64_v8a', 'config.x86', 'config.hdpi', 'config.xhdpi', 'config.cs', 'config.en', 'config.de']
-    apks = [0, 1].flat_map { |v| splits.map { |s| Apk.new('base', v, s, 'opaque-' + v.to_s + s) } }
+    apks = [0, 1, 2].flat_map { |v| splits.map { |s| Apk.new('base', v, s, 'opaque-' + v.to_s + s) } }
     group = Group.new('a'*64, nil, apks, info)
     expected = ['', 'config.arm64_v8a', 'config.xhdpi', 'config.en', 'config.cs']
     variant, selected = PlayApks.selection(group)
-    raise unless variant == 0 && selected.keys == expected && selected.values.all? { |a| a.variant_id == 0 }
+    raise unless variant == 1 && selected.keys == expected && selected.values.all? { |a| a.variant_id == 1 }
     apks.delete(selected.fetch('config.arm64_v8a'))
     reject { PlayApks.selection(group) }
     group.generated_universal_apk = Apk.new(nil, nil, nil, 'opaque-universal')
