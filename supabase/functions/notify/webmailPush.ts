@@ -1,3 +1,5 @@
+import { Parser } from "npm:htmlparser2@12.0.0";
+
 const minimumVersion = [0, 20, 729];
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -16,6 +18,27 @@ function preview(value: unknown, limit: number) {
   return chars.length <= limit ? chars.join("") : chars.slice(0, limit - 1).join("").trimEnd() + "…";
 }
 
+function htmlPreview(value: string) {
+  const hidden = new Set(["head", "script", "style", "template"]);
+  const breaks = new Set(["br", "p", "div", "li", "tr", "td", "th", "blockquote"]);
+  const text: string[] = [];
+  let hiddenDepth = 0;
+  new Parser({
+    onopentag(name) {
+      if (hidden.has(name)) hiddenDepth++;
+      if (hiddenDepth === 0 && breaks.has(name)) text.push(" ");
+    },
+    onclosetag(name) {
+      if (hidden.has(name)) hiddenDepth--;
+      if (hiddenDepth === 0 && breaks.has(name)) text.push(" ");
+    },
+    ontext(value) {
+      if (hiddenDepth === 0) text.push(value);
+    },
+  }).end(value);
+  return preview(text.join(""), 120);
+}
+
 export type WebmailDelivery = {
   id: string;
   organization: number;
@@ -24,6 +47,7 @@ export type WebmailDelivery = {
   mobile_android: boolean;
   notification_subject?: string | null;
   notification_text?: string | null;
+  notification_html?: string | null;
   data: { kind: "webmail_incoming"; mailbox: string; message: string };
 };
 
@@ -67,7 +91,8 @@ export async function buildWebmailPush(
     .map((device: { id: string }) => device.id))];
   if (!ids.length) return null;
   const subject = preview(record.notification_subject, 80);
-  const excerpt = preview(record.notification_text, 120);
+  const excerpt = preview(record.notification_text, 120) ||
+    htmlPreview(record.notification_html ?? "");
   return {
     app_id: appId,
     include_subscription_ids: ids,

@@ -143,6 +143,12 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
   assertEquals(payload.contents.cs.startsWith("První informace "), true);
   assertEquals(payload.contents.cs.endsWith("…"), true);
   assertEquals(JSON.stringify(payload).includes("private whole message"), false);
+  const htmlOnly = await buildWebmailPush({
+    ...admitted,
+    notification_text: "",
+    notification_html: "<head><style>.secret{}</style></head><body><p>Začínáme &amp; vítáme vás.</p><script>hidden</script><div>Přijďte včas.</div></body>",
+  }, app, "fixture-secret", fetchUser);
+  assertEquals(htmlOnly?.contents.cs, "Začínáme & vítáme vás. Přijďte včas.");
   assertEquals(await buildWebmailPush(
     { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
   ), null);

@@ -63,7 +63,9 @@ BEGIN
  END IF;
  SELECT s.mobile_ios,s.mobile_android,
   left(i.content->>'subject',240) AS notification_subject,
-  left(i.content->>'text',480) AS notification_text
+  left(i.content->>'text',480) AS notification_text,
+  CASE WHEN coalesce(i.content->>'text','') !~ '[^[:space:]]'
+    THEN left(i.content->>'html',16000) END AS notification_html
  INTO delivery FROM mail.webmail_settings s
  JOIN mail.webmail_boxes b ON b.organization=s.organization AND b.id=mailbox_id
  JOIN mail.webmail_members m ON m.mailbox=b.id AND m.actor=n.user_id AND m.notify
@@ -78,6 +80,7 @@ BEGIN
  END IF;
  RETURN to_jsonb(n)||jsonb_build_object(
   'allowed',true,'mobile_ios',delivery.mobile_ios,'mobile_android',delivery.mobile_android,
-  'notification_subject',delivery.notification_subject,'notification_text',delivery.notification_text);
+  'notification_subject',delivery.notification_subject,'notification_text',delivery.notification_text,
+  'notification_html',delivery.notification_html);
 END $$;
 REVOKE ALL ON FUNCTION public.admit_webmail_push_internal(public.log_notifications) FROM PUBLIC,anon,authenticated,service_role;
