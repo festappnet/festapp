@@ -54,10 +54,12 @@ export async function sendEmailAttempt(
         throw new Error("webmail_sender_scope_mismatch");
       }
     }
+    const digest = row.message_kind === "webmail_unread_digest";
     const candidate = message.organizerOrderSender;
+    if (digest && !candidate) throw new Error("webmail_digest_sender_required");
     let senderResolution: "organizer" | "platform_fallback" | null = null;
     if (candidate) {
-      if (!isOrganizerOrderEmailKind(row.message_kind)) throw new Error("invalid_organizer_order_sender");
+      if (!digest && !isOrganizerOrderEmailKind(row.message_kind)) throw new Error("invalid_organizer_order_sender");
       const active = await d.rpc("get_organizer_order_email_sender", {
         p_message: row.message_id, p_token: token,
       });
@@ -69,7 +71,7 @@ export async function sendEmailAttempt(
         await d.verifyOrganizerOrder(message);
         senderResolution = "organizer";
       } catch (error) {
-        if (!keepPlatform && row.attempt_count !== 1) throw error;
+        if (digest || (!keepPlatform && row.attempt_count !== 1)) throw error;
         message = { ...message, organizerOrderSender: undefined, from: candidate.platformFrom };
         senderResolution = "platform_fallback";
       }

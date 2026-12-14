@@ -16,6 +16,12 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,ex
 BEGIN
  PERFORM public.require_service_role();
  RETURN (
+  SELECT jsonb_build_object('sender',public.organizer_order_sender_internal(m.unit,m.organization))
+  FROM public.email_messages m
+  WHERE m.message_id=p_message AND m.lease_token=p_token AND m.lease_until>now()
+   AND m.workflow_state IN ('preparing','sending') AND m.message_kind='webmail_unread_digest'
+   AND CASE WHEN m.message_kind='webmail_unread_digest' THEN public.webmail_digest_valid_internal(m) ELSE false END
+  UNION ALL
   SELECT jsonb_build_object('sender',public.organizer_order_sender_internal(o.unit,m.organization),
     'priorResolution',(SELECT a.sender_resolution FROM public.email_attempts a
       WHERE a.message_id=m.message_id AND a.lease_token IS DISTINCT FROM p_token AND a.sender_resolution IS NOT NULL
@@ -41,8 +47,12 @@ BEGIN
  UPDATE public.email_attempts a SET submitted_from=p_address,sender_resolution=p_resolution
  FROM public.email_messages m WHERE a.attempt_id=p_attempt AND a.lease_token=p_token AND a.state='sending'
    AND a.submitted_from IS NULL AND m.message_id=a.message_id AND m.lease_token=p_token
-   AND m.lease_until>now() AND m.order_id IS NOT NULL
-   AND m.message_kind IN ('order_confirmation','order_reminder','order_payment_notice','order_update','order_storno','order_tickets');
+   AND m.lease_until>now() AND (
+    (m.message_kind='webmail_unread_digest' AND p_resolution='organizer'
+     AND public.organizer_order_sender_internal(m.unit,m.organization)->>'address'=p_address
+     AND CASE WHEN m.message_kind='webmail_unread_digest' THEN public.webmail_digest_valid_internal(m) ELSE false END)
+    OR (m.order_id IS NOT NULL
+   AND m.message_kind IN ('order_confirmation','order_reminder','order_payment_notice','order_update','order_storno','order_tickets')));
  RETURN FOUND;
 END $$;
 REVOKE ALL ON FUNCTION public.record_organizer_order_sender_attempt(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;

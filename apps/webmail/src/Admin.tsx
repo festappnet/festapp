@@ -15,6 +15,8 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   const [domain, setDomain] = useState('');
   const [quota, setQuota] = useState(String((organization.mailboxQuotaBytes ?? 1073741824) / 1048576));
   const [retention, setRetention] = useState(String(organization.trashRetentionDays ?? 30));
+  const [ageHours, setAgeHours] = useState(String(organization.digestAgeHours ?? ''));
+  const [intervalHours, setIntervalHours] = useState(String(organization.digestIntervalHours ?? ''));
   const [historyCutoff, setHistoryCutoff] = useState(() => organization.historyCutoff
     ? new Date(organization.historyCutoff).toISOString().slice(0, 16) : '');
   const [editing, setEditing] = useState<AdminData['mailboxes'][number] | null>(null);
@@ -45,6 +47,15 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
       <label className="check"><input type="checkbox" checked={Boolean(organization.mobileIos)} onChange={(event) => void apply('configure', { mobileIos: event.target.checked })} />{m.enableIos()}</label>
       <label className="check"><input type="checkbox" checked={Boolean(organization.mobileAndroid)} onChange={(event) => void apply('configure', { mobileAndroid: event.target.checked })} />{m.enableAndroid()}</label>
     </fieldset>
+    {organization.digestAgeHours != null && organization.digestIntervalHours != null &&
+      <form className="actions" onSubmit={(event) => {
+        event.preventDefault();
+        void apply('configure', { digestAgeHours: Number(ageHours), digestIntervalHours: Number(intervalHours) });
+      }}>
+        <label>{m.digestAge()}<input type="number" min="24" max="168" step="1" value={ageHours} onChange={(event) => setAgeHours(event.target.value)} required /></label>
+        <label>{m.digestInterval()}<input type="number" min="24" max="168" step="1" value={intervalHours} onChange={(event) => setIntervalHours(event.target.value)} required /></label>
+        <button disabled={busy}>{m.saveLimits()}</button>
+      </form>}
     <form className="actions" onSubmit={(event) => { event.preventDefault(); void apply('configure', { mailboxQuotaBytes: Number(quota) * 1048576, trashRetentionDays: Number(retention) }); }}>
       <label>{m.mailboxQuota()}<input inputMode="numeric" type="number" min="1" max="1048576" step="1" value={quota} onChange={(event) => setQuota(event.target.value)} required /></label>
       <label>{m.trashRetention()}<input inputMode="numeric" type="number" min="1" max="3650" step="1" value={retention} onChange={(event) => setRetention(event.target.value)} required /></label>
@@ -91,6 +102,7 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
   const [signature, setSignature] = useState(mailbox.signature ?? '');
   const [vacation, setVacation] = useState(mailbox.vacation ?? '');
   const [notify, setNotify] = useState(mailbox.notify);
+  const [unreadDigest, setUnreadDigest] = useState(mailbox.unreadDigest);
   const supportsExtendedPreview = typeof mailbox.extendedPreview === 'boolean';
   const [extendedPreview, setExtendedPreview] = useState(mailbox.extendedPreview ?? false);
   const [folders, setFolders] = useState((mailbox.folders ?? []).join(', '));
@@ -105,6 +117,7 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
     try {
       const names = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
       await api.call('settings', { mailboxId: mailbox.id, signature, notify,
+        ...(typeof unreadDigest === 'boolean' && unreadDigest !== mailbox.unreadDigest ? { unreadDigest } : {}),
         ...(supportsExtendedPreview ? { extendedPreview } : {}),
         ...(mailbox.manage ? { folders: names(folders), labels: names(labels), rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)), vacation } : {}) });
       await change();
@@ -117,6 +130,8 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
     <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
     {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}
       onChange={(event) => setExtendedPreview(event.target.checked)} />{m.extendedNotificationPreview()}</label>}
+    {typeof unreadDigest === 'boolean' && <label className="check"><input type="checkbox" checked={unreadDigest}
+      onChange={(event) => setUnreadDigest(event.target.checked)} />{m.unreadDigest()}</label>}
     {mailbox.manage && <>
       <label>{m.customFolders()}<input value={folders} onChange={(event) => setFolders(event.target.value)} /></label>
       <label>{m.labels()}<input value={labels} onChange={(event) => setLabels(event.target.value)} /></label>
