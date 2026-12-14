@@ -72,7 +72,8 @@ GoTrue independently verifies the assertion and the configured origin.
 2. Add the signed AV app identifier `8WKBB6L8LT.festapp.absolventskyvelehrad`
    to `webcredentials.apps` at
    `https://vstupenky.online/.well-known/apple-app-site-association`. The
-   discovery worker uses `IOS_PASSKEY_APP_ID` to preserve existing associations.
+   discovery worker takes `IOS_PASSKEY_APP_ID` and the current audited Pages
+   association JSON as `IOS_ASSOCIATION_BASE` to retain existing associations.
 3. Set `FESTAPP_IOS_PASSKEY_ORIGINS` in Auth ingress to a JSON object mapping
    `8:ios:https://app.absolventskyvelehrad.cz` to `https://vstupenky.online`.
    Provision this exact channel for organization 8 with callback

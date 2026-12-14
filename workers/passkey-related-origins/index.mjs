@@ -53,9 +53,7 @@ export default {
       }
       let existing;
       try {
-        const response = await fetch(upstream, { redirect: 'error' });
-        if (!response.ok) return new Response(null, { status: 503, headers });
-        existing = await response.json();
+        existing = JSON.parse(env.IOS_ASSOCIATION_BASE);
       } catch {
         return new Response(null, { status: 503, headers });
       }
