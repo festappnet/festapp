@@ -453,11 +453,15 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
     final prompts = <Map>[];
+    String? nativeError;
     final restrictions = [{'type': 'public-key', 'id': 'BAUG'}];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'isAvailable') return true;
       expect(call.method, 'getCredential');
       prompts.add(jsonDecode(call.arguments as String) as Map);
+      if (nativeError case final error?) {
+        throw PlatformException(code: error, message: 'Provider detail');
+      }
       final id = prompts.length.isOdd ? 'AQID' : 'BAUG';
       return jsonEncode({
         'id': id, 'rawId': id, 'type': 'public-key',
@@ -506,6 +510,22 @@ void main() {
       expect(prompts.last['allowCredentials'], restrictions);
       expect(prompts.map((prompt) => prompt['userVerification']), ['required', 'required']);
       expect(client.auth.currentSession, isNull);
+      for (final (platformCode, visibleCode) in [
+        ('passkey_cancelled', 'passkey_cancelled'),
+        ('passkey_provider_security', 'passkey_provider_security'),
+        ('provider_private_detail', 'passkey_provider_failed'),
+      ]) {
+        steps.clear();
+        nativeError = platformCode;
+        await expectLater(
+          service.signInWithPasskey(isActive: () => true),
+          throwsA(isA<AuthException>().having(
+            (error) => error.message, 'message', visibleCode,
+          )),
+        );
+        expect(steps, ['options'], reason: 'native failure must not submit an assertion');
+      }
+      nativeError = null;
     }
   });
 }

@@ -10,9 +10,20 @@ class UserStrings {
     return '$fallback · ${name.substring(name.length - 6)}';
   }
   static String get passkeySignIn => 'FeatureUser.passkeySignIn'.tr();
-  static String get passkeyRetry => 'FeatureUser.passkeyRetry'.tr(
-    namedArgs: {'appName': AppConfig.appName},
-  );
+  static String passkeySignInError(String? code) {
+    final key = switch (code) {
+      'passkey_cancelled' || 'passkey_interrupted' || 'passkey_timed_out' => 'passkeyCancelled',
+      'passkey_verification_failed' || 'passkey_account_mismatch' => 'passkeyRetry',
+      'passkey_no_credential' => 'passkeyNoMatchingKey',
+      'passkey_provider_security' || 'invalid_webauthn_origin' => 'passkeyProviderSecurity',
+      'passkey_response_invalid' || 'invalid_webauthn_credential' => 'passkeyIncompleteResponse',
+      'passkey_provider_unavailable' || 'passkey_provider_failed' ||
+      'passkey_operation_unavailable' => 'passkeyProviderError',
+      'invalid_session' => 'passkeySessionChanged',
+      _ => 'passkeyFailed',
+    };
+    return 'FeatureUser.$key'.tr(namedArgs: {'appName': AppConfig.appName});
+  }
   static String get mfaVerifySecurityKey => 'FeatureUser.mfaVerifySecurityKey'.tr();
   static String get invitationQueued => 'FeatureUser.invitationQueued'.tr();
   static String get invitationSent => 'FeatureUser.invitationSent'.tr();
