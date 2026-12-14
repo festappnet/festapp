@@ -101,7 +101,7 @@ class MirrorContractTest(unittest.TestCase):
                         self.assertEqual(step['if'],"steps.selection.outputs.run == 'true' && steps.selection.outputs.full != 'true'")
                     elif name in ('client-contract', 'client-browser-contract') and step.get('uses', '').startswith('pnpm/action-setup@'):
                         self.assertEqual(step['if'], "github.job == 'client-contract' && steps.selection.outputs.run == 'true'")
-                    elif name == 'server-policy' and step.get('name') in ('Install Python YAML parser', 'Install pinned Deno'):
+                    elif name in ('server-policy', 'backend-policy') and step.get('name') in ('Install Python YAML parser', 'Install pinned Deno'):
                         outputs = {'Install Python YAML parser': 'python_yaml', 'Install pinned Deno': 'deno'}
                         self.assertEqual(step['if'], f"steps.selection.outputs.{outputs[step['name']]} == 'true'")
                     elif step.get('uses','').startswith('actions/setup-go@'):
@@ -153,13 +153,13 @@ class MirrorContractTest(unittest.TestCase):
         self.assertIn('pnpm --dir apps/webmail run build:catalog', steps['webmail-install']['script'])
         self.assertIn('pnpm --dir apps/webmail run worker:check', steps['webmail-build']['script'])
         self.assertNotIn('worker:check', steps['webmail-contract']['script'])
-        for scenario in ('desktop', 'mobile'):
+        for scenario, argument in (('desktop', 'desktop-and-origins'), ('mobile', 'mobile')):
             name = 'webmail-browser-' + scenario
             self.assertIn(name, lane['steps'])
             unit = steps[name]
             self.assertEqual(set(unit['after']), {'web-install', 'webmail-build'})
             self.assertEqual(unit['resources']['browser'], 1)
-            self.assertEqual(unit['script'].strip(), f'node web_client/scripts/test_festapp_webmail.mjs {scenario}')
+            self.assertEqual(unit['script'].strip(), f'node web_client/scripts/test_festapp_webmail.mjs {argument}')
         workflow = yaml.safe_load((ROOT / '.github/workflows' / lane['workflow']).read_text())
         node_setup, = [step['with'] for step in workflow['jobs']['server-policy']['steps']
                        if step.get('uses', '').startswith('actions/setup-node@')]

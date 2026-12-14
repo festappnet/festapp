@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const scenario = process.argv[2] ?? 'all';
-if (!['all', 'desktop', 'mobile'].includes(scenario) || process.argv.length > 3) {
-  throw new Error('Expected webmail browser scenario: all, desktop, or mobile');
+if (!['all', 'desktop-and-origins', 'mobile'].includes(scenario) || process.argv.length > 3) {
+  throw new Error('Expected webmail browser scenario: all, desktop-and-origins, or mobile');
 }
 const desktopViewport = { width: 1366, height: 900 };
 const mobileViewport = { width: 390, height: 844 };
 const viewports = scenario === 'all'
   ? [desktopViewport, mobileViewport]
-  : [scenario === 'desktop' ? desktopViewport : mobileViewport];
+  : [scenario === 'mobile' ? mobileViewport : desktopViewport];
 
 const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
@@ -1648,7 +1648,7 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
-  if (scenario !== 'desktop') await assertWebmailOrigins(browser);
+  if (scenario !== 'mobile') await assertWebmailOrigins(browser);
   assert.equal(unexpectedCredentials, false);
   console.log(`Expo webmail browser scenarios passed: ${scenario}.`);
 } finally {

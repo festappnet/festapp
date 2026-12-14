@@ -84,17 +84,7 @@
         "web-measurement-contract",
         "web-measurement",
         "renderer-install",
-        "deploy-contract",
-        "image-install",
-        "image-policy",
-        "image-preflight",
-        "image-storage",
-        "mcp-auth-install",
-        "mcp-api-prepare",
-        "mcp-auth-contract",
-        "mcp-web-contract",
-        "mcp-edge-policy",
-        "mcp-api-contract"
+        "deploy-contract"
       ],
       "inputGroups": [
         {
@@ -241,7 +231,29 @@
             "supabase/functions/_shared/ticketDate.ts",
             "supabase/functions/_shared/wallet/presentation.js"
           ]
-        },
+        }
+      ],
+      "hostedResources": {
+        "ramMiB": 6000,
+        "browser": 2
+      }
+    },
+    "backend-policy": {
+      "workflow": "image-upload-regressions.yml",
+      "node": "22.23.4",
+      "steps": [
+        "image-install",
+        "image-policy",
+        "image-preflight",
+        "image-storage",
+        "mcp-auth-install",
+        "mcp-api-prepare",
+        "mcp-auth-contract",
+        "mcp-web-contract",
+        "mcp-edge-policy",
+        "mcp-api-contract"
+      ],
+      "inputGroups": [
         {
           "steps": [
             "image-install",
@@ -322,8 +334,7 @@
         }
       ],
       "hostedResources": {
-        "ramMiB": 6000,
-        "browser": 2
+        "ramMiB": 6000
       }
     },
     "client-contract": {
@@ -701,7 +712,7 @@
       "script": "python3 automation/ci/run.py install apps/webmail\npnpm --dir apps/webmail run build:catalog\n",
       "after": [],
       "resources": {
-        "ramMiB": 1200
+        "ramMiB": 2400
       }
     },
     "webmail-build": {
@@ -714,7 +725,7 @@
       }
     },
     "webmail-browser-desktop": {
-      "script": "node web_client/scripts/test_festapp_webmail.mjs desktop\n",
+      "script": "node web_client/scripts/test_festapp_webmail.mjs desktop-and-origins\n",
       "after": [
         "webmail-build",
         "web-install"

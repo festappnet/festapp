@@ -21,19 +21,22 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - &policy-checkout
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Require justification for large repository growth
         run: |
           python3 -m unittest automation.tests.test_repository_growth
           python3 automation/check_repository_growth.py
-      - name: Select verified CI inputs
+      - &policy-selection
+        name: Select verified CI inputs
         id: selection
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 automation/ci/selection.py server-policy
-      - uses: pnpm/action-setup@v6
+        run: python3 automation/ci/selection.py ${{ github.job }}
+      - &policy-pnpm
+        uses: pnpm/action-setup@v6
         if: steps.selection.outputs.run == 'true'
         with:
           version: 11.24.0
@@ -44,11 +47,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: |
             apps/webmail/pnpm-lock.yaml
-            tools/festapp/pnpm-lock.yaml
             web_client/pnpm-lock.yaml
-            workers/image-worker/pnpm-lock.yaml
             automation/release/platform_updates/pnpm-lock.yaml
-      - name: Install Python YAML parser
+      - &policy-python-yaml
+        name: Install Python YAML parser
         if: steps.selection.outputs.python_yaml == 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/festapp-ci-python"
@@ -60,25 +62,32 @@ jobs:
       - name: Install isolated Chromium test runner
         if: steps.selection.outputs.browser == 'true'
         run: bash automation/ci/browser.sh
-      - name: Restore pinned Deno dependencies
+      - &policy-restore-deno
+        name: Restore pinned Deno dependencies
         if: steps.selection.outputs.deno == 'true'
         uses: ./.github/actions/restore-deno-cache
-      - name: Install pinned Deno
+      - &policy-deno
+        name: Install pinned Deno
         if: steps.selection.outputs.deno == 'true'
         run: bash automation/ci/deno.sh
-      - name: Run canonical regression DAG
+      - &policy-run
+        name: Run canonical regression DAG
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 automation/ci/run.py lane server-policy
-      - name: All lane tests executed
+        run: python3 automation/ci/run.py lane ${{ github.job }}
+      - &policy-full
+        name: All lane tests executed
         if: steps.selection.outputs.full == 'true'
         run: echo 'All lane tests executed'
-      - name: Some lane tests executed
+      - &policy-mixed
+        name: Some lane tests executed
         if: steps.selection.outputs.run == 'true' && steps.selection.outputs.full != 'true'
         run: echo 'Some lane tests executed'
-      - name: Lane coverage verified
+      - &policy-coverage
+        name: Lane coverage verified
         run: echo 'Lane coverage verified'
-      - name: Preserve canonical CI evidence
+      - &policy-artifact
+        name: Preserve canonical CI evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -86,6 +95,31 @@ jobs:
           path: ~/.cache/festapp-ci/runs
           retention-days: ${{ steps.selection.outputs.evidence_retention_days }}
           if-no-files-found: ignore
+
+  backend-policy:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - *policy-checkout
+      - *policy-selection
+      - *policy-pnpm
+      - uses: actions/setup-node@v7
+        if: steps.selection.outputs.run == 'true'
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+          cache-dependency-path: |
+            tools/festapp/pnpm-lock.yaml
+            web_client/pnpm-lock.yaml
+            workers/image-worker/pnpm-lock.yaml
+      - *policy-python-yaml
+      - *policy-restore-deno
+      - *policy-deno
+      - *policy-run
+      - *policy-full
+      - *policy-mixed
+      - *policy-coverage
+      - *policy-artifact
 
   client-contract:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
