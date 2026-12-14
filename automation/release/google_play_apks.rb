@@ -84,7 +84,17 @@ module PlayApks
     level = TARGET[:sdk].to_s
     signed = tool(File.join(tools, 'apksigner'), 'verify', '--print-certs',
                   '--min-sdk-version', level, '--max-sdk-version', level, path)
-    hashes = signed.scan(/^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$/i).flatten.map(&:downcase)
+    hashes = signed.each_line.filter_map do |line|
+      signer = line.strip.match(/\ASigner #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\z/i)
+      next signer[1].downcase if signer
+
+      # APKs with a signing lineage report their signer by SDK range.
+      rotation = line.strip.match(/\ASigner \(minSdkVersion=(\d+)( \(dev release=true\))?, maxSdkVersion=(\d+)\) certificate SHA-256 digest: ([0-9a-f]{64})\z/i)
+      next unless rotation
+      minimum = rotation[1].to_i + (rotation[2] ? 1 : 0)
+      next unless TARGET[:sdk].between?(minimum, rotation[3].to_i)
+      rotation[4].downcase
+    end
     unless hashes == [certificate]
       found = hashes.empty? ? 'none reported' : hashes.join(', ')
       raise "Play APK signer mismatch for SDK #{level} (#{File.basename(path)}): #{found}"
