@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { renderWebmailDigest } from "./webmailDigest.ts";
+import { renderWebmailDigest } from "./webmailDelivery.ts";
+import { escapeEmailHtml } from "./emailActionLink.ts";
 import { sesBody } from "./sesProvider.ts";
 import { sendEmailAttempt } from "./emailSender.ts";
 
@@ -17,7 +18,7 @@ const config = {
   sender: "generic@example.invalid", region: "eu-west-1", accessKey: "", secretKey: "",
   organizerOrderSet: "organizer", transactionalSet: "standard", securitySet: "security", maxBytes: 100000,
 };
-const message = renderWebmailDigest(data, 123, "reader@example.invalid", sender);
+const message = renderWebmailDigest(data, 123, "reader@example.invalid", sender, escapeEmailHtml);
 const tags = { message_kind: "webmail_unread_digest" };
 
 Deno.test("digest is bounded, single recipient, verified sender, no tracking, no auto replies", () => {
@@ -31,7 +32,7 @@ Deno.test("digest is bounded, single recipient, verified sender, no tracking, no
   assertEquals(body.Content.Simple.Headers?.[0], { Name: "Auto-Submitted", Value: "auto-generated" });
   assertThrows(() => sesBody({ ...message, organizerOrderSender: undefined }, config, tags, true));
   assertThrows(() => sesBody(message, config, tags, false));
-  assertThrows(() => renderWebmailDigest({ ...data, origin: "http://bad.invalid" }, 123, message.to, sender));
+  assertThrows(() => renderWebmailDigest({ ...data, origin: "http://bad.invalid" }, 123, message.to, sender, escapeEmailHtml));
 });
 
 Deno.test("digest never falls back to platform when the verified sender changes", async () => {
