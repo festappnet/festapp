@@ -99,6 +99,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
   const [savedWorkspace] = useState(() => readDraftWorkspace(userId));
   const [unresolvedDrafts, setUnresolvedDrafts] = useState(savedWorkspace.windows);
+  const [workspaceReady, setWorkspaceReady] = useState(savedWorkspace.windows.length === 0);
   const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
@@ -247,6 +248,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         setDraftOwner((current) => current || savedWorkspace.owner);
       }
       setUnresolvedDrafts(pending.filter((item) => unresolved.has(item)));
+      setWorkspaceReady(true);
     });
     return () => { controller.abort(); window.removeEventListener('online', retry); };
   }, [api, context, restoreAttempt, savedWorkspace.owner, userId]);
