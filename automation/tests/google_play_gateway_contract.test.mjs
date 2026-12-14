@@ -152,6 +152,20 @@ test('read-only Play download checks the approved signer and a coherent QA split
       reject { PlayApks.verify!(dir, 'mock', '', 1336, 'a'*64) }
       reject { PlayApks.verify!(dir, 'mock', '', 1335, 'f'*64) }
       reject { PlayApks.verify!(dir, 'mock', 'config.en', 1335, 'a'*64) }
+      PlayApks.define_singleton_method(:tool) do |cmd, *args|
+        if cmd.end_with?('/apksigner')
+          [
+            'Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ' + 'a'*64,
+            'Signer (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: ' + 'e'*64,
+            'Source Stamp Signer certificate SHA-256 digest: ' + 'f'*64,
+          ].join($/)
+        else
+          "package: name='fstapp.AV25' versionCode='1335' versionName='0.20.731'"
+        end
+      end
+      PlayApks.verify!(dir, 'mock', '', 1335, 'a'*64)
+      reject { PlayApks.verify!(dir, 'mock', '', 1335, 'e'*64) }
+      reject { PlayApks.verify!(dir, 'mock', '', 1335, 'f'*64) }
     end
   `], { encoding: 'utf8' });
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/google-play-gateway.yml'), 'utf8');
