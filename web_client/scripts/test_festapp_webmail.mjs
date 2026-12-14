@@ -1048,7 +1048,9 @@ try {
   await embedded.getByText(messageUnavailable).waitFor();
   assert.equal(await embedded.getByLabel('Heslo').count(), 0);
   mobileAccess.mobileAndroid = false;
-  await embedded.goto(embeddedUrl('android'));
+  // The Android tab is already at this URL. A reload must create a new bridge
+  // session so the check reflects the changed server-side permission.
+  await embedded.reload();
   await embedded.getByText(messageUnavailable).waitFor();
   mobileAccess.mobileAndroid = true;
   contextMailboxes = [];
