@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/go-webauthn/webauthn/protocol"
 )
 
 const optionsPasskeySignInRoute = publicAuthPrefix + "/festapp/passkey/sign-in/options"
@@ -190,6 +192,30 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 		authError(w, http.StatusBadRequest, "invalid_passkey_sign_in")
 		return
 	}
+	assertion, err := protocol.ParseCredentialRequestResponseBytes(input.Credential)
+	if err != nil {
+		authError(w, http.StatusBadRequest, "invalid_webauthn_credential")
+		return
+	}
+	clientData := assertion.Response.CollectedClientData
+	originMatches := clientData.Origin == origin
+	if !originMatches {
+		for client, nativeOrigin := range store.androidPasskeyOrigins {
+			if clientData.Origin == nativeOrigin && strings.HasSuffix(client, ":android:"+origin) {
+				originMatches = true
+				break
+			}
+		}
+	}
+	if !originMatches || clientData.CrossOrigin {
+		authError(w, http.StatusForbidden, "invalid_webauthn_origin")
+		return
+	}
+	if !assertion.Response.AuthenticatorData.Flags.HasUserVerified() {
+		authError(w, http.StatusForbidden, "webauthn_user_verification_required")
+		return
+	}
+
 	var scope *struct {
 		Organization int64  `json:"organization"`
 		RedirectURI  string `json:"redirectUri"`
@@ -209,7 +235,8 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
-	if !requireWebAuthnCredential(w, input.Credential, false, assertionOrigin) {
+	if clientData.Origin != assertionOrigin {
+		authError(w, http.StatusForbidden, "invalid_webauthn_origin")
 		return
 	}
 	destination, err := url.Parse(scope.RedirectURI)

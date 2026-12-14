@@ -18,20 +18,24 @@ func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 	otherOrigin := androidPasskeyOriginPrefix + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
 	for _, tc := range []struct {
 		name, client, platform, assertionOrigin string
-		allowProvider                           bool
+		allowProvider, noUserVerification       bool
 	}{
-		{"registered Android signature", androidClient, "android", androidOrigin, true},
-		{"wrong Android signature", androidClient, "android", otherOrigin, false},
-		{"web assertion on Android channel", androidClient, "android", webOrigin, false},
-		{"unprovisioned Android client", "9:android:" + webOrigin, "android", androidOrigin, false},
-		{"web assertion on web channel", "8:web:" + webOrigin, "web", webOrigin, true},
-		{"Android assertion on web channel", "8:web:" + webOrigin, "web", androidOrigin, false},
+		{"registered Android signature", androidClient, "android", androidOrigin, true, false},
+		{"wrong Android signature", androidClient, "android", otherOrigin, false, false},
+		{"web assertion on Android channel", androidClient, "android", webOrigin, false, false},
+		{"unprovisioned Android client", "9:android:" + webOrigin, "android", androidOrigin, false, false},
+		{"web assertion on web channel", "8:web:" + webOrigin, "web", webOrigin, true, false},
+		{"unverified assertion leaves challenge available", "8:web:" + webOrigin, "web", webOrigin, false, true},
+		{"Android assertion on web channel", "8:web:" + webOrigin, "web", androidOrigin, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := make(chan struct{}, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/rest/v1/rpc/reserve_passkey_sign_in_v1":
+					if tc.noUserVerification {
+						t.Error("unverified assertion reserved the challenge")
+					}
 					json.NewEncoder(w).Encode(map[string]any{"organization": 8, "redirectUri": webOrigin + "/app/google-auth", "platform": tc.platform, "clientId": tc.client})
 				case "/passkeys/authentication/verify":
 					provider <- struct{}{}
@@ -51,7 +55,10 @@ func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 			store.androidPasskeyOrigins = map[string]string{androidClient: androidOrigin}
 			clientData, _ := json.Marshal(map[string]string{"type": "webauthn.get", "challenge": "dGVzdA", "origin": tc.assertionOrigin})
 			authenticatorData := make([]byte, 37)
-			authenticatorData[32] = 0x05 // User present and user verified.
+			authenticatorData[32] = 0x01 // User present.
+			if !tc.noUserVerification {
+				authenticatorData[32] |= 0x04
+			}
 			body, _ := json.Marshal(map[string]any{
 				"challengeId": "f253ba52-7530-44d0-917e-921be85b9737",
 				"credential": map[string]any{
@@ -66,6 +73,9 @@ func TestPasskeySignInRestrictsAssertionToReservedClientOrigin(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, verifyPasskeySignInRoute, bytes.NewReader(body))
 			response := httptest.NewRecorder()
 			store.verifyPasskeySignIn(response, request, webOrigin)
+			if tc.noUserVerification && !strings.Contains(response.Body.String(), "webauthn_user_verification_required") {
+				t.Fatalf("expected user-verification error, got %s", response.Body)
+			}
 			if reachedProvider := len(provider) != 0; reachedProvider != tc.allowProvider {
 				t.Fatalf("provider reached: %v, response: %s", reachedProvider, response.Body)
 			}
