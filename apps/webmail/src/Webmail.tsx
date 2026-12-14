@@ -461,7 +461,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
 
   const replyToLinkedMessage = useEffectEvent((mail: Message) => {
     const owner = byId.get(mail.mailboxId);
-    if (owner?.sendAs.length && mail.status === 'received' && replyRecipients(owner, mail).to.length) {
+    if (owner?.sendAs.length && !owner.transportDisabled && mail.status === 'received' && replyRecipients(owner, mail).to.length) {
       replyTo(owner, mail, 'reply');
     }
   });
@@ -681,13 +681,17 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
             </article>)}
-          {activeWindow?.mode !== 'inline' && <div className="thread-actions" ref={replyBar}>
-            <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
-              reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
-          </div>}
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
+    {view === 'mail' && organization?.enabled && mailbox && readerMailbox && readerMessage &&
+      activeWindow?.mode !== 'inline' && readerMessage.status !== 'draft' &&
+      <div className="thread-actions" ref={replyBar} inert={modalCompose || undefined} role="group"
+        aria-label={m.messageActionsFor({ sender: readerMessage.from })}
+        onKeyDown={(event) => { if (event.key === 'Escape') closeReader(); }}>
+        <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
+          reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
+      </div>}
     <div ref={draftTray} className={`compose-dock${modalCompose ? ' compose-modal' : ''}`}
       role={modalCompose ? 'dialog' : undefined} aria-modal={modalCompose || undefined} aria-labelledby={modalCompose ? modalTitleId : undefined}>
       {placedDrafts.map(({ initial, mode, restoreMode }) => {
@@ -723,8 +727,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                   row?.scrollIntoView({ block: 'nearest' });
                   return;
                 }
-                if (mode === 'inline' && replyBar.current) {
-                  replyBar.current.querySelector('button')?.focus();
+                if (replyBar.current && (mode === 'inline' || mobile)) {
+                  replyBar.current.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
                   return;
                 }
                 const currentTitle = draftTray.current?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) h2');
