@@ -106,7 +106,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const recipientInputs = useRef<Partial<Record<RecipientField, HTMLInputElement | null>>>({});
   const [extraRecipients, setExtraRecipients] = useState(Boolean(draft.cc.length || draft.bcc.length));
   const pending = useRef<Promise<void> | null>(null);
-  const initialWork = initial.revision === 0 && Boolean(initial.replyToId || initial.subject ||
+  const initialWork = initial.revision === 0 && !initial.replyToId && Boolean(initial.subject ||
     initial.to.length || initial.cc.length || initial.bcc.length || initial.attachments.length);
   const dirty = useRef(Boolean(restored) || initialWork);
   const uploadInProgress = useRef(false);

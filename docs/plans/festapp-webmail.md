@@ -34,6 +34,8 @@ Pod vláknem jsou pro vybranou zprávu také textová tlačítka Odpovědět, Od
 
 ## Obnovení rozpracovaných oken
 
+Kliknutí na Odpovědět nebo Odpovědět všem otevře editor ve vlákně bez založení konceptu. První změna obsahu, předmětu, odesílatele nebo příjemců nebo přidání přílohy spustí automatické ukládání. Pouhé otevření ani rozbalení údajů se v Konceptech neprojeví.
+
 Web si ukládá poslední schránku a složku pro účet. Vedle stávající obnovy rozepsaného obsahu ukládá pouze identifikátory otevřených konceptů a stavy jejich oken. Po načtení ověří oprávnění a stav konceptu na serveru. Odeslaná zpráva ani koncept v koši se znovu neotevřou. Otevření stejného konceptu ze seznamu použije stávající okno včetně jeho režimu před minimalizací.
 
 Po odchodu z vlákna zůstane rozepsaná odpověď minimalizovaná v liště své schránky. Po návratu do stejné konverzace se znovu zobrazí pod zprávami, pokud ji uživatel mezitím sám neminimalizoval nebo neotevřel v okně. Přesun zachová příjemce, text, citaci, přílohy i probíhající automatické ukládání.

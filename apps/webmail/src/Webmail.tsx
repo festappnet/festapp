@@ -228,7 +228,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         if (controller.signal.aborted || (reason instanceof MailError && reason.translate === m.permissionDenied)) return;
         if (reason instanceof MissingMailMessage) {
           if (recovery?.revision === 0) return window(recovery, true);
-          if (saved.blank && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
+          if (saved.blank && !saved.replyAction && !recovery) return window({ ...blankDraft(owner), id: saved.id }, true);
           return;
         }
         if (recovery) return window(recovery, saved.blank);

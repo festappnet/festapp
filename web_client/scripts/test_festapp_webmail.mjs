@@ -625,6 +625,8 @@ try {
     assert.equal(await reply.getByLabel('Předmět', { exact: true }).inputValue(), 'Re: Podklady k programu');
     await replyAddresses.click();
     assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 750)));
+    assert.equal([...drafts.values()].some((item) => item.replyToId === incoming.id && item.folder === 'drafts'), false);
     const replyEditor = reply.getByLabel('Text zprávy');
     const quote = reply.locator('details.reply-quote');
     await quote.locator('summary').waitFor();
