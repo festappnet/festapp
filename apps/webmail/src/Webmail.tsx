@@ -98,7 +98,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
   const [savedWorkspace] = useState(() => readDraftWorkspace(userId));
-  const [workspaceReady, setWorkspaceReady] = useState(savedWorkspace.windows.length === 0);
+  const [unresolvedDrafts, setUnresolvedDrafts] = useState(savedWorkspace.windows);
+  const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
@@ -209,11 +210,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     });
   }, [context]);
   useEffect(() => {
-    if (!context || workspaceReady) return;
+    const pending = pendingDraftRecovery();
+    if (!context || !pending.length) return;
     const controller = new AbortController();
     const available = context.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
       (org) => org.enabled && org.id === item.organization));
-    let unavailable = false;
+    const unresolved = new Set<SavedDraftWindow>();
     async function restore(saved: SavedDraftWindow): Promise<DraftWindow | undefined> {
       const owner = available.find(({ id }) => id === saved.mailboxId);
       if (!owner) return;
@@ -232,26 +234,26 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           return;
         }
         if (recovery) return window(recovery, saved.blank);
-        unavailable = true;
+        unresolved.add(saved);
       }
     }
     const retry = () => setRestoreAttempt((attempt) => attempt + 1);
     window.addEventListener('online', retry);
-    void Promise.all(savedWorkspace.windows.map(restore)).then((windows) => {
-      if (controller.signal.aborted || unavailable) return;
+    void Promise.all(pending.map(restore)).then((windows) => {
+      if (controller.signal.aborted) return;
       const restored = windows.filter((entry): entry is DraftWindow => entry !== undefined);
       setDrafts((current) => mergeDraftWorkspace(current, restored));
       if (restored.some(({ initial }) => initial.mailboxId === savedWorkspace.owner)) {
         setDraftOwner((current) => current || savedWorkspace.owner);
       }
-      setWorkspaceReady(true);
+      setUnresolvedDrafts(pending.filter((item) => unresolved.has(item)));
     });
     return () => { controller.abort(); window.removeEventListener('online', retry); };
-  }, [api, context, restoreAttempt, savedWorkspace, userId, workspaceReady]);
+  }, [api, context, restoreAttempt, savedWorkspace.owner, userId]);
 
   useLayoutEffect(() => {
-    if (workspaceReady) saveDraftWorkspace(userId, drafts, draftOwner);
-  }, [drafts, draftOwner, userId, workspaceReady]);
+    saveDraftWorkspace(userId, drafts, draftOwner || (unresolvedDrafts.length ? savedWorkspace.owner : ''), unresolvedDrafts);
+  }, [drafts, draftOwner, savedWorkspace.owner, unresolvedDrafts, userId]);
 
   const searchAccess = globalSearch ? [...byId.keys()].sort().join(',') : '';
   const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters]);
