@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mayAutoReply, parseInbound, tidyFilename } from './mail';
+import { mayAutoReply, parseInbound, senderDisplayName, tidyFilename } from './mail';
 
 const body = [
   'Authentication-Results: mx.cloudflare.net; dkim=pass; dmarc=pass header.from=example.net',
@@ -18,6 +18,7 @@ function bytes(value: string) { return new TextEncoder().encode(value).buffer as
 
 test('parses Czech MIME, envelope routing, references and CID without retaining Bcc', async () => {
   const mail = await parseInbound(bytes(body), 'alice@example.net', 'alias@example.org');
+  assert.equal(mail.fromName, 'Alice');
   assert.equal(mail.subject, 'Žlútý kůň');
   assert.deepEqual(mail.bcc, []);
   assert.deepEqual(mail.cc, ['bill@example.org']);
@@ -28,6 +29,19 @@ test('parses Czech MIME, envelope routing, references and CID without retaining 
   assert.equal(mail.attachments[0].type, 'image/png');
   assert.equal(mail.autoReplyAllowed, true);
   assert.equal(mail.digestEligible, true);
+});
+
+test('decodes display names without changing retry identity or accepting controls', async () => {
+  const parse = (from: string) => parseInbound(bytes(body.replace('Alice <alice@example.net>', from)), 'alice@example.net', 'a@example.org');
+  const named = await parse('=?UTF-8?B?xb1sw7p0w70ga8WvxYg=?= <alice@example.net>');
+  const bare = await parse('alice@example.net');
+  assert.equal(named.fromName, 'Žlútý kůň');
+  assert.equal(named.from, bare.from);
+  assert.equal(bare.fromName, undefined);
+  assert.equal(named.digest, bare.digest);
+  assert.equal(senderDisplayName('  Alice\t\r\n\u202e  Novak\u0000'), 'Alice Novak');
+  assert.equal(senderDisplayName('\u0000\u202e '), undefined);
+  assert.equal(senderDisplayName('🙂'.repeat(165)), '🙂'.repeat(160));
 });
 
 test('deduplicates equivalent SMTP retries per mailbox without trusting Message-ID by itself', async () => {

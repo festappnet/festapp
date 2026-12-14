@@ -13,7 +13,7 @@ import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup';
 import { MailIcon } from './MailIcon';
-import { initials, MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
+import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
@@ -644,7 +644,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             <thead><tr><th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}>{globalSearch ? <span className="mail-sr-only">{m.searchStarColumn()}</span> : m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
             {mailboxRows.map((row) => {
-              const correspondent = row.folder === 'sent' ? row.to.join(', ') : row.from;
+              const senders = row.threadParticipants?.length ? row.threadParticipants : [row];
+              const isSentList = folder === 'sent' && !query;
+              const correspondent = isSentList ? row.to.join(', ') : senders.map(senderLabel).join(', ');
+              const correspondentDetails = isSentList ? correspondent : senders.map(senderDetails).join(', ');
               const fullDate = date(row.date);
               const rowDate = fullDate && <time dateTime={row.date} title={fullDate} aria-label={fullDate}>{date(row.date, true)}</time>;
               const resultAddress = globalSearch && byId.get(row.mailboxId)?.address;
@@ -654,7 +657,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                   <span aria-hidden="true">{initials(correspondent)}</span></label></td>}
                 <td className="message-control star-cell"><button type="button" className="star" aria-pressed={row.starred}
                   aria-label={row.starred ? m.unstar() : m.star()} onClick={() => void update([row.id], { starred: !row.starred }, false, row.mailboxId)}><MailIcon name="star" filled={row.starred} /></button></td>
-                <td className="message-sender"><span title={correspondent}>{correspondent}</span></td>
+                <td className="message-sender"><span dir="auto" title={correspondentDetails}>{correspondent}</span></td>
                 <td><button className="message-open" data-mailbox-id={row.mailboxId} data-message-id={row.id}
                   onKeyDown={(event) => {
                     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -663,7 +666,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
                     const next = event.key === 'ArrowDown' ? current?.nextElementSibling : current?.previousElementSibling;
                     event.preventDefault();
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
-                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span>{correspondent}</span>{rowDate}</span>
+                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span dir="auto" title={correspondentDetails}>{correspondent}</span>{rowDate}</span>
                   {!row.read && <span className="mail-sr-only">{m.unread()}</span>}
                   {resultAddress && <span className="result-mailbox" title={resultAddress}>{resultAddress}</span>}
                   {row.folder === 'drafts' && !row.archivedSource &&

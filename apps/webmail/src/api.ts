@@ -13,12 +13,14 @@ export type Rule = { field: 'from' | 'subject'; contains: string; folder?: strin
 export type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
 export const MAX_ATTACHMENT_BYTES = 7 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 50;
-export type Message = {
+export type MessageSender = { from: string; fromName?: string | null; sentByViewer?: boolean };
+export type Message = MessageSender & {
   id: string; mailboxId: string; threadId?: string; revision: number; folder: string;
-  from: string; to: string[]; cc: string[]; bcc: string[]; replyTo?: string[];
+  to: string[]; cc: string[]; bcc: string[]; replyTo?: string[];
   subject: string; text: string; html: string; attachments: Attachment[];
   labels: string[]; read: boolean; starred: boolean; date?: string; status?: string;
   replyToId?: string; sendAt?: string; author?: string; archivedSource?: boolean;
+  threadParticipants?: MessageSender[];
 };
 export type AdminData = {
   domains: { domain: string; receive: boolean; send: boolean }[];

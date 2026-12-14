@@ -50,9 +50,9 @@ const previewFiles = [
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e652', name: 'pozvánka.html', bytes: Buffer.from('<script>window.fixturePreviewScript = true</script>') },
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'plánek sálu.jpg', bytes: await readFile(new URL('../../web/organizers-media/layout-scout.jpg', import.meta.url)) },
 ];
-const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', status: 'received', from: 'jana@example.org', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: ['Dovezené'], read: true, revision: 1 };
+const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', status: 'received', from: 'jana@example.org', fromName: 'Jana z programu', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: ['Dovezené'], read: true, revision: 1 };
 const otherSearchResult = { ...incoming, mailboxId: first.id, threadId: undefined, to: [first.address], cc: [],
-  subject: 'Program registrací', attachments: [], labels: [], html: '<p>Seznam hostů je připravený.</p>',
+  subject: 'Program registrací', fromName: undefined, attachments: [], labels: [], html: '<p>Seznam hostů je připravený.</p>',
   text: 'Seznam hostů je připravený.' };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
@@ -95,6 +95,9 @@ async function assertInboxRow(page) {
   const row = page.locator('.message-row').first();
   await row.waitFor();
   const mobile = page.viewportSize().width < 700;
+  const sender = row.locator(mobile ? '.mobile-correspondent > span' : '.message-sender > span');
+  assert.equal(await sender.textContent(), 'Jana z programu, Já');
+  assert.ok((await sender.getAttribute('title')).includes('<jana@example.org>'));
   const time = row.locator('time:visible');
   assert.equal(await time.getAttribute('datetime'), incoming.date);
   const title = await time.getAttribute('title');
@@ -115,9 +118,22 @@ async function assertInboxRow(page) {
   assert.ok((await row.locator('.message-sender').boundingBox()).width <= 220);
   assert.ok((await row.locator('.message-date').boundingBox()).width <= 90);
   assert.equal(await row.locator('.message-preview').evaluate((node) => getComputedStyle(node).fontSize), '14px');
-  const contrast = await measureContrast(page, ['.message-sender', '.message-preview', '.message-date', '.message-open strong']
-    .map((selector) => [selector, '.message-row ' + selector, '.panel:has(.message-list)']));
-  for (const [part, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${part} contrast: ${ratio}`);
+  const subjects = ['.message-sender', '.message-preview', '.message-date', '.message-open strong'];
+  const initialUnread = await row.evaluate((node) => node.classList.contains('unread'));
+  const backgrounds = [];
+  try {
+    for (const unread of [false, true]) {
+      await row.evaluate((node, unread) => node.classList.toggle('unread', unread), unread);
+      backgrounds.push(await row.evaluate((node) => getComputedStyle(node).backgroundColor));
+      const surface = unread ? '.message-row' : '.panel:has(.message-list)';
+      const contrast = await measureContrast(page, subjects.map((selector) => [selector, '.message-row ' + selector, surface]));
+      for (const [part, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${part} contrast: ${ratio}`);
+      assert.equal(await row.locator('strong').evaluate((node) => getComputedStyle(node).fontWeight), unread ? '700' : '400');
+    }
+    assert.notEqual(backgrounds[0], backgrounds[1]);
+  } finally {
+    await row.evaluate((node, unread) => node.classList.toggle('unread', unread), initialUnread);
+  }
   const selection = row.getByRole('checkbox');
   await selection.check();
   assert.ok(await row.evaluate((node) => node.classList.contains('selected')));
@@ -353,7 +369,12 @@ const server = createServer(async (request, response) => {
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
           : [];
-        if (data.mailboxId === second.id && openedMail.folder === data.folder) rows.push(openedMail);
+        if (data.mailboxId === second.id && openedMail.folder === data.folder) rows.push(data.folder === 'inbox' ? {
+          ...openedMail, threadParticipants: [
+            { from: incoming.from, fromName: incoming.fromName, sentByViewer: false },
+            { from: second.address, sentByViewer: true },
+          ],
+        } : openedMail);
         if (data.mailboxId === second.id && data.folder === 'inbox') rows.push(...newMail);
         const inboxUnread = contextMailboxes.map((box) => ({
           mailboxId: box.id, count: box.id === first.id ? 145
@@ -412,8 +433,8 @@ const server = createServer(async (request, response) => {
       if (action === 'send') {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
-        sends.push({ ...draft, sendAt: data.sendAt });
-        const queued = { ...draft, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
+        sends.push({ ...draft, sentByViewer: true, sendAt: data.sendAt });
+        const queued = { ...draft, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -665,6 +686,7 @@ try {
       assert.equal(await action.locator('svg[aria-hidden="true"]').count(), 1);
     }
     const message = page.locator('.thread-mail').first();
+    assert.equal(await message.locator('.reader-sender strong').textContent(), 'Jana z programu');
     const details = message.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
     assert.equal(await details.getAttribute('aria-expanded'), 'false');
     await details.click();
@@ -956,6 +978,7 @@ try {
       await reply.waitFor({ state: 'hidden' });
       const submitted = page.locator('.thread-mail').first();
       await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
       assert.equal(await page.locator('.thread-mail').count(), 2);
       submittedReplies = [{ ...sends.at(-1), folder: 'sent', status: 'sent', read: true }];
@@ -1564,7 +1587,7 @@ try {
       ['Martin Novák', 'Páteční zkouška', 'Zvukovou techniku připravíme po obědě.'],
       ['Dobrovolníci', 'Jmenovky', 'Můžeme si je vyzvednout u vstupu?'],
     ].map(([from, subject, text], index) => ({
-      ...incoming, id: crypto.randomUUID(), threadId: undefined, from, subject, text, html: '',
+      ...incoming, id: crypto.randomUUID(), threadId: undefined, from, fromName: undefined, subject, text, html: '',
       attachments: [], labels: [], read: index > 1, starred: index === 1,
     }));
     await mailSwitcher.click();

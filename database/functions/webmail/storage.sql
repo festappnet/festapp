@@ -45,7 +45,7 @@ BEGIN
     PERFORM public.webmail_detach_incoming_internal(i.raw_key,i.content->'attachments');
    END IF;
    -- Keep the deduplication tombstone and delivery history.
-   UPDATE mail.webmail_items SET content='{}',labels='{}',raw_key=NULL,incoming_bytes=0,internet_id=NULL,
+   UPDATE mail.webmail_items SET content='{}',labels='{}',from_name=NULL,raw_key=NULL,incoming_bytes=0,internet_id=NULL,
     deleted_at=coalesce(deleted_at,now()),purged_at=now() WHERE mailbox=i.mailbox AND id=i.id;
    UPDATE mail.webmail_boxes SET used_bytes=used_bytes-i.body_bytes-i.incoming_bytes WHERE id=box.id;
    DELETE FROM mail.webmail_flags WHERE mailbox=i.mailbox AND item=i.id;

@@ -30,6 +30,12 @@ function ids(value?: string) {
   return (value?.match(/<[^<>\r\n]{1,250}>/g) ?? []).slice(-100);
 }
 
+// Display metadata only. Never substitute this value for the actual address.
+export function senderDisplayName(name?: string) {
+  const clean = name?.replace(/[\s\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
+  return clean ? Array.from(clean).slice(0, 160).join('').trimEnd() : undefined;
+}
+
 export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recipient: string) {
   const mime = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 128 * 1024 });
   const attachments = await Promise.all(mime.attachments.map(async (attachment) => {
@@ -67,7 +73,9 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
   // qualifies for RFC 5322 section 3.6.4 fallback. Keep this outside the digest.
   const parents = mime.headers.filter(({ key }) => key === 'in-reply-to');
   const singleParent = parents.length === 1 && parents[0].value.trim() === headers.inReplyTo;
-  return { ...headers, recipient, digest: identity, attachments,
+  // Preserve the deployed retry fingerprint across the metadata upgrade.
+  const fromName = mime.from?.address ? senderDisplayName(mime.from.name) : undefined;
+  return { ...headers, fromName, recipient, digest: identity, attachments,
     singleParent: singleParent && !mime.headers.some(({ key }) => key === 'references'),
     digestEligible: envelopeFrom.includes('@') && !automatedMail(mime.headers, headers.from) &&
       !mime.headers.some(({ key, value }) => key === 'x-spam-flag' && /^yes/i.test(value.trim())),
