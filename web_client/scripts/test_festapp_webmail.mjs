@@ -50,6 +50,9 @@ const previewFiles = [
   { id: '8171b929-3fe0-440d-a4b3-e556c6f3e653', name: 'plánek sálu.jpg', bytes: await readFile(new URL('../../web/organizers-media/layout-scout.jpg', import.meta.url)) },
 ];
 const incoming = { id: '9171b929-3fe0-440d-a4b3-e556c6f3e650', mailboxId: second.id, threadId: 'aa71b929-3fe0-440d-a4b3-e556c6f3e650', folder: 'inbox', status: 'received', from: 'jana@example.org', replyTo: ['program@example.org'], to: [second.address], cc: ['koordinace@example.org'], bcc: [], subject: 'Podklady k programu', html: '<p><strong>Důležité informace</strong></p>', text: 'Důležité informace', attachments: previewFiles.map(({ id, name, bytes }) => ({ id, name, size: bytes.length, type: 'application/octet-stream' })), date: '2026-12-13T10:00:00Z', labels: ['Dovezené'], read: true, revision: 1 };
+const otherSearchResult = { ...incoming, mailboxId: first.id, threadId: undefined, to: [first.address], cc: [],
+  subject: 'Program registrací', attachments: [], labels: [], html: '<p>Seznam hostů je připravený.</p>',
+  text: 'Seznam hostů je připravený.' };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
   html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
 let newMail = [];
@@ -220,6 +223,14 @@ const server = createServer(async (request, response) => {
           mailboxes: data.grants.map(({ mailboxId, ...grant }) => ({ ...[first, second].find((item) => item.id === mailboxId), ...grant })) };
         return json(response, assignedUser);
       }
+      if (action === 'search_mailboxes') {
+        assert.equal(data.organization, 8);
+        const candidates = [openedMail, otherSearchResult].filter((row) =>
+          row.subject.toLowerCase().includes(data.query.toLowerCase()) &&
+          (!data.mailboxId || row.mailboxId === data.mailboxId) &&
+          contextMailboxes.some((item) => item.id === row.mailboxId));
+        return json(response, candidates.slice(data.offset, data.offset + data.limit));
+      }
       if (action === 'list' || action === 'list_snapshot') {
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
@@ -233,7 +244,8 @@ const server = createServer(async (request, response) => {
         return json(response, action === 'list' ? rows : { rows, inboxUnread });
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) return json(response, [...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
-      if (action === 'get') return json(response, data.id === incoming.id ? openedMail
+      if (action === 'get') return json(response, data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
+        : data.id === incoming.id && data.mailboxId === second.id ? openedMail
         : newMail.find(({ id }) => id === data.id) ?? drafts.get(data.id));
       if (action === 'discard_draft') {
         if (denyNextDiscard) {
@@ -333,6 +345,34 @@ try {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
     }
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dorucene-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const searchScope = page.getByRole('combobox', { name: 'Rozsah hledání', exact: true });
+    const searchForm = page.getByRole('search');
+    await searchForm.getByRole('searchbox').fill('program');
+    assert.equal(await searchScope.inputValue(), 'all');
+    await searchForm.getByRole('button', { name: 'Hledat', exact: true }).click();
+    await page.getByRole('heading', { name: 'Výsledky hledání', exact: true }).waitFor();
+    const crossResult = page.getByRole('button', { name: /Program registrací/ });
+    const firstResultMailbox = crossResult.locator('.result-mailbox');
+    await firstResultMailbox.waitFor();
+    assert.equal(await firstResultMailbox.textContent(), first.address);
+    assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).locator('.result-mailbox')
+      .textContent(), second.address);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-hledani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
+    await searchScope.selectOption('current');
+    await crossResult.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /Podklady k programu/ }).waitFor();
+    await searchScope.selectOption('all');
+    const openedOther = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'get' && request.postDataJSON()?.p_data.mailboxId === first.id);
+    await crossResult.click();
+    assert.equal((await openedOther).postDataJSON().p_data.id, otherSearchResult.id);
+    await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
+    assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+    await switcher.getByText(second.address, { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
+    await crossResult.waitFor();
+    assert.equal(await crossResult.evaluate((element) => element === document.activeElement), true);
+    await searchForm.getByRole('button', { name: 'Zrušit hledání', exact: true }).click();
     const filterBar = page.getByRole('group', { name: 'Filtry', exact: true });
     const filteredList = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.unread === true);

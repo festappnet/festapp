@@ -2704,6 +2704,15 @@
           "webmail_receive"
         ]
       }
+    },
+    {
+      "migration": "20261214123200_webmail_cross_mailbox_search.sql",
+      "active": true,
+      "header": "-- Search across the mailboxes readable within an organization without changing private message state.",
+      "sources": [
+        "webmail/search.sql",
+        "webmail/rpc.sql"
+      ]
     }
   ]
 }
