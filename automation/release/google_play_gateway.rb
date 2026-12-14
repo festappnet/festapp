@@ -38,6 +38,11 @@ abort_unless(request['operation'] == operation, 'Operation selector mismatch')
 abort_unless(request['packageName'] == package_name, 'Package selector mismatch')
 abort_unless(package_name.downcase != 'fstapp.fstapp', 'Excluded Android package')
 
+if operation == 'app.download-apks'
+  require_relative 'google_play_apks'
+  PlayApks.validate!(request, ENV.fetch('PLAY_TENANT'), ENV.fetch('GITHUB_REF'))
+end
+
 service = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
 service.authorization = Google::Auth::ServiceAccountCredentials.make_creds(
   json_key_io: File.open(credential_path),
@@ -160,6 +165,8 @@ when 'app.inspect'
     { listings: listings, tracks: tracks }
   end
   report[:reviews] = Array(service.list_reviews(package_name, max_results: max_reviews).reviews).map { |review| review_hash(review) }
+when 'app.download-apks'
+  report.merge!(PlayApks.download(service, request, File.dirname(report_path)))
 when 'app.signing-certificates'
   version_code = request.fetch('versionCode')
   abort_unless(version_code.is_a?(Integer) && version_code.between?(1, 2_100_000_000), 'Invalid APK version code')
@@ -262,7 +269,7 @@ if operation == 'app.inspect'
     }
   end
 end
-if operation == 'app.signing-certificates'
+if %w[app.signing-certificates app.download-apks].include?(operation)
   summary[:versionCode] = report[:versionCode]
   summary[:apkSigningCertificateSha256] = report[:apkSigningCertificateSha256]
 end
