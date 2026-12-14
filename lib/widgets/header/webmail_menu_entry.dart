@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:fstapp/components/organization/views/mobile_webmail_page.dart';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
@@ -14,6 +17,16 @@ class WebmailMenuEntry extends StatefulWidget {
     required this.organization,
     required this.userId,
   });
+
+  static bool get isSupported => kIsWeb || mobilePlatform != null;
+
+  static String? get mobilePlatform => kIsWeb
+      ? null
+      : switch (defaultTargetPlatform) {
+          TargetPlatform.iOS => 'ios',
+          TargetPlatform.android => 'android',
+          _ => null,
+        };
 
   final int organization;
   final String userId;
@@ -53,11 +66,18 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
   Future<void> _check() async {
     final userId = _auth.currentSession?.user.id;
     if (userId != _allowedUser) _hide();
-    if (userId != widget.userId) return;
+    if (userId != widget.userId ||
+        widget.organization !=
+            AppConfig.backendActivationCanonicalOrganizationId) {
+      return;
+    }
     final revision = ++_revision;
     var allowed = false;
     try {
-      allowed = await DbOrganizations.hasWebmailMailbox(widget.organization);
+      allowed = await DbOrganizations.hasWebmailMailbox(
+        widget.organization,
+        mobilePlatform: WebmailMenuEntry.mobilePlatform,
+      );
     } catch (_) {
       // A missing feature, expired session or failed lookup hides the link.
     }
@@ -92,8 +112,26 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
             widget.organization != AppConfig.organization) {
           return;
         }
-        openWebmail(widget.organization, userId: widget.userId);
+        final navigator = Navigator.of(context, rootNavigator: true);
+        final platform = WebmailMenuEntry.mobilePlatform;
+        if (platform == null) {
+          openWebmail(widget.organization, userId: widget.userId);
+        }
         Navigator.pop(context);
+        if (platform != null) {
+          final organization = widget.organization;
+          final userId = widget.userId;
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => MobileWebmailPage(
+                organization: organization,
+                platform: platform,
+                userId: userId,
+                copy: copy,
+              ),
+            ),
+          );
+        }
       },
     );
   }

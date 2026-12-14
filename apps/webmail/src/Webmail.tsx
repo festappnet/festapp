@@ -1,3 +1,4 @@
+import { clearMobileMailStorage, mobileFestapp, postToMobile } from './mobileFestapp';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
@@ -38,6 +39,7 @@ function date(value?: string) {
 }
 
 function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
+  const inApp = Boolean(mobileFestapp());
   const [images, setImages] = useState(new Map<string, string>());
   useEffect(() => {
     let live = true;
@@ -52,13 +54,24 @@ function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
   const [height, setHeight] = useState(160);
   function showHeight(event: React.SyntheticEvent<HTMLIFrameElement>) {
     const body = event.currentTarget.contentDocument?.body;
-    if (body) setHeight(Math.min(1600, Math.max(100, body.scrollHeight + 20)));
+    if (!body) return;
+    setHeight(Math.min(1600, Math.max(100, body.scrollHeight + 20)));
+    if (inApp) body.onclick = (click) => {
+      const link = (click.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
+      if (!link || !click.isTrusted) return;
+      click.preventDefault();
+      postToMobile({ type: 'link', href: link.href });
+    };
   }
-  return <iframe className="mail-body" title={m.messageContent()} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" height={height} onLoad={showHeight}
+  return <iframe className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={showHeight}
     srcDoc={`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><style>body{font:15px/1.5 system-ui;color:CanvasText;overflow-wrap:anywhere;margin:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}a{color:LinkText}</style>${safe}`} />;
 }
 
 async function download(api: MailApi, mail: Message, attachment: Attachment) {
+  if (mobileFestapp()) {
+    postToMobile({ type: 'download', mailboxId: mail.mailboxId, messageId: mail.id, attachmentId: attachment.id, name: attachment.name });
+    return;
+  }
   const url = URL.createObjectURL(await api.attachment(mail.mailboxId, mail.id, attachment.id));
   const link = document.createElement('a');
   link.href = url;
@@ -347,7 +360,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       {query && <button type="button" className="quiet" onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>{m.clearSearch()}</button>}
     </form><div className="actions"><button className="mobile-only" onClick={() => setShowFolders(!showFolders)}>{m.folders()}</button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
-        appOrigin={configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} signOut={signOut} />
+        appOrigin={mobileFestapp() ? undefined : configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} inApp={Boolean(mobileFestapp())} signOut={signOut} />
     </div></header>
     <aside className={`rail ${showFolders ? 'rail-open' : ''}`} aria-label={m.mailFolders()} inert={modalCompose || undefined}>
       {canSend && mailbox && <button ref={composeButton} className="primary new-mail" onClick={() => { compose(blankDraft(mailbox)); setView('mail'); setShowFolders(false); }}>{m.compose()}</button>}
@@ -472,7 +485,7 @@ function MailSession() {
   useEffect(() => { document.title = brand; }, [brand]);
   useEffect(() => {
     let live = true;
-    const fromFestapp = new URLSearchParams(location.search).get('festapp') === '1';
+    const fromFestapp = Boolean(mobileFestapp()) || new URLSearchParams(location.search).get('festapp') === '1';
     void connect(fromFestapp).then((server) => { if (live) setConnection(server); }).catch((reason) => { if (live) reportError(reason); });
     return () => { live = false; };
   }, []);
@@ -489,8 +502,8 @@ function MailSession() {
   }, [connection]);
   if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
   const search = new URLSearchParams(location.search);
-  return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{search.get('festapp') === '1'
-    ? <FestappMailSession connection={connection} organization={connection.tenant?.id ?? Number(search.get('organization'))} />
+  return <MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
+    ? <FestappMailSession connection={connection} organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
     : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider>;
 }
 
@@ -500,6 +513,7 @@ function SessionStatus({ message, action, activate }: { message: string; action?
 }
 
 function FestappMailSession({ connection, organization }: { connection: Connection; organization: number }) {
+  const mobile = mobileFestapp();
   const relay = useMemo(() => festappSession(connection.organizations, organization), [connection, organization]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -521,7 +535,11 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
         if (assurance.error || assurance.data !== 'allowed') throw new Error('festapp_session_unavailable');
         const context = await api.call<Context>('context');
         const access = context.organizations.find((item) => item.id === organization && item.enabled);
-        if (!access || (!access.admin && !context.mailboxes.some((item) => item.organization === organization))) {
+        const hasMailbox = context.mailboxes.some((item) => item.organization === organization);
+        const permitted = mobile
+          ? hasMailbox && (mobile === 'ios' ? access?.mobileIos : access?.mobileAndroid) === true
+          : hasMailbox || access?.admin;
+        if (!access || !permitted) {
           throw new Error('festapp_session_unavailable');
         }
         if (active) setUser(data.user);
@@ -530,7 +548,7 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
     void verify();
     const timer = window.setInterval(verify, 15_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [api, connection, organization, relay, unavailable]);
+  }, [api, connection, mobile, organization, relay, unavailable]);
 
   function exitFestappSession() {
     const here = new URL(location.href);
@@ -538,11 +556,21 @@ function FestappMailSession({ connection, organization }: { connection: Connecti
     location.replace(here.toString());
   }
 
+  useEffect(() => {
+    if (mobile && unavailable) clearMobileMailStorage();
+  }, [mobile, unavailable]);
+
+  if ((!api || unavailable) && mobile) return <SessionStatus message={m.mobileSessionUnavailable()} action={m.reload()} activate={() => location.reload()} />;
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
   if (!user) return <SessionStatus message={m.verifying()} />;
   return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
     clearRecoveries(user.id);
-    window.opener = null;
+    if (mobile) {
+      clearMobileMailStorage();
+      postToMobile({ type: 'close' });
+    } else {
+      window.opener = null;
+    }
     setUnavailable(true);
   }} />;
 }

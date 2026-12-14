@@ -1,0 +1,347 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:fstapp/app_config.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/organization/db_organizations.dart';
+import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/webmail_session.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+
+class MobileWebmailPage extends StatefulWidget {
+  const MobileWebmailPage({
+    required this.organization,
+    required this.platform,
+    required this.userId,
+    required this.copy,
+    super.key,
+  });
+
+  final int organization;
+  final String platform;
+  final String userId;
+  final Map<String, String> copy;
+
+  @override
+  State<MobileWebmailPage> createState() => _MobileWebmailPageState();
+}
+
+class _MobileWebmailPageState extends State<MobileWebmailPage>
+    with WidgetsBindingObserver {
+  static final _id = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+  static const _maxDownloadBytes = 25 * 1024 * 1024;
+  final _auth = Supabase.instance.client.auth;
+  late final _sessionId = webmailSessionId(_auth.currentSession);
+  late final StreamSubscription<AuthState> _login;
+  final _http = http.Client();
+  WebViewController? _controller;
+  Uri? _document;
+  bool _failed = false;
+  bool _downloading = false;
+
+  bool get _sameSession =>
+      mounted &&
+      _sessionId != null &&
+      _auth.currentUser?.id == widget.userId &&
+      webmailSessionId(_auth.currentSession) == _sessionId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _login = _auth.onAuthStateChange.listen((_) {
+      if (!_sameSession) _closeDocument();
+    }, onError: (Object _) => _closeDocument());
+    unawaited(_open());
+  }
+
+  Future<bool> _hasMailbox() => DbOrganizations.hasWebmailMailbox(
+    widget.organization,
+    mobilePlatform: widget.platform,
+  ).timeout(const Duration(seconds: 10));
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _controller != null) {
+      unawaited(_recheck());
+    }
+  }
+
+  Future<void> _recheck() async {
+    try {
+      if (_sameSession && await _hasMailbox() && _sameSession) return;
+    } catch (_) {
+      // Hide the document if access cannot be confirmed after resuming.
+    }
+    _closeDocument();
+  }
+
+  Future<void> _open() async {
+    setState(() => _failed = false);
+    try {
+      final origin = Uri.parse(AppConfig.webmailOrigin);
+      if (!_sameSession ||
+          !AppConfig.webmailEnabled ||
+          widget.organization !=
+              AppConfig.backendActivationCanonicalOrganizationId ||
+          origin.scheme != 'https' ||
+          origin.host.isEmpty ||
+          origin.toString() != origin.origin ||
+          !await _hasMailbox() ||
+          !_sameSession) {
+        return _closeDocument();
+      }
+      final document = origin.replace(
+        path: '/',
+        queryParameters: {
+          'festapp': '1',
+          'mobile': widget.platform,
+          'organization': widget.organization.toString(),
+        },
+      );
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) {
+            if (request.url == document.toString() ||
+                (!request.isMainFrame &&
+                    (request.url == 'about:srcdoc' ||
+                        request.url == 'about:blank'))) {
+              return NavigationDecision.navigate;
+            }
+            return NavigationDecision.prevent;
+          },
+          onPageStarted: (url) {
+            if (controller == _controller && url != document.toString()) {
+              _closeDocument();
+            }
+          },
+          onWebResourceError: (error) {
+            if (controller == _controller && error.isForMainFrame == true) {
+              _closeDocument();
+            }
+          },
+          onHttpError: (error) {
+            if (controller == _controller && error.request?.uri == document) {
+              _closeDocument();
+            }
+          },
+        ),
+      );
+      await controller.addJavaScriptChannel(
+        'FestappMobileMail',
+        onMessageReceived: (message) =>
+            unawaited(_handle(controller, message.message)),
+      );
+      final android = controller.platform;
+      if (android is AndroidWebViewController) {
+        await android.setAllowFileAccess(false);
+        await android.setOnShowFileSelector(_pickFiles);
+      }
+      if (!_sameSession) return _closeDocument();
+      setState(() {
+        _controller = controller;
+        _document = document;
+      });
+      await controller.loadRequest(document);
+    } catch (_) {
+      _closeDocument();
+    }
+  }
+
+  Future<List<String>> _pickFiles(FileSelectorParams params) async {
+    if (!_sameSession || _controller == null) return [];
+    try {
+      final files = params.mode == FileSelectorMode.openMultiple
+          ? await FilePicker.pickFiles()
+          : [?await FilePicker.pickFile()];
+      if (!_sameSession || _controller == null) return [];
+      return files.map((file) => file.uri.toString()).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  void _closeDocument() {
+    if (!mounted) return;
+    setState(() {
+      _controller = null;
+      _document = null;
+      _failed = true;
+    });
+  }
+
+  Future<Session?> _freshSession() async {
+    if (!_sameSession) return null;
+    if (_auth.currentSession?.isExpired == true) {
+      await AuthService.refreshSession().timeout(const Duration(seconds: 5));
+    }
+    final session = _auth.currentSession;
+    if (!_sameSession ||
+        session == null ||
+        session.expiresAt == null ||
+        session.isExpired) {
+      return null;
+    }
+    return session;
+  }
+
+  Future<void> _handle(WebViewController controller, String message) async {
+    if (message.length > 8192 || !_sameSession || controller != _controller) {
+      return;
+    }
+    try {
+      final document = _document;
+      if (document == null ||
+          await controller.currentUrl() != document.toString() ||
+          !_sameSession ||
+          controller != _controller) {
+        return;
+      }
+      final data = jsonDecode(message);
+      if (data is! Map<String, dynamic>) return;
+      switch (data['type']) {
+        case 'token':
+          final nonce = data['nonce'];
+          if (nonce is! String || !_id.hasMatch(nonce)) return;
+          final session = await _freshSession();
+          if (session == null || controller != _controller) return;
+          final response = jsonEncode({
+            'nonce': nonce,
+            'accessToken': session.accessToken,
+          });
+          // Evaluate only in the trusted main document. A channel message may
+          // come from an iframe, so never return credentials to the caller.
+          final location = jsonEncode(document.toString());
+          await controller.runJavaScript('''
+            if (window === window.top && window.location.href === $location) {
+              window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail: $response }));
+            }
+          ''');
+        case 'link':
+          final href = data['href'];
+          final url = href is String ? Uri.tryParse(href) : null;
+          if (url != null &&
+              (((url.scheme == 'https' || url.scheme == 'http') &&
+                      url.host.isNotEmpty &&
+                      url.userInfo.isEmpty) ||
+                  url.scheme == 'mailto')) {
+            await launchUrl(url, mode: LaunchMode.externalApplication);
+          }
+        case 'download':
+          await _download(controller, document, data);
+        case 'close':
+          if (mounted) Navigator.of(context).maybePop();
+      }
+    } catch (_) {
+      // A stale document can disappear while a channel request is in flight.
+    }
+  }
+
+  Future<void> _download(
+    WebViewController controller,
+    Uri document,
+    Map<String, dynamic> data,
+  ) async {
+    final mailbox = data['mailboxId'];
+    final message = data['messageId'];
+    final attachment = data['attachmentId'];
+    final name = data['name'];
+    if (_downloading ||
+        mailbox is! String ||
+        !_id.hasMatch(mailbox) ||
+        message is! String ||
+        !_id.hasMatch(message) ||
+        attachment is! String ||
+        (attachment != 'original' && !_id.hasMatch(attachment)) ||
+        name is! String ||
+        name.isEmpty) {
+      return;
+    }
+    _downloading = true;
+    try {
+      final session = await _freshSession();
+      if (session == null || controller != _controller) return;
+      final url = document.resolve(
+        '/mail-api/files/$mailbox/$message/$attachment',
+      );
+      final request = http.Request('GET', url)
+        ..followRedirects = false
+        ..headers['authorization'] = 'Bearer ${session.accessToken}';
+      final response = await _http
+          .send(request)
+          .timeout(const Duration(seconds: 20));
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 20),
+      )) {
+        if (response.statusCode != 200 ||
+            bytes.length + chunk.length > _maxDownloadBytes) {
+          throw StateError('Unable to download attachment');
+        }
+        bytes.add(chunk);
+      }
+      if (response.statusCode != 200) {
+        throw StateError('Unable to download attachment');
+      }
+      if (!_sameSession || controller != _controller) return;
+      final filename = name
+          .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N} ._()\-]', unicode: true), '_')
+          .trim();
+      await FilePicker.saveFile(
+        fileName: filename.isEmpty || filename == '.' || filename == '..'
+            ? attachment
+            : filename,
+        bytes: bytes.takeBytes(),
+      );
+    } catch (_) {
+      if (_sameSession && controller == _controller && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(widget.copy['downloadFailed']!)));
+      }
+    } finally {
+      _downloading = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_login.cancel());
+    _http.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.copy['title']!)),
+    body: SafeArea(
+      child: switch (_controller) {
+        final controller? => WebViewWidget(
+          key: ObjectKey(controller),
+          controller: controller,
+        ),
+        _ when _failed => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
+              if (_sameSession)
+                TextButton(onPressed: _open, child: Text(CommonStrings.retry)),
+            ],
+          ),
+        ),
+        _ => const Center(child: CircularProgressIndicator()),
+      },
+    ),
+  );
+}

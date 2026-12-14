@@ -1,4 +1,5 @@
 import type { LoginOrganization } from './api';
+import { mobileFestapp, postToMobile } from './mobileFestapp';
 
 const REQUEST = 'festapp-mail:token-request';
 const RESPONSE = 'festapp-mail:token';
@@ -25,11 +26,10 @@ function tokenIdentity(token: string) {
 
 export function festappSession(organizations: LoginOrganization[], organization: number) {
   const app = organizations.find((entry) => entry.id === organization);
-  const allowedOrigin = app?.appOrigin && exactAppOrigin(app.appOrigin);
+  const mobile = mobileFestapp();
+  const origin = app?.appOrigin && exactAppOrigin(app.appOrigin);
   const opener = window.opener as Window | null;
-  if (!allowedOrigin || !opener) return null;
-  const origin: string = allowedOrigin;
-  const parent: Window = opener;
+  if (mobile ? app?.mailOrigin !== location.origin : !origin || !opener) return null;
   let pending: Promise<string> | null = null;
   let identity: string | null = null;
 
@@ -41,18 +41,31 @@ export function festappSession(organizations: LoginOrganization[], organization:
       function finish(token?: string) {
         window.clearTimeout(timer);
         window.removeEventListener('message', receive);
+        window.removeEventListener('festapp-mail:mobile-token', receiveMobile);
         const nextIdentity = token && tokenIdentity(token);
         if (!token || !nextIdentity || (identity && identity !== nextIdentity)) reject(new Error('festapp_session_unavailable'));
         else { identity = nextIdentity; resolve(token); }
       }
-      function receive(event: MessageEvent) {
-        if (event.origin !== origin || event.source !== parent || event.data?.type !== RESPONSE || event.data.nonce !== nonce) return;
-        const token = event.data.accessToken;
+      function accept(data: { nonce?: unknown; accessToken?: unknown } | null) {
+        if (data?.nonce !== nonce) return;
+        const token = data.accessToken;
         finish(typeof token === 'string' && token.length <= 8192 ? token : undefined);
       }
-      window.addEventListener('message', receive);
-      try { parent.postMessage({ type: REQUEST, nonce }, origin); }
-      catch { finish(); }
+      function receive(event: MessageEvent) {
+        if (event.origin === origin && event.source === opener && event.data?.type === RESPONSE) accept(event.data);
+      }
+      function receiveMobile(event: Event) {
+        if (event instanceof CustomEvent) accept(event.detail);
+      }
+      try {
+        if (mobile) {
+          window.addEventListener('festapp-mail:mobile-token', receiveMobile);
+          if (!postToMobile({ type: 'token', nonce })) finish();
+        } else if (opener && origin) {
+          window.addEventListener('message', receive);
+          opener.postMessage({ type: REQUEST, nonce }, origin);
+        }
+      } catch { finish(); }
     }).finally(() => { pending = null; });
     return pending;
   }
