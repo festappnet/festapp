@@ -22,7 +22,6 @@ import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, MAX_DRA
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
-import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, mailboxOpeningFolder, readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 
@@ -536,7 +535,6 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
         {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', '', false); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder(mailboxOpeningFolder(mailboxes.find((item) => item.id === id), Boolean(organization?.historyCutoff)), id, false)} />
-        {mailbox?.transportDisabled && <MailboxTransportInfo key={mailbox.id} />}
       </div>}
       <form role="search" className="search" onSubmit={searchMail}>
       <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />

@@ -492,6 +492,21 @@ textarea { min-height: 80px; resize: vertical; }
   border-radius: 8px; background: var(--surface); color: var(--ink);
 }
 .mailbox-picker > .mailbox-choice { width: 100%; }
+.mailbox-current { position: relative; }
+.mailbox-current:has(.mailbox-trigger:hover) { background: var(--hover); }
+.mailbox-current .mailbox-trigger {
+  min-width: 0; padding: 0; border: 0; background: none; text-align: start;
+}
+.mailbox-current .mailbox-trigger:hover { background: none; }
+.mailbox-trigger strong { display: block; }
+.mailbox-trigger::after {
+  content: ""; position: absolute; z-index: 1; inset: 0; border-radius: 8px;
+}
+.mailbox-trigger:focus-visible { outline: none; }
+.mailbox-trigger:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 3px; }
+.mailbox-current .mailbox-transport-info { z-index: 2; }
+.mailbox-option-label .mailbox-transport-info summary { width: 26px; height: 26px; }
+
 .mailbox-option-label { display: grid; flex: 1 1 auto; min-width: 0; gap: 1px; }
 .mailbox-option-label strong, .mailbox-option-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mailbox-option-label small { color: var(--muted); font-size: 12px; }
