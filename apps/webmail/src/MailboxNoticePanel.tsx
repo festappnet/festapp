@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { blankDraft, type LoginOrganization, type MailApi, type Mailbox } from './api';
 import { mailboxNotice, noticeGuide, queueMailboxNotice, type NoticeMailbox } from './mailboxNotice';
 import { MailError, useNotice } from './notice';
@@ -11,6 +11,8 @@ export function MailboxNoticePanel({ api, tenant, sender, viewerId, recipient, c
   api: MailApi; tenant: LoginOrganization; sender?: Mailbox; viewerId: string; recipient: NoticeUser; close: () => void;
 }) {
   const title = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [delivered, setDelivered] = useState<Destination[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError, reportError] = useNotice();
@@ -48,7 +50,7 @@ export function MailboxNoticePanel({ api, tenant, sender, viewerId, recipient, c
   }
 
   return <section className="grant-editor mailbox-notice" aria-labelledby={title}>
-    <h4 id={title}>{m.previewMailboxNotice()}</h4>
+    <h2 ref={heading} tabIndex={-1} id={title}>{m.previewMailboxNotice()}</h2>
     <p>{m.mailboxNoticeRecipient()} <strong>{recipient.email}</strong></p>
     {from && <p>{m.from()} <strong>{from}</strong></p>}
     <iframe title={notice.subject} sandbox="" referrerPolicy="no-referrer" srcDoc={preview} />
