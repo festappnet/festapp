@@ -6,6 +6,8 @@ Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubo
 
 Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlížeči vrátíte do naposledy použité schránky a složky v dané organizaci. Odkaz na konkrétní schránku má přednost. Pokud ke schránce už nemáte přístup, otevře se první dostupná schránka. Pokud uložená složka zmizela, otevře se složka Doručené.
 
+U vybrané schránky a ve správě schránek otevřete informační ikonu, která se zobrazuje, když mají všechny její adresy vypnutý příjem i odesílání. Historické zprávy v takové schránce zůstávají dostupné podle vašich oprávnění.
+
 ## Sestavení a kontrola
 
 ```sh

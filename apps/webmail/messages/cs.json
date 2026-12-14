@@ -98,6 +98,8 @@
   "addDomain": "Přidat doménu",
   "mailboxesAndAliases": "Schránky a aliasy",
   "edit": "Upravit",
+  "mailboxTransportInfo": "Příjem a odesílání pošty",
+  "mailboxTransportDisabled": "Tato schránka nepřijímá ani neodesílá poštu.",
   "mailboxName": "Název",
   "address": "Adresa",
   "aliases": "Aliasy",
