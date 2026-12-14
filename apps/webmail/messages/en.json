@@ -236,6 +236,7 @@
   "refresh": "Refresh",
   "filters": "Filters",
   "unread": "Unread",
+  "senderMe": "me",
   "hasAttachments": "Has attachment",
   "afterDate": "From date",
   "beforeDate": "Through date",
