@@ -283,12 +283,16 @@ WEB_LOADING_STYLE="${WEB_LOADING_STYLE:-spinner}"
 WEB_LOADING_BACKGROUND="${WEB_LOADING_BACKGROUND:-#242424}"
 case "$WEB_LOADING_STYLE" in spinner|brand-outline) ;; *) echo "Error: invalid WEB_LOADING_STYLE"; exit 1 ;; esac
 [[ "$WEB_LOADING_BACKGROUND" =~ ^#[0-9A-Fa-f]{6}$ ]] || { echo "Error: invalid WEB_LOADING_BACKGROUND"; exit 1; }
+PWA_ICON_OPTIONS=()
+if [[ "${PWA_VERSION_ICON_URLS:-false}" == "true" ]]; then
+    PWA_ICON_OPTIONS+=(--version-pwa-icons)
+fi
 python3 "$PROJECT_ROOT/automation/configure_brand_assets.py" --root "$PROJECT_ROOT" \
     --logo "$LOGO_ASSET" --dark-logo "$DARK_LOGO_ASSET" \
     --loading-style "$WEB_LOADING_STYLE" \
     --animation "${WEB_LOADING_ANIMATION_ASSET:-}" \
     --dark-animation "${WEB_LOADING_DARK_ANIMATION_ASSET:-}" \
-    --icon-dir "${WEB_BRAND_ICON_DIR:-}"
+    --icon-dir "${WEB_BRAND_ICON_DIR:-}" "${PWA_ICON_OPTIONS[@]}"
 [ -f "$PROJECT_ROOT/web/$WEB_LOADING_LOGO_ASSET" ] || {
     echo "Error: configured web loading asset does not exist: $WEB_LOADING_LOGO_ASSET"; exit 1;
 }
