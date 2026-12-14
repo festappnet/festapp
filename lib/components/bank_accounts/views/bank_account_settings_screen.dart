@@ -1,5 +1,7 @@
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
+import '../bank_email_queue_summary.dart';
+import '../supabase_bank_accounts.dart';
 import 'bank_account_dialog_scope.dart';
 import 'ticket_resale_payouts_dialog.dart';
 import 'dart:async';
@@ -84,6 +86,9 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
   late TextEditingController _priorityController;
   late TextEditingController _tokenController;
   TabController? _tabController;
+  (int, int, String?)? _incomingPaymentsScope;
+  Future<BankEmailQueueSummary?>? _incomingPaymentsSummary;
+  bool _incomingPaymentsCleared = false;
   DateTime? _expiryDate;
 
   late BankAccountModel _account;
@@ -796,17 +801,67 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
         AuthorizationCapabilities.bankSyncManage,
       );
 
-  Widget _incomingPayments(BuildContext context) =>
-      BankAccountIncomingPaymentsView(
-        key: ValueKey((
-          widget.unitId,
-          _account.id,
-          RightsService.currentUser()?.id,
-        )),
-        unitId: widget.unitId!,
-        accountId: _account.id,
-        bank: DbBankAccounts.current,
+  Future<BankEmailQueueSummary?> _loadIncomingPayments(
+    SupabaseBankAccounts bank,
+    int unitId,
+    int accountId,
+  ) async {
+    try {
+      final groups = await bank.getUnitEmailQueueSummary(unitId);
+      return groups.firstWhereOrNull(
+        (group) => group.accounts.any((account) => account.id == accountId),
       );
+    } catch (error, stack) {
+      AppLogger.error('Could not load pending bank payments: $error\n$stack');
+      return null;
+    }
+  }
+
+  Widget _routedEditor() {
+    final scope = _canReviewIncomingPayments
+        ? (widget.unitId!, _account.id, RightsService.currentUser()?.id)
+        : null;
+    if (_incomingPaymentsScope != scope) {
+      _incomingPaymentsScope = scope;
+      _incomingPaymentsCleared = false;
+      _incomingPaymentsSummary = scope == null
+          ? null
+          : _loadIncomingPayments(DbBankAccounts.current, scope.$1, scope.$2);
+    }
+    final summary = _incomingPaymentsSummary;
+    return FutureBuilder(
+      future: summary,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final group = snapshot.data;
+        final showIncomingPayments = scope != null &&
+            !_incomingPaymentsCleared &&
+            group != null &&
+            group.pendingCount > 0;
+        return BankAccountEditorScope(
+          general: _general,
+          connection: _connection,
+          incomingPayments: showIncomingPayments
+              ? (_) => BankAccountIncomingPaymentsView(
+                    key: ValueKey(scope),
+                    accountId: scope.$2,
+                    accounts: group.accounts,
+                    bank: DbBankAccounts.current,
+                    onEmpty: (feedback) {
+                      if (!mounted || _incomingPaymentsSummary != summary) return;
+                      if (feedback != null) ToastHelper.Show(context, feedback);
+                      setState(() => _incomingPaymentsCleared = true);
+                    },
+                  )
+              : null,
+          users: _users,
+          child: const AutoRouter(),
+        );
+      },
+    );
+  }
 
   Widget _users(BuildContext context) => BankAccountUsersTab(
         accountId: _account.id,
@@ -834,13 +889,7 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
     if (widget.routed) {
       return NavigationDraftBoundary(
         isDirty: () => _hasDraft,
-        child: BankAccountEditorScope(
-          general: _general,
-          connection: _connection,
-          incomingPayments: _canReviewIncomingPayments ? _incomingPayments : null,
-          users: _users,
-          child: const AutoRouter(),
-        ),
+        child: _routedEditor(),
       );
     }
     final content = Column(

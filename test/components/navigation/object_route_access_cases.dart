@@ -161,6 +161,9 @@ class ObjectFixture extends RootStackRouter {
                                         : const Text('ACCOUNT GENERAL')),
                                 text(BankAccountConnectionRoute.name,
                                     'connection', 'ACCOUNT CONNECTION'),
+                                page(BankAccountIncomingPaymentsRoute.name,
+                                    'incoming-payments', (_) =>
+                                        const BankAccountIncomingPaymentsPage()),
                                 text(BankAccountUsersRoute.name, 'users',
                                     'ACCOUNT USERS')
                               ])
