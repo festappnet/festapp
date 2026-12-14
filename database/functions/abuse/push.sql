@@ -46,6 +46,9 @@ BEGIN
  PERFORM public.require_service_role();
  SELECT * INTO n FROM public.log_notifications WHERE id=p_notification FOR UPDATE;
  IF NOT FOUND THEN RAISE insufficient_privilege USING MESSAGE='notification unavailable'; END IF;
+ IF n.occasion IS NULL AND n.data->>'kind'='webmail_incoming' THEN
+  RETURN public.admit_webmail_push_internal(n);
+ END IF;
  SELECT * INTO STRICT o FROM public.occasions WHERE id=n.occasion;
  IF n.organization IS DISTINCT FROM o.organization THEN RAISE insufficient_privilege USING MESSAGE='notification scope mismatch'; END IF;
  policy:=public.abuse_effective_rules_v1('push.delivery',o.unit,o.organization);

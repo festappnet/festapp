@@ -52,7 +52,7 @@ mkdir -p "$TMP_ROOT/automation" \
          "$TMP_ROOT/lib" \
          "$TMP_ROOT/assets/icons"
 
-cp "$PROJECT_ROOT/automation/apply_config.sh" "$TMP_ROOT/automation/apply_config.sh"
+cp "$PROJECT_ROOT/automation/apply_config.sh" "$PROJECT_ROOT/automation/flutter_version.mjs" "$TMP_ROOT/automation/"
 cp "$PROJECT_ROOT/automation/release/project_version.mjs" "$PROJECT_ROOT/automation/release/software-version.conf" "$TMP_ROOT/automation/release/"
 cp "$PROJECT_ROOT/automation/configure_brand_assets.py" "$TMP_ROOT/automation/configure_brand_assets.py"
 mkdir -p "$TMP_ROOT/assets/brand"
@@ -130,11 +130,16 @@ cd "$TMP_ROOT"
 chmod +x automation/apply_config.sh
 printf "environment:\n  sdk: ^3.14.0\n  flutter: '>=3.50.0'\n" > pubspec.yaml
 sed 's/^FLUTTER_VERSION=.*/FLUTTER_VERSION=3.47.2/' "$FIXTURE_CONF" > stale-flutter.conf
-if ./automation/apply_config.sh stale-flutter.conf > stale-flutter.log 2>&1; then
-    echo "apply_config.sh accepted Flutter 3.47.2 for a project requiring 3.50.0" >&2
+./automation/apply_config.sh stale-flutter.conf > stale-flutter.log 2>&1 || { cat stale-flutter.log; exit 1; }
+test "$(jq -r .flutter .fvmrc)" = "$(node automation/flutter_version.mjs)"
+cp automation/release/software-version.conf canonical-software.conf
+sed 's/^FLUTTER_VERSION=.*/FLUTTER_VERSION=3.47.2/' canonical-software.conf > automation/release/software-version.conf
+if ./automation/apply_config.sh > invalid-canonical-flutter.log 2>&1; then
+    echo "apply_config.sh accepted a canonical Flutter version below the pubspec minimum" >&2
     exit 1
 fi
-grep -F 'FLUTTER_VERSION 3.47.2 is below the pubspec.yaml minimum 3.50.0' stale-flutter.log || { cat stale-flutter.log; exit 1; }
+grep -F 'FLUTTER_VERSION 3.47.2 is below the pubspec.yaml minimum 3.50.0' invalid-canonical-flutter.log
+mv canonical-software.conf automation/release/software-version.conf
 unlink pubspec.yaml
 ./automation/apply_config.sh > apply_config.log 2>&1 || {
     echo "apply_config.sh exited non-zero. Log:"
@@ -209,10 +214,12 @@ assert_contains "$TMP_ROOT/web_client/src/theme_config.css" '    --light-backgro
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const int maxTicketsPerOrder = 7;'
 assert_contains "$TMP_ROOT/web_client/src/app_config.js" 'static maxTicketsPerOrder = 7;'
 
-assert_contains "$TMP_ROOT/.fvmrc" '"flutter": "9.9.9"'
-assert_contains "$TMP_ROOT/.fvm/fvm_config.json" '"flutterSdkVersion": "9.9.9"'
-assert_contains "$TMP_ROOT/.fvm/release" '9.9.9'
-assert_contains "$TMP_ROOT/.vscode/settings.json" '"dart.flutterSdkPath": ".fvm/versions/9.9.9"'
+CANONICAL_FLUTTER="$(node "$TMP_ROOT/automation/flutter_version.mjs")"
+assert_contains "$TMP_ROOT/.fvmrc" '"flutter": "'"$CANONICAL_FLUTTER"'"'
+assert_contains "$TMP_ROOT/.fvm/fvm_config.json" '"flutterSdkVersion": "'"$CANONICAL_FLUTTER"'"'
+assert_contains "$TMP_ROOT/.fvm/release" "$CANONICAL_FLUTTER"
+assert_contains "$TMP_ROOT/.vscode/settings.json" '"dart.flutterSdkPath": ".fvm/versions/'"$CANONICAL_FLUTTER"'"'
+assert_contains "$TMP_ROOT/automation/project.conf" "FLUTTER_VERSION=$CANONICAL_FLUTTER"
 assert_contains "$TMP_ROOT/.vscode/settings.json" '"java.configuration.updateBuildConfiguration": "interactive"'
 
 echo

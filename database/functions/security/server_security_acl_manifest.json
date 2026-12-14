@@ -4205,6 +4205,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.get_webmail_push_delivery_config(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_verify_domain(bigint,text,boolean,boolean)": {
       "anon": false,
       "authenticated": false,

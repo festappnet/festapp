@@ -48,6 +48,7 @@ target_build="$(node automation/release/project_version.mjs --build)"
 export_options="$(mktemp "${TMPDIR:-/tmp}/festapp-export-options.XXXXXX.plist")"
 trap 'rm -f "$export_options"' EXIT
 node "$SCRIPT_DIR/render_export_options.mjs" "$release_manifest" "$export_options"
+bash "$SCRIPT_DIR/check_ios_store_sdk.sh"
 "$SCRIPT_DIR/prepare_signing_keychain.sh"
 fvm flutter pub get --enforce-lockfile
 if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -61,6 +62,7 @@ fvm flutter build ipa --release \
   --export-options-plist="$export_options"
 
 archive_app="$PROJECT_ROOT/build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+bash "$SCRIPT_DIR/check_ios_store_sdk.sh" "$archive_app"
 if [ -d "$archive_app/Frameworks/OneSignalLocation.framework" ]; then
   echo "Release archive unexpectedly contains OneSignalLocation.framework."
   exit 1

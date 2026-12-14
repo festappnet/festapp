@@ -9,6 +9,7 @@ import 'package:fstapp/services/dialog_helper.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/storage_helper.dart';
 import 'package:fstapp/services/toast_helper.dart';
+import 'package:fstapp/services/webmail_push_navigation.dart';
 import 'package:fstapp/services/js/js_interop.dart';
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:fstapp/app_config.dart';
@@ -197,6 +198,11 @@ class NotificationHelper {
     }
     OneSignal.initialize(AppConfig.oneSignalAppId);
     OneSignal.Notifications.addClickListener((event) {
+      final data = event.notification.additionalData;
+      if (data?['kind'] == 'webmail_incoming') {
+        WebmailPushNavigation.capture(data!);
+        return;
+      }
       RouterService.navigateOccasionNoContext(NewsPage.ROUTE);
     });
   }

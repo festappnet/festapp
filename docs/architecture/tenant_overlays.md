@@ -13,6 +13,8 @@ version/build pair for every tenant and platform. `project_version.mjs` reads
 that file; configuration generation, web builds, iOS and Android release tooling
 all consume it. `VERSION` in `project.conf` is only a generated projection.
 Older tenant input values and inherited environment values do not select versions.
+The same file pins `FLUTTER_VERSION` for every overlay. Tenant generation
+updates the local FVM and IDE settings from that canonical pin.
 
 Advance the shared generation above the highest existing released build once,
 then reuse that same generation for each selected tenant/platform release.
