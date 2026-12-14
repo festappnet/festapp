@@ -51,6 +51,8 @@ Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový e
 
 1. Po uložení nové příchozí zprávy vytvořit záznam pro stávající OneSignal doručování. Ověřit členství a předvolbu upozornění při zařazení i před odesláním. Při duplicitním doručení, importu, spamu a koši se upozornění nevytvoří. Nedostupnost push nesmí zablokovat doručení e-mailu.
 2. Vybrat jen zapnutá předplatná iOS a Android u správného OneSignal účtu v aplikaci dané organizace. Použít minimální verzi, která umí na klepnutí otevřít Poštu. Do oznámení vložit předmět a nejvýše 120 znaků z textové verze zprávy. Zobrazení náhledu na zamčené obrazovce se řídí nastavením telefonu.
+   Mobilní aplikace Velehradu využívají stávající OneSignal aplikaci `absolventskyvelehrad` (`7837e2c3-6e5e-463c-9672-4db6c55888da`) s aktivními kanály APNs a FCM. Webová konfigurace OneSignalu má vlastní ID.
+
 3. Po klepnutí načíst stejnou mobilní stránku Pošty. Aplikace ověří přihlášený účet a server ověří přístup ke schránce i zprávě. Zobrazit adresovanou zprávu ve vlákně a umožnit návrat do schránky. Ověřit spuštění ze zavřené aplikace, klepnutí při otevřené aplikaci a účet bez přístupu.
 4. Pro další podepsanou iOS verzi použít stabilní Xcode 27 a iOS SDK 27 nebo novější. Ověřit SDK a minimální iOS přímo v archivní aplikaci. Dosavadní cílový iOS 15.6 splňuje novou hranici Applu. Ověřit zpracování nové IPA v App Store Connect a ověřit, že Apple po doručení znovu nehlásí ITMS-90725.
 5. Po vydání pro Absolventský Velehrad poslat zkušební poštu do schránky s výslovným souhlasem vlastníka. Ověřit OneSignal, klepnutí na obou platformách, návrat do schránky a vypnutí oznámení pro adresáta.
