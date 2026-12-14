@@ -524,8 +524,12 @@ try {
     }
     await assertInboxRow(page);
     await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
-    const badgedIcon = page.locator('head link[rel="icon"][data-mail-unread]');
+    const favicon = page.locator('head link[rel~="icon"]');
+    const badgedIcon = favicon.and(page.locator('[data-mail-unread]'));
     await page.locator('head link[data-mail-unread="99+"]').waitFor({ state: 'attached' });
+    assert.equal(await favicon.count(), 1);
+    assert.equal(await favicon.getAttribute('type'), 'image/png');
+    assert.match(await favicon.getAttribute('href'), /^data:image\/png;/u);
     if (viewport.width >= 700) {
       const backgroundReads = [];
       const trackMailReads = (request) => {
@@ -554,7 +558,8 @@ try {
         await page.clock.runFor(61_000);
         await badgedIcon.waitFor({ state: 'detached' });
         await otherUnread.waitFor({ state: 'detached' });
-        assert.ok(await page.locator('head link[rel="icon"]').count() >= 1);
+        assert.equal(await favicon.count(), 1);
+        assert.doesNotMatch(await favicon.getAttribute('href'), /^data:image\/png;/u);
       } finally {
         page.off('request', trackMailReads);
         unreadOverride = undefined;
