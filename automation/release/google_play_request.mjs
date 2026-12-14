@@ -46,6 +46,13 @@ if (operation === 'listing.update') {
   if (!developerId || !email || appLevelPermissions.length === 0) throw new Error('grant.update requires developerId, email and permissions');
   request.appLevelPermissions = appLevelPermissions;
   request.confirmation = `grant.update|${developerId}|${email}|${packageName}|${hash(encode({ appLevelPermissions }))}`;
+} else if (operation === 'app.download-apks') {
+  if (packageName !== 'fstapp.AV25' || Object.keys(request).length !== 5 ||
+      !Number.isInteger(request.versionCode) || request.versionCode < 1 || request.versionCode > 2_100_000_000 ||
+      ![request.apkSigningCertificateSha256, request.apkArtifactPassphrase].every(
+        value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))) {
+    throw new Error('Expected the AV package, exact version code, Play certificate SHA-256 and one-time artifact passphrase');
+  }
 } else if (operation === 'app.signing-certificates') {
   const { versionCode } = request;
   if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {

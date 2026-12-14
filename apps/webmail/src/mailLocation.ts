@@ -5,11 +5,8 @@ import type { Mailbox } from './api';
 export const ALL_MAIL_FOLDER = '\0all-mail';
 export const OLDER_MAIL_FOLDER = '\0older-mail';
 
-export type MailLocation = { mailboxId: string; folder: string; explicitFolder?: boolean };
-
-export function mailboxOpeningFolder(mailbox?: Pick<Mailbox, 'hasImportedHistory'>, hasHistoryCutoff = false): string {
-  return !hasHistoryCutoff && mailbox?.hasImportedHistory ? ALL_MAIL_FOLDER : 'inbox';
-}
+export type MailEdition = 'current' | 'previous';
+export type MailLocation = { mailboxId: string; folder: string; edition?: MailEdition };
 
 function locationKey(userId: string, organization: number) {
   return `festapp-webmail-location:${userId}:${organization}`;
@@ -40,7 +37,7 @@ export function saveMailLocation(userId: string, organization: number, position:
 }
 
 export function resolveMailLocation(
-  mailboxes: Pick<Mailbox, 'id' | 'folders' | 'hasImportedHistory'>[],
+  mailboxes: Pick<Mailbox, 'id' | 'folders'>[],
   standardFolders: readonly string[],
   current: MailLocation,
   saved: MailLocation | null,
@@ -49,14 +46,13 @@ export function resolveMailLocation(
   for (const position of [current, saved]) {
     const mailbox = position && mailboxes.find(({ id }) => id === position.mailboxId);
     if (!position || !mailbox) continue;
-    const defaultFolder = mailboxOpeningFolder(mailbox, hasHistoryCutoff);
-    // Previous releases saved the default Inbox as if the user had selected it.
-    if (position === saved && position.folder === 'inbox' && !position.explicitFolder && defaultFolder !== 'inbox') {
-      return { mailboxId: mailbox.id, folder: defaultFolder };
-    }
+    if (position.folder === ALL_MAIL_FOLDER || position.folder === OLDER_MAIL_FOLDER) return {
+      mailboxId: mailbox.id, folder: 'inbox',
+      ...(position.folder === OLDER_MAIL_FOLDER && hasHistoryCutoff ? { edition: 'previous' } : {}),
+    };
     if (standardFolders.includes(position.folder) || mailbox.folders?.includes(position.folder)) return position;
-    return { mailboxId: mailbox.id, folder: defaultFolder };
+    return { mailboxId: mailbox.id, folder: 'inbox' };
   }
 
-  return { mailboxId: mailboxes[0]?.id ?? '', folder: mailboxOpeningFolder(mailboxes[0], hasHistoryCutoff) };
+  return { mailboxId: mailboxes[0]?.id ?? '', folder: 'inbox' };
 }

@@ -18,10 +18,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
 $$;
 CREATE OR REPLACE FUNCTION public.webmail_inbox_item(p_cutoff timestamptz, i mail.webmail_items)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
- SELECT (p_cutoff IS NULL OR i.changed_at>=p_cutoff) AND
-  (i.folder='inbox' OR (p_cutoff IS NOT NULL AND i.folder='archive' AND i.kind='received'
+ SELECT i.folder='inbox' OR (p_cutoff IS NOT NULL AND i.folder='archive' AND i.kind='received'
    AND i.content->'archivedSource'='true' AND NOT i.workspace_folder_changed
-   AND NOT coalesce(i.content->'gmailLabels' ? 'Google Skupiny: čeká na moderaci',false)));
+   AND NOT coalesce(i.content->'gmailLabels' ? 'Google Skupiny: čeká na moderaci',false));
 $$;
 CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$

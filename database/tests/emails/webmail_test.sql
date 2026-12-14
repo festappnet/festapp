@@ -213,8 +213,17 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
   INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,first_actor,false);
   UPDATE public.user_info SET name='Pavel',surname='Novák' WHERE id=first_actor;
+  -- The alphabetically earlier member has access in another organization only.
+  UPDATE public.user_info SET name='Zuzana' WHERE id=person;
+  IF public.webmail('organization_users',params||'{"limit":1}'::jsonb)#>>'{0,userId}' IS DISTINCT FROM person::text
+    OR public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb)#>>'{0,userId}' IS DISTINCT FROM first_actor::text
+    OR public.webmail('organization_users',params)#>>'{0,total}' IS DISTINCT FROM '2'
+    OR public.webmail('organization_users',params)#>>'{0,userId}' IS DISTINCT FROM person::text
+    THEN RAISE EXCEPTION 'organization holders must precede pagination'; END IF;
   directory_row:=public.webmail('organization_users',params||'{"query":" PAVEL novák "}'::jsonb)->0;
-  IF directory_row->>'userId' IS DISTINCT FROM first_actor::text OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
+  IF directory_row->>'total' IS DISTINCT FROM '1'
+   OR public.webmail('organization_users',params||'{"query":"pavel novak"}'::jsonb)->0 IS DISTINCT FROM directory_row
+   OR directory_row->>'userId' IS DISTINCT FROM first_actor::text OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
    OR directory_row->>'email' IS DISTINCT FROM (SELECT email_readonly FROM public.user_info WHERE id=first_actor)
    OR public.webmail('organization_users',params||jsonb_build_object('query',upper(directory_row->>'email')))->0 IS DISTINCT FROM directory_row
    OR jsonb_array_length(public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb))<>1
@@ -565,13 +574,22 @@ BEGIN
  PERFORM public.webmail('empty_trash',params);
  IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))
    THEN RAISE EXCEPTION 'empty trash did not remove archived item'; END IF;
- -- Edition views must split on the exact boundary without changing imported state.
+ -- Inbox spans all editions. The optional time filter uses an exact boundary.
  PERFORM public.webmail('configure',params||'{"historyCutoff":"2019-09-01T00:00:00Z"}');
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:current','folder','archive',
   'digest',repeat('1',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('1',64)),
   'subject','Current edition','read',false,'gmailLabels','[]'::jsonb,'date','2019-09-01T00:00:00Z'));
+ msg:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:previous','folder','archive',
+  'digest',repeat('2',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('2',64)),
+  'subject','Previous edition','read',false,'gmailLabels','[]'::jsonb,'date','2019-08-31T23:59:59Z'));
  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
        WHERE value->>'id'=archived->>'id' AND value->>'folder'='archive')
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
+       WHERE value->>'id'=msg->>'id' AND value->>'folder'='archive')
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox","before":"2019-09-01T00:00:00Z"}')->'rows')
+       WHERE value->>'id'=msg->>'id')
+  OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox","after":"2019-09-01T00:00:00Z"}')->'rows')
+       WHERE value->>'id'=msg->>'id')
   OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')
        WHERE value->>'id'=archived->>'id')
   OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')
