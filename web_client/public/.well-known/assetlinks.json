@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "fstapp.AV25",
+      "sha256_cert_fingerprints": [
+        "8E:C1:DC:E6:25:37:68:2B:A0:B3:9D:F6:30:0C:D1:7E:E5:27:1A:C3:D5:86:49:19:B8:F6:CC:48:51:01:09:24"
+      ]
+    }
+  }
+]
