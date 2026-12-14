@@ -70,7 +70,8 @@ def verify_android_association(android_digest):
     url = RP_ORIGIN + '/.well-known/assetlinks.json'
     expected = android_digest.hex(':').upper()
     try:
-        with urllib.request.build_opener(RejectRedirect()).open(url, timeout=10) as response:
+        request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.build_opener(RejectRedirect()).open(request, timeout=10) as response:
             guard.require(response.geturl() == url and response.headers.get_content_type() == 'application/json',
                           'Android credentials must be associated on the relying-party domain.')
             statements = json.loads(response.read(65536))

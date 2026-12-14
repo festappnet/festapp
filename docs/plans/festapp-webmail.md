@@ -1,5 +1,11 @@
 # Festapp Pošta v Expo
 
+## Mobilní rozložení Pošty
+
+Do šířky 700 px dáme na první řádek složky, hledání a účet. Zachováme domovský odkaz, výběr schránky a filtry období. V seznamu půjde přes iniciálu vybrat zprávu, vpravo uvidíme čas a hvězdičku. Tlačítko Napsat bude dostupné i při posunu seznamu.
+
+V detailu uvolníme místo zprávě. Nahoře bude návrat a správa zprávy, dole odpověď a přeposlání. Na telefonu otevřeme odpověď přes celou obrazovku s odesláním a přílohou nad editorem. Na větších displejích zůstane odpověď ve vlákně. Obě rozložení sdílejí editor, ukládání a obnovu konceptů i barvy organizace. Ověříme návrat do vlákna, práci s konceptem a šířku obsahu na úzkém displeji.
+
 ## Import historie Absolventského Velehradu
 
 **Převod celé dostupné historie všech schránek Absolventského Velehradu je podmínkou dokončení webmailu.** Rozsah zahrnuje jednotlivé a sdílené schránky, historii skupin a dostupnou poštu z archivovaných či dříve používaných adres. U každé položky zaznamenáme zdroj, aliasy, trasu doručení, dostupný archiv a cílovou schránku. Poštovní data počítáme podle schránky, do které byla skutečně doručena. Přístupy k cílovým schránkám ověříme před zpřístupněním historie.
@@ -32,7 +38,7 @@ Otevřená zpráva využije celou plochu čtečky. Lišta při posouvání zůst
 
 Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetně adresy pro odpověď. Nabídne odpověď, přeposlání a u dostupných originálů stažení zprávy. Odpověď všem se objeví, pokud přidá dalšího příjemce. Skrytá kopie se do odpovědi nepřebírá. Ověříme desktop i mobil, včetně návratu na původní pozici v seznamu, ovládání klávesnicí, citace v odpovědi a náhledu příloh.
 
-Pod vláknem jsou pro vybranou zprávu také textová tlačítka Odpovědět, Odpovědět všem a Přeposlat. Dostupnost i adresáti odpovídají akcím v hlavičce. Odpověď z obou míst otevře editor pod poslední zprávou a přesune kurzor na začátek textu. Tlačítko Otevřít v okně přesune tentýž editor do běžného okna, na mobilu přes celou obrazovku. Přeposlání nadále otevře okno s kopií příloh.
+Pod vláknem jsou pro vybranou zprávu také tlačítka Odpovědět, Odpovědět všem a Přeposlat. Dostupnost i adresáti odpovídají akcím v hlavičce. Odpověď z obou míst přesune kurzor na začátek textu. Na telefonu se editor otevře přes celou obrazovku. Na počítači se objeví pod poslední zprávou a tlačítko Otevřít v okně přesune tentýž editor do běžného okna. Přeposlání nadále otevře okno s kopií příloh.
 
 ## Obnovení rozpracovaných oken
 
@@ -40,7 +46,7 @@ Kliknutí na Odpovědět nebo Odpovědět všem otevře editor ve vlákně bez z
 
 Web si ukládá poslední schránku a složku pro účet. Vedle stávající obnovy rozepsaného obsahu ukládá pouze identifikátory otevřených konceptů a stavy jejich oken. Po načtení ověří oprávnění a stav konceptu na serveru. Odeslaná zpráva ani koncept v koši se znovu neotevřou. Otevření stejného konceptu ze seznamu použije stávající okno včetně jeho režimu před minimalizací.
 
-Po odchodu z vlákna zůstane rozepsaná odpověď minimalizovaná v liště své schránky. Po návratu do stejné konverzace se znovu zobrazí pod zprávami, pokud ji uživatel mezitím sám neminimalizoval nebo neotevřel v okně. Přesun zachová příjemce, text, citaci, přílohy i probíhající automatické ukládání.
+Po odchodu z vlákna zůstane rozepsaná odpověď minimalizovaná v liště své schránky. Po návratu do stejné konverzace se znovu zobrazí v rozložení pro dané zařízení, pokud ji uživatel mezitím sám neminimalizoval nebo neotevřel v okně. Přesun zachová příjemce, text, citaci, přílohy i probíhající automatické ukládání.
 
 ## Vyhledávání ve schránkách
 
@@ -52,13 +58,21 @@ PostgreSQL indexuje hlavičky a názvy příloh pomocí trigramů a používá v
 
 Odeslané zobrazují zprávy evidované v konkrétní schránce. Archiv Google Skupin není úplným přehledem osobní pošty jejich členů. Pro každou zdrojovou schránku ověříme skutečné Odeslané proti inventáři exportu a doplníme dostupné autorizované exporty. U historických zpráv použijeme vazbu `In-Reply-To` na `Message-ID` ve stejné schránce, pokud je jednoznačná. U ostatních zobrazíme „Odpověď nedoložena“.
 
+Potvrzení od odesílací fronty hned přidá odpověď do otevřeného vlákna a zobrazí skutečný stav. Další načtení aktualizuje stejnou zprávu podle doručení. Naplánovaná odpověď zůstane označená jako naplánovaná. Změna schránky během požadavku nesmí přenést odpověď do jiného vlákna.
+
 U nových zpráv spočítá server stav odpovědi podle `reply_to_id` a stavu doručení aktuální revize konkrétnímu adresátovi. Koncept, přeposlání a automatickou zprávu vynechá. Čekající, částečně úspěšnou a vrácenou odpověď odliší. Ověříme živé Doručené a Odeslané a práci s historií bez osobních Odeslaných.
+
+Pro odpovědi zachováme předmět s běžným prefixem „Re:“, skutečný identifikátor rodiče v `In-Reply-To` a řetězec `References` podle RFC. Při evidenci odchozích zpráv zohledníme, že SES přiděluje vlastní `Message-ID`. Párování ověříme na doručeném originálu včetně delšího vlákna a více příjemců. [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322.html#section-3.6.4) · [Amazon SES SendRawEmail](https://docs.aws.amazon.com/ses/latest/APIReference/API_SendRawEmail.html)
 
 ## Kontakt odesílatele a nevyžádaná pošta
 
 Přístup k profilu odvodíme ze schránky a zprávy na serveru. Zobrazíme jen roli, například účastník nebo dobrovolník, kterou už smí přihlášený uživatel vidět v příslušné organizaci nebo akci. Test pokryje sdílenou schránku, nejednoznačnou e-mailovou adresu a nepovolený přístup z jiné organizace.
 
 Ruční přesun do spamu a obnovení zůstanou dostupné. Pro budoucí zprávy doplníme přesná pravidla a samostatně vyhodnotíme důvěryhodný spamový signál příjmu. Odhlášení z odběru bude výslovná akce u ověřených distribučních zpráv. Před automatickým požadavkem ověříme původ hlaviček a omezíme cílové adresy na veřejné HTTPS bez přesměrování nebo předávání přihlašovacích údajů. [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)
+
+Cloudflare ověřuje SPF, DKIM a DMARC na příjmu. Upřednostníme třídění v existujícím Cloudflare Email Workeru pomocí kombinace výsledků ověření, signálů z obálky a pravidel pro obsah. Cloudflare dokumentuje ukázková pravidla pro Worker. Kvalitu ověříme na poště Velehradu v režimu bez přesunu zpráv. Teprve podle výsledků zapneme u jednoznačných případů přesun do obnovitelné složky Spam. Originál se uloží. Výpadek hodnocení zachová běžné doručení. [Cloudflare Email Worker](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/) · [Ukázka filtrování v Cloudflare Workeru](https://developers.cloudflare.com/email-service/examples/email-routing/spam-filtering/)
+
+Výsledky z ověřeného příjmu odlišíme od hlaviček vložených odesílatelem. Jediný signál nerozhodne o přesunu zprávy. Reputační DNSBL vyhodnotíme jen pro ověřené údaje a podporovaný způsob dotazování. Cloudflare Worker nedostává ověřenou IP SMTP protistrany. Pokud pravidla nedosáhnou potřebné přesnosti, ověříme privátní Rspamd v Cloudflare Containeru za vazbou Workeru. Před nasazením změříme start po nečinnosti a ověříme náklady. Soukromý provoz na stávajícím backendu zůstává záložní možností. [Podmínky Spamhaus DNSBL](https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/) · [Síť Cloudflare Containers](https://developers.cloudflare.com/containers/configuration/outbound-traffic/) · [Protokol Rspamd](https://docs.rspamd.com/developers/protocol/)
 
 ## Architektura
 

@@ -12,6 +12,10 @@ zone_name = "vstupenky.online"
 pattern = "https://vstupenky.online/.well-known/assetlinks.json"
 zone_name = "vstupenky.online"
 
+[[routes]]
+pattern = "https://vstupenky.online/.well-known/apple-app-site-association"
+zone_name = "vstupenky.online"
+
 [vars]
 RELYING_PARTY_ID = "vstupenky.online"
 ASSOCIATION_ORIGIN = "https://vstupenkyonline.pages.dev"

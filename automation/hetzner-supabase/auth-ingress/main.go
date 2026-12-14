@@ -184,6 +184,10 @@ func main() {
 		if err != nil {
 			log.Fatal("invalid Android passkey origin configuration")
 		}
+		channel.iosPasskeyOrigins, err = parseIOSPasskeyOrigins(os.Getenv("FESTAPP_IOS_PASSKEY_ORIGINS"))
+		if err != nil {
+			log.Fatal("invalid iOS passkey origin configuration")
+		}
 		channel.providerAuth = target.String()
 		if !*direct {
 			channel.providerAuth += publicAuthPrefix

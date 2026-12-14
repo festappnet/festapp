@@ -30,17 +30,13 @@ test('rejects malformed or inexact configured origins', async () => {
 });
 
 
-test('adds a credential association while preserving existing App Links', async (t) => {
+test('adds a credential association while preserving existing App Links', async () => {
   const existing = [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app' } }];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url.href, env.ASSOCIATION_ORIGIN + '/.well-known/assetlinks.json');
-    assert.equal(options.redirect, 'error');
-    return Response.json(existing);
-  });
   const fingerprint = Array(32).fill('AB').join(':');
   const assetUrl = origin + '/.well-known/assetlinks.json';
   const response = await worker.fetch(new Request(assetUrl), {
     ...env,
+    ANDROID_ASSET_LINKS_BASE: JSON.stringify(existing),
     ANDROID_PASSKEY_PACKAGE: 'test.app',
     ANDROID_PASSKEY_CERT_SHA256: fingerprint,
   });
@@ -49,5 +45,18 @@ test('adds a credential association while preserving existing App Links', async 
     target: { namespace: 'android_app', package_name: 'test.app', sha256_cert_fingerprints: [fingerprint] },
   }]);
   const invalid = await worker.fetch(new Request(assetUrl), { ...env, ANDROID_PASSKEY_PACKAGE: 'test.app' });
+  assert.equal(invalid.status, 503);
+});
+
+
+test('adds an Apple passkey association without changing existing credentials or app links', async () => {
+  const existing = { applinks: { details: [] }, webcredentials: { apps: ['ABCDEFGHIJ.example.other'] } };
+  const appId = 'ABCDEFGHIJ.example.ios';
+  const associationUrl = origin + '/.well-known/apple-app-site-association';
+  const response = await worker.fetch(new Request(associationUrl), { ...env, IOS_PASSKEY_APP_ID: appId, IOS_ASSOCIATION_BASE: JSON.stringify(existing) });
+  assert.deepEqual(await response.json(), {
+    ...existing, webcredentials: { apps: [...existing.webcredentials.apps, appId] },
+  });
+  const invalid = await worker.fetch(new Request(associationUrl), { ...env, IOS_PASSKEY_APP_ID: '*' });
   assert.equal(invalid.status, 503);
 });
