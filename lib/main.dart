@@ -561,6 +561,16 @@ class _MyAppState extends State<MyApp> {
   Offset _offset = Offset.zero;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(NotificationHelper.updateNativeAppLanguage(
+      context.locale.languageCode,
+    ).catchError((Object error) {
+      AppLogger.error('Notification language update failed: $error');
+    }));
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {

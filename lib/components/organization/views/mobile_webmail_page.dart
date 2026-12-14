@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
@@ -49,7 +50,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   late final StreamSubscription<AuthState> _login;
   final _http = http.Client();
   WebViewController? _controller;
-  Uri? _document;
+  WebmailDocumentScope? _document;
   bool _failed = false;
   bool _downloading = false;
   String _colorMode = 'auto';
@@ -109,6 +110,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           origin.host.isEmpty ||
           origin.toString() != origin.origin ||
           !await _hasMailbox() ||
+          !mounted ||
           !_sameSession) {
         return _closeDocument();
       }
@@ -119,6 +121,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           'mobile': widget.platform,
           'organization': widget.organization.toString(),
           'theme': _colorMode,
+          'language': context.locale.languageCode,
           if (widget.mailboxId != null) 'mailbox': widget.mailboxId!,
           if (widget.messageId != null) 'message': widget.messageId!,
           if (widget.reply &&
@@ -127,12 +130,13 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
             'action': 'reply',
         },
       );
+      final scope = WebmailDocumentScope(document);
       final controller = WebViewController();
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
-            if (request.url == document.toString() ||
+            if (scope.accepts(request.url) ||
                 (!request.isMainFrame &&
                     (request.url == 'about:srcdoc' ||
                         request.url == 'about:blank'))) {
@@ -141,7 +145,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
             return NavigationDecision.prevent;
           },
           onPageStarted: (url) {
-            if (controller == _controller && url != document.toString()) {
+            if (controller == _controller && !scope.accepts(url)) {
               _closeDocument();
             }
           },
@@ -151,7 +155,10 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
             }
           },
           onHttpError: (error) {
-            if (controller == _controller && error.request?.uri == document) {
+            final url = error.request?.uri;
+            if (controller == _controller &&
+                url != null &&
+                scope.accepts(url.toString())) {
               _closeDocument();
             }
           },
@@ -170,7 +177,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       if (!_sameSession) return _closeDocument();
       setState(() {
         _controller = controller;
-        _document = document;
+        _document = scope;
       });
       await controller.loadRequest(document);
     } catch (_) {
@@ -220,9 +227,11 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       return;
     }
     try {
-      final document = _document;
-      if (document == null ||
-          await controller.currentUrl() != document.toString() ||
+      final scope = _document;
+      final url = await controller.currentUrl();
+      if (scope == null ||
+          url == null ||
+          !scope.accepts(url) ||
           !_sameSession ||
           controller != _controller) {
         return;
@@ -242,9 +251,10 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           });
           // Evaluate only in the trusted main document. A channel message may
           // come from an iframe, so never return credentials to the caller.
-          final location = jsonEncode(document.toString());
+          final locations = jsonEncode(scope.locations);
           await controller.runJavaScript('''
-            if (window === window.top && window.location.href === $location) {
+            if (window === window.top &&
+                $locations.includes(window.location.href.split('#', 1)[0])) {
               window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail: $response }));
             }
           ''');
@@ -256,15 +266,31 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
                       url.host.isNotEmpty &&
                       url.userInfo.isEmpty) ||
                   url.scheme == 'mailto')) {
-            await launchUrl(url, mode: LaunchMode.externalApplication);
+            await _openExternalLink(controller, url);
           }
         case 'download':
-          await _download(controller, document, data);
+          await _download(controller, scope.entry, data);
         case 'close':
           if (mounted) Navigator.of(context).maybePop();
       }
     } catch (_) {
       // A stale document can disappear while a channel request is in flight.
+    }
+  }
+
+  Future<void> _openExternalLink(
+    WebViewController controller,
+    Uri url,
+  ) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The platform may reject a link if no app can open it.
+    }
+    if (mounted && _sameSession && controller == _controller) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.copy['openLinkFailed']!)),
+      );
     }
   }
 

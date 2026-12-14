@@ -352,6 +352,7 @@
   "replyAttribution": "{sender} napsal/a:",
   "forwardAttribution": "Přeposlaná zpráva od {sender}",
   "mobileSessionUnavailable": "Poštu nelze otevřít. Zkontrolujte připojení a přístup ke schránce.",
+  "mobileOpenLinkFailed": "Odkaz se nepodařilo otevřít.",
   "mobileCloseMail": "Zavřít poštu",
   "festappSessionUnavailable": "Otevřete Poštu z přihlášeného Festappu nebo se přihlaste přímo.",
   "appearance": "Vzhled",

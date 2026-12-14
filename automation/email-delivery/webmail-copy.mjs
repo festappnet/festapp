@@ -12,6 +12,7 @@ const keys = {
   error: 'platform_mail_settings_error',
   unavailable: 'mobileSessionUnavailable',
   downloadFailed: 'downloadFailed',
+  openLinkFailed: 'mobileOpenLinkFailed',
 };
 const literal = (value) => JSON.stringify(value).replaceAll('$', '\\$');
 const entries = ['cs', 'en'].flatMap((locale) => {

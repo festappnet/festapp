@@ -47,7 +47,7 @@ export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }
       </header>
       <div className="account-actions">
         {app && <a className="account-action account-link" href={app}>{m.openFestapp()}<span aria-hidden>›</span></a>}
-        <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>
+        {!inApp && <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>}
         <fieldset className="account-appearance">
           <legend>{m.appearance()}</legend>
           <div className="appearance-options">
