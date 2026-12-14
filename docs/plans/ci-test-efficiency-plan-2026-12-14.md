@@ -26,3 +26,5 @@ MCP kontrakt provedl všech 308 případů hlavní sady i všech 30 případů n
 Flutter provedl stejné identity a příznaky skip u všech 265 případů proti předchozímu hostovanému artefaktu. Záznamy obsahují dvě místo čtyř volání. První lokální mirror zaznamenal PASS u všech čtyř jednotek, ale odmítl celkové potvrzení, protože během běhu přibyla úprava samostatného kontraktního testu selektoru. Pro publikaci slouží neměnné lokální cílené výsledky a kontrola poslední revize v GitHub Actions. Prošlo 137 kontraktů CI a inventář 487 SQL případů.
 
 Navazující větev je oddělená od PR #1408. GitHub spustí kanonické workflow proti mainu a samotné změny této vlny lze porovnat s větevním bodem `bb95cbc74`.
+
+Kontrola Astra před měřením doplnila explicitní vlastnictví obou generovaných JS souborů a SQL šablony autorizační projekce. Kontrola Apple Wallet má také deklarovanou vlastní recepturu a sdílené vstupy sestavovače migrací. Selektor má pro tyto cesty samostatné pozitivní případy.

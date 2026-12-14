@@ -215,7 +215,10 @@
             "automation/generate_form_measurement_limits.py",
             "automation/generate_authorization_projection.py",
             "automation/generate_authorization_capabilities.py",
-            "automation/assemble-form-measurement-migration.py"
+            "automation/assemble-form-measurement-migration.py",
+            "web_client/src/services/authorization_capabilities.js",
+            "web_client/src/components/forms/form_measurement_limits.js",
+            "automation/authorization/context_capabilities.sql.in"
           ]
         },
         {
@@ -437,7 +440,11 @@
         "automation/hetzner-supabase/runtime/Caddyfile.integrations",
         "assets/translations/**",
         "automation/lib/**",
-        "test/fixtures/**"
+        "test/fixtures/**",
+        "automation/migration_forward_owners.py",
+        "automation/migration-forward-owners.json",
+        "automation/generate_canonical_source_contract.py",
+        "automation/apple-ticket-wallet-migration.json"
       ]
     },
     "ticket-preview-and-delivery": {

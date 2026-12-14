@@ -66,13 +66,17 @@ class MeasurementOwnershipTest(unittest.TestCase):
                 'web_client/vendor/venue-layout.tgz', 'web_client/pnpm-patches/example.patch',
                 'supabase/functions/_shared/communicationTone.ts', 'supabase/functions/_shared/numberFormatting.ts',
             ]),
-            ({node, browser, generators}, ['unclassified/shared-input']),
+            ({node, browser, generators}, [
+                'unclassified/shared-input', 'web_client/src/services/authorization_capabilities.js',
+                'web_client/src/components/forms/form_measurement_limits.js',
+            ]),
             ({node}, [
                 'web_client/tests/forms/form_measurement_contract.test.js',
                 'web_client/scripts/build_embed.mjs', 'web/index.html',
             ]),
             ({generators}, [
                 'automation/generate_authorization_projection.py',
+                'automation/authorization/context_capabilities.sql.in',
                 'automation/assemble-configuration-migration.py',
                 'lib/components/unit/unit_settings_fields.dart', 'database/functions/user_permissions/operation_rules.sql',
                 'supabase/migrations/new.sql', 'database/tests/canonical_mutation_source_parity_test.sql',
@@ -178,6 +182,11 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
                 executors = {unit for unit, row in CONTRACT['steps'].items() if command in row['script'].splitlines()}
                 self.assertEqual(executors, {owner})
                 self.assertIn(owner, selection.unit_owners(path, lane, CONTRACT))
+
+    def test_wallet_assembler_tracks_recipe_and_shared_migration_helpers(self):
+        for path in ('automation/migration_forward_owners.py', 'automation/migration-forward-owners.json',
+                     'automation/generate_canonical_source_contract.py', 'automation/apple-ticket-wallet-migration.json'):
+            self.assertIn('seat-delivery', selection.unit_owners(path, 'seat-checkout', CONTRACT))
 
     def test_mcp_source_does_not_invalidate_independent_sql_executors(self):
         independent={'seat-authorization','seat-payments','seat-orders','seat-delivery','seat-browser'}
