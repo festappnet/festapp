@@ -33,14 +33,17 @@ REVOKE ALL ON FUNCTION public.webmail_enqueue_incoming_push_internal(uuid,uuid) 
 
 CREATE OR REPLACE FUNCTION public.admit_webmail_push_internal(p_notification public.log_notifications)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE n public.log_notifications:=p_notification; settings mail.webmail_settings;
+DECLARE n public.log_notifications:=p_notification; delivery record;
  mailbox_id uuid:=(n.data->>'mailbox')::uuid; message_id uuid:=(n.data->>'message')::uuid;
 BEGIN
  IF n.abuse_admitted_at IS NULL OR n."to" IS DISTINCT FROM to_jsonb(n.user_id)
   OR n.created_at>statement_timestamp() OR n.created_at<statement_timestamp()-interval '1 hour' THEN
   RETURN '{"allowed":false,"discarded":true}'::jsonb;
  END IF;
- SELECT s.* INTO settings FROM mail.webmail_settings s
+ SELECT s.mobile_ios,s.mobile_android,
+  left(i.content->>'subject',240) AS notification_subject,
+  left(i.content->>'text',480) AS notification_text
+ INTO delivery FROM mail.webmail_settings s
  JOIN mail.webmail_boxes b ON b.organization=s.organization AND b.id=mailbox_id
  JOIN mail.webmail_members m ON m.mailbox=b.id AND m.actor=n.user_id AND m.notify
  JOIN mail.webmail_items i ON i.mailbox=b.id AND i.id=message_id
@@ -53,6 +56,7 @@ BEGIN
   RETURN '{"allowed":false}'::jsonb;
  END IF;
  RETURN to_jsonb(n)||jsonb_build_object(
-  'allowed',true,'mobile_ios',settings.mobile_ios,'mobile_android',settings.mobile_android);
+  'allowed',true,'mobile_ios',delivery.mobile_ios,'mobile_android',delivery.mobile_android,
+  'notification_subject',delivery.notification_subject,'notification_text',delivery.notification_text);
 END $$;
 REVOKE ALL ON FUNCTION public.admit_webmail_push_internal(public.log_notifications) FROM PUBLIC,anon,authenticated,service_role;

@@ -10,12 +10,20 @@ function supportsMail(version: unknown): boolean {
   return mismatch < 0 || numbers[mismatch] > minimumVersion[mismatch];
 }
 
+function preview(value: unknown, limit: number) {
+  if (typeof value !== "string") return "";
+  const chars = Array.from(value.replace(/[\p{Cs}\p{Cc}\u202A-\u202E\u2066-\u2069\s]+/gu, " ").trim());
+  return chars.length <= limit ? chars.join("") : chars.slice(0, limit - 1).join("").trimEnd() + "…";
+}
+
 export type WebmailDelivery = {
   id: string;
   organization: number;
   to: string;
   mobile_ios: boolean;
   mobile_android: boolean;
+  notification_subject?: string | null;
+  notification_text?: string | null;
   data: { kind: "webmail_incoming"; mailbox: string; message: string };
 };
 
@@ -58,13 +66,15 @@ export async function buildWebmailPush(
     )
     .map((device: { id: string }) => device.id))];
   if (!ids.length) return null;
+  const subject = preview(record.notification_subject, 80);
+  const excerpt = preview(record.notification_text, 120);
   return {
     app_id: appId,
     include_subscription_ids: ids,
     idempotency_key: record.id,
     ttl: 3600,
-    headings: { en: "Mail", cs: "Pošta" },
-    contents: { en: "You have new mail.", cs: "Přišla vám nová zpráva." },
+    headings: { en: subject || "Mail", cs: subject || "Pošta" },
+    contents: { en: excerpt || "You have new mail.", cs: excerpt || "Přišla vám nová zpráva." },
     data: {
       kind: "webmail_incoming",
       organization: record.organization,

@@ -4,7 +4,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  org bigint; person uuid; box uuid; first_box uuid; first_actor uuid; draft uuid:=gen_random_uuid();
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
- contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid;
+ contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -57,7 +57,7 @@ BEGIN
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
   inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
-   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','messageId','<hello@example.invalid>');
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>');
   msg:=public.webmail_receive(inbound);
   IF msg->>'mailboxId'<>box::text OR msg->>'duplicate'<>'false' OR public.webmail_receive(inbound)->>'duplicate'<>'true'
     OR public.webmail('list',params||'{"query":"reply"}')#>>'{0,labels,0}'<>'work' THEN RAISE EXCEPTION 'inbound routing'; END IF;
@@ -66,7 +66,9 @@ BEGIN
    WHERE organization=org AND occasion IS NULL AND "to"=to_jsonb(person)
     AND data=jsonb_build_object('kind','webmail_incoming','mailbox',box,'message',msg->>'id')
     AND heading='Pošta' AND content='Přišla vám nová zpráva.';
-   IF public.admit_notification_delivery_v1(push_id)->>'mobile_ios'<>'true' THEN RAISE EXCEPTION 'expected iOS push'; END IF;
+   push_delivery:=public.admit_notification_delivery_v1(push_id);
+   IF push_delivery->>'mobile_ios'<>'true' OR push_delivery->>'notification_subject'<>'Reply'
+    OR push_delivery->>'notification_text'<>'A short update' THEN RAISE EXCEPTION 'expected preview on authorized iOS push'; END IF;
    PERFORM public.webmail('settings',params||'{"notify":false}');
    IF public.admit_notification_delivery_v1(push_id)->>'discarded'<>'true' THEN RAISE EXCEPTION 'disabled mail preference was ignored'; END IF;
    PERFORM public.webmail('settings',params||'{"notify":true}');

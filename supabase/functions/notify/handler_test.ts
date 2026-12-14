@@ -60,7 +60,7 @@ Deno.test("unsigned push never reaches provider work",async()=>{
   await fixture(async(handle,calls)=>{assertEquals((await handle(request("wrong"))).status,401);assertEquals(calls.length,0);});
 });
 
-Deno.test("webmail pushes contain only the authorized target and reach supported native subscriptions", async () => {
+Deno.test("webmail pushes contain a bounded preview and reach only supported native subscriptions", async () => {
   const { buildWebmailPush } = await import("./webmailPush.ts");
   const user = "51000000-0000-4000-8000-000000000001";
   const subscription = "51000000-0000-4000-8000-000000000002";
@@ -71,7 +71,9 @@ Deno.test("webmail pushes contain only the authorized target and reach supported
     id: notification, organization: 8, to: user,
     mobile_ios: true, mobile_android: false,
     data: { kind: "webmail_incoming", mailbox, message } as const,
-    subject: "private subject",
+    notification_subject: "Program\r\nVelehradu",
+    notification_text: "První informace\n" + "ž".repeat(150),
+    content: "private whole message",
   };
   const supported = { id: subscription, app_id: app, type: "iOS", enabled: true, app_version: "0.20.729" };
   const fetchUser: typeof fetch = (input, init) => {
@@ -93,7 +95,11 @@ Deno.test("webmail pushes contain only the authorized target and reach supported
   assertEquals(payload.include_subscription_ids, [subscription]);
   assertEquals(payload.data, { ...admitted.data, organization: 8, recipient: user });
   assertEquals(payload.idempotency_key, notification);
-  assertEquals(JSON.stringify(payload).includes("private subject"), false);
+  assertEquals(payload.headings, { en: "Program Velehradu", cs: "Program Velehradu" });
+  assertEquals(payload.contents.cs.length, 120);
+  assertEquals(payload.contents.cs.startsWith("První informace "), true);
+  assertEquals(payload.contents.cs.endsWith("…"), true);
+  assertEquals(JSON.stringify(payload).includes("private whole message"), false);
   assertEquals(await buildWebmailPush(
     { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
   ), null);
