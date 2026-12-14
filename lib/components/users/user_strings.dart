@@ -10,6 +10,12 @@ class UserStrings {
     return '$fallback · ${name.substring(name.length - 6)}';
   }
   static String get passkeySignIn => 'FeatureUser.passkeySignIn'.tr();
+  static String get passkeyLast => 'FeatureUser.passkeyLast'.tr();
+  static String get passkeyOther => 'FeatureUser.passkeyOther'.tr();
+  static String get passkeyChooseAgain => 'FeatureUser.passkeyChooseAgain'.tr();
+  static String get passkeyRetry => 'FeatureUser.passkeyRetry'.tr(
+    namedArgs: {'appName': AppConfig.appName},
+  );
   static String get mfaVerifySecurityKey => 'FeatureUser.mfaVerifySecurityKey'.tr();
   static String get invitationQueued => 'FeatureUser.invitationQueued'.tr();
   static String get invitationSent => 'FeatureUser.invitationSent'.tr();

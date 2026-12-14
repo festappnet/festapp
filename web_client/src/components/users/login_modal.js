@@ -246,7 +246,12 @@ export class LoginModal extends HTMLElement {
         )}</p>`;
 
         const googleAction = this.googleEnabled ? `<button type="button" class="google-button" id="google-start" ${this.isLoading ? 'disabled' : ''}>${GOOGLE_G}<span>${this.isLoading ? CommonStrings.googleOpening : CommonStrings.googleContinue}</span></button><div class="auth-divider">${CommonStrings.emailAlternative}</div>` : '';
-        const passkeyAction = this.passkeyEnabled ? `<button type="button" class="btn-primary" id="passkey-start" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.passkeySignIn}</button>` : '';
+        const last = this.passkeyEnabled && this.currentView === 'login' && PasskeyService.lastPasskey();
+        const hasLast = last && last.compatible !== false;
+        const preferLast = last?.compatible === true;
+        const passkeyAction = this.passkeyEnabled ? `
+            <button type="button" class="btn-primary" id="passkey-start" ${preferLast ? 'data-last' : ''} ${this.isLoading ? 'disabled' : ''}>${preferLast ? CommonStrings.passkeyLast : CommonStrings.passkeySignIn}</button>
+            ${hasLast ? `<button type="button" class="btn-secondary" id="passkey-other" ${preferLast ? '' : 'data-last'} ${this.isLoading ? 'disabled' : ''}>${preferLast ? CommonStrings.passkeyOther : CommonStrings.passkeyLast}</button>` : ''}` : '';
         const feedback = this.googleError ? `<div class="auth-feedback" role="alert">${this._googleErrorText()}</div>` : '';
         if (this.currentView === 'google_completing') return `<h2>${CommonStrings.signIn}</h2><p role="status">${CommonStrings.googleCompleting}</p>`;
         if (this.currentView === 'account_recovery') return `<h2>${LocalizationService.tr('AccountSecurity.recoveryTitle')}</h2>`;
@@ -381,7 +386,9 @@ export class LoginModal extends HTMLElement {
 
         this.authContainer.querySelector('#google-start')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#google-restart')?.addEventListener('click', () => this._startGoogle());
-        this.authContainer.querySelector('#passkey-start')?.addEventListener('click', () => this._startPasskey());
+        for (const button of this.authContainer.querySelectorAll('#passkey-start, #passkey-other')) {
+            button.addEventListener('click', () => this._startPasskey(button.hasAttribute('data-last')));
+        }
         if (this.currentView === 'mfa') {
             const addOptions = (selector, factors, name) => {
                 const selection = this.authContainer.querySelector(selector);
@@ -482,7 +489,7 @@ export class LoginModal extends HTMLElement {
             submitBtn.textContent = loading ? CommonStrings.loading : this._getSubmitButtonLabel();
         }
 
-        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #webauthn-verify, #google-start');
+        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #passkey-other, #webauthn-verify, #google-start');
         inputs.forEach(input => input.disabled = loading);
     }
 
@@ -645,10 +652,10 @@ export class LoginModal extends HTMLElement {
         }
     }
 
-    async _startPasskey() {
+    async _startPasskey(useLastPasskey = false) {
         if (this.isLoading) return;
         await this._runCredentialPrompt(async signal => {
-            const result = await AuthService.loginWithPasskey(signal, this._verification);
+            const result = await AuthService.loginWithPasskey(signal, this._verification, { useLastPasskey });
             if (result?.verification) this._showVerification(result.verification);
             else {
                 this._verification = null;
@@ -695,8 +702,19 @@ export class LoginModal extends HTMLElement {
                 this._verification = null;
                 this._setView('login');
             }
-            const message = error.name === 'NotAllowedError'
-                ? CommonStrings.passkeyCancelled : CommonStrings.passkeyFailed;
+            if (error.message === 'passkey_choose_again' && this.currentView === 'login') {
+                const button = this.authContainer?.querySelector('#passkey-start');
+                if (button) {
+                    this.authContainer.querySelector('#passkey-other')?.remove();
+                    button.removeAttribute('data-last');
+                    button.textContent = CommonStrings.passkeySignIn;
+                }
+                ToastHelper.showError(CommonStrings.passkeyChooseAgain);
+                return;
+            }
+            const message = error.name === 'NotAllowedError' ? CommonStrings.passkeyCancelled
+                : ['passkey_verification_failed', 'passkey_account_mismatch'].includes(error.message)
+                    ? CommonStrings.passkeyRetry : CommonStrings.passkeyFailed;
             if (feedback?.isConnected) feedback.textContent = message;
             else ToastHelper.showError(message);
         } finally {
