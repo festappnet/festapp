@@ -19,6 +19,8 @@
   "attachments": "Attachments",
   "downloadAttachment": "Download",
   "downloadNamedAttachment": "Download {name}",
+  "fitImage": "Fit to window",
+  "searchingMessages": "Searching messages…",
   "previewLoading": "Loading attachment preview…",
   "previewUnavailable": "The attachment preview could not be displayed.",
   "previewUnsupported": "This format cannot be previewed in the browser. You can download the file.",

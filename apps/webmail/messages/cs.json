@@ -19,6 +19,8 @@
   "attachments": "Přílohy",
   "downloadAttachment": "Stáhnout",
   "downloadNamedAttachment": "Stáhnout {name}",
+  "fitImage": "Přizpůsobit",
+  "searchingMessages": "Hledám zprávy…",
   "previewLoading": "Načítám náhled přílohy…",
   "previewUnavailable": "Náhled přílohy se nepodařilo zobrazit.",
   "previewUnsupported": "Tento formát v prohlížeči otevřít nejde. Soubor si můžete stáhnout.",
