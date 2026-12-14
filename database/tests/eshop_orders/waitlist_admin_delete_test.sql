@@ -26,6 +26,7 @@ BEGIN
  INSERT INTO public.user_info(id,email_readonly) VALUES(actor,actor::text||'@example.invalid'),(stranger,stranger::text||'@example.invalid');
  INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(un,actor,true);
  INSERT INTO public.organization_users(organization,"user") VALUES(org,actor);
+ INSERT INTO eshop.external_services(type,unit,data) VALUES('FAKTUROID',un,'{}');
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
  -- Waiting and fully withdrawn tickets, under all legitimate delete roles.
  FOREACH role_name IN ARRAY ARRAY['manager','editor','organization_admin'] LOOP
@@ -33,6 +34,15 @@ BEGIN
   UPDATE public.organization_users SET is_admin=role_name='organization_admin' WHERE organization=org AND "user"=actor;
   fixture:=pg_temp.delete_fixture(f,oc,'waitlisted',CASE WHEN role_name='editor' THEN 'storno' ELSE 'waitlisted' END);
   oid:=(fixture->>'order')::bigint;tid:=(fixture->>'ticket')::bigint;cmd:=gen_random_uuid();
+  -- The administration opens the delete dialog only after reading invoice eligibility.
+  ASSERT public.get_order_deletion_context_v1(oid)='{"hasFakturoid":false}'::jsonb,
+    'Waitlist must open the ordinary delete dialog without offering invoice deletion';
+  BEGIN
+   PERFORM public.get_order_deletion_context_v1(oid,cmd);
+   RAISE EXCEPTION 'Waitlist invoice deletion was permitted';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'ORDER_HAS_WAITLIST_HISTORY' THEN RAISE;END IF;
+  END;
+  ASSERT NOT EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=oid),'Waitlist invoice preflight wrote a fence';
   response:=public.delete_order_client_sync_v1(oid,cmd);
   ASSERT (response->>'code')::int=200,'Waiting/withdrawn admin deletion rejected';
   ASSERT NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=oid),'Waiting order remains';
