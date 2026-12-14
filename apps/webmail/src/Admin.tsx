@@ -1,10 +1,13 @@
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { useEffect, useState, type FormEvent } from 'react';
-import { addresses, type AdminData, type MailApi, type Mailbox, type Organization, type Rule } from './api';
+import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization, type Rule } from './api';
 import { UserMailboxes } from './UserMailboxes';
 
-export function Admin({ api, organization, userId, change }: { api: MailApi; organization: Organization; userId: string; change: () => Promise<void> }) {
+export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
+  api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
+  noticeTenant?: LoginOrganization; noticeSender?: Mailbox;
+}) {
   const [data, setData] = useState<AdminData | null>(null);
   const [error, setError, reportError] = useNotice();
   const [busy, setBusy] = useState(false);
@@ -72,7 +75,7 @@ export function Admin({ api, organization, userId, change }: { api: MailApi; org
         {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setName(''); setAddress(''); setAliases(''); }}>{m.cancel()}</button>}</div>
     </form>
     {organization.enabled && <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data?.mailboxes ?? []}
-      onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
+      noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />}
   </section>;
 }
 

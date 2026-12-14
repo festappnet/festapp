@@ -25,6 +25,20 @@ try {
   if (timeZone) matchingHost[0].timeZone = new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
   else delete matchingHost[0].timeZone;
 
+  for (const [setting, key, host] of [
+    ['WEBMAIL_IOS_STORE_URL', 'iosStoreUrl', 'apps.apple.com'],
+    ['WEBMAIL_ANDROID_STORE_URL', 'androidStoreUrl', 'play.google.com'],
+  ]) {
+    const value = process.env[setting]?.trim();
+    if (!value) {
+      delete matchingHost[0][key];
+      continue;
+    }
+    const url = new URL(value);
+    if (url.origin !== 'https://' + host || url.username || url.password) throw new Error('Invalid app store URL');
+    matchingHost[0][key] = url.href;
+  }
+
   // Read the same generated colors used by Flutter administration, including its resolved light background.
   const theme = readFileSync(new URL('../../lib/theme_config.dart', import.meta.url), 'utf8');
   const roles = {

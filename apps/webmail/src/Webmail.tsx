@@ -426,7 +426,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     </aside>
     <main ref={workspace} className="workspace" tabIndex={0} inert={modalCompose || undefined}>
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
-      {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext} /> :
+      {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
+        noticeTenant={configuredOrganizations.find(({ id }) => id === organization.id)}
+        noticeSender={mailbox?.sendAs.length ? mailbox : mailboxes.find((item) => item.sendAs.length)} /> :
       view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} /> :
       !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1><p>{!context ? m.loading() : !organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>
         {context && organization?.enabled && !mailbox && (organization.admin
