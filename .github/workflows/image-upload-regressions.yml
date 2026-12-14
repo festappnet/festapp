@@ -70,11 +70,10 @@ jobs:
         name: Install pinned Deno
         if: steps.selection.outputs.deno == 'true'
         run: bash automation/ci/deno.sh
-      - &policy-run
-        name: Run canonical regression DAG
+      - name: Run canonical regression DAG
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 automation/ci/run.py lane ${{ github.job }}
+        run: python3 automation/ci/run.py lane server-policy
       - &policy-full
         name: All lane tests executed
         if: steps.selection.outputs.full == 'true'
@@ -115,7 +114,10 @@ jobs:
       - *policy-python-yaml
       - *policy-restore-deno
       - *policy-deno
-      - *policy-run
+      - name: Run canonical regression DAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation/ci/run.py lane backend-policy
       - *policy-full
       - *policy-mixed
       - *policy-coverage
