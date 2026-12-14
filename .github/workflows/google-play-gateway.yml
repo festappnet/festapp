@@ -73,6 +73,7 @@ jobs:
           PLAY_ALLOWED_REPOSITORY: ${{ secrets.PLAY_ALLOWED_REPOSITORY }}
           PLAY_REQUEST_PATH: ${{ runner.temp }}/play-request.json
           PLAY_REQUEST_SHA256: ${{ matrix.requestSha256 }}
+          PLAY_TENANT: ${{ matrix.tenant }}
           PLAY_OPERATION: ${{ matrix.operation }}
           PLAY_PACKAGE: ${{ matrix.packageName }}
           PLAY_REPORT_PATH: ${{ runner.temp }}/play-report.json
@@ -80,7 +81,18 @@ jobs:
         working-directory: automation/release/fastlane
         shell: bash
         run: bundle exec ruby ../google_play_gateway.rb
+      - name: Encrypt verified Play APKs and receipt
+        if: matrix.operation == 'app.download-apks'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          tar -cf play-apks.tar play-report.json play-apks/*.apk
+          jq -er '.apkArtifactPassphrase' play-request.json | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --symmetric --cipher-algo AES256 --output play-apks.tar.gpg play-apks.tar
       - name: Encrypt the full report
+        if: matrix.operation != 'app.download-apks'
         env:
           ARTIFACT_PASSPHRASE: ${{ secrets.ANDROID_ARTIFACT_PASSPHRASE }}
         shell: bash
@@ -94,13 +106,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: google-play-${{ matrix.tenant }}-${{ matrix.operation }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/play-report.json.gpg
+          path: ${{ runner.temp }}/${{ matrix.operation == 'app.download-apks' && 'play-apks.tar.gpg' || 'play-report.json.gpg' }}
           if-no-files-found: error
           retention-days: 30
       - name: Remove protected inputs
         if: always()
         shell: bash
         run: |
+          rm -f -- "$RUNNER_TEMP/play-apks.tar" "$RUNNER_TEMP/play-apks/"*.apk
           find "$RUNNER_TEMP" -maxdepth 1 -type f \( \
             -name 'play-request.json' -o \
             -name 'google-play.json' -o \

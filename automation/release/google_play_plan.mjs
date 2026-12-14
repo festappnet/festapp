@@ -13,6 +13,7 @@ if (!Array.isArray(requests) || requests.length < 1 || requests.length > 30) {
 const operations = new Set([
   'app.inspect',
   'app.signing-certificates',
+  'app.download-apks',
   'listing.update',
   'reviews.list',
   'review.reply',
@@ -30,6 +31,9 @@ const matrix = requests.map((request) => {
   if (packageName.toLowerCase() === 'fstapp.fstapp') throw new Error('Excluded Android package');
   if (!/^[A-Za-z][A-Za-z0-9_.]*$/.test(packageName)) throw new Error(`Invalid package: ${packageName}`);
   if (!/^[a-f0-9]{64}$/.test(requestSha256)) throw new Error(`Invalid request SHA-256 for ${tenant}`);
+  if (operation === 'app.download-apks' && (tenant !== 'absolventskyvelehrad' || packageName !== 'fstapp.AV25')) {
+    throw new Error('APK download requires the AV environment and package');
+  }
   const identity = `${tenant}|${operation}|${packageName}|${requestSha256}`;
   if (seen.has(identity)) throw new Error(`Duplicate request: ${identity}`);
   seen.add(identity);

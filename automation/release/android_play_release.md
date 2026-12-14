@@ -104,6 +104,18 @@ read-only Play APK signing certificate lookup (`app.signing-certificates` with
 the exact `versionCode`). The lookup returns public certificate hashes from the
 Play-generated APKs for that version.
 
+For isolated AV QA, `app.download-apks` accepts only tenant
+`absolventskyvelehrad` and package `fstapp.AV25`. The protected request contains
+`operation`, `packageName`, integer `versionCode`, `apkSigningCertificateSha256`
+and a fresh, private `apkArtifactPassphrase`. Use 64 lowercase hex characters
+for each of the last two fields. Keep the passphrase private until extraction.
+The gateway reads Play-generated binaries without creating an edit. It prefers
+the universal APK and otherwise selects one base-module variant for API 30,
+arm64-v8a, density 280 and English/Czech. It verifies the signature, package,
+version and split IDs before encrypting `play-report.json` and `play-apks/*.apk`
+together as `play-apks.tar.gpg`. Before sideloading, check the receipt against
+the requested package, version, certificate and every APK hash.
+
 The dispatch input contains only tenant, package, operation and the SHA-256 of
 the full request. The full request is supplied through the protected
 environment secret `PLAY_OPERATION_REQUEST_JSON`, keeping review text and
