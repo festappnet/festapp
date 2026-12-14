@@ -2,8 +2,11 @@
 """Generate browser brand adapters from the selected tenant's source artwork."""
 import argparse
 import base64
+import hashlib
+import json
 from pathlib import Path
 import struct
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
 parser = argparse.ArgumentParser()
@@ -11,6 +14,7 @@ for flag in ('root', 'logo', 'dark-logo', 'loading-style'):
     parser.add_argument('--' + flag, required=True)
 for flag in ('animation', 'dark-animation', 'icon-dir'):
     parser.add_argument('--' + flag, default='')
+parser.add_argument('--version-pwa-icons', action='store_true')
 args = parser.parse_args()
 root = Path(args.root)
 
@@ -87,3 +91,32 @@ for target, data in outputs.items():
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or path.read_bytes() != data:
         path.write_bytes(data)
+
+# A fresh icon URL stops Chrome reusing the previous install artwork when a
+# tenant changes the PNGs. Leave the PWA identity and non-brand URLs alone.
+pwa_icons = {'/android-chrome-192x192.png', '/android-chrome-512x512.png'}
+cache_key = 'festapp-icon'
+for target in ('web/site.webmanifest', 'web_client/public/site.webmanifest'):
+    manifest_path = root / target
+    if not manifest_path.is_file():
+        continue
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    changed = False
+    for icon in manifest.get('icons', []):
+        src = urlsplit(icon['src'])
+        if src.scheme or src.netloc or src.path not in pwa_icons:
+            continue
+        original_query = parse_qsl(src.query, keep_blank_values=True)
+        query = [(key, value) for key, value in original_query if key != cache_key]
+        if args.version_pwa_icons:
+            image = root / 'web' / src.path.lstrip('/')
+            version = hashlib.sha256(image.read_bytes()).hexdigest()[:12]
+            query.append((cache_key, version))
+        elif query == original_query:
+            continue
+        revised = urlunsplit(src._replace(query=urlencode(query)))
+        if revised != icon['src']:
+            icon['src'] = revised
+            changed = True
+    if changed:
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
