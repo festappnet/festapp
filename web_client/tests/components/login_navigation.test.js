@@ -321,6 +321,9 @@ test('web passkey sign-in exchanges its PKCE verifier and refreshes the saved la
     const channel = { clientId: 'fixture', organization: 1, redirectUri: 'https://app.test/google-auth' };
     const { AppConfig } = await import('../../src/app_config.js');
     channel.organization = AppConfig.organization;
+    const originalAppName = AppConfig.appName;
+    AppConfig.appName = 'Absolventský Velehrad';
+    t.after(() => { AppConfig.appName = originalAppName; });
     const user = { id: 'actor', email: `${channel.organization}+name+tag@example.com` };
     const tokens = { access_token: 'fixture-access', refresh_token: 'fixture-refresh' };
     let session = null;
@@ -364,7 +367,9 @@ test('web passkey sign-in exchanges its PKCE verifier and refreshes the saved la
     await AuthService.loginWithPasskey();
     assert.deepEqual(calls.map(call => call.stage), ['options', 'verify', 'exchange', 'ready', 'label']);
     assert.deepEqual(signalDetails.mock.calls.map(call => call.arguments), [[{
-        rpId: 'app.test', userId: 'YWN0b3I', name: 'name+tag@example.com', displayName: 'name+tag@example.com',
+        rpId: 'app.test', userId: 'YWN0b3I',
+        name: 'Absolventský Velehrad · name+tag@example.com',
+        displayName: 'Absolventský Velehrad · name+tag@example.com',
     }]]);
     const { body } = calls[2];
     assert.equal(body.code, code);

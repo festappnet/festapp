@@ -5,7 +5,6 @@ import { LocalizationService } from '../../services/localization_service.js';
 import { PasskeyService } from '../../services/passkey_service.js';
 import { CommonStrings } from '../shared/common_strings.js';
 import { passwordVisibilityIcon, togglePasswordVisibility } from '../shared/password_visibility.js';
-import { displayAuthEmail } from '../../logic/email_address.js';
 
 const text = (key, args) => LocalizationService.tr(`AccountSecurity.${key}`, args);
 const typeOf = factor => factor.factor_type;
@@ -136,8 +135,8 @@ export class AccountSecurityPanel {
             const request = path => `festapp/passkey/registration/${path}`;
             const options = await PasskeyService.request(request('options'), { receipt }, settings);
             const { user } = options.options;
-            const name = displayAuthEmail(user.name, this.organization);
-            const displayName = displayAuthEmail(user.displayName, this.organization);
+            const name = PasskeyService.accountLabel(user.name, this.organization);
+            const displayName = PasskeyService.accountLabel(user.displayName, this.organization);
             try {
                 const credential = await PasskeyService.creation({
                     ...options.options,
@@ -150,11 +149,9 @@ export class AccountSecurityPanel {
                 signal?.throwIfAborted();
                 if (error.name === 'InvalidStateError' || error.message === 'webauthn_credential_exists') {
                     await this.session(session);
-                    if (name !== user.name || displayName !== user.displayName) {
-                        void PasskeyService.signalUserDetails({
-                            rpId: options.options.rp.id, userId: user.id, name, displayName,
-                        });
-                    }
+                    void PasskeyService.signalUserDetails({
+                        rpId: options.options.rp.id, userId: user.id, name, displayName,
+                    });
                     this.notice = text('passkeyAlreadyRegistered');
                     await this.load(session).catch(() => {});
                     return;

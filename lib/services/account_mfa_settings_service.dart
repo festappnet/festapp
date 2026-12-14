@@ -517,12 +517,14 @@ class AccountMfaSettingsService {
     );
     final creation = Map<String, Object?>.from(options['options'] as Map);
     final user = Map<String, Object?>.from(creation['user'] as Map);
+    String accountLabel(String value) =>
+        '${AppConfig.appName} · ${AppConfig.removeUserPrefix(value)}';
     final credential = await createWebAuthnCredential({
       ...creation,
       'user': {
         ...user,
-        'name': AppConfig.removeUserPrefix(user['name'] as String),
-        'displayName': AppConfig.removeUserPrefix(user['displayName'] as String),
+        'name': accountLabel(user['name'] as String),
+        'displayName': accountLabel(user['displayName'] as String),
       },
     });
     await _request(

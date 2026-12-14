@@ -1,4 +1,5 @@
 import { AppConfig } from '../app_config.js';
+import { displayAuthEmail } from '../logic/email_address.js';
 import { SupabaseService } from './supabase_service.js';
 
 const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -7,6 +8,10 @@ const decode = value => Uint8Array.from(atob(value.replaceAll('-', '+').replaceA
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 
 export class PasskeyService {
+    static accountLabel(value, organization) {
+        return `${AppConfig.appName} · ${displayAuthEmail(value, organization)}`;
+    }
+
     static credentialSupport() {
         return Boolean(globalThis.isSecureContext && globalThis.PublicKeyCredential && globalThis.navigator?.credentials?.get);
     }
