@@ -144,6 +144,99 @@ const optionEntrypoints = [
   "prepare-ticket-batch-document",
 ];
 
+Deno.test("checkout QR uses the saved form message from order details", async () => {
+  const title = "Žďárský ples";
+  const buyer = { name: "Jana", surname: "Malá" };
+  const payment = {
+    id: 8,
+    payment_method: "bank",
+    amount: 490,
+    deposit_amount: 150,
+    currency_code: "CZK",
+    variable_symbol: "123456789",
+    account_number: "CZ6508000000192000145399",
+  };
+  const originalFetch = globalThis.fetch;
+  let messageType = "occasion_title";
+  let detailReads = 0;
+  globalThis.fetch = (input, _init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    assertEquals(url.origin, "https://edge-test.invalid");
+    switch (url.pathname) {
+      case "/rest/v1/rpc/create_ticket_order_client_sync_v1":
+        return Promise.resolve(Response.json({
+          data: {
+            code: 200,
+            order: {
+              id: 7,
+              order_symbol: "1A2C3E4F5G",
+              data: buyer,
+              occasion: { id: 11, title, organization: 3 },
+              payment_info: payment,
+            },
+          },
+        }));
+      case "/rest/v1/rpc/get_order_details_for_email":
+        detailReads++;
+        return Promise.resolve(Response.json({
+          code: 200,
+          data: {
+            order: { id: 7, data: buyer },
+            occasion: { title, locale: "cs" },
+            form_data: { payment_message: { type: messageType } },
+            payment_info: {
+              ...payment,
+              collectionAction: { method: "bank", purpose: "collect_payment", allowed: true },
+            },
+          },
+        }));
+      case "/rest/v1/rpc/get_external_services":
+        return Promise.resolve(Response.json([]));
+      case "/rest/v1/rpc/get_order_email_overview_source_v1":
+        return Promise.resolve(Response.json(null));
+      case "/rest/v1/rpc/create_email_confirmation_receipt":
+        return Promise.resolve(Response.json(false));
+      default:
+        throw new Error(`Unexpected fixture request: ${url.pathname}`);
+    }
+  };
+  try {
+    const handler = await loadHandler("send-ticket-order");
+    for (const [type, message] of [
+      ["occasion_title", title],
+      ["none", null],
+      ["name_surname", "Jana Malá"],
+    ] as const) {
+      messageType = type;
+      for (const artwork of [true, false]) {
+        const response = await handler(new Request("https://edge-test.invalid", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderDetails: { lang: "cs" },
+            commandId: crypto.randomUUID(),
+            clientId: crypto.randomUUID(),
+            paymentQrArtwork: artwork,
+          }),
+        }));
+        assertEquals(response.status, 200);
+        const result = await response.json();
+        assertEquals(result.code, 200);
+        const qr = result.payment_qr;
+        assertExists(qr);
+        const field = qr.payload.match(/(?:^|\*)MSG:([^*]+)/)?.[1];
+        assertEquals(field ? decodeURIComponent(field) : null, message);
+        assertEquals(qr.amount, 150);
+        assertEquals(qr.reference, "123456789");
+        assertEquals(Boolean(qr.png_base64), artwork);
+      }
+    }
+    assertEquals(detailReads, 6);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 Deno.test("send-ticket-order rejects invalid JSON bodies before order or provider work", async () => {
   const handler = await loadHandler("send-ticket-order");
   const originalFetch = globalThis.fetch;
