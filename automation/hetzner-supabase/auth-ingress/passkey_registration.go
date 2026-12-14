@@ -28,7 +28,12 @@ func (store *channelStore) passkeyRegistration(w http.ResponseWriter, r *http.Re
 	if verify && !requireWebAuthnCredential(w, input.Credential, true, origin) {
 		return
 	}
-	actor := store.registrationActor(w, r, nil, false)
+	var organization *int64
+	if store.avPasskeyOrigin(origin) {
+		av := avPasskeyOrganization
+		organization = &av
+	}
+	actor := store.registrationActor(w, r, organization, false)
 	if actor == nil {
 		return
 	}
@@ -64,7 +69,11 @@ func (store *channelStore) passkeyRegistration(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	status, body := store.providerPOST(r, "/passkeys/registration/"+operation, payload)
+	var org int64
+	if organization != nil {
+		org = *organization
+	}
+	status, body := store.passkeyProviderPOST(r, org, origin, "/passkeys/registration/"+operation, payload)
 	if status == 0 || status >= 500 {
 		authError(w, http.StatusBadGateway, "passkey_registration_unavailable")
 		return
