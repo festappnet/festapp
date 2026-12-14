@@ -57,15 +57,9 @@ export async function claimTicketOrderIdentity(endpoint, payload, principal, sto
     if (saved && saved.principal !== actor) throw new Error('PAYMENT_RECOVERY_PRINCIPAL_CHANGED');
     if (saved && guestCheckout && saved.guestCheckout !== true) throw new Error('PAYMENT_RECOVERY_REQUIRED');
     if (!saved) {
-        if (requirePending || storage.getItem('client_command_pending:ticket_order')) throw new Error('PAYMENT_RECOVERY_REQUIRED');
-        // Old hashed keys cannot be tied back to a cart once the old consent is
-        // gone. Require recovery for the same buyer instead of risking a replay
-        // under a new command. Orders using the stable key are unaffected.
-        const unknownLegacy = storage.keys(pendingOrderPrefix).some(pendingKey => {
-            const pending = readPendingOrder(storage, pendingKey);
-            return pending && pending.consentIndependent !== true && (pending.principal ?? null) === actor;
-        });
-        if (unknownLegacy) throw new Error('PAYMENT_RECOVERY_REQUIRED');
+        if (requirePending) throw new Error('PAYMENT_RECOVERY_REQUIRED');
+        // A new checkout may proceed when no existing record matches this purchase.
+        // Leave unmatched legacy records available for an exact retry.
         saved = { commandId: randomUuid(), clientId: randomUuid(), principal: actor, consentIndependent: true };
         if (guestCheckout) saved.guestCheckout = true;
         if (checkoutOrigin !== undefined) saved.checkoutOrigin = checkoutOrigin;
