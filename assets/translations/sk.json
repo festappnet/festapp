@@ -4132,7 +4132,7 @@
     "assignRequired": "Na priradenie miest potrebujete oprávnenie na čítanie aj úpravu objednávok.",
     "choosePlan": "Vyberte plán",
     "repairPlan": "Plán je potrebné opraviť pred priradením existujúcich vstupeniek. Otvorte a uložte ho v podporovanom editore.",
-    "no_source": "Pred nastavením miest vytvorte prihlasovací formulár.",
+    "no_source": "Prepojte formulár s plánikom alebo priraďte miestam či zóne produkt z ponuky formulára.",
     "loading": "Načítavanie prihlášok",
     "committing": "Ukladanie skontrolovaných priradení",
     "recovering": "Overovanie predchádzajúceho výsledku. Neodosielajte ďalšie priradenie.",

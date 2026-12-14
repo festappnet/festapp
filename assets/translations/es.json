@@ -5772,7 +5772,7 @@
     "assignRequired": "Necesitas permisos de lectura y escritura de pedidos para asignar asientos.",
     "choosePlan": "Elige un plano de asientos",
     "repairPlan": "Hay que reparar este plano antes de asignar asientos a las inscripciones existentes. Ábrelo y guárdalo con el editor de planos compatible.",
-    "no_source": "Crea un formulario de inscripción antes de configurar las inscripciones existentes.",
+    "no_source": "Vincule un formulario al plano o asigne un producto del formulario a los asientos o a una zona.",
     "loading": "Cargando la asignación de asientos",
     "committing": "Guardando las asignaciones revisadas",
     "recovering": "Recuperando el resultado anterior. No envíes otra asignación.",

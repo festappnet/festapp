@@ -295,7 +295,10 @@ remain the only public sales gate. There is no separate plan publication action,
 publication state, or activation command.
 
 Existing admissions are projected from saved plan associations, current admission offers and actual placements
-through `seating_admissions_internal(blueprint_id)`. `eshop.spots.order_product_ticket` remains
+through `seating_admissions_internal(blueprint_id)`. A sole plan does not bind unrelated forms.
+On an unlinked source form, only matching admissions and recorded placements participate,
+alongside the form's waiting and offered entries. Explicit links retain missing product
+coverage warnings. `eshop.spots.order_product_ticket` remains
 the sole physical placement authority. The worklist includes unpaid admissions
 and accepted offers; waiting/offered tickets stay distinct. The plan summary is hidden
 when no unassigned or blocked admissions remain, including with a waitlist. Exact item-to-seat

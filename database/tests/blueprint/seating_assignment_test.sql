@@ -109,6 +109,10 @@ BEGIN
  r:=public.get_blueprint_seating_context(tr)->'data';
  PERFORM public.assert_eq((r#>>'{counts,standing}')::int,1,'existing PIC allocation is standing coverage');
  RESET ROLE;
+ UPDATE public.forms SET blueprint=NULL WHERE id=(f->>'form')::bigint;
+ UPDATE public.form_fields SET is_hidden=true WHERE form=(f->>'form')::bigint AND type='product_type';
+ PERFORM public.assert_true(EXISTS(SELECT 1 FROM public.blueprint_seating_sources_internal(tr) WHERE form_id=(f->>'form')::bigint),
+   'unique product and inventory context retain a legacy standing placement after retiring the offer');
  UPDATE eshop.tickets SET state='used' WHERE id=(f#>>'{mappings,0,ticketId}')::bigint;
  SET LOCAL ROLE authenticated;
  r:=public.get_blueprint_seating_context(tr)->'data';
