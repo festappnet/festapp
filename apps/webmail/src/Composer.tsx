@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { mailStorage } from './mobileFestapp';
+import { openDraftRecoverySlot } from './draftRecoverySlot';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
@@ -45,7 +46,12 @@ export function recoveryKey(userId: string, mailboxId: string, id: string) {
 }
 
 function readRecovery(key: string) {
-  try { return JSON.parse(mailStorage().getItem(key) || 'null') as Recovery | null; }
+  try { return parseRecovery(mailStorage().getItem(key)); }
+  catch { return null; }
+}
+
+function parseRecovery(raw: string | null) {
+  try { return JSON.parse(raw || 'null') as Recovery | null; }
   catch { return null; }
 }
 
@@ -67,8 +73,8 @@ export function clearRecoveries(userId: string) {
 }
 
 export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
-  const key = recoveryKey(userId, mailbox.id, initial.id);
-  const [restored] = useState(() => readRecovery(key));
+  const [recovery] = useState(() => openDraftRecoverySlot(recoveryKey(userId, mailbox.id, initial.id)));
+  const [restored] = useState(() => parseRecovery(recovery.initial));
   const [draft, setDraft] = useState<Message>(() => {
     if (!restored) return initial;
     const { discardRevision: _discardRevision, ...message } = restored;
@@ -151,10 +157,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
 
+  function backup(snapshot: Recovery) {
+    if (!recovery.write(JSON.stringify(snapshot))) throw new MailError(m.backupFailed);
+  }
+
   useLayoutEffect(() => {
     mounted.current = true;
     if (initialWork && !restored) {
-      try { mailStorage().setItem(key, JSON.stringify(latest.current)); }
+      try { backup(latest.current); }
       catch { setError(m.backupFailed); }
     }
     return () => { mounted.current = false; };
@@ -178,7 +188,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     const next = { ...latest.current, ...partial, revision: revision.current };
     latest.current = next;
     dirty.current = true;
-    try { mailStorage().setItem(key, JSON.stringify(next)); }
+    try { backup(next); }
     catch { setError(m.backupFailed); }
     setDraft(next);
     setStatus(m.pendingSave);
@@ -353,10 +363,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       markPersisted();
       if (latest.current === snapshot) {
         dirty.current = false;
-        try { mailStorage().removeItem(key); } catch { /* The server has saved the draft. */ }
+        try { recovery.clear(); } catch { /* The server has saved the draft. */ }
         setStatus(m.saved);
       } else {
-        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { backup({ ...latest.current, revision: revision.current }); }
         catch { /* The editor retains the pending changes. */ }
         setStatus(m.pendingSave);
       }
@@ -414,7 +424,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       await api.call('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
-      try { mailStorage().removeItem(key); } catch { /* The send is durable. */ }
+      try { recovery.clear(); } catch { /* The send is durable. */ }
       close();
     } catch (reason) { reportError(reason); }
     finally { terminal.current = null; setSending(false); }
@@ -444,7 +454,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         setRecipientIssues({});
         if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
-        try { mailStorage().removeItem(key); } catch { /* The server version is available. */ }
+        try { recovery.clear(); } catch { /* The server version is available. */ }
         const server = splitReply(conflict);
         setParts(server);
         editor?.commands.setContent(server.body.html ? mailMarkup(server.body.html, imagePreviews.current, false) : textMarkup(server.body.text), { emitUpdate: false });
@@ -490,7 +500,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (pending.current) await pending.current;
       if (!isActive()) return;
       if (!attemptedSave.current) {
-        mailStorage().removeItem(key);
+        recovery.clear();
         close();
         return;
       }
@@ -500,7 +510,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         if (!isActive()) return;
         const expected = revision.current;
         if (expected < 1) throw new MailError(m.changesPending);
-        mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: expected, discardRevision: expected }));
+        backup({ ...latest.current, revision: expected, discardRevision: expected });
         discardRevision.current = expected;
       }
       const result = await api.call<{ ok: true } | Conflict>('discard_draft', {
@@ -515,12 +525,12 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         dirty.current = true;
         setStatus(m.draftChanged);
         setError(m.chooseDraft);
-        try { mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current })); }
+        try { backup({ ...latest.current, revision: revision.current }); }
         catch { /* The editor retains the recovery in memory. */ }
         return;
       }
       dirty.current = false;
-      try { mailStorage().removeItem(key); } catch { /* The server has moved the draft durably. */ }
+      try { recovery.clear(); } catch { /* The server has moved the draft durably. */ }
       close();
     } catch (reason) {
       if (!isActive()) return;
@@ -528,8 +538,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         discardRevision.current = null;
         setDiscardUncertain(false);
         try {
-          if (dirty.current) mailStorage().setItem(key, JSON.stringify({ ...latest.current, revision: revision.current }));
-          else mailStorage().removeItem(key);
+          if (dirty.current) backup({ ...latest.current, revision: revision.current });
+          else recovery.clear();
         } catch { /* The editor retains the recovery in memory. */ }
         reportError(reason);
       } else if (discardRevision.current !== null) {
@@ -690,7 +700,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       <button type="button" onClick={() => {
         if (!finishRecipientQueries()) return;
         void saveCopy(latest.current).then(() => {
-          if (isActive()) { mailStorage().removeItem(key); close(); }
+          if (isActive()) { recovery.clear(); close(); }
         }).catch((reason) => reportError(reason));
       }}>{m.saveNewDraft()}</button></div>}
     {conflict && !missingDraft && <div role="alert" className="notice">{m.draftConflict()}
