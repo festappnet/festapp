@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extend the pinned passkey relying party with reviewed web and AV Android origins."""
+"""Configure reviewed origins or the display name for the pinned passkey relying party."""
 
 import argparse
 import base64
@@ -28,6 +28,9 @@ PREVIOUS_ORIGINS = ('https://hvezdamorska.festapp.net', 'https://app.absolventsk
 ORIGINS = (*PREVIOUS_ORIGINS, 'https://mail.absolventskyvelehrad.cz')
 SETTING = 'FESTAPP_PASSKEY_RP_ORIGINS'
 AUTH_SETTING = 'GOTRUE_WEBAUTHN_RP_ORIGINS'
+DISPLAY_NAME_SETTING = 'FESTAPP_PASSKEY_RP_DISPLAY_NAME'
+AUTH_DISPLAY_NAME_SETTING = 'GOTRUE_WEBAUTHN_RP_DISPLAY_NAME'
+DISPLAY_NAME = 'Festapp'
 AUTH_CONTAINER = 'supabase-auth'
 ANDROID_PACKAGE = 'fstapp.AV25'
 ANDROID_RELATION = 'delegate_permission/common.get_login_creds'
@@ -46,6 +49,19 @@ def planned_env(original, android_digest=None):
         valid_current += (updated,)
     guard.require(current in valid_current, 'The installed passkey origins differ from the reviewed scope.')
     return re.sub(r'^' + SETTING + r'=.*$', SETTING + '=' + updated, original, flags=re.M), updated
+
+
+def planned_display_name_env(original):
+    pattern = r'^' + DISPLAY_NAME_SETTING + r'=(.*)$'
+    names = re.findall(pattern, original, re.M)
+    guard.require(len(names) <= 1, 'Expected at most one passkey display name setting.')
+    if not names:
+        return original
+    current = names[0].strip().strip('"\'')
+    guard.require(current in (RP_ID, DISPLAY_NAME), 'Unexpected installed passkey display name.')
+    if current == DISPLAY_NAME:
+        return original
+    return re.sub(pattern, DISPLAY_NAME_SETTING + '=' + DISPLAY_NAME, original, flags=re.M)
 
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
@@ -122,7 +138,7 @@ def probe_auth(container):
     raise RuntimeError('Canonical Auth did not pass its health probe.')
 
 
-def run(apply, android_digest=None):
+def run(apply, android_digest=None, display_name_only=False):
     guard.require(os.geteuid() == 0 and os.uname().nodename.split('.')[0] == guard.HOST, 'Wrong runtime identity.')
     env_path = guard.ROOT / '.env'
     with (guard.ROOT / '.festapp-runtime-upgrade.lock').open('a') as lock:
@@ -130,7 +146,12 @@ def run(apply, android_digest=None):
         metadata = env_path.stat()
         guard.require(metadata.st_uid == 0 and metadata.st_mode & 0o077 == 0, 'Production environment must be private.')
         original = env_path.read_text()
-        updated, origins = planned_env(original, android_digest)
+        if display_name_only:
+            updated = planned_display_name_env(original)
+            setting, value = AUTH_DISPLAY_NAME_SETTING, DISPLAY_NAME
+        else:
+            updated, value = planned_env(original, android_digest)
+            setting = AUTH_SETTING
         files, environment = guard.compose_inputs(original, os.environ)
         compose = ['docker', 'compose', '--env-file', str(env_path)]
         for file in files:
@@ -141,7 +162,7 @@ def run(apply, android_digest=None):
         verify_container(before, container)
         guard.require(guard.sql("SELECT current_database() = '" + guard.DATABASE + "'") == 't', 'Wrong runtime database.')
         expected = copy.deepcopy(before)
-        expected['services']['auth']['environment'][AUTH_SETTING] = origins
+        expected['services']['auth']['environment'][setting] = value
         with tempfile.TemporaryDirectory(prefix='.passkey-auth-render-', dir=guard.ROOT) as render_dir:
             render_env = Path(render_dir) / '.env'
             render_env.write_text(updated)
@@ -152,7 +173,8 @@ def run(apply, android_digest=None):
             print('Auth configuration verified.' if original == updated else 'Auth preflight passed. No changes applied.')
             return
 
-        verify_discovery()
+        if not display_name_only:
+            verify_discovery()
         if android_digest is not None:
             verify_android_association(android_digest)
         guard.require(guard.sql("SELECT paused AND NOT EXISTS (SELECT FROM public.email_messages "
@@ -187,19 +209,21 @@ def run(apply, android_digest=None):
             except Exception:
                 raise RuntimeError('Auth rollback needs operator recovery. Email remains paused.') from None
             raise RuntimeError('Auth configuration was restored. Email remains paused.') from None
-        print('Auth origins updated and health verified. Email remains paused.')
+        print(f'{setting} updated and Auth health verified. Email remains paused.')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--av-android-signing-sha256', help='64 hexadecimal digits from the Play-generated AV APK certificate')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--av-android-signing-sha256', help='64 hexadecimal digits from the Play-generated AV APK certificate')
+    mode.add_argument('--display-name-festapp', action='store_true', help='Set only the relying party display name to Festapp')
     args = parser.parse_args()
     digest = args.av_android_signing_sha256
     if digest is not None and not re.fullmatch(r'[0-9a-fA-F]{64}', digest):
         parser.error('Expected an exact SHA-256 certificate digest in hexadecimal.')
     try:
-        run(args.apply, bytes.fromhex(digest) if digest is not None else None)
+        run(args.apply, bytes.fromhex(digest) if digest is not None else None, args.display_name_festapp)
     except RuntimeError as error:
         raise SystemExit(str(error)) from None
     except Exception:
