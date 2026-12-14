@@ -6,7 +6,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
@@ -221,8 +221,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       const recovery = readDraftRecovery(userId, owner.id, saved.id);
       try {
         const draft = await api.call<Message | null>('get', { mailboxId: owner.id, id: saved.id }, controller.signal);
-        if (draft && draft.mailboxId === owner.id && draft.id === saved.id &&
-          draft.folder === 'drafts' && draft.status === 'draft' && !draft.archivedSource) return window(draft);
+        if (draft && isEditableDraft(draft) && draft.mailboxId === owner.id && draft.id === saved.id) return window(draft);
         if (draft) return;
         throw new MissingMailMessage();
       } catch (reason) {

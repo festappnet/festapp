@@ -8,7 +8,7 @@ import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
+import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
 import { RecipientInput } from './RecipientInput';
@@ -355,7 +355,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (!isActive()) return;
       if ('conflict' in result) {
         setConflict(result.current);
-        setMissingDraft(!result.current || result.current.status !== 'draft');
+        setMissingDraft(!isEditableDraft(result.current));
         setStatus(m.draftChanged);
         throw new MailError(m.chooseDraft);
       }
@@ -529,7 +529,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if ('conflict' in result) {
         discardRevision.current = null;
         setDiscardUncertain(false);
-        setMissingDraft(!result.current || result.current.status !== 'draft' || result.current.folder !== 'drafts');
+        setMissingDraft(!isEditableDraft(result.current));
         setConflict(result.current);
         dirty.current = true;
         setStatus(m.draftChanged);
