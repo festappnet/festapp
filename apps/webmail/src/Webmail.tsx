@@ -11,15 +11,15 @@ import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Comp
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, textMarkup } from './markup';
-import { MessageHeader, ReaderToolbar } from './ReaderActions';
+import { MessageHeader, ReaderToolbar, ReplyActions } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
 import { festappSession } from './festappSession';
 import { mailTheme } from './theme';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
-import { changeDraftMode, clearDraftWorkspace, draftKey, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
-  readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type SavedDraftWindow } from './draftWindows';
+import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
+  readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
@@ -112,6 +112,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const linkedArticle = useRef<HTMLElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
+  const inlineSlot = useRef<HTMLDivElement>(null);
+  const replyBar = useRef<HTMLDivElement>(null);
   const draftTray = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const foldersButton = useRef<HTMLButtonElement>(null);
@@ -128,7 +130,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   // A result owns its reader and replies, without replacing the saved folder.
   const readerMailbox = globalSearch && thread.length ? byId.get(thread[0].mailboxId) : mailbox;
   const readerMailboxId = readerMailbox?.id;
-  const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId);
+  const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId &&
+    !(item.folder === 'drafts' && item.status === 'draft' && !item.archivedSource));
   const readerOpen = mailboxThread.length > 0;
   useLayoutEffect(() => {
     if (thread.length && !readerOpen) { setThread([]); setSelected(''); }
@@ -190,9 +193,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   ));
   const composerMailboxId = byId.has(draftOwner) && drafts.some(({ initial }) => initial.mailboxId === draftOwner)
     ? draftOwner : mailbox?.id;
-  const activeWindow = drafts.find(({ initial, mode }) => initial.mailboxId === composerMailboxId && mode !== 'minimized');
+  const placedDrafts = drafts.map((draft) => ({ ...draft, ...draftPlacement(draft, view === 'mail' ? mailboxThread : []) }));
+  const activeWindow = placedDrafts.find(({ initial, mode }) => initial.mailboxId === composerMailboxId && mode !== 'minimized');
   const modalCompose = Boolean(activeWindow && authorizedDrafts?.some(({ id }) => id === activeWindow.initial.mailboxId)
-    && (mobile || activeWindow.mode === 'expanded'));
+    && activeWindow.mode !== 'inline' && (mobile || activeWindow.mode === 'expanded'));
   const activeKey = activeWindow ? draftKey(activeWindow.initial) : '';
   const modalTitleId = useId();
   const inboxUnreadId = useId();
@@ -213,7 +217,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     async function restore(saved: SavedDraftWindow): Promise<DraftWindow | undefined> {
       const owner = available.find(({ id }) => id === saved.mailboxId);
       if (!owner) return;
-      const window = (initial: Message, blank = false) => ({ initial, mode: saved.mode, restoreMode: saved.restoreMode, blank });
+      const window = (initial: Message, blank = false) => ({ initial, mode: saved.mode, restoreMode: saved.restoreMode, replyAction: saved.replyAction, blank });
       const recovery = readDraftRecovery(userId, owner.id, saved.id);
       try {
         const draft = await api.call<Message | null>('get', { mailboxId: owner.id, id: saved.id }, controller.signal);
@@ -491,14 +495,24 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     workspace.current?.scrollTo(0, 0);
     setPage(next); setThread([]); setSelected(''); setChecked([]);
   }
-  function compose(initial: Message) {
+  function compose(initial: Message, replyAction?: ReplyAction) {
     if (drafts.length >= MAX_DRAFT_WINDOWS && !drafts.some((window) => draftKey(window.initial) === draftKey(initial))) {
       const owner = authorizedDrafts?.find(({ id }) => id === drafts[0]?.initial.mailboxId);
       setError(() => m.tooManyDraftWindows({ mailbox: owner?.name || m.mailbox() }));
       return;
     }
     setDraftOwner(initial.mailboxId);
-    setDrafts((current) => openDraftWindow(current, initial));
+    setDrafts((current) => openDraftWindow(current, initial, replyAction));
+  }
+  function replyTo(owner: Mailbox, mail: Message, mode: ReplyAction) {
+    const existing = drafts.find(({ initial, replyAction }) => replyAction === mode &&
+      initial.mailboxId === owner.id && initial.replyToId === mail.id);
+    compose(existing?.initial ?? replyDraft(owner, mail, mode), mode);
+    if (existing && existing.mode !== 'minimized') {
+      const slot = existing.mode === 'inline' ? inlineSlot.current : draftTray.current;
+      if (existing.mode === 'inline') slot?.scrollIntoView({ block: 'nearest' });
+      slot?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) .tiptap')?.focus();
+    }
   }
   function changeFilters(next: MessageFilterState) { setFilters(next); changePage(0); }
   function searchMail(event: FormEvent) { event.preventDefault(); setView('mail'); setError(); setQuery(search.trim()); changePage(0); }
@@ -628,7 +642,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           </div>}
             {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
               <MessageHeader mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
-                reply={(mode) => compose(replyDraft(readerMailbox, mail, mode))} forward={() => void copyDraft(mail, true)}
+                reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
               {mail.author && <p>{m.author({ name: mail.author })}</p>}{mail.status && DELIVERY.has(mail.status) && <p>{DELIVERY.get(mail.status)?.()}</p>}
               {mail.folder === 'outbox' && <button onClick={() => void cancelScheduled(mail)}>{m.returnToDrafts()}</button>}
@@ -636,16 +650,21 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
             </article>)}
+          <div className="thread-actions" ref={replyBar}>
+            <ReplyActions labeled mail={readerMessage} mailbox={readerMailbox} copying={copying}
+              reply={(mode) => replyTo(readerMailbox, readerMessage, mode)} forward={() => void copyDraft(readerMessage, true)} />
+          </div>
+          <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
     <div ref={draftTray} className={`compose-dock${modalCompose ? ' compose-modal' : ''}`}
       role={modalCompose ? 'dialog' : undefined} aria-modal={modalCompose || undefined} aria-labelledby={modalCompose ? modalTitleId : undefined}>
-      {drafts.map(({ initial, mode, restoreMode }) => {
+      {placedDrafts.map(({ initial, mode, restoreMode }) => {
         const owner = authorizedDrafts?.find(({ id }) => id === initial.mailboxId);
         if (!owner) return null;
         const key = draftKey(initial);
         const visible = owner.id === composerMailboxId;
-        return <Composer key={key} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
+        return <Composer key={key} inlineSlot={inlineSlot} draftTray={draftTray} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
           visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
           timeZone={configuredOrganizations.find(({ id }) => id === owner.organization)?.timeZone}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
@@ -658,6 +677,10 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               void refreshRows();
               requestAnimationFrame(() => {
                 if (document.activeElement !== document.body) return;
+                if (mode === 'inline' && replyBar.current) {
+                  replyBar.current.querySelector('button')?.focus();
+                  return;
+                }
                 const currentTitle = draftTray.current?.querySelector<HTMLElement>('.draft-window:not(.minimized):not([hidden]) h2');
                 (currentTitle ?? (mobile ? foldersButton.current : composeButton.current))?.focus({ preventScroll: true });
               });

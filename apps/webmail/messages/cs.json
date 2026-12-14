@@ -329,6 +329,7 @@
   "recipientFromHistory": "Historie pošty",
   "minimizeDraft": "Sbalit koncept",
   "restoreNamedDraft": "Zmenšit koncept {subject}",
+  "popOutReply": "Otevřít v okně",
   "expandNamedDraft": "Zvětšit koncept {subject}",
   "closeNamedDraft": "Zavřít koncept {subject}",
   "openNamedDraft": "Otevřít koncept {subject}",

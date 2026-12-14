@@ -329,6 +329,7 @@
   "recipientFromHistory": "Mail history",
   "minimizeDraft": "Minimize draft",
   "restoreNamedDraft": "Shrink draft {subject}",
+  "popOutReply": "Pop out reply",
   "expandNamedDraft": "Expand draft {subject}",
   "closeNamedDraft": "Close {subject} draft",
   "openNamedDraft": "Open draft {subject}",
