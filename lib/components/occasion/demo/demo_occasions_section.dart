@@ -12,6 +12,7 @@ import 'package:fstapp/components/unit/views/occasion_edit_card.dart';
 /// catalogue uses the account-wide metadata returned with its examples.
 class DemoOccasionsSection extends StatefulWidget {
   final bool? hasOwnOccasions;
+  final bool showLoadFailure;
   final DemoCatalog? initialCatalog;
   final Future<DemoCatalog> Function() load;
   final Future<void> Function(DemoOccasion)? onOpen;
@@ -19,6 +20,7 @@ class DemoOccasionsSection extends StatefulWidget {
   const DemoOccasionsSection({
     super.key,
     this.hasOwnOccasions,
+    this.showLoadFailure = true,
     this.initialCatalog,
     this.load = DemoCatalog.load,
     this.onOpen,
@@ -76,7 +78,7 @@ class _DemoOccasionsSectionState extends State<DemoOccasionsSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (_failed)
+    if (_failed && widget.showLoadFailure)
       return Padding(
         padding: const EdgeInsets.all(16),
         child: Row(

@@ -1,7 +1,9 @@
 CREATE TABLE mail.webmail_push_settings (
  organization bigint PRIMARY KEY REFERENCES mail.webmail_settings(organization) ON DELETE CASCADE,
  app_id uuid NOT NULL,
- api_key text NOT NULL CHECK (length(btrim(api_key)) > 0)
+ api_key text NOT NULL CHECK (length(btrim(api_key)) > 0),
+ reply_min_app_version text CHECK (reply_min_app_version ~ '^[0-9]+[.][0-9]+[.][0-9]+$'),
+ reply_label text NOT NULL DEFAULT 'Reply' CHECK (length(btrim(reply_label)) BETWEEN 1 AND 32)
 );
 REVOKE ALL ON TABLE mail.webmail_push_settings FROM PUBLIC, anon, authenticated, service_role;
 
@@ -10,7 +12,8 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,ex
 DECLARE result jsonb;
 BEGIN
  PERFORM public.require_service_role();
- SELECT jsonb_build_object('app_id',s.app_id,'api_key',s.api_key)
+ SELECT jsonb_build_object('app_id',s.app_id,'api_key',s.api_key,
+  'reply_min_app_version',s.reply_min_app_version,'reply_label',s.reply_label)
  INTO result FROM mail.webmail_push_settings s WHERE s.organization=p_organization_id;
  RETURN result;
 END;
@@ -61,7 +64,8 @@ BEGIN
   OR n.created_at>statement_timestamp() OR n.created_at<statement_timestamp()-interval '1 hour' THEN
   RETURN '{"allowed":false,"discarded":true}'::jsonb;
  END IF;
- SELECT s.mobile_ios,s.mobile_android,
+ SELECT s.mobile_ios,s.mobile_android,m.extended_preview,
+  public.can_send_webmail(b.id,n.user_id,NULL) AS can_reply,
   left(i.content->>'subject',240) AS notification_subject,
   left(i.content->>'text',480) AS notification_text,
   CASE WHEN coalesce(i.content->>'text','') !~ '[^[:space:]]'
@@ -80,6 +84,7 @@ BEGIN
  END IF;
  RETURN to_jsonb(n)||jsonb_build_object(
   'allowed',true,'mobile_ios',delivery.mobile_ios,'mobile_android',delivery.mobile_android,
+  'extended_preview',delivery.extended_preview,'can_reply',delivery.can_reply,
   'notification_subject',delivery.notification_subject,'notification_text',delivery.notification_text,
   'notification_html',delivery.notification_html);
 END $$;

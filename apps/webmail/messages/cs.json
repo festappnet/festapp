@@ -125,6 +125,7 @@
   "mailboxSettings": "Nastavení schránky",
   "signature": "Podpis",
   "notifications": "Upozornění na nové zprávy",
+  "extendedNotificationPreview": "Delší úryvek v oznámení, i na zamčené obrazovce podle nastavení telefonu",
   "customFolders": "Vlastní složky oddělené čárkou",
   "labels": "Štítky oddělené čárkou",
   "autoReply": "Automatická odpověď v nepřítomnosti",

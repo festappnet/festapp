@@ -125,6 +125,7 @@
   "mailboxSettings": "Mailbox settings",
   "signature": "Signature",
   "notifications": "New message notifications",
+  "extendedNotificationPreview": "Longer notification previews, including on the lock screen if enabled on your device",
   "customFolders": "Custom folders, separated by commas",
   "labels": "Labels, separated by commas",
   "autoReply": "Out-of-office reply",
