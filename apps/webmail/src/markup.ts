@@ -78,3 +78,36 @@ export function asDataUrl(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
+
+// This marker is emitted only for reply history. Ordinary editor blockquotes and
+// old, unsplit drafts remain editable. Both MIME alternatives keep the quote.
+const citation = '<blockquote type="cite">';
+type Body = { html: string; text: string };
+
+export function replyContent(signature: string, attribution: string, original: Body): Body {
+  // Replies don't copy attachments. Remove CID images and external resources.
+  const safe = original.html ? mailMarkup(original.html, new Map(), true) : '';
+  let plain = original.text || '';
+  if (!plain && safe) {
+    const fragment = document.createElement('template');
+    fragment.innerHTML = safe;
+    for (const node of fragment.content.querySelectorAll('br, p, div, li, tr')) node.after('\n');
+    plain = fragment.content.textContent?.trim() || '';
+  }
+  return {
+    html: `<p></p>${signature ? textMarkup(signature) : ''}${citation}${textMarkup(attribution)}${safe || textMarkup(plain)}</blockquote>`,
+    text: `${signature}\n\n> ${attribution}\n> ${plain.replace(/\r?\n/g, '\n> ')}`,
+  };
+}
+
+export function splitReply(draft: Body & { replyToId?: string }) {
+  const htmlStart = draft.replyToId ? draft.html?.indexOf(citation) : -1;
+  const textStart = draft.text?.lastIndexOf('\n\n> ');
+  if (htmlStart < 0 || textStart < 0 || !draft.html.endsWith('</blockquote>')) {
+    return { body: draft, quote: null };
+  }
+  return {
+    body: { html: draft.html.slice(0, htmlStart), text: draft.text.slice(0, textStart) },
+    quote: { html: draft.html.slice(htmlStart), text: draft.text.slice(textStart) },
+  };
+}

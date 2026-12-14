@@ -284,6 +284,8 @@
   "platform_mail_enabled": "Enable organization webmail",
   "platform_mail_user_access": "Users and mailbox access",
   "platform_mail_settings_error": "Unable to load or save mail settings.",
+  "originalMessage": "Original message",
+  "removeQuote": "Remove quote",
   "replyAttribution": "{sender} wrote:",
   "forwardAttribution": "Forwarded message from {sender}",
   "mobileSessionUnavailable": "Unable to open Mail. Check your connection and mailbox access.",
