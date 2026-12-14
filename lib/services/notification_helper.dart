@@ -21,6 +21,7 @@ abstract interface class NotificationAudienceClient {
   notification_helper.Future<void> login(String externalId);
   notification_helper.Future<void> optIn();
   notification_helper.Future<void> logout();
+  notification_helper.Future<void> setLanguage(String languageCode);
 }
 
 class NotificationReconnectCoordinator {
@@ -47,6 +48,7 @@ class NotificationAudienceCoordinator {
     required this.isLoggedIn,
     required this.currentUserId,
     required this.occasionLink,
+    this.appLanguage,
     this.installationGeneration = AppConfig.effectivePushAppGeneration,
   });
 
@@ -56,6 +58,7 @@ class NotificationAudienceCoordinator {
   final bool Function() isLoggedIn;
   final String Function() currentUserId;
   final String Function() occasionLink;
+  final String? Function()? appLanguage;
   final String installationGeneration;
 
   notification_helper.Future<void> tagCurrentSubscription() async {
@@ -73,6 +76,8 @@ class NotificationAudienceCoordinator {
       return;
     }
     await client.login(currentUserId());
+    final language = appLanguage?.call();
+    if (language != null) await client.setLanguage(language);
   }
 
   notification_helper.Future<void> activateCurrentInstallation() async {
@@ -104,6 +109,10 @@ class NotificationAudienceCoordinator {
 }
 
 class _RuntimeNotificationAudienceClient implements NotificationAudienceClient {
+  @override
+  notification_helper.Future<void> setLanguage(String languageCode) =>
+      OneSignal.User.setLanguage(languageCode);
+
   @override
   notification_helper.Future<void> addTags(Map<String, String> tags) async {
     if (kIsWeb) {
@@ -145,6 +154,7 @@ class NotificationHelper {
   static const notificationAllowedAsked = "NotificationAllowed";
   static final JSInterop jsInterop = JSInterop();
   static bool _isNotificationDialogShown = false;
+  static String? _nativeAppLanguage;
   static notification_helper.Future<void>? _runtimeInitialization;
   static notification_helper.Future<void> _nativeRegistration =
       notification_helper.Future.value();
@@ -156,6 +166,7 @@ class NotificationHelper {
     isLoggedIn: AuthService.isLoggedIn,
     currentUserId: AuthService.currentUserId,
     occasionLink: () => AppConfig.forceOccasionLink ?? '',
+    appLanguage: () => _nativeAppLanguage,
   );
 
   static notification_helper.Future<bool> isNotificationOnOff() async {
@@ -338,6 +349,14 @@ class NotificationHelper {
 
   static notification_helper.Future<void> loginCurrentUser() =>
       kIsWeb ? _audience.loginCurrentUser() : initialize();
+
+  static notification_helper.Future<void> updateNativeAppLanguage(
+    String languageCode,
+  ) async {
+    if (kIsWeb || _nativeAppLanguage == languageCode) return;
+    _nativeAppLanguage = languageCode;
+    if (AuthService.isLoggedIn()) await loginCurrentUser();
+  }
 
   static notification_helper.Future<void> logoutCurrentUser() =>
       _serializeRegistration(_audience.logoutCurrentUser);

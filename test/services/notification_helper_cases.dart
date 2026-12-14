@@ -4,6 +4,7 @@ import 'package:fstapp/services/notification_helper.dart';
 class _FakeAudienceClient implements NotificationAudienceClient {
   final addedTags = <Map<String, String>>[];
   final logins = <String>[];
+  final languageUpdates = <(String, String)>[];
   var optInCount = 0;
   var logoutCount = 0;
 
@@ -19,6 +20,10 @@ class _FakeAudienceClient implements NotificationAudienceClient {
 
   @override
   Future<void> logout() async => logoutCount++;
+
+  @override
+  Future<void> setLanguage(String languageCode) async =>
+      languageUpdates.add((logins.last, languageCode));
 }
 
 void main() {
@@ -26,6 +31,7 @@ void main() {
   late bool supported;
   late bool permitted;
   late bool loggedIn;
+  late String? language;
   late NotificationAudienceCoordinator coordinator;
 
   setUp(() {
@@ -33,6 +39,7 @@ void main() {
     supported = true;
     permitted = true;
     loggedIn = false;
+    language = null;
     coordinator = NotificationAudienceCoordinator(
       client: client,
       notificationsSupported: () => supported,
@@ -40,6 +47,7 @@ void main() {
       isLoggedIn: () => loggedIn,
       currentUserId: () => 'user-uuid',
       occasionLink: () => 'csmostrava2026',
+      appLanguage: () => language,
       installationGeneration: 'csm_ostrava_2026_v1',
     );
   });
@@ -75,6 +83,19 @@ void main() {
 
     expect(client.addedTags, isEmpty);
     expect(client.logins, ['user-uuid']);
+  });
+
+  test('applies the app language to the signed-in push identity', () async {
+    language = 'cs';
+    await coordinator.loginCurrentUser();
+    expect(client.languageUpdates, isEmpty);
+
+    loggedIn = true;
+    await coordinator.loginCurrentUser();
+    language = 'en';
+    await coordinator.loginCurrentUser();
+
+    expect(client.languageUpdates, [('user-uuid', 'cs'), ('user-uuid', 'en')]);
   });
 
   test(
