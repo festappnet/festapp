@@ -20,6 +20,7 @@ BEGIN
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_thread_participants_internal(uuid,uuid,uuid)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_search_mailboxes_internal(bigint,uuid,jsonb)','EXECUTE') OR
@@ -67,7 +68,11 @@ BEGIN
    'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>',
    'references',jsonb_build_array('<root@example.invalid>','<bad id@example.invalid>','<middle@example.invalid>'),
    'inReplyTo','<ignored@example.invalid>');
+  inbound:=inbound||'{"fromName":"Alice Nováková"}';
   msg:=public.webmail_receive(inbound);
+  IF NOT public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows'
+    @> '[{"fromName":"Alice Nováková","from":"person@test.invalid","sentByViewer":false}]'::jsonb
+   THEN RAISE EXCEPTION 'inbound sender metadata'; END IF;
   IF (SELECT public.webmail_item_internal(i,person) ? 'rfcReferences' FROM mail.webmail_items i
       WHERE i.mailbox=box AND i.id=(msg->>'id')::uuid)
     OR public.webmail_reference_data_internal('{"inReplyTo":"<ignored@example.invalid>","singleParent":false}')<>'{}'::jsonb
@@ -485,12 +490,33 @@ BEGIN
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_already_claimed' THEN RAISE; END IF; END;
  IF (SELECT count(*) FROM public.email_messages WHERE organization=org AND message_kind='webmail' AND workflow_state='pending')<>1
    THEN RAISE EXCEPTION 'partial cancellation'; END IF;
+ -- A shared sender address cannot identify the operator. Test actual
+ -- acceptance independently of read flags, page boundaries and message IDs.
+ BEGIN
+  UPDATE mail.webmail_items SET folder='inbox' WHERE mailbox=box AND id=(msg->>'replyToId')::uuid;
+  IF public.webmail('list_snapshot',params||'{"folder":"inbox"}')#>'{rows,0,threadParticipants}' IS NOT NULL
+   THEN RAISE EXCEPTION 'pending reply shown as sent'; END IF;
+  UPDATE public.email_messages SET workflow_state='accepted',accepted_at=now(),lease_until=NULL,lease_token=NULL
+   WHERE message_id=stored.message_id;
+  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content) VALUES
+   (box,gen_random_uuid(),(msg->>'threadId')::uuid,'received','archive','{"from":"PERSON@test.invalid"}'),
+   (box,gen_random_uuid(),(msg->>'threadId')::uuid,'received','spam','{"from":"spam@test.invalid"}'),
+   (first_box,gen_random_uuid(),(msg->>'threadId')::uuid,'received','inbox','{"from":"other@test.invalid"}');
+  selection:=public.webmail('list_snapshot',params||'{"folder":"inbox","limit":1}')#>'{rows,0,threadParticipants}';
+  IF jsonb_array_length(selection) IS DISTINCT FROM 2 OR NOT selection @> jsonb_build_array(
+    jsonb_build_object('from',address,'sentByViewer',true),
+    jsonb_build_object('fromName','Alice Nováková','from','person@test.invalid','sentByViewer',false))
+    OR (SELECT public.webmail_item_internal(i,first_actor)->'sentByViewer' FROM mail.webmail_items i
+     WHERE i.mailbox=box AND i.id=draft) IS DISTINCT FROM 'false'::jsonb
+   THEN RAISE EXCEPTION 'thread participant scope or sender ownership'; END IF;
+  RAISE SQLSTATE 'Z0001';
+ EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'replyToId'),'folder','trash'));
  IF public.webmail_purge_batch()<>'[]'::jsonb THEN RAISE EXCEPTION 'trash removed before retention expired'; END IF;
  UPDATE mail.webmail_items SET trashed_at=now()-interval '3 days' WHERE mailbox=box AND folder='trash';
  jobs:=public.webmail_purge_batch();
  IF jsonb_array_length(jobs)<>1 OR jobs#>>'{0,key}' IS DISTINCT FROM inbound->>'rawKey'
-   OR EXISTS(SELECT FROM mail.webmail_items WHERE mailbox=box AND kind='received' AND (purged_at IS NULL OR content<>'{}'::jsonb))
+   OR EXISTS(SELECT FROM mail.webmail_items WHERE mailbox=box AND kind='received' AND (purged_at IS NULL OR content<>'{}'::jsonb OR from_name IS NOT NULL))
    OR NOT EXISTS(SELECT FROM mail.webmail_uploads WHERE mailbox=box AND id=upload)
    THEN RAISE EXCEPTION 'retention did not protect active send or detach expired mail'; END IF;
  -- Workspace migration is service-only, targets an exact primary address and never sends.
@@ -511,6 +537,7 @@ BEGIN
   PERFORM public.webmail_import_workspace(archive_data||jsonb_build_object('mailboxId',first_box));
   RAISE EXCEPTION 'cross-mailbox import';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_target' THEN RAISE; END IF; END;
+ archive_data:=archive_data||'{"fromName":"Pavel Novák"}';
  archived:=public.webmail_import_workspace(archive_data);
  IF (SELECT content->'rfcReferences' FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid)
      IS DISTINCT FROM '["prior@example.invalid"]'::jsonb THEN RAISE EXCEPTION 'archive single parent fallback'; END IF;
@@ -529,6 +556,8 @@ BEGIN
   THEN RAISE EXCEPTION 'archive receipts or unexpected outbound'; END IF;
  PERFORM public.webmail('configure',params||'{"enabled":true}');
  archived:=public.webmail('get',archived);
+ IF NOT archived @> '{"fromName":"Pavel Novák","sentByViewer":false}'::jsonb
+  THEN RAISE EXCEPTION 'historical Sent attributed to current viewer'; END IF;
  IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true))->>'key'
    IS DISTINCT FROM archive_data->>'rawKey' THEN RAISE EXCEPTION 'archive original'; END IF;
  BEGIN

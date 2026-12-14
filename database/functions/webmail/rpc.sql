@@ -84,7 +84,7 @@ BEGIN
   -- Materialize just the requested page. The unread aggregate shares its MVCC snapshot
   -- but is independent of page, folder and filters. Never project full mail for counts.
   WITH page AS (
-   SELECT x.id,x.changed_at,public.webmail_item_internal(x,who) item FROM mail.webmail_items x
+   SELECT x.id,x.thread_id,x.changed_at,public.webmail_item_internal(x,who) item FROM mail.webmail_items x
    WHERE x.mailbox=box AND x.deleted_at IS NULL AND (p_action<>'thread' OR x.thread_id=(p_data->>'threadId')::uuid)
     AND (p_action='thread' OR
      CASE
@@ -105,8 +105,12 @@ BEGIN
     AND (NOT coalesce((p_data->>'hasAttachments')::boolean,false) OR jsonb_array_length(x.content->'attachments')>0)
    ORDER BY x.changed_at DESC,x.id LIMIT greatest(1,least(coalesce((p_data->>'limit')::int,200),500))
     OFFSET greatest(0,(p_data->>'offset')::int)
+  ), participants AS MATERIALIZED (
+   SELECT t.thread_id,public.webmail_thread_participants_internal(box,t.thread_id,who) AS summary
+   FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox') t
   ), messages AS (
-   SELECT coalesce(jsonb_agg(v.item ORDER BY v.changed_at DESC,v.id),'[]') AS items FROM page v
+   SELECT coalesce(jsonb_agg(v.item||coalesce(p.summary,'{}'::jsonb) ORDER BY v.changed_at DESC,v.id),'[]') AS items
+   FROM page v LEFT JOIN participants p USING(thread_id)
   )
   SELECT CASE WHEN p_action<>'list_snapshot' THEN messages.items ELSE
    jsonb_build_object('rows',messages.items,'inboxUnread',(
