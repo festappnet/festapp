@@ -18,7 +18,14 @@ crons = ["* * * * *"]
 MONITORING_URL = "https://festapp-monitoring.festapp.workers.dev"
 MONITORING_RELEASE = "v1"
 FESTAPP_API_URL = "https://api.festapp.net"
+WEBMAIL_INBOUND_DOMAIN = "absolventskyvelehrad.cz"
 
 [[services]]
 binding = "MONITORING_SERVICE"
 service = "festapp-monitoring"
+
+
+[[d1_databases]]
+binding = "WEBMAIL_INBOUND_DB"
+database_name = "festapp-webmail-inbound"
+database_id = "8d48263d-d5e6-422b-b981-70b033f84182"

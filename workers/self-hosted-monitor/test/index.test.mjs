@@ -99,3 +99,27 @@ test("retired Storage returning 410 does not fail active backend monitoring", as
   assert.equal(requests.some(url => new URL(url).pathname.startsWith("/storage/v1")), false);
   assert.equal(batches[0].events.find(e => e.check_id === "canonical-backend").outcome, "success");
 });
+
+
+test("inbound backlog is reported outside Webmail even when the backend is unavailable", async () => {
+  const writes = [], requests = [], batches = [];
+  const now = new Date("2026-12-14T19:00:00Z");
+  const env = {
+    ...environment(writes),
+    WEBMAIL_INBOUND_DOMAIN: "absolventskyvelehrad.cz",
+    WEBMAIL_INBOUND_DB: {
+      prepare(query) {
+        assert.match(query, /state='pending' AND accepted_at<=/);
+        return { bind(domain, threshold) {
+          assert.equal(domain, env.WEBMAIL_INBOUND_DOMAIN);
+          assert.equal(threshold, now.getTime() - 300_000);
+          return { async first() { return { routed: 1, blocked: 0, overdue: 1 }; } };
+        } };
+      },
+    },
+  };
+  await assert.rejects(runProbes(env, transport({ requests, batches, backendFailed: true }), now), /external health probe failed/);
+  const event = batches[0].events.find(item => item.error_code === "webmail_inbound_unhealthy");
+  assert.deepEqual(event.context, { reason: "inbound_delivery_overdue" });
+  assert.deepEqual(writes[0].value.webmail_inbound, { pass: false, reason: "inbound_delivery_overdue" });
+});
