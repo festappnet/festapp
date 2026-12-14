@@ -9,10 +9,10 @@ type UserRow = { userId: string; total?: number; name: string | null; email: str
   mailboxes: { id: string; name: string; address: string; manage: boolean; sendAs: string[] }[] };
 const PAGE_SIZE = 30;
 
-export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender, startInDirectory, onDetail }: { api: MailApi; organization: number; userId: string;
-  startInDirectory: boolean; onDetail: (value: boolean) => void;
+export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, noticeTenant, noticeSender, active, directoryRequest }: { api: MailApi; organization: number; userId: string;
+  active: boolean; directoryRequest: number;
   mailboxes: AdminData['mailboxes']; noticeTenant?: LoginOrganization; noticeSender?: Mailbox; onSaved: () => Promise<void> }) {
-  const [directory, setDirectory] = useState(startInDirectory);
+  const [directory, setDirectory] = useState(directoryRequest > 0);
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -35,19 +35,26 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     hadDetail.current = Boolean(editing || notice);
   }, [editing?.userId, notice]);
 
-  useEffect(() => { onDetail(Boolean(editing || notice || openingSelf || saving)); }, [editing, notice, openingSelf, saving, onDetail]);
+  useEffect(() => {
+    if (!directoryRequest) return;
+    setDirectory(true);
+    setQueryInput('');
+    setQuery('');
+    setPage(0);
+  }, [directoryRequest]);
 
   function load() {
     return api.call<UserRow[]>('organization_users', { organization, query, limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE });
   }
   useEffect(() => {
+    if (!active) return;
     let current = true;
     setLoading(true);
     setUsers([]);
     void load().then((rows) => { if (current) setUsers(rows); }).catch((reason) => { if (current) reportError(reason); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [api, organization, query, page, refresh]);
+  }, [active, api, organization, query, page, refresh]);
 
   function edit(row: UserRow, addAll = false) {
     setNotice(null);
