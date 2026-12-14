@@ -1323,6 +1323,7 @@
     "prayers": "Modlitwy"
   },
   "FeatureSchedule": {
+    "emptyPublicProgram": "W programie nie ma jeszcze żadnych pozycji.",
     "eventTypeCodeAlreadyUsed": "Inny typ wydarzenia używa już tego kodu. Wpisz unikalny kod.",
     "programRemindersTitle": "Przypomnienia o programie",
     "programRemindersDescription": "Ustaw powiadomienie przed rozpoczęciem pozycji w Moim programie.",

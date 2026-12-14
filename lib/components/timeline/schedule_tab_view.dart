@@ -4,6 +4,8 @@ import 'package:fstapp/styles/styles_config.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/theme_config.dart';
+import 'package:fstapp/components/schedule/schedule_strings.dart';
+
 import 'schedule_timeline.dart';
 import 'schedule_helper.dart';
 
@@ -12,6 +14,7 @@ class ScheduleTabView extends StatefulWidget {
   final DateTime? defaultDateTime;
   final Function(int)? onEventPressed;
   final List<TimeBlockItem> events;
+  final bool showEmptyMessage;
   final Function(
           BuildContext, List<TimeBlockGroup>, TimeBlockItem? parentEventId)?
       onAddNewEvent;
@@ -21,6 +24,7 @@ class ScheduleTabView extends StatefulWidget {
     super.key,
     this.dayParameter = 'day',
     required this.events,
+    this.showEmptyMessage = false,
     this.onAddNewEvent,
     this.showAddNewEventButton,
     this.onEventPressed,
@@ -57,6 +61,16 @@ class _ScheduleTabViewState extends State<ScheduleTabView> {
           TimeBlockHelper.groupEventsByFeatureSettings(eventsByDay.events);
       var timeline = ScheduleTimeline(
         eventGroups: eventGroups,
+        emptyContent: widget.showEmptyMessage &&
+                !(widget.showAddNewEventButton?.call() ?? false)
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  ScheduleStrings.emptyPublicProgram,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : null,
         onEventPressed: widget.onEventPressed,
         showAddNewEventButton: widget.showAddNewEventButton,
         onAddNewEvent: widget.onAddNewEvent,

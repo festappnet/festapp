@@ -470,6 +470,7 @@
     "dateFormatDayMonth": "EEEE, d. MMMM"
   },
   "FeatureSchedule": {
+    "emptyPublicProgram": "There are no items on the schedule yet.",
     "programRemindersTitle": "Program reminders",
     "programRemindersDescription": "Choose when to be notified before items in My program begin.",
     "programRemindersToggle": "Notify me before the program starts",

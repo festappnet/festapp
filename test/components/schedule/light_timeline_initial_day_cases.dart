@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/timeline/light_timeline_view.dart';
 import 'package:fstapp/components/timeline/advanced_timeline_view.dart';
 import 'package:fstapp/components/timeline/schedule_helper.dart';
+import 'package:fstapp/components/timeline/schedule_tab_view.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as timezone;
@@ -19,6 +20,7 @@ TimeBlockItem _eventOn(DateTime date) => TimeBlockItem(
       endTime: DateTime(date.year, date.month, date.day, 11),
       timeBlockType: TimeBlockType.noAction,
       title: 'Event ${date.day}',
+      data: {'leftText': '10:00', 'rightText': 'Event ${date.day}'},
     );
 
 class _EmptyAssetLoader extends AssetLoader {
@@ -29,7 +31,7 @@ class _EmptyAssetLoader extends AssetLoader {
 }
 
 Widget _testApp(List<TimeBlockItem> events, int occasionId,
-        {bool advanced = false, ThemeData? theme}) =>
+        {bool advanced = false, ThemeData? theme, Widget? body}) =>
     EasyLocalization(
       supportedLocales: const [Locale('cs')],
       path: 'assets/translations',
@@ -42,7 +44,7 @@ Widget _testApp(List<TimeBlockItem> events, int occasionId,
           supportedLocales: context.supportedLocales,
           localizationsDelegates: [...context.localizationDelegates, ...GlobalMaterialLocalizations.delegates],
           home: Scaffold(
-            body: advanced
+            body: body ?? (advanced
                 ? DefaultTabController(
                     length: events.length,
                     child: AdvancedTimelineView(
@@ -68,7 +70,7 @@ Widget _testApp(List<TimeBlockItem> events, int occasionId,
                 : LightTimelineView(
                     events: events,
                     sessionOccasionId: occasionId,
-                  ),
+                  )),
           ),
         ),
       ),
@@ -88,6 +90,30 @@ void main() {
     occasion_time.OccasionTimeContext.initializeTimeZones();
     timezone.setLocalLocation(timezone.getLocation('Europe/Prague'));
     await EasyLocalization.ensureInitialized();
+  });
+
+  testWidgets('basic program shows its empty message after loading',
+      (tester) async {
+    const message = 'FeatureSchedule.emptyPublicProgram';
+    final date = DateTime(2027, 8, 19, 10);
+    for (final (events, loaded, editor, showMessage) in [
+      (<TimeBlockItem>[], false, false, false),
+      (<TimeBlockItem>[], true, false, true),
+      (<TimeBlockItem>[], true, true, false),
+      ([_eventOn(date)], true, false, false),
+    ]) {
+      await tester.pumpWidget(_testApp(events, 91024,
+          body: ScheduleTabView(
+            events: events,
+            defaultDateTime: date,
+            showEmptyMessage: loaded,
+            showAddNewEventButton: () => editor,
+          )));
+      await tester.pumpAndSettle();
+      expect(find.text(message), showMessage ? findsOneWidget : findsNothing);
+      expect(find.text('FeatureSchedule.addToSchedule'),
+          editor ? findsOneWidget : findsNothing);
+    }
   });
 
   testWidgets(

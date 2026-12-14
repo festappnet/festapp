@@ -560,6 +560,7 @@
     "imageUploaded": "Obrázek byl úspěšně nahrán",
     "initializing": "Inicializace...",
     "noEvents": "Žádné události",
+    "emptyPublicProgram": "V programu zatím nejsou žádné položky.",
     "scan": "Skenovat",
     "today": "Dnes",
     "selectEvents": "Vybrat události",
