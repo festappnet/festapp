@@ -1385,7 +1385,7 @@ try {
     assert.deepEqual(writes.at(-1).data.aliases, ['hoste@example.org']);
     assert.equal(writes.at(-1).data.id, second.id);
     await admin.getByRole('button', { name: 'Přidělit přístup' }).click();
-    assert.equal(await admin.getByRole('button', { name: 'Adresář organizace' }).getAttribute('aria-pressed'), 'true');
+    await admin.getByRole('button', { name: 'Adresář organizace', pressed: true }).waitFor();
     await admin.getByRole('button', { name: 'S přístupem', exact: true }).click();
     await admin.getByRole('button', { name: 'Schránky', exact: true }).click();
     await admin.getByRole('button', { name: 'Založit schránku' }).click();
