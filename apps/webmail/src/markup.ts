@@ -19,6 +19,37 @@ export function textMarkup(text: string) {
   return `<p>${escapeText(text).replace(/\n/g, '<br>')}</p>`;
 }
 
+const previewBreaks = ['br', 'hr', 'p', 'div', 'blockquote', 'li', 'pre', 'h1', 'h2', 'h3', 'h4',
+  'h5', 'h6', 'section', 'article', 'center', 'td', 'th', 'tr'];
+
+function oneLine(text: string) {
+  return text.replace(/[\u00ad\u200b\ufeff]/g, '').replace(/\s+/gu, ' ').trim();
+}
+
+export function messagePreview(text?: string | null, html?: string | null) {
+  let preview = oneLine(text ?? '');
+  if (!preview && html) {
+    const fragment = DOMPurify.sanitize(html, {
+      ...allow, ADD_TAGS: previewBreaks, ALLOWED_ATTR: ['hidden', 'aria-hidden', 'style'],
+      ADD_FORBID_CONTENTS: ['noscript', 'template'], RETURN_DOM_FRAGMENT: true,
+    });
+    for (const element of fragment.querySelectorAll('[hidden], [aria-hidden="true" i], [style]')) {
+      const style = element.getAttribute('style') ?? '';
+      if (element.matches('[hidden], [aria-hidden="true" i]') ||
+        /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all)\s*(?:!\s*important\s*)?(?:;|$)/i.test(style)) {
+        element.remove();
+      }
+    }
+    for (const element of fragment.querySelectorAll(previewBreaks.join(','))) {
+      element.before(' ');
+      element.after(' ');
+    }
+    preview = oneLine(fragment.textContent ?? '');
+  }
+  // CSS can shorten it further if the subject leaves less space.
+  return preview.slice(0, 100).replace(/[\ud800-\udbff]$/, '').trimEnd();
+}
+
 export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean) {
   const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
