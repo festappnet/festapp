@@ -84,6 +84,7 @@ void main() {
     required String language,
     int count = 1,
     bool ticketsEnabled = true,
+    bool agreementEnabled = false,
     bool issuanceHidden = false,
     int maximum = 10,
     List<Map<String, dynamic>> extraFields = const [],
@@ -123,7 +124,10 @@ void main() {
         isOpen: true,
         isHidden: false,
         isPromoted: false,
-        features: [SimpleFeature(code: 'ticket', isEnabled: ticketsEnabled)],
+        features: [
+          SimpleFeature(code: 'ticket', isEnabled: ticketsEnabled),
+          SimpleFeature(code: 'contract', isEnabled: agreementEnabled),
+        ],
       ),
     );
     final controller = OrderDetailController(
@@ -267,6 +271,38 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final (agreementEnabled, writable) in [
+    (true, true),
+    (false, true),
+    (true, false),
+  ]) {
+    testWidgets(
+      'agreement action is visible in the order header with feature=$agreementEnabled and write=$writable',
+      (tester) async {
+        await open(
+          tester,
+          language: 'cs',
+          ticketsEnabled: false,
+          agreementEnabled: agreementEnabled,
+          writable: writable,
+          size: const Size(380, 1000),
+        );
+
+        final action = find.widgetWithText(TextButton, 'Stáhnout smlouvu');
+        if (agreementEnabled && writable) {
+          expect(action, findsOneWidget);
+          expect(tester.widget<TextButton>(action).onPressed, isNotNull);
+          expect(
+            tester.getBottomLeft(action).dy,
+            lessThanOrEqualTo(tester.getTopLeft(find.byType(TabBar)).dy),
+          );
+        } else {
+          expect(action, findsNothing);
+        }
+      },
+    );
   }
 
   for (final tab in ['overview', 'tickets']) {
