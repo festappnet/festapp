@@ -80,6 +80,7 @@
         "webmail-browser-desktop",
         "webmail-browser-mobile",
         "web-startup",
+        "web-measurement-source-contract",
         "web-measurement-contract",
         "web-measurement",
         "renderer-install",
@@ -179,6 +180,21 @@
             "assets/translations/**",
             "workers/form-measurement/**",
             "packages/festapp_contracts/**",
+            "automation/lib/**",
+            "web_client/vendor/**",
+            "supabase/functions/_shared/communicationTone.ts",
+            "supabase/functions/_shared/numberFormatting.ts",
+            "supabase/functions/_shared/orderItemTerminology.ts",
+            "supabase/functions/_shared/paymentPresentation.ts",
+            "supabase/functions/_shared/ticketDate.ts",
+            "supabase/functions/_shared/wallet/presentation.js"
+          ]
+        },
+        {
+          "steps": [
+            "web-measurement-source-contract"
+          ],
+          "inputs": [
             "packages/festapp_core/lib/src/forms/form_measurement_limits.dart",
             "lib/components/unit/unit_settings_fields.dart",
             "lib/data_services/authorization_capabilities.dart",
@@ -194,14 +210,15 @@
             "automation/generate_canonical_source_contract.py",
             "automation/assemble-configuration-migration.py",
             "automation/assemble-form-measurement*-migration.py",
+            "packages/festapp_contracts/**",
             "automation/lib/**",
-            "web_client/vendor/**",
-            "supabase/functions/_shared/communicationTone.ts",
-            "supabase/functions/_shared/numberFormatting.ts",
-            "supabase/functions/_shared/orderItemTerminology.ts",
-            "supabase/functions/_shared/paymentPresentation.ts",
-            "supabase/functions/_shared/ticketDate.ts",
-            "supabase/functions/_shared/wallet/presentation.js"
+            "automation/generate_form_measurement_limits.py",
+            "automation/generate_authorization_projection.py",
+            "automation/generate_authorization_capabilities.py",
+            "automation/assemble-form-measurement-migration.py",
+            "web_client/src/services/authorization_capabilities.js",
+            "web_client/src/components/forms/form_measurement_limits.js",
+            "automation/authorization/context_capabilities.sql.in"
           ]
         },
         {
@@ -276,7 +293,6 @@
             "mcp-auth-install",
             "mcp-api-prepare",
             "mcp-auth-contract",
-            "mcp-web-contract",
             "mcp-edge-policy",
             "mcp-api-contract"
           ],
@@ -286,7 +302,6 @@
             "supabase/functions/mcp-session-exchange/**",
             "supabase/functions/_shared/issueExistingUserSession*.ts",
             "supabase/functions/deno.lock",
-            "web_client/**",
             "packages/festapp_contracts/**",
             "automation/hetzner-supabase/runtime/*function*bundle*",
             "automation/tests/function_bundle_selection.test.mjs",
@@ -329,7 +344,27 @@
             "automation/release/help/mcp-reference.json",
             "automation/release/help/ai-agenti.html",
             "automation/release/help/sk/ai-agenti.html",
-            "automation/release/help/en/ai-agents.html"
+            "automation/release/help/en/ai-agents.html",
+            "web_client/package.json",
+            "web_client/pnpm*",
+            "web_client/.npmrc",
+            "web_client/vendor/**",
+            "web_client/pnpm-patches/**",
+            "web_client/src/components/users/connection_page_styles.js",
+            "web_client/src/theme_config.css",
+            "web_client/src/assets/fonts/**"
+          ]
+        },
+        {
+          "steps": [
+            "mcp-web-contract"
+          ],
+          "inputs": [
+            "web_client/**",
+            "packages/festapp_contracts/**",
+            "assets/translations/**",
+            "supabase/functions/mcp-session-exchange/**",
+            "supabase/functions/_shared/issueExistingUserSession*.ts"
           ]
         }
       ],
@@ -405,7 +440,11 @@
         "automation/hetzner-supabase/runtime/Caddyfile.integrations",
         "assets/translations/**",
         "automation/lib/**",
-        "test/fixtures/**"
+        "test/fixtures/**",
+        "automation/migration_forward_owners.py",
+        "automation/migration-forward-owners.json",
+        "automation/generate_canonical_source_contract.py",
+        "automation/apple-ticket-wallet-migration.json"
       ]
     },
     "ticket-preview-and-delivery": {
@@ -756,8 +795,15 @@
         "browser": 1
       }
     },
+    "web-measurement-source-contract": {
+      "script": "python3 automation/generate_form_measurement_limits.py --check\npython3 automation/generate_authorization_projection.py --check\npython3 automation/generate_authorization_capabilities.py --check\npython3 automation/assemble-form-measurement-migration.py --check\n",
+      "after": [],
+      "resources": {
+        "ramMiB": 512
+      }
+    },
     "web-measurement-contract": {
-      "script": "node --test web_client/tests/forms/meta_purchase_consent.test.js web_client/tests/forms/form_measurement*.test.js web_client/tests/forms/form_datalayer.test.js web_client/tests/core/embed.test.js web_client/tests/core/embed_analytics.test.js web_client/tests/core/host_consent_mode.test.js web_client/tests/core/host_complianz.test.js web_client/tests/core/host_cookieconsent.test.js web_client/tests/core/host_cookiebot.test.js web_client/tests/core/host_consent_export.test.js web_client/tests/core/host_wix_consent.test.js web_client/tests/core/host_provider_live_state.test.js web_client/tests/forms/form_consent_link.test.js web_client/tests/forms/form_consent_link_cmp.test.js web_client/tests/forms/form_consent_link_cookieconsent.test.js web_client/tests/forms/form_consent_link_cookiebot.test.js web_client/tests/forms/order_submission_result_lifecycle.test.js\n",
+      "script": "node --test web_client/tests/forms/meta_purchase_consent.test.js web_client/tests/forms/form_measurement*.test.js web_client/tests/forms/form_datalayer.test.js web_client/tests/core/embed.test.js web_client/tests/core/host_consent_mode.test.js web_client/tests/core/host_complianz.test.js web_client/tests/core/host_cookieconsent.test.js web_client/tests/core/host_cookiebot.test.js web_client/tests/core/host_consent_export.test.js web_client/tests/core/host_wix_consent.test.js web_client/tests/core/host_provider_live_state.test.js web_client/tests/forms/form_consent_link.test.js web_client/tests/forms/form_consent_link_cmp.test.js web_client/tests/forms/form_consent_link_cookieconsent.test.js web_client/tests/forms/form_consent_link_cookiebot.test.js web_client/tests/forms/order_submission_result_lifecycle.test.js\n",
       "after": [
         "web-install"
       ],
@@ -1119,7 +1165,7 @@
       }
     },
     "seat-database": {
-      "script": "python3 automation/ci/run.py inventory\npython3 automation/local_db/runtime.py prepare\n\npython3 automation/assemble-apple-ticket-wallet-migration.py --check\n",
+      "script": "python3 automation/ci/run.py inventory\npython3 automation/local_db/runtime.py prepare\n",
       "after": [
         "seat-install",
         "seat-runtime-contract"
@@ -1544,7 +1590,7 @@
       "requires": []
     },
     "ticket-client": {
-      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/buyer_email_cases.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/forms/form_pages_test.dart test/components/forms/form_weekend_registration_test.dart\n\nfvm flutter test --no-pub --concurrency=1 --plain-name 'order email history sorts messages and events by the actual timestamps' test/components/email_delivery/email_delivery_legend_timeline_cases.dart\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 test/sessions/ticket_delivery_request_test_ci_cases.dart test/sessions/blueprint_toolbar_test_ci_cases.dart test/sessions/rights_explicit_occasion_test_ci_cases.dart test/sessions/ticket_default_cases.dart test/components/discount_codes/discount_codes_dialog_test.dart test/sessions/notification_batch_panel_test_ci_cases.dart test/sessions/form_editor_rpc_test_ci_cases.dart test/sessions/ticket_futura_cases.dart test/sessions/occasion_setup_email_templates_test_ci_cases.dart test/sessions/occasion_setup_blueprint_open_test_ci_cases.dart test/sessions/setup_font_catalog_test_ci_cases.dart test/components/occasion/occasion_setup_payment_choice_test.dart test/components/eshop/additional_payment_test.dart test/components/ticket_layout/ticket_wallet_preview_cases.dart test/components/eshop/payment_policy_cases.dart test/components/eshop/buyer_email_cases.dart test/components/forms/form_pages_test.dart test/components/forms/form_weekend_registration_test.dart\n\nfvm flutter test --no-pub --concurrency=1 --plain-name 'order email history sorts messages and events by the actual timestamps' test/components/email_delivery/email_delivery_legend_timeline_cases.dart\n",
       "after": [
         "ticket-core"
       ],
@@ -1642,12 +1688,12 @@
       ]
     },
     "mcp-auth-contract": {
-      "script": "pnpm --dir tools/festapp exec node --test --test-concurrency=1 test/connection-choice.test.mjs test/context.test.mjs test/app-landing.test.mjs test/measurement-setup.test.mjs test/information.test.mjs test/client-policy.test.mjs test/operations.test.mjs test/remote.test.mjs test/registration-products.test.mjs test/api-transport.test.mjs test/assurance.test.mjs test/layout-save.test.mjs test/api-storage.test.mjs test/api-contract.test.mjs test/api-docs.test.mjs test/forms.test.mjs\npnpm --dir tools/festapp exec node --test --test-concurrency=1 test/webhook-protocol.test.mjs test/webhook-delivery.test.mjs test/webhook-events.test.mjs test/webhook-receiver.test.mjs\n",
+      "script": "pnpm --dir tools/festapp exec node --test --test-concurrency=2 test/connection-choice.test.mjs test/context.test.mjs test/app-landing.test.mjs test/measurement-setup.test.mjs test/information.test.mjs test/client-policy.test.mjs test/operations.test.mjs test/remote.test.mjs test/registration-products.test.mjs test/api-transport.test.mjs test/assurance.test.mjs test/layout-save.test.mjs test/api-storage.test.mjs test/api-contract.test.mjs test/api-docs.test.mjs test/forms.test.mjs\npnpm --dir tools/festapp exec node --test --test-concurrency=1 test/webhook-protocol.test.mjs test/webhook-delivery.test.mjs test/webhook-events.test.mjs test/webhook-receiver.test.mjs\n",
       "after": [
         "mcp-api-prepare"
       ],
       "resources": {
-        "ramMiB": 768
+        "ramMiB": 2400
       },
       "requires": [
         "mcp-api-prepare"
@@ -1746,7 +1792,7 @@
       ]
     },
     "wix-quick": {
-      "script": "pnpm --dir integrations/wix test\npnpm --dir integrations/wix build\nnode --test web_client/tests/core/embed.test.js web_client/tests/core/browser_storage.test.js web_client/tests/forms/reservation_capability_store.test.js web_client/tests/components/db_orders_command_identity.test.js web_client/tests/forms/ticket_order_identity.test.js web_client/tests/forms/order_result_uncertain.test.js web_client/tests/forms/payment_handoff.test.js web_client/tests/forms/order_result_qr.test.js\nnode --test web_client/tests/forms/embed_appearance.test.js web_client/tests/components/help_embed_generator.test.js\n",
+      "script": "pnpm --dir integrations/wix test\npnpm --dir integrations/wix build\nnode --test web_client/tests/core/browser_storage.test.js web_client/tests/forms/reservation_capability_store.test.js web_client/tests/components/db_orders_command_identity.test.js web_client/tests/forms/ticket_order_identity.test.js web_client/tests/forms/order_result_uncertain.test.js web_client/tests/forms/payment_handoff.test.js web_client/tests/forms/order_result_qr.test.js\nnode --test web_client/tests/forms/embed_appearance.test.js web_client/tests/components/help_embed_generator.test.js\n",
       "after": [
         "wix-install"
       ],

@@ -56,19 +56,27 @@ class MeasurementOwnershipTest(unittest.TestCase):
     def test_measurement_proofs_track_browser_and_generator_inputs_separately(self):
         node = 'web-measurement-contract'
         browser = 'web-measurement'
+        generators = 'web-measurement-source-contract'
         for expected, paths in (
             ({node, browser}, [
                 'assets/translations/cs.json', 'web_client/public/assets/translations/en.json',
                 'workers/form-measurement/src/worker.mjs', 'web_client/pnpm-lock.yaml',
                 'web_client/src/components/forms/form_measurement_runtime.js',
-                'web_client/public/embed.js', 'unclassified/shared-input',
+                'web_client/public/embed.js',
                 'web_client/vendor/venue-layout.tgz', 'web_client/pnpm-patches/example.patch',
                 'supabase/functions/_shared/communicationTone.ts', 'supabase/functions/_shared/numberFormatting.ts',
-                'automation/generate_authorization_projection.py',
+            ]),
+            ({node, browser, generators}, [
+                'unclassified/shared-input', 'web_client/src/services/authorization_capabilities.js',
+                'web_client/src/components/forms/form_measurement_limits.js',
             ]),
             ({node}, [
                 'web_client/tests/forms/form_measurement_contract.test.js',
                 'web_client/scripts/build_embed.mjs', 'web/index.html',
+            ]),
+            ({generators}, [
+                'automation/generate_authorization_projection.py',
+                'automation/authorization/context_capabilities.sql.in',
                 'automation/assemble-configuration-migration.py',
                 'lib/components/unit/unit_settings_fields.dart', 'database/functions/user_permissions/operation_rules.sql',
                 'supabase/migrations/new.sql', 'database/tests/canonical_mutation_source_parity_test.sql',
@@ -82,7 +90,7 @@ class MeasurementOwnershipTest(unittest.TestCase):
             for path in paths:
                 with self.subTest(path=path):
                     owners = selection.unit_owners(path, 'server-policy', CONTRACT)
-                    self.assertEqual(owners & {node, browser}, expected)
+                    self.assertEqual(owners & {node, browser, generators}, expected)
 
     def test_measurement_units_install_dependencies_without_requiring_each_others_execution(self):
         steps = CONTRACT['steps']
@@ -142,10 +150,43 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
             ('server-policy', 'automation/release/software-version.conf',
              {'web-install', 'web-startup', 'renderer-install', 'deploy-contract'}),
             ('backend-policy', 'tools/festapp/src/remote/config.mjs',
-             {unit for unit in CONTRACT['jobs']['backend-policy']['steps'] if unit.startswith('mcp-')}),
+             {unit for unit in CONTRACT['jobs']['backend-policy']['steps']
+              if unit.startswith('mcp-') and unit != 'mcp-web-contract'}),
         ):
             self.assertIn(lane, selection.owners(path, CONTRACT))
             self.assertEqual(selection.unit_owners(path, lane, CONTRACT), expected)
+
+    def test_mcp_web_edits_preserve_unrelated_backend_proofs(self):
+        lane = 'backend-policy'
+        for path in ('web_client/src/components/forms/waitlist_form.js',
+                     'web_client/tests/forms/waitlist_presentation.test.js'):
+            self.assertEqual(selection.unit_owners(path, lane, CONTRACT), {'mcp-web-contract'})
+        for path in ('web_client/pnpm-lock.yaml', 'web_client/src/theme_config.css',
+                     'web_client/src/components/users/connection_page_styles.js',
+                     'web_client/src/assets/fonts/fixture.woff2'):
+            required = {'mcp-auth-install', 'mcp-auth-contract', 'mcp-web-contract'}
+            self.assertTrue(required.issubset(selection.unit_owners(path, lane, CONTRACT)))
+        self.assertEqual(selection.unit_owners('web_client/tests/unregistered.test.js', lane, CONTRACT),
+                         set(CONTRACT['jobs'][lane]['steps']))
+
+    def test_consolidated_migration_checks_keep_input_ownership(self):
+        for lane, owner, name in (
+            ('database-regressions', 'seat-measurement', 'configuration'),
+            ('database-regressions', 'seat-measurement', 'form-measurement-consent'),
+            ('database-regressions', 'seat-measurement', 'form-measurement-consent-bridge'),
+            ('seat-checkout', 'seat-delivery', 'apple-ticket-wallet'),
+        ):
+            path = f'automation/assemble-{name}-migration.py'
+            command = f'python3 {path} --check'
+            with self.subTest(path=path):
+                executors = {unit for unit, row in CONTRACT['steps'].items() if command in row['script'].splitlines()}
+                self.assertEqual(executors, {owner})
+                self.assertIn(owner, selection.unit_owners(path, lane, CONTRACT))
+
+    def test_wallet_assembler_tracks_recipe_and_shared_migration_helpers(self):
+        for path in ('automation/migration_forward_owners.py', 'automation/migration-forward-owners.json',
+                     'automation/generate_canonical_source_contract.py', 'automation/apple-ticket-wallet-migration.json'):
+            self.assertIn('seat-delivery', selection.unit_owners(path, 'seat-checkout', CONTRACT))
 
     def test_mcp_source_does_not_invalidate_independent_sql_executors(self):
         independent={'seat-authorization','seat-payments','seat-orders','seat-delivery','seat-browser'}
