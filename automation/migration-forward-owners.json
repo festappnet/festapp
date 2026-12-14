@@ -2961,6 +2961,15 @@
       "sources": [
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261214143000_cancelled_order_bank_unlink.sql",
+      "active": true,
+      "header": "-- Allow cancellation-safe corrections to bank transaction links.",
+      "sources": [
+        "eshop_transactions/apply_transaction_pairing.sql",
+        "eshop_transactions/get_transactions_for_order.sql"
+      ]
     }
   ]
 }
