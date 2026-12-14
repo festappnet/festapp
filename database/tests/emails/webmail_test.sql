@@ -574,13 +574,22 @@ BEGIN
  PERFORM public.webmail('empty_trash',params);
  IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))
    THEN RAISE EXCEPTION 'empty trash did not remove archived item'; END IF;
- -- Edition views must split on the exact boundary without changing imported state.
+ -- Inbox spans all editions. The optional time filter uses an exact boundary.
  PERFORM public.webmail('configure',params||'{"historyCutoff":"2019-09-01T00:00:00Z"}');
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:current','folder','archive',
   'digest',repeat('1',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('1',64)),
   'subject','Current edition','read',false,'gmailLabels','[]'::jsonb,'date','2019-09-01T00:00:00Z'));
+ msg:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:previous','folder','archive',
+  'digest',repeat('2',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('2',64)),
+  'subject','Previous edition','read',false,'gmailLabels','[]'::jsonb,'date','2019-08-31T23:59:59Z'));
  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
        WHERE value->>'id'=archived->>'id' AND value->>'folder'='archive')
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
+       WHERE value->>'id'=msg->>'id' AND value->>'folder'='archive')
+  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox","before":"2019-09-01T00:00:00Z"}')->'rows')
+       WHERE value->>'id'=msg->>'id')
+  OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox","after":"2019-09-01T00:00:00Z"}')->'rows')
+       WHERE value->>'id'=msg->>'id')
   OR EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')
        WHERE value->>'id'=archived->>'id')
   OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"olderMail":true}')->'rows')

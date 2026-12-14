@@ -45,6 +45,7 @@
   "wholeMailbox": "Results from the entire mailbox",
   "noMatchingMessages": "No messages match these criteria.",
   "filterPeriod": "Date range",
+  "currentEdition": "Current edition",
   "filterToday": "Today",
   "filterWeek": "Last 7 days",
   "filterMonth": "Last 30 days",

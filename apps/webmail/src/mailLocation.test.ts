@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ALL_MAIL_FOLDER, mailboxOpeningFolder, readMailLocation, resolveMailLocation, saveMailLocation } from './mailLocation';
+import { ALL_MAIL_FOLDER, OLDER_MAIL_FOLDER, readMailLocation, resolveMailLocation, saveMailLocation } from './mailLocation';
 
 const mailboxes = [{ id: 'events', folders: [] }, { id: 'info', folders: ['Volunteers'] }];
 const standardFolders = ['inbox', 'sent'];
@@ -26,21 +26,13 @@ test('falls back when access to a saved mailbox is gone or its folder has been r
   assert.deepEqual(resolveMailLocation([], standardFolders, initial, saved), initial);
 });
 
-test('opens imported history by default without overriding a deliberately selected Inbox', () => {
+test('opens the unified Inbox and restores legacy history as a date filter', () => {
   const withHistory = [{ id: 'info', folders: ['Volunteers'], hasImportedHistory: true }];
-  const folders = [...standardFolders, ALL_MAIL_FOLDER];
-  const landing = { mailboxId: 'info', folder: ALL_MAIL_FOLDER };
-  const oldInbox = { mailboxId: 'info', folder: 'inbox' };
-  const chosenInbox = { ...oldInbox, explicitFolder: true };
-
-  assert.equal(mailboxOpeningFolder(withHistory[0]), ALL_MAIL_FOLDER);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, null), landing);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, { ...oldInbox, folder: '' }, null), landing);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, oldInbox), landing);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, chosenInbox), chosenInbox);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, saved), saved);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, null, true), oldInbox);
-  assert.deepEqual(resolveMailLocation(withHistory, folders, initial, oldInbox, true), oldInbox);
+  const inbox = { mailboxId: 'info', folder: 'inbox' };
+  assert.deepEqual(resolveMailLocation(withHistory, standardFolders, initial, null), inbox);
+  assert.deepEqual(resolveMailLocation(withHistory, standardFolders, initial, { ...inbox, folder: ALL_MAIL_FOLDER }, true), inbox);
+  assert.deepEqual(resolveMailLocation(withHistory, standardFolders, initial, { ...inbox, folder: OLDER_MAIL_FOLDER }, true), { ...inbox, edition: 'previous' });
+  assert.deepEqual(resolveMailLocation(withHistory, standardFolders, initial, { ...inbox, folder: OLDER_MAIL_FOLDER }), inbox);
 });
 
 test('remembers the location separately for each user and organization', (t) => {

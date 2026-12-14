@@ -82,6 +82,7 @@ const googleCode = 'a'.repeat(43);
 const googleContinuation = 'b'.repeat(43);
 const passkeyCode = 'c'.repeat(43);
 const tenantPalette = { primary: '#2c677b', accent: '#e0b73b', tint: '#ba5d3f', focus: '#2a77a0', background: '#e3e2d3' };
+const editionCutoff = '2026-08-31T22:00:00Z';
 const festappSource = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end('<!doctype html><meta charset="utf-8"><button data-mail>Pošta</button>');
@@ -244,7 +245,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -491,6 +492,20 @@ try {
     page.off('request', recordPeriod);
     await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
     assert.equal(await filterBar.getByRole('button', { name: 'Nepřečtené', exact: true }).getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.getByRole('button', { name: 'Veškerá pošta', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Minulé ročníky', exact: true }).count(), 0);
+    await periodToggle.click();
+    const previousEdition = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.before === editionCutoff);
+    await period.getByRole('button', { name: 'Minulé ročníky', exact: true }).click();
+    assert.equal((await previousEdition).postDataJSON().p_data.folder, 'inbox');
+    assert.equal(await periodToggle.innerText(), 'Minulé ročníky');
+    await periodToggle.click();
+    const currentEdition = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
+      request.postDataJSON()?.p_action === 'list_snapshot' && request.postDataJSON()?.p_data.after === editionCutoff);
+    await period.getByRole('button', { name: 'Aktuální ročník', exact: true }).click();
+    assert.equal((await currentEdition).postDataJSON().p_data.folder, 'inbox');
+    await filterBar.getByRole('button', { name: 'Vymazat filtry' }).click();
 
     newMail = Array.from({ length: 42 }, (_, index) => ({
       ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [], cc: [],
@@ -1360,11 +1375,15 @@ try {
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
   await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
+  await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
   await mail.getByRole('button', { name: /Podklady k programu/ }).click();
   await mail.frameLocator('.mail-body').locator('body').waitFor();
   assert.equal(await mail.frameLocator('.mail-body').locator('body').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), true);
   await mail.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
   await mail.getByText('0.20.732+1336', { exact: true }).waitFor();
+  await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
+  await mail.getByRole('menuitemradio', { name: /Registrace/ }).click();
   await source.evaluate(() => { document.documentElement.dataset.appTheme = 'light'; });
   await mail.reload();
   await mail.getByRole('button', { name: 'Schránka', exact: true }).waitFor();

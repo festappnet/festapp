@@ -34,7 +34,7 @@ void openWebmail(
   final url = Uri.parse('$webmailOrigin/').replace(
     queryParameters: {
       'festapp': '1',
-      if (colorMode != null) 'theme': colorMode,
+      'theme': ?colorMode,
       if (admin) 'view': 'admin',
     },
   );

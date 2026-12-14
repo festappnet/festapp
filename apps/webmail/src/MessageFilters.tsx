@@ -3,13 +3,15 @@ import { MailIcon } from './MailIcon';
 import { getLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
 import { localDay } from './scheduleTime';
+import type { MailEdition } from './mailLocation';
 
 export const clearMessageFilters = { unread: false, hasAttachments: false, after: '', before: '' };
-export type MessageFilterState = typeof clearMessageFilters;
+export type MessageFilterState = typeof clearMessageFilters & { edition?: MailEdition };
 type Period = Pick<MessageFilterState, 'after' | 'before'>;
 
-function PeriodPanel({ id, initial, apply, cancel }: {
-  id: string; initial: Period; apply: (period: Period) => void; cancel: () => void;
+function PeriodPanel({ id, initial, editions, apply, cancel }: {
+  id: string; initial: Period & { edition?: MailEdition }; editions: boolean;
+  apply: (period: Period & { edition?: MailEdition }) => void; cancel: () => void;
 }) {
   const [after, setAfter] = useState(initial.after);
   const [before, setBefore] = useState(initial.before);
@@ -25,6 +27,12 @@ function PeriodPanel({ id, initial, apply, cancel }: {
   }}>
     <strong>{m.filterPeriod()}</strong>
     <div className="filter-presets">
+      {editions && <>
+        <button type="button" aria-pressed={initial.edition === 'current'}
+          onClick={() => apply({ after: '', before: '', edition: 'current' })}>{m.currentEdition()}</button>
+        <button type="button" aria-pressed={initial.edition === 'previous'}
+          onClick={() => apply({ after: '', before: '', edition: 'previous' })}>{m.folderOlderMail()}</button>
+      </>}
       {presets.map(([days, label]) => {
         const first = new Date(opened);
         first.setDate(first.getDate() - days + 1);
@@ -40,7 +48,7 @@ function PeriodPanel({ id, initial, apply, cancel }: {
         onChange={(event) => setBefore(event.currentTarget.value)} /></label>
     </div>
     <div className="filter-actions">
-      {(initial.after || initial.before) && <button type="button" className="quiet"
+      {(initial.after || initial.before || initial.edition) && <button type="button" className="quiet"
         onClick={() => apply({ after: '', before: '' })}>{m.clearPeriod()}</button>}
       <button type="button" className="quiet" onClick={cancel}>{m.cancel()}</button>
       <button type="submit" className="primary" disabled={!after && !before}>{m.applyPeriod()}</button>
@@ -48,15 +56,18 @@ function PeriodPanel({ id, initial, apply, cancel }: {
   </form>;
 }
 
-export function MessageFilters({ filters, change }: { filters: MessageFilterState; change: (filters: MessageFilterState) => void }) {
+export function MessageFilters({ filters, change, editions }: {
+  filters: MessageFilterState; change: (filters: MessageFilterState) => void; editions: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const periodMenu = useRef<HTMLDivElement>(null);
   const periodToggle = useRef<HTMLButtonElement>(null);
-  const dateActive = Boolean(filters.after || filters.before);
+  const dateActive = Boolean(filters.after || filters.before || filters.edition);
   const active = filters.unread || filters.hasAttachments || dateActive;
   const formatDate = (value: string) => new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).format(new Date(`${value}T00:00:00`));
-  const period = filters.after && filters.before ? m.filterBetween({ from: formatDate(filters.after), to: formatDate(filters.before) }) :
+  const period = filters.edition === 'current' ? m.currentEdition() : filters.edition === 'previous' ? m.folderOlderMail() :
+    filters.after && filters.before ? m.filterBetween({ from: formatDate(filters.after), to: formatDate(filters.before) }) :
     filters.after ? m.filterSince({ date: formatDate(filters.after) }) : filters.before ? m.filterUntil({ date: formatDate(filters.before) }) : m.filterPeriod();
   function closePeriod() {
     setOpen(false);
@@ -90,8 +101,8 @@ export function MessageFilters({ filters, change }: { filters: MessageFilterStat
         aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
         <MailIcon name="calendar" />{period}<MailIcon name="chevron" />
       </button>
-      {open && <PeriodPanel id={panelId} initial={filters} cancel={closePeriod}
-        apply={(range) => { change({ ...filters, ...range }); closePeriod(); }} />}
+      {open && <PeriodPanel id={panelId} initial={filters} editions={editions} cancel={closePeriod}
+        apply={({ after, before, edition }) => { change({ ...filters, after, before, edition }); closePeriod(); }} />}
     </div>
     {active && <button type="button" className="quiet" onClick={() => { closePeriod(); change(clearMessageFilters); }}>{m.clearFilters()}</button>}
   </div>;
