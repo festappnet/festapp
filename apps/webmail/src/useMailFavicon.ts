@@ -2,13 +2,81 @@ import { useContext, useLayoutEffect } from 'react';
 import { MailBrand } from './brand';
 
 const envelope = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="9" width="60" height="46" rx="8" fill="Highlight"/><path d="M7 16L32 35L57 16" stroke="HighlightText" stroke-width="5" fill="none"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="2" y="9" width="60" height="46" rx="8" fill="Highlight"/><path d="M7 16L32 35L57 16" stroke="HighlightText" stroke-width="5" fill="none"/></svg>',
 );
 
 export function unreadBadge(mailboxes: readonly { id: string }[], counts?: ReadonlyMap<string, number>) {
   if (!counts) return '';
   const total = mailboxes.reduce((sum, mailbox) => sum + (counts.get(mailbox.id) ?? 0), 0);
   return total > 99 ? '99+' : total > 0 ? String(total) : '';
+}
+
+const iconSize = 16;
+const smallDigits = {
+  '0': [7, 5, 5, 5, 7],
+  '1': [2, 6, 2, 2, 7],
+  '2': [7, 1, 7, 4, 7],
+  '3': [7, 1, 7, 1, 7],
+  '4': [5, 5, 7, 1, 1],
+  '5': [7, 4, 7, 1, 7],
+  '6': [7, 4, 7, 5, 7],
+  '7': [7, 1, 2, 2, 2],
+  '8': [7, 5, 7, 5, 7],
+  '9': [7, 5, 7, 1, 7],
+  '+': [0, 2, 7, 2, 0],
+} as const;
+
+export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElement, badge: string, pixelRatio: number) {
+  const scale = Math.min(3, Math.max(1, Math.ceil(pixelRatio)));
+  canvas.width = canvas.height = iconSize * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingQuality = 'high';
+  const compact = badge.length > 1;
+  const logoBox = !compact ? 13 : badge.length === 2 ? 11 : 10;
+  const fit = logoBox / Math.max(logo.naturalWidth, logo.naturalHeight);
+  const width = logo.naturalWidth * fit;
+  const height = logo.naturalHeight * fit;
+  const logoX = compact ? (iconSize - width) / 2 : (logoBox - width) / 2;
+  ctx.drawImage(logo, logoX, (logoBox - height) / 2, width, height);
+
+  // Reserve more of the logo when there is room for a corner badge.
+  ctx.font = `700 ${badge.length === 3 ? 7 : 8}px Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const text = ctx.measureText(badge);
+  const badgeWidth = Math.min(15, Math.max(7.5, Math.ceil(text.width + 3)));
+  const top = 8.25;
+  const bottom = 15.65;
+  const left = iconSize - badgeWidth;
+  const right = 15.65;
+  ctx.beginPath();
+  ctx.roundRect(left, top, right - left, bottom - top, 2.5);
+  ctx.fillStyle = '#182733';
+  ctx.fill();
+  ctx.lineWidth = 0.65;
+  ctx.strokeStyle = '#f6f9fc';
+  ctx.stroke();
+
+  const center = (left + right) / 2;
+  ctx.fillStyle = '#ffffff';
+  if (scale === 1) {
+    // At 16px, grid-fit the 3×5 glyphs so thin strokes remain a full pixel.
+    const start = Math.round(center - (badge.length * 4 - 1) / 2);
+    Array.from(badge).forEach((character, index) => {
+      smallDigits[character as keyof typeof smallDigits].forEach((row, y) => {
+        for (let x = 0; x < 3; x++) {
+          if (row & (4 >> x)) ctx.fillRect(start + index * 4 + x, 9 + y, 1, 1);
+        }
+      });
+    });
+  } else {
+    const baseline = (top + bottom + text.actualBoundingBoxAscent - text.actualBoundingBoxDescent) / 2;
+    ctx.fillText(badge, center, baseline, right - left - 1.5);
+  }
+  return true;
 }
 
 export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: ReadonlyMap<string, number>) {
@@ -29,29 +97,10 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
     const image = new Image(64, 64);
     image.onload = () => {
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(image, 0, 0, 58, 58);
-      const width = [0, 38, 48, 62][badge.length];
-      ctx.beginPath();
-      ctx.roundRect(63 - width, 25, width, 38, 19);
-      const theme = getComputedStyle(document.documentElement);
-      ctx.fillStyle = 'Highlight';
-      ctx.fillStyle = theme.getPropertyValue('--mail-primary').trim() || 'Highlight';
-      ctx.fill();
-      ctx.strokeStyle = 'Canvas';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.font = 'bold 32px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'HighlightText';
-      ctx.fillStyle = theme.getPropertyValue('--mail-on-primary').trim() || 'HighlightText';
-      ctx.fillText(badge, 63 - width / 2, 45, width - 6);
+      if (!drawUnreadFavicon(canvas, image, badge, window.devicePixelRatio)) return;
       // Swap the existing icon so the browser has a single favicon candidate.
       icon.type = 'image/png';
-      icon.sizes.value = '64x64';
+      icon.sizes.value = `${canvas.width}x${canvas.height}`;
       icon.href = canvas.toDataURL('image/png');
       icon.dataset.mailUnread = badge;
     };
