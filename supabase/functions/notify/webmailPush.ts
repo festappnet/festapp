@@ -1,6 +1,13 @@
 import { Parser } from "npm:htmlparser2@12.0.0";
 
 const minimumVersion = [0, 20, 729];
+// OneSignal reports Android's versionCode. Keep the canonical build for each
+// supported webmail policy threshold, including the first native push release.
+const androidBuildByVersion = new Map([
+  ["0.20.729", 1333],
+  ["0.20.730", 1334],
+  ["0.20.731", 1335],
+]);
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function parseVersion(version: unknown): number[] | undefined {
@@ -9,7 +16,17 @@ function parseVersion(version: unknown): number[] | undefined {
   if (numbers.every(Number.isSafeInteger)) return numbers;
 }
 
-function supportsVersion(version: unknown, minimum: number[]): boolean {
+function isAndroidPush(type: unknown): boolean {
+  return type === "AndroidPush" || type === "Android";
+}
+
+function supportsVersion(device: { type?: unknown; app_version?: unknown }, minimum: number[]): boolean {
+  const version = device.app_version;
+  if (isAndroidPush(device.type) && typeof version === "string" && /^\d+$/.test(version)) {
+    const build = Number(version);
+    const minimumBuild = androidBuildByVersion.get(minimum.join("."));
+    return minimumBuild !== undefined && Number.isSafeInteger(build) && build >= minimumBuild;
+  }
   const numbers = parseVersion(version);
   if (!numbers) return false;
   const mismatch = numbers.findIndex((part, i) => part !== minimum[i]);
@@ -91,9 +108,9 @@ export async function buildWebmailPush(
     .filter((device: Record<string, unknown> | null) =>
       device && device.app_id === appId && device.enabled === true &&
       typeof device.id === "string" && uuid.test(device.id) &&
-      supportsVersion(device.app_version, minimumVersion) &&
-      ((device.type === "iOS" && record.mobile_ios === true) ||
-        (device.type === "Android" && record.mobile_android === true))
+      supportsVersion(device, minimumVersion) &&
+      (((device.type === "iOSPush" || device.type === "iOS") && record.mobile_ios === true) ||
+        (isAndroidPush(device.type) && record.mobile_android === true))
     );
   const ids = [...new Set(devices.map((device: { id: string }) => device.id))];
   if (!ids.length) return null;
@@ -106,7 +123,7 @@ export async function buildWebmailPush(
   const replyLabel = preview(replyPolicy?.label, 32);
   // One provider delivery keeps the same idempotency key across retries.
   const offerReply = record.can_reply === true && replyMinimum && replyLabel &&
-    devices.every((device: { app_version: unknown }) => supportsVersion(device.app_version, replyMinimum));
+    devices.every((device: { type?: unknown; app_version?: unknown }) => supportsVersion(device, replyMinimum));
   return {
     app_id: appId,
     include_subscription_ids: ids,
