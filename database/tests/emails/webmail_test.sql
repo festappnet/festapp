@@ -213,8 +213,17 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_invalid_member' THEN RAISE; END IF; END;
   INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,first_actor,false);
   UPDATE public.user_info SET name='Pavel',surname='Novák' WHERE id=first_actor;
+  -- The alphabetically earlier member has access in another organization only.
+  UPDATE public.user_info SET name='Zuzana' WHERE id=person;
+  IF public.webmail('organization_users',params||'{"limit":1}'::jsonb)#>>'{0,userId}' IS DISTINCT FROM person::text
+    OR public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb)#>>'{0,userId}' IS DISTINCT FROM first_actor::text
+    OR public.webmail('organization_users',params)#>>'{0,total}' IS DISTINCT FROM '2'
+    OR public.webmail('organization_users',params)#>>'{0,userId}' IS DISTINCT FROM person::text
+    THEN RAISE EXCEPTION 'organization holders must precede pagination'; END IF;
   directory_row:=public.webmail('organization_users',params||'{"query":" PAVEL novák "}'::jsonb)->0;
-  IF directory_row->>'userId' IS DISTINCT FROM first_actor::text OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
+  IF directory_row->>'total' IS DISTINCT FROM '1'
+   OR public.webmail('organization_users',params||'{"query":"pavel novak"}'::jsonb)->0 IS DISTINCT FROM directory_row
+   OR directory_row->>'userId' IS DISTINCT FROM first_actor::text OR directory_row->'mailboxes' IS DISTINCT FROM '[]'::jsonb
    OR directory_row->>'email' IS DISTINCT FROM (SELECT email_readonly FROM public.user_info WHERE id=first_actor)
    OR public.webmail('organization_users',params||jsonb_build_object('query',upper(directory_row->>'email')))->0 IS DISTINCT FROM directory_row
    OR jsonb_array_length(public.webmail('organization_users',params||'{"limit":1,"offset":1}'::jsonb))<>1

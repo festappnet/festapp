@@ -2830,6 +2830,19 @@
           "record_organizer_order_sender_attempt"
         ]
       }
+    },
+    {
+      "migration": "20261214125100_webmail_directory_order.sql",
+      "active": true,
+      "header": "-- Rank organization mailbox holders before pagination and return the filtered user count.",
+      "sources": [
+        "webmail/user_access.sql"
+      ],
+      "selectors": {
+        "webmail/user_access.sql": [
+          "webmail_organization_users_internal"
+        ]
+      }
     }
   ]
 }

@@ -12,14 +12,18 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    AND public.webmail_organization_member_internal(p_organization,u.id)
    AND u.email_readonly IS NOT NULL AND a.email=u.organization::text||'+'||lower(btrim(u.email_readonly))
  ), page AS MATERIALIZED (
-  SELECT * FROM candidates
-  WHERE strpos(lower(name||' '||email||' '||id::text),lower(btrim(coalesce(p_query,''))))>0
-  ORDER BY lower(name),email,id LIMIT greatest(1,least(coalesce(p_limit,50),100)) OFFSET greatest(0,p_offset)
+  SELECT *,count(*) OVER () AS total,EXISTS(
+   SELECT 1 FROM mail.webmail_members m JOIN mail.webmail_boxes b ON b.id=m.mailbox
+   WHERE m.actor=candidates.id AND b.organization=p_organization
+  ) AS assigned FROM candidates
+  WHERE nullif(btrim(p_query),'') IS NULL OR
+   strpos(public.f_unaccent(name||' '||email||' '||id::text),public.f_unaccent(btrim(p_query)))>0
+  ORDER BY assigned DESC,lower(name),email,id LIMIT greatest(1,least(coalesce(p_limit,50),100)) OFFSET greatest(0,p_offset)
  )
- SELECT coalesce(jsonb_agg(jsonb_build_object('userId',p.id,'name',p.name,'email',p.email,
+ SELECT coalesce(jsonb_agg(jsonb_build_object('userId',p.id,'total',p.total,'name',p.name,'email',p.email,
     'mailboxes',access.grants,'revision',encode(extensions.digest(
       jsonb_build_array(p_organization,p.id,access.grants)::text,'sha256'),'hex'))
-    ORDER BY lower(p.name),p.email,p.id),'[]')
+    ORDER BY p.assigned DESC,lower(p.name),p.email,p.id),'[]')
  FROM page p CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,'address',a.address,
     'manage',m.manage,'sendAs',ARRAY(SELECT addr FROM unnest(m.send_as) addr ORDER BY addr))

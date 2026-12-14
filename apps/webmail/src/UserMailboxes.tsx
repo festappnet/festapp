@@ -5,7 +5,7 @@ import type { AdminData, LoginOrganization, MailApi, Mailbox } from './api';
 import { MailboxNoticePanel } from './MailboxNoticePanel';
 
 type Grant = { mailboxId: string; manage: boolean; sendAs: string[] };
-type UserRow = { userId: string; name: string | null; email: string | null; revision: string;
+type UserRow = { userId: string; total?: number; name: string | null; email: string | null; revision: string;
   mailboxes: { id: string; name: string; address: string; manage: boolean; sendAs: string[] }[] };
 const PAGE_SIZE = 30;
 
@@ -15,6 +15,7 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState<UserRow | null>(null);
   const [editing, setEditing] = useState<UserRow | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
@@ -27,16 +28,17 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
   useEffect(() => { editorHeading.current?.focus(); }, [editing?.userId]);
 
   function load() {
-    return api.call<UserRow[]>('organization_users', { organization, query, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+    return api.call<UserRow[]>('organization_users', { organization, query, limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE });
   }
   useEffect(() => {
     let current = true;
     setLoading(true);
+    setUsers([]);
     setError();
     void load().then((rows) => { if (current) setUsers(rows); }).catch((reason) => { if (current) reportError(reason); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [api, organization, query, page]);
+  }, [api, organization, query, page, refresh]);
 
   function edit(row: UserRow, addAll = false) {
     setNotice(null);
@@ -74,29 +76,44 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     setSaving(true);
     setError();
     try {
-      const updated = await api.call<UserRow>('user_mailboxes', {
+      await api.call<UserRow>('user_mailboxes', {
         organization, userId: editing.userId, expectedRevision: editing.revision, grants,
       });
-      setUsers((current) => current.map((user) => user.userId === updated.userId ? updated : user));
+      // A changed grant can move the user across pages.
+      setPage(0);
+      setRefresh((value) => value + 1);
       setEditing(null);
       await onSaved();
     } catch (reason) { reportError(reason); }
     finally { setSaving(false); }
   }
 
+  const visibleUsers = users.slice(0, PAGE_SIZE);
+  const total = users[0]?.total;
+  const paging = (page > 0 || users.length > PAGE_SIZE) && <div className="actions">
+    <button type="button" disabled={Boolean(editing) || openingSelf || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button>
+    <button type="button" disabled={Boolean(editing) || openingSelf || loading || users.length <= PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button>
+  </div>;
+
   return <section className="user-mailboxes" aria-labelledby="user-mailboxes-heading">
     <h3 id="user-mailboxes-heading">{m.userMailboxes()}</h3>
     <p className="help">{m.userMailboxHelp()}</p>
     {mailboxes.length > 0 && <div className="actions"><button type="button" disabled={saving || openingSelf || Boolean(editing)}
       onClick={() => void editOwnMailboxes()}>{m.addAllOwnMailboxes()}</button></div>}
-    <form className="actions user-search" onSubmit={(event) => { event.preventDefault(); setQuery(queryInput.trim()); setPage(0); setEditing(null); }}>
+    <form className="actions user-search" onSubmit={(event) => { event.preventDefault(); setQuery(queryInput.trim()); setPage(0); setNotice(null); }}>
       <label>{m.findUser()}<input type="search" value={queryInput} disabled={Boolean(editing) || openingSelf} onChange={(event) => setQueryInput(event.target.value)} placeholder={m.nameOrEmail()} /></label><button disabled={Boolean(editing) || openingSelf}>{m.search()}</button>
+      {query && <button type="button" disabled={Boolean(editing) || openingSelf} onClick={() => {
+        setQueryInput(''); setQuery(''); setPage(0); setNotice(null);
+      }}>{m.clearSearch()}</button>}
     </form>
     {error && <p className="error" role="alert">{error}</p>}
+    {total !== undefined && <output>{m.userDirectoryRange({ first: page * PAGE_SIZE + 1, last: page * PAGE_SIZE + visibleUsers.length, total })}</output>}
+    {paging}
     <div className="user-mailbox-grid">
       <table><thead><tr><th scope="col">{m.user()}</th><th scope="col">{m.mailboxes()}</th><th scope="col">{m.permissions()}</th></tr></thead>
-        <tbody>{users.map((user) => <tr key={user.userId}>
-          <td><strong>{user.name || user.email || m.user()}</strong>{user.email && user.name ? <small>{user.email}</small> : null}</td>
+        <tbody>{visibleUsers.map((user) => <tr key={user.userId}>
+          <td><strong>{user.name || user.email || m.user()}</strong>
+            {user.mailboxes.length > 0 && <div><strong className="chip">{m.hasMailboxAccess()}</strong></div>}{user.email && user.name ? <small>{user.email}</small> : null}</td>
           <td>{user.mailboxes.length ? <div className="chips">{user.mailboxes.map((mailbox) => <span className="chip" key={mailbox.id}>{mailbox.address}</span>)}</div> : <span className="help">{m.noMailbox()}</span>}</td>
           <td><button type="button" disabled={Boolean(editing) || openingSelf} aria-label={m.editMailboxes({ user: user.name || user.email || user.userId })} onClick={() => edit(user)}>{m.edit()}</button>
             {noticeTenant?.mailOrigin && user.email && user.mailboxes.length > 0 && <button type="button"
@@ -106,7 +123,7 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
     </div>
     {loading && <p role="status">{m.loadingUsers()}</p>}
     {!loading && users.length === 0 && <p>{m.noUsers()}</p>}
-    {(page > 0 || users.length === PAGE_SIZE) && <div className="actions"><button type="button" disabled={Boolean(editing) || loading || page === 0} onClick={() => setPage(page - 1)}>{m.previous()}</button><button type="button" disabled={Boolean(editing) || loading || users.length !== PAGE_SIZE} onClick={() => setPage(page + 1)}>{m.next()}</button></div>}
+    {paging}
     {notice && noticeTenant && <MailboxNoticePanel key={notice.userId} api={api} tenant={noticeTenant}
       sender={noticeSender} viewerId={userId} recipient={notice} close={() => setNotice(null)} />}
     {editing && <form className="grant-editor" onSubmit={save}>
