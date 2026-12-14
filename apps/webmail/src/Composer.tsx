@@ -610,7 +610,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       </div>
       <EditorContent editor={editor} className="editor-content" />
     </div>
-    {parts.quote && <details className="reply-quote">
+    {parts.quote && <details className="reply-quote" onToggle={(event) => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
+    }}>
       <summary>{m.originalMessage()}</summary>
       <button type="button" className="quiet" disabled={!editor} onClick={() => {
         if (!editor) return;

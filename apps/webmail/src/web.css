@@ -164,10 +164,11 @@ textarea { min-height: 80px; resize: vertical; }
 .rail nav button { text-align: start; background: transparent; border-color: transparent; border-inline-start-width: 3px; overflow-wrap: anywhere; min-height: 38px; }
 .rail nav button[aria-current] { background: var(--selected); color: var(--ink); font-weight: 700; border-inline-start: 3px solid var(--focus); }
 .settings-links { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
-.workspace { padding: 12px; scroll-padding-block: 64px 10px; }
+.workspace { --pane-gap: 12px; padding: 0 var(--pane-gap) var(--pane-gap); scroll-padding-block: 64px 10px; }
+.workspace > :first-child { margin-block-start: var(--pane-gap); }
 .workspace:focus-visible { outline-offset: -3px; }
 .desk:has(.draft-window.minimized:not([hidden])) .workspace { padding-block-end: 72px; scroll-padding-block-end: 72px; }
-.messages, .thread { min-height: 100%; }
+.messages, .thread { min-height: calc(100% - var(--pane-gap)); }
 .list-heading { padding: 12px 16px 0; border: 0; }
 .list-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; overflow-wrap: anywhere; }
 .list-heading h1 { font-size: 21px; }
@@ -337,14 +338,15 @@ textarea { min-height: 80px; resize: vertical; }
 .toolbar button { font-size: 12px; border-color: transparent; background: transparent; padding: 5px; }
 .tiptap { min-height: 180px; padding: 12px; overflow-wrap: anywhere; line-height: 1.5; }
 .tiptap p { margin-bottom: .5em; }
-.reply-quote { min-width: 0; border-inline-start: 3px solid var(--control-line); padding-inline: 8px; }
+.compose-fields:has(.reply-quote[open]) .tiptap { min-height: clamp(96px, 13dvh, 132px); }
+.reply-quote { scroll-margin-block-start: 5rem; min-width: 0; border-inline-start: 3px solid var(--control-line); padding-inline: 8px; }
 .reply-quote summary { cursor: pointer; padding: 9px 5px; font-size: 14px; font-weight: 600; color: var(--link); }
 .reply-quote > button { font-size: 13px; }
 .reply-quote .mail-body { margin-block: 4px; }
 @media (max-width: 700px) { .reply-quote :is(summary, button) { min-height: 44px; } }
 .tiptap img { max-width: 100%; height: auto; }
 .mobile-only { display: none; }
-@media (max-width: 900px) { .desk { grid-template-columns: 175px minmax(0, 1fr); } .workspace { padding: 10px; } }
+@media (max-width: 900px) { .desk { grid-template-columns: 175px minmax(0, 1fr); } .workspace { --pane-gap: 10px; } }
 @media (max-width: 700px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
   .rail, .workspace { grid-area: 2 / 1; }
@@ -353,7 +355,7 @@ textarea { min-height: 80px; resize: vertical; }
   .rail-open + .workspace { visibility: hidden; }
   .rail nav button, .mobile-only, .bulk button, .thread-heading button { min-height: 44px; }
   .topbar .brand { max-width: calc(100% - 135px); font-size: 16px; }
-  .workspace { padding: 0; }
+  .workspace { --pane-gap: 0px; }
   .messages, .thread, .thread-heading { border-radius: 0; border-inline: 0; }
   .list-heading { padding: 10px 12px 0; }
   .list-heading h1 { font-size: 18px; }
