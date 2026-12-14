@@ -25,6 +25,7 @@ const smallDigits = {
   '9': [7, 5, 7, 1, 7],
   '+': [0, 2, 7, 2, 0],
 } as const;
+const largeDigitRows = [0, 1, 1, 2, 3, 3, 4] as const;
 
 export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElement, badge: string, pixelRatio: number) {
   const scale = Math.min(3, Math.max(1, Math.ceil(pixelRatio)));
@@ -35,7 +36,7 @@ export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElem
   ctx.scale(scale, scale);
   ctx.imageSmoothingQuality = 'high';
   const compact = badge.length > 1;
-  const logoBox = !compact ? 13 : badge.length === 2 ? 11 : 10;
+  const logoBox = (!compact ? 13 : badge.length === 2 ? 11 : 10) - 0.6;
   const fit = logoBox / Math.max(logo.naturalWidth, logo.naturalHeight);
   const width = logo.naturalWidth * fit;
   const height = logo.naturalHeight * fit;
@@ -43,12 +44,12 @@ export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElem
   ctx.drawImage(logo, logoX, (logoBox - height) / 2, width, height);
 
   // Reserve more of the logo when there is room for a corner badge.
-  ctx.font = `700 ${badge.length === 3 ? 7 : 8}px Arial, sans-serif`;
+  ctx.font = `700 ${badge.length === 3 ? 7.8 : 9.3}px Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   const text = ctx.measureText(badge);
   const badgeWidth = Math.min(15, Math.max(7.5, Math.ceil(text.width + 3)));
-  const top = 8.25;
+  const top = 6.85;
   const bottom = 15.65;
   const left = iconSize - badgeWidth;
   const right = 15.65;
@@ -63,12 +64,13 @@ export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElem
   const center = (left + right) / 2;
   ctx.fillStyle = '#ffffff';
   if (scale === 1) {
-    // At 16px, grid-fit the 3×5 glyphs so thin strokes remain a full pixel.
+    // Repeat the vertical strokes to keep the larger glyphs legible on a 16px grid.
     const start = Math.round(center - (badge.length * 4 - 1) / 2);
     Array.from(badge).forEach((character, index) => {
-      smallDigits[character as keyof typeof smallDigits].forEach((row, y) => {
+      const rows = smallDigits[character as keyof typeof smallDigits];
+      largeDigitRows.forEach((row, y) => {
         for (let x = 0; x < 3; x++) {
-          if (row & (4 >> x)) ctx.fillRect(start + index * 4 + x, 9 + y, 1, 1);
+          if (rows[row] & (4 >> x)) ctx.fillRect(start + index * 4 + x, 8 + y, 1, 1);
         }
       });
     });
