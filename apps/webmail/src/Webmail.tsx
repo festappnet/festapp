@@ -27,7 +27,7 @@ import { MailBrand, MailBrandLabel } from './brand';
 import { useMailRefresh } from './useMailRefresh';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
-import { readMailRoute, writeMailRoute, type MailRoute } from './mailRoute';
+import { listenToMailHistory, readMailRoute, writeMailRoute, type MailRoute } from './mailRoute';
 
 const folders = (): [string, string][] => [
   ['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
@@ -434,18 +434,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     setTarget(route.message ? { message: route.message, owner: route.owner ?? route.mailboxId,
       mailboxId: route.mailboxId, organization: org.id, reply: false, threadId: null } : null);
   });
-  useEffect(() => {
-    // Expo Router also handles popstate and would reset this scene and its private
-    // list state. Own only Desk fragments on this path and leave other routes to Expo.
-    const path = location.pathname;
-    const restore = (event: PopStateEvent) => {
-      if (location.pathname !== path || !location.hash.startsWith('#mail/')) return;
-      event.stopImmediatePropagation();
-      restoreRoute();
-    };
-    window.addEventListener('popstate', restore, true);
-    return () => window.removeEventListener('popstate', restore, true);
-  }, []);
+  useEffect(() => listenToMailHistory(() => restoreRoute()), []);
 
   useLayoutEffect(() => {
     if (!canSavePosition || !organizationId || !folder || target || (view === 'admin' && !organization?.admin)) return;

@@ -93,3 +93,22 @@ export function writeMailRoute(route: MailRoute, userId: string, replace: boolea
   if (replace) history.replaceState(state, '', url);
   else history.pushState(state, '', url);
 }
+
+// Register in the root layout before Expo's popstate listener. Otherwise the
+// router remounts Desk, dropping search and scroll state during traversal.
+let desk: { path: string; restore: () => void } | undefined;
+
+export function installMailHistory() {
+  const restore = (event: PopStateEvent) => {
+    if (desk?.path !== location.pathname || !location.hash.startsWith('#mail/')) return;
+    event.stopImmediatePropagation();
+    desk.restore();
+  };
+  window.addEventListener('popstate', restore, true);
+  return () => window.removeEventListener('popstate', restore, true);
+}
+
+export function listenToMailHistory(restore: () => void) {
+  desk = { path: location.pathname, restore };
+  return () => { if (desk?.restore === restore) desk = undefined; };
+}
