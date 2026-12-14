@@ -49,6 +49,13 @@ test('stores window identity and mode without copying message content, scoped to
   assert.equal(reopened.replyAction, 'all');
   assert.equal(reopened.mode, 'inline');
   assert.equal(reopened.restoreMode, 'inline');
+  saveDraftWorkspace('operator', openDraftWindow([], first), mailboxA, [
+    { ...reopened, id: first.id, mode: 'minimized' },
+    reopened,
+  ]);
+  assert.deepEqual(readDraftWorkspace('operator').windows.map(({ id, mode }) => ({ id, mode })), [
+    { id: first.id, mode: 'docked' }, { id: reopened.id, mode: 'inline' },
+  ]);
   clearDraftWorkspace('operator');
   assert.deepEqual(readDraftWorkspace('operator'), { windows: [], owner: '' });
   assert.equal(readLastMailOrganization('operator'), 8);

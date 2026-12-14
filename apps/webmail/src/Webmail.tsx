@@ -6,7 +6,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
-import { blankDraft, connect, importedDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyVerification, Verification } from './Login';
@@ -98,7 +98,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [thread, setThread] = useState<Message[]>([]);
   const [drafts, setDrafts] = useState<DraftWindow[]>([]);
   const [savedWorkspace] = useState(() => readDraftWorkspace(userId));
+  const [unresolvedDrafts, setUnresolvedDrafts] = useState(savedWorkspace.windows);
   const [workspaceReady, setWorkspaceReady] = useState(savedWorkspace.windows.length === 0);
+  const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<'mail' | 'admin' | 'settings'>(link.get('view') === 'admin' ? 'admin' : 'mail');
@@ -209,11 +211,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     });
   }, [context]);
   useEffect(() => {
-    if (!context || workspaceReady) return;
+    const pending = pendingDraftRecovery();
+    if (!context || !pending.length) return;
     const controller = new AbortController();
     const available = context.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
       (org) => org.enabled && org.id === item.organization));
-    let unavailable = false;
+    const unresolved = new Set<SavedDraftWindow>();
     async function restore(saved: SavedDraftWindow): Promise<DraftWindow | undefined> {
       const owner = available.find(({ id }) => id === saved.mailboxId);
       if (!owner) return;
@@ -221,8 +224,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       const recovery = readDraftRecovery(userId, owner.id, saved.id);
       try {
         const draft = await api.call<Message | null>('get', { mailboxId: owner.id, id: saved.id }, controller.signal);
-        if (draft && draft.mailboxId === owner.id && draft.id === saved.id &&
-          draft.folder === 'drafts' && draft.status === 'draft' && !draft.archivedSource) return window(draft);
+        if (draft && isEditableDraft(draft) && draft.mailboxId === owner.id && draft.id === saved.id) return window(draft);
         if (draft) return;
         throw new MissingMailMessage();
       } catch (reason) {
@@ -233,26 +235,27 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           return;
         }
         if (recovery) return window(recovery, saved.blank);
-        unavailable = true;
+        unresolved.add(saved);
       }
     }
     const retry = () => setRestoreAttempt((attempt) => attempt + 1);
     window.addEventListener('online', retry);
-    void Promise.all(savedWorkspace.windows.map(restore)).then((windows) => {
-      if (controller.signal.aborted || unavailable) return;
+    void Promise.all(pending.map(restore)).then((windows) => {
+      if (controller.signal.aborted) return;
       const restored = windows.filter((entry): entry is DraftWindow => entry !== undefined);
       setDrafts((current) => mergeDraftWorkspace(current, restored));
       if (restored.some(({ initial }) => initial.mailboxId === savedWorkspace.owner)) {
         setDraftOwner((current) => current || savedWorkspace.owner);
       }
+      setUnresolvedDrafts(pending.filter((item) => unresolved.has(item)));
       setWorkspaceReady(true);
     });
     return () => { controller.abort(); window.removeEventListener('online', retry); };
-  }, [api, context, restoreAttempt, savedWorkspace, userId, workspaceReady]);
+  }, [api, context, restoreAttempt, savedWorkspace.owner, userId]);
 
   useLayoutEffect(() => {
-    if (workspaceReady) saveDraftWorkspace(userId, drafts, draftOwner);
-  }, [drafts, draftOwner, userId, workspaceReady]);
+    saveDraftWorkspace(userId, drafts, draftOwner || (unresolvedDrafts.length ? savedWorkspace.owner : ''), unresolvedDrafts);
+  }, [drafts, draftOwner, savedWorkspace.owner, unresolvedDrafts, userId]);
 
   const searchAccess = globalSearch ? [...byId.keys()].sort().join(',') : '';
   const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters]);

@@ -36,7 +36,8 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
   const current = items.find(({ id }) => id === value);
   const multiple = items.length > 1;
   const filter = normalize(query.trim());
-  const options = items.filter(({ name, address }) => !filter || normalize(name + ' ' + address).includes(filter));
+  const options = items.filter(({ name, address }) => !filter || normalize(name + ' ' + address).includes(filter))
+    .sort((left, right) => Number(Boolean(left.transportDisabled)) - Number(Boolean(right.transportDisabled)));
 
   function close(restore = false) {
     setOpen(false);
@@ -135,11 +136,14 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
       <div role="menu" id={menuId} ref={menu} aria-label={m.mailbox()}>
         {options.map((item) => <button key={item.id} className="mailbox-choice" type="button"
           role="menuitemradio" aria-checked={item.id === selected.id} tabIndex={-1}
-          data-mailbox={item.id} onClick={() => {
+          data-mailbox={item.id} data-transport-disabled={item.transportDisabled || undefined} onClick={() => {
             close(true);
             if (item.id !== selected.id) change(item.id);
           }}>
-          <span className="mailbox-option-label"><strong>{item.name}</strong><small>{item.address}</small></span>
+          <span className="mailbox-option-label">
+            <strong>{item.name}</strong><small>{item.address}</small>
+            {item.transportDisabled && <small className="mailbox-option-inactive">{m.mailboxTransportInactive()}</small>}
+          </span>
           <UnreadCount count={counts?.get(item.id)} unavailable={unavailable} />
           <span className="mailbox-option-mark" aria-hidden>{item.id === selected.id ? '✓' : ''}</span>
         </button>)}
