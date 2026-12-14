@@ -3,7 +3,7 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
 import { getLocale } from './paraglide/runtime.js';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin, MailboxSettings } from './Admin';
 import { blankDraft, connect, importedDraft, MailApi, replyDraft, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
@@ -112,11 +112,13 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [copying, setCopying] = useState(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
+  const linkedArticle = useRef<HTMLElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
   const draftTray = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   const returnToList = useRef(false);
   const openSequence = useRef(0);
+  const openedLink = useRef(false);
   const mailboxThread = thread.filter((item) => item.mailboxId === mailboxId);
   const readerOpen = mailboxThread.length > 0;
   useEffect(() => {
@@ -131,13 +133,18 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     if (view !== 'mail') return;
     if (readerOpen) {
       window.scrollTo(0, 0);
-      readerHeading.current?.focus({ preventScroll: true });
+      if (linkedArticle.current && selected === link.get('message')) {
+        linkedArticle.current.focus({ preventScroll: true });
+        linkedArticle.current.scrollIntoView({ block: 'start' });
+      } else {
+        readerHeading.current?.focus({ preventScroll: true });
+      }
     } else if (returnToList.current) {
       returnToList.current = false;
       listHeading.current?.focus({ preventScroll: true });
       window.scrollTo(0, listScroll.current);
     }
-  }, [readerOpen, view]);
+  }, [readerOpen, view, link, selected]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   useEffect(() => {
@@ -300,13 +307,13 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
-  async function open(message: Message) {
+  async function open(message: Pick<Message, 'id'>) {
     const request = ++openSequence.current;
     setError();
     try {
       const detail = await api.call<Message>('get', { mailboxId, id: message.id });
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
-      if (message.folder === 'drafts' && !detail.archivedSource) { compose(detail); return; }
+      if (detail.folder === 'drafts' && !detail.archivedSource) { compose(detail); return; }
       const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId, threadId: detail.threadId }) : [detail];
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
       listScroll.current = window.scrollY;
@@ -315,6 +322,15 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       if (!detail.read) await update([detail.id], { read: true });
     } catch (reason) { if (currentNavigation.current === navigation && request === openSequence.current) reportError(reason); }
   }
+
+  const openLinkedMessage = useEffectEvent((id: string) => { void open({ id }); });
+  useEffect(() => {
+    const message = link.get('message');
+    if (!message || openedLink.current || !linkedMailboxId ||
+      linkedMailboxId !== link.get('mailbox') || !organization?.enabled) return;
+    openedLink.current = true;
+    openLinkedMessage(message);
+  }, [link, linkedMailboxId, organization?.enabled]);
 
   async function copyDraft(source: Message, forward: boolean) {
     if (!mailbox || copying) return;
@@ -437,7 +453,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             {activeMessage?.folder === 'trash' && activeMessage.status === 'draft' && <button type="button" onClick={() =>
               void update([activeMessage.id], { folder: 'inbox' }, true)}>{m.restoreToDrafts()}</button>}
           </div><h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{activeMessage?.subject || thread[0].subject || m.noSubject()}</h1></header>
-            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail">
+            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" tabIndex={-1} ref={mail.id === link.get('message') ? linkedArticle : undefined}>
               <div className="mail-meta"><strong>{mail.from}</strong><time>{date(mail.date)}</time></div>
               {mail.to.length > 0 && <p>{m.to()} {mail.to.join(', ')}</p>}{mail.cc.length > 0 && <p>{m.cc()} {mail.cc.join(', ')}</p>}
               {mail.bcc.length > 0 && <p>{m.bcc()} {mail.bcc.join(', ')}</p>}

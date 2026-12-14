@@ -2682,6 +2682,28 @@
         "webmail/manage.sql",
         "webmail/rpc.sql"
       ]
+    },
+    {
+      "migration": "20261214123100_webmail_push.sql",
+      "active": true,
+      "header": "-- Deliver new mail through the existing notification outbox.\n\nALTER TABLE public.log_notifications ALTER COLUMN occasion DROP NOT NULL;\nALTER TABLE public.log_notifications ADD CONSTRAINT log_notifications_webmail_scope\n CHECK (occasion IS NOT NULL OR coalesce(data->>'kind', '') = 'webmail_incoming');",
+      "sources": [
+        "webmail/push.sql",
+        "notifications/dispatch_log_notification.sql",
+        "abuse/push.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "notifications/dispatch_log_notification.sql": [
+          "dispatch_log_notification_v1"
+        ],
+        "abuse/push.sql": [
+          "admit_notification_delivery_v1"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
+      }
     }
   ]
 }

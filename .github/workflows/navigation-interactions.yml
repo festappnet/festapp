@@ -33,7 +33,7 @@ jobs:
         run: python3 automation/ci/selection.py navigation-interactions
       - id: sdk
         if: steps.selection.outputs.run == 'true'
-        run: echo "version=$(sed -n 's/^FLUTTER_VERSION=//p' automation/project.conf)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(node automation/flutter_version.mjs)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         if: steps.selection.outputs.run == 'true'
         with:

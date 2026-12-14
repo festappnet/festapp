@@ -21,6 +21,8 @@ class MobileWebmailPage extends StatefulWidget {
     required this.platform,
     required this.userId,
     required this.copy,
+    this.mailboxId,
+    this.messageId,
     super.key,
   });
 
@@ -28,6 +30,8 @@ class MobileWebmailPage extends StatefulWidget {
   final String platform;
   final String userId;
   final Map<String, String> copy;
+  final String? mailboxId;
+  final String? messageId;
 
   @override
   State<MobileWebmailPage> createState() => _MobileWebmailPageState();
@@ -104,6 +108,8 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           'festapp': '1',
           'mobile': widget.platform,
           'organization': widget.organization.toString(),
+          if (widget.mailboxId != null) 'mailbox': widget.mailboxId!,
+          if (widget.messageId != null) 'message': widget.messageId!,
         },
       );
       final controller = WebViewController();

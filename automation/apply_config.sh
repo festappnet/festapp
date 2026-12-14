@@ -51,6 +51,7 @@ unset WEB_LEGACY_AUTO_LANGUAGE INFORMATION_SECTION_LABEL WEBMAIL_ENABLED WEBMAIL
 source "$CONFIG_FILE"
 # VERSION in older tenant inputs is ignored. Main owns the software generation.
 VERSION="$(node "$PROJECT_ROOT/automation/release/project_version.mjs" --full)"
+FLUTTER_VERSION="$(node "$PROJECT_ROOT/automation/flutter_version.mjs")"
 WEBMAIL_ENABLED="${WEBMAIL_ENABLED:-false}"
 case "$WEBMAIL_ENABLED" in true|false) ;; *)
     echo "Error: WEBMAIL_ENABLED must be true or false"; exit 1 ;;
@@ -116,8 +117,7 @@ esac
     echo "Error: FLUTTER_VERSION must use semantic version format"; exit 1;
 }
 
-# project.conf is the sole Flutter SDK pin. FVM files are generated adapters
-# for local tools and IDEs, never independent version owners.
+# Generate the Flutter version projections from the canonical main pin.
 python3 - "$PROJECT_ROOT" "$FLUTTER_VERSION" <<'PY'
 from write_if_changed import write_text
 import json
@@ -136,6 +136,13 @@ if pubspec.is_file():
                             environment[1], re.MULTILINE)
         if minimum and tuple(map(int, version.split('.'))) < tuple(map(int, minimum[1].split('.'))):
             raise SystemExit(f'Error: FLUTTER_VERSION {version} is below the pubspec.yaml minimum {minimum[1]}')
+project_config = root / 'automation/project.conf'
+configuration = project_config.read_text()
+if re.search(r'^FLUTTER_VERSION=.*$', configuration, flags=re.MULTILINE):
+    configuration = re.sub(r'^FLUTTER_VERSION=.*$', f'FLUTTER_VERSION={version}', configuration, flags=re.MULTILINE)
+else:
+    configuration = configuration.rstrip() + f'\nFLUTTER_VERSION={version}\n'
+write_text(project_config, configuration)
 (root / '.fvm').mkdir(exist_ok=True)
 (root / '.vscode').mkdir(exist_ok=True)
 write_text(root / '.fvmrc', json.dumps({'flutter': version}, indent=2) + '\n')

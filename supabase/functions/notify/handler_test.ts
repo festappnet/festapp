@@ -59,3 +59,42 @@ for (const rejection of ["quota","dispatch"] as const) Deno.test(`${rejection} r
 Deno.test("unsigned push never reaches provider work",async()=>{
   await fixture(async(handle,calls)=>{assertEquals((await handle(request("wrong"))).status,401);assertEquals(calls.length,0);});
 });
+
+Deno.test("webmail pushes contain only the authorized target and reach supported native subscriptions", async () => {
+  const { buildWebmailPush } = await import("./webmailPush.ts");
+  const user = "51000000-0000-4000-8000-000000000001";
+  const subscription = "51000000-0000-4000-8000-000000000002";
+  const mailbox = "51000000-0000-4000-8000-000000000003";
+  const message = "51000000-0000-4000-8000-000000000004";
+  const app = "fixture-app";
+  const admitted = {
+    id: notification, organization: 8, to: user,
+    mobile_ios: true, mobile_android: false,
+    data: { kind: "webmail_incoming", mailbox, message } as const,
+    subject: "private subject",
+  };
+  const supported = { id: subscription, app_id: app, type: "iOS", enabled: true, app_version: "0.20.729" };
+  const fetchUser: typeof fetch = (input, init) => {
+    assertEquals(String(input), `https://api.onesignal.com/apps/${app}/users/by/external_id/${user}`);
+    assertEquals(new Headers(init?.headers).get("authorization"), "Key fixture-secret");
+    return Promise.resolve(Response.json({
+      identity: { external_id: user },
+      subscriptions: [
+        supported, supported,
+        { ...supported, id: "51000000-0000-4000-8000-000000000005", app_version: "0.20.728" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000006", type: "Android" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000007", app_id: "foreign-app" },
+        { ...supported, id: "51000000-0000-4000-8000-000000000008", enabled: false },
+      ],
+    }));
+  };
+  const payload = await buildWebmailPush(admitted, app, "fixture-secret", fetchUser);
+  assertExists(payload);
+  assertEquals(payload.include_subscription_ids, [subscription]);
+  assertEquals(payload.data, { ...admitted.data, organization: 8, recipient: user });
+  assertEquals(payload.idempotency_key, notification);
+  assertEquals(JSON.stringify(payload).includes("private subject"), false);
+  assertEquals(await buildWebmailPush(
+    { ...admitted, mobile_ios: false }, app, "fixture-secret", fetchUser,
+  ), null);
+});

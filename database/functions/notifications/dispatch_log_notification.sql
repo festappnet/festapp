@@ -27,6 +27,7 @@ BEGIN
  SELECT to_jsonb(n) INTO message FROM public.log_notifications n WHERE id=p_notification;
  IF message IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='notification intent missing'; END IF;
  PERFORM net.http_post(url:=endpoint,headers:=jsonb_build_object('Authorization','Bearer '||webhook_token,'Content-Type','application/json'),
-  body:=jsonb_build_object('record',message),timeout_milliseconds:=4000);
+  body:=jsonb_build_object('record',message),
+  timeout_milliseconds:=CASE WHEN message#>>'{data,kind}'='webmail_incoming' THEN 18000 ELSE 4000 END);
 END $$;
 REVOKE ALL ON FUNCTION public.dispatch_log_notification_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;

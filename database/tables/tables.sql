@@ -770,7 +770,7 @@ create table if not exists public.log_app_config (
 
 create table if not exists public.log_notifications (
   id UUID NOT NULL DEFAULT uuid_generate_v4(),
-  occasion BIGINT NOT NULL DEFAULT '1'::bigint,
+  occasion BIGINT DEFAULT '1'::bigint,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
   user_id UUID NOT NULL DEFAULT auth.uid(),
   content TEXT NOT NULL,
@@ -780,6 +780,8 @@ create table if not exists public.log_notifications (
   data JSONB NULL,
   CONSTRAINT log_notifications_organization_fkey FOREIGN KEY (organization) REFERENCES public.organizations (id),
   CONSTRAINT public_log_notifications_occasion_fkey FOREIGN KEY (occasion) REFERENCES public.occasions (id),
+  CONSTRAINT log_notifications_webmail_scope CHECK (occasion IS NOT NULL OR
+    coalesce(data->>'kind', '') = 'webmail_incoming'),
   CONSTRAINT log_notifications_pkey PRIMARY KEY (id)
 ) TABLESPACE pg_default;
 

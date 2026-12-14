@@ -947,6 +947,15 @@ try {
     assert.equal(await embedded.getByLabel('Heslo').count(), 0);
     assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
   }
+  await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
+  await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
+  await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
+  contextMailboxes = [first];
+  await embedded.goto(embeddedUrl('android') + `&mailbox=${second.id}&message=${incoming.id}`);
+  await embedded.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
+  assert.equal(await embedded.getByRole('heading', { name: incoming.subject, exact: true }).count(), 0);
+  contextMailboxes = [first, second];
   await embedded.evaluate(() => window.switchMailAccount());
   await embedded.getByText(messageUnavailable).waitFor();
   assert.equal(await embedded.getByLabel('Heslo').count(), 0);

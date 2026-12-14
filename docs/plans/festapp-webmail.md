@@ -35,7 +35,13 @@ Pošta bude mít jedno rozhraní v Expo Routeru a TypeScriptu. Stejný webový e
 3. Na iOS i Androidu ověřit viditelnost položky, otevření schránky a zprávy, základní práci s přílohami, odkazy ze zpráv, návrat do aplikace a ukončení přístupu po odhlášení. Ověřit i účet bez schránky a vypnutý přepínač platformy.
 4. První vydání omezit na Absolventský Velehrad (organizace 8). Nejprve doručit kompatibilní webmail, pak vydat mobilní verze a zapnout oba přepínače v existující konfiguraci pošty organizace. Stejnými přepínači lze mobilní vstup vypnout.
 
-Mobilní notifikace a otevírání jednotlivých vláken z push mají vlastní ověření při budoucím vydání.
+## Push upozornění na novou poštu
+
+1. Po uložení nové příchozí zprávy vytvořit záznam pro stávající OneSignal doručování. Ověřit členství a předvolbu upozornění při zařazení i před odesláním. Při duplicitním doručení, importu, spamu a koši se upozornění nevytvoří. Nedostupnost push nesmí zablokovat doručení e-mailu.
+2. Vybrat jen zapnutá předplatná iOS a Android u správného OneSignal účtu v aplikaci dané organizace. Použít minimální verzi, která umí na klepnutí otevřít Poštu. Na zamčené obrazovce zobrazit obecné upozornění bez předmětu, odesílatele nebo textu.
+3. Po klepnutí načíst stejnou mobilní stránku Pošty. Aplikace ověří přihlášený účet a server ověří přístup ke schránce i zprávě. Zobrazit adresovanou zprávu ve vlákně a umožnit návrat do schránky. Ověřit spuštění ze zavřené aplikace, klepnutí při otevřené aplikaci a účet bez přístupu.
+4. Pro další podepsanou iOS verzi použít stabilní Xcode 27 a iOS SDK 27 nebo novější. Ověřit SDK a minimální iOS přímo v archivní aplikaci. Dosavadní cílový iOS 15.6 splňuje novou hranici Applu. Ověřit zpracování nové IPA v App Store Connect a ověřit, že Apple po doručení znovu nehlásí ITMS-90725.
+5. Po vydání pro Absolventský Velehrad poslat zkušební poštu do schránky s výslovným souhlasem vlastníka. Ověřit OneSignal, klepnutí na obou platformách, návrat do schránky a vypnutí oznámení pro adresáta.
 
 Backend bude používat stávající Festapp Auth, kanonický Postgres, autorizované RPC a Edge Functions. Nové tabulky pošty, schránek, oprávnění, zpráv, konceptů, fronty úklidu, auditu a evidence importu patří do privátního schématu `mail`. Přístup jde přes úzce vymezená RPC v `public` podle databázové konvence Festappu. Existující společná fronta a pravidla pro SES se dál používají ze stejného kanonického místa. Použije privátní R2 s přístupem přes schválenou úložnou vrstvu Festapp. Před zvolením konkrétního adaptéru ověříme podporu generických souborů a streamování originálů pod [kanonální správou souborů](../architecture/ai_context.md). Příjem zajistí Cloudflare, odesílání existující fronta `public.email_messages` a worker `process-email-queue` s Amazon SES.
 
