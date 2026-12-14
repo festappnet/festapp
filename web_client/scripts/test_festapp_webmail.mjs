@@ -25,6 +25,7 @@ const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.o
 function makePdf() {
   const contents = (text) => {
     const body = [
+      '1 0 0 1 0 320 cm',
       '0.91 0.96 0.96 rg 0 118 360 62 re f',
       '0.12 0.32 0.36 rg',
       `BT /F1 22 Tf 24 141 Td (${text}) Tj ET`,
@@ -33,7 +34,7 @@ function makePdf() {
     ].join('\n') + '\n';
     return `<< /Length ${body.length} >>\nstream\n${body}endstream`;
   };
-  const page = (stream) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 180] /Resources << /Font << /F1 7 0 R >> >> /Contents ${stream} 0 R >>`;
+  const page = (stream) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Resources << /Font << /F1 7 0 R >> >> /Contents ${stream} 0 R >>`;
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
     page(4), contents('Program a registrace'), page(6), contents('Program pro hosty'), '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   let document = '%PDF-1.4\n';
@@ -96,7 +97,7 @@ async function assertInboxRow(page) {
   await row.waitFor();
   const mobile = page.viewportSize().width < 700;
   const sender = row.locator(mobile ? '.mobile-correspondent > span' : '.message-sender > span');
-  assert.equal(await sender.textContent(), 'Jana z programu, Já');
+  assert.equal(await sender.textContent(), 'Jana z programu, Já, Tým programu');
   assert.ok((await sender.getAttribute('title')).includes('<jana@example.org>'));
   const time = row.locator('time:visible');
   assert.equal(await time.getAttribute('datetime'), incoming.date);
@@ -371,8 +372,9 @@ const server = createServer(async (request, response) => {
           : [];
         if (data.mailboxId === second.id && openedMail.folder === data.folder) rows.push(data.folder === 'inbox' ? {
           ...openedMail, threadParticipants: [
-            { from: incoming.from, fromName: incoming.fromName, sentByViewer: false },
             { from: second.address, sentByViewer: true },
+            { from: 'program@example.org', fromName: 'Tým programu' },
+            { from: 'hoste@example.org', fromName: 'Hosté' },
           ],
         } : openedMail);
         if (data.mailboxId === second.id && data.folder === 'inbox') rows.push(...newMail);
@@ -768,8 +770,19 @@ try {
       const canvas = document.querySelector('.pdf-preview canvas');
       return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0;
     });
-    await pdfDialog.getByRole('button', { name: 'Další' }).click();
+    const pdfScroll = pdfDialog.getByRole('region', { name: 'Náhled PDF' });
+    const closePreview = pdfDialog.getByRole('button', { name: 'Zavřít' });
+    const closeTop = (await closePreview.boundingBox()).y;
+    await pdfScroll.focus();
+    await page.keyboard.press('End');
     await pdfDialog.getByRole('img', { name: 'Strana 2 z 2' }).waitFor();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('[data-pdf-page="2"] canvas');
+      return canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0;
+    });
+    assert.ok(await pdfScroll.evaluate((element) => element.scrollTop > 0));
+    assert.equal((await closePreview.boundingBox()).y, closeTop);
+    assert.equal(await pdfDialog.getByRole('button', { name: 'Další', exact: true }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await page.keyboard.press('Escape');
     await pdfDialog.waitFor({ state: 'hidden' });
