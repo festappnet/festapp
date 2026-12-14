@@ -849,14 +849,15 @@ IOS_PROJECT_FILE="$PROJECT_ROOT/ios/Runner.xcodeproj/project.pbxproj"
 python3 - "$ANDROID_GRADLE" "$ANDROID_MANIFEST" "$PROJECT_ROOT/android/app/src/main/kotlin" \
     "$IOS_PROJECT_FILE" "$ANDROID_APPLICATION_ID" "$IOS_BUNDLE_ID" \
     "$IOS_DEVELOPMENT_TEAM" "${IOS_PROVISIONING_PROFILE:-}" \
-    "${IOS_ONESIGNAL_PROVISIONING_PROFILE:-}" "$APP_NAME" <<'PY'
+    "${IOS_ONESIGNAL_PROVISIONING_PROFILE:-}" "$APP_NAME" "${ANDROID_APP_LABEL:-$APP_NAME}" <<'PY'
 from write_if_changed import write_text
+from xml.sax.saxutils import escape
 import pathlib
 import re
 import sys
 
 (gradle_path, manifest_path, kotlin_root, pbx_path, android_id, ios_id,
- team_id, app_profile, extension_profile, app_name) = sys.argv[1:]
+ team_id, app_profile, extension_profile, app_name, android_label) = sys.argv[1:]
 
 gradle = pathlib.Path(gradle_path)
 if gradle.exists():
@@ -868,7 +869,8 @@ if gradle.exists():
 manifest = pathlib.Path(manifest_path)
 if manifest.exists():
     source = manifest.read_text(encoding="utf-8")
-    source = re.sub(r'android:label="[^"]*"', f'android:label="{app_name}"', source, count=1)
+    label = escape(android_label, {'"': "&quot;"})
+    source = re.sub(r'android:label="[^"]*"', lambda _: f'android:label="{label}"', source, count=1)
     write_text(manifest, source, encoding="utf-8")
 
 for activity in pathlib.Path(kotlin_root).glob("**/MainActivity.kt"):

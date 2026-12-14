@@ -4,10 +4,11 @@
         android:name="android.hardware.camera"
         android:required="false" />
     <application
-        android:label="Absolventský Velehrad"
+        android:label="AV 2027"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true">
+        <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

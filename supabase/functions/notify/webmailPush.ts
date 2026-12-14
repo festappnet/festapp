@@ -3,13 +3,17 @@ import { Parser } from "npm:htmlparser2@12.0.0";
 const minimumVersion = [0, 20, 729];
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function supportsMail(version: unknown): boolean {
-  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
-    return false;
-  }
+function parseVersion(version: unknown): number[] | undefined {
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return;
   const numbers = version.split(".").map(Number);
-  const mismatch = numbers.findIndex((part, i) => part !== minimumVersion[i]);
-  return mismatch < 0 || numbers[mismatch] > minimumVersion[mismatch];
+  if (numbers.every(Number.isSafeInteger)) return numbers;
+}
+
+function supportsVersion(version: unknown, minimum: number[]): boolean {
+  const numbers = parseVersion(version);
+  if (!numbers) return false;
+  const mismatch = numbers.findIndex((part, i) => part !== minimum[i]);
+  return mismatch < 0 || numbers[mismatch] > minimum[mismatch];
 }
 
 function preview(value: unknown, limit: number) {
@@ -18,7 +22,7 @@ function preview(value: unknown, limit: number) {
   return chars.length <= limit ? chars.join("") : chars.slice(0, limit - 1).join("").trimEnd() + "…";
 }
 
-function htmlPreview(value: string) {
+function htmlPreview(value: string, limit: number) {
   const hidden = new Set(["head", "script", "style", "template"]);
   const breaks = new Set(["br", "p", "div", "li", "tr", "td", "th", "blockquote"]);
   const text: string[] = [];
@@ -36,7 +40,7 @@ function htmlPreview(value: string) {
       if (hiddenDepth === 0) text.push(value);
     },
   }).end(value);
-  return preview(text.join(""), 120);
+  return preview(text.join(""), limit);
 }
 
 export type WebmailDelivery = {
@@ -45,6 +49,8 @@ export type WebmailDelivery = {
   to: string;
   mobile_ios: boolean;
   mobile_android: boolean;
+  extended_preview?: boolean;
+  can_reply?: boolean;
   notification_subject?: string | null;
   notification_text?: string | null;
   notification_html?: string | null;
@@ -56,6 +62,7 @@ export async function buildWebmailPush(
   appId: string,
   apiKey: string,
   fetchUser: typeof fetch = fetch,
+  replyPolicy?: { minimumVersion: unknown; label: unknown },
 ) {
   if (!uuid.test(record.to) ||
     !uuid.test(record.data.mailbox) ||
@@ -80,24 +87,34 @@ export async function buildWebmailPush(
     !Array.isArray(user.subscriptions)) {
     return null;
   }
-  const ids = [...new Set(user.subscriptions
+  const devices = user.subscriptions
     .filter((device: Record<string, unknown> | null) =>
       device && device.app_id === appId && device.enabled === true &&
       typeof device.id === "string" && uuid.test(device.id) &&
-      supportsMail(device.app_version) &&
+      supportsVersion(device.app_version, minimumVersion) &&
       ((device.type === "iOS" && record.mobile_ios === true) ||
         (device.type === "Android" && record.mobile_android === true))
-    )
-    .map((device: { id: string }) => device.id))];
+    );
+  const ids = [...new Set(devices.map((device: { id: string }) => device.id))];
   if (!ids.length) return null;
   const subject = preview(record.notification_subject, 80);
-  const excerpt = preview(record.notification_text, 120) ||
-    htmlPreview(record.notification_html ?? "");
+  const limit = record.extended_preview === true ? 360 : 120;
+  const excerpt = preview(record.notification_text, limit) ||
+    htmlPreview(record.notification_html ?? "", limit);
+  const mailboxGroup = `webmail:${record.data.mailbox}`;
+  const replyMinimum = parseVersion(replyPolicy?.minimumVersion);
+  const replyLabel = preview(replyPolicy?.label, 32);
+  // One provider delivery keeps the same idempotency key across retries.
+  const offerReply = record.can_reply === true && replyMinimum && replyLabel &&
+    devices.every((device: { app_version: unknown }) => supportsVersion(device.app_version, replyMinimum));
   return {
     app_id: appId,
     include_subscription_ids: ids,
     idempotency_key: record.id,
     ttl: 3600,
+    thread_id: mailboxGroup,
+    android_group: mailboxGroup,
+    ...(offerReply ? { buttons: [{ id: "webmail_reply", text: replyLabel }] } : {}),
     headings: { en: subject || "Mail", cs: subject || "Pošta" },
     contents: { en: excerpt || "You have new mail.", cs: excerpt || "Přišla vám nová zpráva." },
     data: {

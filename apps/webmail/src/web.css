@@ -241,14 +241,21 @@ textarea { min-height: 80px; resize: vertical; }
 .thread-reply:not(:empty) { padding: 0 20px 20px; }
 .thread-reply .draft-window.inline:not([hidden]) { display: block; width: 100%; max-width: 60rem; }
 .thread-reply .composer { max-height: none; box-shadow: none; border-radius: 12px; }
-.thread-reply .compose-body { overflow: visible; }
-.thread-reply .tiptap { min-height: 132px; }
-.compose-controls button.pop-out-reply { display: flex; align-items: center; gap: 6px; padding-inline: 8px; font-size: 13px; }
+.thread-reply .compose-heading { background: var(--surface); padding: 2px 8px; }
+.thread-reply .compose-body { overflow: visible; padding-block: 4px 8px; }
+.thread-reply .editor-shell { border-color: transparent; }
+.thread-reply .editor-shell:has(.tiptap:focus-visible) { outline: none; border-inline-start-color: var(--focus); }
+.thread-reply .tiptap { min-height: 108px; padding: 8px; }
+.thread-reply .reply-quote:not([open]) { border: 0; padding: 0; }
+.thread-reply .reply-quote:not([open]) summary { color: var(--muted); font-size: 13px; font-weight: 500; }
+.inline-reply-addresses { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; }
+.inline-reply-addresses span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.inline-reply-addresses svg { flex: none; }
+.inline-reply-addresses[aria-expanded="true"] svg { transform: rotate(180deg); }
 @container (max-width: 520px) {
   .thread-actions:not(:empty) { padding: 0 12px 12px; gap: 4px; }
   .thread-actions .reader-action { gap: 4px; padding-inline: 8px; font-size: 13px; }
   .thread-reply:not(:empty) { padding: 0 6px 12px; }
-  .pop-out-reply span { display: none; }
 }
 .thread-mail { padding: 16px 20px; overflow-wrap: anywhere; }
 .thread-mail + .thread-mail { border-top: 1px solid var(--line); }
@@ -327,6 +334,8 @@ textarea { min-height: 80px; resize: vertical; }
 .compose-heading :focus-visible { outline-color: currentColor; }
 .compose-body { min-height: 0; overscroll-behavior: contain; grid-area: 2 / 1; display: grid; gap: 8px; padding: 12px 16px; overflow: auto; }
 .compose-fields { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.compose-envelope { display: grid; gap: 8px; min-width: 0; }
+.compose-envelope[hidden] { display: none; }
 .compose-add-cc { min-height: 28px; padding: 2px 8px; font-size: 13px; }
 .compose-footer { grid-area: 3 / 1; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
 .compose-footer-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; font-size: 14px; }
@@ -383,7 +392,16 @@ textarea { min-height: 80px; resize: vertical; }
   .compose-footer-row .compose-icon { width: 36px; }
   .schedule-presets button { padding-block: 4px; }
 }
-.compose-footer .discard-confirmation { margin-block-start: 8px; }
+/* Keep the safe action on the trash trigger's side if the user taps twice. */
+.compose-footer:has(.discard-confirmation) .compose-footer-row { display: none; }
+.discard-confirmation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.discard-copy { flex: 1 1 16rem; font-size: 14px; line-height: 1.4; }
+.discard-copy p { margin-block-start: 2px; color: var(--muted); font-size: 13px; }
+.discard-confirmation .actions { margin-inline-start: auto; justify-content: flex-end; gap: 4px; }
+.discard-confirmation button { min-height: 44px; padding-inline: 12px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .discard-confirmation button { min-height: 36px; }
+}
 .compose-dock.compose-modal { inset: 0; width: auto; display: grid; grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 0 4px; background: var(--surface); pointer-events: auto; }
 .compose-modal .draft-window:not(.minimized) { grid-row: 1; grid-column: 1 / -1; min-height: 0; }
 .compose-modal .draft-window:not(.minimized) .composer { height: 100%; max-height: none; border: 0; border-radius: 0; }
@@ -530,8 +548,6 @@ textarea { min-height: 80px; resize: vertical; }
 .unread-count.pending { background: var(--secondary-surface); color: var(--muted); }
 .rail nav .folder-option { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .sender-address { padding-block: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.discard-confirmation { width: 100%; padding: 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--secondary-surface); }
-.discard-confirmation p { margin-block-end: 6px; }
 
 @media (max-height: 500px) {
   .desk { grid-template-rows: auto minmax(160px, 1fr); }

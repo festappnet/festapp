@@ -1,7 +1,8 @@
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.origin !== `https://${env.RELYING_PARTY_ID}` || url.pathname !== '/.well-known/webauthn') {
+    const isAssetLinks = url.pathname === '/.well-known/assetlinks.json';
+    if (url.origin !== `https://${env.RELYING_PARTY_ID}` || (!isAssetLinks && url.pathname !== '/.well-known/webauthn')) {
       return new Response(null, { status: 404 });
     }
 
@@ -12,6 +13,32 @@ export default {
     };
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
+    }
+
+    if (isAssetLinks) {
+      if (!env.ANDROID_PASSKEY_PACKAGE && !env.ANDROID_PASSKEY_CERT_SHA256) return fetch(request);
+      if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(env.ANDROID_PASSKEY_PACKAGE ?? '') ||
+          !/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(env.ANDROID_PASSKEY_CERT_SHA256 ?? '')) {
+        return new Response(null, { status: 503, headers });
+      }
+      let existing;
+      try {
+        const upstream = await fetch(url, { redirect: 'error' });
+        if (!upstream.ok) return new Response(null, { status: 503, headers });
+        existing = await upstream.json();
+      } catch {
+        return new Response(null, { status: 503, headers });
+      }
+      if (!Array.isArray(existing)) return new Response(null, { status: 503, headers });
+      const statement = {
+        relation: ['delegate_permission/common.get_login_creds'],
+        target: {
+          namespace: 'android_app',
+          package_name: env.ANDROID_PASSKEY_PACKAGE,
+          sha256_cert_fingerprints: [env.ANDROID_PASSKEY_CERT_SHA256],
+        },
+      };
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify([...existing, statement]), { headers });
     }
 
     let origins;

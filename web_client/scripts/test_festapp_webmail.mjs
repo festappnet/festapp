@@ -614,11 +614,23 @@ try {
     assert.ok(Math.abs(widths.actual - Math.min(widths.available, widths.cap)) < 1, JSON.stringify(widths));
     assert.equal(await page.getByRole('dialog').count(), 0);
     const reply = page.locator('.composer');
+    const replyAddresses = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
+    assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'false');
+    assert.equal(await replyBar.isVisible(), false);
+    assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-odpoved-kompaktni-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await replyAddresses.click();
+    assert.equal(await replyAddresses.getAttribute('aria-expanded'), 'true');
+    assert.equal(await reply.getByLabel('Předmět', { exact: true }).inputValue(), 'Re: Podklady k programu');
+    await replyAddresses.click();
+    assert.equal(await reply.getByLabel('Předmět', { exact: true }).isVisible(), false);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 750)));
+    assert.equal([...drafts.values()].some((item) => item.replyToId === incoming.id && item.folder === 'drafts'), false);
     const replyEditor = reply.getByLabel('Text zprávy');
     const quote = reply.locator('details.reply-quote');
     await quote.locator('summary').waitFor();
     assert.equal(await quote.getAttribute('open'), null);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Text zprávy');
     assert.doesNotMatch(await replyEditor.textContent(), /Důležité informace/);
     await quote.locator('summary').click();
     await quote.locator('iframe').contentFrame().locator('strong').getByText('Důležité informace').waitFor();
@@ -632,7 +644,7 @@ try {
     await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
     await inlineEditor.waitFor();
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
-    await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     assert.equal(await page.locator('.composer').count(), 1);
     await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
     const poppedOut = page.locator('.compose-dock .draft-window.docked .tiptap');
@@ -791,6 +803,10 @@ try {
     assert.equal(await activeEditor.getByLabel('Předmět').inputValue(), throwaway);
     await activeEditor.getByText('Uloženo', { exact: true }).waitFor();
     await discard.click();
+    await confirmation.getByText('Zahodit koncept?', { exact: true }).waitFor();
+    await confirmation.getByText(/obnovit z Koše/).waitFor();
+    assert.equal(await activeEditor.locator('.compose-footer-row').isVisible(), false);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-zahozeni-konceptu-${desktop ? 'desktop' : 'mobil'}.png`) });
     denyNextDiscard = true;
     await confirmation.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
     await activeEditor.getByText(/K této operaci nemáte oprávnění/).waitFor();
@@ -1269,10 +1285,30 @@ try {
   }
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
   await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
+
+  const notificationReply = `&mailbox=${second.id}&message=${incoming.id}&action=reply`;
+  for (const platform of ['ios', 'android']) {
+    await embedded.goto(embeddedUrl(platform) + notificationReply);
+    await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+    const reply = embedded.locator('.thread-reply .draft-window');
+    await reply.locator('.tiptap').waitFor();
+    const recipients = reply.getByRole('button', { name: /Komu.*program@example\.org/ });
+    await recipients.waitFor();
+    assert.equal(await recipients.getAttribute('aria-expanded'), 'false');
+    await recipients.click();
+    assert.equal(await recipients.getAttribute('aria-expanded'), 'true');
+    assert.equal(await reply.getByText('koordinace@example.org', { exact: true }).count(), 0);
+  }
+  contextMailboxes = [first, { ...second, sendAs: [] }];
+  await embedded.goto(embeddedUrl('ios') + notificationReply);
+  await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  assert.equal(await embedded.locator('.thread-reply .draft-window').count(), 0);
+
   contextMailboxes = [first];
-  await embedded.goto(embeddedUrl('android') + `&mailbox=${second.id}&message=${incoming.id}`);
+  await embedded.goto(embeddedUrl('android') + notificationReply);
   await embedded.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
   assert.equal(await embedded.getByRole('heading', { name: incoming.subject, exact: true }).count(), 0);
   const archive = {

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Extend the pinned passkey relying party with a reviewed list of HTTPS origins."""
+"""Extend the pinned passkey relying party with reviewed web and AV Android origins."""
 
 import argparse
+import base64
 import copy
 import fcntl
 import importlib.util
@@ -28,15 +29,22 @@ ORIGINS = (*PREVIOUS_ORIGINS, 'https://mail.absolventskyvelehrad.cz')
 SETTING = 'FESTAPP_PASSKEY_RP_ORIGINS'
 AUTH_SETTING = 'GOTRUE_WEBAUTHN_RP_ORIGINS'
 AUTH_CONTAINER = 'supabase-auth'
+ANDROID_PACKAGE = 'fstapp.AV25'
+ANDROID_RELATION = 'delegate_permission/common.get_login_creds'
 
 
-def planned_env(original):
+def planned_env(original, android_digest=None):
     lines = re.findall(r'^' + SETTING + r'=(.*)$', original, re.M)
     guard.require(len(lines) == 1, 'Expected exactly one pinned passkey origins setting.')
     current = lines[0].strip().strip('"\'')
     updated = ','.join((RP_ORIGIN, *ORIGINS))
     previous = ','.join((RP_ORIGIN, *PREVIOUS_ORIGINS))
-    guard.require(current in (RP_ORIGIN, previous, updated), 'The installed passkey origins differ from the reviewed scope.')
+    valid_current = (RP_ORIGIN, previous, updated)
+    if android_digest is not None:
+        origin = 'android:apk-key-hash:' + base64.urlsafe_b64encode(android_digest).decode().rstrip('=')
+        updated += ',' + origin
+        valid_current += (updated,)
+    guard.require(current in valid_current, 'The installed passkey origins differ from the reviewed scope.')
     return re.sub(r'^' + SETTING + r'=.*$', SETTING + '=' + updated, original, flags=re.M), updated
 
 
@@ -56,6 +64,27 @@ def verify_discovery():
     except (OSError, ValueError):
         raise RuntimeError('Could not verify the public relying party discovery document.') from None
     guard.require(payload == {'origins': list(ORIGINS)}, 'Public passkey discovery does not match the reviewed origins.')
+
+
+def verify_android_association(android_digest):
+    url = RP_ORIGIN + '/.well-known/assetlinks.json'
+    expected = android_digest.hex(':').upper()
+    try:
+        with urllib.request.build_opener(RejectRedirect()).open(url, timeout=10) as response:
+            guard.require(response.geturl() == url and response.headers.get_content_type() == 'application/json',
+                          'Android credentials must be associated on the relying-party domain.')
+            statements = json.loads(response.read(65536))
+    except (OSError, ValueError):
+        raise RuntimeError('Could not verify the public Android credential association.') from None
+    guard.require(isinstance(statements, list) and any(
+        isinstance(statement, dict)
+        and ANDROID_RELATION in statement.get('relation', [])
+        and isinstance(target := statement.get('target'), dict)
+        and target.get('namespace') == 'android_app'
+        and target.get('package_name') == ANDROID_PACKAGE
+        and expected in target.get('sha256_cert_fingerprints', [])
+        for statement in statements
+    ), 'Public Android credentials do not match the reviewed Play APK signing certificate.')
 
 
 def auth_container():
@@ -92,7 +121,7 @@ def probe_auth(container):
     raise RuntimeError('Canonical Auth did not pass its health probe.')
 
 
-def run(apply):
+def run(apply, android_digest=None):
     guard.require(os.geteuid() == 0 and os.uname().nodename.split('.')[0] == guard.HOST, 'Wrong runtime identity.')
     env_path = guard.ROOT / '.env'
     with (guard.ROOT / '.festapp-runtime-upgrade.lock').open('a') as lock:
@@ -100,7 +129,7 @@ def run(apply):
         metadata = env_path.stat()
         guard.require(metadata.st_uid == 0 and metadata.st_mode & 0o077 == 0, 'Production environment must be private.')
         original = env_path.read_text()
-        updated, origins = planned_env(original)
+        updated, origins = planned_env(original, android_digest)
         files, environment = guard.compose_inputs(original, os.environ)
         compose = ['docker', 'compose', '--env-file', str(env_path)]
         for file in files:
@@ -123,6 +152,8 @@ def run(apply):
             return
 
         verify_discovery()
+        if android_digest is not None:
+            verify_android_association(android_digest)
         guard.require(guard.sql("SELECT paused AND NOT EXISTS (SELECT FROM public.email_messages "
                                 "WHERE workflow_state IN ('preparing','sending')) FROM public.email_capacity") == 't',
                       'Pause and drain the canonical email queue before updating Auth.')
@@ -161,8 +192,13 @@ def run(apply):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--av-android-signing-sha256', help='64 hexadecimal digits from the Play-generated AV APK certificate')
+    args = parser.parse_args()
+    digest = args.av_android_signing_sha256
+    if digest is not None and not re.fullmatch(r'[0-9a-fA-F]{64}', digest):
+        parser.error('Expected an exact SHA-256 certificate digest in hexadecimal.')
     try:
-        run(parser.parse_args().apply)
+        run(args.apply, bytes.fromhex(digest) if digest is not None else None)
     except RuntimeError as error:
         raise SystemExit(str(error)) from None
     except Exception:

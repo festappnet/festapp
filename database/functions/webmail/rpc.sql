@@ -112,6 +112,7 @@ BEGIN
    INSERT INTO mail.webmail_audit(organization,actor,action,mailbox) VALUES(b.organization,who,'settings',box);
   END IF;
   UPDATE mail.webmail_members SET notify=coalesce((p_data->>'notify')::boolean,notify),
+   extended_preview=coalesce((p_data->>'extendedPreview')::boolean,extended_preview),
    signature=coalesce(p_data->>'signature',signature) WHERE mailbox=box AND actor=who;
   RETURN public.webmail_box_internal(b,who);
  ELSIF p_action='attachment_scope' THEN

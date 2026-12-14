@@ -18,6 +18,24 @@ void main() {
       translations:
           jsonDecode(File('assets/translations/cs.json').readAsStringSync())
               as Map<String, dynamic>));
+  testWidgetsWithEnvironment(() => _environment,
+      'an optional demo load failure stays out of the participant catalogue',
+      (tester) async {
+    await _environment.pumpWidget(
+      tester,
+      MaterialApp(
+        home: Scaffold(
+          body: DemoOccasionsSection(
+            showLoadFailure: false,
+            load: () async => throw StateError('demo unavailable'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(DemoOccasionStrings.unavailable), findsNothing);
+    expect(find.text(DemoOccasionStrings.heading), findsNothing);
+  });
   final catalog = DemoCatalog(hasOwnWork: true, items: [
     for (final entry in ['ball', 'concert', 'weekend'].indexed)
       DemoOccasion.fromJson({

@@ -6,7 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number; historyCutoff?: string | null };
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
-  folders: string[]; labels: string[]; signature: string; notify: boolean; manage: boolean;
+  folders: string[]; labels: string[]; signature: string; notify: boolean; extendedPreview?: boolean; manage: boolean;
   vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
 };
 export type Rule = { field: 'from' | 'subject'; contains: string; folder?: string; label?: string };
