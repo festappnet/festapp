@@ -34,6 +34,7 @@ type channelStore struct {
 	providerAuth          string
 	passkeySeal           cipher.AEAD
 	androidPasskeyOrigins map[string]string
+	iosPasskeyOrigins     map[string]string
 	origin                string
 	token                 string
 	client                *http.Client
@@ -89,8 +90,8 @@ func (store *channelStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	for name, method := range policy.Methods {
 		method.SignIn = method.SignIn && store.passkeySeal != nil
-		if name == "passkey" && policy.Platform == "android" {
-			method.SignIn = method.SignIn && store.androidPasskeyOrigins[client] != ""
+		if name == "passkey" && (policy.Platform == "android" || policy.Platform == "ios") {
+			method.SignIn = method.SignIn && store.nativePasskeyOrigin(policy.Platform, client) != ""
 		}
 		if method.RegistrationPilotUser != "" {
 			var actor struct {
