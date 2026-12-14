@@ -1,3 +1,5 @@
+import 'package:fstapp/components/features/feature.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/services/utilities_all.dart';
 import 'package:fstapp/components/eshop/payment_operation_strings.dart';
 import 'package:venue_seat_picker/venue_seat_picker.dart';
@@ -713,6 +715,41 @@ void main() {
       expect(overview.renderer, isNotNull);
     },
   );
+
+  for (final (agreementEnabled, writable) in [
+    (true, true),
+    (false, true),
+    (true, false),
+  ]) {
+    testWidgets(
+      'agreement column respects feature=$agreementEnabled and write=$writable',
+      (tester) async {
+        RightsService.occasionLinkModel!.occasion!.features.add(
+          SimpleFeature(code: 'contract', isEnabled: agreementEnabled),
+        );
+        RightsService.occasionLinkModelNotifier.value = RightsService
+            .occasionLinkModel!
+            .copyWith(
+              capabilities: {AuthorizationCapabilities.ordersWrite: writable},
+            );
+        fail = false;
+        await showOrders(tester);
+
+        final grid = tester.widget<SingleTableDataGrid<OrderModel>>(
+          find.byType(SingleTableDataGrid<OrderModel>),
+        );
+        final agreementColumns = grid.controller.columns.where(
+          (column) => column.field == EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
+        );
+        if (agreementEnabled && writable) {
+          expect(agreementColumns.single.title, 'Smlouva');
+          expect(agreementColumns.single.renderer, isNotNull);
+        } else {
+          expect(agreementColumns, isEmpty);
+        }
+      },
+    );
+  }
 
   testWidgets('failed request remains an error with retry', (tester) async {
     fail = true;

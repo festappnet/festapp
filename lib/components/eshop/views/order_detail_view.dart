@@ -39,6 +39,7 @@ import '../order_cancel_confirmation.dart';
 import '../db_tickets.dart';
 import 'order_email_repair_dialog.dart';
 import 'order_history_dialog.dart';
+import 'order_agreement_download_button.dart';
 import 'transactions_dialog.dart';
 import 'products_dialog.dart';
 import 'order_product_buyer_answers_dialog.dart';
@@ -1179,22 +1180,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
       );
       return;
     }
-    if (action == 'contract') {
-      await ExceptionHandler.guard(
-        context,
-        futureFunction: () async {
-          final bytes = await DbOrders.downloadContractPdf(c.orderId);
-          if (bytes != null)
-            await FileSaver.instance.saveFile(
-              name: 'smlouva-${d.model.orderSymbol}',
-              bytes: bytes,
-              fileExtension: 'pdf',
-              mimeType: MimeType.pdf,
-            );
-        },
-      );
-      return;
-    }
     if (c.busy || c.stale || !d.canWrite || !d.model.allows('cancel')) return;
     final ok = await confirmOrderCancellation(context, [d.model]);
     if (ok != true ||
@@ -1302,6 +1287,12 @@ class _OrderDetailViewState extends State<OrderDetailView>
                             ),
                           ],
                         );
+                        final showAgreement =
+                            c.validContext &&
+                            d.canWrite &&
+                            FeatureService.isFeatureEnabled(
+                              FeatureConstants.contract,
+                            );
                         final moreActions = PopupMenuButton<String>(
                           tooltip: OrderDetailStrings.text('dalsi_akce'),
                           enabled: !c.busy,
@@ -1314,15 +1305,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   OrderDetailStrings.text(
                                     'sprava_cekaci_listiny',
                                   ),
-                                ),
-                              ),
-                            if (FeatureService.isFeatureEnabled(
-                              FeatureConstants.contract,
-                            ))
-                              PopupMenuItem(
-                                value: 'contract',
-                                child: Text(
-                                  OrderDetailStrings.text('stahnout_smlouvu'),
                                 ),
                               ),
                           ],
@@ -1440,9 +1422,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   if ((d.canWrite &&
                                           d.model.allows('cancel')) ||
                                       d.model.isWaitlisted ||
-                                      FeatureService.isFeatureEnabled(
-                                        FeatureConstants.contract,
-                                      ))
+                                      showAgreement)
                                     Wrap(
                                       alignment: WrapAlignment.end,
                                       crossAxisAlignment:
@@ -1450,6 +1430,13 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                       spacing: 4,
                                       runSpacing: 4,
                                       children: [
+                                        if (showAgreement)
+                                          OrderAgreementDownloadButton(
+                                            key: ValueKey(c.orderId),
+                                            orderId: c.orderId,
+                                            orderSymbol: d.model.orderSymbol,
+                                            enabled: !c.busy && !c.stale,
+                                          ),
                                         if (d.canWrite &&
                                             d.model.allows('cancel'))
                                           TextButton.icon(
@@ -1475,11 +1462,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                                         _more('cancel'),
                                                   ),
                                           ),
-                                        if (d.model.isWaitlisted ||
-                                            FeatureService.isFeatureEnabled(
-                                              FeatureConstants.contract,
-                                            ))
-                                          moreActions,
+                                        if (d.model.isWaitlisted) moreActions,
                                       ],
                                     ),
                                 ],
