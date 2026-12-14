@@ -16,8 +16,6 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
   const badge = unreadBadge(mailboxes, counts);
 
   useLayoutEffect(() => {
-    // Keep an unmodified icon underneath the temporary badge so clearing it
-    // also resets the tab on logout, including when Expo shipped no favicon.
     let base = document.head.querySelector<HTMLLinkElement>('link[rel~="icon"]');
     if (!base) {
       base = document.createElement('link');
@@ -26,10 +24,8 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
       document.head.append(base);
     }
     if (!badge) return;
-    const icon = document.createElement('link');
-    icon.rel = 'icon';
-    icon.type = 'image/png';
-    icon.dataset.mailUnread = badge;
+    const icon = base;
+    const original = ['href', 'type', 'sizes'].map((name) => [name, icon.getAttribute(name)] as const);
     const image = new Image(64, 64);
     image.onload = () => {
       const canvas = document.createElement('canvas');
@@ -53,12 +49,23 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
       ctx.fillStyle = 'HighlightText';
       ctx.fillStyle = theme.getPropertyValue('--mail-on-primary').trim() || 'HighlightText';
       ctx.fillText(badge, 63 - width / 2, 45, width - 6);
+      // Swap the existing icon so the browser has a single favicon candidate.
+      icon.type = 'image/png';
+      icon.sizes.value = '64x64';
       icon.href = canvas.toDataURL('image/png');
-      document.head.append(icon);
+      icon.dataset.mailUnread = badge;
     };
     image.onerror = () => { image.onerror = null; image.src = envelope; };
     const source = new URL(base.href);
     image.src = source.origin === location.origin || source.protocol === 'data:' ? source.href : envelope;
-    return () => { image.onload = image.onerror = null; icon.remove(); };
+    return () => {
+      image.onload = image.onerror = null;
+      if (!icon.hasAttribute('data-mail-unread')) return;
+      for (const [name, value] of original) {
+        if (value === null) icon.removeAttribute(name);
+        else icon.setAttribute(name, value);
+      }
+      delete icon.dataset.mailUnread;
+    };
   }, [badge, hasLogo]);
 }
