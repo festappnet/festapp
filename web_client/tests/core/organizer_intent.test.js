@@ -61,6 +61,9 @@ test('organizer intent uses current rights, existing registration and signed-in 
     window.history.replaceState(null, '', '/events?create=1');
     assert.equal(await handleOrganizerIntent(), false);
     context = { organization: { IS_REGISTRATION_ENABLED: false } };
+    const originalAppName = AppConfig.appName;
+    t.after(() => { AppConfig.appName = originalAppName; });
+    AppConfig.appName = 'Absolventský Velehrad';
     for (const link of ['https://vstupenky.online', 'https://tickets.festapp.net', 'https://festival.invalid']) {
         AppConfig.webLink = link;
         for (const route of ['/login?utm_source=docs#auth-fragment', '/login/', '/#/login?utm_source=help']) {
@@ -68,6 +71,7 @@ test('organizer intent uses current rights, existing registration and signed-in 
             window.history.replaceState(null, '', route);
             assert.equal(await handleOrganizerIntent(), 'catalog', `${link}${route}`);
             assert.equal(document.querySelector('login-modal').currentView, 'login');
+            assert.equal(document.title, 'FeatureUser.signIn | Absolventský Velehrad');
             assert.equal(window.location.pathname.startsWith('/login'), true);
             if (route.includes('utm_source')) assert.ok(window.location.search.includes('utm_source='));
         }

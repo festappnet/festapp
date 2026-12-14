@@ -71,8 +71,6 @@ void main() {
       'login': const GoogleLoginState(GoogleLoginStatus.idle),
       'passkey-only': const GoogleLoginState(GoogleLoginStatus.idle),
       'passkey-google': const GoogleLoginState(GoogleLoginStatus.idle),
-      'last-key': const GoogleLoginState(GoogleLoginStatus.idle),
-      'other-key': const GoogleLoginState(GoogleLoginStatus.idle),
       'proof': const GoogleLoginState(GoogleLoginStatus.needsAccountProof,
           result: {
             'status': 'needs_account_proof',
@@ -146,19 +144,14 @@ void main() {
             final boundary = GlobalKey();
             final navigation = Completer<void>();
             GoogleAuthService.navigationClaimed = false;
-            final preferLast = entry.key == 'last-key';
-            final hasLast = preferLast || entry.key == 'other-key';
-            final withPasskey = hasLast ||
-                entry.key == 'passkey-only' ||
-                entry.key == 'passkey-google';
-            final choices = <bool>[];
+            final withPasskey =
+                entry.key == 'passkey-only' || entry.key == 'passkey-google';
+            int attempts = 0;
             final panel = GoogleLoginPanel(
                 capability: () async => entry.key != 'passkey-only',
                 passkeyActions: withPasskey
                     ? PasskeyLoginActions(
-                        hasLast: hasLast,
-                        preferLast: preferLast,
-                        onSignIn: choices.add,
+                        onSignIn: () => attempts++,
                       )
                     : null,
                 onAuthenticated: () => navigation.future);
@@ -215,13 +208,13 @@ void main() {
                 expect(google.width, button.width);
                 expect(button.top - google.bottom, greaterThanOrEqualTo(8));
               }
+              expect(find.text(UserStrings.passkeySignIn), findsOneWidget);
+              expect(find.descendant(
+                of: find.byType(PasskeyLoginActions),
+                matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton),
+              ), findsOneWidget);
               await tester.tap(primary);
-              if (hasLast) {
-                await tester.tap(find.text(preferLast
-                    ? UserStrings.passkeyOther
-                    : UserStrings.passkeyLast));
-              }
-              expect(choices, [preferLast, if (hasLast) !preferLast]);
+              expect(attempts, 1);
             }
             if (entry.key == 'login') {
               expect(find.byType(GoogleLoginPanel), findsOneWidget,

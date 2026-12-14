@@ -127,19 +127,12 @@ class AuthService {
     await _finalizeLogin(data.session!);
   }
 
-  static Future<void> loginWithPasskey({
-    required bool Function() isActive,
-    bool useLastPasskey = false,
-  }) async {
+  static Future<void> loginWithPasskey({required bool Function() isActive}) async {
     DbEvents.invalidateSavedProgramMutationScope();
     final service = AccountMfaSettingsService.open();
     try {
-      final session = await service.signInWithPasskey(
-        isActive: isActive,
-        useLastPasskey: useLastPasskey,
-      );
+      final session = await service.signInWithPasskey(isActive: isActive);
       await _finalizeLogin(session);
-      await service.rememberSuccessfulPasskey();
     } finally {
       service.dispose();
     }

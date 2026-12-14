@@ -37,9 +37,6 @@ export class CommonStrings {
     static get googleUnlink() { return LocalizationService.tr("FeatureUser.googleUnlink"); }
     static get mfaEnterAuthenticatorCode() { return LocalizationService.tr("FeatureUser.mfaEnterAuthenticatorCode"); }
     static get passkeySignIn() { return LocalizationService.tr("FeatureUser.passkeySignIn"); }
-    static get passkeyLast() { return LocalizationService.tr("FeatureUser.passkeyLast"); }
-    static get passkeyOther() { return LocalizationService.tr("FeatureUser.passkeyOther"); }
-    static get passkeyChooseAgain() { return LocalizationService.tr("FeatureUser.passkeyChooseAgain"); }
     static get passkeyRetry() { return LocalizationService.tr("FeatureUser.passkeyRetry", { appName: AppConfig.appName }); }
     static get passkeyCancelled() { return LocalizationService.tr("FeatureUser.passkeyCancelled"); }
     static get passkeyFailed() { return LocalizationService.tr("FeatureUser.passkeyFailed"); }

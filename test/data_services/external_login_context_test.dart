@@ -1,10 +1,8 @@
 import 'package:crypto/crypto.dart';
 import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/services/backend_activation_service.dart';
-import 'package:fstapp/services/passkey_preference.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/testing.dart';
 
 import 'package:festapp_core/program.dart' as occasion_time;
@@ -432,8 +430,7 @@ void main() {
     ]);
   });
 
-  test('native passkey shortcut needs a handle and an explicit fresh retry', () async {
-    SharedPreferences.setMockInitialValues({});
+  test('native passkey sign-in uses the provider credential choices', () async {
     final backend = ResolvedBackend(
       supabaseUrl: 'https://auth.fixture.invalid',
       anonKey: 'fixture-only',
@@ -441,26 +438,6 @@ void main() {
       profileSha256: '',
       isCanonical: true,
     );
-    const origin = 'https://app.fixture.invalid';
-    const rpId = 'fixture.invalid';
-    const id = 'AQID';
-    PasskeyPreference preference(int organization) => PasskeyPreference(
-      organization: organization,
-      endpoint: Uri.parse(backend.supabaseUrl),
-      origin: origin,
-    );
-    final hint = preference(backend.organizationId);
-    await hint.remember(rpId, id);
-    expect(await preference(backend.organizationId + 1).read(), isNull);
-    final restricted = {
-      'rpId': rpId,
-      'allowCredentials': [{'type': 'public-key', 'id': 'BAUG'}],
-    };
-    expect(await hint.narrow(restricted, selectedId: id), same(restricted));
-    final otherRp = {'rpId': 'other.invalid'};
-    expect(await hint.narrow(otherRp, selectedId: id), isNull);
-    expect(await hint.narrow({'rpId': rpId}, selectedId: 'BAUG'), isNull);
-
     AccountMfaSettingsService.configure(backend);
     final client = SupabaseClient(
       backend.supabaseUrl,
@@ -476,60 +453,58 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
     final prompts = <Map>[];
+    final restrictions = [{'type': 'public-key', 'id': 'BAUG'}];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'isAvailable') return true;
       expect(call.method, 'getCredential');
       prompts.add(jsonDecode(call.arguments as String) as Map);
+      final id = prompts.length.isOdd ? 'AQID' : 'BAUG';
       return jsonEncode({
         'id': id, 'rawId': id, 'type': 'public-key',
-        'response': {'userHandle': prompts.length.isOdd ? null : 'YWN0b3I'},
+        'response': {'userHandle': 'YWN0b3I'},
       });
     });
     final steps = <String>[];
     final broker = MockClient((request) async {
       final step = request.url.pathSegments.last;
       steps.add(step);
+      final body = jsonDecode(request.body) as Map;
+      expect(body, isNot(contains('email')));
       if (step == 'options') {
-        expect(jsonDecode(request.body), isNot(contains('allowCredentials')));
         return http.Response(jsonEncode({
           'challenge_id': 'challenge-${steps.length}',
-          'options': {'rpId': rpId, 'challenge': 'fresh-${steps.length}'},
+          'options': {
+            'rpId': 'fixture.invalid',
+            'challenge': 'fresh-${steps.length}',
+            if (steps.length == 3) 'allowCredentials': restrictions,
+          },
         }), 200);
       }
       expect(step, 'verify');
-      expect(jsonDecode(request.body)['challengeId'], 'challenge-${steps.length - 1}');
+      expect(body['challengeId'], 'challenge-${steps.length - 1}');
+      expect(body['credential']['rawId'], steps.length == 2 ? 'AQID' : 'BAUG');
       return http.Response('{"code":"passkey_verification_failed"}', 403);
     });
     final service = AccountMfaSettingsService(
-      backend, client, broker, 'fixture-native', origin: origin,
+      backend, client, broker, 'fixture-native', origin: 'https://app.fixture.invalid',
     );
     addTearDown(service.dispose);
     for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
       debugDefaultTargetPlatformOverride = platform;
-      await hint.remember(rpId, id, compatible: true);
       steps.clear();
       prompts.clear();
-      await expectLater(
-        service.signInWithPasskey(isActive: () => true, useLastPasskey: true),
-        throwsA(isA<AuthException>().having(
-          (e) => e.message, 'message', 'passkey_choose_again',
-        )),
-      );
-      expect(steps, ['options']);
-      expect(prompts.single['allowCredentials'], [{'type': 'public-key', 'id': id}]);
-      expect(prompts.single['userVerification'], 'required');
-      expect((await hint.read())?.compatible, false);
-      await expectLater(
-        service.signInWithPasskey(isActive: () => true),
-        throwsA(isA<AuthException>().having(
-          (e) => e.message, 'message', 'passkey_verification_failed',
-        )),
-      );
-      expect(steps, ['options', 'options', 'verify']);
-      expect(prompts.last['challenge'], 'fresh-2');
-      expect(prompts.last['allowCredentials'], isNull);
-      await hint.remember(rpId, id);
-      expect((await hint.read())?.compatible, false);
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await expectLater(
+          service.signInWithPasskey(isActive: () => true),
+          throwsA(isA<AuthException>().having(
+            (e) => e.message, 'message', 'passkey_verification_failed',
+          )),
+        );
+      }
+      expect(steps, ['options', 'verify', 'options', 'verify']);
+      expect(prompts.first['allowCredentials'], isNull);
+      expect(prompts.last['allowCredentials'], restrictions);
+      expect(prompts.map((prompt) => prompt['userVerification']), ['required', 'required']);
       expect(client.auth.currentSession, isNull);
     }
   });

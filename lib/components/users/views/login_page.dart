@@ -51,8 +51,6 @@ class _LoginPageState extends State<LoginPage> {
   bool _resolvingInitialSession = false;
   bool _initialNavigationFailed = false;
   bool _passkeyAvailable = false;
-  bool _hasLastPasskey = false;
-  bool _preferLastPasskey = false;
   LoginQrTransitionState? _qrTransition;
 
   final _emailController = TextEditingController();
@@ -80,20 +78,12 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _loadPasskeyAvailability() async {
     final available = await AccountMfaSettingsService.passkeySignInAvailable();
     if (!mounted || !available) return;
-    final last = await AccountMfaSettingsService.lastPasskeyChoice();
-    if (mounted) {
-      setState(() {
-        _passkeyAvailable = true;
-        _hasLastPasskey = last.available;
-        _preferLastPasskey = last.preferred;
-      });
-    }
+    setState(() => _passkeyAvailable = true);
   }
 
-  Future<void> _signInWithPasskey({bool useLast = false}) => _signIn(
+  Future<void> _signInWithPasskey() => _signIn(
     () => AuthService.loginWithPasskey(
       isActive: () => mounted && !GoogleAuthService.isContinuation,
-      useLastPasskey: useLast,
     ),
   );
 
@@ -250,11 +240,7 @@ class _LoginPageState extends State<LoginPage> {
                       GoogleLoginPanel(
                           passkeyActions: _passkeyAvailable && !AuthService.isLoggedIn()
                               ? PasskeyLoginActions(
-                                  hasLast: _hasLastPasskey,
-                                  preferLast: _preferLastPasskey,
-                                  onSignIn: _isLoading
-                                      ? null
-                                      : (useLast) => _signInWithPasskey(useLast: useLast),
+                                  onSignIn: _isLoading ? null : _signInWithPasskey,
                                 )
                               : null,
                           returnPath: widget.redirect,
@@ -420,13 +406,7 @@ class _LoginPageState extends State<LoginPage> {
 
   void _onError(Object error) {
     var message = UserStrings.invalidCredentials;
-    if (error is AuthException && error.message == 'passkey_choose_again') {
-      setState(() {
-        _hasLastPasskey = false;
-        _preferLastPasskey = false;
-      });
-      message = UserStrings.passkeyChooseAgain;
-    } else if (error is AuthException && error.message == 'passkey_verification_failed') {
+    if (error is AuthException && error.message == 'passkey_verification_failed') {
       message = UserStrings.passkeyRetry;
     }
     ToastHelper.Show(context, message,

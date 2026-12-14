@@ -4,13 +4,6 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
-Future<String?> readPasskeyPreference(String key) async =>
-    web.window.localStorage.getItem(key);
-
-Future<void> writePasskeyPreference(String key, String value) async {
-  web.window.localStorage.setItem(key, value);
-}
-
 JSObject? get _publicKeyCredential =>
     globalContext.getProperty<JSObject?>('PublicKeyCredential'.toJS);
 
