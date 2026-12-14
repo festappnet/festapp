@@ -7,7 +7,8 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
-import { asDataUrl, composedMarkup, mailMarkup, textMarkup } from './markup';
+import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
+import { MessageFrame } from './MessageFrame';
 import { RecipientInput } from './RecipientInput';
 import { ScheduleSendPanel } from './ScheduleSendPanel';
 import { resolveScheduleTimeZone } from './scheduleTime';
@@ -65,6 +66,7 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
     const { discardRevision: _discardRevision, ...message } = restored;
     return message;
   });
+  const [parts, setParts] = useState(() => splitReply(draft));
   const latest = useRef(draft);
   const revision = useRef(draft.revision);
   const [status, setStatus] = useNotice(restored ? m.restored : undefined);
@@ -190,10 +192,18 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       remove={(index) => update({ [field]: latest.current[field].filter((_, item) => item !== index) })} />;
   }
 
+  function editBody(html: string, text: string, attachments = latest.current.attachments, quote = parts.quote) {
+    update({
+      attachments,
+      html: composedMarkup(html, attachments) + (quote?.html ?? ''),
+      text: text + (quote?.text ?? ''),
+    });
+  }
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), LocalImage.configure({ allowBase64: true })],
-    content: draft.html ? mailMarkup(draft.html, new Map(), false) : textMarkup(draft.text),
+    content: parts.body.html ? mailMarkup(parts.body.html, new Map(), false) : textMarkup(parts.body.text),
     editorProps: {
       attributes: { 'aria-label': m.messageBody() },
       handlePaste(_view, event) {
@@ -215,9 +225,15 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       },
     },
     onUpdate({ editor: body }) {
-      update({ html: composedMarkup(body.getHTML(), latest.current.attachments), text: body.getText() });
+      editBody(body.getHTML(), body.getText());
     },
   });
+
+  useEffect(() => {
+    if (editor && initial.replyToId && !initial.revision && !restored && !lastBodyFocus.current && visible && !minimized) {
+      editor.commands.focus('start');
+    }
+  }, [editor, initial.replyToId, initial.revision, restored, visible, minimized]);
 
   useEffect(() => {
     editor?.setEditable(!fieldsDisabled, false);
@@ -395,7 +411,9 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
         if (conflict.cc.length || conflict.bcc.length) setExtraRecipients(true);
         dirty.current = false;
         try { mailStorage().removeItem(key); } catch { /* The server version is available. */ }
-        editor?.commands.setContent(conflict.html ? mailMarkup(conflict.html, imagePreviews.current, false) : textMarkup(conflict.text), { emitUpdate: false });
+        const server = splitReply(conflict);
+        setParts(server);
+        editor?.commands.setContent(server.body.html ? mailMarkup(server.body.html, imagePreviews.current, false) : textMarkup(server.body.text), { emitUpdate: false });
         setStatus(m.saved);
       }
       setError();
@@ -592,9 +610,23 @@ export function Composer({ api, mailbox, initial, userId, close, mode, restoreMo
       </div>
       <EditorContent editor={editor} className="editor-content" />
     </div>
+    {parts.quote && <details className="reply-quote" onToggle={(event) => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
+    }}>
+      <summary>{m.originalMessage()}</summary>
+      <button type="button" className="quiet" disabled={!editor} onClick={() => {
+        if (!editor) return;
+        setParts({ body: parts.body, quote: null });
+        editBody(editor.getHTML(), editor.getText(), latest.current.attachments, null);
+        editor.commands.focus();
+      }}>{m.removeQuote()}</button>
+      <MessageFrame html={parts.quote.html} text={parts.quote.text} />
+    </details>}
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'attachment'); event.currentTarget.value = ''; }} />
     <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'inline'); event.currentTarget.value = ''; }} />
-    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending} onClick={() => update({ attachments: latest.current.attachments.filter((item) => item.id !== file.id), html: composedMarkup(editor?.getHTML() || latest.current.html, latest.current.attachments.filter((item) => item.id !== file.id)) })}>×</button></span>)}</div>
+    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending || !editor} onClick={() => {
+      if (editor) editBody(editor.getHTML(), editor.getText(), latest.current.attachments.filter((item) => item.id !== file.id));
+    }}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
       <button type="button" onClick={() => {

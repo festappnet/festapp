@@ -114,6 +114,15 @@ Opakované doručení nesmí vytvořit stejný záznam ve stejné schránce ani 
 
 Správa ukládání zahrne kvóty, retenční pravidla, vyprazdňování koše, audit správy a odeslání, zálohy i ověřenou obnovu dat, objektů a vazeb mezi nimi. Provoz sleduje zpoždění příjmu, stáří čekajících zpráv, opakovaná selhání zpracování, nedoručení a dopad ruční pošty na transakční frontu.
 
+## Rozložení schránky při posouvání
+
+1. V živém Gmailu při posouvání dlouhého seznamu zůstaly záhlaví, navigace složek a akční lišta na místě. U otevřené testovací zprávy zůstal při odpovědi čitelný originál a kopie citace v editoru šla rozbalit. V rozhraní Festappu použít stejné principy ovládání a jeho vlastní konfiguraci barev a značky.
+2. Na desktopu ponechat hledání, účet a navigaci složek na místě. Seznam a otevřená zpráva využijí samostatnou posuvnou pracovní plochu. Nabídky, akce a editor zůstanou dostupné i u dlouhých složek. Návrat ze zprávy obnoví pozici seznamu a klávesový fokus. Na úzké obrazovce se pošta zobrazí v jednom sloupci s ovladatelným panelem složek.
+3. U odpovědi a odpovědi všem nechat psaný text nad sbalenou citací původní zprávy. Ověřit rozbalení citace, zachované formátování a atribuci, odstranění citace, obnovení konceptu a výslednou zprávu v HTML i prostém textu. Zkontrolovat adresáty, vazbu na vlákno a přeposlání s přílohami.
+4. Ve světlém režimu ověřit dlouhý seznam, otevření a návrat, záhlaví a boční panel při posouvání, stránkování, filtry, přílohy a souběžné koncepty. Zachytit desktop a mobil s českými ukázkovými daty.
+
+Rozložení patří do sdíleného webmailu. Adresu webmailu, značku a případná odlišná nastavení dodá organizace svojí konfigurací. Příchozí zprávy směruje Cloudflare podle SMTP adresáta do odpovídající schránky a odeslané zprávy obsluhuje společná fronta Amazon SES. Přechod hlavní domény Velehradu se řídí ověřením popsaným výše.
+
 ## Společné ověření hotového webmailu
 
 Schránka zobrazuje zprávy v tabulce. Otevření zprávy nahradí tabulku samostatným čtecím pohledem a návrat zachová složku, hledání, filtry i pozici v seznamu. Obrázky, PDF a textové přílohy mají náhled v přístupném modálu ze stejné soukromé cesty jako stažení. Přiložený kód HTML a SVG zůstává souborem ke stažení.
