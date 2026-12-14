@@ -1,6 +1,7 @@
 import { formatDisplayNumber } from '../../utils/formatters.js';
 import { LocalizationService } from '../../services/localization_service.js';
 import { PublicOrderStrings } from './public_order_strings.js';
+import { renderOverviewHeader } from './order_overview_details.js';
 import { WaitlistStrings as S } from './waitlist_strings.js';
 
 export function ticketLabel(person, index = 0, form = null, total = 1) {
@@ -36,7 +37,7 @@ export function appendWaitlistContext(container, context) {
     container.appendChild(header);
 }
 
-export function renderCustomerWaitlistStatus(host, { title, people, offers, timeZone, tone, canOpenOffer, outcome }) {
+export function renderCustomerWaitlistStatus(host, { title, symbol, people, offers, timeZone, tone, canOpenOffer, outcome }) {
     const doc = host.ownerDocument;
     const add = (parent, tag, value) => {
         const node = doc.createElement(tag);
@@ -45,9 +46,9 @@ export function renderCustomerWaitlistStatus(host, { title, people, offers, time
         return node;
     };
     const text = key => PublicOrderStrings.text(`OrderOverview.${key}`, tone);
+    renderOverviewHeader(host, S.text('registrationDetail', tone), symbol, title);
     const status = add(host, 'section', '');
-    status.className = 'customer-waitlist-status';
-    if (title) add(status, 'h1', title);
+    status.className = 'overview-status customer-waitlist-status';
     const heading = outcome ? `${outcome}Title` : offers.length ? 'activeOffer' : 'customerStatus';
     add(status, 'h2', outcome === 'preparing' ? text('preparing') : S.text(heading, tone));
     if (outcome && outcome !== 'preparing') add(status, 'p', S.text(`${outcome}Explanation`, tone));

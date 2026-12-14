@@ -2989,6 +2989,24 @@
           "public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261214213000_waitlist_customer_submitted_answers.sql",
+      "active": true,
+      "header": "-- Show submitted form-level answers on the customer waitlist overview.",
+      "sources": [
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "public.get_customer_order_overview_internal(text,bigint)"
+        ]
+      }
     }
   ]
 }

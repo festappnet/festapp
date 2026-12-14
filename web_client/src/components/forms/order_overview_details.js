@@ -8,6 +8,10 @@ const node = (parent, tag, text, className) => {
     if (className) el.className = className;
     parent.append(el); return el;
 };
+export function renderOverviewHeader(host, heading, symbol, title) {
+    node(host, 'h1', symbol ? `${heading} ${symbol}` : heading);
+    if (title) node(host, 'p', title, 'overview-event-title');
+}
 export function renderOverviewProducts(host, items, currency, money, {originalPrices = false} = {}) {
     const list = node(host, 'ul', '', 'overview-products');
     for (const item of items) {
@@ -27,7 +31,7 @@ export function renderOverviewProducts(host, items, currency, money, {originalPr
         node(row, 'strong', money(originalPrices ? item.basePrice ?? item.price : item.price, item.currency || currency), 'overview-product-price');
     }
 }
-export function renderOverviewCustomer(host, answers = [], key) {
+export function renderOverviewCustomer(host, answers = [], key, options) {
     const contactTypes = ['name', 'surname', 'email', 'phone'];
     const contacts = answers.filter(a => contactTypes.includes(a.type) && a.value != null && String(a.value).trim());
     if (contacts.length) {
@@ -45,13 +49,15 @@ export function renderOverviewCustomer(host, answers = [], key) {
             } else node(value, 'strong', text);
         }
     }
-    renderOverviewAnswers(host, answers.filter(a => !contactTypes.includes(a.type)), key);
+    renderOverviewAnswers(host, answers.filter(a => !contactTypes.includes(a.type)), key, options);
 }
-export function renderOverviewAnswers(host, answers = [], key) {
+export function renderOverviewAnswers(host, answers = [], key, { inline = false } = {}) {
     if (!answers.length) return;
-    const details = node(host, 'details', '', 'overview-answers');
-    details.dataset.overviewKey = `answers:${key}`;
-    node(details, 'summary', tr('submittedDetails'));
+    const details = node(host, inline ? 'div' : 'details', '', 'overview-answers');
+    if (!inline) {
+        details.dataset.overviewKey = `answers:${key}`;
+        node(details, 'summary', tr('submittedDetails'));
+    }
     const values = node(details, 'dl', '');
     for (const answer of answers) {
         node(values, 'dt', formFieldTitle(answer) || tr('answer'));

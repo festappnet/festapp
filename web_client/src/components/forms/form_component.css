@@ -766,9 +766,6 @@ body.dark-mode .surcharge-info {
     margin-block: 40px 64px;
     padding: 0 24px;
 }
-.customer-waitlist-status { overflow-wrap: anywhere; line-height: 1.5; }
-.customer-waitlist-status > h1:only-of-type { font-size: 1rem; font-weight: 600; margin: 0 0 12px; }
-.customer-waitlist-status > h2:only-of-type { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; margin: 0 0 12px; }
 .customer-waitlist-status p { max-inline-size: 54ch; }
 .customer-waitlist-people { list-style: none; padding: 0; margin: 24px 0 12px; }
 .customer-waitlist-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding-block: 8px; }
@@ -780,7 +777,7 @@ body.dark-mode .surcharge-info {
     border: 0;
     background: transparent;
     color: inherit;
-    text-decoration: underline;
+    text-decoration: none;
     text-transform: none;
     letter-spacing: normal;
     box-shadow: none;
