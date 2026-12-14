@@ -60,11 +60,32 @@ export async function probeEmailHealth(env, fetchImpl = fetch) {
   } catch { return { pass: false, reason: 'health_rpc_unavailable' }; }
 }
 
+async function probeInbound(env, now) {
+  try {
+    const state = await env.WEBMAIL_INBOUND_DB.prepare(`SELECT
+      EXISTS(SELECT 1 FROM inbound_route_domains d
+        JOIN inbound_route_versions v ON v.domain=d.domain AND v.version=d.active_version
+        WHERE d.domain=? AND v.route_count=(SELECT count(*) FROM inbound_routes WHERE version=v.version)) AS routed,
+      EXISTS(SELECT 1 FROM inbound_deliveries WHERE state='blocked') AS blocked,
+      EXISTS(SELECT 1 FROM inbound_deliveries WHERE state='pending' AND accepted_at<=?) AS overdue`)
+      .bind(env.WEBMAIL_INBOUND_DOMAIN, now.getTime() - 300_000).first();
+    if (state?.routed !== 1) return 'inbound_routes_unavailable';
+    if (state.blocked) return 'inbound_delivery_blocked';
+    if (state.overdue) return 'inbound_delivery_overdue';
+    return null;
+  } catch {
+    return 'inbound_ledger_unavailable';
+  }
+}
+
 export async function runProbes(env, fetchImpl = fetch, now = new Date()) {
   const results = await Promise.all(TARGETS.flatMap((host) =>
     CHECKS.map((check) => probe(fetchImpl, host, check))));
-  const email = await probeEmailHealth(env, fetchImpl);
-  const failed = results.some((result) => !result.pass) || !email.pass;
+  const [email, inboundIssue] = await Promise.all([
+    probeEmailHealth(env, fetchImpl),
+    env.WEBMAIL_INBOUND_DOMAIN ? probeInbound(env, now) : null,
+  ]);
+  const failed = results.some((result) => !result.pass) || !email.pass || Boolean(inboundIssue);
   const observedAt = now.toISOString();
   const record = {
     version: 1,
@@ -73,6 +94,7 @@ export async function runProbes(env, fetchImpl = fetch, now = new Date()) {
     pass: !failed,
     results,
     email,
+    ...(env.WEBMAIL_INBOUND_DOMAIN && { webmail_inbound: { pass: !inboundIssue, reason: inboundIssue ?? 'ok' } }),
   };
   const encoded = JSON.stringify(record);
   const key = `monitoring/${observedAt.slice(0, 10)}/${observedAt.replaceAll(":", "-")}.json`;
@@ -109,8 +131,15 @@ export async function runProbes(env, fetchImpl = fetch, now = new Date()) {
         context: { reason: 'due_over_five_minutes' },
       });
     }
+    if (inboundIssue) {
+      monitor.reportError(new Error('Webmail inbound delivery needs attention'), {
+        code: 'webmail_inbound_unhealthy', operation: 'webmail_inbound',
+        context: { reason: inboundIssue },
+      });
+    }
     const receipt = await monitor.close({ timeoutMs: 1000 });
-    if (receipt.status !== 'flushed' || receipt.receipts.length !== TARGETS.length + 1 + (email.stalled ? 1 : 0) || receipt.dropped) throw new Error('monitoring_collection_failed');
+    const expected = TARGETS.length + 1 + Number(Boolean(email.stalled)) + Number(Boolean(inboundIssue));
+    if (receipt.status !== 'flushed' || receipt.receipts.length !== expected || receipt.dropped) throw new Error('monitoring_collection_failed');
   } catch {
     throw new Error('Festapp shared Monitoring collection failed');
   }
