@@ -40,6 +40,8 @@ Hlavička shrne odesílatele, příjemce a datum. Rozbalí úplné adresy včetn
 
 Pod vláknem jsou pro vybranou zprávu také tlačítka Odpovědět, Odpovědět všem a Přeposlat. Dostupnost i adresáti odpovídají akcím v hlavičce. Odpověď z obou míst přesune kurzor na začátek textu. Na telefonu se editor otevře přes celou obrazovku. Na počítači se objeví pod poslední zprávou a tlačítko Otevřít v okně přesune tentýž editor do běžného okna. Přeposlání nadále otevře okno s kopií příloh.
 
+**K posouzení po dokončení předchozích změn:** rychlé reakce jako vedlejší akce u konkrétní zprávy po ověření standardních odpovědí. Odchozí reakci zpracovat ve stejné frontě SES a svázat ji s přesným ID původní zprávy v `In-Reply-To`. Pro Gmail použít dokumentovanou MIME část a připojit čitelnou textovou i HTML podobu pro další klienty. Při čtení ověřit i podporu dispozice `reaction` podle RFC 9078. Reakce zobrazit ve vlákně a ověřit, že neodhalí skryté příjemce ani nerozešlou reakci na distribuční seznam. [Formát Gmailu](https://developers.google.com/workspace/gmail/reactions/format) · [RFC 9078](https://www.rfc-editor.org/rfc/rfc9078.html)
+
 ## Obnovení rozpracovaných oken
 
 Kliknutí na Odpovědět nebo Odpovědět všem otevře editor ve vlákně bez založení konceptu. První změna obsahu, předmětu, odesílatele nebo příjemců nebo přidání přílohy spustí automatické ukládání. Pouhé otevření ani rozbalení údajů se v Konceptech neprojeví.

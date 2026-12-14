@@ -89,6 +89,29 @@ const festappSource = createServer((_request, response) => {
 
 const loopback = (listener) => `http://127.0.0.1:${listener.address().port}`;
 
+async function assertReaderFooter(page, { disabled = false } = {}) {
+  const footer = page.locator('.thread-actions');
+  await footer.waitFor();
+  const geometry = await footer.evaluate((bar) => {
+    const bottom = document.querySelector('.compose-dock .tray-item')
+      ? document.querySelector('.compose-dock').getBoundingClientRect().top : window.innerHeight;
+    const rect = bar.getBoundingClientRect();
+    const workspace = document.querySelector('.workspace').getBoundingClientRect();
+    return { gap: bottom - rect.bottom, overlap: workspace.bottom - rect.top, visible: workspace.height };
+  });
+  assert.ok(Math.abs(geometry.gap) <= 1 && geometry.overlap <= 1 && geometry.visible > 0, JSON.stringify(geometry));
+  for (const name of ['Odpovědět', 'Přeposlat']) {
+    const action = footer.getByRole('button', { name, exact: true });
+    assert.equal(await action.isDisabled(), disabled);
+    assert.ok(await action.locator('span').isVisible());
+    assert.ok(await action.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.width >= 110 && rect.height >= 48 && rect.left >= 0 && rect.right <= window.innerWidth &&
+        button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), name);
+  }
+}
+
 async function assertFullWindow(page, composer) {
   await composer.waitFor();
   const viewport = await page.evaluate(() => ({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }));
@@ -457,7 +480,8 @@ try {
 
     newMail = Array.from({ length: 42 }, (_, index) => ({
       ...incoming, id: crypto.randomUUID(), threadId: undefined, attachments: [], cc: [],
-      subject: `Přípravy programu ${index + 1}`, html: '', text: 'Poznámky k programu velehradu.\n'.repeat(65),
+      status: 'imported', archivedSource: true,
+      subject: `Přípravy programu ${index + 1}`, html: '<p>Poznámky k programu velehradu.</p>'.repeat(65), text: 'Poznámky k programu velehradu.\n'.repeat(65),
     }));
     await page.clock.runFor(16_000);
     const workspace = page.locator('.workspace');
@@ -497,7 +521,12 @@ try {
       const area = document.querySelector('.workspace');
       return area.scrollHeight > area.clientHeight + 20;
     });
+    await assertReaderFooter(page);
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dlouha-zprava-${desktop ? 'desktop' : 'mobil'}.png`) });
+    await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight / 2; });
+    await assertReaderFooter(page);
     await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await assertReaderFooter(page);
     assert.ok(await workspace.evaluate((element) => element.scrollTop > 0));
     const returnToMessages = page.getByRole('button', { name: 'Zpět na zprávy' });
     assert.ok((await returnToMessages.boundingBox()).y >= (await workspace.boundingBox()).y - 1, 'reader actions scrolled away');
@@ -579,6 +608,7 @@ try {
       await page.getByRole('heading', { name: 'Podklady k programu', exact: true }).waitFor();
     }
     const replyBar = page.locator('.thread-actions');
+    await assertReaderFooter(page);
     assert.deepEqual(await replyBar.getByRole('button').allTextContents(), ['Odpovědět', 'Odpovědět všem', 'Přeposlat']);
     assert.equal(await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
     const original = page.waitForEvent('download');
@@ -741,7 +771,12 @@ try {
     else await replyEditor.press('Escape');
     await page.locator('.compose-dock .draft-window.minimized').waitFor();
     if (desktop) await page.locator('table.message-list').getByRole('button', { name: /Podklady k programu/ }).click();
-    else await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    else {
+      await page.setViewportSize({ width: 320, height: 540 });
+      await assertReaderFooter(page);
+      if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'webmail-zprava-s-konceptem-mobil.png') });
+      await replyBar.getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
+    }
     await inlineEditor.waitFor();
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
     if (!desktop) await page.setViewportSize({ width: 900, height: 844 });
@@ -1486,6 +1521,12 @@ try {
   await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
   assert.equal(await embedded.locator('.draft-window').count(), 0);
 
+  await assertReaderFooter(embedded, { disabled: true });
+  await embedded.getByText('Z této schránky nemáte oprávnění odesílat poštu.').waitFor();
+  contextMailboxes = [first, { ...second, sendAs: [], transportDisabled: true }];
+  await embedded.goto(embeddedUrl('android') + notificationReply);
+  await assertReaderFooter(embedded, { disabled: true });
+  await embedded.locator('.thread-actions').getByText('Tato schránka nepřijímá ani neodesílá poštu.').waitFor();
   contextMailboxes = [first];
   await embedded.goto(embeddedUrl('android') + notificationReply);
   await embedded.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();

@@ -105,6 +105,8 @@
   "addDomain": "Přidat doménu",
   "mailboxesAndAliases": "Schránky a aliasy",
   "edit": "Upravit",
+  "mailboxSendDenied": "Z této schránky nemáte oprávnění odesílat poštu.",
+  "noReplyRecipient": "Zpráva nemá adresáta pro odpověď.",
   "mailboxTransportInfo": "Příjem a odesílání pošty",
   "mailboxTransportDisabled": "Tato schránka nepřijímá ani neodesílá poštu.",
   "mailboxTransportInactive": "Příjem a odesílání vypnuté",
