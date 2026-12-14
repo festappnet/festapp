@@ -1333,6 +1333,13 @@ try {
   assert.equal(await embedded.getByRole('menuitemradio').count(), 0);
   await archiveInfo.click();
   await archiveName.click();
+  const activeMailboxOption = embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ });
+  const disabledMailboxOption = embedded.getByRole('menuitemradio', { name: /Archiv týmu přednášek.*Příjem a odesílání vypnuté/ });
+  assert.equal(await embedded.getByRole('menuitemradio').first().getAttribute('data-mailbox'), second.id);
+  assert.equal(await embedded.getByRole('menuitemradio').last().getAttribute('data-mailbox'), archive.id);
+  assert.equal(await disabledMailboxOption.isEnabled(), true);
+  await disabledMailboxOption.press('Home');
+  assert.equal(await activeMailboxOption.evaluate((element) => element === document.activeElement), true);
   await embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ }).click();
   assert.equal(await embedded.getByLabel('Příjem a odesílání pošty', { exact: true }).count(), 0);
   contextMailboxes = [first, second];

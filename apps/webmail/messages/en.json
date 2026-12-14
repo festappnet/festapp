@@ -100,6 +100,7 @@
   "edit": "Edit",
   "mailboxTransportInfo": "Mail delivery and sending",
   "mailboxTransportDisabled": "This mailbox cannot receive or send email.",
+  "mailboxTransportInactive": "Sending and receiving off",
   "mailboxName": "Name",
   "address": "Address",
   "aliases": "Aliases",

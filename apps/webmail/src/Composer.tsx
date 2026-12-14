@@ -142,8 +142,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const title = draft.subject || m.newMessage();
   const canSendFrom = mailbox.sendAs.includes(draft.from);
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
-  const needsRecipient = !recipientFields.some((field) => draft[field].length || recipientQueries[field].trim());
-  const showEnvelope = !inline || envelopeOpen || !canSendFrom || needsRecipient;
+  const hasRecipient = recipientFields.some((field) => draft[field].length);
+  const needsRecipient = !hasRecipient && !recipientFields.some((field) => recipientQueries[field].trim());
+  const envelopeRequired = !canSendFrom || !hasRecipient;
+  const showEnvelope = !inline || envelopeOpen || envelopeRequired;
   const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
@@ -183,6 +185,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }
 
   function changeRecipientQuery(field: RecipientField, text: string) {
+    if (inline && text) setEnvelopeOpen(true);
     const next = { ...currentQueries.current, [field]: text };
     currentQueries.current = next;
     setRecipientQueries(next);
@@ -585,13 +588,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       </button> :
         <h2 id={headingId} ref={heading} tabIndex={-1} className={inline ? 'mail-sr-only' : undefined}>{title}</h2>}
       {inline && <button type="button" className="quiet inline-reply-addresses"
-        aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={!canSendFrom || needsRecipient}
+        aria-expanded={showEnvelope} aria-controls={envelopeId} disabled={envelopeRequired}
         onClick={() => {
           if (envelopeOpen && !finishRecipientQueries()) return;
           setEnvelopeOpen(!envelopeOpen);
         }}>
         <strong>{m.to()}</strong>
         <span>{[...draft.to, ...draft.cc].join(', ')}</span>
+        {draft.bcc.length > 0 && <span className="inline-bcc-count">{m.bcc()} {draft.bcc.length}</span>}
         <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="m4 6 4 4 4-4" />
         </svg>
@@ -628,7 +632,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
-      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => update({ from: event.target.value })}>
+      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => {
+        if (inline) setEnvelopeOpen(true);
+        update({ from: event.target.value });
+      }}>
         {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
         {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
       </select>{!canSendFrom && <small className="recipient-issue">{m.senderUnavailable()}</small>}</label>}

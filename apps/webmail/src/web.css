@@ -251,6 +251,7 @@ textarea { min-height: 80px; resize: vertical; }
 .inline-reply-addresses { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; }
 .inline-reply-addresses span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inline-reply-addresses svg { flex: none; }
+.inline-reply-addresses .inline-bcc-count { flex: none; color: var(--muted); font-size: 12px; }
 .inline-reply-addresses[aria-expanded="true"] svg { transform: rotate(180deg); }
 @container (max-width: 520px) {
   .thread-actions:not(:empty) { padding: 0 12px 12px; gap: 4px; }
@@ -537,6 +538,10 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-options > input { margin-block-end: 4px; }
 .mailbox-options > [role="menu"] { overflow: auto; max-height: min(40dvh, 18rem); }
 .mailbox-options .mailbox-choice { width: 100%; max-width: none; border-color: transparent; }
+.mailbox-options .mailbox-choice[data-transport-disabled] { color: var(--muted); background: var(--secondary-surface); }
+.mailbox-options .mailbox-choice:not([data-transport-disabled]) + .mailbox-choice[data-transport-disabled] { margin-block-start: 5px; border-block-start-color: var(--line); }
+.mailbox-options .mailbox-choice[data-transport-disabled]:hover { background: var(--hover); }
+.mailbox-option-inactive { font-weight: 500; }
 .mailbox-options .mailbox-choice[aria-checked="true"] { background: var(--selected); }
 .mailbox-options .mailbox-choice:focus-visible { outline-offset: -2px; }
 .mailbox-empty { padding: 8px; color: var(--muted); }
