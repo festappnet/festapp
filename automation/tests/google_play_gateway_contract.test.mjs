@@ -102,7 +102,7 @@ test('read-only Play download checks the approved signer and a coherent QA split
     reject { PlayApks.validate!(request, 'different', 'refs/heads/main') }
     reject { PlayApks.validate!(request, 'absolventskyvelehrad', 'refs/heads/other') }
     Apk = Struct.new(:module_name, :variant_id, :split_id, :download_id)
-    Group = Struct.new(:certificate_sha256_hash, :generated_universal_apk, :generated_split_apks, :targeting_info)
+    Group = Struct.new(:certificate_sha256_hash, :generated_universal_apk, :generated_split_apks, :targeting_info, :unprotected_generated_split_apks)
     Target = Struct.new(:multi_abi_targeting, :texture_compression_format_targeting, :screen_density_targeting, :abi_targeting, :sdk_version_targeting)
     Sdk = Struct.new(:value, :alternatives)
     Variant = Struct.new(:variant_number, :targeting)
@@ -120,6 +120,12 @@ test('read-only Play download checks the approved signer and a coherent QA split
     reject { PlayApks.selection(group) }
     group.generated_universal_apk = Apk.new(nil, nil, nil, 'opaque-universal')
     raise unless PlayApks.selection(group) == [nil, {'' => group.generated_universal_apk}]
+    group.unprotected_generated_split_apks = expected.map { |s| Apk.new('base', 1, s, 'sideload-' + s) }
+    qa_variant, qa_selected = PlayApks.selection(group)
+    raise unless qa_variant == 1 && qa_selected.keys == expected
+    raise unless qa_selected.values.all? { |apk| apk.download_id.start_with?('sideload-') }
+    group.unprotected_generated_split_apks = nil
+
 
     service = Object.new
     groups = [Group.new('c'*64), group]
