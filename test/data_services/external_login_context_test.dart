@@ -430,7 +430,16 @@ void main() {
     ]);
   });
 
-  test('native passkey sign-in uses the provider credential choices', () async {
+  test('native passkey retry after a wrong service installs only the verified session', () async {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const refreshToken = 'fixture-native-refresh';
+    final claims = base64Url.encode(utf8.encode(jsonEncode({
+      'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+      'sub': userId,
+    }))).replaceAll('=', '');
+    const header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
+    final accessToken = '$header.$claims.Zml4dHVyZQ';
+    var sessionReads = 0;
     final backend = ResolvedBackend(
       supabaseUrl: 'https://auth.fixture.invalid',
       anonKey: 'fixture-only',
@@ -443,7 +452,26 @@ void main() {
       backend.supabaseUrl,
       backend.anonKey,
       authOptions: const AuthClientOptions(autoRefreshToken: false),
-      httpClient: MockClient((_) => throw StateError('Unexpected session install')),
+      httpClient: MockClient((request) async {
+        switch (request.url.path) {
+          case '/auth/v1/user':
+            sessionReads++;
+            expect(request.headers['Authorization'], 'Bearer $accessToken');
+            return http.Response(
+              jsonEncode({
+                'id': userId,
+                'aud': 'authenticated',
+                'created_at': '2026-01-01T00:00:00Z',
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          case '/auth/v1/logout':
+            return http.Response('', 204);
+          default:
+            throw StateError('Unexpected auth request');
+        }
+      }),
     );
     addTearDown(client.dispose);
     const channel = MethodChannel('festapp/passkey');
@@ -469,12 +497,15 @@ void main() {
       });
     });
     final steps = <String>[];
+    late String redirectUri;
+    final code = List.filled(43, 'c').join();
     final broker = MockClient((request) async {
       final step = request.url.pathSegments.last;
       steps.add(step);
       final body = jsonDecode(request.body) as Map;
       expect(body, isNot(contains('email')));
       if (step == 'options') {
+        redirectUri = body['redirectUri'] as String;
         return http.Response(jsonEncode({
           'challenge_id': 'challenge-${steps.length}',
           'options': {
@@ -484,10 +515,24 @@ void main() {
           },
         }), 200);
       }
-      expect(step, 'verify');
-      expect(body['challengeId'], 'challenge-${steps.length - 1}');
-      expect(body['credential']['rawId'], steps.length == 2 ? 'AQID' : 'BAUG');
-      return http.Response('{"code":"passkey_verification_failed"}', 403);
+      if (step == 'verify') {
+        expect(body['challengeId'], 'challenge-${steps.length - 1}');
+        expect(body['credential']['rawId'], steps.length == 2 ? 'AQID' : 'BAUG');
+        if (steps.length == 2) {
+          return http.Response('{"code":"passkey_verification_failed"}', 403);
+        }
+        return http.Response(jsonEncode({'callback': '$redirectUri?passkey_code=$code'}), 200);
+      }
+      expect(step, 'exchange');
+      expect(body['code'], code);
+      return http.Response(jsonEncode({
+        'userId': userId,
+        'organization': backend.organizationId,
+        'session': {
+          'access_token': accessToken,
+          'refresh_token': refreshToken,
+        },
+      }), 200);
     });
     final service = AccountMfaSettingsService(
       backend, client, broker, 'fixture-native', origin: 'https://app.fixture.invalid',
@@ -497,21 +542,27 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       steps.clear();
       prompts.clear();
-      for (var attempt = 0; attempt < 2; attempt++) {
-        await expectLater(
-          service.signInWithPasskey(isActive: () => true),
-          throwsA(isA<AuthException>().having(
-            (e) => e.message, 'message', 'passkey_verification_failed',
-          )),
-        );
-      }
-      expect(steps, ['options', 'verify', 'options', 'verify']);
+      sessionReads = 0;
+      await expectLater(
+        service.signInWithPasskey(isActive: () => true),
+        throwsA(isA<AuthException>().having(
+          (e) => e.message, 'message', 'passkey_verification_failed',
+        )),
+      );
+      expect(client.auth.currentSession, isNull);
+      expect(sessionReads, 0);
+      final session = await service.signInWithPasskey(isActive: () => true);
+      expect(session.user.id, userId);
+      expect(sessionReads, 1);
+      expect(steps, ['options', 'verify', 'options', 'verify', 'exchange']);
       expect(prompts.first['allowCredentials'], isNull);
       expect(prompts.last['allowCredentials'], restrictions);
       expect(prompts.map((prompt) => prompt['userVerification']), ['required', 'required']);
-      expect(client.auth.currentSession, isNull);
+      await client.auth.signOut(scope: SignOutScope.local);
       for (final (platformCode, visibleCode) in [
         ('passkey_cancelled', 'passkey_cancelled'),
+        ('passkey_interrupted', 'passkey_interrupted'),
+        ('passkey_timed_out', 'passkey_timed_out'),
         ('passkey_provider_security', 'passkey_provider_security'),
         ('provider_private_detail', 'passkey_provider_failed'),
       ]) {
