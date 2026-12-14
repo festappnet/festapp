@@ -17,16 +17,19 @@ export default {
     }
 
     if (isAssetLinks) {
-      if (!env.ANDROID_PASSKEY_PACKAGE && !env.ANDROID_PASSKEY_CERT_SHA256) return fetch(request);
+      const upstream = new URL(url.pathname, env.ASSOCIATION_ORIGIN);
+      if (!env.ANDROID_PASSKEY_PACKAGE && !env.ANDROID_PASSKEY_CERT_SHA256) {
+        return fetch(upstream, { method: request.method, redirect: 'error' });
+      }
       if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(env.ANDROID_PASSKEY_PACKAGE ?? '') ||
           !/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(env.ANDROID_PASSKEY_CERT_SHA256 ?? '')) {
         return new Response(null, { status: 503, headers });
       }
       let existing;
       try {
-        const upstream = await fetch(url, { redirect: 'error' });
-        if (!upstream.ok) return new Response(null, { status: 503, headers });
-        existing = await upstream.json();
+        const response = await fetch(upstream, { redirect: 'error' });
+        if (!response.ok) return new Response(null, { status: 503, headers });
+        existing = await response.json();
       } catch {
         return new Response(null, { status: 503, headers });
       }
