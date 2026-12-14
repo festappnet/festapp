@@ -79,12 +79,12 @@
         "webmail-build",
         "webmail-browser-desktop",
         "webmail-browser-mobile",
-        "webmail-contract",
         "web-startup",
         "web-measurement-contract",
         "web-measurement",
         "renderer-install",
-        "deploy-contract"
+        "deploy-contract",
+        "webmail-contract"
       ],
       "inputGroups": [
         {
@@ -716,7 +716,7 @@
       }
     },
     "webmail-build": {
-      "script": "pnpm --dir apps/webmail run build:prepared\npnpm --dir apps/webmail run worker:check\n",
+      "script": "metro_tmp=\"${FESTAPP_WEBMAIL_METRO_TMP:-${FESTAPP_CI_RUN_DIRECTORY:-${TMPDIR:-/tmp}}/webmail-metro}\"\nmkdir -p \"$metro_tmp\"\nTMPDIR=\"$metro_tmp\" pnpm --dir apps/webmail run build:prepared\npnpm --dir apps/webmail run worker:check\n",
       "after": [
         "webmail-install"
       ],
@@ -744,15 +744,6 @@
       "resources": {
         "ramMiB": 1800,
         "browser": 1
-      }
-    },
-    "webmail-contract": {
-      "script": "python3 -m unittest automation.tests.test_webmail_runtime\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck:prepared\npnpm --dir apps/webmail run test:prepared\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
-      "after": [
-        "webmail-install"
-      ],
-      "resources": {
-        "ramMiB": 1800
       }
     },
     "web-startup": {
@@ -854,6 +845,15 @@
       ],
       "resources": {
         "ramMiB": 256
+      }
+    },
+    "webmail-contract": {
+      "script": "python3 -m unittest automation.tests.test_webmail_runtime\nbash -n automation/deploy_webmail.sh\nnode --check automation/email-delivery/webmail-domain.mjs\nnode automation/email-delivery/webmail-copy.mjs --check\nbash automation/deploy_webmail.sh --check-config\npnpm --dir apps/webmail run typecheck:prepared\npnpm --dir apps/webmail run test:prepared\ndeno test --frozen --lock=supabase/functions/deno.lock supabase/functions/webmail-transport/handler_test.ts\n",
+      "after": [
+        "webmail-install"
+      ],
+      "resources": {
+        "ramMiB": 1800
       }
     },
     "wix-install": {

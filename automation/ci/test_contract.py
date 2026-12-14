@@ -116,7 +116,8 @@ class MirrorContractTest(unittest.TestCase):
                     else:
                         self.assertIn(step['if'], ("steps.selection.outputs.run == 'true'","steps.selection.outputs.cms == 'true'",
                                                   "steps.selection.outputs.sql == 'true'","steps.selection.outputs.flutter == 'true'",
-                                                  "steps.selection.outputs.browser == 'true'","steps.selection.outputs.deno == 'true'"))
+                                                  "steps.selection.outputs.browser == 'true'","steps.selection.outputs.deno == 'true'",
+                                                  "steps.selection.outputs.webmail_build == 'true'"))
 
     def test_jobs_share_the_canonical_lane_and_all_units_are_owned_once(self):
         contract=runner.CONTRACT;referenced=[]
@@ -165,6 +166,14 @@ class MirrorContractTest(unittest.TestCase):
                        if step.get('uses', '').startswith('actions/setup-node@')]
         self.assertEqual(node_setup['cache'], 'pnpm')
         self.assertIn('apps/webmail/pnpm-lock.yaml', node_setup['cache-dependency-path'].splitlines())
+        metro_cache, = [step for step in workflow['jobs']['server-policy']['steps']
+                        if step.get('name') == 'Restore Webmail Metro transforms']
+        self.assertEqual(metro_cache['if'], "steps.selection.outputs.webmail_build == 'true'")
+        self.assertTrue(metro_cache['with']['path'].endswith('/festapp-webmail-metro/metro-cache'))
+        self.assertIn('apps/webmail/pnpm-lock.yaml', metro_cache['with']['key'])
+        package = json.loads((ROOT / 'apps/webmail/package.json').read_text())
+        self.assertIn('--clear', package['scripts']['build'])
+        self.assertNotIn('--clear', package['scripts']['build:prepared'])
 
     def test_worker_suite_has_one_owner_and_no_cross_workflow_dependency(self):
         scripts = {name: unit['script'] for name, unit in runner.CONTRACT['steps'].items()}

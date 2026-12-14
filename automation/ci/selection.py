@@ -647,7 +647,8 @@ def provisioning_flags(execute, contract):
             'browser':any(row.get('resources',{}).get('browser') for row in rows),
             'go':any(row.get('requiresGo',False) for row in rows),
             'deno':any(re.search(r'\bdeno (?:test|check|run)\b', row['script']) for row in rows),
-            'python_yaml':bool({'image-storage','deploy-contract'}.intersection(execute))}
+            'python_yaml':bool({'image-storage','deploy-contract'}.intersection(execute)),
+            'webmail_build':'webmail-build' in execute}
 
 
 def main():

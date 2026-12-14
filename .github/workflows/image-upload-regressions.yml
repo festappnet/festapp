@@ -41,6 +41,7 @@ jobs:
         with:
           version: 11.24.0
       - uses: actions/setup-node@v7
+        id: web-node
         if: steps.selection.outputs.run == 'true'
         with:
           node-version: '22.23.4'
@@ -70,9 +71,17 @@ jobs:
         name: Install pinned Deno
         if: steps.selection.outputs.deno == 'true'
         run: bash automation/ci/deno.sh
+      - name: Restore Webmail Metro transforms
+        if: steps.selection.outputs.webmail_build == 'true'
+        continue-on-error: true
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/festapp-webmail-metro/metro-cache
+          key: webmail-metro-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.web-node.outputs.node-version }}-${{ hashFiles('apps/webmail/pnpm-lock.yaml', 'apps/webmail/pnpm-workspace.yaml', 'apps/webmail/metro.config.cjs', 'apps/webmail/babel.config.*', 'apps/webmail/app.config.*', 'apps/webmail/app.json') }}
       - name: Run canonical regression DAG
         env:
           GH_TOKEN: ${{ github.token }}
+          FESTAPP_WEBMAIL_METRO_TMP: ${{ runner.temp }}/festapp-webmail-metro
         run: python3 automation/ci/run.py lane server-policy
       - &policy-full
         name: All lane tests executed
