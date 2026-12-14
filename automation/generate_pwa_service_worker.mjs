@@ -539,8 +539,12 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+function isWebLoginDocument(pathname) {
+  return pathname === '/login' || pathname === '/login/';
+}
+
 function cachedNavigationTarget(pathname) {
-  if (resolveScannerRoute(pathname)) return WEB_CLIENT_ENTRY;
+  if (isWebLoginDocument(pathname) || resolveScannerRoute(pathname)) return WEB_CLIENT_ENTRY;
   if (pathname === '/occasion-card-preview' || pathname === '/occasion-card-preview.html') {
     return '/occasion-card-preview.html';
   }
@@ -611,7 +615,7 @@ async function recoverCurrentExecutable(request, cache, allowNewerBootstrap) {
 }
 
 function isOnlineAccountDocument(pathname) {
-  return ['/google-auth', '/app/google-auth', '/settings/mcp-connect',
+  return isWebLoginDocument(pathname) || ['/google-auth', '/app/google-auth', '/settings/mcp-connect',
     '/settings/connections', '/wallet', '/wallet/', '/resetPassword', '/resetPassword/',
     '/reset-password', '/reset-password/'].includes(pathname);
 }
