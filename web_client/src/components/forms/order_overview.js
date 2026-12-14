@@ -1,3 +1,4 @@
+import { appendWaitlistDetails, renderCustomerWaitlistStatus } from './waitlist_form.js';
 import {currentPurchaseDenial} from './meta_purchase_consent.js';
 import {createEmbedConsentSource} from './form_measurement_embed_consent.js';
 import {isEmbed} from '../../services/embed_context.js';
@@ -71,28 +72,54 @@ function renderOrderState(host, order, includeReference = true, hasTickets = fal
     }
     return text;
 }
-export function renderOrderOverview(host, data, onContinue, offerInPage = false, onDownload = null, onRefresh = null, onPaymentArtwork = null) {
+export function renderOrderOverview(host, data, onContinue, offerInPage = false, onDownload = null, onRefresh = null, onPaymentArtwork = null, supplementaryWaitlist = false) {
     const tone = resolveCommunicationTone(data.root.communicationTone);
     host._overviewTone = tone;
     const overviewText = key => PublicOrderStrings.text(`OrderOverview.${key}`, tone);
     host.replaceChildren(); host.classList.add('order-overview');
-    line(host, 'h1', `${overviewText('title')} ${data.root.symbol}`);
-    line(host, 'p', data.root.title || '').className = 'overview-event-title';
-
     const waiting = data.people.some(p => ['waiting', 'offered', 'offer_expired', 'offer_declined', 'offer_cancelled'].includes(p.effectiveLifecycle));
-    const activeOffer = data.offers.some(o => o.pendingPlaces > 0);
-    const singleOrder = data.orders.length === 1 && !waiting;
-    const summary = section(host, singleOrder ? `${overviewText('currentOrderStatus')} ${data.orders[0].symbol}` : overviewText('currentStatus'), 'overview-status');
-    if (waiting) {
-        line(summary, 'p', overviewText(activeOffer ? 'offerReady' : 'waitingExplanation'));
-        if (!data.orders.length) line(summary, 'p', overviewText('not_required_yet'));
+    const activeOffers = data.offers.filter(o => o.pendingPlaces > 0);
+    const compactWaitlist = !supplementaryWaitlist && waiting && !data.orders.length;
+    const waitlistDetails = supplementaryWaitlist || compactWaitlist;
+    if (compactWaitlist) {
+        const people = data.people.map((person, index) => ({
+            name: person.label || (data.people.length === 1 ? overviewText('registration') : `${overviewText('registration')} ${index + 1}`),
+            lifecycle: person.effectiveLifecycle,
+        }));
+        const status = renderCustomerWaitlistStatus(host, {
+            title: data.root.title, people, offers: activeOffers, tone, canOpenOffer: Boolean(onContinue),
+        });
+        if (onContinue && activeOffers.length) {
+            const button = line(status, 'button', overviewText('continue'));
+            button.type = 'button';
+            button.onclick = onContinue;
+        }
+        host = appendWaitlistDetails(host, tone, data.root.symbol);
+        host.dataset.overviewKey = 'waitlist';
+    } else if (!supplementaryWaitlist) {
+        line(host, 'h1', `${overviewText('title')} ${data.root.symbol}`);
+        line(host, 'p', data.root.title || '').className = 'overview-event-title';
     }
+
     const paymentLinks = new Map();
-    for (const order of data.orders) paymentLinks.set(order.id, renderOrderState(summary, order, !singleOrder, data.root.hasTickets, onRefresh, tone));
-    if (!waiting && !data.orders.length) line(summary, 'p', overviewText('withdrawn'));
-    for (const offer of data.offers.filter(o => o.pendingPlaces > 0)) line(summary, 'p', `${overviewText('offeredPlaces')}: ${offer.pendingPlaces} · ${overviewText('validUntil')}: ${date(offer.expiresAt)}`);
-    if (onContinue) { const button = line(summary, 'button', overviewText('continue')); button.type = 'button'; button.onclick = onContinue; }
-    else if (!offerInPage && activeOffer) line(summary, 'p', overviewText('offerEmail'));
+    if (!waitlistDetails || data.orders.length) {
+        const singleOrder = data.orders.length === 1 && (!waiting || waitlistDetails);
+        const summary = section(host, singleOrder ? `${overviewText('currentOrderStatus')} ${data.orders[0].symbol}` : overviewText('currentStatus'), 'overview-status');
+        if (!waitlistDetails && waiting) {
+            line(summary, 'p', overviewText(activeOffers.length ? 'offerReady' : 'waitingExplanation'));
+            if (!data.orders.length) line(summary, 'p', overviewText('not_required_yet'));
+        }
+        for (const order of data.orders) paymentLinks.set(order.id, renderOrderState(summary, order, !singleOrder, data.root.hasTickets, onRefresh, tone));
+        if (!waitlistDetails && !waiting && !data.orders.length) line(summary, 'p', overviewText('withdrawn'));
+        if (!waitlistDetails) {
+            for (const offer of activeOffers) line(summary, 'p', `${overviewText('offeredPlaces')}: ${offer.pendingPlaces} · ${overviewText('validUntil')}: ${date(offer.expiresAt)}`);
+            if (onContinue) {
+                const button = line(summary, 'button', overviewText('continue'));
+                button.type = 'button';
+                button.onclick = onContinue;
+            } else if (!offerInPage && activeOffers.length) line(summary, 'p', overviewText('offerEmail'));
+        }
+    }
 
     line(host, 'p', `${overviewText('updated')}: ${date(data.serverTime)}`).className = 'overview-updated';
 
@@ -141,7 +168,7 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
     };
     const pendingPeople = data.people.filter(person => !data.orders.some(order => String(order.id) === String(person.currentOrderId)));
     if (pendingPeople.length) {
-        const pending = section(host, `${overviewText('orderDetails')} ${data.root.symbol}`, 'order-overview-card');
+        const pending = section(host, waitlistDetails ? overviewText('submittedDetails') : `${overviewText('orderDetails')} ${data.root.symbol}`, 'order-overview-card');
         renderAdmissions(pending, pendingPeople);
     }
     for (const order of data.orders) {
@@ -244,9 +271,10 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
         if (event.detailsChanged) line(entry, 'p', overviewText('detailsChanged'));
         if (event.symbol && event.symbol !== data.root.symbol) line(entry, 'small', `${overviewText('orderReference')} ${event.symbol}`);
     }
+    if (waitlistDetails) return;
     const current = line(timeline, 'li', ''); current.className = 'overview-timeline-current';
     line(current, 'strong', overviewText('currentStatus'));
-    if (waiting) line(current, 'p', overviewText(activeOffer ? 'offerReady' : 'waitingExplanation'));
+    if (waiting) line(current, 'p', overviewText(activeOffers.length ? 'offerReady' : 'waitingExplanation'));
     for (const order of data.orders) renderOrderState(current, order, data.orders.length > 1, data.root.hasTickets, null, tone);
     if (!waiting && !data.orders.length) line(current, 'p', overviewText('withdrawn'));
 }
@@ -266,7 +294,8 @@ function scheduleOverviewRefresh(host, refresh) {
     const doc = host.ownerDocument, win = doc.defaultView;
     if (!win || !host.isConnected || !host.classList.contains('order-overview')) return;
     let timer;
-    const visible = () => host.isConnected && host.classList.contains('order-overview') && doc.visibilityState === 'visible' && host.getClientRects().length > 0;
+    const surface = host.closest('.customer-waitlist-details') || host;
+    const visible = () => host.isConnected && host.classList.contains('order-overview') && doc.visibilityState === 'visible' && surface.getClientRects().length > 0;
     const run = () => { if (visible()) return refresh(); cleanup(); };
     const changed = () => { win.clearTimeout(timer); if (visible()) void run(); };
     const cleanup = () => { win.clearTimeout(timer); doc.removeEventListener('visibilitychange', changed); };
@@ -275,7 +304,8 @@ function scheduleOverviewRefresh(host, refresh) {
     if (visible()) timer = win.setTimeout(run, 30000);
 }
 
-export async function loadOrderOverview(host, commands, scope, onContinue, offerInPage = false, background = false, onIdentity = () => {}) {
+export async function loadOrderOverview(host, commands, scope, onContinue, offerInPage = false, background = false, onIdentity = () => {}, options = {}) {
+    const { supplementaryWaitlist = false, onData } = options;
     const changeScope = `${scope?.orderId ?? ''}:${scope?.token ?? ''}`;
     if (host._customerChangeScope && host._customerChangeScope !== changeScope) { delete host._customerChangeSession; delete host.dataset.customerEditing; }
     host._customerChangeScope = changeScope;
@@ -297,6 +327,7 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
         if (host._overviewGeneration !== generation) return;
         const orderClient = commands.clientFor?.(scope) ?? commands.client;
         onIdentity(data.organizationIdentity);
+        onData?.(data);
         updateOverviewPurchases(host, data, scope, orderClient);
         const snapshot = JSON.stringify({ ...data, serverTime: null });
         // Keep expanded details and keyboard focus stable when nothing changed.
@@ -313,9 +344,9 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
                     link.download = `ticket_${String(symbol).replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`;
                     document.body.appendChild(link); link.click(); link.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity),
-                commands.paymentQrArtwork ? (id, payload) => commands.paymentQrArtwork(scope, id, payload) : null);
-            renderCustomerOrderChanges(host, data, scope, orderClient, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity));
+                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options),
+                commands.paymentQrArtwork ? (id, payload) => commands.paymentQrArtwork(scope, id, payload) : null, supplementaryWaitlist);
+            renderCustomerOrderChanges(host, data, scope, orderClient, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options));
             if (data.metaPurchaseConsent) {
                 const button = host.ownerDocument.createElement('button');
                 button.type = 'button';
@@ -360,11 +391,11 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
         }
         line(host, 'p', overviewText('failed', host._overviewTone)).setAttribute('role', 'alert');
         const retry = line(host, 'button', LocalizationService.tr('Common.retry')); retry.type = 'button';
-        retry.onclick = () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity);
+        retry.onclick = () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options);
     } finally {
         if (host._overviewGeneration === generation) {
             host.removeAttribute('aria-busy');
-            if (!unavailable) scheduleOverviewRefresh(host, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, true, onIdentity));
+            if (!unavailable) scheduleOverviewRefresh(host, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, true, onIdentity, options));
         }
     }
 }
