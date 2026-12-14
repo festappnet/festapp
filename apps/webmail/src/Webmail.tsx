@@ -123,6 +123,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const [mobile, setMobile] = useState(false);
   const [view, setView] = useState<MailRoute['view']>(initialRoute?.view ?? (link.get('view') === 'admin' ? 'admin' : 'mail'));
   const [checked, setChecked] = useState<string[]>([]);
+  const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
   const [error, setError, reportError] = useNotice();
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState('');
@@ -493,6 +494,16 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
+  async function deleteTrashSelection(ids: string[]) {
+    setError();
+    try {
+      await api.call('delete_trash_selection', { mailboxId, ids });
+      if (currentNavigation.current !== navigation) return;
+      setChecked((current) => current.filter((id) => !ids.includes(id)));
+      await refreshRows();
+    } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
+  }
+
   async function open(message: Pick<Message, 'id' | 'mailboxId'>, linked = false) {
     if (!linked) { setTarget(null); setLinkedId(null); }
     const ownerId = message.mailboxId;
@@ -623,6 +634,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const rowIds = mailboxRows.map((row) => row.id);
   const recovered = mailbox && !query && folder === 'drafts' ? recoveries(userId, mailbox.id).filter((item) => !rowIds.includes(item.id)) : [];
   const selectedIds = checked.filter((id) => rowIds.includes(id));
+  const selectedInTrash = selectedIds.every((id) => mailboxRows.find((row) => row.id === id)?.folder === 'trash');
   const moveFolders = [...labelsFor(readerMailbox)].filter(([key]) => !['drafts', 'outbox', 'sent'].includes(key));
   const canSend = Boolean(mailbox?.sendAs.length);
   const noticeTenant = configuredOrganizations.find(({ id }) => id === organizationId);
@@ -695,9 +707,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
             {mailboxRows.length > 0 && folder === 'trash' && !filtered && mailbox.manage && <button type="button" className="quiet" onClick={() => {
               if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
             }}>{m.emptyTrash()}</button>}
-            {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button><button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>
+            {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button>
+              {folder === 'trash'
+                ? mailbox.manage && selectedInTrash && <button type="button" onClick={() => setTrashSelection({ ids: selectedIds, navigation })}>{m.deletePermanently()}</button>
+                : <button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>}
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
-              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{moveFolders.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
+              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{moveFolders.filter(([key]) => key !== folder).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
               {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
                 const label = event.target.value;
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
@@ -788,6 +803,22 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
+    {trashSelection?.navigation === navigation && <dialog className="panel trash-confirmation" aria-labelledby="trash-confirmation-text"
+      ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onClose={(event) => {
+        setTrashSelection(undefined);
+        if (event.currentTarget.returnValue === 'delete' && currentNavigation.current === trashSelection.navigation) {
+          void deleteTrashSelection(trashSelection.ids);
+        }
+      }}>
+      <form method="dialog">
+        <p id="trash-confirmation-text">{m.confirmDeleteTrashSelection({ count: trashSelection.ids.length })}</p>
+        <div className="actions">
+          <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
+          <button type="submit" value="delete">{m.deletePermanently()}</button>
+        </div>
+      </form>
+    </dialog>}
     {view === 'mail' && organization?.enabled && mailbox && readerMailbox && readerMessage &&
       activeWindow?.mode !== 'inline' && readerMessage.status !== 'draft' &&
       <div className="thread-actions" ref={replyBar} inert={modalCompose || undefined} role="group"

@@ -661,6 +661,27 @@ BEGIN
  PERFORM public.webmail('empty_trash',params);
  IF public.webmail_purge_batch()#>>'{0,key}' IS DISTINCT FROM replace(archive_data->>'rawKey',repeat('c',64),repeat('0',64))
    THEN RAISE EXCEPTION 'empty trash did not remove archived item'; END IF;
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:delete-selection','folder','trash',
+   'digest',repeat('a',64),'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml'));
+ next_item:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:keep-selection','folder','trash',
+   'digest',repeat('b',64),'rawKey','mail/'||box||'/incoming/'||repeat('b',64)||'/'||gen_random_uuid()||'/original.eml'));
+ payload:=params-ARRAY['organization']||jsonb_build_object('ids',jsonb_build_array(archived->>'id'));
+ UPDATE mail.webmail_members SET manage=false WHERE mailbox=box AND actor=person;
+ BEGIN
+  PERFORM public.webmail('delete_trash_selection',payload);
+  RAISE EXCEPTION 'a non-manager permanently deleted mail';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_manage_denied' THEN RAISE; END IF; END;
+ UPDATE mail.webmail_members SET manage=true WHERE mailbox=box AND actor=person;
+ BEGIN
+  PERFORM public.webmail('delete_trash_selection',payload||jsonb_build_object('ids',jsonb_build_array(archived->>'id',gen_random_uuid())));
+  RAISE EXCEPTION 'a stale trash selection was accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_trash_changed' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(archived->>'id')::uuid AND deleted_at IS NOT NULL)
+  THEN RAISE EXCEPTION 'a stale request partially deleted trash'; END IF;
+ IF public.webmail('delete_trash_selection',payload)->>'count' IS DISTINCT FROM '1'
+  OR public.webmail('delete_trash_selection',payload)->>'count' IS DISTINCT FROM '0'
+  OR NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=(next_item->>'id')::uuid AND deleted_at IS NULL)
+  THEN RAISE EXCEPTION 'permanent deletion was not selective and idempotent'; END IF;
  -- Inbox spans all editions. The optional time filter uses an exact boundary.
  PERFORM public.webmail('configure',params||'{"historyCutoff":"2019-09-01T00:00:00Z"}');
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','group:current','folder','archive',

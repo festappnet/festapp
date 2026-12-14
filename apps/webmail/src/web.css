@@ -103,6 +103,9 @@ textarea { min-height: 80px; resize: vertical; }
 .brand img { flex: none; object-fit: contain; }
 .brand i { display: grid; place-items: center; font-style: normal; color: var(--on-primary); background: var(--primary); border-radius: 8px; width: 34px; height: 34px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.trash-confirmation { width: min(384px, calc(100% - 32px)); padding: 20px; color: var(--ink); }
+.trash-confirmation::backdrop { background: color-mix(in srgb, CanvasText 42%, transparent); }
+.trash-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 18px; border-bottom: 1px solid var(--line); }
 .panel-heading p { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }

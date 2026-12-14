@@ -71,6 +71,7 @@ export class MailApi {
     const request = this.client.rpc('webmail', { p_action: action, p_data: data });
     const result = await (signal ? request.abortSignal(signal) : request);
     if (result.error) {
+      if (result.error.message === 'webmail_trash_changed') throw new MailError(m.trashSelectionChanged);
       if (action === 'get' && result.error.code === 'P0002') throw new MissingMailMessage();
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(action === 'send' ? m.draftChanged : m.permissionsChanged);
       if (result.error.code === '42501' || result.error.message === 'webmail_access_denied') throw new MailError(m.permissionDenied);
