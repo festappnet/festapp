@@ -123,10 +123,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 automation/ci/selection.py ${{ github.job }}
       - name: Restore pinned Deno dependencies
-        if: steps.selection.outputs.run == 'true'
+        if: steps.selection.outputs.deno == 'true'
         uses: ./.github/actions/restore-deno-cache
       - name: Install pinned Deno
-        if: steps.selection.outputs.run == 'true'
+        if: steps.selection.outputs.deno == 'true'
         run: bash automation/ci/deno.sh
       - id: sdk
         if: steps.selection.outputs.flutter == 'true'

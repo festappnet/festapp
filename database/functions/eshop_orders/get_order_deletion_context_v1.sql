@@ -38,6 +38,11 @@ BEGIN
     OR EXISTS(SELECT 1 FROM eshop.orders WHERE source_waitlist_order_id=p_order)
     OR EXISTS(SELECT 1 FROM eshop.waitlist_acceptance_attempts
       WHERE target_order_id=p_order OR source_order_id=p_order) THEN
+    -- Admin screens query invoice eligibility before offering direct deletion.
+    -- Waitlist history rules out invoice deletion, not that metadata read.
+    IF p_command_id IS NULL AND v_state IS DISTINCT FROM 'preparing_payment' THEN
+      RETURN jsonb_build_object('hasFakturoid',false);
+    END IF;
     RAISE EXCEPTION 'ORDER_HAS_WAITLIST_HISTORY';
   END IF;
   IF p_command_id IS NOT NULL THEN

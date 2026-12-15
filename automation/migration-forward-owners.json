@@ -3025,6 +3025,48 @@
           "public.get_order_agreement_data_v1(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261214231000_waitlist_admin_delete_context.sql",
+      "active": true,
+      "header": "-- Allow admin delete-dialog metadata reads for waitlist orders while guarding invoice deletion.",
+      "sources": [
+        "eshop_orders/get_order_deletion_context_v1.sql"
+      ]
+    },
+    {
+      "migration": "20261214234500_scope_seating_to_plan_evidence.sql",
+      "active": true,
+      "header": "-- Scope inferred seating worklists to matching offers and recorded placements.",
+      "sources": [
+        "blueprint/seating_context.sql"
+      ],
+      "selectors": {
+        "blueprint/seating_context.sql": [
+          "blueprint_seating_sources_internal",
+          "seating_admissions_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "blueprint/seating_context.sql": [
+          "public.blueprint_seating_sources_internal(bigint)",
+          "public.seating_admissions_internal(bigint)"
+        ]
+      }
+    },
+    {
+      "migration": "20261215101500_webmail_mailbox_navigation_groups.sql",
+      "active": true,
+      "header": "-- Allow explicit mailbox navigation groups independently of mail transport.",
+      "sources": [
+        "webmail/mailbox_navigation.sql",
+        "webmail/projections.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ]
+      }
     }
   ]
 }

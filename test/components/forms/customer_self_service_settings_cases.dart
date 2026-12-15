@@ -217,6 +217,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(FormStrings.orderCancellation), findsOneWidget);
         expect(
+          find.text('Ticket transfers and resale'),
+          enabled ? findsOneWidget : findsNothing,
+        );
+        expect(
           find.text(customerChangeText(enabled ? 'notConfigured' : 'offHelp')),
           findsOneWidget,
         );

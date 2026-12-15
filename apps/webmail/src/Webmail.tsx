@@ -1,4 +1,4 @@
-import { clearMobileMailStorage, mobileFestapp, postToMobile } from './mobileFestapp';
+import { clearMobileMailStorage, mobileFestapp, mobileMailResumed, postToMobile } from './mobileFestapp';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
@@ -15,7 +15,7 @@ import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup'
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
 import { MessageFrame } from './MessageFrame';
-import { festappSession } from './festappSession';
+import { festappSession, FestappSessionDenied } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
 import { ChangeMailAppearance, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
@@ -884,7 +884,8 @@ export default function Webmail() {
 function MailSession() {
   const [callback] = useState(takeGoogleCallback);
   const parameters = new URLSearchParams(location.search);
-  const linked = Boolean(mobileFestapp()) || parameters.get('festapp') === '1';
+  const mobile = mobileFestapp();
+  const linked = Boolean(mobile) || parameters.get('festapp') === '1';
   const [appearance] = useState(() => readMailAppearance(linked));
   const [colorMode, setColorMode] = useState(() => appearance ?? readMailColorMode(parameters.get('theme')) ?? 'auto');
   const override = useRef(appearance !== undefined);
@@ -898,6 +899,18 @@ function MailSession() {
   }, []);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
+  const bootstrap = useMemo(() => ({}), []);
+  const reconnect = useMailRefresh(mobile && !connection ? bootstrap : null, 5_000, async (signal) => {
+    try {
+      const server = await connect(true, signal);
+      if (!signal.aborted) setConnection(server);
+    } catch (reason) { if (!signal.aborted) reportError(reason); }
+  });
+  useEffect(() => {
+    if (!mobile || connection) return;
+    window.addEventListener(mobileMailResumed, reconnect);
+    return () => window.removeEventListener(mobileMailResumed, reconnect);
+  }, [mobile, connection, reconnect]);
   const brand = connection?.tenant?.brandName || document.querySelector('title[data-mail-brand]')?.getAttribute('data-mail-brand') || m.brand();
   useEffect(() => { document.title = brand; }, [brand]);
   useLayoutEffect(() => {
@@ -914,11 +927,11 @@ function MailSession() {
     return () => window.removeEventListener('storage', update);
   }, [linked]);
   useEffect(() => {
+    if (mobile) return;
     let live = true;
-    const fromFestapp = Boolean(mobileFestapp()) || new URLSearchParams(location.search).get('festapp') === '1';
-    void connect(fromFestapp).then((server) => { if (live) setConnection(server); }).catch((reason) => { if (live) reportError(reason); });
+    void connect(linked).then((server) => { if (live) setConnection(server); }).catch((reason) => { if (live) reportError(reason); });
     return () => { live = false; };
-  }, []);
+  }, [linked, mobile]);
   useLayoutEffect(() => {
     const palette = mailTheme(connection?.tenant?.palette);
     if (!palette) return;
@@ -930,7 +943,8 @@ function MailSession() {
       delete root.dataset.mailTheme;
     };
   }, [connection]);
-  if (!connection) return <SessionStatus message={error || m.loadingMail()} action={error ? m.reload() : undefined} activate={() => location.reload()} />;
+  if (!connection) return <SessionStatus message={error && mobile ? m.mobileSessionReconnecting() : error || m.loadingMail()}
+    action={error ? m.reload() : undefined} activate={mobile ? reconnect : () => location.reload()} />;
   const search = new URLSearchParams(location.search);
   return <ChangeMailAppearance.Provider value={changeAppearance}><MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
     ? <FestappMailSession connection={connection} setColorMode={receiveAppearance}
@@ -950,38 +964,54 @@ function FestappMailSession({ connection, organization, setColorMode }: {
   const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode), [connection, organization, setColorMode]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const api = useMemo(() => {
     if (!relay) return null;
-    const token = () => relay.getToken().catch((error) => { setUnavailable(true); throw error; });
+    const token = () => relay.getToken().catch((error) => {
+      if (!mobile || error instanceof FestappSessionDenied) setUnavailable(true);
+      else setReconnecting(true);
+      throw error;
+    });
     return new MailApi(createClient(connection.origin, connection.publicKey, { accessToken: token }), token);
-  }, [connection, relay]);
+  }, [connection, mobile, relay]);
 
+  const verify = useMailRefresh(unavailable ? null : api, 15_000, async (signal) => {
+    if (!api || !relay) return;
+    try {
+      const token = await relay.getToken();
+      if (signal.aborted) return;
+      const { data, error } = await connection.client.auth.getUser(token);
+      if (signal.aborted) return;
+      if (error?.status === 401 || error?.status === 403 || error?.status === 404) throw new FestappSessionDenied();
+      if (error) throw error;
+      if (!data.user) throw new FestappSessionDenied();
+      const assurance = await api.client.rpc('get_account_assurance_v1').abortSignal(signal);
+      if (signal.aborted) return;
+      if (assurance.status === 401 || assurance.status === 403) throw new FestappSessionDenied();
+      if (assurance.error) throw assurance.error;
+      if (assurance.data !== 'allowed') throw new FestappSessionDenied();
+      const context = await api.call<Context>('context', {}, signal);
+      if (signal.aborted) return;
+      const access = context.organizations.find((item) => item.id === organization && item.enabled);
+      const hasMailbox = context.mailboxes.some((item) => item.organization === organization);
+      const permitted = mobile
+        ? hasMailbox && (mobile === 'ios' ? access?.mobileIos : access?.mobileAndroid) === true
+        : hasMailbox || access?.admin;
+      if (!access || !permitted) throw new FestappSessionDenied();
+      setUser(data.user);
+      setReconnecting(false);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (!mobile || error instanceof FestappSessionDenied ||
+        (error instanceof MailError && error.translate === m.permissionDenied)) setUnavailable(true);
+      else setReconnecting(true);
+    }
+  }, true, mobile ? 'foreground' : 'always');
   useEffect(() => {
-    if (!api || !relay || unavailable) return;
-    let active = true;
-    const verify = async () => {
-      try {
-        const token = await relay.getToken();
-        const { data, error } = await connection.client.auth.getUser(token);
-        if (error || !data.user) throw new Error('festapp_session_unavailable');
-        const assurance = await api.client.rpc('get_account_assurance_v1');
-        if (assurance.error || assurance.data !== 'allowed') throw new Error('festapp_session_unavailable');
-        const context = await api.call<Context>('context');
-        const access = context.organizations.find((item) => item.id === organization && item.enabled);
-        const hasMailbox = context.mailboxes.some((item) => item.organization === organization);
-        const permitted = mobile
-          ? hasMailbox && (mobile === 'ios' ? access?.mobileIos : access?.mobileAndroid) === true
-          : hasMailbox || access?.admin;
-        if (!access || !permitted) {
-          throw new Error('festapp_session_unavailable');
-        }
-        if (active) setUser(data.user);
-      } catch { if (active) setUnavailable(true); }
-    };
-    void verify();
-    const timer = window.setInterval(verify, 15_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [api, connection, mobile, organization, relay, unavailable]);
+    if (!mobile || unavailable) return;
+    window.addEventListener(mobileMailResumed, verify);
+    return () => window.removeEventListener(mobileMailResumed, verify);
+  }, [mobile, unavailable, verify]);
 
   function exitFestappSession() {
     const here = new URL(location.href);
@@ -996,18 +1026,21 @@ function FestappMailSession({ connection, organization, setColorMode }: {
 
   if ((!api || unavailable) && mobile) return <SessionStatus message={m.mobileSessionUnavailable()} action={m.reload()} activate={() => location.reload()} />;
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
-  if (!user) return <SessionStatus message={m.verifying()} />;
-  return <Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
-    clearRecoveries(user.id);
-    clearDraftWorkspace(user.id);
-    if (mobile) {
-      clearMobileMailStorage();
-      postToMobile({ type: 'close' });
-    } else {
-      window.opener = null;
-    }
-    setUnavailable(true);
-  }} />;
+  return <>
+    {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
+    {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
+    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
+      clearRecoveries(user.id);
+      clearDraftWorkspace(user.id);
+      if (mobile) {
+        clearMobileMailStorage();
+        postToMobile({ type: 'close' });
+      } else {
+        window.opener = null;
+      }
+      setUnavailable(true);
+    }} /></div>}
+  </>;
 }
 
 function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {

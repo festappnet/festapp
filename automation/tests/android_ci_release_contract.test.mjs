@@ -40,15 +40,29 @@ test('GitHub release workflows preserve immutable artifacts and separate revalid
   const revalidation = fs.readFileSync(path.join(root, '.github/workflows/android-candidate-revalidate.yml'), 'utf8');
   const production = fs.readFileSync(path.join(root, '.github/workflows/android-production.yml'), 'utf8');
   assert.match(candidate, /cache-provider: external/);
+  const warmJob = candidate.slice(candidate.indexOf('\n  warm-gradle-cache:'), candidate.indexOf('\n  build:'));
   const tenantBuild = candidate.slice(candidate.indexOf('\n  build:'));
-  assert.match(tenantBuild, /Save shared Gradle compilation state/);
+  assert.match(candidate, /target_count=.*\.include \| length/);
+  assert.match(warmJob, /if: inputs\.reuse_build_cache && fromJSON\(needs\.plan\.outputs\.target_count\) > 1/);
+  assert.match(warmJob, /name: Look up compatible Gradle cache[\s\S]*lookup-only: true/);
+  assert.match(warmJob, /steps\.warm-cache\.outcome == 'success' && steps\.warm-cache\.outputs\.cache-matched-key == ''/);
+  assert.match(warmJob, /key: \$\{\{ steps\.warm-cache-keys\.outputs\.gradle_snapshot \}\}-dependencies/);
+  assert.match(tenantBuild, /!cancelled\(\) && needs\.plan\.result == 'success' &&\s*\(needs\.warm-gradle-cache\.result == 'success' \|\| needs\.warm-gradle-cache\.result == 'skipped'\)/);
   assert.match(tenantBuild, /Restore shared native compilation artifacts/);
-  for (const step of tenantBuild.split(/(?=      - )/).filter(value => /uses: actions\/cache\/save@v5/.test(value))) {
+  const steps = tenantBuild.split(/(?=      - )/);
+  const restore = steps.find(step => step.includes('name: Restore shared Gradle compilation state'));
+  const save = steps.find(step => step.includes('name: Save shared Gradle compilation state'));
+  for (const step of [restore, save]) {
+    assert.match(step, /key: \$\{\{ steps\.build-cache-keys\.outputs\.gradle_snapshot \}\}\n/);
+    assert.doesNotMatch(step, /github\.run_id|matrix\.tenant \}\}/);
+  }
+  assert.match(restore, /restore-keys: \|\s+\$\{\{ steps\.build-cache-keys\.outputs\.gradle_snapshot \}\}-dependencies\s+\$\{\{ steps\.build-cache-keys\.outputs\.gradle \}\}-/);
+  assert.match(save, /if: >-\s+success\(\)/);
+  assert.match(save, /steps\.gradle-cache\.outputs\.cache-hit != 'true'/);
+  for (const step of steps.filter(step => /uses: actions\/cache\/save@v\d+/.test(step))) {
     assert.match(step, /matrix\.tenant == needs\.plan\.outputs\.cache_writer/);
   }
   assert.match(candidate, /cache_writer=.*\.include\[0\]\.tenant/);
-  assert.match(candidate, /Shared build cache disabled/);
-  assert.doesNotMatch(candidate, /warm-gradle-cache:\s*\n\s*needs: plan\s*\n\s*if:/);
   assert.match(tenantBuild, /cp automation\/release\/android_build_cache\.mjs/);
   assert.match(tenantBuild, /node "\$RUNNER_TEMP\/android_build_cache\.mjs"/);
   assert.match(candidate, /actions\/upload-artifact@v7/);
@@ -115,6 +129,12 @@ test('native cache changes for compiler, SDK flags, locked dependencies and nati
   ]) assert.notEqual(androidBuildCacheKeys({ ...files, [name]: value }, cacheRuntime).native, original.native, name);
   assert.notEqual(androidBuildCacheKeys(files, { ...cacheRuntime, rustc: 'rustc 1.101' }).native, original.native);
   assert.notEqual(androidBuildCacheKeys(files, { ...cacheRuntime, image: 'ubuntu24:two' }).native, original.native);
+  const changedDependencies = androidBuildCacheKeys({ ...files, 'pubspec.lock': 'different dependencies' }, cacheRuntime);
+  assert.equal(changedDependencies.gradle, original.gradle);
+  assert.notEqual(changedDependencies.gradleSnapshot, original.gradleSnapshot);
+  assert.ok(original.gradleSnapshot.startsWith(original.gradle + '-'));
+  assert.equal(androidBuildCacheKeys(files, { ...cacheRuntime, rustc: 'rustc 1.101' }).gradleSnapshot, original.gradleSnapshot);
+  assert.notEqual(androidBuildCacheKeys(files, { ...cacheRuntime, image: 'ubuntu24:two' }).gradleSnapshot, original.gradleSnapshot);
 });
 
 test('cache inputs exclude signing material and final app artifacts', () => {
@@ -123,8 +143,8 @@ test('cache inputs exclude signing material and final app artifacts', () => {
     ...files, 'android/key.properties': 'private signing settings', 'build/app/release.aab': 'signed app',
   }, cacheRuntime));
   const candidate = fs.readFileSync(path.join(root, '.github/workflows/android-candidate.yml'), 'utf8');
-  for (const step of candidate.split(/(?=      - )/).filter(value => /uses: actions\/cache\/(restore|save)@v5/.test(value))) {
-    assert.match(step, /inputs\.reuse_build_cache/);
+  for (const step of candidate.split(/(?=      - )/).filter(value => /uses: actions\/cache\/(restore|save)@v\d+/.test(value))) {
+    if (!step.includes('warm-cache-keys')) assert.match(step, /inputs\.reuse_build_cache/);
     assert.match(step, /continue-on-error: true/);
     assert.doesNotMatch(step, /build\/app|key\.properties|keystore|\.aab/);
   }

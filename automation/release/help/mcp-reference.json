@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "b8511b0f8e9b2ec66603f0765a757697ea8d77a66310b8cb41dd6ef4fe3cdd69",
+  "sourceDigest": "6956ac667a65520c6e6916ee3a4856a48545969d5ea99f3a528a1841fb813ea2",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -7041,7 +7041,7 @@
                                   "type": "boolean"
                                 },
                                 "impact": {
-                                  "description": "Optional text for an offered preset. The key is the preset value as a string, such as \"100\".",
+                                  "description": "Optional notes keyed by preset value as a string, such as \"100\". Each note applies from its preset amount up to the next preset with a note. Percentage levels use their rounded amounts in the order currency.",
                                   "type": "object",
                                   "propertyNames": {
                                     "type": "string",
@@ -7121,7 +7121,7 @@
                                         "type": "boolean"
                                       },
                                       "impact": {
-                                        "description": "Optional text for an offered preset. The key is the preset value as a string, such as \"100\".",
+                                        "description": "Optional notes keyed by preset value as a string, such as \"100\". Each note applies from its preset amount up to the next preset with a note. Percentage levels use their rounded amounts in the order currency.",
                                         "type": "object",
                                         "propertyNames": {
                                           "type": "string",

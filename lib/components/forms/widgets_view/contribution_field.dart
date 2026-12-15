@@ -156,7 +156,7 @@ class _ContributionFieldState extends State<ContributionField> {
                     (!exactChoice || level == chosenRate),
               )
               .firstOrNull;
-    final note = settings.impact[selectedLevel];
+    final note = invalid ? null : options.impactFor(selectedMinor);
     final sliderLabel = settings.percent
         ? FormStrings.contributionPercent
         : FormStrings.contributionFixedAmount;

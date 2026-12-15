@@ -43,3 +43,66 @@ BEGIN
  PERFORM public.assert_eq(jsonb_array_length(r#>'{data,orders}'),0,'config-only reader strips orders');
  RESET ROLE;
 END $$;
+
+DO $$
+DECLARE f jsonb; bp bigint; occ bigint; fid bigint; oid bigint; tid bigint; item bigint;
+ other_product bigint; r jsonb; p jsonb; mapping jsonb;
+BEGIN
+ f:=public.seating_test_fixture_internal(2,1);
+ bp:=(f->>'blueprint')::bigint;occ:=(f->>'occasion')::bigint;fid:=(f->>'form')::bigint;
+ tid:=(f#>>'{mappings,0,ticketId}')::bigint;item:=(f#>>'{mappings,0,admissionItemId}')::bigint;
+ SELECT "order" INTO oid FROM eshop.order_product_ticket WHERE id=item;
+ INSERT INTO eshop.products(occasion,product_type,title,price,currency_code,is_hidden)
+ SELECT occ,product_type,'Registration without seating',42,'CZK',false FROM eshop.products WHERE id=(f->>'product')::bigint
+ RETURNING id INTO other_product;
+ UPDATE eshop.order_product_ticket SET product=other_product WHERE id=item;
+ UPDATE eshop.orders SET data=jsonb_set(data,'{tickets,0,products,0,id}',to_jsonb(other_product)) WHERE id=oid;
+ UPDATE public.forms SET blueprint=NULL WHERE id=fid;
+ UPDATE public.form_fields SET is_hidden=true WHERE form=fid AND type='product_type';
+
+ -- Even a valid sole plan must not absorb the occasion's unrelated forms.
+ SET LOCAL ROLE authenticated;
+ r:=public.get_seating_workspace(occ)->'data';
+ PERFORM public.assert_eq(r->>'status','no_source','sole plan has no implicit source');
+ PERFORM public.assert_eq(jsonb_array_length(r->'forms'),0,'unlinked form absent from workspace');
+ r:=public.get_order_admin_detail(oid,occ)->'data';
+ PERFORM public.assert_eq((r#>>'{tickets,0,admission,spotCount}')::int,1,'real registration remains intact');
+ PERFORM public.assert_false((r#>'{tickets,0,admission}') ?| ARRAY['category','reason'],'no false seating diagnosis');
+ PERFORM public.assert_eq(jsonb_array_length(r->'places'),0,'registration has no placement');
+ RESET ROLE;
+
+ -- This form now offers both a seated and an unrelated product in the same category.
+ UPDATE public.form_fields SET is_hidden=false WHERE form=fid AND type='product_type';
+ SET LOCAL ROLE authenticated;
+ r:=public.get_blueprint_seating_context(bp)->'data';
+ PERFORM public.assert_eq((r#>>'{counts,unassigned}')::int,1,'matching admission can still be assigned');
+ PERFORM public.assert_eq((r#>>'{counts,waiting}')::int,1,'sourced form retains its waitlist');
+ PERFORM public.assert_eq((r#>>'{counts,blocked}')::int,0,'unrelated product does not block plan readiness');
+ PERFORM public.assert_eq(jsonb_array_length(r->'compatibility'),1,'unrelated product absent from coverage report');
+ r:=public.get_order_admin_detail(oid,occ)->'data';
+ PERFORM public.assert_false((r#>'{tickets,0,admission}') ?| ARRAY['category','reason'],'mixed form scopes individual registrations');
+ mapping:=jsonb_build_array(f#>'{mappings,1}');
+ p:=public.preview_ticket_seat_assignment(bp,mapping)->'data';
+ r:=public.set_ticket_seat_assignments(bp,mapping,p->>'fingerprint',gen_random_uuid());
+ PERFORM public.assert_eq(r->>'status','applied','matching inferred admission remains assignable');
+ RESET ROLE;
+
+ INSERT INTO eshop.order_product_ticket("order",ticket,product) VALUES(oid,tid,(f->>'product')::bigint);
+ PERFORM public.assert_true(EXISTS(SELECT 1 FROM public.seating_admissions_internal(bp)
+   WHERE ticket_id=tid AND reason='ADMISSION_DATA_AMBIGUOUS'),
+   'matching second admission keeps a malformed mixed ticket visible');
+ DELETE FROM eshop.order_product_ticket WHERE ticket=tid AND id<>item;
+ UPDATE public.form_fields SET is_hidden=true WHERE form=fid AND type='product_type';
+ r:=public.get_blueprint_seating_context(bp)->'data';
+ PERFORM public.assert_eq((r#>>'{counts,assigned}')::int,1,'physical placement survives a retired offer');
+ PERFORM public.assert_eq((r#>>'{counts,blocked}')::int,0,'other registrations stay independent of legacy placements');
+ UPDATE public.forms SET blueprint=bp WHERE id=fid;
+ r:=public.get_order_admin_detail(oid,occ)->'data';
+ PERFORM public.assert_eq(r#>>'{tickets,0,admission,reason}','PRODUCT_MISMATCH','explicit binding requires product coverage');
+ UPDATE public.forms SET blueprint=NULL WHERE id=fid;
+ UPDATE eshop.spots SET order_product_ticket=item WHERE id=(f#>>'{mappings,0,targetSpotId}')::bigint;
+ r:=public.get_order_admin_detail(oid,occ)->'data';
+ PERFORM public.assert_eq(r#>>'{tickets,0,admission,reason}','ADMISSION_DATA_AMBIGUOUS','mismatched physical seat retains independent integrity warning');
+ PERFORM public.assert_true(EXISTS(SELECT 1 FROM public.seating_admissions_internal(bp) WHERE ticket_id=tid AND category='blocked'),
+   'invalid existing placement remains visible in seating worklist');
+END $$;

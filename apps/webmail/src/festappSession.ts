@@ -5,6 +5,8 @@ import { readMailColorMode, type MailColorMode } from './theme';
 const REQUEST = 'festapp-mail:token-request';
 const RESPONSE = 'festapp-mail:token';
 
+export class FestappSessionDenied extends Error {}
+
 export function exactAppOrigin(value: string) {
   try {
     const url = new URL(value);
@@ -44,7 +46,8 @@ export function festappSession(organizations: LoginOrganization[], organization:
         window.removeEventListener('message', receive);
         window.removeEventListener('festapp-mail:mobile-token', receiveMobile);
         const nextIdentity = token && tokenIdentity(token);
-        if (!token || !nextIdentity || (identity && identity !== nextIdentity)) reject(new Error('festapp_session_unavailable'));
+        if (!token) reject(new Error('festapp_session_unavailable'));
+        else if (!nextIdentity || (identity && identity !== nextIdentity)) reject(new FestappSessionDenied());
         else {
           identity = nextIdentity;
           if (colorMode) setColorMode(colorMode);

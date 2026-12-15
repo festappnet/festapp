@@ -349,6 +349,18 @@ class ContributionOptions {
     return (subtotalMinor * level + 50) ~/ 100;
   }
 
+  /// Use the highest note threshold reached by the amount in minor units.
+  String? impactFor(int amountMinor) {
+    if (amountMinor <= 0 || settings.impact.isEmpty) return null;
+    for (final level in settings.presets.reversed) {
+      final note = settings.impact[level];
+      if (note == null) continue;
+      final threshold = amountFor(level);
+      if (threshold > 0 && threshold <= amountMinor) return note;
+    }
+    return null;
+  }
+
   int get sliderMax {
     if (!settings.showSlider) return 0;
     var max = settings.max;

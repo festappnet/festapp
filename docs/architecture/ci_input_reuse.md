@@ -33,7 +33,9 @@ at its original source commit, then its directly executed unit fingerprint must
 match today's inputs. Executable CI code and every workflow remain protected
 by the global trusted definition digest.
 
-The combined server-policy job covers image storage, MCP/auth and web startup.
+The server-policy job covers web startup, measurement, Webmail and deploy contracts.
+Backend-policy covers image storage and MCP/auth on a separate hosted runner.
+Both jobs contribute independent required evidence to the exact-source release gate.
 `image-policy` owns the image worker typecheck and unit suite once. Chromium,
 Deno and PyYAML are provisioned only when their consumers execute. All source
 startup/WebView scenarios remain in CI;
@@ -63,7 +65,7 @@ of two database slots. Whole-cluster units reserve both slots.
 Payment checks use one slot. Upgrade and Stripe concurrency fixtures acquire
 their own marked clones, and the remaining payment checks use the unit's lease.
 API generation finishes before all MCP groups. The local mirror also waits for
-the server-policy API writer. Backend changes
+the backend-policy API writer. Backend changes
 invalidate MCP proofs; standalone checkout UI changes do not.
 
 The existing immutable receipt includes repository ID, workflow definition digest,

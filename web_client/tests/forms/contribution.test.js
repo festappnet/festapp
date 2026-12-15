@@ -251,11 +251,14 @@ test('configured percentage slider clears a selection no longer offered after a 
     assert.deepEqual(session.payload.fields, []);
 });
 
-test('slider points select exact amounts and show only the selected point explanation', async t => {
-    const { session, form, input } = setup(t, false, {
-        presentation: 'slider', basis: 'percent', allowCustom: false,
+test('contribution notes follow the selected amount across slider steps and custom amounts', async t => {
+    const { session, form, input, enter } = setup(t, false, {
+        presentation: 'slider', basis: 'percent', allowCustom: true,
         presets: [5, 10, 15], max: 25, step: 1, showSliderPoints: true,
-        impact: { 10: 'Pomůžete uhradit <pronájem sálu>.' },
+        impact: {
+            10: 'Pomůžete uhradit <pronájem sálu>.',
+            15: 'Pomůžete také s vybavením.',
+        },
     });
     session.addTicket({ fields: [{ price: 450, currency_code: 'CZK' }] });
     const slider = form.querySelector('input[type="range"]');
@@ -279,6 +282,26 @@ test('slider points select exact amounts and show only the selected point explan
     slider.value = '11';
     slider.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(input.value, '50');
+    assert.equal(note.textContent, 'Pomůžete uhradit <pronájem sálu>.');
+    assert.equal(point.getAttribute('aria-pressed'), 'false');
+    slider.value = '15';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(note.textContent, 'Pomůžete také s vybavením.');
+
+    form.querySelector('.contribution-edit').click();
+    enter('44');
+    assert.equal(note.hidden, true);
+    enter('45');
+    assert.equal(note.textContent, 'Pomůžete uhradit <pronájem sálu>.');
+    enter('67');
+    assert.equal(note.textContent, 'Pomůžete uhradit <pronájem sálu>.');
+    enter('68');
+    assert.equal(note.textContent, 'Pomůžete také s vybavením.');
+    enter('250');
+    assert.equal(note.textContent, 'Pomůžete také s vybavením.');
+    enter('44,50');
+    assert.equal(note.hidden, true);
+    enter('0');
     assert.equal(note.hidden, true);
     await session.removeTicket(0, true);
     session.addTicket({ fields: [{ price: 5, currency_code: 'CZK' }] });
@@ -288,8 +311,37 @@ test('slider points select exact amounts and show only the selected point explan
     slider.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(input.value, '1');
     assert.equal(slider.value, '9');
-    assert.equal(note.hidden, true);
+    assert.equal(note.textContent, 'Pomůžete také s vybavením.');
     assert.equal(form.querySelector('.contribution-options [aria-pressed="true"]'), null);
+});
+
+test('slider notes use the current currency profile even when preset marks are hidden', t => {
+    const czk = {
+        presentation: 'slider', basis: 'fixed', allowCustom: true,
+        presets: [50, 100, 150], max: 200, step: 10, showSliderPoints: false,
+        impact: { 100: 'Podpora sálu' },
+    };
+    const eur = {
+        ...czk, presets: [5, 10, 15], max: 20, step: 1,
+        impact: { 10: 'Podpora vybavenia' },
+    };
+    const { session, form, enter } = setup(t, false, {
+        ...czk, currencyProfiles: { CZK: czk, EUR: eur },
+    });
+    const slider = form.querySelector('input[type="range"]');
+    const note = form.querySelector('.contribution-impact');
+    assert.equal(form.querySelector('[data-rate]'), null);
+    slider.value = '120';
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(note.textContent, 'Podpora sálu');
+
+    session.setCurrency('EUR');
+    assert.equal(note.hidden, true);
+    form.querySelector('.contribution-edit').click();
+    enter('9.99');
+    assert.equal(note.hidden, true);
+    enter('10');
+    assert.equal(note.textContent, 'Podpora vybavenia');
 });
 
 test('both mode keeps off-step or out-of-range levels selectable as separate buttons', t => {

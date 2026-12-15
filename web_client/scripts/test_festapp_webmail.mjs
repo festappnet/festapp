@@ -6,6 +6,16 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+const scenario = process.argv[2] ?? 'all';
+if (!['all', 'desktop-and-origins', 'mobile'].includes(scenario) || process.argv.length > 3) {
+  throw new Error('Expected webmail browser scenario: all, desktop-and-origins, or mobile');
+}
+const desktopViewport = { width: 1366, height: 900 };
+const mobileViewport = { width: 390, height: 844 };
+const viewports = scenario === 'all'
+  ? [desktopViewport, mobileViewport]
+  : [scenario === 'mobile' ? mobileViewport : desktopViewport];
+
 const ROOT = new URL('../../apps/webmail/dist/', import.meta.url);
 const dist = resolve(fileURLToPath(ROOT));
 const user = { id: '2b929d59-785a-40c8-88ae-5ae63084fc1f', aud: 'authenticated', role: 'authenticated', email: '8+tester@example.org' };
@@ -485,7 +495,7 @@ await new Promise((ready) => festappSource.listen(0, '127.0.0.1', ready));
 let browser;
 try {
   browser = await chromium.launch({ args: ['--mute-audio'] });
-  for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of viewports) {
     assignedUser = { ...assignedUser, mailboxes: [] };
     newMail = [];
     const page = await browser.newPage({ viewport, colorScheme: 'light', timezoneId: 'America/New_York', isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
@@ -949,8 +959,16 @@ try {
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
     await page.context().setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
     newMail = [nextMail];
+    const reconnect = page.waitForResponse((response) => {
+      if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
+      const request = response.request().postDataJSON();
+      return request?.p_action === 'list_snapshot' && request.p_data?.mailboxId === second.id
+        && request.p_data?.folder === 'inbox';
+    });
     await page.context().setOffline(false);
+    await reconnect;
     await arrivingRow.waitFor({ timeout: 3000 });
     newMail = [];
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
@@ -1630,6 +1648,15 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
+  if (scenario !== 'mobile') await assertWebmailOrigins(browser);
+  assert.equal(unexpectedCredentials, false);
+  console.log(`Expo webmail browser scenarios passed: ${scenario}.`);
+} finally {
+  await browser?.close();
+  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
+}
+
+async function assertWebmailOrigins(browser) {
   dedicatedOrigin = true;
   const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true });
   await direct.goto(loopback(server));
@@ -1898,7 +1925,24 @@ try {
     assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
   }
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
-  await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  const embeddedMessage = embedded.getByRole('heading', { name: incoming.subject, exact: true });
+  await embeddedMessage.waitFor();
+  const assuranceRoute = '**/rest/v1/rpc/get_account_assurance_v1';
+  const unavailableAssurance = (route) => route.fulfill({ status: 503, json: { message: 'Temporary outage' } });
+  await embedded.route(assuranceRoute, unavailableAssurance);
+  await embedded.evaluate(() => {
+    window.mailRecoveryMarker = true;
+    window.dispatchEvent(new Event('festapp-mail:mobile-resume'));
+  });
+  const reconnecting = embedded.getByText('Obnovujeme připojení k poště…', { exact: true });
+  const interrupted = reconnecting.or(embedded.getByText(messageUnavailable, { exact: true }));
+  await interrupted.waitFor();
+  assert.equal(await interrupted.textContent(), 'Obnovujeme připojení k poště…');
+  assert.equal(await embeddedMessage.isVisible(), false);
+  await embedded.unroute(assuranceRoute, unavailableAssurance);
+  await embedded.evaluate(() => window.dispatchEvent(new Event('online')));
+  await embeddedMessage.waitFor();
+  assert.equal(await embedded.evaluate(() => window.mailRecoveryMarker), true);
   assert.equal(await embedded.locator('.draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
@@ -1933,7 +1977,12 @@ try {
     ...mailbox('a381109b-c46f-4811-bd03-cc60efc02bb3', 'Archiv týmu přednášek', 'prednasky@archiv.example.org'),
     sendAs: [], transportDisabled: true,
   };
-  contextMailboxes = [archive, second];
+  const serviceMailboxes = [
+    { ...mailbox('549e74b4-1216-4130-98a5-11617d5b3045', 'Hlášení zneužití', 'abuse@example.org'), navigationGroup: 'service' },
+    { ...mailbox('5b2ab254-4225-4750-83c9-dc89dac671ac', 'Postmaster', 'postmaster@example.org'), navigationGroup: 'service' },
+    { ...mailbox('433ec88b-74e4-4f69-8430-c425e379f28b', 'Zkušební pošta', 'posta-test@example.org'), navigationGroup: 'service' },
+  ];
+  contextMailboxes = [archive, ...serviceMailboxes, second];
   await embedded.goto(embeddedUrl('android') + `&mailbox=${archive.id}`);
   const archiveCard = embedded.locator('.mailbox-current');
   const archiveName = archiveCard.getByText(archive.name, { exact: true });
@@ -1951,9 +2000,25 @@ try {
   assert.equal(await embedded.getByRole('menuitemradio').count(), 0);
   await archiveInfo.click();
   await archiveName.click();
+  const serviceSection = embedded.getByRole('menuitem', { name: /Provozní schránky/ });
+  const archiveSection = embedded.getByRole('menuitem', { name: /Archivní schránky/ });
   const activeMailboxOption = embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ });
   const disabledMailboxOption = embedded.getByRole('menuitemradio', { name: /Archiv týmu přednášek.*Příjem a odesílání vypnuté/ });
+  assert.equal(await serviceSection.getAttribute('aria-expanded'), 'false');
+  assert.equal(await archiveSection.getAttribute('aria-expanded'), 'false');
+  assert.equal(await archiveSection.evaluate((element) => element === document.activeElement), true);
+  assert.equal(await embedded.getByRole('menuitemradio').count(), 1);
   assert.equal(await embedded.getByRole('menuitemradio').first().getAttribute('data-mailbox'), second.id);
+  await serviceSection.click();
+  assert.equal(await embedded.getByRole('group', { name: 'Provozní schránky', exact: true }).getByRole('menuitemradio').count(), 3);
+  assert.equal(await disabledMailboxOption.count(), 0);
+  await serviceSection.click();
+  const mailboxSearch = embedded.getByRole('searchbox', { name: 'Vyhledat schránku', exact: true });
+  await mailboxSearch.fill('zkusebni posta');
+  assert.equal(await embedded.getByRole('menuitemradio').count(), 1);
+  await embedded.getByRole('menuitemradio', { name: /Zkušební pošta/ }).waitFor();
+  await mailboxSearch.clear();
+  await archiveSection.press('Enter');
   assert.equal(await embedded.getByRole('menuitemradio').last().getAttribute('data-mailbox'), archive.id);
   assert.equal(await disabledMailboxOption.isEnabled(), true);
   await disabledMailboxOption.press('Home');
@@ -1978,9 +2043,4 @@ try {
   await embedded.getByText(messageUnavailable).waitFor();
   assert.equal(await embedded.evaluate(() => window.nativeMailRequests.length), 0);
   await embedded.close();
-  assert.equal(unexpectedCredentials, false);
-  console.log('Expo webmail: desktop/mobile login, composition, forwarding, mailbox grants, locale and Festapp session relay passed.');
-} finally {
-  await browser?.close();
-  await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
 }

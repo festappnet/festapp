@@ -8,6 +8,7 @@ export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
   folders: string[]; labels: string[]; signature: string; notify: boolean; unreadDigest?: boolean | null; extendedPreview?: boolean; manage: boolean;
   vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
+  navigationGroup?: 'main' | 'service' | 'archive';
 };
 export type Rule = { field: 'from' | 'subject'; contains: string; folder?: string; label?: string };
 export type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
@@ -37,8 +38,8 @@ export type Context = { mailboxes: Mailbox[]; organizations: Organization[]; pro
 export type LoginOrganization = { id: number; name: string; brandName?: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
 
-export async function connect(fromFestapp = false) {
-  const result = await fetch('/mail-api/config', { cache: 'no-store' });
+export async function connect(fromFestapp = false, signal?: AbortSignal) {
+  const result = await fetch('/mail-api/config', { cache: 'no-store', signal });
   if (!result.ok) throw new MailError(m.configUnavailable);
   const config = await result.json() as Config;
   if (!config.url || !config.anonKey) throw new MailError(m.configMissing);
