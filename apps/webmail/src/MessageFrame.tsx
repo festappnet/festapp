@@ -5,6 +5,8 @@ import { mobileFestapp, postToMobile } from './mobileFestapp';
 import { readerDocument } from './markup';
 import { m } from './paraglide/messages.js';
 
+const MAX_FRAME_HEIGHT = 32_000;
+
 export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings }: {
   imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>;
 }) {
@@ -18,16 +20,16 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
   const hasRemoteImages = message.remote.length > 0;
   const external = hasRemoteImages && (preference === 'always' || (preference === 'ask' && approved));
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(160);
+  const loadedDocument = useRef<Document | null>(null);
   const bodyObserver = useRef<ResizeObserver | null>(null);
   useEffect(() => () => bodyObserver.current?.disconnect(), []);
   // Refresh an already open image frame after a theme change or CID download.
   useLayoutEffect(() => {
-    if (external && frame.current) showMessage(frame.current);
+    const element = frame.current;
+    const doc = loadedDocument.current;
+    if (external && element && doc && element.contentDocument === doc) showMessage(element, doc);
   }, [message, external]);
-  function showMessage(element: HTMLIFrameElement) {
-    const doc = element.contentDocument;
-    if (!doc) return;
+  function showMessage(element: HTMLIFrameElement, doc: Document) {
     if (external && message.page) {
       if (doc.location.pathname !== '/mail-api/image-frame') return;
       const root = doc.importNode(message.page, true);
@@ -47,13 +49,18 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
     const theme = getComputedStyle(element);
     body.style.setProperty('--reader-ink', theme.getPropertyValue('--reader-ink'));
     body.style.setProperty('--link', theme.getPropertyValue('--link'));
-    // Keep ordinary long messages in the reader scroll flow, including after reflow.
-    // Bound exceptionally large imported mail so a single frame cannot grow indefinitely.
+    const root = doc.documentElement;
     bodyObserver.current?.disconnect();
-    const measure = () => setHeight(Math.min(32_000, Math.max(32, Math.ceil(body.ownerDocument.documentElement.getBoundingClientRect().height) + 4)));
+    const measure = () => {
+      const contentHeight = Math.ceil(root.getBoundingClientRect().height) + 4;
+      const frameHeight = String(Math.min(MAX_FRAME_HEIGHT, Math.max(32, contentHeight)));
+      // Keep exceptionally tall imports accessible within the existing height limit.
+      root.style.setProperty('overflow-y', contentHeight > MAX_FRAME_HEIGHT ? 'auto' : 'hidden', 'important');
+      if (element.height !== frameHeight) element.height = frameHeight;
+    };
     measure();
     bodyObserver.current = new ResizeObserver(measure);
-    bodyObserver.current.observe(body.ownerDocument.documentElement);
+    bodyObserver.current.observe(root);
     if (inApp) body.onclick = (click) => {
       const link = (click.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
       if (!link || !click.isTrusted) return;
@@ -70,7 +77,12 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
         <button type="button" onClick={() => imageSettings.change('never')}>{m.neverLoadImages()}</button>
       </div>
     </div>}
-    <iframe ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={(event) => showMessage(event.currentTarget)}
+    <iframe ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={160}
+      onLoad={({ currentTarget }) => {
+        const doc = currentTarget.contentDocument;
+        loadedDocument.current = doc;
+        if (doc) showMessage(currentTarget, doc);
+      }}
       src={external ? '/mail-api/image-frame' : undefined}
       srcDoc={external ? undefined : message.source} />
   </>;

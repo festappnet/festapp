@@ -1712,12 +1712,14 @@ async function assertWebmailOrigins(browser) {
   const logo = 'https://images.example.test/logo.png';
   openedMail = { ...openedMail, html: `<style>
     @media (prefers-color-scheme: dark) { .footer { color: #eee; background-color: #222 } }
-    </style><body><img alt="Logo" src="${logo}"><p style="color: #000">Váš účet, vaše data</p>
+    </style><body><img alt="Logo" src="${logo}"><p style="color: #000; min-height: 1000px">Váš účet, vaše data</p>
     <table><tr><td class="footer" bgcolor="#f5f5f5">Ochrana dat</td></tr></table></body>` };
   const passkey = await browser.newPage({ colorScheme: 'light' });
   const imageRequests = [];
-  await passkey.route(logo, (route) => {
+  const firstLogo = Promise.withResolvers();
+  await passkey.route(logo, async (route) => {
     imageRequests.push(route.request().headers().referer);
+    if (imageRequests.length === 1) await firstLogo.promise;
     return route.fulfill({ contentType: 'image/jpeg', body: previewFiles.at(-1).bytes });
   });
   const template = passkey.frameLocator('.mail-body');
@@ -1751,6 +1753,14 @@ async function assertWebmailOrigins(browser) {
   assert.deepEqual(await templateColors(), ['rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(34, 34, 34)']);
   assert.deepEqual(imageRequests, []);
   await passkey.getByRole('button', { name: 'Zobrazit obrázky', exact: true }).click();
+  try {
+    await passkey.waitForFunction(() => {
+      const frame = document.querySelector('.mail-body');
+      return frame?.contentDocument?.querySelector('.footer') && frame.clientHeight > 1000;
+    });
+    const overflow = await template.locator('html').evaluate((root) => getComputedStyle(root).overflowY);
+    assert.equal(overflow, 'hidden', 'A loading image must not create a second vertical scrollbar');
+  } finally { firstLogo.resolve(); }
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   assert.deepEqual(imageRequests, [undefined]);
   // One-message consent expires on reload; an explicit preference survives it.

@@ -118,6 +118,9 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
   const styled = !!page.querySelector('style,[style],[bgcolor],[color],body[text]');
   for (const element of page.querySelectorAll<HTMLElement>('[style]')) filterReaderStyle(element.style);
   filterReaderStyle(page.style);
+  // The reader sizes its iframe to the content. The frame must not create
+  // a vertical scrollbar before its first measurement or while images reflow.
+  page.style.setProperty('overflow-y', 'hidden', 'important');
   for (const style of page.querySelectorAll('style')) {
     if (style.media) style.media = readerMedia(style.media, scheme);
     style.textContent = readerStylesheet(style.textContent ?? '', scheme);
