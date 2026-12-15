@@ -77,6 +77,7 @@ class EmailAuthoringProvider extends TemplateAuthoringProvider {
       'balanceReasoning',
       'paymentDetails',
       'changeOverview',
+      'cancellationSettlement',
       'platformLinks',
       'appLinks',
     }.contains(code))

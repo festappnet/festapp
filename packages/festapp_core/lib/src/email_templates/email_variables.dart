@@ -150,6 +150,7 @@ const emailTemplateVariables = <String, List<String>>{
     "paymentMethodName"
   ],
   "TICKET_ORDER_STORNO": [
+    "cancellationSettlement",
     "orderCommunication",
     "order_overview_url",
     "order_overview_button",
@@ -178,6 +179,7 @@ const emailVariableKinds = <String, EmailValueKind>{
   'appLinks': EmailValueKind.richInline,
   'appName': EmailValueKind.text,
   'balanceReasoning': EmailValueKind.richBlock,
+  'cancellationSettlement': EmailValueKind.richBlock,
   'buyerNoticeHeading': EmailValueKind.text,
   'changeOverview': EmailValueKind.richBlock,
   'code': EmailValueKind.text,
@@ -232,6 +234,6 @@ const emailVariableKinds = <String, EmailValueKind>{
   'paymentAction': EmailValueKind.richBlock,
   'paymentMethodName': EmailValueKind.text,
 };
-const nonRepeatableEmailVariables = <String>{'balanceReasoning', 'buyerNoticeHeading', 'changeOverview', 'fullOrder', 'orderCommunication', 'paymentDetails', 'tickets', 'paymentAction'};
-const htmlEmailVariables = <String>{'appLinks', 'balanceReasoning', 'changeOverview', 'fullOrder', 'manage_waitlist_button', 'offer_button', 'orderCommunication', 'order_overview_button', 'paymentDetails', 'platformLinks', 'sale_opening_action', 'sale_opening_unsubscribe', 'tickets', 'paymentAction'};
+const nonRepeatableEmailVariables = <String>{'balanceReasoning', 'cancellationSettlement', 'buyerNoticeHeading', 'changeOverview', 'fullOrder', 'orderCommunication', 'paymentDetails', 'tickets', 'paymentAction'};
+const htmlEmailVariables = <String>{'appLinks', 'balanceReasoning', 'cancellationSettlement', 'changeOverview', 'fullOrder', 'manage_waitlist_button', 'offer_button', 'orderCommunication', 'order_overview_button', 'paymentDetails', 'platformLinks', 'sale_opening_action', 'sale_opening_unsubscribe', 'tickets', 'paymentAction'};
 const bodyBlockEmailVariables = <String>{'waitlist_confirmation_explanation', 'waitlist_confirmation_heading', 'waitlist_offer_heading', 'waitlist_offer_instructions', 'waitlist_offer_instructions_single'};

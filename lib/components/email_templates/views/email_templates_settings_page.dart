@@ -157,6 +157,7 @@ class _EmailTemplateSettingsPageState extends State<EmailTemplateSettingsPage> {
     _scenarios = examples.scenariosFor(
       widget.template.code ?? '',
       paymentAccounts: _authoringContext?.paymentAccounts ?? const [],
+      includeSettlementSamples: true,
     );
     _scenario =
         _scenarios
@@ -399,91 +400,139 @@ class _EmailTemplateSettingsPageState extends State<EmailTemplateSettingsPage> {
     }
     await _paymentQrRequest;
     if (!mounted) return;
+    String? settlementExample;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, update) => AppAlertDialog(
-          onClose: () => Navigator.pop(context),
-          insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 24),
-          contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-          title: Text(EmailTemplatesStrings.preview),
-          content: SizedBox(
-            width: 680,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_authoringContext == null) ...[
-                    Text(EmailTemplatesStrings.authoringContextUnavailable),
-                    if (_authoringContextLoading)
-                      const LinearProgressIndicator()
-                    else
-                      TextButton.icon(
-                        icon: const Icon(Icons.refresh),
-                        label: Text(CommonStrings.retry),
-                        onPressed: () async {
-                          final request = _loadAuthoringContext();
-                          update(() {});
-                          await request;
-                          await _paymentQrRequest;
-                          if (context.mounted) update(() {});
-                        },
-                      ),
-                  ],
-                  if (_authoringContext == null) const SizedBox(height: 16),
-                  if (_authoringContext != null)
-                    if (widget.template.code == 'TICKET_ORDER_PAYMENT_DONE')
-                      TicketEmailPreview(
-                        senderAddress: _authoringContext!.senderAddress,
-                        imageBytesResolver: _previewImageBytes,
-                        paymentQrSample: _scenario?.paymentQrSample,
-                        sampleCount: _bodyProvider.inlineTicketsEnabled ? 1 : 0,
-                        includesPdf: _ticketMode?.includesPdf == true,
-                        preview: {
-                          'subject': _scenario!.composeSubject(
-                            _subjectEditor.plainText,
+        builder: (context, update) {
+          final current = _scenario!;
+          final settlementSamples = _scenarios
+              .where(
+                (sample) =>
+                    sample.isCancellationSettlement &&
+                    sample.locale == current.locale &&
+                    sample.tone == current.tone,
+              )
+              .toList();
+          final scenario =
+              settlementSamples
+                  .where((sample) => sample.scenario == settlementExample)
+                  .firstOrNull ??
+              current;
+          return AppAlertDialog(
+            onClose: () => Navigator.pop(context),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 24,
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            title: Text(EmailTemplatesStrings.preview),
+            content: SizedBox(
+              width: 680,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_authoringContext == null) ...[
+                      Text(EmailTemplatesStrings.authoringContextUnavailable),
+                      if (_authoringContextLoading)
+                        const LinearProgressIndicator()
+                      else
+                        TextButton.icon(
+                          icon: const Icon(Icons.refresh),
+                          label: Text(CommonStrings.retry),
+                          onPressed: () async {
+                            final request = _loadAuthoringContext();
+                            update(() {});
+                            await request;
+                            await _paymentQrRequest;
+                            if (context.mounted) update(() {});
+                          },
+                        ),
+                    ],
+                    if (_authoringContext == null) const SizedBox(height: 16),
+                    if (_authoringContext != null &&
+                        scenario.isCancellationSettlement)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: scenario.scenario,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: EmailTemplatesStrings.scenario,
                           ),
-                          'html': _authoringContext!.composeHtml(
-                            _scenario!,
-                            TicketEmailPreview.ticketBody(
-                              _bodyDraft?.html ?? _htmlContent ?? '',
-                              _ticketMode,
-                              walletEnabled: _bodyProvider.walletTicketsEnabled,
-                            ),
-                          ),
-                          'wrapper': _authoringContext!.wrapperHtml,
-                          'walletProviders': _bodyProvider.walletProviders,
-                          'walletTicketCount': 1,
-                          'walletLanguage': _scenario!.locale,
-                          'attachments': TicketEmailPreview.sampleAttachments(
-                            _ticketMode,
-                            1,
-                          ),
-                        },
-                      )
-                    else
-                      EmailPreviewVariants(
-                        html: EmailReceivedMessage(
-                          maxWidth: 680,
-                          senderAddress: _authoringContext!.senderAddress,
-                          allowedRemoteImageSources:
-                              _authoringContext!.bannerImageSources,
-                          subject: _scenario!.composeSubject(
-                            _subjectEditor.plainText,
-                          ),
-                          html: _authoringContext!.composeHtml(
-                            _scenario!,
-                            _bodyDraft?.html ?? _htmlContent ?? '',
-                          ),
-                          imageBytesResolver: _previewImageBytes,
-                          paymentQrSample: _scenario?.paymentQrSample,
+                          items: [
+                            for (final sample in settlementSamples)
+                              DropdownMenuItem(
+                                value: sample.scenario,
+                                child: Text(
+                                  EmailTemplatesStrings.scenarioName(
+                                    sample.scenario,
+                                  ),
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) =>
+                              update(() => settlementExample = value),
                         ),
                       ),
-                ],
+                    if (_authoringContext != null)
+                      if (widget.template.code == 'TICKET_ORDER_PAYMENT_DONE')
+                        TicketEmailPreview(
+                          senderAddress: _authoringContext!.senderAddress,
+                          imageBytesResolver: _previewImageBytes,
+                          paymentQrSample: _scenario?.paymentQrSample,
+                          sampleCount: _bodyProvider.inlineTicketsEnabled
+                              ? 1
+                              : 0,
+                          includesPdf: _ticketMode?.includesPdf == true,
+                          preview: {
+                            'subject': _scenario!.composeSubject(
+                              _subjectEditor.plainText,
+                            ),
+                            'html': _authoringContext!.composeHtml(
+                              _scenario!,
+                              TicketEmailPreview.ticketBody(
+                                _bodyDraft?.html ?? _htmlContent ?? '',
+                                _ticketMode,
+                                walletEnabled:
+                                    _bodyProvider.walletTicketsEnabled,
+                              ),
+                            ),
+                            'wrapper': _authoringContext!.wrapperHtml,
+                            'walletProviders': _bodyProvider.walletProviders,
+                            'walletTicketCount': 1,
+                            'walletLanguage': _scenario!.locale,
+                            'attachments': TicketEmailPreview.sampleAttachments(
+                              _ticketMode,
+                              1,
+                            ),
+                          },
+                        )
+                      else
+                        EmailPreviewVariants(
+                          html: EmailReceivedMessage(
+                            maxWidth: 680,
+                            senderAddress: _authoringContext!.senderAddress,
+                            allowedRemoteImageSources:
+                                _authoringContext!.bannerImageSources,
+                            subject: scenario.composeSubject(
+                              _subjectEditor.plainText,
+                            ),
+                            html: _authoringContext!.composeHtml(
+                              scenario,
+                              _bodyDraft?.html ?? _htmlContent ?? '',
+                            ),
+                            imageBytesResolver: _previewImageBytes,
+                            paymentQrSample: scenario.paymentQrSample,
+                          ),
+                        ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

@@ -184,6 +184,12 @@ class EmailTemplateModel {
     defaultValue: '',
   );
 
+  static EmailTemplateSub get cancellationSettlementSub => EmailTemplateSub(
+    code: 'cancellationSettlement',
+    description: EmailTemplatesStrings.subCancellationSettlement,
+    defaultValue: '',
+  );
+
   static EmailTemplateSub get balanceReasoningSub => EmailTemplateSub(
     code: 'balanceReasoning',
     description: EmailTemplatesStrings.subBalanceReasoning,
@@ -261,6 +267,7 @@ class EmailTemplateModel {
       deadlineSub,
       fullOrderSub,
       changeOverviewSub,
+      cancellationSettlementSub,
       balanceReasoningSub,
       orderCommunicationSub,
       EmailTemplateSub(

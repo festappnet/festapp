@@ -195,6 +195,9 @@ class _AuthoringCompletionCapture {
 
 class EmailPreviewScenario {
   final String templateCode, scenario, locale, tone;
+  bool get isCancellationSettlement =>
+      templateCode == 'TICKET_ORDER_STORNO' && scenario.startsWith('settlement-');
+
   final Map<String, String> values;
   final Set<String> richCodes;
   final Map<String, String> contextTemplates;
@@ -515,6 +518,16 @@ class EmailPreviewScenario {
         } else if (char == '>') {
           inTag = false;
         }
+      }
+    }
+    if (isCancellationSettlement) {
+      final settlement = values['cancellationSettlement'] ?? '';
+      final notice = settlement.isNotEmpty
+          ? settlement
+          : values['orderCommunication'] ?? '';
+      if (notice.isNotEmpty && !out.toString().contains(notice)) {
+        out.write(notice);
+        capture?.trailing.write(notice);
       }
     }
     if (inlinePaymentQrHtml.isNotEmpty) out.write(_emailPaymentQrSlot);

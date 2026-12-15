@@ -36,6 +36,7 @@ class PaymentOperationDialog extends StatefulWidget {
     this.onPreview,
     this.onBankInstructions,
     this.initialPendingPayload,
+    this.cancellationCase, this.cancellationRevision, this.initialRefundAmount,
   });
   final int orderId;
   final String currency;
@@ -45,6 +46,8 @@ class PaymentOperationDialog extends StatefulWidget {
   final Widget? bankOptions;
   final PaymentOperationSubmit? onSubmit, onPreview, onBankInstructions;
   final Map<String, dynamic>? initialPendingPayload;
+  final String? cancellationCase, initialRefundAmount;
+  final int? cancellationRevision;
   @override
   State<PaymentOperationDialog> createState() => _PaymentOperationDialogState();
 }
@@ -80,7 +83,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       _previewFailed = false;
       _previewing = false;
     });
-    if (!widget.refund || _bank || _request != null || _selected == null) {
+    if (!widget.refund || (_bank && !_settlement) || _request != null || _selected == null) {
       return;
     }
     final amount = _amount.text.replaceAll(',', '.');
@@ -94,6 +97,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       try {
         final preview =
             await (widget.onPreview ?? DbOrders.previewPaymentOperation)({
+              ..._settlementInput,
               'orderId': widget.orderId,
               'method': _method,
               'amount': amount,
@@ -126,7 +130,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
   }
 
   List<PaymentOperationMethod> get _methods => _context.methods
-      .where((m) => widget.refund ? m.canStartRefund : m.record)
+      .where((m) => widget.refund ? (_settlement ? m.refund : m.canStartRefund) : m.record)
       .toList();
   PaymentOperationMethod? get _selected {
     for (final method in _methods) {
@@ -135,6 +139,12 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     return null;
   }
 
+  bool get _settlement => widget.cancellationCase != null;
+  Map<String, Object?> get _settlementInput => {
+    if (_settlement) 'cancellationCase': widget.cancellationCase,
+    if (_settlement) 'cancellationRevision': widget.cancellationRevision,
+  };
+
   bool get _bank => _selected?.verification == 'bank_event';
   @override
   void initState() {
@@ -142,7 +152,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     _method = _methods.firstOrNull?.id;
     if (widget.refund) {
       if ((double.tryParse(_context.available) ?? 0) > 0) {
-        _amount.text = _context.available;
+        _amount.text = widget.initialRefundAmount ?? _context.available;
       }
       if (widget.refundRecipients.length == 1) {
         _iban.text = widget.refundRecipients.single.iban;
@@ -237,7 +247,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
 
   Future<void> _submit({bool cancel = false}) async {
     if (_saving) return;
-    if (!cancel && widget.refund && _bank && _frozenPayload == null) {
+    if (!cancel && widget.refund && _bank && !_settlement && _frozenPayload == null) {
       await _generateBankInstructions();
       return;
     }
@@ -258,6 +268,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
           return;
         }
         _frozenPayload = {
+          ..._settlementInput,
           'operation': widget.refund ? 'prepare_refund' : 'record_payment',
           'clientIntentId': _clientIntentId,
           'orderId': widget.orderId,
@@ -894,7 +905,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                       (_frozenPayload?['operation'] == 'cancel_pending' &&
                           _request?['canCancel'] != true) ||
                       (widget.refund &&
-                          !_bank &&
+                          (!_bank || _settlement) &&
                           _request == null &&
                           _frozenPayload == null &&
                           !_hasCurrentPreview)

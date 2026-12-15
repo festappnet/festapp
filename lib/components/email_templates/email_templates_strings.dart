@@ -105,6 +105,8 @@ class EmailTemplatesStrings {
   static String get subFullOrder => 'EmailTemplates.subs.fullOrder'.tr();
   static String get subChangeOverview =>
       'EmailTemplates.subs.changeOverview'.tr();
+  static String get subCancellationSettlement =>
+      'EmailTemplates.subs.cancellationSettlement'.tr();
   static String get subBalanceReasoning =>
       'EmailTemplates.subs.balanceReasoning'.tr();
   static String get subPaymentAction => 'EmailTemplates.subs.paymentAction'.tr();

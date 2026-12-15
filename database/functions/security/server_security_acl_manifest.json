@@ -4269,6 +4269,81 @@
       "anon": false,
       "authenticated": true,
       "service_role": true
+    },
+    "public.store_cancellation_cnb_rate(date,date,integer,numeric,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.simulate_cancellation_policy(bigint,jsonb,timestamp with time zone,timestamp with time zone,text,bigint[],jsonb,jsonb,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.claim_cancellation_cnb_date(date)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.confirm_cancellation_settlement(bigint,jsonb,text,uuid,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.resend_cancellation_settlement(bigint,uuid,integer,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.save_cancellation_review(bigint,jsonb,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.can_adjust_cancellation_settlement(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.record_cancellation_contract_addendum(bigint,integer,timestamp with time zone,jsonb,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.order_has_cancellation_settlement_internal(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_cancellation_policy(bigint,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.publish_cancellation_policy(bigint,integer,timestamp with time zone,jsonb,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.save_cancellation_policy_draft(bigint,integer,timestamp with time zone,jsonb,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.preview_cancellation_settlement(bigint,jsonb,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_cancellation_context(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4365,7 +4440,12 @@
     "database/functions/webmail/storage.sql",
     "database/functions/webmail/inbound_receipts.sql",
     "database/functions/webmail/transport.sql",
-    "database/functions/webmail/workspace.sql"
+    "database/functions/webmail/workspace.sql",
+    "database/functions/cancellation_settlement/commands.sql",
+    "database/functions/cancellation_settlement/contracts.sql",
+    "database/functions/cancellation_settlement/preview.sql",
+    "database/functions/cancellation_settlement/calculation.sql",
+    "database/functions/cancellation_settlement/policy.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

@@ -1,3 +1,4 @@
+import '../cancellation/cancellation_flow.dart';
 import 'buyer_email_dialog.dart';
 import '../../bank_accounts/views/bank_email_order_hint.dart';
 import '../order_blueprint_cache.dart';
@@ -1065,26 +1066,38 @@ class _OrdersContentState extends State<OrdersContent> {
       return;
     }
 
-    if (selected.isNotEmpty) {
-      var confirm = await confirmOrderCancellation(context, selected);
-
-      if (confirm && mounted) {
-        final visibleIds = _getChecked(singleDataGrid).map((o) => o.id).toSet();
-        var futures = selected.where((o) => visibleIds.contains(o.id)).map((s) {
-          return () async {
-            await DbOrders.stornoOrder(s.id!);
-          };
-        }).toList();
-
-        await DialogHelper.showProgressDialogAsync(
-          context,
-          OrdersStrings.processing,
-          futures.length,
-          futures: futures,
-        );
-        refreshData();
+    final flow = CancellationFlow();
+    final settings = await ExceptionHandler.guard(context, futureFunction: () async {
+      final settings = await Future.wait(selected.map((order) => flow.load(order.id!)));
+      return {for (var index = 0; index < selected.length; index++) selected[index].id!: settings[index]};
+    });
+    if (!mounted || settings == null) return;
+    var changed = false;
+    final legacy = <OrderModel>[];
+    for (final order in selected) {
+      if (!_getChecked(singleDataGrid).any((visible) => visible.id == order.id)) continue;
+      final policy = settings[order.id]!;
+      if (policy['configured'] == true) {
+        if (await flow.open(context, order.id!, policy, label: order.orderSymbol)) changed = true;
+        if (!mounted) return;
+      } else {
+        legacy.add(order);
       }
     }
+    if (legacy.isNotEmpty && await confirmOrderCancellation(context, legacy) && mounted) {
+      final checkedIds = _getChecked(singleDataGrid).map((order) => order.id).toSet();
+      final futures = [
+        for (final order in legacy)
+          if (checkedIds.contains(order.id)) () => DbOrders.stornoOrder(order.id!),
+      ];
+      if (futures.isNotEmpty) {
+        await DialogHelper.showProgressDialogAsync(
+          context, OrdersStrings.processing, futures.length, futures: futures,
+        );
+        changed = true;
+      }
+    }
+    if (changed && mounted) refreshData();
   }
 
   Future<void> sendTicketsOrConfirmations(

@@ -49,7 +49,12 @@ BEGIN
  -- namespace lock serializes aliases and separate forms inside this database.
  PERFORM 1 FROM public.forms WHERE id=p_form FOR UPDATE;
  SELECT * INTO STRICT pi FROM eshop.payment_info WHERE id=p_payment;
- IF pi.amount<=0 OR NOT EXISTS(SELECT 1 FROM eshop.orders WHERE payment_info=p_payment AND form=p_form) THEN RAISE EXCEPTION 'PAYMENT_REFERENCE_PAYMENT_SCOPE_INVALID'; END IF;
+ IF pi.amount<=0 OR NOT (
+  EXISTS(SELECT 1 FROM eshop.orders WHERE payment_info=p_payment AND form=p_form)
+  OR EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions i
+   JOIN eshop.cancellation_cases c ON c.id=i.case_id JOIN eshop.orders o ON o.id=c.order_id
+   WHERE i.payment_info_id=p_payment AND o.form=p_form)
+ ) THEN RAISE EXCEPTION 'PAYMENT_REFERENCE_PAYMENT_SCOPE_INVALID'; END IF;
  SELECT n.* INTO ns FROM eshop.payment_reference_namespaces n JOIN eshop.payment_reference_accounts a ON a.namespace_id=n.id
  WHERE a.bank_account_id=pi.bank_account FOR UPDATE OF n;
  IF ns.id IS NULL THEN RAISE EXCEPTION 'PAYMENT_REFERENCE_ACCOUNT_NOT_ENROLLED'; END IF;

@@ -255,9 +255,10 @@
       "trigger": "client-http",
       "effects": [
         "auth-user-read",
-        "remote-asset-read"
+        "remote-asset-read",
+        "database-rpc"
       ],
-      "mutates_authority": false
+      "mutates_authority": true
     },
     "bank-sync-webhook": {
       "trigger": "banksync-signed-webhook",

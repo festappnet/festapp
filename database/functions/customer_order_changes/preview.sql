@@ -153,6 +153,9 @@ BEGIN
   'definitions',(SELECT jsonb_agg(to_jsonb(definition) ORDER BY definition.id) FROM public.form_fields definition WHERE definition.form=o.form),
   'allocations',(SELECT jsonb_agg(to_jsonb(x) ORDER BY x.id) FROM eshop.order_product_ticket x WHERE x."order"=o.id),
   'tickets',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM public.get_order_tickets_internal(o.id) t));
+ IF p_operation='cancel' AND EXISTS(SELECT 1 FROM eshop.cancellation_contracts c WHERE c.order_id=o.id AND c.policy_id IS NOT NULL) THEN
+  effect:='request_cancel'; blocked:='cancellation_settlement_requires_review';
+ END IF;
  RETURN jsonb_build_object('code',200,'operation',p_operation,'effect',effect,'reason',blocked,'refundAmount',CASE WHEN effect='cancel_refund' THEN amount ELSE 0 END,
   'partial',partial,'ticketIds',to_jsonb(selected),'currency',o.currency_code,'policyRevision',rev,'expiresAt',statement_timestamp()+interval '5 minutes',
   'fingerprint',encode(extensions.digest(snapshot::text,'sha256'),'hex'));
