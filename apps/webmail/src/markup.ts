@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import type { Attachment } from './api';
+import { filterReaderStyle, readerStylesheet } from './readerStyles';
 
 const allow = {
   ALLOWED_TAGS: ['p', 'div', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'blockquote',
@@ -54,6 +55,13 @@ export function messagePreview(text?: string | null, html?: string | null) {
 export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean) {
   const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
+  resolveResources(fragment, imageUrls, removeMissing);
+  const root = document.createElement('div');
+  root.append(fragment);
+  return root.innerHTML;
+}
+
+function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean) {
   for (const image of fragment.querySelectorAll('img')) {
     const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1];
     const url = cid && imageUrls.get(cid.replace(/^<|>$/g, ''));
@@ -66,9 +74,53 @@ export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>,
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener noreferrer');
   }
-  const root = document.createElement('div');
-  root.append(fragment);
-  return root.innerHTML;
+}
+
+// These presentational attributes are values, not URLs. DOMPurify otherwise
+// applies the editor's strict URI expression to numeric widths and colors too.
+const layoutAttributes = [
+  'align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'width', 'height',
+  'nowrap', 'color', 'face', 'size', 'dir', 'lang', 'hidden', 'start', 'type', 'media',
+  'colspan', 'rowspan', 'span', 'hspace', 'vspace', 'role',
+];
+
+// This document is exclusively for the sandboxed reader. Never insert it into
+// the application DOM or copy its CSS into replies and the editable composer.
+export function readerDocument(html: string, text: string, imageUrls: ReadonlyMap<string, string>, scheme: 'light' | 'dark' | 'light dark') {
+  const page = DOMPurify.sanitize(html || textMarkup(text), {
+    ...allow, WHOLE_DOCUMENT: true, RETURN_DOM: true,
+    ADD_TAGS: ['style', 'center', 'font', 'small', 'big', 'sub', 'sup', 'del', 'ins', 'strike', 'mark',
+      'h5', 'h6', 'section', 'article', 'header', 'footer', 'address', 'figure', 'figcaption', 'caption',
+      'tfoot', 'colgroup', 'col', 'dl', 'dt', 'dd', 'abbr', 'wbr', 'bdi', 'bdo'],
+    ADD_ATTR: ['class', 'style', 'id', ...layoutAttributes],
+    ADD_URI_SAFE_ATTR: [...allow.ADD_URI_SAFE_ATTR, ...layoutAttributes],
+    ADD_FORBID_CONTENTS: ['noscript', 'template'],
+  });
+  if (!(page instanceof HTMLElement)) return textMarkup(text);
+  const head = page.querySelector('head');
+  if (!head) return textMarkup(text);
+  for (const element of page.querySelectorAll<HTMLElement>('[style]')) filterReaderStyle(element.style);
+  filterReaderStyle(page.style);
+  for (const style of page.querySelectorAll('style')) {
+    style.textContent = readerStylesheet(style.textContent ?? '');
+  }
+  resolveResources(page, imageUrls, false);
+  head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="${scheme}">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+    <style>
+      :root { color-scheme: ${scheme} }
+      html, body { height: auto !important; min-height: 0 !important }
+      :where(body) { display: flow-root; font: 16px/1.55 system-ui; color: var(--reader-ink,CanvasText); overflow-wrap: anywhere; margin: 0 }
+      :where(body > :first-child) { margin-block-start: 0 }
+      :where(body > :last-child) { margin-block-end: 0 }
+      :where(img, table) { max-width: 100% }
+      :where(img:not([height])) { height: auto }
+      :where(pre) { white-space: pre-wrap }
+      :where(a) { color: var(--link,LinkText) }
+      ${html ? '' : 'body > p { max-width: 76ch }'}
+    </style>`);
+  return '<!doctype html>' + page.outerHTML;
 }
 
 export function composedMarkup(html: string, attachments: Attachment[]) {
