@@ -223,6 +223,8 @@
   "deliveryPartial": "Partially delivered",
   "deliveryScheduled": "Scheduled",
   "deliverySuppressed": "Blocked",
+  "remoteImagePrivacy": "Loading external images may tell the sender you opened this message.",
+  "showImages": "Show images",
   "messageContent": "Message content",
   "mailbox": "Mailbox",
   "searchStarColumn": "Star",

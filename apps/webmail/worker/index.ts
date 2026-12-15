@@ -350,6 +350,16 @@ async function handle(request: Request, env: Env) {
   if (!url.pathname.startsWith('/mail-api/') && !url.pathname.startsWith('/internal/')) {
     return webmailPage(request, env, url.origin);
   }
+  // srcdoc inherits the app's local-only img-src. After explicit consent the
+  // reader mounts sanitized nodes in this empty, separately restricted frame.
+  if (request.method === 'GET' && url.pathname === '/mail-api/image-frame') {
+    return new Response('<!doctype html><html><head></head><body></body></html>', { headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    } });
+  }
   if (request.method === 'GET' && ['/mail-api/config', '/mail-api/brand-logo', '/mail-api/app-version'].includes(url.pathname)) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
     const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);

@@ -8,6 +8,9 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true">
+        <meta-data
+            android:name="com.onesignal.NotificationServiceExtension"
+            android:value="fstapp.webmailnotifications.WebmailNotificationServiceExtension" />
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
         <activity
             android:name=".MainActivity"

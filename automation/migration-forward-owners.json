@@ -3184,6 +3184,23 @@
           "public.admit_webmail_push_internal(public.log_notifications)"
         ]
       }
+    },
+    {
+      "migration": "20261215122000_webmail_read_push_items.sql",
+      "active": true,
+      "header": "-- Reconcile delivered mail notifications against the recipient's read flags.",
+      "sources": [
+        "webmail/rpc.sql",
+        "webmail/push.sql"
+      ],
+      "selectors": {
+        "webmail/rpc.sql": ["webmail"],
+        "webmail/push.sql": ["admit_webmail_push_internal"]
+      },
+      "privilegeSelectors": {
+        "webmail/rpc.sql": ["public.webmail(text,jsonb)"],
+        "webmail/push.sql": ["public.admit_webmail_push_internal(public.log_notifications)"]
+      }
     }
   ]
 }

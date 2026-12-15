@@ -20,7 +20,7 @@ const border = /^border(-(top|right|bottom|left))?-(color|style|width)$/;
 const radius = /^border(-(top|bottom)-(left|right))?-radius$/;
 const functions = new Set([
   'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix',
-  'calc', 'min', 'max', 'clamp', 'linear-gradient', 'radial-gradient',
+  'light-dark', 'calc', 'min', 'max', 'clamp', 'linear-gradient', 'radial-gradient',
   'repeating-linear-gradient', 'repeating-radial-gradient',
 ]);
 
@@ -41,24 +41,35 @@ export function filterReaderStyle(style: CSSStyleDeclaration) {
   }
 }
 
-function readerRules(rules: CSSRuleList): string {
+export type ReaderScheme = 'light' | 'dark' | 'light dark';
+
+// Same-origin frames can evaluate prefers-color-scheme against the OS even
+// when the user explicitly chose the opposite appearance in Mail. Keep the
+// rest of each media query live, particularly viewport and print conditions.
+export function readerMedia(query: string, scheme: ReaderScheme) {
+  if (scheme === 'light dark') return query;
+  return query.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi,
+    (_, mode: string) => mode.toLowerCase() === scheme ? '(min-width: 0px)' : '(max-width: -1px)');
+}
+
+function readerRules(rules: CSSRuleList, scheme: ReaderScheme): string {
   const result: string[] = [];
   for (const rule of Array.from(rules)) {
     if (rule instanceof CSSStyleRule) {
       filterReaderStyle(rule.style);
       if (rule.style.length) result.push(`${rule.selectorText}{${rule.style.cssText}}`);
     } else if (rule instanceof CSSMediaRule) {
-      result.push(`@media ${rule.conditionText}{${readerRules(rule.cssRules)}}`);
+      result.push(`@media ${readerMedia(rule.conditionText, scheme)}{${readerRules(rule.cssRules, scheme)}}`);
     }
   }
   return result.join('\n');
 }
 
-export function readerStylesheet(source: string) {
+export function readerStylesheet(source: string, scheme: ReaderScheme) {
   // Constructed sheets ignore imports and never load resources into the app.
   if (typeof CSSStyleSheet === 'undefined' || !CSSStyleSheet.prototype.replaceSync) return '';
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(source);
   // A stylesheet is raw text when the sanitized document is serialized to srcDoc.
-  return readerRules(sheet.cssRules).replaceAll('<', '\\3c ');
+  return readerRules(sheet.cssRules, scheme).replaceAll('<', '\\3c ');
 }

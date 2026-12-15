@@ -6,6 +6,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
  search_hidden uuid; search_first uuid:=gen_random_uuid(); search_second uuid:=gen_random_uuid(); search_draft uuid:=gen_random_uuid(); first_org bigint; search_results jsonb;
  contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
+ read_request jsonb; shared_viewer uuid:=gen_random_uuid(); shared_session uuid:=gen_random_uuid();
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -136,7 +137,32 @@ BEGIN
     OR public.webmail('recipient_suggestions',params||'{"query":"Person"}')#>>'{0,email}' IS DISTINCT FROM 'person@test.invalid'
     OR public.webmail('recipient_suggestions',params||'{"query":"p"}')<>'[]'::jsonb
    THEN RAISE EXCEPTION 'account profile or mailbox contact history'; END IF;
+  read_request:=jsonb_build_object('organization',org,'items',jsonb_build_array(
+   jsonb_build_object('mailbox',box,'message',msg->>'id'),
+   jsonb_build_object('mailbox',gen_random_uuid(),'message',msg->>'id')));
+  IF public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb THEN
+   RAISE EXCEPTION 'unread mail matched a dismissal'; END IF;
   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true,'starred',true,'folder','archive'));
+  IF public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
+   OR public.webmail('read_push_items',read_request||jsonb_build_object('organization',org+100000)) IS DISTINCT FROM '[]'::jsonb
+   THEN RAISE EXCEPTION 'read dismissal must match the message, mailbox and organization'; END IF;
+  IF idx=1 THEN
+   IF public.admit_notification_delivery_v1(push_id)->'discarded' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'queued push for read mail was admitted'; END IF;
+   INSERT INTO auth.users(id,email) VALUES(shared_viewer,public.format_auth_email(org,'shared-viewer@test.invalid'));
+   INSERT INTO auth.sessions(id,user_id,aal) VALUES(shared_session,shared_viewer,'aal1');
+   INSERT INTO public.user_info(id,organization,email_readonly) VALUES(shared_viewer,org,'shared-viewer@test.invalid');
+   INSERT INTO mail.webmail_members(mailbox,actor) VALUES(box,shared_viewer);
+   PERFORM set_config('request.jwt.claim.sub',shared_viewer::text,true);
+   PERFORM set_config('request.jwt.claims',(claims||jsonb_build_object('sub',shared_viewer,'session_id',shared_session))::text,true);
+   IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->'read' IS DISTINCT FROM 'false'::jsonb
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'one member reading shared mail dismissed another member''s push'; END IF;
+   PERFORM set_config('request.jwt.claim.sub',person::text,true);
+   PERFORM set_config('request.jwt.claims',claims::text,true);
+   DELETE FROM mail.webmail_members WHERE mailbox=box AND actor=shared_viewer;
+  END IF;
+
   IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->>'read'<>'true' THEN RAISE EXCEPTION 'flags'; END IF;
   IF idx=1 THEN
    first_box:=box; first_actor:=person; first_claims:=claims; first_address:=address;

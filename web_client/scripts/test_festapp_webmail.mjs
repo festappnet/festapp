@@ -243,6 +243,13 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://127.0.0.1');
     const pathname = url.pathname;
+    if (pathname === '/mail-api/image-frame') {
+      response.writeHead(200, {
+        'content-type': 'text/html',
+        'content-security-policy': "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; sandbox allow-same-origin",
+      });
+      return response.end('<!doctype html><html><head></head><body></body></html>');
+    }
     if (pathname === '/mail-api/brand-logo' && guideLogo) {
       response.writeHead(200, { 'content-type': 'image/svg+xml' });
       return response.end(guideLogo);
@@ -1701,7 +1708,24 @@ async function assertWebmailOrigins(browser) {
   assert.equal(new URL(google.url()).origin + new URL(google.url()).pathname + new URL(google.url()).search, loopback(server) + '/');
   await google.close();
 
+  const previousMail = openedMail;
+  const logo = 'https://images.example.test/logo.png';
+  openedMail = { ...openedMail, html: `<style>
+    @media (prefers-color-scheme: dark) { .footer { color: #eee; background-color: #222 } }
+    </style><body><img alt="Logo" src="${logo}"><p style="color: #000">Váš účet, vaše data</p>
+    <table><tr><td class="footer" bgcolor="#f5f5f5">Ochrana dat</td></tr></table></body>` };
   const passkey = await browser.newPage({ colorScheme: 'light' });
+  const imageRequests = [];
+  await passkey.route(logo, (route) => {
+    imageRequests.push(route.request().headers().referer);
+    return route.fulfill({ contentType: 'image/jpeg', body: previewFiles.at(-1).bytes });
+  });
+  const template = passkey.frameLocator('.mail-body');
+  const templateColors = () => template.locator('.footer').evaluate((footer) => [
+    getComputedStyle(footer.ownerDocument.documentElement).backgroundColor,
+    getComputedStyle(footer.ownerDocument.querySelector('p')).color,
+    getComputedStyle(footer).backgroundColor,
+  ]);
   await passkey.addInitScript(() => {
     Object.defineProperty(navigator.credentials, 'get', {
       value: async (options) => options.publicKey?.userVerification === 'required'
@@ -1714,6 +1738,7 @@ async function assertWebmailOrigins(browser) {
   await passkey.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
   await passkey.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
   assert.equal(passkey.url(), readerLink);
+  assert.deepEqual(await templateColors(), ['rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(245, 245, 245)']);
   const account = passkey.getByLabel('Účet', { exact: true });
   await account.click();
   const appearance = passkey.getByRole('group', { name: 'Vzhled', exact: true });
@@ -1723,11 +1748,17 @@ async function assertWebmailOrigins(browser) {
   await passkey.reload();
   await passkey.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
   await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  assert.deepEqual(await templateColors(), ['rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(34, 34, 34)']);
+  assert.deepEqual(imageRequests, []);
+  await passkey.getByRole('button', { name: 'Zobrazit obrázky', exact: true }).click();
+  await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
+  assert.deepEqual(imageRequests, [undefined]);
   await account.click();
   assert.equal(await appearance.getByRole('radio', { name: 'Tmavý', exact: true }).isChecked(), true);
   await appearance.getByText('Světlý', { exact: true }).click();
   await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
   await passkey.close();
+  openedMail = previousMail;
   const source = await browser.newPage({ colorScheme: 'light' });
   await source.goto(loopback(festappSource));
   await source.evaluate(({ mail, accessToken }) => {

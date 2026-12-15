@@ -29,6 +29,24 @@ BEGIN
     FROM mail.webmail_boxes x JOIN mail.webmail_members m ON m.mailbox=x.id AND m.actor=who
     WHERE public.can_read_webmail(x.id,who)),'[]'));
  END IF;
+ IF p_action='read_push_items' THEN
+  IF jsonb_typeof(p_data->'items') IS DISTINCT FROM 'array' OR octet_length(p_data::text)>8192 THEN
+   RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_request';
+  END IF;
+  IF jsonb_array_length(p_data->'items')>64 THEN
+   RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_request';
+  END IF;
+  WITH requested AS (
+   SELECT DISTINCT mailbox,message FROM jsonb_to_recordset(p_data->'items') AS x(mailbox uuid,message uuid)
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('mailbox',push_item.mailbox,'message',push_item.id)),'[]'::jsonb) INTO result
+  FROM requested x
+  JOIN mail.webmail_boxes mb ON mb.id=x.mailbox AND mb.organization=(p_data->>'organization')::bigint
+  JOIN mail.webmail_items push_item ON push_item.mailbox=mb.id AND push_item.id=x.message AND push_item.kind='received' AND push_item.deleted_at IS NULL
+  LEFT JOIN mail.webmail_flags f ON f.mailbox=push_item.mailbox AND f.item=push_item.id AND f.actor=who
+  WHERE public.can_read_webmail(mb.id,who) AND coalesce(f.seen,(push_item.content->>'initialRead')::boolean,false);
+  RETURN result;
+ END IF;
  IF p_action='search_mailboxes' THEN
   RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
  END IF;

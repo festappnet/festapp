@@ -73,6 +73,8 @@ android {
 }
 
 dependencies {
+    // Keep the extension API aligned with onesignal_flutter's native SDK.
+    implementation "com.onesignal:core:5.11.0"
     implementation "androidx.credentials:credentials:1.5.0"
     implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsReaderDeclaration } from './readerStyles';
+import { allowsReaderDeclaration, readerMedia } from './readerStyles';
 
 test('mail preserves responsive layout, typography, table spacing and local gradients', () => {
   for (const [property, value] of [
@@ -17,4 +17,12 @@ test('mail excludes outside resources and declarations that escape the message l
     ['background-image', 'image-set("banner.png" 1x)'], ['color', 'var(--reader-ink)'],
     ['position', 'fixed'], ['animation-name', 'flash'], ['--link', 'black'],
   ]) assert.equal(allowsReaderDeclaration(property, value), false, property);
+});
+
+test('forced appearance overrides the OS while keeping responsive conditions', () => {
+  const query = 'screen and (prefers-color-scheme: dark) and (max-width: 600px)';
+  assert.equal(readerMedia(query, 'light dark'), query);
+  assert.equal(readerMedia(query, 'dark'), 'screen and (min-width: 0px) and (max-width: 600px)');
+  assert.equal(readerMedia(query, 'light'), 'screen and (max-width: -1px) and (max-width: 600px)');
+  assert.equal(allowsReaderDeclaration('color', 'light-dark(black, white)'), true);
 });

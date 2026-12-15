@@ -1,6 +1,7 @@
 import AuthenticationServices
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -20,6 +21,11 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let passkeys = FlutterMethodChannel(
       name: "festapp/passkey", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    let webmailNotifications = FlutterMethodChannel(
+      name: "festapp/webmail-notifications", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    webmailNotifications.setMethodCallHandler { call, result in
+      Self.handleWebmailNotificationCall(call, result: result)
+    }
     passkeys.setMethodCallHandler { [weak self] call, result in
       guard let self else {
         result(FlutterError(code: "passkey_operation_unavailable", message: nil, details: nil))
@@ -41,6 +47,47 @@ import UIKit
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+
+  private static func webmailPayload(_ request: UNNotificationRequest) -> [String: AnyHashable]? {
+    let raw = request.content.userInfo["custom"]
+    var custom = raw as? [String: Any]
+    if custom == nil, let encoded = raw as? String, let data = encoded.data(using: .utf8) {
+      custom = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+    guard let payload = custom?["a"] as? [String: Any],
+      payload["kind"] as? String == "webmail_incoming",
+      let organization = payload["organization"] as? Int, organization > 0,
+      let recipient = payload["recipient"] as? String,
+      let mailbox = payload["mailbox"] as? String,
+      let message = payload["message"] as? String
+    else { return nil }
+    return ["identifier": request.identifier, "kind": "webmail_incoming",
+            "organization": organization, "recipient": recipient, "mailbox": mailbox, "message": message]
+  }
+
+  private static func handleWebmailNotificationCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let center = UNUserNotificationCenter.current()
+    switch call.method {
+    case "delivered":
+      center.getDeliveredNotifications { notifications in
+        let payloads = notifications.compactMap { webmailPayload($0.request) }
+        DispatchQueue.main.async { result(payloads) }
+      }
+    case "dismiss":
+      let requested = call.arguments as? [[String: AnyHashable]] ?? []
+      center.getDeliveredNotifications { notifications in
+        let identifiers = notifications.compactMap { notification -> String? in
+          guard let payload = webmailPayload(notification.request), requested.contains(payload)
+          else { return nil }
+          return notification.request.identifier
+        }
+        if !identifiers.isEmpty { center.removeDeliveredNotifications(withIdentifiers: identifiers) }
+        DispatchQueue.main.async { result(nil) }
+      }
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 
