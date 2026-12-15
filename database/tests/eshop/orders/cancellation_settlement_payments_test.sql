@@ -129,6 +129,36 @@ BEGIN
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order_id);
  ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=-1000;
  ASSERT (SELECT sum(amount)=1400 FROM eshop.cancellation_movement_allocations WHERE transaction_id=movement);
+ -- Cash can be recorded separately while money remains reserved for both cases.
+ input:=jsonb_build_object('operation','prepare_refund','orderId',v_order_id,'method','cash',
+  'amount','80','currency','CZK','receivedAt',now(),'additionalRefund',true);
+ SET LOCAL ROLE authenticated;
+ ASSERT (public.get_cancellation_context(v_order_id)->>'additionalRefundAvailable')::numeric=850;
+ BEGIN
+  PERFORM public.preview_payment_operation(input||'{"amount":"850.01"}');
+  RAISE EXCEPTION 'a discretionary refund consumed a confirmed obligation';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN ASSERT SQLERRM='CANCELLATION_REFUND_LIMIT'; END;
+ r:=public.preview_payment_operation(input);
+ ASSERT r#>>'{preview,lifecyclePreserved}'='true';
+ r:=public.command_payment_operation(input,gen_random_uuid());
+ RESET ROLE;
+ ASSERT r->>'nextAction'='recorded' OR r#>>'{data,nextAction}'='recorded',r::text;
+ ASSERT (SELECT count(*)=1 FROM eshop.refund_requests rr
+         WHERE rr.order_id=v_order_id AND rr.method='cash' AND rr.amount=80 AND rr.status='succeeded'
+         AND rr.payload->'additionalRefund'='true'::jsonb
+         AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_refund_links link WHERE link.request_id=rr.id));
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'sourceRefundAmount')::numeric=1000;
+ ASSERT (SELECT count(*)=2 FROM eshop.cancellation_revisions WHERE case_id=v_case);
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order_id);
+ input:=input||jsonb_build_object('method','bank','amount','45',
+  'recipientIban',recipient,'recipientName','Zákazník');
+ SET LOCAL ROLE authenticated;
+ r:=public.command_payment_operation(input,gen_random_uuid());
+ ASSERT (public.get_cancellation_context(v_order_id)->>'additionalRefundAvailable')::numeric=725;
+ RESET ROLE;
+ ASSERT r#>>'{request,status}'='pending' OR r#>>'{data,request,status}'='pending',r::text;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=0;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'sourceRefundAmount')::numeric=1000;
 END $$;
 
 DO $$

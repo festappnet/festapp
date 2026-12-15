@@ -54,7 +54,8 @@ BEGIN
  SELECT round(coalesce(sum(public.cancellation_fx_internal(rr.amount,trim(rr.currency),target,rate)),0),2)
  INTO reserved FROM eshop.refund_requests rr LEFT JOIN eshop.cancellation_refund_links l ON l.request_id=rr.id
  WHERE rr.order_id=c.order_id AND (l.case_id=c.id OR l.case_id IS NULL)
- AND rr.status IN ('pending','processing','unknown');
+ AND rr.status IN ('pending','processing','unknown')
+ AND rr.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb;
  SELECT payment_info INTO v_source_payment FROM eshop.orders WHERE id=c.order_id;
  SELECT coalesce(sum(CASE WHEN j->>'kind'='refund' THEN -(j->>'amount')::numeric ELSE (j->>'amount')::numeric END),0)
  INTO v_source_available FROM jsonb_array_elements(facts->'movements') j
@@ -62,7 +63,8 @@ BEGIN
  SELECT coalesce(sum(rr.amount),0) INTO v_source_reserved
  FROM eshop.refund_requests rr LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=rr.id
  WHERE rr.payment_info=v_source_payment AND (link.case_id=c.id OR link.case_id IS NULL)
- AND rr.status IN ('pending','processing','unknown');
+ AND rr.status IN ('pending','processing','unknown')
+ AND rr.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb;
  balance:=r.confirmed_fee-v_paid+v_returned;
  v_unmatched:=coalesce(r.calculation->'observedAllocationCandidates',r.calculation->'allocationCandidates')
   IS DISTINCT FROM facts->'candidates';
@@ -75,10 +77,32 @@ BEGIN
   'directionBlocked',coalesce(balance>0 AND reserved>0,false));
 END $$;
 
+-- A discretionary refund uses the payment ledger and leaves confirmed
+-- cancellation obligations available for their own linked payouts.
+CREATE OR REPLACE FUNCTION public.cancellation_additional_refund_limit_internal(p_order bigint)
+RETURNS numeric LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT CASE WHEN o.state='storno' AND NOT public.payment_method_is_online_internal(pi.payment_method)
+  THEN greatest(0,coalesce((public.payment_method_context_internal(o.id)->>'available')::numeric,0)
+   -coalesce((SELECT sum((public.cancellation_case_balance_internal(c.id)->>'sourceRefundAmount')::numeric)
+      FROM eshop.cancellation_cases c WHERE c.order_id=o.id),0))
+  ELSE 0 END
+ FROM eshop.orders o LEFT JOIN eshop.payment_info pi ON pi.id=o.payment_info
+ WHERE o.id=p_order;
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_additional_refund_limit_internal(bigint)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.check_cancellation_refund_internal(p_order bigint,p_amount numeric,p_input jsonb)
 RETURNS eshop.cancellation_revisions LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE c eshop.cancellation_cases; r eshop.cancellation_revisions; v_balance jsonb; v_max numeric;
 BEGIN
+ IF p_input->'additionalRefund'='true'::jsonb THEN
+  IF p_input ? 'cancellationCase' OR p_input ? 'cancellationRevision'
+   OR p_input->>'method' IS NULL OR p_input->>'method' NOT IN ('cash','bank')
+   OR p_amount>coalesce(public.cancellation_additional_refund_limit_internal(p_order),0)
+  THEN RAISE EXCEPTION 'CANCELLATION_REFUND_LIMIT' USING ERRCODE='PT409'; END IF;
+  RETURN NULL;
+ END IF;
  IF NOT (p_input ? 'cancellationCase') THEN
   IF EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE order_id=p_order) THEN
    RAISE EXCEPTION 'CANCELLATION_REFUND_CASE_REQUIRED' USING ERRCODE='PT409';

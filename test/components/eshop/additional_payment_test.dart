@@ -62,6 +62,7 @@ void main() {
   var transactionsFail = false, transactionsReads = 0, contextReads = 0;
   String? instructionsError;
   var legacyRefund = false;
+  List<Map<String, dynamic>> cancellationCases = [];
   var policyFailure = false;
   Map<String, dynamic>? policyMethods;
   final policyPreviews = <Map<String, dynamic>>[];
@@ -160,6 +161,21 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         }
+        if (endpoint == 'get_cancellation_context') {
+          return http.Response(
+            jsonEncode({
+              'canAdjust': true,
+              'canCancel': true,
+              'unit': 9,
+              'reasons': {'withdrawal': 'bands'},
+              'cases': cancellationCases,
+              'additionalRefundAvailable': cancellationCases.isEmpty ? 0 : 300,
+            }),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         if (endpoint == 'get_transactions_for_order') {
           expect(payload['order_id'], 5);
           transactionsReads++;
@@ -172,7 +188,7 @@ void main() {
             );
           return http.Response(
             jsonEncode({
-              'order_state': 'sent',
+              'order_state': cancellationCases.isEmpty ? 'sent' : 'storno',
               'transactions': legacyRefund
                   ? [
                       {
@@ -199,12 +215,16 @@ void main() {
                       'id': 'bank',
                       'displayName': 'Bank',
                       'instructions': true,
+                      'refund': cancellationCases.isNotEmpty,
+                      'partialRefundSupported': true,
                       'verification': 'bank_event',
                     },
                   {
                     'id': 'cash',
                     'displayName': 'Hotově',
                     'record': true,
+                    'refund': cancellationCases.isNotEmpty,
+                    'partialRefundSupported': true,
                     'verification': 'local_commit',
                   },
                 ],
@@ -225,6 +245,25 @@ void main() {
             }),
             200,
             request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (endpoint == 'payment-operation' &&
+            payload['input_data']['operation'] == 'preview' &&
+            cancellationCases.isNotEmpty) {
+          return http.Response(
+            jsonEncode({
+              'code': 200,
+              'preview': {
+                'currency': 'CZK',
+                'netAfter': '300',
+                'availableAfter': '300',
+                'paidThreshold': '440',
+                'eligibleAfter': false,
+                'lifecyclePreserved': true,
+              },
+            }),
+            200,
             headers: {'content-type': 'application/json'},
           );
         }
@@ -319,6 +358,7 @@ void main() {
     contextReads = 0;
     instructionsError = null;
     legacyRefund = false;
+    cancellationCases = [];
     _environment = WidgetEnvironmentFixture(
       locale: const Locale('cs'),
       translations: jsonDecode(
@@ -970,6 +1010,90 @@ void main() {
       );
       expect(transactionsReads, 1);
       expect(contextReads, 0);
+      expect(payments, isEmpty);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => _environment,
+    'order refund prefills the confirmed amount and allows additional cash after cancellation',
+    (tester) async {
+      await tester.runAsync(() => DbOrders.pendingPaymentOperation(5));
+      legacyRefund = true;
+      Map<String, dynamic> cancellationCase(num remaining) => {
+        'caseId': 'confirmed-case',
+        'effectiveAt': '2026-12-15T12:00:00Z',
+        'tickets': [10],
+        'revisions': [
+          {'revision': 3, 'currency': 'CZK', 'balance': -140},
+        ],
+        'live': {
+          'canRefund': true,
+          'sourceRefundAmount': remaining,
+          'pending': 0,
+          'fee': 300,
+          'paid': 440,
+          'returned': 140 - remaining,
+        },
+      };
+      cancellationCases = [cancellationCase(90)];
+      final order = paidOrder('storno', actions: {'view', 'edit'});
+      order.paymentInfoModel!.paymentOperations = const PaymentOperationContext(
+        available: '440.00',
+        methods: [
+          PaymentOperationMethod(
+            id: 'bank',
+            displayName: 'Bank',
+            refund: true,
+            instructions: true,
+            verification: 'bank_event',
+          ),
+        ],
+      );
+      await grid(tester, order);
+      final refund = find.widgetWithIcon(
+        IconButton,
+        Icons.remove_circle_outline,
+      );
+      await tapWithIo(tester, refund);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(find.byKey(const ValueKey('paymentAmount')))
+            .controller!
+            .text,
+        '90',
+      );
+      final dialog = tester.widget<PaymentOperationDialog>(
+        find.byType(PaymentOperationDialog),
+      );
+      expect(dialog.cancellationCase, 'confirmed-case');
+      expect(dialog.cancellationRevision, 3);
+      expect(payments, isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      cancellationCases = [cancellationCase(0)];
+      await tapWithIo(tester, refund);
+      await tester.pumpAndSettle();
+      final extra = tester.widget<PaymentOperationDialog>(
+        find.byType(PaymentOperationDialog),
+      );
+      expect(extra.cancellationCase, isNull);
+      expect(extra.additionalRefundLimit, '300');
+      final amount = find.byKey(const ValueKey('paymentAmount'));
+      expect(tester.widget<TextFormField>(amount).controller!.text, isEmpty);
+      final cash = find.byKey(const ValueKey('refundMethod_cash'));
+      expect(cash, findsOneWidget);
+      await tester.tap(cash);
+      await tester.pump();
+      await tester.enterText(amount, '80');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Zaznamenat vrácení hotovosti'), findsOneWidget);
       expect(payments, isEmpty);
     },
   );

@@ -25,13 +25,14 @@ BEGIN
    FROM eshop.cancellation_movement_allocations WHERE transaction_id=x.transaction_id
   ) a ON true
   LEFT JOIN eshop.refund_settlements settled ON settled.transaction_id=x.transaction_id
+  LEFT JOIN eshop.refund_requests extra ON extra.id=settled.request_id AND extra.payload->'additionalRefund'='true'::jsonb
   LEFT JOIN eshop.cancellation_refund_links refund ON refund.request_id=settled.request_id
   LEFT JOIN LATERAL (
    SELECT i.case_id,r.confirmed_balance/nullif((i.details->>'amount')::numeric,0) valuation_multiplier,
     r.calculation->>'currency' valuation_currency
    FROM eshop.cancellation_payment_instructions i JOIN eshop.cancellation_revisions r
      ON r.case_id=i.case_id AND r.revision=i.revision WHERE i.payment_info_id=x.payment_info
-  ) collection ON true WHERE NOT x.voided
+  ) collection ON true WHERE NOT x.voided AND extra.id IS NULL
  ), applied AS (
   SELECT transaction_id,currency,is_refund,abs(amount) original, assigned,proposed,valuation_multiplier,valuation_currency,
    refund_case IS NULL AND collection_case IS NULL assignable,
@@ -72,6 +73,7 @@ CREATE OR REPLACE FUNCTION public.cancellation_refund_accounts_internal(
    r.currency
   FROM eshop.refund_requests r LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=r.id
   WHERE r.order_id=p_order AND r.status IN ('pending','processing','unknown')
+   AND r.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb
    AND (link.case_id=p_case OR link.case_id IS NULL)
  ), possible AS (
   SELECT coalesce(jsonb_agg(DISTINCT account ORDER BY account) FILTER(WHERE account IS NOT NULL),'[]') accounts,
@@ -173,6 +175,7 @@ BEGIN
          ORDER BY r.id),'[]'::jsonb)
  INTO pending FROM eshop.refund_requests r LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=r.id
  WHERE r.order_id=p_order AND r.status IN ('pending','processing','unknown')
+   AND r.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb
    AND (link.case_id=p_case OR link.case_id IS NULL);
  amounts:=(money->'movements')||pending;
  surcharge:=coalesce(p_input->'surcharges',prior.calculation->'surcharges','[]');
@@ -379,6 +382,9 @@ BEGIN
    'startsAt',coalesce((SELECT a.starts_at FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
     ORDER BY a.version DESC LIMIT 1),ct.starts_at,(SELECT oc.start_time FROM public.occasions oc WHERE oc.id=o.occasion)),
    'unit',(SELECT unit FROM public.occasions WHERE id=o.occasion),
+   'additionalRefundAvailable',CASE WHEN o.state='storno' AND (public.can_prepare_order_bank_refund(o.id) OR public.can_record_order_cash(o.id))
+     AND EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id)
+     THEN public.cancellation_additional_refund_limit_internal(o.id) ELSE 0 END,
    'contractInputs',CASE WHEN public.can_adjust_cancellation_settlement(o.id) THEN
      coalesce((SELECT a.lines FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
        ORDER BY a.version DESC LIMIT 1),ct.lines,'[]') ELSE '[]' END,

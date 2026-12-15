@@ -578,6 +578,12 @@ abstract final class CancellationStrings {
     'continueToEmail': ('Pokračovat k e-mailu', 'Continue to email'),
     'reviewCancellation': ('Zkontrolovat storno', 'Review cancellation'),
     'confirmSendEmail': ('Potvrdit a odeslat e-mail', 'Confirm and send email'),
+    'refundChoose': ('Vyberte storno', 'Select a cancellation'),
+    'refundAdditional': ('Vrátit další částku', 'Refund an additional amount'),
+    'refundNothingAvailable': (
+      'K vrácení už nezbývá žádná částka.',
+      'There is no amount left to refund.',
+    ),
     'refundAfterCancelTitle': ('Storno je potvrzené', 'Cancellation confirmed'),
     'refundAfterCancelBody': (
       'Vratku můžete připravit hned nebo později v detailu objednávky.',
