@@ -4,5 +4,5 @@ import json
 from proxy import load_credentials
 
 config = load_credentials()
-allowed = ('expected_hostname', 'database', 'organization', 'tenant')
+allowed = ('expected_hostname', 'database')
 print(json.dumps({key: config[key] for key in allowed}))
