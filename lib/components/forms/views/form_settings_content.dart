@@ -12,6 +12,7 @@ import 'payment_timing_overview.dart';
 import 'form_availability_status.dart';
 import 'form_bank_account_picker.dart';
 import 'form_settings_section.dart';
+import '../../eshop/cancellation/cancellation_policy_settings.dart';
 import 'customer_self_service_settings.dart';
 
 import 'package:festapp_core/communication_tone.dart';
@@ -2077,6 +2078,14 @@ class _FormSettingsContentState extends State<FormSettingsContent> {
                             const SizedBox(height: 12),
                             _buildPaymentSummary(context),
                             const Divider(),
+                            if (form.definition.occasionId != null &&
+                                form.definition.id != null)
+                              CancellationPolicySettings(
+                                unit: _paymentUnitId,
+                                occasion: form.definition.occasionId!,
+                                form: form.definition.id!,
+                                title: form.definition.title,
+                              ),
                             _buildCustomerEmailSettings(context),
                             if (_newsletterCollectionAvailable ||
                                 form.definition.data?.containsKey(

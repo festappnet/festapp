@@ -386,7 +386,9 @@ export async function renderQueuedEmail(
       p_order_id: row.order_id,
     });
     formData = current.data?.form_data;
-    const payment = current.data?.payment_info;
+    // A confirmed cancellation has its own instructions, independent of the original checkout.
+    const payment = row.message_kind === "order_storno" && row.data?.cancellationSettlement
+      ? null : current.data?.payment_info;
     if (payment) {
       rendered.subs.paymentMethodName =
         paymentRegistry.has(payment.payment_method)

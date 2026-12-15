@@ -35,6 +35,7 @@ Deno.test("production payment emails honor method, current collection and inheri
   else if(name==="check_request_secret")data=true;
   else if(name==="is_demo_occasion")data=false;
   else if(name==="get_order_email_overview_source_v1")data=null;
+  else if(name==="get_organizer_order_email_sender")data={sender:null};
   else if(name==="get_latest_order_history")data={price,currency_code:currency};
   else if(name==="get_external_services"){attachmentHooks++;data=fakturoidEnabled ? [{type:"FAKTUROID", data:{}}] : [];}
   else if(name==="get_email_template_and_wrapper")data={template:{id:1,subject:"{{occasionTitle}}",html:"<p>{{balanceReasoning}}</p>{{paymentAction}}{{fullOrder}}"},wrapper:{html:"<main>{{content}}{{paymentAction}}</main>"}};
@@ -78,6 +79,21 @@ Deno.test("production payment emails honor method, current collection and inheri
    assertEquals((result.prepared.html.match(/#pay=/g)||[]).length,1,"one CTA across legacy balance, body and wrapper");
    assertStringIncludes(result.prepared.html,method==="orchard"?"Orchard":"Gateway "+method);
    assertEquals(result.prepared.attachments.length,0);
+  }
+  // The original order still has an open hosted payment. Only the cancellation may ask for money.
+  const settlement = {revision: 2, full: false, ticketCount: 1, balance: 50, paid: 25, fee: 75,
+    currency: "CZK", dueOn: "2026-12-29", originalPrice: 300, originalCurrency: "CZK",
+    directionBlocked: false, pending: 0, payment: {amount: 50, currency: "CZK",
+      account: bank.account_number, creditor: "Klub", variableSymbol: 9888777, creditorReference: null}};
+  for (const [balance, invoiceReview] of [[50, false], [50, true], [-50, false], [0, false], [null, false]] as const) {
+    const payable = balance === 50 && !invoiceReview;
+    const result = await renderQueuedEmail({message_id:"storno", message_kind:"order_storno", code:"TICKET_ORDER_STORNO",
+      data:{lang:"cs", cancellationSettlement:{...settlement,balance,invoiceReview}}, recipient:"snapshot@example.invalid",
+      organization:1, unit:2, occasion:3, order_id:4, lease_token:"lease", attempt_id:"attempt", prepared:null});
+    assertEquals(result.prepared.attachments.length, payable ? 2 : 0);
+    assertEquals(result.prepared.html.includes("9888777"), payable);
+    assertEquals(result.prepared.html.includes("uhraďte"), payable);
+    assert(!result.prepared.html.includes("Orchard"));
   }
   method="bank";status="open";allowed=true;price=100;paid=20;
   deposit=30;

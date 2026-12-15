@@ -10,6 +10,8 @@ import 'cancellation_policy_model.dart';
 import 'cancellation_strings.dart';
 
 part 'cancellation_policy_sections.dart';
+part 'cancellation_policy_context.dart';
+part 'cancellation_policy_backfill.dart';
 part 'cancellation_policy_rates.dart';
 part 'cancellation_policy_simulation.dart';
 
@@ -17,10 +19,15 @@ class CancellationPolicyEditor extends StatefulWidget {
   const CancellationPolicyEditor({
     super.key,
     required this.unit,
+    this.occasion,
+    this.form,
     this.api,
     this.onOpenForm,
-  });
-  final int unit;
+  }) : assert(unit != null || occasion != null),
+       assert(form == null || occasion != null);
+  final int? unit;
+  final int? occasion;
+  final int? form;
   final CancellationApi? api;
   final Future<void> Function(CancellationData form)? onOpenForm;
   @override
@@ -30,6 +37,7 @@ class CancellationPolicyEditor extends StatefulWidget {
 
 enum _Page {
   overview,
+  backfill,
   details,
   rates,
   reasons,
@@ -46,7 +54,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   CancellationData? _data, _remote, _impact, _candidate;
   List<CancellationData> _forms = [], _profiles = [], _scheduled = [];
   late PolicyDraft _draft;
-  PolicyDraft? _effective, _published;
+  PolicyDraft? _effective, _published, _ownDraft;
   DateTime? _effectiveSince;
   late DateTime _date;
   int? _scheduledIndex;
@@ -60,6 +68,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   PolicyBand? _splitting;
   String _split = '';
   _Scenario? _scenario;
+  late _Backfill _backfill;
   final _form = GlobalKey<FormState>();
   int _selection = 0;
   ({
@@ -72,6 +81,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   _beforeEdit;
 
   String t(String key) => CancellationStrings.text(context, key);
+  bool get _contextual => widget.occasion != null;
+  int get _unit => _contextual ? _data!['unit'] as int : widget.unit!;
   String get _locale => Localizations.localeOf(context).toLanguageTag();
   bool get _hasDraft => _dirty || _data?['draftRules'] != null;
   bool get _empty =>
@@ -129,16 +140,21 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
         raw is Map ? PolicyDraft(CancellationData.from(raw)) : null;
     _beforeEdit = null;
     _data = data;
-    _profile = data['profile'] as String? ?? newPolicyProfile;
+    _ownDraft = null;
+    _profile = _contextual
+        ? data['profile'] as String
+        : data['profile'] as String? ?? newPolicyProfile;
     _forms = policyRows(data['forms']);
     _profiles = policyRows(data['profiles']);
     _scheduled = policyRows(data['scheduled']);
     _published = read(data['rules']);
-    _effective = read(data['effectiveRules']);
+    _effective = _contextual
+        ? _contextBase(data)
+        : read(data['effectiveRules']);
     _effectiveSince = DateTime.tryParse('${data['effectiveSince']}');
     _draft =
         read(data['draftRules'] ?? data['rules'] ?? data['effectiveRules']) ??
-        PolicyDraft({});
+        (_contextual ? _contextBase(data) : PolicyDraft({}));
     _date =
         DateTime.tryParse('${data['draftEffectiveAt']}') ??
         (_scheduled.isNotEmpty
@@ -166,6 +182,17 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     } catch (error) {
       if (!mounted) return;
       final message = error is PostgrestException ? error.message : '';
+      if (_page == _Page.backfill) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+        _backfill.preview = null;
+        _backfill.stalePolicy = message.contains('CANCELLATION_POLICY_CHANGED');
+        _error = _backfill.stalePolicy
+            ? 'backfillPolicyChanged'
+            : message.contains('CANCELLATION_BACKFILL_CHANGED')
+            ? 'backfillChanged'
+            : failure;
+        return;
+      }
       _conflict |= message.contains('CANCELLATION_POLICY_CHANGED');
       _error = switch (message) {
         'CANCELLATION_ASSIGNMENT_CONFLICT' => 'conflictRefresh',
@@ -181,7 +208,13 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   }
 
   Future<void> _load({String? profile, bool compare = false}) => _run(() async {
-    final result = await _api.policy(widget.unit, profile: profile);
+    final result = _contextual
+        ? await _api.policyContext(
+            widget.unit,
+            widget.occasion!,
+            form: widget.form,
+          )
+        : await _api.policy(_unit, profile: profile);
     if (!mounted) return;
     if (compare) {
       _remote = result;
@@ -242,7 +275,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
         return null;
       }
     }
-    return _draft.toJson(_profile);
+    return _contextual ? _anchoredRules(_draft) : _draft.toJson(_profile);
   }
 
   Future<void> _save({bool publish = false}) async {
@@ -253,13 +286,13 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
       final version = _data!['version'] as int;
       final expected = _data!['draftVersion'] as int? ?? 0;
       final result = publish
-          ? await _api.publish(widget.unit, version, _date, {
+          ? await _api.publish(_unit, version, _date, {
               ...rules,
               if (_accepted && _impact?['confirmation'] != null)
                 'assignmentConfirmation': _impact!['confirmation'],
             }, expectedDraft: expected)
           : await _api.savePolicyDraft(
-              widget.unit,
+              _unit,
               version,
               _date,
               rules,
@@ -281,7 +314,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     final rules = _validated();
     if (rules == null) return;
     await _run(() async {
-      final impact = await _api.previewPublication(widget.unit, _date, rules);
+      final impact = await _api.previewPublication(_unit, _date, rules);
       if (!mounted) return;
       _candidate = rules;
       _impact = impact;
@@ -343,12 +376,15 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     switch (_page) {
       case _Page.overview:
         return [
-          if (!_empty) _button('simulate', _simulate),
+          if (!_empty && (!_contextual || _contextMode(_shown) == 'own'))
+            _button('simulate', _simulate),
           if (_showDraft && _hasDraft) ...[
             if (_dirty) _button('saveDraft', _conflict ? null : _save),
             _button('reviewPublish', _conflict ? null : _review, primary: true),
           ],
         ];
+      case _Page.backfill:
+        return _backfillActions(back);
       case _Page.simulation:
         return [
           _button('back', back),
@@ -426,6 +462,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
         ],
         if (_page == _Page.overview)
           ..._overview()
+        else if (_page == _Page.backfill)
+          ..._backfillSection()
         else if (_page == _Page.simulation)
           ..._simulation()
         else if (_reviewing)

@@ -4325,6 +4325,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.get_cancellation_policy_context(bigint,bigint,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.get_cancellation_policy(bigint,uuid)": {
       "anon": false,
       "authenticated": true,
@@ -4346,6 +4351,16 @@
       "service_role": false
     },
     "public.get_cancellation_context(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.preview_cancellation_policy_backfill(bigint,uuid,integer,date)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.apply_cancellation_policy_backfill(bigint,uuid,integer,date,text,text)": {
       "anon": false,
       "authenticated": true,
       "service_role": false
@@ -4450,7 +4465,8 @@
     "database/functions/cancellation_settlement/contracts.sql",
     "database/functions/cancellation_settlement/preview.sql",
     "database/functions/cancellation_settlement/calculation.sql",
-    "database/functions/cancellation_settlement/policy.sql"
+    "database/functions/cancellation_settlement/policy.sql",
+    "database/functions/cancellation_settlement/backfill.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",
