@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:festapp_core/time.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_dialog.dart';
@@ -24,7 +27,8 @@ class _LocalPolicies extends CancellationApi {
   bool failLoad = false, failSave = false, conflict = false;
   DateTime? previewTime, simulationStart;
   CancellationData? simulationRules;
-  bool staleBackfill = false;
+  bool staleBackfill = false, emptyBackfill = false;
+  Completer<void>? previewGate;
   int applied = 0;
 
   @override
@@ -37,9 +41,10 @@ class _LocalPolicies extends CancellationApi {
     expect(profile, saved[unit]!['profile']);
     expect(version, saved[unit]!['effectiveVersion']);
     expect(from.hour, 0);
+    await previewGate?.future;
     return {
-      'eligible': 3,
-      'needsReview': 1,
+      'eligible': emptyBackfill ? 0 : 3,
+      'needsReview': emptyBackfill ? 0 : 1,
       'skipped': 2,
       'confirmation': 'reviewed',
     };
@@ -626,19 +631,44 @@ void main() {
     await _load(tester, api);
     await _tap(tester, _action('backfill'));
     final apply = _action('backfillApply');
-    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    expect(apply, findsNothing);
+    expect(
+      find.text('Form · Silvestrovská pouť · Silvestrovská pouť do Medjugorje'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<FilledButton>(_action('backfillPreview')).onPressed,
+      isNull,
+    );
     await _tap(tester, _action('backfillFrom'));
     await _tap(tester, find.text('OK'));
-    await _tap(tester, _action('backfillPreview'));
+    api.previewGate = Completer<void>();
+    await tester.tap(_action('backfillPreview'));
+    await tester.pump();
+    expect(find.text('Loading preview…'), findsOneWidget);
+    expect(
+      tester.widget<OutlinedButton>(_action('backfillFrom')).onPressed,
+      isNull,
+    );
+    expect(apply, findsNothing);
+    api.previewGate!.complete();
+    await tester.pumpAndSettle();
     expect(find.text('Bookings to update'), findsOneWidget);
+    expect(find.textContaining('until the preview'), findsOneWidget);
+    expect(_action('backfillPreview'), findsNothing);
     expect(find.text('Of these, requiring manual review'), findsOneWidget);
     expect(find.text('Skipped bookings'), findsOneWidget);
     expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(_action('backfillEvidence'), '  ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
     await tester.enterText(_action('backfillEvidence'), '  Clause 5  ');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    expect(api.applied, 0);
     await tester.pumpAndSettle();
     await _tap(tester, apply);
     expect(api.applied, 0);
-    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    expect(apply, findsNothing);
     expect(find.textContaining('The bookings have changed'), findsOneWidget);
     api.staleBackfill = false;
     await _tap(tester, _action('backfillPreview'));
@@ -647,6 +677,32 @@ void main() {
     expect(find.text('Bookings updated'), findsOneWidget);
     expect(apply, findsNothing);
   });
+
+  testWidgets(
+    'empty earlier booking preview stays editable at 320px with large text',
+    (tester) async {
+      final api = _LocalPolicies()..emptyBackfill = true;
+      await _load(tester, api, width: 320, scale: 1.65);
+      await _tap(tester, _action('backfill'));
+      await _tap(tester, _action('backfillFrom'));
+      await _tap(tester, find.text('OK'));
+      await _tap(tester, _action('backfillPreview'));
+      expect(find.textContaining('No bookings qualify'), findsOneWidget);
+      expect(_action('backfillApply'), findsNothing);
+      expect(_action('backfillEvidence'), findsNothing);
+      expect(
+        tester.widget<OutlinedButton>(_action('backfillFrom')).onPressed,
+        isNotNull,
+      );
+      api.emptyBackfill = false;
+      await _tap(tester, _action('backfillPreview'));
+      await tester.enterText(_action('backfillEvidence'), 'Clause 5');
+      await tester.pumpAndSettle();
+      await _tap(tester, _action('backfillApply'));
+      expect(find.text('Terms assigned'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'effective, scheduled and draft policies stay distinct at 320px with large text',

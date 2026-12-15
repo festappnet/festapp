@@ -151,9 +151,25 @@ abstract final class CancellationStrings {
       'Přiřadit podmínky starším objednávkám',
       'Assign terms to earlier bookings',
     ),
+    'backfillUnit': (
+      'Výchozí podmínky pořadatele pro akce a formuláře bez vlastní výjimky.',
+      'Organizer defaults for events and forms without an override.',
+    ),
+    'backfillDateStep': (
+      '1 ze 2 · Období objednávek',
+      '1 of 2 · Booking period',
+    ),
+    'backfillConfirmStep': (
+      '2 ze 2 · Kontrola a potvrzení',
+      '2 of 2 · Review and confirm',
+    ),
+    'backfillComplete': ('Podmínky byly přiřazeny', 'Terms assigned'),
+    'backfillLoading': ('Načítám náhled…', 'Loading preview…'),
+    'backfillSaving': ('Přiřazuji podmínky…', 'Assigning terms…'),
+    'backfillUntil': ('do okamžiku náhledu', 'until the preview'),
     'backfillHelp': (
-      'Vyberte den, od kterého jste se zákazníky sjednávali tyto podmínky. Přiřadit je můžete jen aktivním objednávkám bez uložených podmínek. Dosavadní storna zůstanou beze změny.',
-      'Choose the day you started agreeing these terms with customers. The preview covers active bookings within this version’s scope. Existing terms and cancellations will remain unchanged.',
+      'Vyberte den, od kterého jste tyto podmínky sjednávali se zákazníky. Podmínky lze přiřadit jen aktivním objednávkám bez uložených podmínek. Dosavadní storna zůstanou beze změny.',
+      'Choose the day you started agreeing these terms with customers. Only active bookings without existing terms can be updated. Previous cancellations stay unchanged.',
     ),
     'backfillFrom': (
       'Objednávky vytvořené od tohoto dne včetně',
