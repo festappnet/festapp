@@ -1,11 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import type { MailApi, Mailbox, Rule } from './api';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
+import type { MailImageSettings, RemoteImagePreference } from './mailImagePreferences';
 
-export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbox: Mailbox; change: () => Promise<void> }) {
+export function MailboxSettings({ api, mailbox, change, imageSettings }: {
+  api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
+}) {
+  const imagePreferenceLabel = useId();
   const [signature, setSignature] = useState(mailbox.signature ?? '');
   const [vacation, setVacation] = useState(mailbox.vacation ?? '');
   const [notify, setNotify] = useState(mailbox.notify);
@@ -53,6 +57,19 @@ export function MailboxSettings({ api, mailbox, change }: { api: MailApi; mailbo
       value={shared ? 'shared' : 'personal'} disabled={busy} select={(next) => { setScope(next); setStatus(); }} />
     {!shared ? <section className="settings-content" aria-label={m.personalMailboxSettings()}>
       <p className="help">{m.myMailboxHelp()}</p>
+      <fieldset><legend>{m.remoteImages()}</legend>
+        <label><span id={imagePreferenceLabel}>{m.remoteImageLoading()}</span>
+          <select aria-labelledby={imagePreferenceLabel} value={imageSettings.preference} onChange={(event) => {
+            event.stopPropagation();
+            imageSettings.change(event.currentTarget.value as RemoteImagePreference);
+          }}>
+            <option value="ask">{m.askBeforeLoadingImages()}</option>
+            <option value="always">{m.alwaysLoadImages()}</option>
+            <option value="never">{m.neverLoadImages()}</option>
+          </select>
+        </label>
+        <p className="help">{m.remoteImagePreferenceScope()} {m.remoteImagePrivacy()}</p>
+      </fieldset>
       <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
       <fieldset><legend>{m.mailAlertPreferences()}</legend>
       <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>

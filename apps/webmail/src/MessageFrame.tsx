@@ -1,11 +1,12 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MailAppearance } from './mailAppearance';
+import type { MailImageSettings } from './mailImagePreferences';
 import { mobileFestapp, postToMobile } from './mobileFestapp';
 import { readerDocument } from './markup';
 import { m } from './paraglide/messages.js';
 
-export const MessageFrame = memo(function MessageFrame({ html, text, images, allowImagePrompt }: {
-  allowImagePrompt?: boolean; html: string; text: string; images?: ReadonlyMap<string, string>;
+export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings }: {
+  imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>;
 }) {
   const inApp = Boolean(mobileFestapp());
   const mode = useContext(MailAppearance);
@@ -13,7 +14,9 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, all
   const message = useMemo(() => readerDocument(html, text, images ?? new Map(), colorScheme),
     [html, text, images, colorScheme]);
   const [approved, setApproved] = useState(false);
-  const external = allowImagePrompt && approved && message.remote.length > 0;
+  const preference = imageSettings?.preference;
+  const hasRemoteImages = message.remote.length > 0;
+  const external = hasRemoteImages && (preference === 'always' || (preference === 'ask' && approved));
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
   const bodyObserver = useRef<ResizeObserver | null>(null);
@@ -59,9 +62,13 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, all
     };
   }
   return <>
-    {allowImagePrompt && !approved && message.remote.length > 0 && <div className="mail-image-prompt">
+    {imageSettings && preference === 'ask' && !approved && hasRemoteImages && <div className="mail-image-prompt">
       <span>{m.remoteImagePrivacy()}</span>
-      <button type="button" onClick={() => setApproved(true)}>{m.showImages()}</button>
+      <div className="mail-image-actions">
+        <button type="button" onClick={() => setApproved(true)}>{m.showImages()}</button>
+        <button type="button" onClick={() => imageSettings.change('always')}>{m.alwaysLoadImages()}</button>
+        <button type="button" onClick={() => imageSettings.change('never')}>{m.neverLoadImages()}</button>
+      </div>
     </div>}
     <iframe ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={(event) => showMessage(event.currentTarget)}
       src={external ? '/mail-api/image-frame' : undefined}

@@ -15,6 +15,7 @@ import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup'
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
 import { contentId } from './readerImages';
+import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
 import { festappSession, FestappSessionDenied } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
@@ -64,7 +65,7 @@ const MessageSnippet = memo(function MessageSnippet({ text, html }: Pick<Message
   return <span>{messagePreview(text, html)}</span>;
 });
 
-function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
+function MessageBody({ api, mail, imageSettings }: { api: MailApi; mail: Message; imageSettings: MailImageSettings }) {
   const [images, setImages] = useState(new Map<string, string>());
   useEffect(() => {
     let live = true;
@@ -75,7 +76,7 @@ function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
     })).then((entries) => { if (live) setImages(new Map(entries.filter((entry) => entry !== null))); });
     return () => { live = false; };
   }, [api, mail]);
-  return <MessageFrame allowImagePrompt html={mail.html} text={mail.text} images={images} />;
+  return <MessageFrame key={imageSettings.preference} imageSettings={imageSettings} html={mail.html} text={mail.text} images={images} />;
 }
 
 async function download(api: MailApi, mail: Message, attachment: Attachment) {
@@ -95,6 +96,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
 }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
+  const imageSettings = useMailImagePreferences(userId);
   const [context, setContext] = useState<Context | null>(null);
   const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
   const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
@@ -695,7 +697,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
         noticeTenant={noticeTenant} noticeSender={noticeSender} /> :
-      view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} /> :
+      view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
       !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1><p>{!context ? m.loading() : !organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
@@ -797,7 +799,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
               {mail.status === 'draft' && mail.folder === 'trash' && <p className="message-delivery-status">{m.discardedDraft()}</p>}
               {mail.status && DELIVERY.has(mail.status) && <p className="message-delivery-status">{DELIVERY.get(mail.status)?.()}</p>}
               {mail.folder === 'outbox' && <button onClick={() => void cancelScheduled(mail)}>{m.returnToDrafts()}</button>}
-              <MessageBody api={api} mail={mail} />
+              <MessageBody api={api} mail={mail} imageSettings={imageSettings} />
               {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
               {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
             </article>)}

@@ -386,6 +386,7 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .mail-image-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 12px; margin-top: 12px; background: var(--notice); border-radius: 8px; font-size: 13px; }
 .mail-image-prompt span { flex: 1 1 240px; }
+.mail-image-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mail-image-prompt button { color: var(--link); }
 .mail-body { width: 100%; border: 0; display: block; margin: 12px 0; }
 .thread-mail > .mail-body { margin: 16px 0 0; }
