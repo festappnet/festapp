@@ -274,6 +274,8 @@ class _LocalSettlement extends CancellationApi {
   String? fingerprint;
   int previews = 0;
   Completer<void>? emailGate;
+  Completer<void>? fixingGate;
+  bool exactFixing = false;
 
   @override
   Future<CancellationData> preview(
@@ -283,7 +285,9 @@ class _LocalSettlement extends CancellationApi {
   }) async {
     previews++;
     final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
-    final proposal = useFallback ? 180 * (manualRate ?? 24.7) : 4500;
+    final proposal = useFallback
+        ? 180 * (manualRate ?? (exactFixing ? 25 : 24.7))
+        : 4500;
     final fee = num.tryParse(input['fee']?.toString() ?? '') ?? proposal;
     final balance =
         num.tryParse(input['balance']?.toString() ?? '') ??
@@ -338,13 +342,13 @@ class _LocalSettlement extends CancellationApi {
         }
       else if (useFallback)
         'fx': {
-          'mode': 'fallback',
+          'mode': exactFixing ? 'exact' : 'fallback',
           'requestedOn': '2026-12-15',
-          'fixingOn': '2026-12-14',
-          'ageDays': 1,
+          'fixingOn': exactFixing ? '2026-12-15' : '2026-12-14',
+          'ageDays': exactFixing ? 0 : 1,
           'source': 'ČNB',
           'units': 1,
-          'rate': 24.7,
+          'rate': exactFixing ? 25 : 24.7,
         },
     };
   }
@@ -373,7 +377,13 @@ class _LocalSettlement extends CancellationApi {
   }
 
   @override
-  Future<void> checkFixing(String date) async {}
+  Future<void> checkFixing(String date) async {
+    final gate = fixingGate;
+    if (gate != null) {
+      await gate.future;
+      exactFixing = true;
+    }
+  }
 
   @override
   Future<void> saveReview(
@@ -832,6 +842,44 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('CNB recheck keeps a partial cancellation preview visible', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true);
+    await _openSettlement(tester, api, width: 900, scale: 1, tickets: [4]);
+    expect(find.text('Partial cancellation'), findsOneWidget);
+    expect(
+      find.text('The other places on this order remain valid.'),
+      findsOneWidget,
+    );
+    final formula = _settlement('fx-base-0');
+    final before = tester.widget<Text>(formula).data;
+    final recheck = _settlement('fx-recheck');
+    await tester.ensureVisible(recheck);
+    await tester.pumpAndSettle();
+    final offset = tester.getTopLeft(formula);
+    final gate = api.fixingGate = Completer<void>();
+    await tester.tap(recheck);
+    await tester.pump();
+    expect(tester.widget<Text>(formula).data, before);
+    expect(tester.getTopLeft(formula), offset);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Checking the CNB fixing…'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+      isNull,
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(formula).data, '180 EUR × 25 = 4500 CZK');
+    expect(api.emailInputs.last['fingerprint'], 'preview-3');
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(
+      tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+      isNotNull,
+    );
+  });
 
   testWidgets(
     'manual cancellation exchange rate requires a new preview and updates the payment formula',

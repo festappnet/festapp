@@ -624,6 +624,23 @@ abstract final class CancellationStrings {
       'Account not yet confirmed',
     ),
     'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
+    'wholeCancellation': ('Storno celé objednávky', 'Cancel the entire order'),
+    'settlementRevision': (
+      'Úprava vypořádání storna',
+      'Revise cancellation settlement',
+    ),
+    'partialCancellationScope': (
+      'Ostatní místa v objednávce zůstanou platná.',
+      'The other places on this order remain valid.',
+    ),
+    'orderFullyCancelled': (
+      'Celá objednávka je stornovaná',
+      'The entire order is cancelled',
+    ),
+    'orderPartiallyCancelled': (
+      'Část objednávky je stornovaná',
+      'Part of the order is cancelled',
+    ),
     'wholeBooking': ('Celá objednávka', 'Entire order'),
     'selectedPlaces': ('Částečné storno', 'Partial cancellation'),
     'cancelBooking': ('Stornovat objednávku', 'Cancel order'),
@@ -683,6 +700,19 @@ abstract final class CancellationStrings {
       'The CNB fixing is awaiting publication.',
     ),
     'tryRate': ('Znovu ověřit kurz ČNB', 'Check the CNB fixing again'),
+    'checkingFixing': ('Ověřuji kurz ČNB…', 'Checking the CNB fixing…'),
+    'fixingVerified': (
+      'Kurz ČNB je ověřený. Výpočet je aktuální.',
+      'The CNB fixing is verified. The calculation is current.',
+    ),
+    'fixingNotAvailable': (
+      'Pro požadované datum zatím nemáme ověřený kurz ČNB.',
+      'The CNB fixing is still unavailable for the requested date.',
+    ),
+    'fixingCheckFailed': (
+      'Kurz se nepodařilo ověřit. Zobrazený výpočet se nezměnil.',
+      'Could not verify the fixing. The displayed calculation is unchanged.',
+    ),
     'acceptFixing': (
       'Potvrzuji použití uvedeného náhradního kurzu.',
       'I confirm use of this fallback fixing.',

@@ -1562,6 +1562,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                           key: ValueKey('settlement-${c.orderId}-$_revision'),
                                           order: c.orderId,
                                           canOfferManual: d.model.allows('cancel'),
+                                          orderCancelled: d.model.state == OrderModel.stornoState,
                                           canEdit: d.canWrite && !c.stale,
                                           onChanged: _refresh,
                                         ),
