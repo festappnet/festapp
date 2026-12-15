@@ -4230,6 +4230,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_reserve_classification(uuid,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_inbound_receipts(text[])": {
       "anon": false,
       "authenticated": false,
@@ -4455,6 +4460,7 @@
     "database/functions/users/sign_in_email_policy.sql",
     "database/functions/users/preview_csv_sign_in_emails.sql",
     "database/functions/organization/gmail_account_merges.sql",
+    "database/functions/webmail/classification.sql",
     "database/functions/webmail/delivery.sql",
     "database/functions/webmail/rpc.sql",
     "database/functions/webmail/storage.sql",

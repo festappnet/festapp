@@ -23,3 +23,11 @@ Deno.test('historical import is only available to the configured Workspace organ
   assertEquals(good.status, 200);
   assertEquals(called, ['webmail_import_workspace', { p_data: { organization: 8 } }]);
 });
+Deno.test('only authenticated transport can reserve a classification', async () => {
+  let calls = 0;
+  const options = { token, async invoke() { calls++; return { allowed: true }; } };
+  const action = 'webmail_reserve_classification';
+  assertEquals((await webmailTransport(request(action, {}, 'incorrect'), options)).status, 401);
+  assertEquals((await webmailTransport(request(action, {}), options)).status, 200);
+  assertEquals(calls, 1);
+});

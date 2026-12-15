@@ -2973,7 +2973,9 @@
     },
     {
       "migration": "20261214143100_webmail_inbound_receipts.sql",
-      "active": true,
+      "active": false,
+      "sha256": "1444a6a81c1d3da46b2f817c3182285ed5a409f67f01038d93180ead98ae89e2",
+      "checkSources": true,
       "header": "-- Record durable inbound delivery receipts with the webmail item transaction.",
       "sources": [
         "webmail/inbound_receipts.sql",
@@ -3265,6 +3267,20 @@
         "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "preview_cancellation_internal", "get_cancellation_context"],
         "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal"],
         "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
+      }
+    },
+    {
+      "migration": "20261215230000_webmail_classification.sql",
+      "active": true,
+      "header": "-- Opt-in Cloudflare mail classification with a per-organization USD budget.",
+      "sources": ["webmail/classification.sql", "webmail/manage.sql", "webmail/transport.sql"],
+      "selectors": {
+        "webmail/manage.sql": ["webmail_admin_internal"],
+        "webmail/transport.sql": ["webmail_receive"]
+      },
+      "privilegeSelectors": {
+        "webmail/manage.sql": ["public.webmail_admin_internal(text,jsonb)"],
+        "webmail/transport.sql": ["public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"]
       }
     }
   ]

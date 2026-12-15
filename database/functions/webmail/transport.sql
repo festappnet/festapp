@@ -116,6 +116,15 @@ BEGIN
     (SELECT split_part(h,'@',1) FROM unnest(header_ids) h WHERE h LIKE '%amazonses.com')
    ORDER BY i.changed_at DESC LIMIT 1;
  END IF;
+ -- A mailbox's explicit folder rules win over automatic filing.
+ IF p_data ? 'classification' THEN
+  BEGIN
+   IF public.webmail_settle_classification_internal(b.organization,box,fingerprint,p_data->'classification')
+    THEN destination:='spam'; END IF;
+  EXCEPTION WHEN OTHERS THEN
+   destination:='inbox';
+  END;
+ END IF;
  FOR rule IN SELECT value FROM jsonb_array_elements(b.rules) LOOP
   IF rule->>'field' IN ('from','subject') AND length(rule->>'contains')>0 AND
    strpos(lower(p_data->>(rule->>'field')),lower(rule->>'contains'))>0 THEN

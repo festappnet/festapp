@@ -12,6 +12,20 @@ BEGIN
  IF p_action='organization_users' THEN
   RETURN public.webmail_organization_users_internal(org,p_data->>'query',(p_data->>'limit')::integer,(p_data->>'offset')::integer);
  END IF;
+ IF p_action='admin' AND p_data->'classificationSettings'='true' THEN
+  RETURN (SELECT jsonb_build_object('enabled',coalesce(s.enabled,false),'spamEnabled',coalesce(s.spam_enabled,false),
+   'budgetCents',coalesce(s.spam_budget_cents,100),'spentNanos',coalesce(m.spent_nanos,0),
+   'reservedNanos',coalesce(m.reserved_nanos,0),'attempts',coalesce(m.attempts,0),
+   'completed',coalesce(m.completed,0),'spam',coalesce(m.spam,0),
+   'failures',coalesce(m.failures,0),'skipped',coalesce(m.skipped,0),
+   'lastFailure',m.last_failure,'lastFailureAt',m.last_failure_at,
+   'inputTokens',coalesce(m.input_tokens,0),'outputTokens',m.output_tokens,
+   'avgLatencyMs',m.latency_sum_ms/nullif(m.latency_samples,0),
+   'exhausted',coalesce(m.spent_nanos+m.reserved_nanos+24576*38>s.spam_budget_cents::bigint*10000000,false))
+   FROM (SELECT org AS organization) x LEFT JOIN mail.webmail_settings s USING(organization)
+   LEFT JOIN billing.webmail_ai_months m ON m.organization=x.organization
+    AND m.period=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date);
+ END IF;
  IF p_action='admin' THEN
   RETURN jsonb_build_object('domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'domain',d.domain,'receive',d.receive,'send',d.send) ORDER BY d.domain)
@@ -33,7 +47,11 @@ BEGIN
   RETURN public.webmail_set_user_mailboxes_internal(org,actor_id,p_data->'grants',p_data->>'expectedRevision');
  END IF;
  IF p_action='configure' THEN
-  UPDATE mail.webmail_settings SET enabled=coalesce((p_data->>'enabled')::boolean,enabled),
+  IF (p_data ? 'spamEnabled' AND jsonb_typeof(p_data->'spamEnabled')<>'boolean')
+    OR (p_data ? 'spamBudgetCents' AND (jsonb_typeof(p_data->'spamBudgetCents')<>'number'
+      OR p_data->>'spamBudgetCents' !~ '^[1-9][0-9]{0,4}$')) THEN RAISE EXCEPTION 'webmail_invalid_settings'; END IF;
+  UPDATE mail.webmail_settings SET spam_enabled=coalesce((p_data->>'spamEnabled')::boolean,spam_enabled),
+   spam_budget_cents=coalesce((p_data->>'spamBudgetCents')::integer,spam_budget_cents),enabled=coalesce((p_data->>'enabled')::boolean,enabled),
    history_cutoff=CASE WHEN p_data ? 'historyCutoff' THEN (p_data->>'historyCutoff')::timestamptz ELSE history_cutoff END,
    receive=coalesce((p_data->>'receive')::boolean,receive),mobile_ios=coalesce((p_data->>'mobileIos')::boolean,mobile_ios),
    digest_age_hours=coalesce((p_data->>'digestAgeHours')::integer,digest_age_hours),
