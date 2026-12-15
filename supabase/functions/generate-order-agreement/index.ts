@@ -69,13 +69,16 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   const logoImage = await pdfDoc.embedPng(logoImageBytes);
 
 
-  const colorPrimaryBlue = rgb(0.10, 0.25, 0.45);
-  const colorSecondaryBlue = rgb(0.3, 0.5, 0.7);
-  const fieldBorderColor = rgb(0.9, 0.9, 0.9);
-  const colorSeparatorLine = rgb(0.82, 0.85, 0.92);
-  const colorLabelText = rgb(0.25, 0.25, 0.25);
-  const colorDataText = rgb(0.1, 0.1, 0.1);
-  const colorBlack = rgb(0,0,0);
+  const colorPrimaryBlue = rgb(0.10, 0.20, 0.32);
+  const colorSecondaryBlue = rgb(0.22, 0.35, 0.48);
+  const colorAccent = rgb(0.08, 0.36, 0.35);
+  const colorWhite = rgb(1, 1, 1);
+  const fieldFill = rgb(0.97, 0.98, 0.99);
+  const headerFill = rgb(0.90, 0.94, 0.97);
+  const fieldBorderColor = rgb(0.83, 0.88, 0.92);
+  const colorSeparatorLine = rgb(0.77, 0.83, 0.89);
+  const colorLabelText = rgb(0.28, 0.34, 0.41);
+  const colorDataText = rgb(0.12, 0.17, 0.23);
 
   const margin = 40;
   let y = height - margin - 12;
@@ -88,7 +91,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   const regularFontSize = 9;
   const dataFontSize = 9;
   const sectionTitleFontSize = 12;
-  const mainTitleFontSize = 16;
+  const mainTitleFontSize = 22;
 
   const spaceBetweenRows = 5;
   const spaceBetweenSections = 14;
@@ -102,7 +105,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   function drawField(text: string, x: number, fieldTopY: number, fieldWidth: number, fHeight: number, align: 'left' | 'center' | 'right' = 'left', currentFont = font, fontSize = dataFontSize, textColor = colorDataText) {
     page.drawRectangle({
       x, y: fieldTopY - fHeight, width: fieldWidth, height: fHeight,
-      borderColor: fieldBorderColor, borderWidth: lineThickness,
+      color: fieldFill, borderColor: fieldBorderColor, borderWidth: lineThickness,
     });
     let textX = x + fieldTextPadding;
     const textWidthVal = currentFont.widthOfTextAtSize(text, fontSize);
@@ -116,28 +119,29 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     page.drawText(text, { x, y: labelBaselineY, font: currentFont, size: fontSize, color: color });
   }
 
-  y -= mainTitleFontSize;
-  const mainTitleBaselineY = y;
-  page.drawText("SMLOUVA O ZÁJEZDU", { x: margin, y: mainTitleBaselineY, font: boldFont, size: mainTitleFontSize, color: colorPrimaryBlue });
+  const headerHeight = 32;
+  const headerY = y - headerHeight + 10;
+  const headerPadding = 12;
+  const headerRight = width - margin - headerPadding;
+  page.drawRectangle({
+    x: margin, y: headerY, width: width - 2 * margin, height: headerHeight,
+    color: colorPrimaryBlue,
+  });
+  page.drawText("Smlouva o zájezdu", {
+    x: margin + headerPadding, y: headerY + 9,
+    font: boldFont, size: mainTitleFontSize, color: colorWhite,
+  });
+  const contractNumber = data.contractNumber || '';
+  const contractLabel = contractNumber ? `Č. smlouvy ${contractNumber}` : "Č. smlouvy";
+  const contractWidth = font.widthOfTextAtSize(contractLabel, regularFontSize);
+  drawLabel(contractLabel, headerRight - contractWidth, headerY + 12, font, regularFontSize, colorWhite);
 
   if (!/^([1-9][ACEFGHIJKLMNPQRUVWXY]){5}$/.test(data.orderSymbol ?? '')) throw new Error('Order symbol unavailable');
-  page.drawText(`Symbol objednávky: ${data.orderSymbol}`, { x: margin, y: 20, font, size: 9, color: colorLabelText });
-  const contractNoText = data.contractNumber || '';
-  const contractNoLabelText = "č. smlouvy:";
-  const contractNoFieldWidth = 120;
-  const contractNoLabelWidth = font.widthOfTextAtSize(contractNoLabelText, regularFontSize);
-  const contractNoX = width - margin - contractNoFieldWidth;
+  page.drawText(`Symbol objednávky: ${data.orderSymbol}`, {
+    x: margin, y: 20, font, size: 9, color: colorLabelText,
+  });
 
-  const tempFieldTextBaselineOffset = fieldHeight - (fieldHeight - dataFontSize) / 2 - (dataFontSize / 10) - 1;
-  const contractNoLabelBaselineY = mainTitleBaselineY + (mainTitleFontSize - regularFontSize) / 2;
-  const contractNoFieldTopY = contractNoLabelBaselineY + tempFieldTextBaselineOffset;
-
-  drawField(contractNoText, contractNoX, contractNoFieldTopY, contractNoFieldWidth, fieldHeight, 'left');
-  drawLabel(contractNoLabelText, contractNoX - contractNoLabelWidth - 8, contractNoLabelBaselineY, boldFont, regularFontSize, colorPrimaryBlue);
-
-  y = mainTitleBaselineY - (mainTitleFontSize * 0.3) - spaceBetweenSections;
-
-  y = Math.min(y, contractNoFieldTopY - fieldHeight - spaceBetweenSections * 0.5);
+  y = headerY - 5;
   const orgSectionTopY = y;
   y -= regularFontSize;
   drawLabel("Pořadatel zájezdu:", margin, y, font, regularFontSize - 0.5, colorSecondaryBlue);
@@ -175,7 +179,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
 
   y -= spaceBetweenSections;
   y -= sectionTitleFontSize;
-  page.drawText("INFORMACE K ZÁJEZDU", { x: margin , y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
+  page.drawText("Informace k zájezdu", { x: margin , y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
   y -= spaceBelowSectionTitle;
 
   const contentWidth = width - 2 * margin;
@@ -205,7 +209,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
 
   y -= spaceBetweenSections;
   y -= sectionTitleFontSize;
-  page.drawText("ZÁKAZNÍK (OBJEDNATEL)", { x: margin , y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
+  page.drawText("Zákazník (objednatel)", { x: margin , y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
   y -= spaceBelowSectionTitle;
 
   // --- START: RIGHT-ALIGNED CUSTOMER FIELDS ---
@@ -248,10 +252,10 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
 
   y -= spaceBetweenSections;
   y -= sectionTitleFontSize;
-  page.drawText("CENA A PLATBA", { x: margin, y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
+  page.drawText("Cena a platba", { x: margin, y: y, font: boldFont, size: sectionTitleFontSize, color: colorPrimaryBlue });
   y -= spaceBelowSectionTitle;
 
-  const calculationTableWidth = contentWidth * 0.65;
+  const calculationTableWidth = contentWidth * 0.62;
   const colDescW = calculationTableWidth * 0.45;
   const colPrice1W = calculationTableWidth * 0.22;
   const colNumPersW = calculationTableWidth * 0.11;
@@ -259,17 +263,21 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
 
   let leftY = y;
 
-  let currentHeaderX = margin;
-  const headerLabelY = leftY - smallFontSize;
-  drawLabel("KALKULACE", currentHeaderX, headerLabelY, boldFont, smallFontSize, colorBlack);
-  currentHeaderX += colDescW;
-  drawLabel("Cena za 1 osobu", currentHeaderX, headerLabelY, boldFont, smallFontSize, colorBlack);
-  currentHeaderX += colPrice1W;
-  drawLabel("Počet osob", currentHeaderX, headerLabelY, boldFont, smallFontSize, colorBlack);
-  currentHeaderX += colNumPersW;
-  drawLabel("Cena", currentHeaderX, headerLabelY, boldFont, smallFontSize, colorBlack);
+  const headerLabelY = leftY - smallFontSize - 1;
+  const tableHeaderHeight = smallFontSize + spaceBelowLabel + 4;
+  const colPriceX = margin + colDescW;
+  const colCountX = colPriceX + colPrice1W;
+  const colTotalX = colCountX + colNumPersW;
+  page.drawRectangle({
+    x: margin, y: leftY - tableHeaderHeight, width: calculationTableWidth,
+    height: tableHeaderHeight, color: headerFill,
+  });
+  drawLabel("Položka", margin + fieldTextPadding, headerLabelY);
+  drawLabel("Za osobu", colPriceX + fieldTextPadding, headerLabelY);
+  drawLabel("Osob", colCountX + fieldTextPadding, headerLabelY);
+  drawLabel(data.calculation.discount ? "Před slevou" : "Cena", colTotalX + fieldTextPadding, headerLabelY);
 
-  leftY -= (smallFontSize + spaceBelowLabel + 4);
+  leftY -= tableHeaderHeight;
 
   (data.calculation.items || []).forEach((item: any) => {
     const pricePerPersonText = formatDisplayNumber((item.pricePerPerson ?? 0), 'cs-CZ') + ` ${item.currency || 'Kč'}`;
@@ -329,69 +337,90 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     leftY -= (rowHeight + spaceBetweenRows * 0.6);
   });
 
-  const paymentBlockX = margin + calculationTableWidth + 20;
+  const paymentColumnGap = 34;
+  const paymentPadding = 10;
+  const paymentBlockX = margin + calculationTableWidth + paymentColumnGap;
   const paymentBlockWidth = rightEdge - paymentBlockX;
+  const paymentContentX = paymentBlockX + paymentPadding;
+  const paymentContentRight = rightEdge - paymentPadding;
+  const paymentContentWidth = paymentContentRight - paymentContentX;
   let rightY = y;
 
-  drawLabel("PLATBA", paymentBlockX, headerLabelY, boldFont, smallFontSize, colorBlack);
-  rightY -= (smallFontSize + spaceBelowLabel + 10);
+  page.drawRectangle({
+    x: paymentBlockX, y: rightY - tableHeaderHeight, width: paymentBlockWidth,
+    height: tableHeaderHeight, color: headerFill,
+  });
+  drawLabel("Platba", paymentContentX, headerLabelY);
+  rightY -= tableHeaderHeight + 13;
 
-  const paymentLineHeight = regularFontSize + 3;
-  const paymentValueX = paymentBlockX + 55;
-
+  const paymentLineHeight = regularFontSize + 4;
   const isDeposit = data.calculation.isDepositPayment || false;
-  const firstSectionLabel = isDeposit ? "Záloha:" : "Cena celkem:";
+  const paymentSections = isDeposit
+    ? [
+      { label: "Záloha:", ...data.calculation.zaloha },
+      { label: "Doplatek:", ...data.calculation.doplatek },
+    ]
+    : [{
+      label: "Úhrada:",
+      uhraditDo: data.calculation.zaloha.uhraditDo,
+      castka: data.calculation.discount ? null : data.calculation.zaloha.castka,
+    }];
 
-  page.drawText(firstSectionLabel, { x: paymentBlockX, y: rightY, font: boldFont, size: regularFontSize, color: colorDataText });
-  rightY -= paymentLineHeight;
-  page.drawText("Částka:", { x: paymentBlockX + 10, y: rightY, font: font, size: smallFontSize, color: colorLabelText });
-  page.drawText(data.calculation.zaloha.castka || '', { x: paymentValueX, y: rightY, font: font, size: regularFontSize, color: colorDataText });
-  rightY -= paymentLineHeight;
-  page.drawText("Uhradit do:", { x: paymentBlockX + 10, y: rightY, font: font, size: smallFontSize, color: colorLabelText });
-  page.drawText(data.calculation.zaloha.uhraditDo || '', { x: paymentValueX, y: rightY, font: font, size: regularFontSize, color: colorDataText });
-  rightY -= (paymentLineHeight + 4);
-  page.drawLine({start: {x: paymentBlockX, y: rightY}, end: {x: paymentBlockX + paymentBlockWidth, y: rightY}, thickness: lineThickness, color: colorSeparatorLine});
-  rightY -= (paymentLineHeight + 2);
-
-  if (isDeposit) {
-      page.drawText("Doplatek:", { x: paymentBlockX, y: rightY, font: boldFont, size: regularFontSize, color: colorDataText });
-      rightY -= paymentLineHeight;
-      page.drawText("Částka:", { x: paymentBlockX + 10, y: rightY, font: font, size: smallFontSize, color: colorLabelText });
-      page.drawText(data.calculation.doplatek.castka || '', { x: paymentValueX, y: rightY, font: font, size: regularFontSize, color: colorDataText });
-      rightY -= paymentLineHeight;
-      page.drawText("Uhradit do:", { x: paymentBlockX + 10, y: rightY, font: font, size: smallFontSize, color: colorLabelText });
-      page.drawText(data.calculation.doplatek.uhraditDo || '', { x: paymentValueX, y: rightY, font: font, size: regularFontSize, color: colorDataText });
-      rightY -= (paymentLineHeight + 4);
-      page.drawLine({start: {x: paymentBlockX, y: rightY}, end: {x: paymentBlockX + paymentBlockWidth, y: rightY}, thickness: lineThickness, color: colorSeparatorLine});
-      rightY -= (paymentLineHeight + 1);
+  function drawPaymentValue(text: string, baseline: number, size = regularFontSize, color = colorDataText) {
+    const textWidth = font.widthOfTextAtSize(text, size);
+    page.drawText(text, { x: paymentContentRight - textWidth, y: baseline, font, size, color });
   }
 
-  if (data.calculation.discountForDisplay) {
-    for (const line of wrapText(data.calculation.discountForDisplay, font, regularFontSize, paymentBlockWidth)) {
-      page.drawText(line, { x: paymentBlockX, y: rightY, font, size: regularFontSize, color: colorDataText });
+  for (const section of paymentSections) {
+    drawLabel(section.label, paymentContentX, rightY, boldFont, regularFontSize, colorDataText);
+    rightY -= paymentLineHeight;
+    if (section.castka != null) {
+      drawLabel("Částka:", paymentContentX, rightY);
+      drawPaymentValue(section.castka, rightY);
+      rightY -= paymentLineHeight;
+    }
+    drawLabel("Uhradit do:", paymentContentX, rightY);
+    drawPaymentValue(section.uhraditDo || '', rightY);
+    rightY -= 9;
+    page.drawLine({
+      start: { x: paymentContentX, y: rightY },
+      end: { x: paymentContentRight, y: rightY },
+      thickness: lineThickness, color: colorSeparatorLine,
+    });
+    rightY -= paymentLineHeight + 3;
+  }
+
+  const discount = data.calculation.discount;
+  if (discount) {
+    drawLabel("Cena před slevou", paymentContentX, rightY, font, regularFontSize);
+    drawPaymentValue(discount.originalPrice, rightY);
+    rightY -= paymentLineHeight;
+
+    const discountLabelWidth = paymentContentWidth - font.widthOfTextAtSize(discount.amount, regularFontSize) - fieldTextPadding;
+    drawPaymentValue(discount.amount, rightY, regularFontSize, colorAccent);
+    for (const line of wrapText(discount.label, font, regularFontSize, discountLabelWidth)) {
+      drawLabel(line, paymentContentX, rightY, font, regularFontSize, colorAccent);
       rightY -= paymentLineHeight;
     }
   }
 
-  page.drawText("Celkem:", { x: paymentBlockX, y: rightY, font: boldFont, size: regularFontSize, color: colorDataText });
-  const totalPriceString = data.calculation.totalPriceForDisplay || '';
-  page.drawText(totalPriceString, { x: paymentValueX, y: rightY, font: boldFont, size: regularFontSize + 1, color: colorBlack });
+  rightY -= 8;
+  page.drawRectangle({
+    x: paymentBlockX, y: rightY - 8, width: paymentBlockWidth,
+    height: 25, color: colorPrimaryBlue,
+  });
+  const totalLabel = discount ? "Celkem po slevě" : "Celkem";
+  drawLabel(totalLabel, paymentContentX, rightY, font, regularFontSize, colorWhite);
+  drawPaymentValue(data.calculation.totalPriceForDisplay || '', rightY, regularFontSize + 3, colorWhite);
 
-  // Visual-only meta-surcharge sums per currency, rendered under "Celkem:" so the
-  // customer sees the on-site amount alongside the bank total. NEVER added to totalPrice.
-  const metaSumLines: string[] = data.calculation.metaSurchargeSumLines || [];
-  for (const line of metaSumLines) {
-    rightY -= (paymentLineHeight + 1);
-    page.drawText(line, {
-      x: paymentValueX,
-      y: rightY,
-      font: boldFont,
-      size: regularFontSize,
-      color: colorDataText,
-    });
+  // The on-site surcharge is shown separately from the bank total.
+  rightY -= 8;
+  for (const line of data.calculation.metaSurchargeSumLines || []) {
+    rightY -= paymentLineHeight;
+    drawPaymentValue(line, rightY);
   }
 
-  y = Math.min(leftY, rightY) - 20; // Increased space
+  y = Math.min(leftY, rightY) - 20;
 
   const paymentClauseLines = wrapText(data.paymentClause || '', font, smallFontSize, contentWidth);
   paymentClauseLines.forEach(line => {
@@ -415,13 +444,13 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   }
 
   const podpisZakaznikaLabelText = "Podpis zákazníka";
-  page.drawLine({ start: {x: margin, y: signatureLineY}, end: {x: margin + signatureLineWidth, y: signatureLineY}, thickness: lineThickness, color: colorBlack });
-  drawLabel(podpisZakaznikaLabelText, margin + (signatureLineWidth - font.widthOfTextAtSize(podpisZakaznikaLabelText,smallFontSize))/2 , signatureLabelBaselineY, font, smallFontSize, colorBlack);
+  page.drawLine({ start: {x: margin, y: signatureLineY}, end: {x: margin + signatureLineWidth, y: signatureLineY}, thickness: lineThickness, color: colorSecondaryBlue });
+  drawLabel(podpisZakaznikaLabelText, margin + (signatureLineWidth - font.widthOfTextAtSize(podpisZakaznikaLabelText,smallFontSize))/2 , signatureLabelBaselineY, font, smallFontSize, colorSecondaryBlue);
 
   const dateLabelText = "Datum";
   const dateText = data.signatureDate || '';
   const dateFieldX = rightEdge - signatureLineWidth;
-  page.drawLine({ start: {x: dateFieldX, y: signatureLineY}, end: {x: rightEdge, y: signatureLineY}, thickness: lineThickness, color: colorBlack });
+  page.drawLine({ start: {x: dateFieldX, y: signatureLineY}, end: {x: rightEdge, y: signatureLineY}, thickness: lineThickness, color: colorSecondaryBlue });
   page.drawText(dateText, {
       x: dateFieldX + (signatureLineWidth - font.widthOfTextAtSize(dateText, regularFontSize)) / 2,
       y: signatureLineY + 5,
@@ -429,7 +458,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
       size: regularFontSize,
       color: colorDataText,
   });
-  drawLabel(dateLabelText, dateFieldX + (signatureLineWidth - font.widthOfTextAtSize(dateLabelText,smallFontSize))/2, signatureLabelBaselineY, font, smallFontSize, colorBlack);
+  drawLabel(dateLabelText, dateFieldX + (signatureLineWidth - font.widthOfTextAtSize(dateLabelText,smallFontSize))/2, signatureLabelBaselineY, font, smallFontSize, colorSecondaryBlue);
 
   const bytes=await pdfDoc.save();
   boundDocumentOutput(bytes,pdfDoc.getPageCount(),limits);
@@ -627,7 +656,7 @@ Deno.serve(async (req: Request) => {
 
         return {
             description: finalDescription,
-            pricePerPerson: p.price ?? 0,
+            pricePerPerson: (agreement_discount ? p.base_price : p.price) ?? p.price ?? 0,
             currency: p.currency_code || 'Kč',
             metaSurcharge,
         };
@@ -657,9 +686,13 @@ Deno.serve(async (req: Request) => {
     const discountRate = agreement_discount?.basis_points != null
         ? ` (${formatDisplayNumber(agreement_discount.basis_points / 100, 'cs-CZ')} %)`
         : '';
-    const discountForDisplay = agreement_discount
-        ? `Zahrnutá sleva${discountRate}: −${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`
-        : '';
+    const discount = agreement_discount
+        ? {
+            label: `Slevový kód${discountRate}`,
+            amount: `−${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`,
+            originalPrice: pdfFormatAmount(orderAmount + Number(agreement_discount.amount), orderCurrency),
+        }
+        : null;
     const totalPriceDisplay = orderAmount > 0 || agreement_discount
         ? pdfFormatAmount(orderAmount, orderCurrency)
         : 'N/A';
@@ -683,7 +716,7 @@ Deno.serve(async (req: Request) => {
             uhraditDo: doplatekUhraditDo || 'Dle pokynů',
         },
         isDepositPayment,
-        discountForDisplay,
+        discount,
         totalPriceForDisplay: totalPriceDisplay,
         metaSurchargeSumLines,
     };
