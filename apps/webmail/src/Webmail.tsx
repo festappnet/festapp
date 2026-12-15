@@ -1,4 +1,4 @@
-import { clearMobileMailStorage, mobileFestapp, mobileMailResumed, postToMobile } from './mobileFestapp';
+import { clearMobileMailStorage, mobileFestapp, mobileMailBridge, mobileMailResumed, postToMobile } from './mobileFestapp';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
@@ -954,7 +954,9 @@ function MailSession() {
 
 function SessionStatus({ message, action, activate }: { message: string; action?: string; activate?: () => void }) {
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p role="status">{message}</p>
-    {action && <button onClick={activate}>{action}</button>}</div></main>;
+    {action && <button onClick={activate}>{action}</button>}
+    {mobileMailBridge() && <button onClick={() => postToMobile({ type: 'close' })}>{m.close()}</button>}
+  </div></main>;
 }
 
 function FestappMailSession({ connection, organization, setColorMode }: {

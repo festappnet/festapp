@@ -12,6 +12,7 @@ import 'package:fstapp/data_services/auth_refresh_recovery.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:fstapp/services/webmail_session.dart';
+import 'package:fstapp/theme_config.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -55,6 +56,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   WebmailDocumentScope? _document;
   Timer? _retryTimer;
   bool _opening = false;
+  bool _documentResponded = false;
   bool _failed = false;
   bool _downloading = false;
   String _colorMode = 'auto';
@@ -74,7 +76,9 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
         if (!_sameSession) _closeDocument();
       },
       onError: (Object error) {
-        if (!_sameSession || isTerminalAuthRefreshError(error)) _closeDocument();
+        if (!_sameSession || isTerminalAuthRefreshError(error)) {
+          _closeDocument();
+        }
       },
     );
     unawaited(_open());
@@ -227,6 +231,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       setState(() {
         _controller = controller;
         _document = scope;
+        _documentResponded = false;
       });
       await controller.loadRequest(document);
     } on PostgrestException catch (error) {
@@ -290,7 +295,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       if (!hasHistory) return false;
       await controller.goBack();
     } on PlatformException {
-      // The WebView can be disposed while processing a back gesture.
+      return !_sameSession || _controller != controller;
     }
     return true;
   }
@@ -346,6 +351,11 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
               window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail: $response }));
             }
           ''');
+          if (!_documentResponded &&
+              _sameSession &&
+              controller == _controller) {
+            setState(() => _documentResponded = true);
+          }
         case 'link':
           final href = data['href'];
           final url = href is String ? Uri.tryParse(href) : null;
@@ -458,56 +468,48 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   }
 
   @override
-  Widget build(BuildContext context) => MobileWebmailBackScope(
+  Widget build(BuildContext context) => MobileWebmailScaffold(
+    showBackButton: _controller == null || !_documentResponded,
     goBackInWebview: widget.platform == 'android' && _controller != null
         ? _goBackInWebview
         : null,
-    child: Scaffold(
-      body: SafeArea(
-        child: switch (_controller) {
-          final controller? => WebViewWidget(
-            key: ObjectKey(controller),
-            controller: controller,
-          ),
-          _ when _failed => Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
-                if (_sameSession)
-                  TextButton(
-                    onPressed: _open,
-                    child: Text(CommonStrings.retry),
-                  ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  child: Text(CommonStrings.close),
-                ),
-              ],
-            ),
-          ),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+    body: switch (_controller) {
+      final controller? => WebViewWidget(
+        key: ObjectKey(controller),
+        controller: controller,
       ),
-    ),
+      _ when _failed => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
+            if (_sameSession)
+              TextButton(onPressed: _open, child: Text(CommonStrings.retry)),
+          ],
+        ),
+      ),
+      _ => const Center(child: CircularProgressIndicator()),
+    },
   );
 }
 
-class MobileWebmailBackScope extends StatefulWidget {
-  const MobileWebmailBackScope({
-    required this.child,
+class MobileWebmailScaffold extends StatefulWidget {
+  const MobileWebmailScaffold({
+    required this.body,
+    required this.showBackButton,
     this.goBackInWebview,
     super.key,
   });
 
-  final Widget child;
+  final Widget body;
+  final bool showBackButton;
   final Future<bool> Function()? goBackInWebview;
 
   @override
-  State<MobileWebmailBackScope> createState() => _MobileWebmailBackScopeState();
+  State<MobileWebmailScaffold> createState() => _MobileWebmailScaffoldState();
 }
 
-class _MobileWebmailBackScopeState extends State<MobileWebmailBackScope> {
+class _MobileWebmailScaffoldState extends State<MobileWebmailScaffold> {
   bool _handlingBack = false;
 
   Future<void> _handleBack() async {
@@ -515,14 +517,23 @@ class _MobileWebmailBackScopeState extends State<MobileWebmailBackScope> {
     if (_handlingBack || goBack == null) return;
     _handlingBack = true;
     try {
-      if (await goBack()) return;
-      if (mounted &&
-          widget.goBackInWebview == goBack &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.of(context).pop();
+      if (await goBack().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => false,
+      )) {
+        return;
+      }
+      if (mounted && widget.goBackInWebview == goBack) {
+        _leaveMail();
       }
     } finally {
       _handlingBack = false;
+    }
+  }
+
+  void _leaveMail() {
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
     }
   }
 
@@ -532,6 +543,37 @@ class _MobileWebmailBackScopeState extends State<MobileWebmailBackScope> {
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) unawaited(_handleBack());
     },
-    child: widget.child,
+    child: AnnotatedRegion<SystemUiOverlayStyle>(
+      value: ThemeConfig.systemUiOverlayStyle(),
+      child: Scaffold(
+        // Android edge-to-edge and iOS show the surface behind their bars.
+        backgroundColor: ThemeConfig.appBarColor(),
+        body: SafeArea(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: widget.body,
+              ),
+              if (widget.showBackButton)
+                PositionedDirectional(
+                  top: 8,
+                  start: 8,
+                  child: BackButton(
+                    style: IconButton.styleFrom(
+                      backgroundColor: ThemeConfig.appBarColor(),
+                      foregroundColor: ThemeConfig.textColorForBackground(
+                        ThemeConfig.appBarColor(),
+                      ),
+                    ),
+                    onPressed: _leaveMail,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 }
