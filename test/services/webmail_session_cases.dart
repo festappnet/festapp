@@ -2,11 +2,114 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/organization/views/mobile_webmail_page.dart';
+import 'package:fstapp/services/offline_mail.dart';
 import 'package:fstapp/services/webmail_push_dismissal.dart';
 import 'package:fstapp/services/webmail_session.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  group('offline Mail', () {
+    const mailbox = 'mailbox';
+    const older = '2026-12-10T08:30:00.000000Z';
+    const newer = '2026-12-11T08:30:00.000000Z';
+
+    Map<String, dynamic> row(String id, String date) => {
+      'id': id,
+      'mailboxId': mailbox,
+      'date': date,
+    };
+
+    test('search finds terms across sender and body without accents', () {
+      final message = OfflineMailMessage.fromJson({
+        ...row('message', newer),
+        'fromName': 'Jana Nováková',
+        'subject': 'Pokyny pro účastníky',
+        'html': '<p>Sraz u hlavní brány.</p><script>neindexovanytext</script>',
+      });
+      expect(message.body, contains('Sraz u hlavní brány.'));
+      expect(message.matches('NOVAKOVA brany'), isTrue);
+      expect(message.matches('novakova nadrazi'), isFalse);
+      expect(message.matches('neindexovanytext'), isFalse);
+    });
+
+    test('offline reader collects referenced raster images only', () {
+      const image = 'e65c5277-e0fe-4302-9802-d9c8b32e7749';
+      const svg = 'ac84807e-b411-4873-8839-71976a8bb193';
+      const unused = '0135d60c-b5c5-4710-a92f-1a2fc89090cf';
+      final message = OfflineMailMessage.fromJson({
+        ...row('message', newer),
+        'html':
+            '<img src="cid:image"><img src="cid:svg">'
+            '<img src="https://example.org/tracker.gif">',
+        'attachments': [
+          {'id': image, 'cid': 'image', 'type': 'image/png'},
+          {'id': svg, 'cid': 'svg', 'type': 'image/svg+xml'},
+          {'id': unused, 'cid': 'unused', 'type': 'image/jpeg'},
+        ],
+      });
+      expect(message.inlineIds, [image]);
+    });
+
+    test('downloads later pages and resumes correctly at tied dates', () async {
+      final requests = <Map<String, dynamic>>[];
+      final stored = <OfflineMailMessage>[];
+      await syncMailboxPages(mailbox, (params) async {
+        requests.add(Map.of(params));
+        return requests.length == 1
+            ? [
+                for (var i = 0; i < 97; i++) row('new-$i', newer),
+                for (var i = 0; i < 3; i++) row('old-$i', older),
+              ]
+            : [row('old-3', older)];
+      }, (messages) async => stored.addAll(messages));
+      expect(stored.length, 101);
+      expect(requests, hasLength(2));
+      expect(requests.first, containsPair('limit', 100));
+      expect(requests.first, containsPair('offset', 0));
+      expect(requests.last, containsPair('mailboxId', mailbox));
+      expect(requests.last, containsPair('offset', 3));
+      expect(
+        DateTime.parse(requests.last['before'] as String),
+        DateTime.parse(older).add(const Duration(microseconds: 1)),
+      );
+    });
+
+    test('stops at the newest 1,000 messages in a large mailbox', () async {
+      final stored = <OfflineMailMessage>[];
+      var requests = 0;
+      await syncMailboxPages(mailbox, (params) async {
+        requests++;
+        expect(requests, lessThanOrEqualTo(10));
+        final offset = params['offset'] as int;
+        final limit = params['limit'] as int;
+        expect(offset, (requests - 1) * 100);
+        return [
+          for (var index = offset; index < offset + limit; index++)
+            row('mail-$index', newer),
+        ];
+      }, (messages) async => stored.addAll(messages));
+      expect(requests, 10);
+      expect(stored.length, 1000);
+      expect(stored.last.id, 'mail-999');
+    });
+
+    test('never writes messages from a different mailbox', () async {
+      final stored = <OfflineMailMessage>[];
+      await expectLater(
+        syncMailboxPages(
+          mailbox,
+          (_) async => [
+            row('permitted', newer),
+            {...row('foreign', older), 'mailboxId': 'other'},
+          ],
+          (messages) async => stored.addAll(messages),
+        ),
+        throwsFormatException,
+      );
+      expect(stored, isEmpty);
+    });
+  });
+
   Future<void> openMail(
     WidgetTester tester,
     Future<bool> Function()? goBackInWebview, {

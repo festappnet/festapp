@@ -18,6 +18,7 @@ import 'package:fstapp/components/occasion_settings/occasion_settings_model.dart
 import 'package:fstapp/components/map/path_group_model.dart';
 import 'package:fstapp/components/users/user_info_model.dart';
 import 'package:fstapp/services/storage_helper.dart';
+import 'package:fstapp/services/offline_mail.dart';
 import 'package:fstapp/data_services/client_sync/client_sync_runtime.dart';
 import 'package:fstapp/data_services/client_sync/client_sync_projection.dart';
 import 'package:festapp_core/sync.dart';
@@ -475,6 +476,7 @@ class OfflineDataService {
         for (final key in keys) _privateKey(owner, key): null,
     });
     savedProgramPendingState.clearAll();
+    if (owner != null) await OfflineMail.clear(owner);
   }
 
   static Future<void> saveAllOffline<T>(

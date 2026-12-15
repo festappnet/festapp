@@ -92,8 +92,9 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
+function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineImages }: {
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
+  offlineImages?: boolean;
 }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const imageSettings = useMailImagePreferences(userId);
@@ -675,7 +676,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
       </form>
       <div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
-        appOrigin={mobileFestapp() ? undefined : configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} inApp={Boolean(mobileFestapp())} signOut={signOut} />
+        appOrigin={mobileFestapp() ? undefined : configuredOrganizations.find(({ id }) => id === organizationId)?.appOrigin} inApp={Boolean(mobileFestapp())} signOut={signOut}
+        offlineImages={offlineImages} changeOfflineImages={(enabled) => postToMobile({ type: 'offlineImages', enabled })} />
     </div></header>
     <aside ref={foldersPanel} id="mail-folders" onKeyDown={(event) => {
       if (showFolders && event.key === 'Escape') {
@@ -966,7 +968,9 @@ function FestappMailSession({ connection, organization, setColorMode }: {
   connection: Connection; organization: number; setColorMode: (mode: MailColorMode) => void;
 }) {
   const mobile = mobileFestapp();
-  const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode), [connection, organization, setColorMode]);
+  const [offlineImages, setOfflineImages] = useState<boolean>();
+  const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode, setOfflineImages),
+    [connection, organization, setColorMode]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -1018,6 +1022,15 @@ function FestappMailSession({ connection, organization, setColorMode }: {
     return () => window.removeEventListener(mobileMailResumed, verify);
   }, [mobile, unavailable, verify]);
 
+  useEffect(() => {
+    if (!mobile || unavailable) return;
+    function receiveOfflineImages(event: Event) {
+      if (event instanceof CustomEvent && typeof event.detail === 'boolean') setOfflineImages(event.detail);
+    }
+    window.addEventListener('festapp-mail:offline-images', receiveOfflineImages);
+    return () => window.removeEventListener('festapp-mail:offline-images', receiveOfflineImages);
+  }, [mobile, unavailable]);
+
   function exitFestappSession() {
     const here = new URL(location.href);
     here.searchParams.delete('festapp');
@@ -1034,7 +1047,8 @@ function FestappMailSession({ connection, organization, setColorMode }: {
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
-    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id} configuredOrganizations={connection.organizations} signOut={() => {
+    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id}
+      offlineImages={offlineImages} configuredOrganizations={connection.organizations} signOut={() => {
       clearRecoveries(user.id);
       clearDraftWorkspace(user.id);
       if (mobile) {

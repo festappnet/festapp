@@ -1984,13 +1984,19 @@ async function assertWebmailOrigins(browser) {
   await embedded.addInitScript(({ accessToken, nextToken }) => {
     window.nativeMailRequests = [];
     let identity = accessToken;
+    let offlineImages = true;
     window.FestappMobileMail = { postMessage(raw) {
       const message = JSON.parse(raw);
       window.nativeMailRequests.push(message);
+      if (message.type === 'offlineImages') {
+        offlineImages = message.enabled;
+        window.dispatchEvent(new CustomEvent('festapp-mail:offline-images', { detail: offlineImages }));
+        return;
+      }
       if (message.type !== 'token') return;
       const send = (detail) => window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail }));
       send({ nonce: 'wrong', accessToken: nextToken });
-      if (identity) send({ nonce: message.nonce, accessToken: identity });
+      if (identity) send({ nonce: message.nonce, accessToken: identity, offlineImages });
     } };
     window.switchMailAccount = () => { identity = nextToken; };
   }, { accessToken: token, nextToken: makeToken('aal1', crypto.randomUUID()) });
@@ -2003,6 +2009,12 @@ async function assertWebmailOrigins(browser) {
     assert.equal(await embedded.getByLabel('Heslo').count(), 0);
     assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
   }
+  await embedded.getByLabel('Účet', { exact: true }).click();
+  const offlineImageSetting = embedded.getByRole('checkbox', { name: 'Ukládat vložené obrázky pro čtení offline' });
+  assert.equal(await offlineImageSetting.isChecked(), true);
+  await offlineImageSetting.uncheck();
+  assert.deepEqual(await embedded.evaluate(() => window.nativeMailRequests.find(({ type }) => type === 'offlineImages')),
+    { type: 'offlineImages', enabled: false });
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
   const embeddedMessage = embedded.getByRole('heading', { name: incoming.subject, exact: true });
   await embeddedMessage.waitFor();

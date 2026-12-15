@@ -7,9 +7,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
-import 'package:fstapp/components/organization/db_organizations.dart';
+import 'package:fstapp/components/offline/offline_banner.dart';
+import 'package:fstapp/components/offline/offline_strings.dart';
+import 'package:fstapp/components/organization/views/offline_mail_reader.dart';
 import 'package:fstapp/data_services/auth_refresh_recovery.dart';
 import 'package:fstapp/data_services/auth_service.dart';
+import 'package:fstapp/services/connectivity_service.dart';
+import 'package:fstapp/services/offline_mail.dart';
 import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:fstapp/services/webmail_session.dart';
 import 'package:fstapp/theme_config.dart';
@@ -52,6 +56,17 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   late final _sessionId = webmailSessionId(_auth.currentSession);
   late final StreamSubscription<AuthState> _login;
   final _http = http.Client();
+  late final _mail = OfflineMail(
+    widget.organization,
+    widget.userId,
+    widget.platform,
+  );
+  var _reader = GlobalKey<OfflineMailReaderState>();
+  Timer? _assuranceTimer;
+  bool _fallback = false;
+  bool _readable = false;
+  int _readRevision = 0;
+  bool get _offline => ConnectivityService.isOfflineNotifier.value;
   WebViewController? _controller;
   WebmailDocumentScope? _document;
   Timer? _retryTimer;
@@ -71,9 +86,16 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ConnectivityService.isOfflineNotifier.addListener(_connectivityChanged);
+    OfflineMail.changed.addListener(_checkLocal);
+    OfflineMail.scopeChanged.addListener(_resetReader);
     _login = _auth.onAuthStateChange.listen(
       (_) {
-        if (!_sameSession) _closeDocument();
+        if (!_sameSession) {
+          _closeDocument();
+        } else {
+          unawaited(_checkLocal());
+        }
       },
       onError: (Object error) {
         if (!_sameSession || isTerminalAuthRefreshError(error)) {
@@ -81,7 +103,44 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
         }
       },
     );
+    unawaited(_checkLocal());
     unawaited(_open());
+  }
+
+  void _resetReader() {
+    if (!mounted) return;
+    // Remove any selected message and search rows from a revoked mailbox.
+    setState(() {
+      _readable = false;
+      _reader = GlobalKey<OfflineMailReaderState>();
+    });
+    unawaited(_checkLocal());
+  }
+
+  Future<void> _checkLocal() async {
+    if (!mounted) return;
+    final revision = ++_readRevision;
+    var readable = false;
+    try {
+      readable = _sameSession && await _mail.hasLocalAccess();
+    } catch (_) {
+      // A locked or unavailable database does not grant offline access.
+    }
+    if (!mounted || revision != _readRevision) return;
+    _assuranceTimer?.cancel();
+    if (readable && _mail.authorized) {
+      final expiry = DateTime.fromMillisecondsSinceEpoch(
+        _auth.currentSession!.expiresAt! * 1000,
+      );
+      // Match the access-token validity margin used by Session.isExpired.
+      _assuranceTimer = Timer(
+        expiry.difference(DateTime.now()) -
+            const Duration(seconds: 30) +
+            const Duration(milliseconds: 1),
+        _checkLocal,
+      );
+    }
+    setState(() => _readable = readable && _mail.authorized);
   }
 
   @override
@@ -90,14 +149,18 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
     _colorMode = webmailColorMode(context);
   }
 
-  Future<bool> _hasMailbox() => DbOrganizations.hasWebmailMailbox(
-    widget.organization,
-    mobilePlatform: widget.platform,
-  ).timeout(const Duration(seconds: 10));
+  Future<bool> _hasMailbox() async {
+    final allowed = await _mail
+        .refresh(sync: true)
+        .timeout(const Duration(seconds: 10));
+    unawaited(_checkLocal());
+    return allowed;
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    unawaited(_checkLocal());
     final controller = _controller;
     if (controller != null) {
       unawaited(_recheck(controller));
@@ -106,8 +169,22 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
     }
   }
 
-  Future<void> _recheck(WebViewController controller) async {
-    if (!_sameSession) return _closeDocument();
+  void _connectivityChanged() {
+    final controller = _controller;
+    setState(() {});
+    unawaited(_checkLocal());
+    if (_offline || !_sameSession || _failed) return;
+    if (controller != null) {
+      unawaited(_recheck(controller));
+    } else {
+      unawaited(_open());
+    }
+  }
+
+  Future<void> _notifyDocument(
+    WebViewController controller,
+    String event,
+  ) async {
     final scope = _document;
     if (scope == null) return;
     try {
@@ -118,13 +195,22 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
         await controller.runJavaScript('''
           if (window === window.top &&
               $locations.includes(window.location.href.split('#', 1)[0])) {
-            window.dispatchEvent(new Event('festapp-mail:mobile-resume'));
+            window.dispatchEvent($event);
           }
         ''');
       }
     } on PlatformException {
-      // The WebView may still be resuming. The page also listens for visibility.
+      // The WebView may still be resuming.
     }
+  }
+
+  Future<void> _recheck(WebViewController controller) async {
+    if (!_sameSession) return _closeDocument();
+    if (ConnectivityService.isOfflineNotifier.value) return;
+    await _notifyDocument(
+      controller,
+      "new Event('festapp-mail:mobile-resume')",
+    );
     try {
       final allowed = await _freshSession() != null && await _hasMailbox();
       if (_controller == controller && !allowed) _closeDocument();
@@ -136,7 +222,12 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   }
 
   Future<void> _open() async {
-    if (!mounted || _opening || _controller != null) return;
+    if (!mounted ||
+        _opening ||
+        _controller != null ||
+        ConnectivityService.isOfflineNotifier.value) {
+      return;
+    }
     _retryTimer?.cancel();
     _retryTimer = null;
     _opening = true;
@@ -268,6 +359,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       _controller = null;
       _document = null;
       _failed = true;
+      _fallback = false;
     });
   }
 
@@ -277,6 +369,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
       _controller = null;
       _document = null;
       _failed = false;
+      _fallback = true;
     });
     _retryTimer?.cancel();
     _retryTimer = Timer(const Duration(seconds: 5), () {
@@ -337,8 +430,16 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           if (nonce is! String || !_id.hasMatch(nonce)) return;
           final session = await _freshSession();
           if (session == null || controller != _controller) return;
+          bool? images;
+          try {
+            images = await _mail.imagesEnabled();
+          } catch (_) {
+            // Keep the online client usable when local storage is unavailable.
+          }
+          if (!_sameSession || controller != _controller) return;
           final response = jsonEncode({
             'nonce': nonce,
+            'offlineImages': ?images,
             'accessToken': session.accessToken,
             'colorMode': _colorMode,
           });
@@ -354,8 +455,24 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           if (!_documentResponded &&
               _sameSession &&
               controller == _controller) {
-            setState(() => _documentResponded = true);
+            setState(() {
+              _documentResponded = true;
+              _fallback = false;
+            });
           }
+        case 'offlineImages':
+          final enabled = data['enabled'];
+          if (enabled is! bool || _offline || !_mail.authorized) return;
+          await _mail.setImages(enabled);
+          if (!_sameSession ||
+              _controller != controller ||
+              await _mail.imagesEnabled() != enabled) {
+            return;
+          }
+          await _notifyDocument(
+            controller,
+            "new CustomEvent('festapp-mail:offline-images', { detail: $enabled })",
+          );
         case 'link':
           final href = data['href'];
           final url = href is String ? Uri.tryParse(href) : null;
@@ -367,6 +484,14 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
             await _openExternalLink(controller, url);
           }
         case 'download':
+          if (await ConnectivityService.isOffline()) {
+            if (mounted && _sameSession && controller == _controller) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(OfflineStrings.writeRequiresConnection)),
+              );
+            }
+            return;
+          }
           await _download(controller, scope.entry, data);
         case 'close':
           if (mounted && ModalRoute.of(context)?.isCurrent == true) {
@@ -461,47 +586,93 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ConnectivityService.isOfflineNotifier.removeListener(_connectivityChanged);
     _retryTimer?.cancel();
+    OfflineMail.changed.removeListener(_checkLocal);
+    OfflineMail.scopeChanged.removeListener(_resetReader);
+    _assuranceTimer?.cancel();
     unawaited(_login.cancel());
     _http.close();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => MobileWebmailScaffold(
-    showBackButton: _controller == null || !_documentResponded,
-    goBackInWebview: widget.platform == 'android' && _controller != null
-        ? _goBackInWebview
-        : null,
-    body: switch (_controller) {
-      final controller? => WebViewWidget(
-        key: ObjectKey(controller),
-        controller: controller,
+  Widget build(BuildContext context) {
+    final local =
+        (_offline || _fallback) &&
+        !_failed &&
+        _sameSession &&
+        _readable &&
+        _mail.authorized;
+    final controller = _controller;
+    return MobileWebmailScaffold(
+      banner: OfflineBanner(
+        loadLastSyncedAt: _mail.lastSync,
+        forceOffline: local,
       ),
-      _ when _failed => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
-            if (_sameSession)
-              TextButton(onPressed: _open, child: Text(CommonStrings.retry)),
-          ],
-        ),
+      showBackButton:
+          !local && (_offline || controller == null || !_documentResponded),
+      goBackInWebview: local
+          ? () async => _reader.currentState?.back() ?? false
+          : widget.platform == 'android' && controller != null && !_offline
+          ? _goBackInWebview
+          : null,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (controller != null)
+            Offstage(
+              offstage: _offline || local,
+              child: WebViewWidget(
+                key: ObjectKey(controller),
+                controller: controller,
+              ),
+            ),
+          if (local)
+            OfflineMailReader(
+              key: _reader,
+              mail: _mail,
+              copy: widget.copy,
+              mailboxId: widget.mailboxId,
+              messageId: widget.messageId,
+              onExit: () => Navigator.of(context).pop(),
+            )
+          else if (_failed || _offline)
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.copy['unavailable']!,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_sameSession && !_offline)
+                    TextButton(
+                      onPressed: _open,
+                      child: Text(CommonStrings.retry),
+                    ),
+                ],
+              ),
+            )
+          else if (controller == null)
+            const Center(child: CircularProgressIndicator()),
+        ],
       ),
-      _ => const Center(child: CircularProgressIndicator()),
-    },
-  );
+    );
+  }
 }
 
 class MobileWebmailScaffold extends StatefulWidget {
   const MobileWebmailScaffold({
     required this.body,
     required this.showBackButton,
+    this.banner,
     this.goBackInWebview,
     super.key,
   });
 
   final Widget body;
+  final Widget? banner;
   final bool showBackButton;
   final Future<bool> Function()? goBackInWebview;
 
@@ -549,27 +720,34 @@ class _MobileWebmailScaffoldState extends State<MobileWebmailScaffold> {
         // Android edge-to-edge and iOS show the surface behind their bars.
         backgroundColor: ThemeConfig.appBarColor(),
         body: SafeArea(
-          child: Stack(
-            fit: StackFit.expand,
+          child: Column(
             children: [
-              ColoredBox(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                child: widget.body,
-              ),
-              if (widget.showBackButton)
-                PositionedDirectional(
-                  top: 8,
-                  start: 8,
-                  child: BackButton(
-                    style: IconButton.styleFrom(
-                      backgroundColor: ThemeConfig.appBarColor(),
-                      foregroundColor: ThemeConfig.textColorForBackground(
-                        ThemeConfig.appBarColor(),
-                      ),
+              ?widget.banner,
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: widget.body,
                     ),
-                    onPressed: _leaveMail,
-                  ),
+                    if (widget.showBackButton)
+                      PositionedDirectional(
+                        top: 8,
+                        start: 8,
+                        child: BackButton(
+                          style: IconButton.styleFrom(
+                            backgroundColor: ThemeConfig.appBarColor(),
+                            foregroundColor: ThemeConfig.textColorForBackground(
+                              ThemeConfig.appBarColor(),
+                            ),
+                          ),
+                          onPressed: _leaveMail,
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
