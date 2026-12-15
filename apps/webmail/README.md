@@ -36,6 +36,12 @@ Worker po schválení rezervace předá [Cloudflare Clef Flash](https://develope
 
 Odhad vychází z ceníkové sazby 0,038 USD za milion vstupních tokenů před bezplatnou kvótou a slevami. Každý pokus dočasně zablokuje cenu celého kontextu 24 576 tokenů (0,000933888 USD). Jakmile model potvrdí spotřebu, do odhadu se započítají vykázané vstupní tokeny i při neplatné odpovědi. Při neznámé ceně zůstane rezervace v měsíčním limitu. Správce vidí počty kontrol, chyb a vynechání, tokeny, průměrnou dobu odezvy a čas i kategorii poslední chyby. Vyčerpání bezplatné kvóty Cloudflare a požadavek na placený tarif se liší od limitu organizace. Soukromý záznam pokusu zahrnuje verzi zadání a sazby, identifikátor pokusu a případně požadavku poskytovatele. Neobsahuje obsah zprávy ani původní odpověď modelu. Při změně ceny nebo modelu současně upravte sazbu, rezervaci a kontrolu odpovědi v SQL i Workeru.
 
+## Podrobnosti doručení
+
+Po rozbalení detailu příchozí zprávy Worker ověří stejné oprávnění jako pro stažení jejího originálu. Adresu „Doručeno na“ převezme z obálky SMTP uložené v soukromých metadatech originálu. U starších zpráv vyžaduje shodu potvrzeného doručení v D1 se schránkou, zprávou, kontrolním součtem a obálkou v R2. Z polí Komu a Kopie nelze určit, zda šlo o skrytou kopii nebo přeposlání.
+
+Z prvních 64 KiB originálu Worker použije pouze úplné záhlaví. U zpráv prokazatelně přijatých přes Cloudflare kontroluje první záznam Received a [první Authentication-Results](https://developers.cloudflare.com/workers/runtime-apis/handlers/email/#authentication-results) od mx.cloudflare.net. SPF se vztahuje k adrese MAIL FROM. Domény se zobrazují pouze při úspěšném ověření. U importů a chybějících dokladů nelze ověření potvrdit.
+
 ## Sestavení a kontrola
 
 ```sh

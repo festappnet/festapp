@@ -1,3 +1,4 @@
+import type { Delivery } from './delivery';
 import { MailError } from './notice';
 import { replyContent } from './markup';
 import { m } from './paraglide/messages.js';
@@ -103,6 +104,14 @@ export class MailApi {
       throw new MailError(errors[result.status] ?? m.uploadFailed);
     }
     return await result.json() as Attachment;
+  }
+
+  async delivery(mailboxId: string, messageId: string, signal: AbortSignal): Promise<Delivery> {
+    const result = await fetch(`/mail-api/files/${mailboxId}/${messageId}/delivery`, {
+      headers: { authorization: `Bearer ${await this.accessToken()}` }, signal,
+    });
+    if (!result.ok) throw new MailError(m.unavailable);
+    return await result.json() as Delivery;
   }
 
   async attachment(mailboxId: string, messageId: string, attachmentId: string, inline = false, preview?: { signal: AbortSignal; limit: number }) {

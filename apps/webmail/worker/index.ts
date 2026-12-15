@@ -1,6 +1,7 @@
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
-import { inbound, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
+import { authentication } from './delivery';
+import { inbound, legacyRecipient, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
@@ -127,12 +128,14 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
   const rawKey = `${prefix}/original.eml`;
 
   async function put(key: string, data: ArrayBuffer, contentType: string, sha256: string) {
+    // Only the live Email Worker writes this stamp. Archive uploads cannot supply it.
+    const customMetadata = key === rawKey ? { smtpRecipient: recipient } : undefined;
     if (!envelope) {
-      await env.MAIL.put(key, data, { httpMetadata: { contentType } });
+      await env.MAIL.put(key, data, { httpMetadata: { contentType }, customMetadata });
       return;
     }
     const object = await env.MAIL.put(key, data, {
-      onlyIf: { etagDoesNotMatch: '*' }, sha256, httpMetadata: { contentType },
+      onlyIf: { etagDoesNotMatch: '*' }, sha256, httpMetadata: { contentType }, customMetadata,
     }) ?? await env.MAIL.head(key);
     if (!matchesArchiveObject(object, data.byteLength, sha256)) throw new Error('inbound_file_unavailable');
   }
@@ -408,12 +411,24 @@ async function handle(request: Request, env: Env) {
   if (!file) return response({ error: 'Cesta nebyla nalezena.' }, 404);
   if (!token) return response({ error: 'Přihlaste se.' }, 401);
   const [, mailboxId, messageId, attachmentId] = file;
-  const raw = attachmentId === 'original';
+  const delivery = attachmentId === 'delivery';
+  const raw = attachmentId === 'original' || delivery;
   if (![mailboxId, messageId, raw ? null : attachmentId].every((id) => !id || UUID.test(id))) return response({ error: 'Soubor nebyl nalezen.' }, 404);
   if (request.method === 'POST' && !messageId) return await upload(request, env, token, mailboxId);
   if (request.method !== 'GET' || !messageId || !attachmentId) return response({ error: 'Nepodporovaný požadavek.' }, 405);
   const scope = await mailboxRpc<Scope>(env, token, 'attachment_scope', { mailboxId, messageId, ...(raw ? { raw: true } : { attachmentId }) });
   if (!scope.ok || !scope.key?.startsWith(`${FILE_ROOT}/${mailboxId}/`)) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+  if (delivery) {
+    const match = scope.key.match(ARCHIVE_FILE);
+    if (!match || !scope.key.endsWith('/original.eml')) return response({});
+    const original = await env.MAIL.get(scope.key, { range: { offset: 0, length: 64 * 1024 } });
+    if (!original) return response({});
+    const prefix = await original.arrayBuffer();
+    const recipient = original.customMetadata?.smtpRecipient ??
+      await legacyRecipient(env, mailboxId, messageId, match[3], original).catch(() => undefined);
+    if (!recipient || recipient.length > 320 || !/^[^<>@,;\s]+@[^<>@,;\s]+$/.test(recipient)) return response({});
+    return response({ recipient, ...authentication(prefix, recipient) });
+  }
   const object = await env.MAIL.get(scope.key);
   return object ? fileResponse(object, scope, url.searchParams.get('inline') === '1') : response({ error: 'Soubor nebyl nalezen.' }, 404);
 }
