@@ -1763,11 +1763,15 @@ async function assertWebmailOrigins(browser) {
   await passkey.getByRole('button', { name: 'Vždy načítat', exact: true }).click();
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   const requestsAfterAlways = imageRequests.length;
-  await passkey.reload();
-  await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
-  assert.ok(imageRequests.length > requestsAfterAlways, 'Always loads images after reload');
   await openImageSettings();
   assert.equal(await imageSetting.inputValue(), 'always');
+  await passkey.waitForURL(/view=settings/);
+  await passkey.reload();
+  assert.equal(await imageSetting.inputValue(), 'always');
+  await passkey.goto(readerLink);
+  await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
+  assert.ok(imageRequests.length > requestsAfterAlways, 'Always loads images in the next session');
+  await openImageSettings();
   await imageSetting.selectOption('never');
   const requestsBeforeNever = imageRequests.length;
   await passkey.goto(readerLink);

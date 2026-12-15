@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import type { MailApi, Mailbox, Rule } from './api';
@@ -9,6 +9,7 @@ import type { MailImageSettings, RemoteImagePreference } from './mailImagePrefer
 export function MailboxSettings({ api, mailbox, change, imageSettings }: {
   api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
+  const imagePreferenceLabel = useId();
   const [signature, setSignature] = useState(mailbox.signature ?? '');
   const [vacation, setVacation] = useState(mailbox.vacation ?? '');
   const [notify, setNotify] = useState(mailbox.notify);
@@ -57,8 +58,8 @@ export function MailboxSettings({ api, mailbox, change, imageSettings }: {
     {!shared ? <section className="settings-content" aria-label={m.personalMailboxSettings()}>
       <p className="help">{m.myMailboxHelp()}</p>
       <fieldset><legend>{m.remoteImages()}</legend>
-        <label>{m.remoteImageLoading()}
-          <select value={imageSettings.preference} onChange={(event) => {
+        <label><span id={imagePreferenceLabel}>{m.remoteImageLoading()}</span>
+          <select aria-labelledby={imagePreferenceLabel} value={imageSettings.preference} onChange={(event) => {
             event.stopPropagation();
             imageSettings.change(event.currentTarget.value as RemoteImagePreference);
           }}>
