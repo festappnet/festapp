@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1060" height="470" viewBox="0 0 1060 470" role="img" aria-labelledby="title desc">
   <title id="title">Festapp platform for ticketing, branded event apps and email</title>
-  <desc id="desc">Festapp provides ticketing and registration through Festapp Tickets internationally and vstupenky.online in the Czech market. It also powers branded festival apps such as Festival Slunovrat on iOS, Android and the web. Email services cover automated messages and personal and shared mailboxes in Festapp Pošta.</desc>
+  <desc id="desc">Festapp provides ticketing and registration through Festapp Tickets internationally and vstupenky.online in the Czech market. It also powers branded festival apps such as Festival Slunovrat on iOS, Android and the web. Email services cover automated messages and personal and shared mailboxes in Festapp Mail.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="none" stroke="#8c959f" stroke-width="1.5"/></marker>
     <style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fill:#1f2328}.name{font-size:23px;font-weight:650}.label{font-size:18px;font-weight:600}.sub{font-size:14px;fill:#59636e}.wire{fill:none;stroke:#8c959f;stroke-width:1.8;marker-end:url(#arrow)}</style>
@@ -35,7 +35,7 @@
   <text x="578" y="322" text-anchor="middle" class="label">Festival Slunovrat</text>
   <text x="578" y="346" text-anchor="middle" class="sub">Festival app for iOS, Android and web</text>
   <rect x="732" y="290" width="290" height="79" rx="9" fill="#fff" stroke="#d1d9e0"/>
-  <text x="877" y="322" text-anchor="middle" class="label">Festapp Pošta</text>
+  <text x="877" y="322" text-anchor="middle" class="label">Festapp Mail</text>
   <text x="877" y="346" text-anchor="middle" class="sub">Personal and shared mailboxes</text>
   <path d="M48 403h964" stroke="#d1d9e0"/>
   <text x="530" y="436" text-anchor="middle" class="sub">One shared codebase and event backend, configured for each organization.</text>
