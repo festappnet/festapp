@@ -135,11 +135,11 @@ BEGIN
    'total',h.price,'currency',h.currency_code,
    'itemsChanged',h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items,
    'itemsBefore',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN
-     (SELECT jsonb_agg(i-'_answerFields' ORDER BY n) FROM jsonb_array_elements(h.previous_items) WITH ORDINALITY a(i,n)) END,
+     (SELECT coalesce(jsonb_agg(i-'_answerFields' ORDER BY n),'[]'::jsonb) FROM jsonb_array_elements(h.previous_items) WITH ORDINALITY a(i,n)) END,
    'itemsAfter',CASE WHEN h.previous_state IS NOT NULL AND h.items IS DISTINCT FROM h.previous_items THEN
-     (SELECT jsonb_agg((i-'_answerFields')||CASE WHEN changes.labels IS NOT NULL
+     (SELECT coalesce(jsonb_agg((i-'_answerFields')||CASE WHEN changes.labels IS NOT NULL
        THEN jsonb_build_object('buyerAnswersChanged',true,'changedBuyerFieldLabels',changes.labels)
-       ELSE '{}'::jsonb END ORDER BY n)
+       ELSE '{}'::jsonb END ORDER BY n),'[]'::jsonb)
       FROM jsonb_array_elements(h.items) WITH ORDINALITY a(i,n)
       LEFT JOIN LATERAL (
         SELECT jsonb_agg(field->'label' ORDER BY pos) labels
