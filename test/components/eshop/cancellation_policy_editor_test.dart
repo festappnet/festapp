@@ -843,6 +843,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'cancellation without policy uses the shared review for orders and items',
+    (tester) async {
+      bool? confirmed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  for (final full in [true, false])
+                    TextButton(
+                      onPressed: () async => confirmed =
+                          await CancellationDialog.reviewWithoutPolicy(
+                            context,
+                            fullOrder: full,
+                            items: const [Text('8P9H6V2R5P')],
+                          ),
+                      child: Text(full ? 'Open order' : 'Open item'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final review = _settlement('without-policy');
+      await _tap(tester, find.text('Open order'));
+      expect(review, findsOneWidget);
+      expect(find.text('No cancellation policy assigned'), findsOneWidget);
+      expect(find.text('Cancel the entire order'), findsOneWidget);
+      expect(find.text('8P9H6V2R5P'), findsOneWidget);
+      expect(_settlement('breakdown'), findsNothing);
+      expect(confirmed, isNull);
+      await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(confirmed, isFalse);
+      await _tap(tester, find.text('Open item'));
+      expect(review, findsOneWidget);
+      expect(find.text('Partial cancellation'), findsOneWidget);
+      await _tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Cancel selected places'),
+      );
+      expect(confirmed, isTrue);
+    },
+  );
+
   testWidgets('CNB recheck keeps a partial cancellation preview visible', (
     tester,
   ) async {

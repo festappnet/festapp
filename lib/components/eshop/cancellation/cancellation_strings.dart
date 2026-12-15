@@ -624,6 +624,23 @@ abstract final class CancellationStrings {
       'Account not yet confirmed',
     ),
     'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
+    'noPolicyTitle': (
+      'Bez přiřazených storno podmínek',
+      'No cancellation policy assigned',
+    ),
+    'noPolicyPayment': (
+      'Případnou vratku můžete vyřídit v Platbách.',
+      'You can handle any refund in Payments.',
+    ),
+    'noPolicyEmail': (
+      'Pokud má objednávka kontaktní e-mail, odešle se oznámení o stornu.',
+      'A cancellation notice is sent if the order has a contact email.',
+    ),
+    'wholeOrdersCancellation': (
+      'Storno vybraných objednávek',
+      'Cancel selected orders',
+    ),
+    'cancelSelectedOrders': ('Potvrdit storno', 'Confirm cancellation'),
     'wholeCancellation': ('Storno celé objednávky', 'Cancel the entire order'),
     'settlementRevision': (
       'Úprava vypořádání storna',

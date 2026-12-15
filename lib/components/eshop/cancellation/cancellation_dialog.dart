@@ -96,8 +96,98 @@ class CancellationDialog extends StatefulWidget {
     return true;
   }
 
+  static Future<bool> reviewWithoutPolicy(
+    BuildContext context, {
+    required bool fullOrder,
+    required List<Widget> items,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) {
+          String t(String key) => CancellationStrings.text(dialog, key);
+          final theme = Theme.of(dialog);
+          final compact = MediaQuery.sizeOf(dialog).width < 520;
+          return AppAlertDialog(
+            key: const ValueKey('cancellation-without-policy'),
+            title: Text(
+              t(
+                !fullOrder
+                    ? 'selectedPlaces'
+                    : items.length == 1
+                    ? 'wholeCancellation'
+                    : 'wholeOrdersCancellation',
+              ),
+            ),
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 32,
+              vertical: 12,
+            ),
+            onClose: () => Navigator.pop(dialog, false),
+            scrollable: true,
+            content: SizedBox(
+              width: 570,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...items,
+                  const SizedBox(height: 12),
+                  _cancellationCard(
+                    dialog,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('noPolicyTitle'),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(t('noPolicyPayment')),
+                        if (fullOrder) ...[
+                          const SizedBox(height: 4),
+                          Text(t('noPolicyEmail')),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(t('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(
+                  t(fullOrder ? 'cancelSelectedOrders' : 'cancelPlaces'),
+                ),
+              ),
+            ],
+          );
+        },
+      ) ==
+      true;
+
   @override
   State<CancellationDialog> createState() => _CancellationDialogState();
+}
+
+Widget _cancellationCard(
+  BuildContext context, {
+  required Widget child,
+  bool error = false,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: error ? colors.errorContainer : colors.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: child,
+  );
 }
 
 class _CancellationDialogState extends State<CancellationDialog> {
@@ -958,14 +1048,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
     return Semantics(
       key: const ValueKey('cancellation-result'),
       liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: _previewFailed
-              ? colors.errorContainer
-              : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
-        ),
+      child: _cancellationCard(
+        context,
+        error: _previewFailed,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

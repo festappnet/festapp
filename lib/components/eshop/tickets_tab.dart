@@ -7,7 +7,6 @@ import 'package:fstapp/data_services/authorization_capabilities.dart';
 
 import 'package:fstapp/components/eshop/order_item_strings.dart';
 import 'package:fstapp/components/eshop/eshop_column_ids.dart';
-import 'package:fstapp/components/single_data_grid/data_grid_action_confirmation.dart';
 import 'package:fstapp/components/eshop/order_grid_filters.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
@@ -230,14 +229,19 @@ class _TicketsTabState extends State<TicketsTab> {
     selectedTickets = selectedTickets.where((ticket) => !processed.contains(ticket.id)).toList();
     if (selectedTickets.isEmpty) return;
 
-    var confirm = await DataGridActionConfirmation.show<TicketModel>(
-      context: context,
-      title: OrderItemStrings.cancelAction,
-      message: OrderItemStrings.cancelItemsConfirmationText,
-      items: selectedTickets,
-      itemsLabel: OrderItemStrings.itemsPlural,
-      confirmButtonText: OrderItemStrings.cancelAction,
-      groupBy: (ticket) => ticket.relatedOrder,
+    final confirm = await flow.reviewWithoutPolicy(
+      context,
+      fullOrder: false,
+      items: [
+        for (final ticket in selectedTickets)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(ticket.ticketSymbol ?? '#${ticket.id}'),
+            subtitle: ticket.relatedOrder?.orderSymbol == null
+                ? null
+                : Text(ticket.relatedOrder!.orderSymbol!),
+          ),
+      ],
     );
 
     if (confirm && mounted) {
