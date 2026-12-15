@@ -1,6 +1,7 @@
 import 'package:festapp_core/time.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
+import 'package:fstapp/components/eshop/cancellation/cancellation_dialog.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_model.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,44 @@ class _LocalPolicies extends CancellationApi {
   bool failLoad = false, failSave = false, conflict = false;
   DateTime? previewTime, simulationStart;
   CancellationData? simulationRules;
+  bool staleBackfill = false;
+  int applied = 0;
+
+  @override
+  Future<CancellationData> previewBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from,
+  ) async {
+    expect(profile, saved[unit]!['profile']);
+    expect(version, saved[unit]!['effectiveVersion']);
+    expect(from.hour, 0);
+    return {
+      'eligible': 3,
+      'needsReview': 1,
+      'skipped': 2,
+      'confirmation': 'reviewed',
+    };
+  }
+
+  @override
+  Future<CancellationData> applyBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from, {
+    required String evidence,
+    required String confirmation,
+  }) async {
+    expect(evidence, 'Clause 5');
+    expect(confirmation, 'reviewed');
+    if (staleBackfill) {
+      throw const PostgrestException(message: 'CANCELLATION_BACKFILL_CHANGED');
+    }
+    applied++;
+    return {'applied': 3, 'needsReview': 1};
+  }
 
   @override
   Future<CancellationData> policy(int unit, {String? profile}) async {
@@ -134,6 +173,225 @@ class _LocalPolicies extends CancellationApi {
   }
 }
 
+class _FormPolicies extends _LocalPolicies {
+  _FormPolicies() {
+    final base = travelPolicy();
+    const eventPolicy = {
+      'name': 'Silvestrovská pouť',
+      'scope': 'occasion',
+      'source': 'occasion',
+      'version': 1,
+    };
+    saved[1] = {
+      ...base,
+      'unit': 1,
+      'profile': '4f477091-21bb-4a2d-b83f-73e489243487',
+      'mode': 'inherit',
+      'current': eventPolicy,
+      'inherited': eventPolicy,
+      'inheritedRules': base['rules'],
+      'rules': null,
+      'effectiveRules': null,
+      'effectiveVersion': null,
+      'profiles': [],
+    };
+  }
+
+  @override
+  Future<CancellationData> policyContext(
+    int? unit,
+    int occasion, {
+    int? form,
+  }) async {
+    expect((unit, occasion, form), (1, 12, 521));
+    return saved[1]!;
+  }
+
+  @override
+  Future<CancellationData> publish(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules, {
+    int expectedDraft = 0,
+  }) async {
+    final published = await super.publish(
+      unit,
+      version,
+      effectiveAt,
+      rules,
+      expectedDraft: expectedDraft,
+    );
+    return saved[unit] = {
+      ...published,
+      'mode': 'disabled',
+      'current': {
+        'scope': 'disabled',
+        'source': 'form',
+        'version': version + 1,
+      },
+    };
+  }
+}
+
+class _LocalSettlement extends CancellationApi {
+  _LocalSettlement({
+    this.useFallback = false,
+    this.requiresReview = false,
+    this.skipEmail = false,
+  }) : super(
+         SupabaseClient(
+           'https://settlement.example.invalid',
+           'test',
+           authOptions: const AuthClientOptions(autoRefreshToken: false),
+         ),
+       );
+
+  final bool useFallback, requiresReview, skipEmail;
+  CancellationData? confirmed;
+  String? savedReviewFingerprint;
+  String? fingerprint;
+  int previews = 0;
+
+  @override
+  Future<CancellationData> preview(
+    int order,
+    CancellationData input, {
+    String? caseId,
+  }) async {
+    previews++;
+    final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
+    final fee =
+        num.tryParse(input['fee']?.toString() ?? '') ??
+        (useFallback ? 180 * (manualRate ?? 24.7) : 4500);
+    return {
+      'fingerprint': 'preview-$previews',
+      'status': requiresReview ? 'review' : 'calculated',
+      'full': input['tickets'] == null,
+      'ticketIds': input['tickets'] ?? [4, 5],
+      'days': 12,
+      'basis': 'net',
+      'reasons': {'withdrawal': 'bands'},
+      'reason': input['reason'],
+      if (!requiresReview) 'band': {'method': 'percent', 'value': 100},
+      'currency': 'CZK',
+      'prices': [
+        {'currency': 'CZK', 'gross': 5000, 'net': 4500, 'discount': 500},
+      ],
+      'balance': requiresReview ? null : 4500,
+      'collectionAmount': requiresReview || fee == 0 ? null : fee,
+      'collectionCurrency': 'CZK',
+      if (useFallback)
+        'fxConversions': [
+          {
+            'fromCurrency': 'EUR',
+            'fromAmount': 180,
+            'toCurrency': 'CZK',
+            'toAmount': fee,
+          },
+        ],
+      'collectionAccount': '1234/2010',
+      'calculationBasisAmount': 4500,
+      'confirmedFee': requiresReview ? null : fee,
+      'confirmedBalance': requiresReview ? null : fee,
+      'paid': 0,
+      'returned': 0,
+      'pending': 0,
+      'availableRefund': 0,
+      'automaticAllocation': true,
+      'dueOn': '2027-01-03',
+      if (manualRate != null)
+        'fx': {
+          'mode': 'manual',
+          'source': 'manual',
+          'rate': manualRate,
+          'units': 1,
+        }
+      else if (useFallback)
+        'fx': {
+          'mode': 'fallback',
+          'requestedOn': '2026-12-15',
+          'fixingOn': '2026-12-14',
+          'ageDays': 1,
+          'source': 'ČNB',
+          'units': 1,
+          'rate': 24.7,
+        },
+    };
+  }
+
+  @override
+  Future<void> checkFixing(String date) async {}
+
+  @override
+  Future<void> saveReview(
+    int order,
+    CancellationData input,
+    String fingerprint,
+  ) async {
+    savedReviewFingerprint = fingerprint;
+  }
+
+  @override
+  Future<CancellationData> confirm(
+    int order,
+    CancellationData input,
+    String fingerprint,
+    String command, {
+    String? caseId,
+  }) async {
+    confirmed = input;
+    this.fingerprint = fingerprint;
+    return {
+      if (skipEmail) 'email': {'state': 'skipped', 'reason': 'no_recipient'},
+      if (skipEmail) 'payment': {'amount': 4500},
+    };
+  }
+}
+
+Finder _settlement(String name) => find.byKey(ValueKey('cancellation-$name'));
+
+Future<void> _openSettlement(
+  WidgetTester tester,
+  _LocalSettlement api, {
+  required double width,
+  required double scale,
+  List<int>? tickets,
+}) async {
+  tester.view.physicalSize = Size(width, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => CancellationDialog.open(
+              context,
+              api: api,
+              order: 7848,
+              capabilities: const {
+                'canAdjust': true,
+                'reasons': {'withdrawal': 'bands'},
+              },
+              ticketIds: tickets,
+              orderLabel: '8P9H6V2R5P',
+            ),
+            child: const Text('Open cancellation'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await _tap(tester, find.text('Open cancellation'));
+}
+
 Finder _action(String name) => find.byKey(ValueKey('policy-$name'));
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
@@ -159,6 +417,8 @@ Future<void> _load(
   WidgetTester tester,
   _LocalPolicies api, {
   int unit = 1,
+  int? occasion,
+  int? form,
   double width = 960,
   double scale = 1,
   Future<void> Function(CancellationData)? onOpenForm,
@@ -177,6 +437,8 @@ Future<void> _load(
             key: UniqueKey(),
             api: api,
             unit: unit,
+            occasion: occasion,
+            form: form,
             onOpenForm: onOpenForm,
           ),
         ),
@@ -188,6 +450,144 @@ Future<void> _load(
 
 void main() {
   setUpAll(OccasionTimeContext.initializeTimeZones);
+
+  testWidgets(
+    'cancellation requires a fresh preview after editing at large text',
+    (tester) async {
+      final api = _LocalSettlement();
+      await _openSettlement(tester, api, width: 320, scale: 1.7, tickets: [4]);
+      final result = _settlement('result');
+      expect(result, findsOneWidget);
+      final appliedRule = tester.widget<Text>(_settlement('rule')).data!;
+      expect(appliedRule, contains('12 days before start'));
+      expect(appliedRule, contains('100% of the discounted price'));
+      expect(
+        find.descendant(of: result, matching: find.text('4500 CZK')),
+        findsWidgets,
+      );
+
+      expect(_settlement('breakdown'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _settlement('email'),
+          matching: find.textContaining('remains valid'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _settlement('email'),
+          matching: find.text('Please pay'),
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, find.text('Adjust settlement'));
+      final amount = _settlement('amount');
+      await tester.ensureVisible(amount);
+      await tester.enterText(amount, '1,234');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Adjust settlement'));
+      await _tap(tester, _settlement('check'));
+      expect(find.text('Enter a valid number.'), findsOneWidget);
+      expect(_settlement('confirm'), findsNothing);
+      await tester.ensureVisible(amount);
+      await tester.enterText(amount, '0');
+      await tester.pumpAndSettle();
+      expect(_settlement('confirm'), findsNothing);
+      expect(
+        find.descendant(of: result, matching: find.text('4500 CZK')),
+        findsNothing,
+      );
+
+      await _tap(tester, _settlement('check'));
+      expect(
+        find.descendant(of: result, matching: find.text('Settled')),
+        findsOneWidget,
+      );
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['tickets'], [4]);
+      expect(api.confirmed?['fee'], '0');
+      expect(api.confirmed?.containsKey('note'), isFalse);
+      expect(api.fingerprint, 'preview-2');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cancellation requires accepting the displayed fallback exchange rate',
+    (tester) async {
+      final api = _LocalSettlement(useFallback: true, skipEmail: true);
+      await _openSettlement(tester, api, width: 1000, scale: 1);
+      final confirm = _settlement('confirm');
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      expect(find.textContaining('12/14/2026'), findsWidgets);
+      await _tap(tester, find.byType(CheckboxListTile));
+      await _tap(tester, confirm);
+      expect(api.confirmed?['acceptFallback'], true);
+      expect(find.textContaining('Share the payment details'), findsOneWidget);
+      expect(api.fingerprint, 'preview-2');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'manual cancellation exchange rate requires a new preview and updates the payment formula',
+    (tester) async {
+      final api = _LocalSettlement(useFallback: true);
+      await _openSettlement(tester, api, width: 360, scale: 1.5);
+      await _tap(tester, _settlement('fx-edit'));
+      final input = _settlement('fx-rate');
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '20,0');
+      await tester.pumpAndSettle();
+      expect(_settlement('confirm'), findsNothing);
+      await _tap(tester, _settlement('check'));
+      final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
+      expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
+      expect(
+        find.descendant(of: _settlement('email'), matching: find.text(formula)),
+        findsOneWidget,
+      );
+      expect(find.byType(CheckboxListTile), findsNothing);
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['manualFxRate'], '20.0');
+      expect(api.confirmed?.containsKey('acceptFallback'), isFalse);
+      expect(api.fingerprint, 'preview-3');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('cancellation review can be saved without cancelling the order', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(requiresReview: true);
+    await _openSettlement(tester, api, width: 900, scale: 1);
+    expect(_settlement('rule'), findsOneWidget);
+    expect(find.text('Cancel and settle later'), findsOneWidget);
+    await _tap(tester, find.text('Save for review'));
+    expect(api.savedReviewFingerprint, 'preview-1');
+    expect(api.confirmed, isNull);
+  });
+
+  testWidgets('form policy can opt out of the visible event default', (
+    tester,
+  ) async {
+    final api = _FormPolicies();
+    await _load(tester, api, occasion: 12, form: 521, width: 360);
+    expect(_action('context-current'), findsOneWidget);
+    expect(find.textContaining('Silvestrovská pouť'), findsWidgets);
+    expect(_action('mode-inherit'), findsOneWidget);
+    expect(_action('mode-own'), findsOneWidget);
+    await _tap(tester, _action('mode-disabled'));
+    await _tap(tester, _action('reviewPublish'));
+    await _tap(tester, _action('publish'));
+    final published = api.publications[1]!;
+    expect(published['profileId'], api.saved[1]!['profile']);
+    expect(published['occasionId'], 12);
+    expect(published['formIds'], [521]);
+    expect(published['scope'], 'disabled');
+    expect(tester.takeException(), isNull);
+  });
 
   test('inclusive bands reject shared days and two open ends but preserve finite limits', () {
     final draft = PolicyDraft(travelPolicy()['rules']);
@@ -217,6 +617,35 @@ void main() {
     scope.formIds.add(9192);
     scope.setScope('unit');
     expect(scope.toJson(newPolicyProfile)['formIds'], isEmpty);
+  });
+
+  testWidgets('earlier bookings require evidence and a current preview', (
+    tester,
+  ) async {
+    final api = _LocalPolicies()..staleBackfill = true;
+    await _load(tester, api);
+    await _tap(tester, _action('backfill'));
+    final apply = _action('backfillApply');
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await _tap(tester, _action('backfillFrom'));
+    await _tap(tester, find.text('OK'));
+    await _tap(tester, _action('backfillPreview'));
+    expect(find.text('Bookings to update'), findsOneWidget);
+    expect(find.text('Of these, requiring manual review'), findsOneWidget);
+    expect(find.text('Skipped bookings'), findsOneWidget);
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(_action('backfillEvidence'), '  Clause 5  ');
+    await tester.pumpAndSettle();
+    await _tap(tester, apply);
+    expect(api.applied, 0);
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    expect(find.textContaining('The bookings have changed'), findsOneWidget);
+    api.staleBackfill = false;
+    await _tap(tester, _action('backfillPreview'));
+    await _tap(tester, apply);
+    expect(api.applied, 1);
+    expect(find.text('Bookings updated'), findsOneWidget);
+    expect(apply, findsNothing);
   });
 
   testWidgets(
@@ -258,10 +687,13 @@ void main() {
         expect(find.textContaining(text), findsWidgets);
       }
       expect(find.textContaining('9999'), findsNothing);
+      expect(_action('backfill'), findsOneWidget);
       await _tap(tester, _action('viewScheduled'));
+      expect(_action('backfill'), findsNothing);
       expect(find.textContaining('Future season'), findsWidgets);
       await _tap(tester, _action('viewDraft'));
       expect(find.textContaining('Draft season'), findsWidgets);
+      expect(_action('backfill'), findsNothing);
       await _tap(tester, _action('reviewPublish'));
       expect(
         find.textContaining('Future season → Draft season'),

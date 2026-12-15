@@ -124,7 +124,9 @@ class PolicyDraft {
       fields['scope'] == 'forms' ||
       fields['scope'] == 'disabled' && disableSelectedForms;
   bool get financeEnabled =>
-      fields['scope'] != 'disabled' && fields['simulationOnly'] != true;
+      fields['scope'] != 'disabled' &&
+      fields['scope'] != 'inherit' &&
+      fields['simulationOnly'] != true;
   String get scopeChoice => fields['scope'] == 'disabled'
       ? disableSelectedForms
             ? 'disabledForms'

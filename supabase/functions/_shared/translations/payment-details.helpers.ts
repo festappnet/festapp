@@ -10,6 +10,7 @@ export const bold = (text: string | number) => `<strong style="white-space: nowr
  */
 export interface PaymentDetailsOptions {
   accountNumber: string;
+  creditor?: string | null;
   variableSymbol: string;
   amount: string;
   iban?: string | null;
@@ -40,6 +41,9 @@ export const generatePaymentDetails = (options: PaymentDetailsOptions) => {
 
   const accountIsIban = isValidIban(accountNumber);
   const details = [];
+  if (options.creditor) {
+    details.push({ label: lang === 'cs' ? "Příjemce:" : "Recipient:", value: escapeEmailHtml(options.creditor) });
+  }
   if (!accountIsIban) {
     details.push({
       label: lang === 'cs' ? "Číslo účtu:" : "Account Number:",

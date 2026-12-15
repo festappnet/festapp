@@ -56,6 +56,7 @@ DECLARE
  v_fx jsonb; v_rate numeric:=1; v_status text:='calculated'; v_fixed numeric; v_fixing_on date;
  v_gross numeric; v_net numeric; v_paid numeric; v_returned numeric; v_pending numeric;
  v_fee numeric; v_balance numeric; v_surcharge numeric; v_breakdown jsonb;
+ v_conversions jsonb:='[]'; v_basis text:=p_rules->>'basis';
 BEGIN
  IF v_branch='zero' THEN v_band:='{"method":"zero"}';
  ELSIF v_branch='bands' AND p_effective_at<p_starts_at THEN
@@ -67,6 +68,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_lines||p_movements||p_surcharges) j
   WHERE j->>'currency' IS DISTINCT FROM v_currency)
   OR coalesce(p_rules->>'collectionCurrency',v_currency)<>v_currency
+  OR coalesce(p_rules->>'previousCurrency',v_currency)<>v_currency
   OR (v_band->>'method'='fixed' AND v_band->>'currency'<>v_currency) THEN
   IF nullif(p_frozen_fx,'null'::jsonb) IS NOT NULL THEN
    v_fx:=p_frozen_fx;
@@ -95,7 +97,14 @@ BEGIN
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'gross',gross,'net',net,'discount',gross-net)
   ORDER BY currency),'[]'::jsonb) INTO v_breakdown FROM sums;
- IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','fallback','contract','historical') THEN
+ IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','fallback','contract','historical','manual') THEN
+  IF v_fx IS NOT NULL THEN
+   SELECT coalesce(jsonb_agg(jsonb_build_object('fromCurrency',j->>'currency',
+     'fromAmount',(j->>v_basis)::numeric,'toCurrency',v_currency,
+     'toAmount',round(public.cancellation_fx_internal((j->>v_basis)::numeric,j->>'currency',v_currency,v_rate),2))
+     ORDER BY j->>'currency'),'[]'::jsonb) INTO v_conversions
+   FROM jsonb_array_elements(v_breakdown) j WHERE j->>'currency'<>v_currency;
+  END IF;
   SELECT coalesce(sum(public.cancellation_fx_internal((j->>'gross')::numeric,j->>'currency',v_currency,v_rate)),0),
    coalesce(sum(public.cancellation_fx_internal((j->>'net')::numeric,j->>'currency',v_currency,v_rate)),0)
    INTO v_gross,v_net FROM jsonb_array_elements(p_lines) j;
@@ -103,7 +112,7 @@ BEGIN
    round(coalesce(sum(amount) FILTER(WHERE kind='refund'),0),2),
    round(coalesce(sum(amount) FILTER(WHERE kind='pending'),0),2)
    INTO v_paid,v_returned,v_pending FROM (
-    SELECT coalesce((j->>'valuation')::numeric,public.cancellation_fx_internal((j->>'amount')::numeric,j->>'currency',v_currency,v_rate)) amount,j->>'kind' kind
+    SELECT coalesce(CASE WHEN j->>'valuationCurrency'=v_currency THEN (j->>'valuation')::numeric END,public.cancellation_fx_internal((j->>'amount')::numeric,j->>'currency',v_currency,v_rate)) amount,j->>'kind' kind
     FROM jsonb_array_elements(p_movements) j
    ) values_in_currency;
   SELECT coalesce(sum(public.cancellation_fx_internal((j->>'amount')::numeric,j->>'currency',v_currency,v_rate)),0)
@@ -121,6 +130,8 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('status',v_status,'days',v_days,'basis',p_rules->>'basis',
   'currency',v_currency,'band',v_band,'fx',v_fx,'prices',v_breakdown,'fee',v_fee,
+  'surchargeTotal',v_surcharge,'fxConversions',v_conversions,
+  'calculationBasisAmount',CASE WHEN p_rules->>'basis'='gross' THEN v_gross ELSE v_net END,
   'paid',v_paid,'returned',v_returned,'pending',v_pending,'balance',v_balance,
   'availableRefund',greatest(0,-v_balance-v_pending),
   'directionBlocked',coalesce(v_balance>0 AND v_pending>0,false),

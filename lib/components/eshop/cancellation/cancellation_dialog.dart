@@ -60,7 +60,10 @@ class CancellationDialog extends StatefulWidget {
 
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
+  final _adjustments = ExpansibleController();
   final _amount = TextEditingController();
+  final _manualFxRate = TextEditingController();
+  bool _editingFx = false;
   final _note = TextEditingController();
   final _allocationEvidence = TextEditingController();
   final _surcharge = TextEditingController();
@@ -82,6 +85,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   String? _command;
   bool _busy = false;
   bool _stale = true;
+  bool _previewFailed = false;
   bool _acceptFallback = false;
   bool _allocationConfirmed = false;
   bool _recalculate = false;
@@ -101,20 +105,29 @@ class _CancellationDialogState extends State<CancellationDialog> {
         .trim();
   }
 
-  String _result(CancellationData data) {
-    final balance = (data['confirmedBalance'] as num?);
+  String _direction(CancellationData data) {
+    final balance = data['confirmedBalance'] as num?;
     if (balance == null) {
       final fx = data['fx'] as Map?;
       if (fx?['mode'] == 'unpublished') return t('unpublishedRate');
-      return t(
-        data['status'] == 'waiting_rate' ? 'waitingRate' : 'reviewStatus',
-      );
+      return t(switch (data['status']) {
+        'waiting_rate' => 'waitingRate',
+        'review_allocation' => 'reviewAllocation',
+        'review_external' => 'reviewExternal',
+        _ => 'reviewStatus',
+      });
     }
     if (balance == 0) return t('even');
-    if (balance > 0) {
-      return '${t('customerDue')} ${_money(data['collectionAmount'] ?? balance, data['collectionAmount'] == null ? data['currency'] : data['collectionCurrency'])}';
+    if (data['directionBlocked'] == true) return t('blockedDue');
+    return t(balance > 0 ? 'customerDue' : 'refund');
+  }
+
+  String _resultAmount(CancellationData data) {
+    final balance = data['confirmedBalance'] as num;
+    if (balance > 0 && data['collectionAmount'] != null) {
+      return _money(data['collectionAmount'], data['collectionCurrency']);
     }
-    return '${t('refund')} ${_money(balance.abs(), data['currency'])}';
+    return _money(balance.abs(), data['currency']);
   }
 
   @override
@@ -134,6 +147,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
       }
       _adjust = input.containsKey('balance') ? 'balance' : 'fee';
       _amount.text = input[_adjust]?.toString() ?? '';
+      if (_canAdjust && input['manualFxRate'] != null) {
+        _manualFxRate.text = input['manualFxRate'].toString();
+        _editingFx = true;
+      }
       _note.text = input['note']?.toString() ?? '';
       if (input['surcharges'] case final List charges when charges.isNotEmpty) {
         final first = charges.first as Map;
@@ -149,8 +166,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   @override
   void dispose() {
+    _adjustments.dispose();
     for (final controller in [
       _amount,
+      _manualFxRate,
       _note,
       _allocationEvidence,
       _surcharge,
@@ -164,6 +183,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   void _edit() => setState(() {
     _stale = true;
+    _previewFailed = false;
     _command = null;
     _acceptFallback = false;
   });
@@ -175,6 +195,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
         ).hasMatch(raw.trim())
         ? null
         : t('number');
+  }
+
+  String? _validateFx(String? raw) {
+    final rate = (raw ?? '').trim().replaceAll(',', '.');
+    return RegExp(r'^\d{1,7}(\.\d{1,6})?$').hasMatch(rate) &&
+            num.parse(rate) > 0
+        ? null
+        : t('invalidFxRate');
   }
 
   String _wire(TextEditingController field) =>
@@ -197,6 +225,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       if (_amount.text.trim().isNotEmpty) _adjust: _wire(_amount),
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       if (_recalculate) 'recalculate': true,
+      if (_canAdjust && _editingFx) 'manualFxRate': _wire(_manualFxRate),
       if (_surcharge.text.trim().isNotEmpty)
         'surcharges': [
           {
@@ -209,10 +238,25 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   Future<void> _calculate({bool refreshRate = true}) async {
-    if (_busy || _form.currentState?.validate() == false) return;
+    if (_busy) return;
+    final invalid = _form.currentState?.validateGranularly();
+    if (invalid != null && invalid.isNotEmpty) {
+      final field = invalid.first;
+      if (field.widget.key != const ValueKey('cancellation-fx-rate')) {
+        _adjustments.expand();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted) {
+          Scrollable.ensureVisible(field.context, alignment: 0.3);
+        }
+      });
+      return;
+    }
     final input = _input();
     setState(() {
       _busy = true;
+      _stale = true;
+      _previewFailed = false;
       _acceptFallback = false;
     });
     final result = await ExceptionHandler.guard(
@@ -227,6 +271,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         final fx = first['fx'] as Map?;
         if (refreshRate &&
             fx?['requestedOn'] is String &&
+            fx?['mode'] != 'manual' &&
             fx?['mode'] != 'exact' &&
             fx?['mode'] != 'unpublished') {
           try {
@@ -242,11 +287,16 @@ class _CancellationDialogState extends State<CancellationDialog> {
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _previewFailed = result == null;
       if (result != null) {
         _preview = result;
         _stale = false;
         _command = null;
         _frozenInput = input;
+        if (result['fx'] == null) {
+          _manualFxRate.clear();
+          _editingFx = false;
+        }
         if (_surcharge.text.isEmpty) {
           _surchargeCurrency = result['currency'] as String;
         }
@@ -285,28 +335,37 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final command = _command ??= ClientCommandIdentity.newCommandId();
     setState(() => _busy = true);
     var changed = false;
-    final confirmed = await ExceptionHandler.guard(
+    final confirmed = await ExceptionHandler.guard<CancellationData?>(
       context,
       showAsDialog: true,
       futureFunction: () async {
         try {
-          await widget.api.confirm(
+          return await widget.api.confirm(
             widget.order,
             request,
             preview['fingerprint'] as String,
             command,
             caseId: widget.caseId,
           );
-          return true;
         } on PostgrestException catch (error) {
           if (error.message != 'CANCELLATION_PREVIEW_CHANGED') rethrow;
           changed = true;
-          return false;
+          return null;
         }
       },
     );
     if (!mounted) return;
-    if (confirmed == true) {
+    if (confirmed != null) {
+      final email = confirmed['email'];
+      if (email is Map && email['reason'] == 'no_recipient') {
+        final message = t(
+          confirmed['payment'] is Map
+              ? 'emailNoRecipientSharePayment'
+              : 'emailNoRecipient',
+        );
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(message)));
+      }
       Navigator.pop(context, true);
       return;
     }
@@ -341,43 +400,411 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   Widget _label(String key, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Text('${t(key)}  $value'),
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          Text(t(key), style: Theme.of(context).textTheme.bodyMedium),
+          Text(value, style: Theme.of(context).textTheme.titleSmall),
+        ],
+      ),
+    ),
   );
 
-  Widget _breakdown(CancellationData preview) {
-    final fx = preview['fx'] as Map?;
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(bottom: 8),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      title: Text(t('breakdown')),
-      children: [
-        _label('days', preview['days'].toString()),
-        if (preview['basis'] case final String basis) _label('basis', t(basis)),
-        for (final price in (preview['prices'] as List? ?? []).cast<Map>()) ...[
-          _label('gross', _money(price['gross'], price['currency'])),
-          _label('discount', _money(price['discount'], price['currency'])),
-          _label('net', _money(price['net'], price['currency'])),
-        ],
-        _label('fee', _money(preview['confirmedFee'])),
-        _label('paid', _money(preview['paid'])),
-        _label('returned', _money(preview['returned'])),
-        _label('pending', _money(preview['pending'])),
-        _label('available', _money(preview['availableRefund'])),
-        if (preview['balance'] != preview['confirmedBalance'])
-          _label('proposal', _money(preview['balance'])),
-        if (fx != null) ...[
-          _label('requestedFixing', _date(fx['requestedOn'])),
-          if (fx['fixingOn'] != null) ...[
-            _label('usedFixing', _date(fx['fixingOn'])),
-            _label('age', '${fx['ageDays']}'),
-            _label(
-              'rate',
-              '${_money(fx['rate'], 'CZK')} / ${fx['units']} EUR · ${fx['source']}',
-            ),
+  String? _adjustment(CancellationData preview) {
+    if (preview['confirmedFee'] == null) return null;
+    if (_amount.text.trim().isNotEmpty &&
+        preview['confirmedFee'] != preview['fee']) {
+      return 'customAmount';
+    }
+    if (widget.caseId != null &&
+        !_recalculate &&
+        preview['confirmedFee'] != preview['fee'])
+      return 'previousFee';
+    return null;
+  }
+
+  String _rule(CancellationData preview, {bool customer = false}) {
+    final band = preview['band'] as Map?;
+    final branch = (preview['reasons'] as Map?)?[preview['reason'] ?? _reason];
+    final days = preview['days'] as int?;
+    final adjustment = _adjustment(preview);
+    if (customer && adjustment != null) return t('individualFee');
+    final surcharge = preview['surchargeTotal'] as num?;
+    final rate = switch (band?['method']) {
+      'percent' =>
+        '${formatExactDisplayNumber(band!['value'].toString(), locale: _locale)}${t(preview['basis'] == 'gross' ? 'grossRate' : 'netRate')}',
+      'fixed' =>
+        '${_money(band!['value'], band['currency'])} ${t(band['per'] == 'ticket' ? 'ticketRate' : 'orderRate')}',
+      'zero' => t('noBaseFee'),
+      'review' => t('reviewDay'),
+      _ when branch == 'bands' => t('reviewGap'),
+      _ when preview['band'] == null && preview['status'] != 'calculated' => t(
+        'reviewReason',
+      ),
+      _ => '',
+    };
+    if (customer) {
+      final method = band?['method'];
+      if (method != 'percent' && method != 'fixed' && method != 'zero')
+        return '';
+      return CancellationStrings.customerPolicy(
+        context,
+        days: band?['from'] == null ? null : days,
+        rate: method == 'zero' ? null : rate,
+        surcharge: surcharge != null && surcharge > 0
+            ? _money(surcharge)
+            : null,
+      );
+    }
+    return [
+      if (days != null) CancellationStrings.timing(context, days),
+      if (adjustment != null) t(adjustment),
+      if (rate.isNotEmpty && adjustment == null) rate,
+      if (rate.isNotEmpty && adjustment != null) '${t('policyRate')} - $rate',
+      if (adjustment == null && surcharge != null && surcharge > 0)
+        '${t('withSurcharge')} ${_money(surcharge)}'
+      else if (adjustment == null &&
+          surcharge == null &&
+          (preview['surcharges'] as List? ?? []).isNotEmpty)
+        t('withSurcharge'),
+    ].join(' · ');
+  }
+
+  Widget _summary(CancellationData? preview) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final balance = preview?['confirmedBalance'] as num?;
+    final rule = _stale || preview == null ? '' : _rule(preview);
+    return Semantics(
+      key: const ValueKey('cancellation-result'),
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: _previewFailed
+              ? colors.errorContainer
+              : colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_stale || preview == null)
+              Text(
+                t(
+                  _busy
+                      ? 'calculating'
+                      : _previewFailed
+                      ? 'loadError'
+                      : 'stalePreview',
+                ),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: _previewFailed
+                      ? colors.onErrorContainer
+                      : colors.onSurface,
+                ),
+              )
+            else ...[
+              Text(_direction(preview), style: theme.textTheme.titleMedium),
+              if (balance != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _resultAmount(preview),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.primary,
+                  ),
+                ),
+              ],
+              if (rule.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(rule, key: const ValueKey('cancellation-rule')),
+              ],
+              const Divider(height: 20),
+            ],
+            if (preview != null &&
+                preview['fx'] != null &&
+                (!_stale || _editingFx))
+              _exchangeRate(preview),
+            if (!_stale && preview != null) ...[
+              _breakdown(preview),
+              if (preview['invoiceReview'] == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    t('invoiceReview'),
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                ),
+              if (balance == null && widget.caseId == null) ...[
+                const SizedBox(height: 8),
+                Text(t('deferHelp')),
+              ],
+            ],
           ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _conversionRows(
+    CancellationData preview, {
+    bool customer = false,
+  }) {
+    final fx = preview['fx'] as Map;
+    final mode = fx['mode'];
+    final units = fx['units'] ?? 1;
+    final conversions = (preview['fxConversions'] as List? ?? []).cast<Map>();
+    final balance = preview['confirmedBalance'] as num?;
+    final theme = Theme.of(context);
+
+    Widget formula(
+      String key,
+      Object? from,
+      Object? source,
+      Object? to,
+      Object? target,
+    ) {
+      final rate = formatExactDisplayNumber(
+        fx['rate'].toString(),
+        locale: _locale,
+      );
+      final factor = units == 1 ? rate : '($rate ÷ $units)';
+      final operator = source == 'EUR' ? '×' : '÷';
+      return Text(
+        '${_money(from, source)} $operator $factor = ${_money(to, target)}',
+        key: ValueKey(customer ? 'email-$key' : key),
+        style: theme.textTheme.titleMedium,
+      );
+    }
+
+    return [
+      _label(
+        mode == 'manual' ? 'manualFx' : 'rate',
+        '$units EUR = ${_money(fx['rate'], 'CZK')}',
+      ),
+      if (conversions.isNotEmpty) ...[
+        Text(t('convertedBasis')),
+        for (final (index, row) in conversions.indexed)
+          formula(
+            'cancellation-fx-base-$index',
+            row['fromAmount'],
+            row['fromCurrency'],
+            row['toAmount'],
+            row['toCurrency'],
+          ),
+      ],
+      if (balance != null &&
+          balance > 0 &&
+          preview['collectionAmount'] != null &&
+          preview['collectionCurrency'] != null &&
+          preview['collectionCurrency'] != preview['currency']) ...[
+        Text(t('convertedPayment')),
+        formula(
+          'cancellation-fx-collection',
+          balance,
+          preview['currency'],
+          preview['collectionAmount'],
+          preview['collectionCurrency'],
+        ),
+      ],
+    ];
+  }
+
+  Widget _exchangeRate(CancellationData preview) {
+    final theme = Theme.of(context);
+    final fx = preview['fx'] as Map;
+    final mode = fx['mode'];
+    final usable =
+        !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
+    return Column(
+      key: const ValueKey('cancellation-fx'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!_stale) ...[
+          if (usable) ...[
+            ..._conversionRows(preview),
+            if (mode != 'manual' && fx['source'] != null)
+              Text(fx['source'].toString()),
+          ],
+          if (mode != 'manual' && fx['requestedOn'] != null)
+            _label('requestedFixing', _date(fx['requestedOn'])),
+          if (usable && fx['fixingOn'] != null) ...[
+            _label('usedFixing', _date(fx['fixingOn'])),
+            if (fx['ageDays'] != null) _label('age', '${fx['ageDays']}'),
+          ],
+          if (mode == 'fallback' && preview['status'] == 'calculated')
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _acceptFallback,
+                title: Text(t('acceptFixing')),
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _acceptFallback = value == true;
+                        _command = null;
+                      }),
+              ),
+            ),
         ],
+        if (_canAdjust && _editingFx) ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const ValueKey('cancellation-fx-rate'),
+            controller: _manualFxRate,
+            enabled: !_busy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: t('fixedRate'),
+              border: const OutlineInputBorder(),
+              errorMaxLines: 6,
+            ),
+            validator: _validateFx,
+            onChanged: (_) => _edit(),
+          ),
+          const SizedBox(height: 4),
+          Text(t('manualFxHint'), style: theme.textTheme.bodyMedium),
+        ],
+        Wrap(
+          spacing: 8,
+          children: [
+            if (_canAdjust && !_editingFx)
+              OutlinedButton(
+                key: const ValueKey('cancellation-fx-edit'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _editingFx = true;
+                        _edit();
+                      },
+                child: Text(t('editFx')),
+              ),
+            if (_canAdjust && _editingFx)
+              TextButton(
+                key: const ValueKey('cancellation-fx-reset'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _manualFxRate.clear();
+                        _editingFx = false;
+                        _edit();
+                      },
+                child: Text(
+                  t(
+                    widget.caseId != null && !_recalculate
+                        ? 'resetFrozenFx'
+                        : 'resetFx',
+                  ),
+                ),
+              ),
+            if (!_stale &&
+                const {'missing', 'fallback', 'unpublished'}.contains(mode))
+              TextButton(
+                onPressed: _busy ? null : _calculate,
+                child: Text(t('tryRate')),
+              ),
+          ],
+        ),
+        const Divider(height: 20),
+      ],
+    );
+  }
+
+  Widget _breakdown(CancellationData preview) {
+    final balance = preview['confirmedBalance'] as num?;
+    final prices = (preview['prices'] as List? ?? []).cast<Map>();
+    final band = preview['band'] as Map?;
+    final basis = preview['basis'] == 'gross' ? 'gross' : 'net';
+    final tickets = preview['ticketIds'] as List? ?? widget.ticketIds;
+    final pending = (preview['pending'] as num? ?? 0) > 0;
+    final adjusted = _adjustment(preview) != null;
+    final surcharge = preview['surchargeTotal'] as num?;
+    final basisAmount = preview['calculationBasisAmount'];
+    final basisLabel = basisAmount != null
+        ? _money(basisAmount)
+        : prices.length == 1
+        ? _money(prices.single[basis], prices.single['currency'])
+        : null;
+    return Column(
+      key: const ValueKey('cancellation-breakdown'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(t('breakdown'), style: Theme.of(context).textTheme.titleSmall),
+        for (final price in prices) ...[
+          if ((price['discount'] as num? ?? 0) != 0) ...[
+            _label('gross', _money(price['gross'], price['currency'])),
+            _label(
+              'discount',
+              '− ${_money(price['discount'], price['currency'])}',
+            ),
+            _label('net', _money(price['net'], price['currency'])),
+          ] else if (prices.length > 1 ||
+              band?['method'] != 'percent' ||
+              price['currency'] != preview['currency'])
+            _label('price', _money(price[basis], price['currency'])),
+        ],
+        if (band?['method'] == 'percent' && basisLabel != null)
+          _label(
+            'feeBasis',
+            '$basisLabel × ${formatExactDisplayNumber(band!['value'].toString(), locale: _locale)}${t('percentSign')}',
+          ),
+        if (band?['method'] == 'fixed' &&
+            band?['per'] == 'ticket' &&
+            tickets != null)
+          _label(
+            'feeBasis',
+            '${_money(band!['value'], band['currency'])} × ${tickets.length}',
+          ),
+        if (surcharge != null && surcharge > 0)
+          _label('surcharge', '+ ${_money(surcharge)}')
+        else if (surcharge == null)
+          for (final charge
+              in (preview['surcharges'] as List? ?? []).cast<Map>())
+            _label(
+              'surcharge',
+              '+ ${_money(charge['amount'], charge['currency'])}',
+            ),
+        if (adjusted && preview['fee'] != null)
+          _label('policyFee', _money(preview['fee'])),
+        if (balance != null)
+          _label(
+            adjusted ? 'adjustedFee' : 'fee',
+            _money(preview['confirmedFee']),
+          ),
+        if (preview['paid'] != null)
+          _label(
+            'paid',
+            preview['paid'] == 0 ? _money(0) : '− ${_money(preview['paid'])}',
+          ),
+        if ((preview['returned'] as num? ?? 0) > 0)
+          _label('returned', '+ ${_money(preview['returned'])}'),
+        if (balance != null) ...[
+          const Divider(height: 12),
+          _label(
+            'difference',
+            '${balance < 0 ? '− ' : ''}${_money(balance.abs())}',
+          ),
+          if (preview['balance'] case final num original
+              when original != balance)
+            _label(
+              'proposal',
+              original == 0
+                  ? t('even')
+                  : '${t(original > 0 ? 'customerDue' : 'refund')} ${_money(original.abs())}',
+            ),
+        ],
+        if (pending) _label('pending', _money(preview['pending'])),
+        if (pending && balance != null && balance < 0)
+          _label('available', _money(preview['availableRefund'])),
+        if (preview['policyVersion'] != null)
+          _label('policyVersion', preview['policyVersion'].toString()),
       ],
     );
   }
@@ -389,7 +816,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final allocate =
         preview['automaticAllocation'] != true && movements.isNotEmpty;
     return ExpansionTile(
+      key: const ValueKey('cancellation-adjust'),
+      controller: _adjustments,
+      expansionAnimationStyle: AnimationStyle.noAnimation,
       title: Text(t('adjust')),
+      initiallyExpanded:
+          _amount.text.isNotEmpty ||
+          _surcharge.text.isNotEmpty ||
+          preview['status'] == 'review_allocation',
+      childrenPadding: const EdgeInsets.only(bottom: 12),
       tilePadding: EdgeInsets.zero,
       maintainState: true,
       children: [
@@ -446,7 +881,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _recalculate,
-            title: Text(t('check')),
+            title: Text(t('revisionRecalculate')),
             onChanged: _busy
                 ? null
                 : (value) {
@@ -457,7 +892,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
         DropdownButtonFormField<String>(
           initialValue: _adjust,
           isExpanded: true,
-          decoration: InputDecoration(labelText: t('adjust')),
+          decoration: InputDecoration(
+            labelText: t('adjustField'),
+            border: const OutlineInputBorder(),
+          ),
           items: [
             DropdownMenuItem(
               value: 'fee',
@@ -465,27 +903,53 @@ class _CancellationDialogState extends State<CancellationDialog> {
             ),
             DropdownMenuItem(
               value: 'balance',
-              child: Text(t('balanceEdit'), overflow: TextOverflow.ellipsis),
+              child: Text(t('adjustBalance'), overflow: TextOverflow.ellipsis),
             ),
           ],
           onChanged: _busy
               ? null
               : (value) {
-                  _adjust = value!;
+                  if (value == null || value == _adjust) return;
+                  _adjust = value;
+                  _amount.clear();
                   _edit();
                 },
         ),
+        const SizedBox(height: 12),
         TextFormField(
+          key: const ValueKey('cancellation-amount'),
           controller: _amount,
           enabled: !_busy,
           keyboardType: const TextInputType.numberWithOptions(
             decimal: true,
             signed: true,
           ),
-          decoration: InputDecoration(labelText: '${t('value')} ($currency)'),
+          decoration: InputDecoration(
+            labelText: t(_adjust == 'fee' ? 'fee' : 'adjustBalance'),
+            suffixText: currency,
+            border: const OutlineInputBorder(),
+            helperText: _adjust == 'balance' ? t('amountHelp') : null,
+            helperMaxLines: 5,
+          ),
           validator: (value) => _price(value, signed: _adjust == 'balance'),
           onChanged: (_) => _edit(),
         ),
+        if (_amount.text.isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              key: const ValueKey('cancellation-reset'),
+              icon: const Icon(Icons.restore),
+              label: Text(t('resetAmount')),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      _amount.clear();
+                      _edit();
+                      _calculate();
+                    },
+            ),
+          ),
         TextFormField(
           controller: _note,
           enabled: !_busy,
@@ -493,39 +957,28 @@ class _CancellationDialogState extends State<CancellationDialog> {
           decoration: InputDecoration(labelText: t('note')),
           onChanged: (_) => _edit(),
         ),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _surcharge,
-                enabled: !_busy,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(labelText: t('surcharge')),
-                validator: _price,
-                onChanged: (_) => _edit(),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 92,
-              child: DropdownButtonFormField<String>(
-                initialValue: _surchargeCurrency,
-                decoration: InputDecoration(labelText: t('currency')),
-                items: const [
-                  DropdownMenuItem(value: 'CZK', child: Text('CZK')),
-                  DropdownMenuItem(value: 'EUR', child: Text('EUR')),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) {
-                        _surchargeCurrency = value!;
-                        _edit();
-                      },
-              ),
-            ),
+        TextFormField(
+          controller: _surcharge,
+          enabled: !_busy,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: t('surcharge')),
+          validator: _price,
+          onChanged: (_) => _edit(),
+        ),
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _surchargeCurrency,
+          decoration: InputDecoration(labelText: t('currency')),
+          items: const [
+            DropdownMenuItem(value: 'CZK', child: Text('CZK')),
+            DropdownMenuItem(value: 'EUR', child: Text('EUR')),
           ],
+          onChanged: _busy
+              ? null
+              : (value) {
+                  _surchargeCurrency = value!;
+                  _edit();
+                },
         ),
         if (_surcharge.text.isNotEmpty)
           TextFormField(
@@ -542,36 +995,121 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   Widget _email(CancellationData preview) {
-    final balance = preview['confirmedBalance'];
+    final theme = Theme.of(context);
+    final balance = preview['confirmedBalance'] as num?;
+    final blocked = preview['directionBlocked'] == true;
+    final invoiceReview = preview['invoiceReview'] == true;
+    final account = (preview['collectionAccount'] as String?)?.trim();
+    final request = balance != null && balance > 0 && !blocked;
+    final canCollect =
+        request &&
+        !invoiceReview &&
+        preview['collectionAmount'] != null &&
+        account != null &&
+        account.isNotEmpty;
     final showSettlement =
         balance != null &&
-        !(balance == 0 &&
-            preview['confirmedFee'] == 0 &&
-            preview['paid'] == 0 &&
-            preview['returned'] == 0 &&
-            preview['pending'] == 0);
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: Text(t('email')),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        (balance != 0 ||
+            [
+              'confirmedFee',
+              'paid',
+              'returned',
+              'pending',
+            ].any((key) => (preview[key] ?? 0) != 0));
+    final rule = _rule(preview, customer: true);
+    final band = preview['band'] as Map?;
+    final basis = preview['calculationBasisAmount'];
+    return Column(
+      key: const ValueKey('cancellation-email'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 16),
+        Text(t('email'), style: theme.textTheme.titleMedium),
+        Text(t('notifyCustomer'), style: theme.textTheme.bodyMedium),
+        if (canCollect)
+          Text(t('paymentReference'), style: theme.textTheme.bodyMedium),
+        if (request && !canCollect && !invoiceReview)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              t(
+                preview['collectionAmount'] == null
+                    ? 'emailNoAmount'
+                    : 'emailNoAccount',
+              ),
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+        if (balance != null &&
+            balance < 0 &&
+            (preview['availableRefund'] ?? -balance) > 0)
+          Text(t('refundHelp')),
+        const Divider(height: 20),
         if (preview['full'] != true) ...[
-          _label('count', '${(preview['ticketIds'] as List).length}'),
+          _label(
+            'count',
+            '${(preview['ticketIds'] as List? ?? widget.ticketIds ?? []).length}',
+          ),
           Text(t('emailPartial')),
         ] else
           Text(t('emailCancelled')),
-        if (showSettlement)
-          if (preview['directionBlocked'] == true)
+        if (showSettlement) ...[
+          if (rule.isNotEmpty) Text(rule),
+          if (preview['showBreakdown'] == true)
+            for (final price
+                in (preview['prices'] as List? ?? []).cast<Map>()) ...[
+              if ((price['discount'] as num? ?? 0) != 0) ...[
+                _label('gross', _money(price['gross'], price['currency'])),
+                _label(
+                  'discount',
+                  '− ${_money(price['discount'], price['currency'])}',
+                ),
+              ],
+              _label('net', _money(price['net'], price['currency'])),
+            ],
+          if ((preview['fx'] as Map?)?['rate'] != null)
+            ..._conversionRows(preview, customer: true),
+          if (band?['method'] == 'percent' &&
+              preview['fee'] == preview['confirmedFee'] &&
+              basis != null)
+            _label(
+              'feeBasis',
+              '${_money(basis)} × ${formatExactDisplayNumber(band!['value'].toString(), locale: _locale)}${t('percentSign')}',
+            ),
+          if (preview['confirmedFee'] != null)
+            Text(
+              CancellationStrings.settlementExplanation(
+                context,
+                _money(preview['confirmedFee']),
+                _money(preview['paid']),
+                (preview['returned'] as num? ?? 0) > 0
+                    ? _money(preview['returned'])
+                    : null,
+              ),
+            ),
+          const SizedBox(height: 8),
+          if (blocked)
             Text(t('emailPending'))
-          else ...[
-            Text(_result(preview)),
-            if (balance != 0) _label('due', _date(preview['dueOn'])),
-            if (preview['collectionAmount'] != null)
-              if (preview['collectionAccount'] != null)
-                _label('emailAccount', preview['collectionAccount'] as String)
-              else
-                Text(t('emailNoAccount')),
+          else if (balance < 0) ...[
+            _label('plannedRefund', _resultAmount(preview)),
+            if (preview['dueOn'] != null)
+              _label('refundBy', _date(preview['dueOn'])),
+            if ((preview['pending'] ?? 0) > 0)
+              _label('pending', _money(preview['pending'])),
+          ] else if (balance == 0)
+            Text(t('emailEven'))
+          else if (canCollect) ...[
+            _label('emailRequest', _resultAmount(preview)),
+            if (preview['dueOn'] != null)
+              _label('due', _date(preview['dueOn'])),
+            _label('emailAccount', account),
+          ] else ...[
+            _label('amountDue', _money(balance)),
+            Text(t(invoiceReview ? 'emailInvoiceReview' : 'emailWait')),
           ],
+        ],
       ],
     );
   }
@@ -583,21 +1121,45 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final fallback =
         preview?['status'] == 'calculated' && fx?['mode'] == 'fallback';
     final close = _busy ? null : () => Navigator.pop(context, false);
+    final full = preview?['full'] as bool? ?? widget.ticketIds == null;
+    final count = (preview?['ticketIds'] as List? ?? widget.ticketIds)?.length;
     final confirmLabel = widget.caseId != null
         ? 'saveRevision'
-        : preview?['status'] == 'calculated'
-        ? 'confirm'
-        : 'defer';
+        : preview?['status'] != 'calculated'
+        ? 'defer'
+        : full
+        ? 'cancelBooking'
+        : 'cancelPlaces';
+    final media = MediaQuery.of(context);
+    final compact = media.size.width < 520;
+    final inlineActions =
+        media.size.height - media.viewInsets.bottom < 420 ||
+        media.textScaler.scale(16) > 24;
+    final actions = [
+      TextButton(onPressed: close, child: Text(t('cancel'))),
+      if (_stale || preview == null)
+        FilledButton(
+          key: const ValueKey('cancellation-check'),
+          onPressed: _busy ? null : _calculate,
+          child: Text(t('check')),
+        )
+      else
+        FilledButton(
+          key: const ValueKey('cancellation-confirm'),
+          onPressed: _busy || (fallback && !_acceptFallback) ? null : _confirm,
+          child: Text(t(confirmLabel), textAlign: TextAlign.center),
+        ),
+    ];
     return PopScope(
       canPop: !_busy,
       child: AppAlertDialog(
-        title: Text(
-          widget.orderLabel == null
-              ? t('settlement')
-              : '${t('settlement')} · ${widget.orderLabel}',
-        ),
+        title: Text(t('settlement'), textAlign: TextAlign.start),
         onClose: close,
         dismissible: !_busy,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 32,
+          vertical: 12,
+        ),
         scrollable: true,
         content: SizedBox(
           width: 570,
@@ -607,11 +1169,40 @@ class _CancellationDialogState extends State<CancellationDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      widget.orderLabel ?? '#${widget.order}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      [
+                        t(full ? 'wholeBooking' : 'selectedPlaces'),
+                        if (count != null)
+                          CancellationStrings.places(context, count),
+                      ].join(' · '),
+                      key: const ValueKey('cancellation-scope'),
+                    ),
+                  ],
+                ),
                 if (widget.caseId == null) ...[
+                  const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: _reason,
                     isExpanded: true,
-                    decoration: InputDecoration(labelText: t('reason')),
+                    isDense: false,
+                    itemHeight: null,
+                    decoration: InputDecoration(
+                      labelText: t('reason'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
                     items: _reasons
                         .map(
                           (key) => DropdownMenuItem(
@@ -623,7 +1214,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
                                 labels:
                                     widget.capabilities['reasonLabels'] as Map?,
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         )
@@ -644,76 +1234,36 @@ class _CancellationDialogState extends State<CancellationDialog> {
                     onTap: _busy ? null : _pickEffective,
                     trailing: const Icon(Icons.calendar_today_outlined),
                   ),
-                ],
-                if (_busy) const LinearProgressIndicator(),
-                if (_changedReview) Text(t('updated')),
-                if (preview != null) ...[
+                ] else
                   const SizedBox(height: 12),
-                  Semantics(
-                    liveRegion: true,
+                if (_busy) const LinearProgressIndicator(),
+                if (_changedReview && !_stale)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      _result(preview),
-                      style: Theme.of(context).textTheme.titleLarge,
+                      t('updated'),
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                  _breakdown(preview),
+                _summary(preview),
+                if (preview != null) ...[
                   if (_canAdjust) _editMoney(preview),
-                  _email(preview),
-                  if (fallback) ...[
-                    _label('requestedFixing', _date(fx!['requestedOn'])),
-                    _label('usedFixing', _date(fx['fixingOn'])),
-                    _label('age', '${fx['ageDays']}'),
-                    _label(
-                      'rate',
-                      '${_money(fx['rate'], 'CZK')} / ${fx['units']} EUR',
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _acceptFallback,
-                      title: Text(t('acceptFixing')),
-                      onChanged: _busy || _stale
-                          ? null
-                          : (value) => setState(() {
-                              _acceptFallback = value == true;
-                              _command = null;
-                            }),
-                    ),
+                  if (!_stale) ...[
+                    _email(preview),
+                    if (widget.caseId == null &&
+                        preview['status'] != 'calculated')
+                      OutlinedButton(
+                        onPressed: _busy ? null : _saveReview,
+                        child: Text(t('saveReview')),
+                      ),
                   ],
                 ],
+                if (inlineActions) AppDialogActions(actions: actions),
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(onPressed: close, child: Text(t('cancel'))),
-          if (_stale || preview == null)
-            FilledButton(
-              onPressed: _busy ? null : _calculate,
-              child: Text(t('check')),
-            )
-          else ...[
-            if (widget.caseId == null && preview['status'] != 'calculated')
-              TextButton(
-                onPressed: _busy ? null : _saveReview,
-                child: Text(t('saveReview')),
-              ),
-            if (const {
-              'missing',
-              'fallback',
-              'unpublished',
-            }.contains(fx?['mode']))
-              TextButton(
-                onPressed: _busy ? null : _calculate,
-                child: Text(t('tryRate')),
-              ),
-            FilledButton(
-              onPressed: _busy || (fallback && !_acceptFallback)
-                  ? null
-                  : _confirm,
-              child: Text(t(confirmLabel)),
-            ),
-          ],
-        ],
+        actions: inlineActions ? null : actions,
       ),
     );
   }

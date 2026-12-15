@@ -45,7 +45,7 @@ BEGIN
  facts:=public.cancellation_movements_internal(c.order_id,c.id,
   coalesce((r.calculation->>'automaticAllocation')::boolean,false),'{}');
  WITH m AS (
-  SELECT j->>'kind' kind,coalesce((j->>'valuation')::numeric,public.cancellation_fx_internal((j->>'amount')::numeric,j->>'currency',target,rate)) amount
+  SELECT j->>'kind' kind,coalesce(CASE WHEN j->>'valuationCurrency'=target THEN (j->>'valuation')::numeric END,public.cancellation_fx_internal((j->>'amount')::numeric,j->>'currency',target,rate)) amount
   FROM jsonb_array_elements(facts->'movements') j
  )
  SELECT round(coalesce(sum(amount) FILTER(WHERE kind='income'),0),2),
