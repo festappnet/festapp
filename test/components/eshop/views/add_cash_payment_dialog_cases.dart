@@ -298,6 +298,7 @@ void main() {
     PaymentOperationSubmit? preview,
     PaymentOperationSubmit? instructions,
     Map<String, dynamic>? pending,
+    String? cancellationCase,
   }) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
@@ -316,6 +317,7 @@ void main() {
             onSubmit: submit,
             onBankInstructions: instructions,
             initialPendingPayload: pending,
+            cancellationCase: cancellationCase,
             onPreview:
                 preview ??
                 (_) async => {
@@ -796,44 +798,47 @@ void main() {
     'reopened bank request preserves original RF and pending status without dispatch',
     (tester) async {
       var calls = 0;
-      await operation(
-        tester,
-        refund: true,
-        context: const PaymentOperationContext(
-          available: '700',
-          pending: '300',
-          currency: 'EUR',
-          requests: [
-            {
-              'id': 'request-1',
+      const context = PaymentOperationContext(
+        available: '700',
+        pending: '300',
+        currency: 'EUR',
+        requests: [
+          {
+            'id': 'request-1',
+            'cancellationCase': 'first-case',
+            'method': 'bank',
+            'verification': 'bank_event',
+            'purpose': 'bank_refund_instruction',
+            'instructionAllowed': true,
+            'sourceMethod': 'bank',
+            'sourceOrderId': 9,
+            'status': 'pending',
+            'canReopen': true,
+            'canCancel': true,
+            'amount': '300.00',
+            'instructions': {
               'method': 'bank',
               'verification': 'bank_event',
               'purpose': 'bank_refund_instruction',
-              'instructionAllowed': true,
+              'allowed': true,
               'sourceMethod': 'bank',
               'sourceOrderId': 9,
-              'status': 'pending',
-              'canReopen': true,
-              'canCancel': true,
-              'amount': '300.00',
-              'instructions': {
-                'method': 'bank',
-                'verification': 'bank_event',
-                'purpose': 'bank_refund_instruction',
-                'allowed': true,
-                'sourceMethod': 'bank',
-                'sourceOrderId': 9,
-                'sourcePaymentId': 55,
-                'payload': 'BCD\n002\n1\nSCT',
-                'format': 'epc',
-                'reference': 'RF18539007547034',
-                'sourceAccount': 'CZ6508000000192000145399',
-                'recipientIban': 'DE89370400440532013000',
-                'recipientName': 'Marta',
-              },
+              'sourcePaymentId': 55,
+              'payload': 'BCD\n002\n1\nSCT',
+              'format': 'epc',
+              'reference': 'RF18539007547034',
+              'sourceAccount': 'CZ6508000000192000145399',
+              'recipientIban': 'DE89370400440532013000',
+              'recipientName': 'Marta',
             },
-          ],
-        ),
+          },
+        ],
+      );
+      await operation(
+        tester,
+        refund: true,
+        context: context,
+        cancellationCase: 'first-case',
         submit: (_) async {
           calls++;
           throw StateError('must not dispatch');
@@ -856,6 +861,22 @@ void main() {
         findsNothing,
       );
       expect(calls, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await operation(
+        tester,
+        refund: true,
+        context: context,
+        cancellationCase: 'second-case',
+      );
+      expect(find.text('RF18539007547034'), findsNothing);
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.byKey(const ValueKey('paymentAmount')), findsNothing);
+      expect(
+        find.text(
+          'Another payment operation is already in progress. Open it using the minus button in payments.',
+        ),
+        findsOneWidget,
+      );
     },
   );
   test('missing operation context fails closed; completed cash correction remains reachable', () {

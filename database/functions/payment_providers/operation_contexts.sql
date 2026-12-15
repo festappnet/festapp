@@ -28,11 +28,12 @@ BEGIN
   SELECT rr.payment_info,jsonb_build_object(
    'pending',coalesce(sum(rr.amount) FILTER(WHERE rr.status IN ('pending','processing','unknown')),0),
    'review',coalesce(bool_or(rr.result->'deviation'='true'::jsonb),false),
-   'requests',jsonb_agg(to_jsonb(rr)||jsonb_build_object('verification',p.verification,
+   'requests',jsonb_agg(to_jsonb(rr)||jsonb_build_object('verification',p.verification,'cancellationCase',link.case_id,
     'hasSettlement',EXISTS(SELECT 1 FROM eshop.refund_settlements s WHERE s.request_id=rr.id AND s.voided_at IS NULL),
     'transactionId',(SELECT s.transaction_id FROM eshop.refund_settlements s WHERE s.request_id=rr.id LIMIT 1)) ORDER BY rr.created_at)
   ) data
   FROM eshop.refund_requests rr JOIN eshop.payment_providers p ON p.provider_key=rr.method
+  LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=rr.id
   WHERE rr.payment_info=ANY(payments) GROUP BY rr.payment_info
  ) summary;
 
@@ -70,6 +71,7 @@ BEGIN
   END LOOP;
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',req->'id','method',req->'method','verification',req->'verification',
    'amount',req->>'amount','currency',req->'currency','status',req->'status','createdAt',req->'created_at',
+   'cancellationCase',req->'cancellationCase',
    'instructions',CASE WHEN req->>'verification'='bank_event' AND req->>'status'='pending' AND req->'hasSettlement'='false'::jsonb AND NOT is_online AND policy#>'{methods,bank,policyEnabled}'='true'::jsonb AND (permission->>'can_refund_bank')::boolean THEN req#>'{payload,instructions}' END,
    'purpose',CASE WHEN req->>'verification'='bank_event' THEN 'bank_refund_instruction' ELSE 'refund' END,
    'sourceOrderId',o.id,'sourcePaymentId',pi.id,'sourceMethod',pi.payment_method,

@@ -79,9 +79,12 @@ BEGIN
  ASSERT public.cancellation_participation_delta_internal(payment.id)=-550;
 
  SET LOCAL ROLE authenticated;
- r:=public.command_payment_operation(jsonb_build_object('operation','prepare_refund','orderId',v_order_id,
+ input:=jsonb_build_object('operation','prepare_refund','orderId',v_order_id,
   'method','bank','amount','125','cancellationCase',v_case,'cancellationRevision',1,
-  'recipientIban',recipient,'recipientName','Zákazník'),refund_id);
+  'recipientIban',recipient,'recipientName','Zákazník');
+ ASSERT (public.preview_payment_operation(input)#>>'{preview,availableAfter}')::numeric=0;
+ r:=public.command_payment_operation(input,refund_id);
+ ASSERT public.get_payment_operation_context(v_order_id)#>>'{context,requests,0,cancellationCase}'=v_case::text;
  RESET ROLE;
  ASSERT (SELECT status='pending' FROM eshop.refund_requests WHERE id=refund_id),r::text;
  ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=125;
@@ -140,6 +143,7 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'PT409' THEN ASSERT SQLERRM='CANCELLATION_REFUND_LIMIT'; END;
  r:=public.preview_payment_operation(input);
  ASSERT r#>>'{preview,lifecyclePreserved}'='true';
+ ASSERT (r#>>'{preview,availableAfter}')::numeric=770;
  r:=public.command_payment_operation(input,gen_random_uuid());
  RESET ROLE;
  ASSERT r->>'nextAction'='recorded' OR r#>>'{data,nextAction}'='recorded',r::text;

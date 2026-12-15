@@ -195,7 +195,7 @@ GRANT EXECUTE ON FUNCTION public.command_payment_operation(jsonb,uuid) TO authen
 -- Read-only impact preview. Final command repeats these checks under order locks.
 CREATE OR REPLACE FUNCTION public.preview_payment_operation(input_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE o eshop.orders; pi eshop.payment_info; c jsonb; cap jsonb; amount numeric; threshold numeric;
+DECLARE o eshop.orders; pi eshop.payment_info; c jsonb; cap jsonb; amount numeric; threshold numeric; available numeric; revision eshop.cancellation_revisions;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=(input_data->>'orderId')::bigint;
  IF NOT public.can_read_orders(o.occasion) THEN RAISE insufficient_privilege; END IF;
@@ -205,12 +205,18 @@ BEGIN
  IF cap->'refund' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'PAYMENT_REFUND_UNAVAILABLE'; END IF;
  IF jsonb_typeof(input_data->'amount') IS DISTINCT FROM 'string' OR input_data->>'amount' !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$' THEN RAISE EXCEPTION 'PAYMENT_AMOUNT_INVALID'; END IF;
  amount:=(input_data->>'amount')::numeric;
- PERFORM public.check_cancellation_refund_internal(o.id,amount,input_data);
+ revision:=public.check_cancellation_refund_internal(o.id,amount,input_data);
+ available:=(c->>'available')::numeric;
+ IF revision.case_id IS NOT NULL THEN
+  available:=least(available,(public.cancellation_case_balance_internal(revision.case_id)->>'sourceRefundAmount')::numeric);
+ ELSIF input_data->'additionalRefund'='true'::jsonb THEN
+  available:=least(available,public.cancellation_additional_refund_limit_internal(o.id));
+ END IF;
  IF EXISTS(SELECT 1 FROM eshop.payment_providers WHERE provider_key=input_data->>'method' AND NOT partial_refund_supported) AND amount IS DISTINCT FROM (c->>'net')::numeric THEN RAISE EXCEPTION 'PAYMENT_PARTIAL_REFUND_UNSUPPORTED'; END IF;
- IF amount<=0 OR amount>(c->>'available')::numeric THEN RAISE EXCEPTION 'REFUND_AVAILABLE_EXCEEDED'; END IF;
+ IF amount<=0 OR amount>available THEN RAISE EXCEPTION 'REFUND_AVAILABLE_EXCEEDED'; END IF;
  threshold:=least(coalesce(pi.deposit_amount,o.price),o.price);
  RETURN jsonb_build_object('code',200,'preview',jsonb_build_object('netAfter',((c->>'net')::numeric-amount)::text,
-  'availableAfter',((c->>'available')::numeric-amount)::text,'paidThreshold',threshold::text,
+  'availableAfter',(available-amount)::text,'paidThreshold',threshold::text,
   'eligibleAfter',(c->>'net')::numeric-amount>=threshold,'lifecyclePreserved',o.state IN ('storno','expired') OR public.payment_method_is_online_internal(pi.payment_method),
   'currency',trim(pi.currency_code)));
 END $$;

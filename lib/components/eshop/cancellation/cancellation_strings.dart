@@ -578,6 +578,14 @@ abstract final class CancellationStrings {
     'continueToEmail': ('Pokračovat k e-mailu', 'Continue to email'),
     'reviewCancellation': ('Zkontrolovat storno', 'Review cancellation'),
     'confirmSendEmail': ('Potvrdit a odeslat e-mail', 'Confirm and send email'),
+    'refundOtherPending': (
+      'U této objednávky už běží jiná platební operace. Otevřete ji přes tlačítko mínus v platbách.',
+      'Another payment operation is already in progress. Open it using the minus button in payments.',
+    ),
+    'refundRemainingAfter': (
+      'Z této vratky zbývá',
+      'Remaining for this refund',
+    ),
     'refundChoose': ('Vyberte storno', 'Select a cancellation'),
     'refundAdditional': ('Vrátit další částku', 'Refund an additional amount'),
     'refundNothingAvailable': (

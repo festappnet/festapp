@@ -85,9 +85,11 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
       final pending = await DbOrders.pendingPaymentOperation(widget.orderId);
       final data = await DbEshop.getTransactionsForOrder(widget.orderId);
       if (!mounted) return;
-      final refund = pending != null
-          ? pending['operation'] != 'record_payment'
-          : widget.refund;
+      final refund =
+          widget.cancellationCase != null ||
+          (pending != null
+              ? pending['operation'] != 'record_payment'
+              : widget.refund);
       final allowed =
           pending != null ||
           (refund
