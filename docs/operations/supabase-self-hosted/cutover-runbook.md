@@ -456,6 +456,12 @@ FESTAPP_FUNCTION_BUNDLE_INSTALL_ACK=stage-verified-function-bundle-without-resta
   /opt/festapp-supabase/docker/install-production-function-bundle.sh
 ```
 
+For a full Functions release that leaves routing unchanged, set
+`FESTAPP_FUNCTION_BUNDLE_ROUTER_MODE=preserve` on the installer. It copies the
+installed router, skips all router patches and verifies every router file before
+staging. Read `router_preserved` in the installation receipt before restarting.
+Refresh routing only when the rollout includes reviewed routing changes.
+
 For a newsletter entrypoint-only release, capture the installed tree with
 `function-bundle-selection.py inventory --root volumes/functions` on the verified
 host. Pass that private inventory file as `FESTAPP_FUNCTION_BUNDLE_BASE_INVENTORY`

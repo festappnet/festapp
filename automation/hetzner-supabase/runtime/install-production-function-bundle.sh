@@ -5,8 +5,11 @@ readonly EXPECTED_HOSTNAME="festapp-supabase-rehearsal-01"
 readonly COMPOSE_DIR="${FESTAPP_RUNTIME_COMPOSE_DIR:-/opt/festapp-supabase/docker}"
 readonly EVIDENCE_ROOT="${FESTAPP_RUNTIME_EVIDENCE_ROOT:-/var/lib/festapp-rehearsal-evidence}"
 readonly MANIFEST="${FESTAPP_FUNCTION_BUNDLE_MANIFEST:-}"
+readonly ROUTER_MODE="${FESTAPP_FUNCTION_BUNDLE_ROUTER_MODE:-refresh}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
+[[ "$ROUTER_MODE" == "refresh" || "$ROUTER_MODE" == "preserve" ]] ||
+  fail "FESTAPP_FUNCTION_BUNDLE_ROUTER_MODE must be refresh or preserve"
 [[ "${FESTAPP_FUNCTION_BUNDLE_INSTALL_ACK:-}" == "stage-verified-function-bundle-without-restarting-runtime" ]] ||
   fail "set FESTAPP_FUNCTION_BUNDLE_INSTALL_ACK=stage-verified-function-bundle-without-restarting-runtime"
 [[ "$(id -u)" == "0" && "$(hostname -s)" == "$EXPECTED_HOSTNAME" ]] ||
@@ -50,9 +53,11 @@ elif jq -e 'has("selection")' "$MANIFEST" >/dev/null; then
   python3 "$(dirname "${BASH_SOURCE[0]}")/function-bundle-selection.py" stage \
     --root volumes/functions --stage "$STAGE" --manifest "$MANIFEST"
 else
+  [[ ! -e "$STAGE/main" ]] || fail "Function artifact must not contain a host router"
   cp -a volumes/functions/main "$STAGE/main"
 fi
-if ! jq -e 'has("selection") or has("exact_shared_replacement")' "$MANIFEST" >/dev/null; then
+if [[ "$ROUTER_MODE" == "refresh" ]] &&
+  ! jq -e 'has("selection") or has("exact_shared_replacement")' "$MANIFEST" >/dev/null; then
 python3 "$(dirname "${BASH_SOURCE[0]}")/patch-function-proof-routes.py" "$STAGE/main/index.ts"
 python3 "$(dirname "${BASH_SOURCE[0]}")/patch-function-static-assets.py" "$STAGE/main/index.ts"
 python3 "$(dirname "${BASH_SOURCE[0]}")/patch-function-email-cpu-budget.py" "$STAGE/main/index.ts"
@@ -75,6 +80,13 @@ grep -Eq '^[[:space:]]*const workerTimeoutMs = 7 \* 60 \* 1000;?$' "$STAGE/main/
   fail "Function router timeout was not raised for production workloads"
 fi
 [[ -z "$(find "$STAGE" -type l -print -quit)" ]] || fail "Function bundle contains symlinks"
+ROUTER_PRESERVED=false
+if diff -qr volumes/functions/main "$STAGE/main" >/dev/null; then
+  ROUTER_PRESERVED=true
+elif [[ "$ROUTER_MODE" == "preserve" ]]; then
+  fail "staged Function router differs from the installed router"
+fi
+readonly ROUTER_PRESERVED
 
 mapfile -t EXPECTED < <({ printf '%s\n' _shared main; jq -r '
   (.canonical_function_security.excluded|keys) as $excluded |
@@ -100,8 +112,10 @@ readonly RUN_DIR="$EVIDENCE_ROOT/production-function-bundle-$INSTALL_ID"
 install -d -o root -g root -m 0700 "$RUN_DIR"
 jq --arg installed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg function_bundle_sha256 "$BUNDLE_SHA256" \
   --arg previous_directory "$COMPOSE_DIR/$PREVIOUS" \
+  --argjson router_preserved "$ROUTER_PRESERVED" \
   '. + {installed_at:$installed_at,function_bundle_sha256:$function_bundle_sha256,
-    previous_directory:$previous_directory,runtime_restarted:false,client_activation_mutated:false,
+    previous_directory:$previous_directory,router_preserved:$router_preserved,
+    runtime_restarted:false,client_activation_mutated:false,
     external_write_authority_opened:false,deleted_paths:[]}' "$MANIFEST" >"$RUN_DIR/result.json"
 chmod 0600 "$RUN_DIR/result.json"
 echo "Verified Function bundle staged without runtime restart."
