@@ -88,6 +88,10 @@ class _OrganizationWebmailSettingsState
     final cap = data['budgetCents'] as int;
     final ratio = (spent + reserved) / (cap * 10000000);
     final locale = context.locale.languageCode;
+    final failure = copy["error_${data['lastFailure']}"];
+    final failedAt = DateTime.tryParse(data['lastFailureAt'] as String? ?? '')
+        ?.toLocal();
+    final pending = data['attempts'] - data['completed'] - data['failures'];
     String usd(int nanos) => NumberFormat.currency(
       locale: locale,
       name: 'USD',
@@ -146,7 +150,11 @@ class _OrganizationWebmailSettingsState
           subtitle: Text(
             "${copy['reserved']} ${usd(reserved)}\n"
             "${copy['classified']} ${data['completed']} • ${copy['spam']} ${data['spam']}\n"
-            "${copy['pending']} ${data['attempts'] - data['completed']}",
+            "${copy['failures']} ${data['failures']} • ${copy['pending']} $pending\n"
+            "${copy['skipped']} ${data['skipped']}\n"
+            "${copy['tokens']} ${data['inputTokens']} / ${data['outputTokens'] ?? '-'}"
+            "${data['avgLatencyMs'] == null ? '' : '\n${copy['latency']} ${data['avgLatencyMs']} ms'}"
+            "${failure == null || failedAt == null ? '' : '\n${copy['lastFailure']} (${DateFormat.yMd(locale).add_Hm().format(failedAt)}) - $failure'}",
           ),
           trailing: IconButton(
             tooltip: copy['refreshUsage'],

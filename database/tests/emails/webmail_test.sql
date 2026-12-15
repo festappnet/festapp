@@ -99,7 +99,7 @@ BEGIN
     THEN RAISE EXCEPTION 'invalid classification route'; END IF;
    IF public.webmail_reserve_classification(box,address,repeat('a',64))<>'{"allowed":false}'::jsonb
     THEN RAISE EXCEPTION 'duplicate reservation'; END IF;
-   msg:=public.webmail_receive(inbound||'{"classification":{"outcome":"spam","tokens":1000}}');
+   msg:=public.webmail_receive(inbound||'{"classification":{"outcome":"spam","model":"clef-flash","tokens":1000,"outputTokens":0,"latencyMs":120,"requestSource":"provider","requestId":"fixture-1"}}');
    IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam')
     OR EXISTS(SELECT 1 FROM public.log_notifications WHERE data->>'message'=msg->>'id')
     OR NOT public.webmail('admin',params||'{"classificationSettings":true}')
@@ -115,8 +115,20 @@ BEGIN
    IF public.webmail_reserve_classification(box,address,repeat('b',64))<>'{"allowed":false}'::jsonb
     OR NOT public.webmail('admin',params||'{"classificationSettings":true}') @> '{"exhausted":true,"attempts":11}'::jsonb
     THEN RAISE EXCEPTION 'monetary limit exceeded'; END IF;
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_ai_attempts WHERE mailbox=box AND provider_request_id='fixture-1'
+     AND latency_ms=120 AND input_tokens=1000 AND output_tokens=0)
+    THEN RAISE EXCEPTION 'provider receipt lost'; END IF;
+   PERFORM public.webmail_settle_classification_internal(org,box,lpad('2',64,'0'),
+    '{"outcome":"error","error":"invalid","model":"clef-flash","tokens":350,"latencyMs":200}');
+   PERFORM public.webmail_settle_classification_internal(org,box,lpad('3',64,'0'),
+    '{"outcome":"error","error":"timeout","latencyMs":3500}');
+   PERFORM public.webmail_settle_classification_internal(org,box,lpad('3',64,'0'),
+    '{"outcome":"spam","model":"clef-flash","tokens":1}');
+   IF NOT public.webmail('admin',params||'{"classificationSettings":true}') @>
+    '{"failures":2,"lastFailure":"timeout","skipped":1,"spentNanos":51300,"reservedNanos":8404992,"inputTokens":1350,"outputTokens":0,"avgLatencyMs":1273,"completed":1}'::jsonb
+    THEN RAISE EXCEPTION 'unknown receipt, billed invalid response or deduplication'; END IF;
    PERFORM public.webmail('configure',params||'{"spamEnabled":false}');
-   IF public.webmail_settle_classification_internal(org,box,lpad('1',64,'0'),'{"outcome":"spam","tokens":200}')
+   IF public.webmail_settle_classification_internal(org,box,lpad('1',64,'0'),'{"outcome":"spam","model":"clef-flash","tokens":200}')
     THEN RAISE EXCEPTION 'in-flight classification after disable'; END IF;
    RAISE SQLSTATE 'Z0001';
   EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;

@@ -17,6 +17,10 @@ BEGIN
    'budgetCents',coalesce(s.spam_budget_cents,100),'spentNanos',coalesce(m.spent_nanos,0),
    'reservedNanos',coalesce(m.reserved_nanos,0),'attempts',coalesce(m.attempts,0),
    'completed',coalesce(m.completed,0),'spam',coalesce(m.spam,0),
+   'failures',coalesce(m.failures,0),'skipped',coalesce(m.skipped,0),
+   'lastFailure',m.last_failure,'lastFailureAt',m.last_failure_at,
+   'inputTokens',coalesce(m.input_tokens,0),'outputTokens',m.output_tokens,
+   'avgLatencyMs',m.latency_sum_ms/nullif(m.latency_samples,0),
    'exhausted',coalesce(m.spent_nanos+m.reserved_nanos+24576*38>s.spam_budget_cents::bigint*10000000,false))
    FROM (SELECT org AS organization) x LEFT JOIN mail.webmail_settings s USING(organization)
    LEFT JOIN mail.webmail_ai_months m ON m.organization=x.organization

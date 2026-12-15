@@ -15,11 +15,21 @@ CREATE TABLE mail.webmail_ai_months (
  attempts integer NOT NULL DEFAULT 0,
  completed integer NOT NULL DEFAULT 0,
  spam integer NOT NULL DEFAULT 0,
+ failures integer NOT NULL DEFAULT 0,
+ skipped integer NOT NULL DEFAULT 0,
+ last_failure text, last_failure_at timestamptz,
+ input_tokens bigint NOT NULL DEFAULT 0, output_tokens bigint,
+ latency_sum_ms bigint NOT NULL DEFAULT 0, latency_samples integer NOT NULL DEFAULT 0,
  PRIMARY KEY(organization,period)
 );
 CREATE TABLE mail.webmail_ai_attempts (
  organization bigint NOT NULL, period date NOT NULL, mailbox uuid NOT NULL, digest text NOT NULL,
- settled boolean NOT NULL DEFAULT false,
+ attempt_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
+ started_at timestamptz NOT NULL DEFAULT clock_timestamp(), finished_at timestamptz,
+ model text NOT NULL DEFAULT 'clef-flash', pricing_version text NOT NULL DEFAULT '2026-12-15-38nUSD',
+ prompt_version text NOT NULL DEFAULT 'mail-spam-v1',
+ provider_request_id text, latency_ms integer, input_tokens integer, output_tokens integer,
+ outcome text CHECK(outcome IN ('keep','spam','error')), failure text,
  PRIMARY KEY(mailbox,digest),
  FOREIGN KEY(organization,period) REFERENCES mail.webmail_ai_months ON DELETE CASCADE
 );
@@ -46,7 +56,10 @@ BEGIN
  INSERT INTO mail.webmail_ai_months(organization,period) VALUES(org,month_start) ON CONFLICT DO NOTHING;
  UPDATE mail.webmail_ai_months SET reserved_nanos=reserved_nanos+hold,attempts=attempts+1
  WHERE organization=org AND period=month_start AND spent_nanos+reserved_nanos+hold<=cap;
- IF NOT FOUND THEN RETURN '{"allowed":false}'; END IF;
+ IF NOT FOUND THEN
+  UPDATE mail.webmail_ai_months SET skipped=skipped+1 WHERE organization=org AND period=month_start;
+  RETURN '{"allowed":false}';
+ END IF;
  INSERT INTO mail.webmail_ai_attempts(organization,period,mailbox,digest) VALUES(org,month_start,p_mailbox,p_digest);
  -- Keep only recent replay keys. Monthly totals contain no message identifiers.
  DELETE FROM mail.webmail_ai_attempts WHERE ctid IN (SELECT ctid FROM mail.webmail_ai_attempts
@@ -58,19 +71,46 @@ GRANT EXECUTE ON FUNCTION public.webmail_reserve_classification(uuid,text,text) 
 
 CREATE OR REPLACE FUNCTION public.webmail_settle_classification_internal(org bigint,box uuid,fingerprint text,decision jsonb)
 RETURNS boolean LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE billed_month date; tokens integer; is_spam boolean;
+DECLARE billed_month date; tokens integer; output_count integer; elapsed integer; is_spam boolean;
+ failure_code text; provider_id text; charged boolean; result text:=decision->>'outcome';
 BEGIN
- IF decision->>'outcome' IS NULL OR decision->>'outcome' NOT IN ('spam','keep')
-  OR coalesce(decision->>'tokens','') !~ '^[1-9][0-9]{0,4}$' THEN RETURN false; END IF;
- tokens:=(decision->>'tokens')::integer;
- IF tokens>24576 THEN RETURN false; END IF;
- UPDATE mail.webmail_ai_attempts SET settled=true
- WHERE organization=org AND mailbox=box AND digest=fingerprint AND NOT settled RETURNING period INTO billed_month;
+ IF result IS NULL OR result NOT IN ('spam','keep','error') THEN RETURN false; END IF;
+ IF decision->>'model'='clef-flash' AND decision->>'tokens' ~ '^[1-9][0-9]{0,4}$' THEN
+  tokens:=(decision->>'tokens')::integer;
+  IF tokens>24576 THEN tokens:=NULL; END IF;
+ END IF;
+ charged:=tokens IS NOT NULL;
+ IF NOT charged AND result<>'error' THEN RETURN false; END IF;
+ IF decision->>'outputTokens' ~ '^[0-9]{1,5}$' AND charged THEN
+  output_count:=(decision->>'outputTokens')::integer;
+  IF output_count>24576 THEN output_count:=NULL; END IF;
+ END IF;
+ IF decision->>'latencyMs' ~ '^[0-9]{1,8}$' THEN elapsed:=(decision->>'latencyMs')::integer; END IF;
+ IF decision->>'requestSource'='provider' AND decision->>'requestId' ~ '^[a-zA-Z0-9._:-]{1,128}$'
+  THEN provider_id:=decision->>'requestId'; END IF;
+ IF result='error' THEN
+  failure_code:=CASE WHEN decision->>'error' IN ('allocation','plan','provider','timeout','rate_limit','invalid')
+   THEN decision->>'error' ELSE 'invalid' END;
+ END IF;
+ -- No content, scores or raw provider diagnostics are retained. The durable
+ -- attempt UUID remains the correlation key when the provider supplies none.
+ UPDATE mail.webmail_ai_attempts SET finished_at=clock_timestamp(),outcome=result,failure=failure_code,
+  input_tokens=tokens,output_tokens=output_count,latency_ms=elapsed,provider_request_id=provider_id
+ WHERE organization=org AND mailbox=box AND digest=fingerprint AND finished_at IS NULL
+ RETURNING period INTO billed_month;
  IF NOT FOUND THEN RETURN false; END IF;
- is_spam:=decision->>'outcome'='spam' AND EXISTS(SELECT 1 FROM mail.webmail_settings
+ is_spam:=result='spam' AND EXISTS(SELECT 1 FROM mail.webmail_settings
   WHERE organization=org AND enabled AND spam_enabled);
- UPDATE mail.webmail_ai_months SET reserved_nanos=reserved_nanos-24576*38,spent_nanos=spent_nanos+tokens*38,
-  completed=completed+1,spam=spam+is_spam::int WHERE organization=org AND period=billed_month;
+ UPDATE mail.webmail_ai_months SET
+  reserved_nanos=reserved_nanos-CASE WHEN charged THEN 24576*38 ELSE 0 END,
+  spent_nanos=spent_nanos+coalesce(tokens,0)*38,
+  completed=completed+(result<>'error')::int,spam=spam+is_spam::int,
+  failures=failures+(result='error')::int,last_failure=coalesce(failure_code,last_failure),
+  last_failure_at=CASE WHEN result='error' THEN clock_timestamp() ELSE last_failure_at END,
+  input_tokens=input_tokens+coalesce(tokens,0),
+  output_tokens=CASE WHEN output_count IS NULL THEN output_tokens ELSE coalesce(output_tokens,0)+output_count END,
+  latency_sum_ms=latency_sum_ms+coalesce(elapsed,0),latency_samples=latency_samples+(elapsed IS NOT NULL)::int
+ WHERE organization=org AND period=billed_month;
  RETURN is_spam;
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_settle_classification_internal(bigint,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
@@ -95,6 +135,10 @@ BEGIN
    'budgetCents',coalesce(s.spam_budget_cents,100),'spentNanos',coalesce(m.spent_nanos,0),
    'reservedNanos',coalesce(m.reserved_nanos,0),'attempts',coalesce(m.attempts,0),
    'completed',coalesce(m.completed,0),'spam',coalesce(m.spam,0),
+   'failures',coalesce(m.failures,0),'skipped',coalesce(m.skipped,0),
+   'lastFailure',m.last_failure,'lastFailureAt',m.last_failure_at,
+   'inputTokens',coalesce(m.input_tokens,0),'outputTokens',m.output_tokens,
+   'avgLatencyMs',m.latency_sum_ms/nullif(m.latency_samples,0),
    'exhausted',coalesce(m.spent_nanos+m.reserved_nanos+24576*38>s.spam_budget_cents::bigint*10000000,false))
    FROM (SELECT org AS organization) x LEFT JOIN mail.webmail_settings s USING(organization)
    LEFT JOIN mail.webmail_ai_months m ON m.organization=x.organization
