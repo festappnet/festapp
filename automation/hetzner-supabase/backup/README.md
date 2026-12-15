@@ -22,6 +22,8 @@ flock -n /var/backups/festapp-supabase/.lock python3 /opt/festapp-backup/prune-o
 
 Configure retention through `FESTAPP_BACKUP_RETENTION_DAYS`, `FESTAPP_BACKUP_RETAIN_ALL_DAYS` and `FESTAPP_BACKUP_WEEKLY_COPIES`. The middle setting defaults to the full daily window. With `FESTAPP_BACKUP_RETAIN_ALL_DAYS=7` and the default 14-day window, the cleanup keeps all complete sets from the first seven days and the latest complete set per UTC day through day 14. The weekly copies and latest-three fallback still apply. The helper enforces a minimum of seven days at full frequency and four weekly copies.
 
+With weekly-v3, set `FESTAPP_BACKUP_DAILY_DB_EXPORT=1` after updating the independent recovery kit and testing recovery of an asset-only set. The morning differential keeps its asset archive, runtime and globals, and writes a version 4 manifest without a logical dump. The afternoon set includes the daily logical dump. A morning run that must regenerate the weekly base still includes a logical dump so that the fallback full set remains standalone. pgBackRest continues on its own schedule.
+
 Before enabling a shorter full-frequency window, run the preview above with `--retain-all-days 7` and review the exact deletion list. A 14-day lock covering every set prevents objects in the second week from being deleted during that window. Install the helper and scheduled script together using `install-online-backup.sh`.
 
 Validation: `node --test automation/tests/hetzner_supabase_backup.test.mjs` (includes the Python selection/regression tests).

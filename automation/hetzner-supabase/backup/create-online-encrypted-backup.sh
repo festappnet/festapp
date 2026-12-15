@@ -12,6 +12,7 @@ readonly WEEKLY_COPIES="${FESTAPP_BACKUP_WEEKLY_COPIES:-4}"
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly ASSET_FORMAT_FILE="/etc/festapp-backup/asset-format"
 readonly BACKUP_MODE="${FESTAPP_BACKUP_MODE:-legacy}"
+readonly DAILY_DB_EXPORT="${FESTAPP_BACKUP_DAILY_DB_EXPORT:-0}"
 readonly PRUNE_APPLY="${FESTAPP_BACKUP_PRUNE_APPLY:-0}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -22,6 +23,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [[ "$RETENTION_DAYS" =~ ^[0-9]+$ && "$RETENTION_DAYS" -ge 7 ]] || fail "retention must be at least 7 days"
 [[ "$RETAIN_ALL_DAYS" =~ ^[0-9]+$ && "$RETAIN_ALL_DAYS" -ge 7 && "$RETAIN_ALL_DAYS" -le "$RETENTION_DAYS" ]] || fail "full-frequency window must be between 7 days and the daily retention"
 [[ "$BACKUP_MODE" == legacy || "$BACKUP_MODE" == pilot-v3 || "$BACKUP_MODE" == weekly-v3 ]] || fail "unsupported backup mode"
+[[ "$DAILY_DB_EXPORT" == 0 || ( "$DAILY_DB_EXPORT" == 1 && "$BACKUP_MODE" == weekly-v3 ) ]] || fail "daily database export requires weekly-v3"
 [[ "$PRUNE_APPLY" == 0 || "$PRUNE_APPLY" == 1 ]] || fail "invalid prune activation flag"
 [[ "$WEEKLY_COPIES" =~ ^[0-9]+$ && "$WEEKLY_COPIES" -ge 4 ]] || fail "retain at least four weekly copies"
 for dependency in age docker flock jq python3 rclone sha256sum tar; do
@@ -97,10 +99,17 @@ if [[ "$BACKUP_MODE" != legacy ]]; then
     archive_options=(--index-out "$RUN_DIR/base-index.json")
   fi
 fi
-database_capture_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-docker compose exec -T db pg_dump -U postgres -d "$DATABASE" -Fc |
-  age -r "$AGE_RECIPIENT" -o "$RUN_DIR/postgres.dump.age"
-database_capture_completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+manifest_version="$asset_format"
+database_capture_started_at=
+database_capture_completed_at=
+if [[ "$DAILY_DB_EXPORT" == 1 && "$asset_format" == 3 && "$remote_prefix" == */weekly-v3/intraday/* ]]; then
+  manifest_version=4
+else
+  database_capture_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  docker compose exec -T db pg_dump -U postgres -d "$DATABASE" -Fc |
+    age -r "$AGE_RECIPIENT" -o "$RUN_DIR/postgres.dump.age"
+  database_capture_completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
 docker compose exec -T db pg_dumpall -U postgres --globals-only |
   age -r "$AGE_RECIPIENT" -o "$RUN_DIR/globals.sql.age"
 if [[ "$asset_format" == "1" ]]; then
@@ -118,7 +127,8 @@ bash "$SCRIPT_DIR/archive-runtime.sh" |
   age -r "$AGE_RECIPIENT" -o "$RUN_DIR/runtime.tar.age"
 
 artifacts='{}'
-artifact_files=(postgres.dump.age globals.sql.age runtime.tar.age)
+artifact_files=(globals.sql.age runtime.tar.age)
+[[ "$manifest_version" == 4 ]] || artifact_files+=(postgres.dump.age)
 [[ "$asset_format" != "1" ]] || artifact_files+=(storage.tar.age)
 [[ ! -f "$RUN_DIR/r2-images.tar.age" ]] || artifact_files+=(r2-images.tar.age)
 for file in "${artifact_files[@]}"; do
@@ -130,12 +140,12 @@ jq -n --arg run_id "$RUN_ID" --arg created_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg source_host "$EXPECTED_HOSTNAME" --arg source_database "$DATABASE" \
   --arg bucket "$R2_BUCKET" --arg prefix "$remote_prefix" --argjson base_plan "$base_plan" \
   --argjson retention_days "$RETENTION_DAYS" --argjson retain_all_days "$RETAIN_ALL_DAYS" --argjson artifacts "$artifacts" \
-  --argjson weekly_copies "$WEEKLY_COPIES" --argjson asset_format "$asset_format" \
+  --argjson weekly_copies "$WEEKLY_COPIES" --argjson asset_format "$asset_format" --argjson manifest_version "$manifest_version" \
   --arg db_started "$database_capture_started_at" --arg db_completed "$database_capture_completed_at" \
   --arg assets_started "${asset_capture_started_at:-}" --arg assets_completed "${asset_capture_completed_at:-}" \
-  '{version:$asset_format,format:(if $asset_format>=2 then "festapp-assets" else "legacy-storage" end),run_id:$run_id,created_at:$created_at,source_host:$source_host,
+  '{version:$manifest_version,format:(if $asset_format>=2 then "festapp-assets" else "legacy-storage" end),run_id:$run_id,created_at:$created_at,source_host:$source_host,
     source_database:$source_database,encrypted:true,plaintext_artifacts_written:false,storage_extended_attributes:($asset_format==1),
-    capture_points:{database:{started_at:$db_started,completed_at:$db_completed},assets:{started_at:$assets_started,completed_at:$assets_completed},atomic:false},
+    capture_points:{database:(if $manifest_version==4 then null else {started_at:$db_started,completed_at:$db_completed} end),assets:{started_at:$assets_started,completed_at:$assets_completed},atomic:false},
     consistency:"online-operational-backup-not-promotion-rpo0",destination:{provider:"cloudflare-r2",
     bucket:$bucket,prefix:$prefix,independent_failure_domain:true},retention_days:$retention_days,
     retain_all_days:$retain_all_days,weekly_copies:$weekly_copies,artifacts:$artifacts}
