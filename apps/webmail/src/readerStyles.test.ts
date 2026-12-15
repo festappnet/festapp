@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsReaderDeclaration, readerMedia } from './readerStyles';
+import { allowsReaderDeclaration, hasReaderPalette, readerMedia } from './readerStyles';
 
 test('mail preserves responsive layout, typography, table spacing and local gradients', () => {
   for (const [property, value] of [
@@ -25,4 +25,17 @@ test('forced appearance overrides the OS while keeping responsive conditions', (
   assert.equal(readerMedia(query, 'dark'), 'screen and (min-width: 0px) and (max-width: 600px)');
   assert.equal(readerMedia(query, 'light'), 'screen and (max-width: -1px) and (max-width: 600px)');
   assert.equal(allowsReaderDeclaration('color', 'light-dark(black, white)'), true);
+});
+
+test('layout and quote borders alone do not request the sender palette', () => {
+  const palette = (declarations: Record<string, string>) => hasReaderPalette({
+    getPropertyValue: (property) => declarations[property] ?? '',
+  });
+  assert.equal(palette({
+    'font-family': 'Arial', margin: '0px', 'border-left-color': '#ccc',
+    color: 'inherit', 'background-color': 'transparent', 'background-image': 'none',
+  }), false);
+  assert.equal(palette({ color: 'rgb(0, 0, 0)' }), true);
+  assert.equal(palette({ 'background-color': '#fff' }), true);
+  assert.equal(palette({ 'background-image': 'linear-gradient(white, black)' }), true);
 });
