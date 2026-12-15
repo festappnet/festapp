@@ -225,6 +225,17 @@ Deno.test("webmail shows the actual sender, topic and newest readable lines with
     ...admitted, notification_text: "Příjezd v 10:00\nDatum: 20. ledna\nCena: 200 Kč\n> Stará zpráva",
   }, "app", "key", fetchUser);
   assertEquals(normal?.contents.cs, "Příjezd v 10:00 Datum: 20. ledna Cena: 200 Kč");
+  const entities = await buildWebmailPush({
+    ...admitted,
+    notification_text: "P&#345;ijedeme v ned&#283;li&nbsp;&amp; p&#x159;ivezeme &#128578;. <tým> A&B ?x=1&copy=2 &amp;lt;",
+    notification_html: "<p>Other alternative</p>",
+  }, "app", "key", fetchUser);
+  assertEquals(entities?.contents.cs, "Příjezd - Přijedeme v neděli & přivezeme 🙂. <tým> A&B ?x=1&copy=2 &lt;");
+  assertEquals(entities?.contents.en, entities?.contents.cs);
+  const accented = await buildWebmailPush({
+    ...admitted, notification_subject: "", notification_text: "&#382;".repeat(130),
+  }, "app", "key", fetchUser);
+  assertEquals(accented?.contents.cs, "ž".repeat(119) + "…");
   const distinct = await buildWebmailPush({
     ...admitted, notification_subject: "Hi", notification_text: "High season starts tomorrow.",
   }, "app", "key", fetchUser);
