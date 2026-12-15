@@ -360,7 +360,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
       { label: "Záloha:", ...data.calculation.zaloha },
       { label: "Doplatek:", ...data.calculation.doplatek },
     ]
-    : [{ label: "Cena celkem:", ...data.calculation.zaloha }];
+    : [{ label: "Úhrada:", ...data.calculation.zaloha }];
 
   function drawPaymentValue(text: string, baseline: number, size = regularFontSize, color = colorDataText) {
     const textWidth = font.widthOfTextAtSize(text, size);
@@ -396,7 +396,8 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     x: paymentBlockX, y: rightY - 8, width: paymentBlockWidth,
     height: 25, color: colorPrimaryBlue,
   });
-  drawLabel("Celkem", paymentContentX, rightY, font, regularFontSize, colorWhite);
+  const totalLabel = data.calculation.discountForDisplay ? "Celkem po slevě" : "Celkem";
+  drawLabel(totalLabel, paymentContentX, rightY, font, regularFontSize, colorWhite);
   drawPaymentValue(data.calculation.totalPriceForDisplay || '', rightY, regularFontSize + 3, colorWhite);
 
   // The on-site surcharge is shown separately from the bank total.
@@ -673,7 +674,7 @@ Deno.serve(async (req: Request) => {
         ? ` (${formatDisplayNumber(agreement_discount.basis_points / 100, 'cs-CZ')} %)`
         : '';
     const discountForDisplay = agreement_discount
-        ? `Zahrnutá sleva${discountRate}: −${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`
+        ? `Slevový kód${discountRate}: −${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`
         : '';
     const totalPriceDisplay = orderAmount > 0 || agreement_discount
         ? pdfFormatAmount(orderAmount, orderCurrency)
