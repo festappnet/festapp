@@ -257,7 +257,10 @@ class _LocalSettlement extends CancellationApi {
     String? caseId,
   }) async {
     previews++;
-    final fee = num.tryParse(input['fee']?.toString() ?? '') ?? 4500;
+    final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
+    final fee =
+        num.tryParse(input['fee']?.toString() ?? '') ??
+        (useFallback ? 180 * (manualRate ?? 24.7) : 4500);
     return {
       'fingerprint': 'preview-$previews',
       'status': requiresReview ? 'review' : 'calculated',
@@ -275,6 +278,15 @@ class _LocalSettlement extends CancellationApi {
       'balance': requiresReview ? null : 4500,
       'collectionAmount': requiresReview || fee == 0 ? null : fee,
       'collectionCurrency': 'CZK',
+      if (useFallback)
+        'fxConversions': [
+          {
+            'fromCurrency': 'EUR',
+            'fromAmount': 180,
+            'toCurrency': 'CZK',
+            'toAmount': fee,
+          },
+        ],
       'collectionAccount': '1234/2010',
       'calculationBasisAmount': 4500,
       'confirmedFee': requiresReview ? null : fee,
@@ -285,7 +297,14 @@ class _LocalSettlement extends CancellationApi {
       'availableRefund': 0,
       'automaticAllocation': true,
       'dueOn': '2027-01-03',
-      if (useFallback)
+      if (manualRate != null)
+        'fx': {
+          'mode': 'manual',
+          'source': 'manual',
+          'rate': manualRate,
+          'units': 1,
+        }
+      else if (useFallback)
         'fx': {
           'mode': 'fallback',
           'requestedOn': '2026-12-15',
@@ -492,6 +511,29 @@ void main() {
       await _tap(tester, confirm);
       expect(api.confirmed?['acceptFallback'], true);
       expect(api.fingerprint, 'preview-2');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'manual cancellation exchange rate requires a new preview and updates the payment formula',
+    (tester) async {
+      final api = _LocalSettlement(useFallback: true);
+      await _openSettlement(tester, api, width: 360, scale: 1.5);
+      await _tap(tester, _settlement('fx-edit'));
+      final input = _settlement('fx-rate');
+      await tester.ensureVisible(input);
+      await tester.enterText(input, '20,0');
+      await tester.pumpAndSettle();
+      expect(_settlement('confirm'), findsNothing);
+      await _tap(tester, _settlement('check'));
+      final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
+      expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
+      expect(find.byType(CheckboxListTile), findsNothing);
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['manualFxRate'], '20.0');
+      expect(api.confirmed?.containsKey('acceptFallback'), isFalse);
+      expect(api.fingerprint, 'preview-3');
       expect(tester.takeException(), isNull);
     },
   );

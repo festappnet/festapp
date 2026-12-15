@@ -3234,7 +3234,8 @@
     },
     {
       "migration": "20261215210000_cancellation_payment_message.sql",
-      "active": true,
+      "sha256": "a3f538ab0ae5596cfc1961f469f0d9dad21009eb53fa327a0189d0cdd720dbae",
+      "checkSources": true,
       "header": "-- Use checkout bank accounts and retain the facts behind cancellation payment requests.",
       "sources": [
         "eshop/generate_payment_variable_symbol.sql",
@@ -3247,6 +3248,23 @@
         "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
         "cancellation_settlement/preview.sql": ["preview_cancellation_internal"],
         "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+      }
+    },
+    {
+      "migration": "20261215220000_cancellation_manual_fx.sql",
+      "active": true,
+      "header": "-- Persist and explain an operator-selected EUR and CZK settlement rate.",
+      "sources": [
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/preview.sql",
+        "cancellation_settlement/finance.sql",
+        "cancellation_settlement/commands.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
+        "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "preview_cancellation_internal", "get_cancellation_context"],
+        "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal"],
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
       }
     }
   ]

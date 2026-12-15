@@ -85,7 +85,10 @@ extension _Simulation on CancellationPolicyEditorState {
     await _run(() async {
       final result = await _api.simulate(
         unit: _unit,
-        rules: _contextual ? _anchoredRules(s.rules) : s.rules.toJson(_profile),
+        rules: {
+          ...(_contextual ? _anchoredRules(s.rules) : s.rules.toJson(_profile)),
+          'collectionCurrency': currency,
+        },
         startsAt: s.start!,
         effectiveAt: s.cancellation,
         reason: s.reason,

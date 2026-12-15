@@ -31,7 +31,8 @@ export type CancellationEmailSnapshot = {
   calculatedFee?: number | null;
   calculationBasisAmount?: number | null;
   surchargeTotal?: number | null;
-  fx?: { rate: number; units: number } | null;
+  fx?: { rate: number; units: number; mode?: string } | null;
+  fxConversions?: { fromCurrency: string; fromAmount: number; toCurrency: string; toAmount: number }[];
   payment: null | {
     amount: number;
     currency: string;
@@ -130,7 +131,20 @@ export function cancellationSettlementEmail(
     }
   }
   if (data.fx?.rate && data.fx.units) {
-    row(cs ? "Použitý kurz" : "Exchange rate", `${data.fx.units} EUR = ${formatDisplayNumber(data.fx.rate, language, { maximumFractionDigits: 10 })} CZK`);
+    const { rate, units, mode } = data.fx;
+    const normalizedRate = formatDisplayNumber(rate / units, language, { maximumFractionDigits: 12 });
+    const formula = (from: string, value: number, to: string, converted: number) =>
+      `${money(value, from)} ${from === "EUR" ? "×" : "÷"} ${normalizedRate} = ${money(converted, to)}`;
+    row(mode === "manual" ? (cs ? "Ručně zadaný kurz" : "Manually entered exchange rate") : (cs ? "Použitý kurz" : "Exchange rate"),
+      `${units} EUR = ${formatDisplayNumber(rate, language, { maximumFractionDigits: 10 })} CZK`);
+    for (const conversion of data.fxConversions ?? []) {
+      row(cs ? "Přepočet ceny" : "Price conversion", formula(conversion.fromCurrency,
+        conversion.fromAmount, conversion.toCurrency, conversion.toAmount));
+    }
+    if (data.collectionAmount != null && data.collectionCurrency && data.collectionCurrency !== currency && balance > 0) {
+      row(cs ? "Přepočet doplatku" : "Amount due conversion",
+        formula(currency, balance, data.collectionCurrency, data.collectionAmount));
+    }
   }
   if (data.band?.method === "percent" && data.calculatedFee === fee && data.calculationBasisAmount != null) {
     row(cs ? "Výpočet poplatku" : "Fee calculation",

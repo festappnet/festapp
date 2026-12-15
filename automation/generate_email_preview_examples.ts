@@ -391,12 +391,16 @@ for (const locale of ["cs", "en"] as const) {
         showBreakdown: true, basis: "net",
         calculationBasisAmount: balance === -125 ? 250 : 8500,
         priceSummary: balance === -125 ? [{currency: "CZK", gross: 250, discount: 0, net: 250}]
+          : balance === 4250 ? [{currency: "EUR", gross: 350, discount: 10, net: 340}]
           : [{currency: "CZK", gross: 8750, discount: 250, net: 8500}],
-        fx: balance === 4250 ? {rate: 25, units: 1} : null,
+        fx: balance === 4250 ? {rate: 25, units: 1, mode: "manual"} : null,
+        fxConversions: balance === 4250 ? [{fromCurrency: "EUR", fromAmount: 340, toCurrency: "CZK", toAmount: 8500}] : undefined,
+        collectionAmount: balance === 4250 ? 4250 : undefined,
+        collectionCurrency: balance === 4250 ? "CZK" : undefined,
         payment: balance === 4250 ? {
-          amount: 170, currency: "EUR", account: "CZ6508000000192000145399",
+          amount: 4250, currency: "CZK", account: "CZ6508000000192000145399",
           creditor: locale === "cs" ? "Pořadatel ukázkové akce" : "Sample event organizer",
-          variableSymbol: 2045, creditorReference: "RF18539007547034",
+          variableSymbol: 2045, creditorReference: null,
         } : null,
       };
       records.push({

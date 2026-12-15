@@ -487,8 +487,7 @@ extension _Sections on CancellationPolicyEditorState {
 
   Map<String, String> _financeSummary(PolicyDraft r) => {
     'mode': t(_mode(r)),
-    'settlementCurrency': r.currency,
-    'collectionCurrency': r.value('collectionCurrency'),
+    'testOrderCurrency': r.currency,
     'dueDays': r.value('dueDays'),
     'refundDueDays': r.value('refundDueDays'),
     'fxMode': t(r.value('fxMode')),
@@ -866,9 +865,9 @@ extension _Sections on CancellationPolicyEditorState {
           'currency',
           ['CZK', 'EUR'],
           literal: true,
-          label: 'settlementCurrency',
+          label: 'testOrderCurrency',
         ),
-        _choice('collectionCurrency', ['CZK', 'EUR'], literal: true),
+        Text(t('orderCurrencyHelp')),
         _field('dueDays', numeric: true),
         _field('refundDueDays', numeric: true),
         _choice('fxMode', ['cnb', 'contract', 'historical']),

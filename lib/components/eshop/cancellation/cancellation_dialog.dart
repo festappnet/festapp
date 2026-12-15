@@ -61,6 +61,8 @@ class CancellationDialog extends StatefulWidget {
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
   final _amount = TextEditingController();
+  final _manualFxRate = TextEditingController();
+  bool _editingFx = false;
   final _note = TextEditingController();
   final _allocationEvidence = TextEditingController();
   final _surcharge = TextEditingController();
@@ -144,6 +146,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
       }
       _adjust = input.containsKey('balance') ? 'balance' : 'fee';
       _amount.text = input[_adjust]?.toString() ?? '';
+      if (_canAdjust && input['manualFxRate'] != null) {
+        _manualFxRate.text = input['manualFxRate'].toString();
+        _editingFx = true;
+      }
       _note.text = input['note']?.toString() ?? '';
       if (input['surcharges'] case final List charges when charges.isNotEmpty) {
         final first = charges.first as Map;
@@ -161,6 +167,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   void dispose() {
     for (final controller in [
       _amount,
+      _manualFxRate,
       _note,
       _allocationEvidence,
       _surcharge,
@@ -188,6 +195,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
         : t('number');
   }
 
+  String? _validateFx(String? raw) {
+    final rate = (raw ?? '').trim().replaceAll(',', '.');
+    return RegExp(r'^\d{1,7}(\.\d{1,6})?$').hasMatch(rate) &&
+            num.parse(rate) > 0
+        ? null
+        : t('invalidFxRate');
+  }
+
   String _wire(TextEditingController field) =>
       field.text.trim().replaceAll(',', '.');
 
@@ -208,6 +223,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       if (_amount.text.trim().isNotEmpty) _adjust: _wire(_amount),
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       if (_recalculate) 'recalculate': true,
+      if (_canAdjust && _editingFx) 'manualFxRate': _wire(_manualFxRate),
       if (_surcharge.text.trim().isNotEmpty)
         'surcharges': [
           {
@@ -240,6 +256,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         final fx = first['fx'] as Map?;
         if (refreshRate &&
             fx?['requestedOn'] is String &&
+            fx?['mode'] != 'manual' &&
             fx?['mode'] != 'exact' &&
             fx?['mode'] != 'unpublished') {
           try {
@@ -261,6 +278,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
         _stale = false;
         _command = null;
         _frozenInput = input;
+        if (result['fx'] == null) {
+          _manualFxRate.clear();
+          _editingFx = false;
+        }
         if (_surcharge.text.isEmpty) {
           _surchargeCurrency = result['currency'] as String;
         }
@@ -481,6 +502,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 Text(rule, key: const ValueKey('cancellation-rule')),
               ],
               const Divider(height: 20),
+            ],
+            if (preview != null &&
+                preview['fx'] != null &&
+                (!_stale || _editingFx))
+              _exchangeRate(preview),
+            if (!_stale && preview != null) ...[
               _breakdown(preview),
               if (preview['invoiceReview'] == true)
                 Padding(
@@ -501,8 +528,160 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  Widget _exchangeRate(CancellationData preview) {
+    final fx = preview['fx'] as Map;
+    final mode = fx['mode'];
+    final usable =
+        !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
+    final units = fx['units'] ?? 1;
+    final conversions = (preview['fxConversions'] as List? ?? []).cast<Map>();
+    final balance = preview['confirmedBalance'] as num?;
+    final theme = Theme.of(context);
+
+    Widget formula(
+      String key,
+      Object? from,
+      Object? source,
+      Object? to,
+      Object? target,
+    ) {
+      final rate = formatExactDisplayNumber(
+        fx['rate'].toString(),
+        locale: _locale,
+      );
+      final factor = units == 1 ? rate : '($rate ÷ $units)';
+      final operator = source == 'EUR' ? '×' : '÷';
+      return Text(
+        '${_money(from, source)} $operator $factor = ${_money(to, target)}',
+        key: ValueKey(key),
+        style: theme.textTheme.titleMedium,
+      );
+    }
+
+    return Column(
+      key: const ValueKey('cancellation-fx'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!_stale) ...[
+          if (usable) ...[
+            _label(
+              mode == 'manual' ? 'manualFx' : 'rate',
+              '$units EUR = ${_money(fx['rate'], 'CZK')}',
+            ),
+            if (mode != 'manual' && fx['source'] != null)
+              Text(fx['source'].toString()),
+            if (conversions.isNotEmpty) ...[
+              Text(t('convertedBasis')),
+              for (final (index, row) in conversions.indexed)
+                formula(
+                  'cancellation-fx-base-$index',
+                  row['fromAmount'],
+                  row['fromCurrency'],
+                  row['toAmount'],
+                  row['toCurrency'],
+                ),
+            ],
+            if (balance != null &&
+                balance > 0 &&
+                preview['collectionAmount'] != null &&
+                preview['collectionCurrency'] != null &&
+                preview['collectionCurrency'] != preview['currency']) ...[
+              Text(t('convertedPayment')),
+              formula(
+                'cancellation-fx-collection',
+                balance,
+                preview['currency'],
+                preview['collectionAmount'],
+                preview['collectionCurrency'],
+              ),
+            ],
+          ],
+          if (mode != 'manual' && fx['requestedOn'] != null)
+            _label('requestedFixing', _date(fx['requestedOn'])),
+          if (usable && fx['fixingOn'] != null) ...[
+            _label('usedFixing', _date(fx['fixingOn'])),
+            if (fx['ageDays'] != null) _label('age', '${fx['ageDays']}'),
+          ],
+          if (mode == 'fallback' && preview['status'] == 'calculated')
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _acceptFallback,
+                title: Text(t('acceptFixing')),
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _acceptFallback = value == true;
+                        _command = null;
+                      }),
+              ),
+            ),
+        ],
+        if (_canAdjust && _editingFx) ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const ValueKey('cancellation-fx-rate'),
+            controller: _manualFxRate,
+            enabled: !_busy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: t('fixedRate'),
+              border: const OutlineInputBorder(),
+              errorMaxLines: 6,
+            ),
+            validator: _validateFx,
+            onChanged: (_) => _edit(),
+          ),
+          const SizedBox(height: 4),
+          Text(t('manualFxHint'), style: theme.textTheme.bodyMedium),
+        ],
+        Wrap(
+          spacing: 8,
+          children: [
+            if (_canAdjust && !_editingFx)
+              OutlinedButton(
+                key: const ValueKey('cancellation-fx-edit'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _editingFx = true;
+                        _edit();
+                      },
+                child: Text(t('editFx')),
+              ),
+            if (_canAdjust && _editingFx)
+              TextButton(
+                key: const ValueKey('cancellation-fx-reset'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _manualFxRate.clear();
+                        _editingFx = false;
+                        _edit();
+                      },
+                child: Text(
+                  t(
+                    widget.caseId != null && !_recalculate
+                        ? 'resetFrozenFx'
+                        : 'resetFx',
+                  ),
+                ),
+              ),
+            if (!_stale &&
+                const {'missing', 'fallback', 'unpublished'}.contains(mode))
+              TextButton(
+                onPressed: _busy ? null : _calculate,
+                child: Text(t('tryRate')),
+              ),
+          ],
+        ),
+        const Divider(height: 20),
+      ],
+    );
+  }
+
   Widget _breakdown(CancellationData preview) {
-    final fx = preview['fx'] as Map?;
     final balance = preview['confirmedBalance'] as num?;
     final prices = (preview['prices'] as List? ?? []).cast<Map>();
     final band = preview['band'] as Map?;
@@ -590,20 +769,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
           _label('available', _money(preview['availableRefund'])),
         if (preview['policyVersion'] != null)
           _label('policyVersion', preview['policyVersion'].toString()),
-        if (fx != null &&
-            !(fx['mode'] == 'fallback' &&
-                preview['status'] == 'calculated')) ...[
-          _label('requestedFixing', _date(fx['requestedOn'])),
-          if (fx['fixingOn'] != null &&
-              !const {'unpublished', 'missing'}.contains(fx['mode'])) ...[
-            _label('usedFixing', _date(fx['fixingOn'])),
-            _label('age', '${fx['ageDays']}'),
-            _label(
-              'rate',
-              '${_money(fx['rate'], 'CZK')} / ${fx['units']} EUR · ${fx['source']}',
-            ),
-          ],
-        ],
       ],
     );
   }
@@ -1024,35 +1189,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   if (_canAdjust) _editMoney(preview),
                   if (!_stale) ...[
                     _email(preview),
-                    if (fallback) ...[
-                      _label('requestedFixing', _date(fx!['requestedOn'])),
-                      _label('usedFixing', _date(fx['fixingOn'])),
-                      _label('age', '${fx['ageDays']}'),
-                      _label(
-                        'rate',
-                        '${_money(fx['rate'], 'CZK')} / ${fx['units']} EUR',
-                      ),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: _acceptFallback,
-                        title: Text(t('acceptFixing')),
-                        onChanged: _busy
-                            ? null
-                            : (value) => setState(() {
-                                _acceptFallback = value == true;
-                                _command = null;
-                              }),
-                      ),
-                    ],
-                    if (const {
-                      'missing',
-                      'fallback',
-                      'unpublished',
-                    }.contains(fx?['mode']))
-                      TextButton(
-                        onPressed: _busy ? null : _calculate,
-                        child: Text(t('tryRate')),
-                      ),
                     if (widget.caseId == null &&
                         preview['status'] != 'calculated')
                       OutlinedButton(

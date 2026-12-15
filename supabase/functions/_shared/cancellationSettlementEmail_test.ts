@@ -26,6 +26,16 @@ Deno.test("current settlement and payment currency come from one snapshot in cus
   }
 });
 
+Deno.test("manual exchange rate shows both conversion directions", () => {
+  const html = cancellationSettlementEmail({
+    ...snapshot, fx: {rate: 25, units: 1, mode: "manual"}, collectionAmount: 170, collectionCurrency: "EUR",
+    fxConversions: [{fromCurrency: "EUR", fromAmount: 50, toCurrency: "CZK", toAmount: 1250}],
+  }, "cs");
+  assertStringIncludes(html, "Ručně zadaný kurz");
+  assertStringIncludes(html, "50 EUR × 25 = 1250 CZK");
+  assertStringIncludes(html, "4250 CZK ÷ 25 = 170 EUR");
+});
+
 Deno.test("unpaid cancellation without a fee and deferred review send a plain cancellation", () => {
   for (const data of [
     {...snapshot, balance: null, payment: null},

@@ -18,7 +18,7 @@ BEGIN
   SELECT x.*, coalesce(a.assigned,0) assigned,coalesce(a.in_case,0) in_case,
    coalesce((p_allocations->>x.transaction_id::text)::numeric,0) proposed,
    refund.case_id refund_case, collection.case_id collection_case,
-   collection.valuation_multiplier
+   collection.valuation_multiplier,collection.valuation_currency
   FROM ledger x
   LEFT JOIN LATERAL (
    SELECT sum(amount) assigned,sum(amount) FILTER(WHERE case_id=p_case) in_case
@@ -27,12 +27,13 @@ BEGIN
   LEFT JOIN eshop.refund_settlements settled ON settled.transaction_id=x.transaction_id
   LEFT JOIN eshop.cancellation_refund_links refund ON refund.request_id=settled.request_id
   LEFT JOIN LATERAL (
-   SELECT i.case_id,r.confirmed_balance/nullif((i.details->>'amount')::numeric,0) valuation_multiplier
+   SELECT i.case_id,r.confirmed_balance/nullif((i.details->>'amount')::numeric,0) valuation_multiplier,
+    r.calculation->>'currency' valuation_currency
    FROM eshop.cancellation_payment_instructions i JOIN eshop.cancellation_revisions r
      ON r.case_id=i.case_id AND r.revision=i.revision WHERE i.payment_info_id=x.payment_info
   ) collection ON true WHERE NOT x.voided
  ), applied AS (
-  SELECT transaction_id,currency,is_refund,abs(amount) original, assigned,proposed,valuation_multiplier,
+  SELECT transaction_id,currency,is_refund,abs(amount) original, assigned,proposed,valuation_multiplier,valuation_currency,
    refund_case IS NULL AND collection_case IS NULL assignable,
    CASE WHEN refund_case=p_case OR collection_case=p_case THEN abs(amount)
     WHEN p_full THEN abs(amount)-assigned+in_case
@@ -41,7 +42,7 @@ BEGIN
  )
  SELECT jsonb_build_object(
    'movements',coalesce(jsonb_agg(jsonb_build_object('id',transaction_id,'amount',applied,'currency',currency,
-     'kind',CASE WHEN is_refund THEN 'refund' ELSE 'income' END,'valuation',applied*valuation_multiplier) ORDER BY transaction_id)
+     'kind',CASE WHEN is_refund THEN 'refund' ELSE 'income' END,'valuation',applied*valuation_multiplier,'valuationCurrency',valuation_currency) ORDER BY transaction_id)
       FILTER(WHERE applied<>0),'[]'::jsonb),
    'candidates',coalesce(jsonb_agg(jsonb_build_object('id',transaction_id,'available',original-assigned,'currency',currency,
      'kind',CASE WHEN is_refund THEN 'refund' ELSE 'income' END) ORDER BY transaction_id)
@@ -62,6 +63,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  rules jsonb; lines jsonb; amounts jsonb; money jsonb; pending jsonb; surcharge jsonb;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
+ manual_fx jsonb; manual_rate text;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -71,6 +73,16 @@ BEGIN
  IF p_case IS NOT NULL THEN
   SELECT * INTO STRICT settlement FROM eshop.cancellation_cases WHERE id=p_case AND order_id=p_order;
   SELECT * INTO STRICT prior FROM eshop.cancellation_revisions WHERE case_id=p_case ORDER BY revision DESC LIMIT 1;
+ END IF;
+ IF p_input ? 'manualFxRate' THEN
+  IF public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  manual_rate:=p_input->>'manualFxRate';
+  IF coalesce(manual_rate,'') !~ '^[0-9]{1,7}(\.[0-9]{1,6})?$' THEN
+   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_MANUAL_RATE_INVALID'; END IF;
+  IF manual_rate::numeric<=0 THEN
+   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_MANUAL_RATE_INVALID'; END IF;
+  manual_fx:=jsonb_build_object('mode','manual','source','manual','units',1,
+   'rate',manual_rate::numeric,'pair','EUR/CZK','rounding','half_away_from_zero_2');
  END IF;
  reason:=coalesce(settlement.reason,nullif(trim(p_input->>'reason'),''),'withdrawal');
  effective:=coalesce(settlement.effective_at,(p_input->>'effectiveAt')::timestamptz);
@@ -124,9 +136,13 @@ BEGIN
 
  rules:=coalesce(policy.rules,jsonb_build_object('timezone','Europe/Prague','currency',trim(o.currency_code),
   'basis','net','dueDays',14,'reasons','{}'::jsonb,'bands','[]'::jsonb));
- v_currency:=rules->>'currency';
- v_collection_currency:=coalesce(rules->>'collectionCurrency',v_currency);
- IF v_currency NOT IN ('CZK','EUR') THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_CURRENCY_UNSUPPORTED'; END IF;
+ -- A sale's currency governs every new settlement and payment instruction.
+ -- The policy still controls rates, bands and the basis across currencies.
+ v_currency:=trim(o.currency_code);
+ v_collection_currency:=v_currency;
+ rules:=rules||jsonb_build_object('currency',v_currency,'collectionCurrency',v_currency,
+  'previousCurrency',prior.calculation->>'currency');
+ IF v_currency IS NULL OR v_currency NOT IN ('CZK','EUR') THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_CURRENCY_UNSUPPORTED'; END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(amounts) m WHERE m->>'currency' NOT IN ('CZK','EUR')) THEN
   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_CURRENCY_UNSUPPORTED';
  END IF;
@@ -142,7 +158,10 @@ BEGIN
   coalesce(CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
    THEN (prior.calculation->>'startsAt')::timestamptz END,addendum.starts_at,contract.starts_at,oc.start_time),
   effective,reason,chosen,lines,amounts,surcharge,now(),
-  CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true' THEN prior.calculation->'fx' END);
+  coalesce(manual_fx,CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
+   THEN prior.calculation->'fx' END));
+ IF manual_fx IS NOT NULL AND v_result->'fx'='null'::jsonb THEN
+  RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_RATE_NOT_NEEDED'; END IF;
  v_status:=v_result->>'status';
  IF v_status='calculated' AND ((addendum.version IS NULL AND coalesce(contract.incomplete,true)
        AND v_result#>>'{band,method}'<>'zero') OR policy.rules->'simulationOnly'='true'::jsonb)
@@ -155,8 +174,11 @@ BEGIN
  fee:=(v_result->>'fee')::numeric;
  balance:=(v_result->>'balance')::numeric;
  IF p_case IS NOT NULL AND prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'::jsonb
+   AND (manual_fx IS NULL OR prior.confirmed_fee IS DISTINCT FROM (prior.calculation->>'fee')::numeric)
    AND v_status<>'waiting_rate' THEN
-  fee:=prior.confirmed_fee;
+  fee:=round(public.cancellation_fx_internal(prior.confirmed_fee,prior.calculation->>'currency',v_currency,
+   coalesce((prior.calculation#>>'{fx,rate}')::numeric/nullif((prior.calculation#>>'{fx,units}')::numeric,0),
+            (v_result#>>'{fx,rate}')::numeric/nullif((v_result#>>'{fx,units}')::numeric,0),1)),2);
   balance:=fee-(v_result->>'paid')::numeric+(v_result->>'returned')::numeric;
  END IF;
  IF (p_input ? 'fee') AND (p_input ? 'balance') THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_OVERRIDE_AMBIGUOUS'; END IF;
@@ -248,6 +270,8 @@ BEGIN
       'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',r.revision,'actor',r.author,'at',r.created_at,
          'proposal',r.calculation->'balance','status',r.calculation->'status','note',r.note,
          'currency',r.calculation->'currency','fee',r.confirmed_fee,'balance',r.confirmed_balance,
+         'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
+           'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
          'payment',i.details) ORDER BY r.revision)
        FROM eshop.cancellation_revisions r LEFT JOIN eshop.cancellation_payment_instructions i
          ON i.case_id=r.case_id AND i.revision=r.revision WHERE r.case_id=c.id))
