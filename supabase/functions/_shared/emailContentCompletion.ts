@@ -13,6 +13,9 @@ export type EmailPaymentQrBlock = {
 
 const paymentQrSlot = "<!--festapp-payment-qr-->";
 
+export const defaultEmailContentWrapper =
+  '<div style="max-width: 680px; margin: 0 auto;"><div style="padding: 0 24px;">{{content}}</div></div>';
+
 /** A malformed wrapper must not discard the message or its required footer. */
 export function usableEmailWrapper(html?: string | null): string | null {
   return html?.includes("{{content}}") ? html : null;

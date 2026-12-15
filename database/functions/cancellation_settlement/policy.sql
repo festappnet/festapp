@@ -398,7 +398,8 @@ BEGIN
  FROM eshop.order_product_ticket x LEFT JOIN eshop.order_discounts d ON d.order_id=x."order"
  WHERE x."order"=p_order AND x.product IS NOT NULL;
  INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence,incomplete)
- VALUES (p_order,policy.id,oc.start_time,lines,'checkout',
+ VALUES (p_order,policy.id,oc.start_time,
+  public.cancellation_capture_onsite_internal(lines,o.data,oc.features),'checkout',
   incomplete OR policy.rules->>'startSource'='first_service' OR o.currency_code NOT IN ('CZK','EUR'))
  ON CONFLICT(order_id) DO NOTHING;
 END $$;

@@ -70,17 +70,6 @@ export function generateChangeOverview(
       total: "Total price",
     },
   }[lang];
-  const renderSection = (title: string, contentRows: string) => {
-    return `<div style="margin-bottom: 20px;">
-                    <p style="margin: 0 0 8px 0; font-weight: 600; font-size: 14px; color: #4b5563;">${title}</p>
-                    <table style="width: 100%; border-collapse: collapse;">
-                        <tbody>
-                            ${contentRows}
-                        </tbody>
-                    </table>
-                </div>`;
-  };
-
   const price = (product: Product) =>
     escape(
       formatCurrency(
@@ -98,15 +87,7 @@ export function generateChangeOverview(
     ]
       .filter((part) => part != null && part !== "").map(escape).join(" - ");
   const products = (items: Product[], color: string, prefix: string) =>
-    items.map((p) => `
-        <tr>
-            <td style="padding: 4px 8px 4px 0; color: ${color};">${prefix}${
-      label(p)
-    }</td>
-            <td style="padding: 4px 0 4px 8px; color: ${color}; text-align: right; white-space: nowrap; font-weight: 500;">${
-      price(p)
-    }</td>
-        </tr>`).join("");
+    items.map((p) => orderChangeRow(prefix + label(p), price(p), { color })).join("");
   const symbol = (ticket: TicketChange) =>
     escape(ticket.ticket_symbol || tr.unnamed);
   const ticketLabel = (ticket: TicketChange, status = "", cancelled = false) =>
@@ -127,7 +108,7 @@ export function generateChangeOverview(
     cancelled = false,
   ) =>
     items.map((t) =>
-      renderSection(
+      orderChangeSection(
         ticketLabel(t, status, cancelled),
         products(t.products ?? [], color, prefix),
       )
@@ -158,7 +139,7 @@ export function generateChangeOverview(
                 <strong>${price(c.to)}</strong>
             </td>
         </tr>`).join("");
-    html += renderSection(
+    html += orderChangeSection(
       ticketLabel(ticket),
       products(ticket.added ?? [], "#166534", "+ ") +
         products(ticket.removed ?? [], "#991b1b", "- ") + changedHtml,
@@ -180,6 +161,25 @@ export function generateChangeOverview(
         </div>`;
   }
   return orderChangeCard(tr.title, html);
+}
+
+/** Inputs are rendered HTML. Escape all text before passing it in. */
+export function orderChangeSection(titleHtml: string, rowsHtml: string): string {
+  return `<div style="margin-bottom: 20px;">
+    <p style="margin: 0 0 8px 0; font-weight: 600; font-size: 14px; color: #4b5563;">${titleHtml}</p>
+    <table style="width: 100%; border-collapse: collapse;"><tbody>${rowsHtml}</tbody></table>
+  </div>`;
+}
+
+export function orderChangeRow(
+  labelHtml: string, valueHtml: string,
+  { color = "#333", wrap = false }: { color?: string; wrap?: boolean } = {},
+): string {
+  const flow = wrap ? "overflow-wrap: anywhere; word-break: break-word;" : "white-space: nowrap;";
+  return `<tr>
+    <td style="padding: 4px 8px 4px 0; color: ${color}; vertical-align: top;">${labelHtml}</td>
+    <td style="padding: 4px 0 4px 8px; color: ${color}; text-align: right; ${flow} font-weight: 500;">${valueHtml}</td>
+  </tr>`;
 }
 
 export function orderChangeCard(title: string, content: string): string {

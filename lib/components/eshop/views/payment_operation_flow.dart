@@ -1,17 +1,22 @@
+import 'package:festapp_core/formatting.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../../widgets/app_dialog.dart';
 import '../../_shared/common_strings.dart';
-import '../payment_operation_strings.dart';
-import '../orders_strings.dart';
-
-import 'package:material_ui/material_ui.dart';
-
+import '../../bank_accounts/views/unit_bank_accounts_screen.dart';
+import '../../forms/payment_method_strings.dart';
+import '../cancellation/cancellation_api.dart';
+import '../cancellation/cancellation_refund_options.dart';
+import '../cancellation/cancellation_strings.dart';
 import '../db_eshop.dart';
 import '../db_orders.dart';
 import '../models/payment_refund_recipient.dart';
-import '../../bank_accounts/views/unit_bank_accounts_screen.dart';
-import '../../forms/payment_method_strings.dart';
-import 'payment_operation_dialog.dart';
+import '../orders_strings.dart';
+import '../payment_operation_strings.dart';
 import 'order_payment_bank_options.dart';
+import 'payment_operation_dialog.dart';
 import 'search_transactions_dialog.dart';
 
 /// Both the grid and order detail enter through the same authorized read.
@@ -25,10 +30,14 @@ Future<bool?> showOrderPaymentOperationDialog(
   String? initialRefundAmount,
 }) => showDialog<bool>(
   context: context,
-  builder: (_) =>
-      _PaymentOperationFlow(orderId: orderId, unitId: unitId, refund: refund,
-        cancellationCase: cancellationCase, cancellationRevision: cancellationRevision,
-        initialRefundAmount: initialRefundAmount),
+  builder: (_) => _PaymentOperationFlow(
+    orderId: orderId,
+    unitId: unitId,
+    refund: refund,
+    cancellationCase: cancellationCase,
+    cancellationRevision: cancellationRevision,
+    initialRefundAmount: initialRefundAmount,
+  ),
 );
 
 class _PaymentOperationFlow extends StatefulWidget {
@@ -36,7 +45,9 @@ class _PaymentOperationFlow extends StatefulWidget {
     required this.orderId,
     required this.unitId,
     required this.refund,
-    this.cancellationCase, this.cancellationRevision, this.initialRefundAmount,
+    this.cancellationCase,
+    this.cancellationRevision,
+    this.initialRefundAmount,
   });
   final int orderId, unitId;
   final bool refund;
@@ -49,6 +60,13 @@ class _PaymentOperationFlow extends StatefulWidget {
 class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
   GetTransactionsForOrderResponse? _data;
   Map<String, dynamic>? _pendingPayload;
+  late final _api = CancellationApi(Supabase.instance.client);
+  CancellationData? _cancellation;
+  List<CancellationRefundOption> _options = const [];
+  CancellationRefundOption? _selected;
+  bool _historyOnly = false;
+  bool _additional = false;
+  num _additionalAvailable = 0;
   late bool _refund = widget.refund;
   bool _loading = true, _loadFailed = false, _refreshing = false;
 
@@ -67,9 +85,11 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
       final pending = await DbOrders.pendingPaymentOperation(widget.orderId);
       final data = await DbEshop.getTransactionsForOrder(widget.orderId);
       if (!mounted) return;
-      final refund = pending != null
-          ? pending['operation'] != 'record_payment'
-          : widget.refund;
+      final refund =
+          widget.cancellationCase != null ||
+          (pending != null
+              ? pending['operation'] != 'record_payment'
+              : widget.refund);
       final allowed =
           pending != null ||
           (refund
@@ -78,7 +98,49 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
                   : ((data?.paymentOperations.canRecord ?? false) ||
                         data?.actions.pairingAccountId != null)) ==
               true;
+      // A retry must reuse the original command. A pending transfer opens its
+      // existing instructions before offering any new refund.
+      CancellationData? cancellation;
+      final reopen =
+          data?.paymentOperations.requests.any(
+            (request) =>
+                const {
+                  'pending',
+                  'action_required',
+                  'processing',
+                  'unknown',
+                }.contains(request['status']) &&
+                (request['canReopen'] == true || request['canCancel'] == true),
+          ) ??
+          false;
+      if (refund &&
+          allowed &&
+          pending == null &&
+          !reopen &&
+          widget.cancellationCase == null &&
+          data?.paymentInfo?.isProvider == false) {
+        final current = await _api.context(widget.orderId);
+        if (!mounted) return;
+        if ((current['cases'] as List).isNotEmpty) cancellation = current;
+      }
+      final options = cancellation == null
+          ? const <CancellationRefundOption>[]
+          : cancellationRefundOptions(cancellation);
+      final additional =
+          cancellation?['additionalRefundAvailable'] as num? ?? 0;
       setState(() {
+        _additionalAvailable = additional;
+        _additional = options.isEmpty && additional > 0;
+        _cancellation = cancellation;
+        _options = options;
+        _historyOnly =
+            cancellation != null &&
+            options.isEmpty &&
+            !_additional &&
+            data!.paymentOperations.canViewHistory;
+        _selected = options.length == 1 && options.single.amount > 0
+            ? options.single
+            : null;
         _refund = refund;
         _pendingPayload = pending;
         _data = allowed && data?.paymentInfo?.currencyCode != null
@@ -136,6 +198,67 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
     if (mounted && changed == true) Navigator.of(context).pop(true);
   }
 
+  Widget _chooseCase() {
+    String t(String key) => CancellationStrings.text(context, key);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final currency = _data!.paymentInfo!.currencyCode!;
+    return AppAlertDialog(
+      title: Text(
+        _options.length > 1
+            ? t('refundChoose')
+            : PaymentOperationStrings.text('refund'),
+      ),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_options.isEmpty) Text(t('refundNothingAvailable')),
+            for (final option in _options) ...[
+              if (option != _options.first) const Divider(height: 32),
+              Text(
+                [
+                  if (option.effectiveAt case final date?)
+                    DateFormat.yMd(locale).add_jm().format(date.toLocal()),
+                  CancellationStrings.places(context, option.placeCount),
+                ].join(' · '),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              if (option.amount > 0)
+                FilledButton(
+                  onPressed: () => setState(() => _selected = option),
+                  child: Text(
+                    '${t('prepareRefund')} · ${formatExactDisplayNumber(option.amount.toString(), locale: locale)} $currency',
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (_additionalAvailable > 0)
+          TextButton(
+            onPressed: () => setState(() => _additional = true),
+            child: Text(t('refundAdditional')),
+          ),
+        if (_data!.paymentOperations.requests.any(
+          (r) => r['canCorrect'] == true,
+        ))
+          TextButton(
+            onPressed: () => setState(() => _historyOnly = true),
+            child: Text(PaymentOperationStrings.text('correctRefund')),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(CommonStrings.close),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading || _loadFailed || _data == null) {
@@ -175,7 +298,21 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
         ],
       );
     }
+    if (_cancellation != null &&
+        _selected == null &&
+        !_historyOnly &&
+        !_additional) {
+      return _chooseCase();
+    }
     return PaymentOperationDialog(
+      key: ValueKey(_additional),
+      additionalRefundLimit: _additional
+          ? _additionalAvailable.toString()
+          : null,
+      onAdditionalRefund:
+          !_additional && _selected != null && _additionalAvailable > 0
+          ? () => setState(() => _additional = true)
+          : null,
       orderId: widget.orderId,
       context: _data!.paymentOperations,
       refund: _refund,
@@ -184,9 +321,16 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
         _data!.paymentInfo!.currencyCode!,
       ),
       initialPendingPayload: _pendingPayload,
-      cancellationCase: widget.cancellationCase,
-      cancellationRevision: widget.cancellationRevision,
-      initialRefundAmount: widget.initialRefundAmount,
+      historyOnly: _historyOnly,
+      cancellationCase: _additional
+          ? null
+          : _selected?.caseId ?? widget.cancellationCase,
+      cancellationRevision: _additional
+          ? null
+          : _selected?.revision ?? widget.cancellationRevision,
+      initialRefundAmount: _additional
+          ? null
+          : _selected?.amount.toString() ?? widget.initialRefundAmount,
       currency: _data!.paymentInfo!.currencyCode!,
       bankOptions: OrderPaymentBankOptions(
         actions: _data!.actions,

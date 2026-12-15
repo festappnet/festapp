@@ -2,7 +2,9 @@ import { emailGreeting, orderTemplateValues } from "./emailCommunication.ts";
 import type { Tone } from "./communicationTone.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
 import { formatDisplayNumber } from "./numberFormatting.ts";
-import { orderChangeCard } from "./changeOverview.ts";
+import { isValidIban } from "./paymentPresentation.ts";
+import { formatIBAN } from "./utilities.ts";
+import { orderChangeCard, orderChangeRow, orderChangeSection } from "./changeOverview.ts";
 import { bold, generatePaymentDetails, styledParagraph, verticalSpacer } from "./translations/payment-details.helpers.ts";
 
 export type CancellationEmailSnapshot = {
@@ -33,6 +35,15 @@ export type CancellationEmailSnapshot = {
   surchargeTotal?: number | null;
   fx?: { rate: number; units: number; mode?: string } | null;
   fxConversions?: { fromCurrency: string; fromAmount: number; toCurrency: string; toAmount: number }[];
+  onSiteCharges?: { currency: string; amount: number; convertedAmount?: number }[];
+  refundRouting?: {
+    state: "in_progress" | "suggested" | "review" | null;
+    paymentMethod?: string | null;
+    destinationLabel?: string | null;
+    bankName?: string | null;
+    destinationEnding: string | null;
+    originalEndings: string[];
+  } | null;
   payment: null | {
     amount: number;
     currency: string;
@@ -105,8 +116,49 @@ function feeExplanation(data: CancellationEmailSnapshot, cs: boolean, money: (n:
   return timing + rule + (extra ? cs ? ` V celkové částce jsou zahrnuty také příplatky ve výši ${extra}.` : ` Surcharges of ${extra} are added to the fee.` : "");
 }
 
+function refundDetails(data: CancellationEmailSnapshot, cs: boolean, due: string, money: (n: number) => string) {
+  const route = data.refundRouting;
+  const active = route?.state === "in_progress";
+  const proposed = route?.state === "suggested";
+  const ending = route?.destinationEnding?.slice(-4);
+  const label = active || proposed ? route.destinationLabel?.trim() : "";
+  const account = label && isValidIban(label) ? formatIBAN(label)
+    : label && /^(?:\d{1,6}-)?\d{1,10}\/\d{4}$/.test(label) ? label
+    : (active || proposed) && ending ? `•••• ${ending}` : "";
+  const rows: string[] = [];
+  function detail(title: string, value: string) {
+    rows.push(orderChangeRow(escapeEmailHtml(title), escapeEmailHtml(value), { wrap: true }));
+  }
+  if (account) {
+    detail(proposed ? (cs ? "Navrhovaný způsob vrácení" : "Proposed refund method")
+      : (cs ? "Způsob probíhající vratky" : "Pending refund method"),
+      cs ? "Bankovní převod" : "Bank transfer");
+    detail(proposed ? (cs ? "Navrhovaný účet" : "Proposed account")
+      : (cs ? "Účet pro vratku" : "Refund account"), account);
+    if (route?.bankName) detail(cs ? "Banka" : "Bank", route.bankName);
+  } else {
+    detail(cs ? "Způsob vrácení" : "Refund method", cs ? "Pořadatel ještě ověří" : "To be confirmed by the organizer");
+  }
+  const original = route?.originalEndings ?? [];
+  if (original.length === 1 && original[0] !== ending) {
+    detail(cs ? "Účet původní platby" : "Original payment account", `•••• ${original[0].slice(-4)}`);
+  } else if (!account && route?.paymentMethod) {
+    const method = route.paymentMethod;
+    detail(cs ? "Původní platba" : "Original payment",
+      method === "cash" ? (cs ? "Hotově" : "Cash")
+      : method === "bank" ? (cs ? "Bankovním převodem" : "Bank transfer")
+      : (cs ? "Online přes platební bránu" : "Online via payment gateway"));
+  }
+  if (data.pending && data.pending > 0) detail(cs ? "Z toho zpracováváme" : "Already in progress", money(data.pending));
+  if (due) detail(cs ? "Plánovaný termín vrácení" : "Planned refund date", due);
+  const contact = cs ? "Pokud potřebujete upřesnit údaje k vratce, kontaktujte pořadatele."
+    : "Contact the organizer if you need to clarify the refund details.";
+  return orderChangeSection(cs ? "Vrácení platby" : "Refund details", rows.join("")) + styledParagraph(contact);
+}
+
 export function cancellationSettlementEmail(
   data: CancellationEmailSnapshot, language: string, tone: Tone = "formal",
+  preview = false,
 ): string {
   const { balance, currency, fee, paid, returned, pending } = data;
   if (balance == null || !hasFinancialNotice(data)) return "";
@@ -116,10 +168,13 @@ export function cancellationSettlementEmail(
   const due = /^\d{4}-\d{2}-\d{2}$/.test(data.dueOn)
     ? new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" })
       .format(new Date(data.dueOn)) : "";
+  const sections: string[] = [];
   const rows: string[] = [];
-  function row(label: string, value: string) {
-    rows.push(`<tr><td style="padding: 4px 8px 4px 0;">${escapeEmailHtml(label)}</td>` +
-      `<td style="padding: 4px 0 4px 8px; text-align: right; white-space: nowrap;">${escapeEmailHtml(value)}</td></tr>`);
+  function row(label: string, value: string, wrap = false) {
+    rows.push(orderChangeRow(escapeEmailHtml(label), escapeEmailHtml(value), { wrap }));
+  }
+  function section(title: string) {
+    if (rows.length) sections.push(orderChangeSection(title, rows.splice(0).join("")));
   }
   if (data.showBreakdown) {
     for (const item of data.priceSummary ?? []) {
@@ -130,50 +185,76 @@ export function cancellationSettlementEmail(
       row(cs ? "Cena stornovaných míst po slevách" : "Cancelled places after discounts", money(item.net, item.currency));
     }
   }
+  section(cs ? "Cena stornovaných míst" : "Cancelled places");
   if (data.fx?.rate && data.fx.units) {
     const { rate, units, mode } = data.fx;
     const normalizedRate = formatDisplayNumber(rate / units, language, { maximumFractionDigits: 12 });
     const formula = (from: string, value: number, to: string, converted: number) =>
       `${money(value, from)} ${from === "EUR" ? "×" : "÷"} ${normalizedRate} = ${money(converted, to)}`;
     row(mode === "manual" ? (cs ? "Ručně zadaný kurz" : "Manually entered exchange rate") : (cs ? "Použitý kurz" : "Exchange rate"),
-      `${units} EUR = ${formatDisplayNumber(rate, language, { maximumFractionDigits: 10 })} CZK`);
+      `${units} EUR = ${formatDisplayNumber(rate, language, { maximumFractionDigits: 10 })} CZK`, true);
     for (const conversion of data.fxConversions ?? []) {
       row(cs ? "Přepočet ceny" : "Price conversion", formula(conversion.fromCurrency,
-        conversion.fromAmount, conversion.toCurrency, conversion.toAmount));
+        conversion.fromAmount, conversion.toCurrency, conversion.toAmount), true);
     }
     if (data.collectionAmount != null && data.collectionCurrency && data.collectionCurrency !== currency && balance > 0) {
       row(cs ? "Přepočet doplatku" : "Amount due conversion",
-        formula(currency, balance, data.collectionCurrency, data.collectionAmount));
+        formula(currency, balance, data.collectionCurrency, data.collectionAmount), true);
     }
   }
-  if (data.band?.method === "percent" && data.calculatedFee === fee && data.calculationBasisAmount != null) {
-    row(cs ? "Výpočet poplatku" : "Fee calculation",
-      `${money(data.calculationBasisAmount)} × ${formatDisplayNumber(Number(data.band.value), language)} %`);
+  for (const charge of data.onSiteCharges ?? []) {
+    const source = money(charge.amount, charge.currency);
+    row(cs ? "Doplatek na místě v základu" : "On-site amount in the fee basis",
+      charge.currency === currency || charge.convertedAmount == null
+        ? source : `${source} → ${money(charge.convertedAmount)}`, true);
   }
-  if (fee != null) row(cs ? "Storno poplatek celkem" : "Total cancellation fee", money(fee));
+  if (data.band?.method === "percent" && data.band.value != null &&
+      data.calculatedFee != null && data.calculationBasisAmount != null) {
+    const basis = money(data.calculationBasisAmount);
+    const rate = formatDisplayNumber(Number(data.band.value), language);
+    const surcharge = data.surchargeTotal ? ` + ${money(data.surchargeTotal)}` : "";
+    const basisLabel = cs ? "Základ pro výpočet poplatku" : "Cancellation fee basis";
+    const discounts = data.basis === "gross" ? (cs ? "před slevami" : "before discounts")
+      : data.basis === "net" ? (cs ? "po slevách" : "after discounts") : "";
+    row(discounts ? `${basisLabel} (${discounts})` : basisLabel, basis, true);
+    row(cs ? "Poplatek podle podmínek" : "Fee under the policy",
+      `${basis} × ${rate} %${surcharge} = ${money(data.calculatedFee)}`, true);
+  }
+  section(cs ? "Výpočet storno poplatku" : "Cancellation fee calculation");
+  if (fee != null) {
+    const adjusted = data.calculatedFee != null && data.calculatedFee !== fee;
+    row(adjusted ? (cs ? "Storno poplatek po úpravě" : "Adjusted cancellation fee")
+      : (cs ? "Storno poplatek celkem" : "Total cancellation fee"), money(fee));
+  }
   if (paid != null) row(cs ? "Zaplaceno za stornovaná místa" : "Paid for cancelled places", money(paid ? -paid : 0));
   if (returned) row(cs ? "Již vráceno" : "Already refunded", "+" + money(returned));
+  if (balance < 0 && !data.directionBlocked && fee != null && paid != null) {
+    const previous = returned ? ` − ${money(returned)}` : "";
+    row(cs ? "Výpočet vratky" : "Refund calculation",
+      `${money(paid)} − ${money(fee)}${previous} = ${money(-balance)}`, true);
+  }
 
+  section(cs ? "Poplatek a platby" : "Fee and payments");
   const rule = feeExplanation(data, cs, money);
   const label = data.directionBlocked ? (cs ? "Rozdíl před dokončením vratky" : "Balance before pending refund")
     : balance < 0 ? (cs ? "K vrácení" : "Refund due") : (cs ? "K úhradě" : "Amount due");
+  const reviewRefund = (pending ?? 0) > -balance;
+  const refund = balance < 0 && !data.directionBlocked && !reviewRefund
+    ? verticalSpacer("20px") + refundDetails(data, cs, due, money) : "";
   const card = orderChangeCard(cs ? "Vyúčtování storna" : "Cancellation summary",
     (rule ? `<p>${escapeEmailHtml(rule)}</p>` : "") +
-    `<table style="width: 100%; border-collapse: collapse;"><tbody>${rows.join("")}</tbody></table>` +
-    `<div style="text-align: right; padding-top: 16px; margin-top: 8px; border-top: 1px solid #e2e8f0; font-size: 18px; font-weight: bold;">${label}: ${bold(escapeEmailHtml(money(Math.abs(balance))))}</div>`);
+    sections.join("") +
+    `<div style="text-align: right; padding-top: 16px; margin-top: 8px; border-top: 1px solid #e2e8f0; font-size: 18px; font-weight: bold;">${label}: ${bold(escapeEmailHtml(money(Math.abs(balance))))}</div>` + refund);
   const summary = styledParagraph(escapeEmailHtml(cancellationScope(data, language))) + card;
   const wait = tone === "formal" ? "Zatím nic neplaťte." : "Zatím nic neplať.";
   if (data.directionBlocked) {
     return summary + styledParagraph(cs ? `Předchozí vratku ještě zpracováváme. ${wait}` : "A previous refund is still pending. Please do not pay yet.");
   }
   if (balance < 0) {
-    const refund = due ? (cs ? `Plánovaný termín vrácení je ${due}.` : `The refund is scheduled by ${due}.`) : "";
-    if (pending && pending > -balance) {
+    if (reviewRefund) {
       return summary + styledParagraph(cs ? "Výši probíhající vratky ještě ověřujeme." : "We are reviewing the amount of the pending refund.");
     }
-    const progress = pending && pending > 0
-      ? (cs ? `Z toho už zpracováváme vratku ve výši ${money(pending)}.` : `${money(pending)} of this refund is already in progress.`) : "";
-    return summary + styledParagraph(escapeEmailHtml([refund, progress].filter(Boolean).join(" ")));
+    return summary;
   }
   if (balance === 0) return summary + styledParagraph(cs ? "Vše je vyrovnáno." : "There is no balance due.");
   if (data.invoiceReview) {
@@ -193,7 +274,9 @@ export function cancellationSettlementEmail(
     : `Please pay the amount shown below${due ? " by " + bold(due) : ""}.`;
   return summary + styledParagraph(request) + verticalSpacer("16px") + generatePaymentDetails({
     accountNumber: payment.account, creditor: payment.creditor,
-    variableSymbol: escapeEmailHtml(payment.creditorReference || String(payment.variableSymbol)),
+    variableSymbol: preview
+      ? (cs ? "Přidělíme při potvrzení storna" : "Assigned when cancellation is confirmed")
+      : escapeEmailHtml(payment.creditorReference || String(payment.variableSymbol)),
     amount: escapeEmailHtml(money(payment.amount, payment.currency)), lang: cs ? "cs" : "en",
   });
 }

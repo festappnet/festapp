@@ -11,10 +11,15 @@ DECLARE x jsonb:=pg_temp.refund_fixture(); config jsonb; checkout jsonb; quote j
 BEGIN
  start_at:=((now() AT TIME ZONE 'Europe/Prague')::date+interval '30 days 18 hours') AT TIME ZONE 'Europe/Prague';
  UPDATE public.occasions SET start_time=start_at,end_time=start_at+interval '2 days',
-  features=features||'[{"code":"discount_codes","is_enabled":true}]' WHERE id=occasion_id;
+  features=features||'[{"code":"discount_codes","is_enabled":true},
+    {"code":"deposit","is_enabled":true,"deposit_mode":"virtual"}]' WHERE id=occasion_id;
+ UPDATE eshop.products SET data=coalesce(data,'{}')||'{"meta_surcharge":{"amount":170}}'
+  WHERE id=(x->>'product')::bigint;
  config:='{"name":"Podmínky vzdělávacích akcí","scope":"unit","formIds":[],"timezone":"Europe/Prague",
    "startSource":"occasion","basis":"net","currency":"CZK","dueDays":14,
-   "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":35,"method":"percent","value":50}]}';
+   "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":35,"method":"percent","value":50}]}'
+  ||jsonb_build_object('fxMode','contract','fixingDate',(now() AT TIME ZONE 'Europe/Prague')::date,
+       'fixedRate',25,'fixingEvidence','Sjednaný kurz pro zkoušku');
  SET LOCAL ROLE authenticated;
  PERFORM public.publish_cancellation_policy(unit_id,0,now(),config);
  code_id:=(public.save_discount_code(occasion_id,'{"code":"WORKSHOP15","kind":"percent","value":1500,"isActive":true}')->>'id')::bigint;
@@ -34,10 +39,24 @@ BEGIN
  SELECT array_agg(id ORDER BY id) INTO ticket_ids FROM public.get_order_tickets_internal(v_order_id);
  x:=x||jsonb_build_object('order',v_order_id,'payment',payment.id,'variableSymbol',payment.variable_symbol::text);
  ASSERT (SELECT (lines#>>'{0,net}')::numeric=850 AND (lines#>>'{0,discounts,0,source}')::bigint=code_id
+         AND lines#>>'{0,onSite,currency}'='EUR' AND (lines#>>'{0,onSite,amount}')::numeric=170
          FROM eshop.cancellation_contracts c WHERE c.order_id=v_order_id);
+ UPDATE eshop.products SET data=data||'{"meta_surcharge":{"amount":9999,"currency":"EUR"}}'
+  WHERE id=(x->>'product')::bigint;
  SET LOCAL ROLE authenticated;
  p:=public.preview_cancellation_settlement(v_order_id,jsonb_build_object('effectiveAt',now(),'reason','withdrawal'));
- ASSERT (p->>'paid')::numeric=0 AND (p->>'confirmedBalance')::numeric=850,p::text;
+ ASSERT (p->>'paid')::numeric=0 AND (p->>'confirmedBalance')::numeric=5100,p::text;
+ ASSERT (p->>'calculationBasisAmount')::numeric=10200 AND
+   (p#>>'{emailSnapshot,onSiteCharges,0,convertedAmount}')::numeric=8500,p::text;
+ RESET ROLE;
+ -- Existing contracts did not explicitly capture the on-site field.
+ UPDATE eshop.cancellation_contracts c SET lines=(SELECT jsonb_agg(j-'onSite' ORDER BY n)
+  FROM jsonb_array_elements(c.lines) WITH ORDINALITY AS l(j,n)) WHERE order_id=v_order_id;
+ SET LOCAL ROLE authenticated;
+ p:=public.preview_cancellation_settlement(v_order_id,jsonb_build_object('effectiveAt',now(),'reason','withdrawal',
+   'tickets',ARRAY[ticket_ids[1]]));
+ ASSERT (p->>'confirmedBalance')::numeric=2550 AND (p->>'paid')::numeric=0
+   AND (p#>>'{onSiteCharges,0,amount}')::numeric=170,p::text;
  RESET ROLE;
  UPDATE eshop.discount_codes SET is_active=false,value=2500 WHERE id=code_id;
  movement:=pg_temp.payment_pair(x,1400);
@@ -60,9 +79,12 @@ BEGIN
  ASSERT public.cancellation_participation_delta_internal(payment.id)=-550;
 
  SET LOCAL ROLE authenticated;
- r:=public.command_payment_operation(jsonb_build_object('operation','prepare_refund','orderId',v_order_id,
+ input:=jsonb_build_object('operation','prepare_refund','orderId',v_order_id,
   'method','bank','amount','125','cancellationCase',v_case,'cancellationRevision',1,
-  'recipientIban',recipient,'recipientName','Zákazník'),refund_id);
+  'recipientIban',recipient,'recipientName','Zákazník');
+ ASSERT (public.preview_payment_operation(input)#>>'{preview,availableAfter}')::numeric=0;
+ r:=public.command_payment_operation(input,refund_id);
+ ASSERT public.get_payment_operation_context(v_order_id)#>>'{context,requests,0,cancellationCase}'=v_case::text;
  RESET ROLE;
  ASSERT (SELECT status='pending' FROM eshop.refund_requests WHERE id=refund_id),r::text;
  ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=125;
@@ -110,6 +132,37 @@ BEGIN
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order_id);
  ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=-1000;
  ASSERT (SELECT sum(amount)=1400 FROM eshop.cancellation_movement_allocations WHERE transaction_id=movement);
+ -- Cash can be recorded separately while money remains reserved for both cases.
+ input:=jsonb_build_object('operation','prepare_refund','orderId',v_order_id,'method','cash',
+  'amount','80','currency','CZK','receivedAt',now(),'additionalRefund',true);
+ SET LOCAL ROLE authenticated;
+ ASSERT (public.get_cancellation_context(v_order_id)->>'additionalRefundAvailable')::numeric=850;
+ BEGIN
+  PERFORM public.preview_payment_operation(input||'{"amount":"850.01"}');
+  RAISE EXCEPTION 'a discretionary refund consumed a confirmed obligation';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN ASSERT SQLERRM='CANCELLATION_REFUND_LIMIT'; END;
+ r:=public.preview_payment_operation(input);
+ ASSERT r#>>'{preview,lifecyclePreserved}'='true';
+ ASSERT (r#>>'{preview,availableAfter}')::numeric=770;
+ r:=public.command_payment_operation(input,gen_random_uuid());
+ RESET ROLE;
+ ASSERT r->>'nextAction'='recorded' OR r#>>'{data,nextAction}'='recorded',r::text;
+ ASSERT (SELECT count(*)=1 FROM eshop.refund_requests rr
+         WHERE rr.order_id=v_order_id AND rr.method='cash' AND rr.amount=80 AND rr.status='succeeded'
+         AND rr.payload->'additionalRefund'='true'::jsonb
+         AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_refund_links link WHERE link.request_id=rr.id));
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'sourceRefundAmount')::numeric=1000;
+ ASSERT (SELECT count(*)=2 FROM eshop.cancellation_revisions WHERE case_id=v_case);
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order_id);
+ input:=input||jsonb_build_object('method','bank','amount','45',
+  'recipientIban',recipient,'recipientName','Zákazník');
+ SET LOCAL ROLE authenticated;
+ r:=public.command_payment_operation(input,gen_random_uuid());
+ ASSERT (public.get_cancellation_context(v_order_id)->>'additionalRefundAvailable')::numeric=725;
+ RESET ROLE;
+ ASSERT r#>>'{request,status}'='pending' OR r#>>'{data,request,status}'='pending',r::text;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=0;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'sourceRefundAmount')::numeric=1000;
 END $$;
 
 DO $$
@@ -190,6 +243,13 @@ BEGIN
  SET LOCAL ROLE authenticated;
  preview:=public.preview_cancellation_settlement(v_order,input);
  ASSERT (preview->>'collectionAccountId')::bigint=v_bank AND (preview->>'confirmedBalance')::numeric=500,preview::text;
+ ASSERT (preview#>>'{emailSnapshot,payment,amount}')::numeric=500
+   AND preview#>>'{emailSnapshot,payment,account}'=v_bank::text||'/2010'
+   AND preview#>>'{emailSnapshot,payment,variableSymbol}' IS NULL,preview::text;
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions WHERE case_id=v_case);
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
+ SET LOCAL ROLE authenticated;
  result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
  RESET ROLE;
  SELECT * INTO STRICT instruction FROM eshop.cancellation_payment_instructions WHERE case_id=v_case AND revision=1;
@@ -199,6 +259,8 @@ BEGIN
  WHERE order_id=v_order AND message_kind='order_storno';
  ASSERT snapshot->'payment'=instruction.details AND (snapshot->>'calculatedFee')::numeric=500
    AND (snapshot->>'calculationBasisAmount')::numeric=1000 AND (snapshot#>>'{band,value}')::numeric=50,snapshot::text;
+ ASSERT (snapshot-ARRAY['caseId','payment'])=((preview->'emailSnapshot')-ARRAY['caseId','payment']),snapshot::text;
+ ASSERT ((snapshot->'payment')-ARRAY['variableSymbol','creditorReference'])=(preview#>'{emailSnapshot,payment}'),snapshot::text;
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
 END $$;
 
@@ -229,6 +291,7 @@ BEGIN
  SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
  WHERE order_id=v_order AND message_kind='order_storno';
  ASSERT (snapshot->>'invoiceReview')::boolean AND snapshot->>'payment' IS NULL,snapshot::text;
+ ASSERT snapshot-'caseId'=(preview->'emailSnapshot')-'caseId',snapshot::text;
  ASSERT (SELECT data->>'fakturoid_invoice_id'='test-invoice' FROM eshop.orders WHERE id=v_order);
 END $$;
 
@@ -237,6 +300,8 @@ DO $$
 DECLARE fixture jsonb:=pg_temp.payment_fixture(); v_order bigint:=(fixture->>'order')::bigint;
  v_payment bigint:=(fixture->>'payment')::bigint; v_bank bigint:=(fixture->>'bank')::bigint;
  v_unit bigint; v_transaction bigint; v_case uuid:=gen_random_uuid(); preview jsonb; input jsonb; live jsonb;
+ custom_date date; default_date date; default_fingerprint text;
+ pending_recipient text:=public.canonical_payment_reference_account_internal('1234/2010');
 BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
  UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
@@ -244,8 +309,8 @@ BEGIN
   account_number=public.canonical_payment_reference_account_internal(v_bank::text||'/2010') WHERE id=v_bank;
  UPDATE eshop.payment_info SET currency_code='EUR' WHERE id=v_payment;
  UPDATE eshop.orders SET currency_code='EUR' WHERE id=v_order;
- INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,transaction_type)
- VALUES(now(),800,'EUR',v_bank,'manual') RETURNING id INTO v_transaction;
+ INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,transaction_type,counter_account)
+ VALUES(now(),800,'EUR',v_bank,'manual','CZ6508000000192000145399') RETURNING id INTO v_transaction;
  PERFORM public.apply_transaction_pairing(v_transaction,v_payment,'test','system');
  PERFORM public.publish_cancellation_policy(v_unit,0,now(),
   '{"name":"Zkušební podmínky","scope":"unit","formIds":[],"timezone":"Europe/Prague",
@@ -257,11 +322,57 @@ BEGIN
  preview:=public.preview_cancellation_settlement(v_order,input);
  ASSERT preview->>'currency'='EUR' AND preview->>'collectionCurrency'='EUR'
    AND (preview->>'confirmedBalance')::numeric=-300 AND preview->>'fx' IS NULL,preview::text;
+ ASSERT preview#>>'{refundRouting,state}'='suggested'
+   AND preview#>>'{refundRouting,destination}'='CZ6508000000192000145399'
+   AND preview#>>'{refundRouting,destinationLabel}'='19-2000145399/0800'
+   AND preview#>>'{refundRouting,bankName}'='Česká spořitelna'
+   AND preview#>>'{emailSnapshot,refundRouting,paymentMethod}'='bank'
+   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}'='19-2000145399/0800'
+   AND preview#>>'{emailSnapshot,refundRouting,destinationEnding}'='5399'
+   AND strpos((preview->'emailSnapshot')::text,'CZ6508000000192000145399')=0,preview::text;
+ default_date:=(preview->>'dueOn')::date;
+ default_fingerprint:=preview->>'fingerprint';
+ custom_date:=default_date-4;
+ BEGIN
+  PERFORM public.preview_cancellation_settlement(v_order,input||'{"refundDueOn":"2000-01-01"}');
+  ASSERT false,'A date before the effective day should fail';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='CANCELLATION_REFUND_DATE_INVALID',SQLERRM;
+ END;
+ BEGIN
+  PERFORM public.preview_cancellation_settlement(v_order,input||'{"refundDueOn":"2027-02-30"}');
+  ASSERT false,'An invalid calendar date should fail';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='CANCELLATION_REFUND_DATE_INVALID',SQLERRM;
+ END;
+ input:=input||jsonb_build_object('refundDueOn',custom_date);
+ preview:=public.preview_cancellation_settlement(v_order,input);
+ ASSERT (preview->>'dueOn')::date=custom_date AND
+   (preview#>>'{emailSnapshot,dueOn}')::date=custom_date AND
+   preview->>'fingerprint'<>default_fingerprint,preview::text;
  PERFORM public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
+ ASSERT (public.get_cancellation_context(v_order)#>>'{cases,0,revisions,0,refundDueOn}')::date=custom_date;
+ ASSERT (public.preview_cancellation_settlement(v_order,'{}',v_case)->>'dueOn')::date=custom_date;
+ ASSERT (public.preview_cancellation_settlement(v_order,'{"refundDueOn":null}',v_case)->>'dueOn')::date=default_date;
  RESET ROLE;
  live:=public.cancellation_case_balance_internal(v_case);
  ASSERT live->>'currency'='EUR' AND (live->>'sourceRefundAmount')::numeric=300,live::text;
  ASSERT (SELECT data#>>'{cancellationSettlement,currency}'='EUR'
-   AND (data#>>'{cancellationSettlement,balance}')::numeric=-300 FROM public.email_messages
+   AND (data#>>'{cancellationSettlement,balance}')::numeric=-300
+   AND (data#>>'{cancellationSettlement,dueOn}')::date=custom_date
+   AND data#>>'{cancellationSettlement,refundRouting,destinationEnding}'='5399'
+   AND data#>>'{cancellationSettlement,refundRouting,destinationLabel}'='19-2000145399/0800'
+   AND strpos((data->'cancellationSettlement')::text,'CZ6508000000192000145399')=0 FROM public.email_messages
    WHERE order_id=v_order AND message_kind='order_storno');
+ INSERT INTO eshop.refund_requests(order_id,payment_info,method,amount,currency,status,payload)
+ VALUES(v_order,v_payment,'bank',100,'EUR','pending',
+  jsonb_build_object('instructions',jsonb_build_object('recipientIban',pending_recipient)));
+ SET LOCAL ROLE authenticated;
+ preview:=public.preview_cancellation_settlement(v_order,'{}',v_case);
+ ASSERT preview#>>'{refundRouting,state}'='in_progress'
+   AND preview#>>'{refundRouting,destination}'=pending_recipient
+   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}'='1234/2010'
+   AND preview#>>'{emailSnapshot,refundRouting,bankName}'='Fio banka'
+   AND preview#>>'{refundRouting,originalAccounts,0}'='CZ6508000000192000145399',preview::text;
+ RESET ROLE;
 END $$;

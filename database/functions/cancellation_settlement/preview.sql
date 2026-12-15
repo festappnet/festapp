@@ -25,13 +25,14 @@ BEGIN
    FROM eshop.cancellation_movement_allocations WHERE transaction_id=x.transaction_id
   ) a ON true
   LEFT JOIN eshop.refund_settlements settled ON settled.transaction_id=x.transaction_id
+  LEFT JOIN eshop.refund_requests extra ON extra.id=settled.request_id AND extra.payload->'additionalRefund'='true'::jsonb
   LEFT JOIN eshop.cancellation_refund_links refund ON refund.request_id=settled.request_id
   LEFT JOIN LATERAL (
    SELECT i.case_id,r.confirmed_balance/nullif((i.details->>'amount')::numeric,0) valuation_multiplier,
     r.calculation->>'currency' valuation_currency
    FROM eshop.cancellation_payment_instructions i JOIN eshop.cancellation_revisions r
      ON r.case_id=i.case_id AND r.revision=i.revision WHERE i.payment_info_id=x.payment_info
-  ) collection ON true WHERE NOT x.voided
+  ) collection ON true WHERE NOT x.voided AND extra.id IS NULL
  ), applied AS (
   SELECT transaction_id,currency,is_refund,abs(amount) original, assigned,proposed,valuation_multiplier,valuation_currency,
    refund_case IS NULL AND collection_case IS NULL assignable,
@@ -54,6 +55,55 @@ BEGIN
    'paymentMethod',pi.payment_method,'paymentCurrency',pi.currency_code);
 END $$;
 
+-- Provide information about the original transfer and any existing payout.
+-- A suggested destination is not an authorization to send money.
+CREATE OR REPLACE FUNCTION public.cancellation_refund_accounts_internal(
+ p_order bigint,p_case uuid,p_currency text,p_movements jsonb
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ WITH payers AS (
+  SELECT CASE WHEN t.ingest_source IN ('banksync_api','fio_api','legacy') THEN
+   public.try_payment_reference_account_internal(public.bank_sync_counter_account_internal(t.counter_account,
+     CASE WHEN p_currency='CZK' THEN t.bank_code END)) END account,
+   trim(t.currency) currency,nullif(btrim(t.bank_name),'') bank_name
+  FROM jsonb_array_elements(p_movements) m
+  JOIN eshop.transactions t ON t.id=(m->>'id')::bigint
+  WHERE m->>'kind'='income' AND (m->>'amount')::numeric>0 AND t.amount>0
+ ), queued AS (
+  SELECT public.try_payment_reference_account_internal(r.payload#>>'{instructions,recipientIban}') account,
+   r.currency
+  FROM eshop.refund_requests r LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=r.id
+  WHERE r.order_id=p_order AND r.status IN ('pending','processing','unknown')
+   AND r.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb
+   AND (link.case_id=p_case OR link.case_id IS NULL)
+ ), possible AS (
+  SELECT coalesce(jsonb_agg(DISTINCT account ORDER BY account) FILTER(WHERE account IS NOT NULL),'[]') accounts,
+   CASE WHEN count(DISTINCT account)=1 AND bool_and(account IS NOT NULL AND currency=p_currency)
+    THEN min(account) END suggestion
+  FROM payers
+ ), pending AS (
+  SELECT count(*)>0 running,
+   CASE WHEN count(DISTINCT account)=1 AND bool_and(account IS NOT NULL AND currency=p_currency)
+    THEN min(account) END destination
+  FROM queued
+ ), destination AS (
+  SELECT CASE WHEN pending.running THEN pending.destination ELSE possible.suggestion END account,
+   CASE WHEN pending.running THEN 'in_progress' WHEN possible.suggestion IS NOT NULL THEN 'suggested' ELSE 'review' END state,
+   possible.accounts
+  FROM possible CROSS JOIN pending
+ )
+ SELECT jsonb_build_object('originalAccounts',d.accounts,'state',d.state,'destination',d.account,
+   'bankName',coalesce(
+     CASE WHEN d.account LIKE 'CZ%' THEN public.get_bank_name_from_code(substring(d.account,5,4)) END,
+     (SELECT max(p.bank_name) FROM payers p WHERE p.account=d.account)),
+   'destinationLabel',CASE WHEN d.account ~ '^CZ[0-9]{22}$' THEN
+     concat(CASE WHEN substring(d.account,9,6)::integer<>0 THEN substring(d.account,9,6)::integer::text||'-' END,
+       substring(d.account,15,10)::bigint::text,'/',substring(d.account,5,4))
+     ELSE d.account END)
+ FROM destination d;
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.preview_cancellation_internal(p_order bigint,p_input jsonb,p_case uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
@@ -64,6 +114,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
  manual_fx jsonb; manual_rate text;
+ v_effective_day date; v_due_on date; v_refund_due_override date;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -124,6 +175,7 @@ BEGIN
          ORDER BY r.id),'[]'::jsonb)
  INTO pending FROM eshop.refund_requests r LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=r.id
  WHERE r.order_id=p_order AND r.status IN ('pending','processing','unknown')
+   AND r.payload->'additionalRefund' IS DISTINCT FROM 'true'::jsonb
    AND (link.case_id=p_case OR link.case_id IS NULL);
  amounts:=(money->'movements')||pending;
  surcharge:=coalesce(p_input->'surcharges',prior.calculation->'surcharges','[]');
@@ -153,6 +205,15 @@ BEGIN
   WHERE (j->>'ticket')::bigint=ANY(chosen);
  ELSE
   lines:=prior.calculation->'contractLines';
+ END IF;
+ -- An addendum already states the complete agreed base. Existing automatic
+ -- contracts can recover the amount from the original sale snapshot.
+ IF addendum.version IS NULL AND (p_case IS NULL OR prior.confirmed_fee IS NULL OR p_input->'recalculate'='true')
+   AND EXISTS(SELECT 1 FROM jsonb_array_elements(lines) j WHERE NOT (j ? 'onSite')) THEN
+  lines:=public.cancellation_capture_onsite_internal(lines,coalesce((
+   SELECT h.data FROM eshop.orders_history h WHERE h."order"=p_order AND h.state='ordered'
+    AND jsonb_typeof(h.data->'tickets')='array' ORDER BY h.created_at,h.id LIMIT 1
+  ),o.data),oc.features);
  END IF;
  v_result:=public.calculate_cancellation_internal(rules,
   coalesce(CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
@@ -199,6 +260,27 @@ BEGIN
   END IF;
  END IF;
  IF v_status<>'calculated' THEN fee:=NULL; balance:=NULL; END IF;
+ v_effective_day:=(effective AT TIME ZONE (rules->>'timezone'))::date;
+ IF p_input ? 'refundDueOn' THEN
+  IF public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  IF p_input->'refundDueOn'<>'null'::jsonb THEN
+   IF coalesce(p_input->>'refundDueOn','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+   BEGIN
+    v_refund_due_override:=(p_input->>'refundDueOn')::date;
+   EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID';
+   END;
+   IF v_refund_due_override<v_effective_day THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+  END IF;
+ ELSIF balance<0 THEN
+  v_refund_due_override:=(prior.calculation->>'refundDueOnOverride')::date;
+ END IF;
+ IF balance IS NULL OR balance>=0 THEN v_refund_due_override:=NULL; END IF;
+ v_due_on:=coalesce(v_refund_due_override,v_effective_day+
+   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14));
+
  -- Keep the confirmed settlement and the outstanding billing-document work
  -- distinct. The sale may already have an externally issued payment demand.
  invoice_review:=coalesce(o.data ?| ARRAY['fakturoid_invoice_id','invoice_id'],false)
@@ -209,11 +291,12 @@ BEGIN
  END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
-  'dueOn',(effective AT TIME ZONE (rules->>'timezone'))::date+
-   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14),
+  'dueOn',v_due_on,'effectiveDay',v_effective_day,'refundDueOnOverride',v_refund_due_override,
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
+  'originalPrice',coalesce((prior.calculation->>'originalPrice')::numeric,o.price),
+  'collectionCreditor',CASE WHEN account.id IS NOT NULL THEN public.cancellation_creditor_internal(o.occasion,account.creditor_name) END,
   'invoiceReview',invoice_review,'collectionAccount',account.account_number,'collectionAccountId',account.id,'policyId',policy.id,'policyVersion',policy.version,
   'order',p_order,'orderState',o.state,'orderVersion',o.email_payment_version,'case',p_case,
   'revision',coalesce(prior.revision,0)+1,'ticketIds',chosen,'full',v_full,'reason',reason,
@@ -223,20 +306,66 @@ BEGIN
   'contractVersion',addendum.version,'contractLines',lines,'surcharges',surcharge,
   'automaticAllocation',v_auto,'allocationCandidates',money->'candidates','allocations',allocations,
   'movementFacts',amounts,'confirmedFee',fee,'confirmedBalance',balance,
+  'paymentMethod',money->'paymentMethod',
   'availableRefund',greatest(0,-balance-(v_result->>'pending')::numeric),
+  'refundRouting',CASE WHEN balance<0 THEN
+   public.cancellation_refund_accounts_internal(p_order,p_case,v_currency,money->'movements') END,
   'directionBlocked',coalesce(balance>0 AND (v_result->>'pending')::numeric>0,false),
   'canAdjust',public.can_adjust_cancellation_settlement(p_order),'note',v_note);
 END $$;
 
+-- A draft and the immutable queued revision share the same customer-visible projection.
+CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
+ p_calculation jsonb,p_case uuid,p_currency text,p_payment jsonb
+) RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT jsonb_build_object('caseId',p_case,'revision',p_calculation->'revision','full',p_calculation->'full',
+  'ticketCount',jsonb_array_length(p_calculation->'ticketIds'),'currency',p_calculation->>'currency','balance',p_calculation->'confirmedBalance',
+  'fee',p_calculation->'confirmedFee','paid',p_calculation->'paid','returned',p_calculation->'returned',
+  'priceSummary',p_calculation->'prices','basis',p_calculation->'basis',
+  'band',p_calculation->'band','days',p_calculation->'days','calculatedFee',p_calculation->'fee',
+  'surchargeTotal',p_calculation->'surchargeTotal','calculationBasisAmount',p_calculation->'calculationBasisAmount',
+  'fx',CASE WHEN p_calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
+    'rate',p_calculation#>'{fx,rate}','units',p_calculation#>'{fx,units}','mode',p_calculation#>'{fx,mode}') END,
+  'fxConversions',p_calculation->'fxConversions',
+  'onSiteCharges',p_calculation->'onSiteCharges',
+  'refundRouting',CASE WHEN (p_calculation->>'confirmedBalance')::numeric<0 THEN
+   jsonb_build_object('state',p_calculation#>>'{refundRouting,state}',
+    'paymentMethod',p_calculation->>'paymentMethod',
+    'bankName',p_calculation#>>'{refundRouting,bankName}',
+    'destinationLabel',CASE WHEN p_calculation#>>'{refundRouting,state}' IN ('in_progress','suggested')
+       THEN p_calculation#>>'{refundRouting,destinationLabel}' END,
+    'destinationEnding',right(p_calculation#>>'{refundRouting,destination}',4),
+    'originalEndings',coalesce((SELECT jsonb_agg(right(account,4) ORDER BY account)
+     FROM jsonb_array_elements_text(coalesce(p_calculation#>'{refundRouting,originalAccounts}','[]')) account),'[]')) END,
+  'showBreakdown',p_calculation->'showBreakdown','invoiceReview',p_calculation->'invoiceReview',
+  'dueOn',p_calculation->>'dueOn','payment',p_payment,'collectionAmount',p_calculation->'collectionAmount',
+  'collectionCurrency',p_calculation->'collectionCurrency','directionBlocked',p_calculation->'directionBlocked',
+  'pending',p_calculation->'pending','originalPrice',p_calculation->'originalPrice','originalCurrency',p_currency);
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.preview_cancellation_settlement(p_order bigint,p_input jsonb,p_case uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_preview jsonb;
+DECLARE v_preview jsonb; v_payment jsonb; o eshop.orders; oc public.occasions;
 BEGIN
- IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM eshop.orders o WHERE o.id=p_order AND public.can_write_orders(o.occasion)) THEN
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM eshop.orders target WHERE target.id=p_order AND public.can_write_orders(target.occasion)) THEN
   RAISE insufficient_privilege;
  END IF;
  v_preview:=public.preview_cancellation_internal(p_order,p_input,p_case);
- RETURN (v_preview-ARRAY['contractLines','movementFacts'])||jsonb_build_object('fingerprint',
+ SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
+ SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
+ -- A draft never allocates a payment, reference or QR. The allocator runs only at confirmation.
+ IF (v_preview->>'collectionAmount')::numeric>0 AND v_preview->>'collectionAccount' IS NOT NULL
+    AND v_preview->'directionBlocked'='false' AND v_preview->'invoiceReview'='false'
+    AND (v_preview->>'collectionCurrency'<>'EUR' OR length(v_preview->>'collectionCreditor') BETWEEN 1 AND 70) THEN
+  v_payment:=jsonb_build_object('amount',v_preview->'collectionAmount','currency',v_preview->'collectionCurrency',
+   'dueOn',v_preview->'dueOn','account',v_preview->'collectionAccount','creditor',v_preview->'collectionCreditor');
+ END IF;
+ RETURN (v_preview-ARRAY['contractLines','movementFacts'])||jsonb_build_object(
+  'emailSnapshot',public.cancellation_email_snapshot_internal(v_preview,p_case,o.currency_code,v_payment),
+  'emailRecipient',public.normalize_order_email_contact(o.data->>'email'),
+  'emailSender',CASE WHEN NOT public.is_demo_occasion(oc.id) THEN public.organizer_order_sender_internal(oc.unit,oc.organization)->>'address' END,
+  'fingerprint',
   encode(extensions.digest(v_preview::text,'sha256'),'hex'));
 END $$;
 
@@ -253,6 +382,9 @@ BEGIN
    'startsAt',coalesce((SELECT a.starts_at FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
     ORDER BY a.version DESC LIMIT 1),ct.starts_at,(SELECT oc.start_time FROM public.occasions oc WHERE oc.id=o.occasion)),
    'unit',(SELECT unit FROM public.occasions WHERE id=o.occasion),
+   'additionalRefundAvailable',CASE WHEN o.state='storno' AND (public.can_prepare_order_bank_refund(o.id) OR public.can_record_order_cash(o.id))
+     AND EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id)
+     THEN public.cancellation_additional_refund_limit_internal(o.id) ELSE 0 END,
    'contractInputs',CASE WHEN public.can_adjust_cancellation_settlement(o.id) THEN
      coalesce((SELECT a.lines FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
        ORDER BY a.version DESC LIMIT 1),ct.lines,'[]') ELSE '[]' END,
@@ -270,6 +402,7 @@ BEGIN
       'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',r.revision,'actor',r.author,'at',r.created_at,
          'proposal',r.calculation->'balance','status',r.calculation->'status','note',r.note,
          'currency',r.calculation->'currency','fee',r.confirmed_fee,'balance',r.confirmed_balance,
+         'refundDueOn',CASE WHEN r.confirmed_balance<0 THEN r.calculation->'dueOn' END,
          'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
            'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
          'payment',i.details) ORDER BY r.revision)

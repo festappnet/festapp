@@ -22,6 +22,14 @@ RETURNS eshop.bank_accounts LANGUAGE sql STABLE SECURITY INVOKER SET search_path
  ORDER BY (b.id=original.bank_account) DESC NULLS LAST,link.priority,b.id LIMIT 1;
 $$;
 
+CREATE OR REPLACE FUNCTION public.cancellation_creditor_internal(p_occasion bigint,p_name text)
+RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT coalesce(nullif(btrim(p_name),''),(
+  SELECT left(trim(regexp_replace(org.title,'[[:space:][:cntrl:]]+',' ','g')),70)
+  FROM public.occasions oc JOIN public.organizations org ON org.id=oc.organization WHERE oc.id=p_occasion));
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_creditor_internal(bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.issue_cancellation_payment_internal(p_case uuid,p_revision int)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE c eshop.cancellation_cases; r eshop.cancellation_revisions; o eshop.orders; account eshop.bank_accounts;
@@ -41,11 +49,7 @@ BEGIN
   RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED';
  END IF;
  IF account.id IS NULL THEN RETURN NULL; END IF;
- v_creditor:=nullif(btrim(account.creditor_name),'');
- IF v_creditor IS NULL THEN
-  SELECT left(trim(regexp_replace(org.title,'[[:space:][:cntrl:]]+',' ','g')),70) INTO v_creditor
-  FROM public.occasions oc JOIN public.organizations org ON org.id=oc.organization WHERE oc.id=o.occasion;
- END IF;
+ v_creditor:=public.cancellation_creditor_internal(o.occasion,account.creditor_name);
  IF v_currency='EUR' AND (v_creditor IS NULL OR length(v_creditor) NOT BETWEEN 1 AND 70) THEN RETURN NULL; END IF;
  INSERT INTO eshop.payment_info(amount,currency_code,bank_account,payment_method,created_at)
  VALUES(v_amount,v_currency,account.id,'bank',now()) RETURNING id INTO v_payment;

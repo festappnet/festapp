@@ -1,4 +1,4 @@
-import { assertEquals, assertExists } from "jsr:@std/assert@1";
+import { assertEquals, assertExists, assertStringIncludes } from "jsr:@std/assert@1";
 
 Deno.test("actual send-email handler preserves automatic identity, explicit resend and authorization", async () => {
   const environment = { SUPABASE_URL: "https://cancellation-handler.invalid", SUPABASE_ANON_KEY: "fixture", SUPABASE_SERVICE_ROLE_KEY: "fixture" };
@@ -7,6 +7,8 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
   let handler: ((request:Request)=>Promise<Response>) | undefined;
   const queued: Record<string,unknown>[]=[];
   let editor=true, state="accepted";
+  let scenario = "pay", wrapperAvailable = true;
+  const unexpected: string[] = [];
   const json=(data:unknown)=>Response.json(data);
   globalThis.fetch=async(input,init)=>{
     const url=new URL(input instanceof Request?input.url:String(input));
@@ -15,10 +17,31 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
     if(url.pathname.endsWith("/get_account_assurance_v1")) return json("allowed");
     if(url.pathname.endsWith("/can_write_orders")) return json(editor);
     const args=JSON.parse(String(init?.body??"{}"));
-    if(url.pathname.endsWith("/get_order_details_for_email")) return json({code:200,data:{occasion:{id:12,organization:1,unit:2}}});
+    if (url.pathname.endsWith("/preview_cancellation_settlement")) {
+      assertEquals(new Headers(init?.headers).get("authorization"),"Bearer fixture");
+      if (scenario==="unavailable") return json({fingerprint:"current"});
+      assertEquals(args,{p_order:42,p_input:{reason:"withdrawal"},p_case:null});
+      return json({fingerprint:"current",emailSender:"organizer@example.invalid",
+        emailRecipient:scenario==="missing"?null:"buyer@example.invalid",
+        emailSnapshot:{revision:1,full:true,ticketCount:1,balance:scenario==="zero"?0:500,
+          fee:scenario==="zero"?0:500,paid:0,returned:0,pending:0,directionBlocked:false,
+          invoiceReview:scenario==="invoice",currency:"CZK",originalCurrency:"EUR",originalPrice:40,
+          dueOn:"2026-12-29",payment:scenario==="pay"?{amount:20,currency:"EUR",
+            account:"CZ6508000000192000145399",creditor:"Klub"}:null}});
+    }
+    if (url.pathname.endsWith("/get_email_template_and_wrapper")) {
+      assertEquals(args,{p_code:"TICKET_ORDER_STORNO",p_context:{organization:1,unit:2,occasion:12}});
+      return json({template:{id:7,subject:"Storno {{orderSymbol}}",
+        html:"<p>Text pořadatele</p>{{orderCommunication}}{{cancellationSettlement}}{{order_overview_button}}"},
+        wrapper:wrapperAvailable?{html:'<section><img src="https://img.festapp.net/images/klub.webp">{{content}}<p>Patička</p></section>'}:null});
+    }
+    if(url.pathname.endsWith("/get_order_details_for_email")) return json({code:200,data:{
+      occasion:{id:12,organization:1,unit:2,title:"Podzimní ples"},
+      order:{form:1,order_symbol:"A123",data:{email:"buyer@example.invalid"}}}});
     if(url.pathname.endsWith("/is_demo_occasion")) return json(false);
     if(url.pathname.endsWith("/enqueue_order_email")){queued.push(args);return json({message_id:"fixture-message"});}
     if(url.pathname.endsWith("/get_internal_email_state")) return json(state);
+    unexpected.push(url.pathname);
     throw new Error(`Unexpected fixture route ${url.pathname}`);
   };
   Deno.serve=((first:unknown)=>{handler=first as typeof handler;return {finished:Promise.resolve(),shutdown:()=>Promise.resolve(),ref(){},unref(){}} as unknown as Deno.HttpServer;}) as typeof Deno.serve;
@@ -26,6 +49,53 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
     for(const [k,v] of Object.entries(environment)) Deno.env.set(k,v);
     await import("./index.ts?cancellation-handler-fixture");assertExists(handler);
     const request=(requestId?:string)=>new Request("https://cancellation-handler.invalid",{method:"POST",headers:{Authorization:"Bearer fixture"},body:JSON.stringify({code:"TICKET_ORDER_STORNO",data:{orderId:42},...(requestId?{requestId}:{})})});
+    const preview=(fingerprint="current")=>new Request("https://cancellation-handler.invalid",{
+      method:"POST",headers:{Authorization:"Bearer fixture"},body:JSON.stringify({
+        action:"previewCancellation",orderId:42,input:{reason:"withdrawal"},fingerprint,
+        requestSecret:"ignored",processQueue:true,recipient:"wrong@example.invalid",
+        cancellationSettlement:{payment:{variableSymbol:12345}},
+      })});
+    const noAuth=preview();
+    noAuth.headers.delete("Authorization");
+    assertEquals((await handler(noAuth)).status,401);
+    const malformed=new Request(preview(),{body:JSON.stringify({action:"previewCancellation",orderId:42})});
+    assertEquals((await handler(malformed)).status,400);
+    scenario="unavailable";
+    assertEquals((await handler(preview())).status,403);
+    scenario="pay";
+    assertEquals((await handler(preview("stale"))).status,409);
+    for (scenario of ["pay","zero","invoice","missing"]) {
+      const response=await handler(preview());
+      assertEquals(response.status,200);
+      const message=await response.json();
+      if (scenario==="missing") {assertEquals(message,{skipped:true});continue;}
+      assertEquals(message.from,"organizer@example.invalid");
+      assertEquals(message.to,"buyer@example.invalid");
+      assertEquals(message.subject,"Storno A123");
+      assertStringIncludes(message.wrapper,"https://img.festapp.net/images/klub.webp");
+      for(const value of ["Text pořadatele","Patička","https://preview.invalid/order"]) assertStringIncludes(message.html,value);
+      assertEquals(message.pendingReference,scenario==="pay");
+      for(const value of ["20 EUR","CZ65 0800","29. 12. 2026","Přidělíme při potvrzení storna"]) {
+        assertEquals(message.html.replace(/<[^>]+>/g,"").includes(value),scenario==="pay",value);
+      }
+      assertEquals(message.html.includes("zálohovou fakturu"),scenario==="invoice");
+      assertEquals(message.html.includes("Vyúčtování storna"),scenario!=="zero");
+      assertEquals(/12345|cid:|#pay=|undefined/.test(message.html),false);
+      assertEquals(message.attachments,undefined);
+    }
+    scenario="zero";
+    wrapperAvailable=false;
+    const fallback=await (await handler(preview())).json();
+    assertEquals(fallback.wrapper,null);
+    assertStringIncludes(fallback.html,'style="padding: 0 24px;"');
+    assertStringIncludes(fallback.html,"Text pořadatele");
+    assertEquals(fallback.html.includes("Patička"),false);
+    scenario="pay";
+    editor=false;
+    assertEquals((await handler(preview())).status,403);
+    editor=true;
+    assertEquals(queued.length,0);
+    assertEquals(unexpected,[]);
     assertEquals((await handler(request())).status,200);
     assertEquals(queued[0].p_request,undefined);
     assertEquals(queued[0].p_data,{order_id:42,requested_by:"00000000-0000-4000-8000-000000000001"});

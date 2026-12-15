@@ -10,6 +10,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   try {
     const body = await req.json();
+    if (body.action === "previewCancellation") {
+      const { previewCancellation } = await import("./previewCancellation.ts");
+      return await previewCancellation(body, req.headers.get("Authorization"), {
+        ...headers,
+        "Cache-Control": "no-store",
+      });
+    }
     if (body.processQueue === true) {
       if (!body.requestSecret) {
         throw new AuthError("System authorization required", 401);

@@ -30,19 +30,7 @@ BEGIN
  SELECT details INTO v_payment FROM eshop.cancellation_payment_instructions WHERE case_id=p_case AND revision=p_revision;
  v_recipient:=public.normalize_order_email_contact(o.data->>'email');
  IF v_recipient IS NULL OR position('@' in v_recipient)=0 THEN RETURN '{"state":"skipped","reason":"no_recipient"}'; END IF;
- v_snapshot:=jsonb_build_object('caseId',p_case,'revision',p_revision,'full',r.calculation->'full',
-  'ticketCount',cardinality(c.tickets),'currency',r.calculation->>'currency','balance',r.confirmed_balance,
-  'fee',r.confirmed_fee,'paid',r.calculation->'paid','returned',r.calculation->'returned',
-  'priceSummary',r.calculation->'prices','basis',r.calculation->'basis',
-  'band',r.calculation->'band','days',r.calculation->'days','calculatedFee',r.calculation->'fee',
-  'surchargeTotal',r.calculation->'surchargeTotal','calculationBasisAmount',r.calculation->'calculationBasisAmount',
-  'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
-    'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
-  'fxConversions',r.calculation->'fxConversions',
-  'showBreakdown',r.calculation->'showBreakdown','invoiceReview',r.calculation->'invoiceReview',
-  'dueOn',r.calculation->>'dueOn','payment',v_payment,'collectionAmount',r.calculation->'collectionAmount',
-  'collectionCurrency',r.calculation->'collectionCurrency','directionBlocked',r.calculation->'directionBlocked',
-  'pending',r.calculation->'pending','originalPrice',r.calculation->'originalPrice','originalCurrency',o.currency_code);
+ v_snapshot:=public.cancellation_email_snapshot_internal(r.calculation,p_case,o.currency_code,v_payment);
  RETURN public.enqueue_email('order_storno',jsonb_build_object('organization',oc.organization,'occasion',oc.id,'unit',oc.unit),
   v_recipient,jsonb_build_object('order_id',o.id,'cancellationSettlement',v_snapshot),
   'settlement:'||p_case||':'||p_revision||coalesce(':resend:'||p_resend,''),'TICKET_ORDER_STORNO',
@@ -61,7 +49,7 @@ BEGIN
  IF p_command_id IS NULL OR p_fingerprint IS NULL THEN RAISE invalid_parameter_value; END IF;
  PERFORM public.lock_customer_order_change_internal(p_order);
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN RAISE insufficient_privilege; END IF;
- IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate'])
+ IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'])
   AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  request:=jsonb_build_object('order',p_order,'case',p_case,'preview',p_fingerprint,'input',p_input);
  SELECT * INTO saved FROM eshop.cancellation_revisions WHERE command_id=p_command_id;
@@ -140,10 +128,7 @@ BEGIN
  v_revision:=(preview->>'revision')::int;
  INSERT INTO eshop.cancellation_revisions(case_id,revision,command_id,command_payload,author,calculation,confirmed_fee,
   confirmed_balance,note,fallback_accepted)
- VALUES(v_case_id,v_revision,p_command_id,request,auth.uid(),preview||jsonb_build_object('originalPrice',coalesce(
-   (SELECT (r.calculation->>'originalPrice')::numeric FROM eshop.cancellation_revisions r
-    WHERE r.case_id=v_case_id ORDER BY r.revision LIMIT 1),o.price),
-   'observedAllocationCandidates',public.cancellation_movements_internal(p_order,v_case_id,
+ VALUES(v_case_id,v_revision,p_command_id,request,auth.uid(),preview||jsonb_build_object('observedAllocationCandidates',public.cancellation_movements_internal(p_order,v_case_id,
      (preview->>'automaticAllocation')::boolean,'{}')->'candidates'),
    (preview->>'confirmedFee')::numeric,(preview->>'confirmedBalance')::numeric,preview->>'note',
    coalesce(p_input->'acceptFallback'='true',false));
@@ -194,7 +179,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN
   RAISE insufficient_privilege;
  END IF;
- IF p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate'] AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN
+ IF p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'] AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN
   RAISE insufficient_privilege;
  END IF;
  preview:=public.preview_cancellation_internal(p_order,p_input);

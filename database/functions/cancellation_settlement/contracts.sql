@@ -14,6 +14,29 @@ RETURNS bigint[] LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,ext
   ORDER BY x.ticket);
 $$;
 
+-- Read the contracted on-site amount from the sold product snapshot, never the live catalogue.
+CREATE OR REPLACE FUNCTION public.cancellation_capture_onsite_internal(p_lines jsonb,p_order_data jsonb,p_features jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ WITH sold AS (
+  SELECT ticket->>'id' ticket_id,product->>'order_product_ticket_id' line_id,
+   product#>>'{data,meta_surcharge,amount}' amount,
+   coalesce(nullif(product#>>'{data,meta_surcharge,currency}',''),'EUR') currency
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_order_data->'tickets')='array'
+    THEN p_order_data->'tickets' ELSE '[]' END) AS t(ticket)
+  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(ticket->'products')='array'
+    THEN ticket->'products' ELSE '[]' END) AS p(product)
+  WHERE p_features @> '[{"code":"deposit","is_enabled":true,"deposit_mode":"virtual"}]'::jsonb
+ )
+ SELECT coalesce(jsonb_agg(CASE WHEN line ? 'onSite' THEN line ELSE line || jsonb_build_object(
+   'onSite',(SELECT jsonb_build_object('amount',s.amount::numeric,'currency',s.currency)
+    FROM sold s WHERE s.line_id=line->>'line' AND s.ticket_id=line->>'ticket'
+      AND s.amount ~ '^-?[0-9]{1,9}(\.[0-9]{1,2})?$'
+      AND s.currency IN ('CZK','EUR'))) END ORDER BY n),'[]'::jsonb)
+ FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS l(line,n);
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.record_cancellation_contract_addendum(
  p_order bigint,p_expected_version int,p_starts_at timestamptz,p_lines jsonb,p_evidence text
 ) RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$

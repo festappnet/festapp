@@ -2,7 +2,7 @@ import { prepareOrganizerOrderSender } from "./organizerOrderSender.ts";
 import { newsletterUnsubscribeUrl, renderNewsletter, type NewsletterContext, type NewsletterDraft } from "./newsletterEmail.ts";
 import { type BuyerDraft, type BuyerEmailContext, buyerNoticeSender, renderBuyerEmail } from "./buyerEmail.ts";
 import { openEmail } from "./emailPayload.ts";
-import { showPaymentQrInEmail } from "./qrCodePayment.ts";
+import { renderOrderEmail } from "./orderEmailRendering.ts";
 import {
   measurementApprovalEmail,
   metaCapiApprovalEmail,
@@ -416,34 +416,7 @@ export async function renderQueuedEmail(
     }
   }
 
-  const prepared = await renderEmail({
-    to: row.recipient,
-    templateCode: row.code,
-    requiredLinks: overviewRequiredLinks(overviewUrl, row.data?.lang, overviewActions),
-    context: {
-      organization: row.organization,
-      occasion: row.occasion,
-      unit: row.unit,
-    },
-    substitutions: {
-      ...rendered.subs,
-      ...overviewEmailSubstitutions(overviewUrl, row.data?.lang, overviewActions),
-    },
-    attachments: rendered.attachments ?? [],
-    cancellationNotice: rendered.cancellationNotice,
-    paymentQr: rendered.paymentQrPng
-      ? {
-        png: rendered.paymentQrPng,
-        lang: row.data?.lang,
-        tone: rendered.tone,
-        inline: showPaymentQrInEmail(formData),
-      }
-      : undefined,
-    replyTo: rendered.reply_to,
-    from: `${rendered.sender || "Festapp"} | Festapp <${
-      Deno.env.get("DEFAULT_EMAIL")
-    }>`,
-  });
+  const prepared = await renderOrderEmail(row, rendered, formData, overviewUrl, overviewActions, row.data?.lang);
   return {
     prepared: await prepareOrganizerOrderSender(prepared, row, emailRpc),
     postAction: {

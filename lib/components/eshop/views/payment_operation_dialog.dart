@@ -10,6 +10,7 @@ import 'package:fstapp/widgets/app_dialog.dart';
 import '../../_shared/common_strings.dart';
 import '../../forms/payment_method_strings.dart';
 import '../../../services/utilities_all.dart';
+import '../cancellation/cancellation_strings.dart';
 import '../db_orders.dart';
 import '../models/payment_operation_context.dart';
 import '../models/payment_refund_recipient.dart';
@@ -30,6 +31,9 @@ class PaymentOperationDialog extends StatefulWidget {
     required this.currency,
     required this.context,
     this.refund = false,
+    this.historyOnly = false,
+    this.additionalRefundLimit,
+    this.onAdditionalRefund,
     this.refundRecipients = const [],
     this.bankOptions,
     this.onSubmit,
@@ -41,7 +45,9 @@ class PaymentOperationDialog extends StatefulWidget {
   final int orderId;
   final String currency;
   final PaymentOperationContext context;
-  final bool refund;
+  final bool refund, historyOnly;
+  final String? additionalRefundLimit;
+  final VoidCallback? onAdditionalRefund;
   final List<PaymentRefundRecipient> refundRecipients;
   final Widget? bankOptions;
   final PaymentOperationSubmit? onSubmit, onPreview, onBankInstructions;
@@ -83,13 +89,14 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       _previewFailed = false;
       _previewing = false;
     });
-    if (!widget.refund || (_bank && !_settlement) || _request != null || _selected == null) {
+    if (!widget.refund || widget.historyOnly || _otherOperationPending ||
+        (_bank && !_settlement) || _request != null || _selected == null) {
       return;
     }
     final amount = _amount.text.replaceAll(',', '.');
     if (!RegExp(r'^[0-9]{1,8}(\.[0-9]{1,2})?$').hasMatch(amount) ||
         (double.tryParse(amount) ?? 0) <= 0 ||
-        double.parse(amount) > (double.tryParse(_context.available) ?? 0)) {
+        double.parse(amount) > (double.tryParse(_available) ?? 0)) {
       return;
     }
     setState(() => _previewing = true);
@@ -139,11 +146,42 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     return null;
   }
 
-  bool get _settlement => widget.cancellationCase != null;
+  bool get _additional => widget.additionalRefundLimit != null;
+  bool get _settlement => widget.cancellationCase != null || _additional;
+  String get _available {
+    final orderAvailable = double.tryParse(_context.available) ?? 0;
+    final limit = widget.additionalRefundLimit ?? widget.initialRefundAmount;
+    final limitAmount = double.tryParse(limit ?? '');
+    return _settlement && limitAmount != null && limitAmount < orderAvailable
+        ? limit!
+        : _context.available;
+  }
   Map<String, Object?> get _settlementInput => {
-    if (_settlement) 'cancellationCase': widget.cancellationCase,
-    if (_settlement) 'cancellationRevision': widget.cancellationRevision,
+    if (widget.cancellationCase != null) 'cancellationCase': widget.cancellationCase,
+    if (widget.cancellationCase != null) 'cancellationRevision': widget.cancellationRevision,
+    if (_additional) 'additionalRefund': true,
   };
+
+  bool _isOpenRefund(Map request) =>
+      const {'pending', 'action_required', 'unknown', 'processing'}
+          .contains(request['status']) &&
+      (request['canReopen'] == true || request['canCancel'] == true);
+
+  bool _matchesCancellation(Map operation) {
+    final caseId = widget.cancellationCase;
+    if (caseId == null || operation['cancellationCase'] == caseId) return true;
+    final requestId = operation['requestId'];
+    return requestId != null && _context.requests.any(
+      (request) => request['id'] == requestId && request['cancellationCase'] == caseId,
+    );
+  }
+
+  bool get _otherOperationPending {
+    if (widget.cancellationCase == null || _request != null) return false;
+    final pending = widget.initialPendingPayload;
+    return (pending != null && !_matchesCancellation(pending)) ||
+        _context.requests.any((r) => _isOpenRefund(r) && !_matchesCancellation(r));
+  }
 
   bool get _bank => _selected?.verification == 'bank_event';
   @override
@@ -151,8 +189,8 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     super.initState();
     _method = _methods.firstOrNull?.id;
     if (widget.refund) {
-      if ((double.tryParse(_context.available) ?? 0) > 0) {
-        _amount.text = widget.initialRefundAmount ?? _context.available;
+      if (!_additional && (double.tryParse(_available) ?? 0) > 0) {
+        _amount.text = _available;
       }
       if (widget.refundRecipients.length == 1) {
         _iban.text = widget.refundRecipients.single.iban;
@@ -160,7 +198,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       }
     }
     final pending = widget.initialPendingPayload;
-    if (pending != null) {
+    if (pending != null && _matchesCancellation(pending)) {
       if (pending['orderId'] != widget.orderId) {
         throw StateError('PAYMENT_RECOVERY_SCOPE_MISMATCH');
       }
@@ -182,13 +220,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                 pending['requestId'] != r['id'])) {
           continue;
         }
-        if (const {
-              'pending',
-              'action_required',
-              'unknown',
-              'processing',
-            }.contains(r['status']) &&
-            (r['canReopen'] == true || r['canCancel'] == true)) {
+        if (_isOpenRefund(r) && _matchesCancellation(r)) {
           _request = r;
           break;
         }
@@ -246,7 +278,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
   }
 
   Future<void> _submit({bool cancel = false}) async {
-    if (_saving) return;
+    if (_saving || _otherOperationPending) return;
     if (!cancel && widget.refund && _bank && !_settlement && _frozenPayload == null) {
       await _generateBankInstructions();
       return;
@@ -382,13 +414,21 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
         builder: (dialogContext, update) => AppAlertDialog(
           onClose: () => Navigator.of(dialogContext).pop(false),
           title: Text(PaymentOperationStrings.text('correctRefund')),
-          content: TextField(
-            controller: reason,
-            autofocus: true,
-            onChanged: (_) => update(() {}),
-            decoration: InputDecoration(
-              labelText: PaymentOperationStrings.text('correctionReason'),
-            ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(_cashRefundDetail(request)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reason,
+                autofocus: true,
+                onChanged: (_) => update(() {}),
+                decoration: InputDecoration(
+                  labelText: PaymentOperationStrings.text('correctionReason'),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -482,9 +522,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
   bool get _supportsBankQr => const {'CZK', 'EUR'}.contains(widget.currency);
 
   Widget _refundMethods(bool locked) {
-    final methods = _context.methods
-        .where((method) => method.canStartRefund)
-        .toList();
+    final methods = _methods;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -551,6 +589,29 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     );
   }
 
+  String _cashRefundDetail(Map request) {
+    final createdAt = DateTime.tryParse(request['createdAt']?.toString() ?? '');
+    final transaction = request['transactionId'];
+    return [
+      _money(request['amount']),
+      if (createdAt != null)
+        DateFormat.yMd(Localizations.localeOf(context).toLanguageTag())
+            .add_jm()
+            .format(createdAt.toLocal()),
+      if (transaction != null) '#$transaction',
+    ].join(' · ');
+  }
+
+  List<Widget> _refundCorrections(bool locked) => [
+    for (final request in _context.requests.where((r) => r['canCorrect'] == true))
+      TextButton(
+        onPressed: locked ? null : () => _correct(request),
+        child: Text(
+          '${PaymentOperationStrings.text('correctRefund')}: ${_cashRefundDetail(request)}',
+        ),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final locked = _saving || _frozenPayload != null;
@@ -561,7 +622,9 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
         dismissible: !_saving,
         title: Text(
           widget.refund
-              ? PaymentOperationStrings.text('refund')
+              ? (_additional
+                    ? CancellationStrings.text(context, 'refundAdditional')
+                    : PaymentOperationStrings.text('refund'))
               : OrdersStrings.addCashPaymentTitle,
         ),
         content: SizedBox(
@@ -575,7 +638,12 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                   _bankInstructions()
                 else if (_request != null)
                   _pending()
-                else
+                else if (_otherOperationPending)
+                  Text(CancellationStrings.text(context, 'refundOtherPending'))
+                else if (widget.historyOnly) ...[
+                  Text(CancellationStrings.text(context, 'refundNothingAvailable')),
+                  ..._refundCorrections(locked),
+                ] else
                   Form(
                     key: _formKey,
                     child: Column(
@@ -584,7 +652,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                       children: [
                         if (widget.refund) ...[
                           Text(
-                            '${PaymentOperationStrings.text('available')}: ${_money(_context.available)}',
+                            '${PaymentOperationStrings.text('available')}: ${_money(_available)}',
                           ),
                           if (double.tryParse(_context.pending) != 0)
                             Text(
@@ -597,6 +665,17 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                             PaymentOperationStrings.text('ledgerIncomplete'),
                           ),
                         if (widget.refund) _refundMethods(locked),
+                        if (widget.refund &&
+                            _selected?.verification ==
+                                'verified_provider_observation')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              PaymentOperationStrings.text(
+                                'providerRefundDestination',
+                              ),
+                            ),
+                          ),
                         if (!widget.refund && _methods.length > 1)
                           DropdownButtonFormField<String>(
                             initialValue: _method,
@@ -665,7 +744,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                             }
                             if (widget.refund &&
                                 double.parse(v.replaceAll(',', '.')) >
-                                    (double.tryParse(_context.available) ??
+                                    (double.tryParse(_available) ??
                                         0)) {
                               return PaymentOperationStrings.text(
                                 'exceedsAvailable',
@@ -696,7 +775,9 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                             _money(_preview!['netAfter']),
                           ),
                           BankTransferFact(
-                            PaymentOperationStrings.text('availableAfter'),
+                            _settlement
+                                ? CancellationStrings.text(context, 'refundRemainingAfter')
+                                : PaymentOperationStrings.text('availableAfter'),
                             _money(_preview!['availableAfter']),
                           ),
                           BankTransferFact(
@@ -852,18 +933,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                               ),
                             ],
                           ),
-                        if (widget.refund)
-                          for (final request in _context.requests.where(
-                            (r) => r['canCorrect'] == true,
-                          ))
-                            TextButton(
-                              onPressed: locked
-                                  ? null
-                                  : () => _correct(request),
-                              child: Text(
-                                '${PaymentOperationStrings.text('correctRefund')}: ${_money(request['amount'])}',
-                              ),
-                            ),
+                        if (widget.refund) ..._refundCorrections(locked),
                         if (!widget.refund && widget.bankOptions != null) ...[
                           const SizedBox(height: 16),
                           widget.bankOptions!,
@@ -886,15 +956,20 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
           ),
         ),
         actions: [
+          if (widget.onAdditionalRefund != null && !locked && _request == null && !_otherOperationPending)
+            TextButton(
+              onPressed: widget.onAdditionalRefund,
+              child: Text(CancellationStrings.text(context, 'refundAdditional')),
+            ),
           TextButton(
             onPressed: _saving ? null : _close,
             child: Text(
-              _request == null && _instructions == null
+              _request == null && _instructions == null && !widget.historyOnly && !_otherOperationPending
                   ? CommonStrings.cancel
                   : PaymentOperationStrings.text('close'),
             ),
           ),
-          if ((_request == null && _instructions == null) ||
+          if ((!widget.historyOnly && !_otherOperationPending && _request == null && _instructions == null) ||
               _frozenPayload != null)
             ElevatedButton(
               onPressed:

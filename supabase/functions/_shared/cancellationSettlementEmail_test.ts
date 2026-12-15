@@ -86,16 +86,22 @@ Deno.test("confirmed cancellation shows the applicable rule and credits only pay
     payment: { ...snapshot.payment!, amount: 400, currency: "CZK", account: "123/0100", creditorReference: null },
   };
   const cs = cancellationSettlementEmail(settlement, "cs");
-  for (const text of ["3 dny před akcí", "50 % z ceny stornovaných míst po slevách", "1000 CZK × 50 %",
+  for (const text of ["3 dny před akcí", "50 % z ceny stornovaných míst po slevách", "Základ pro výpočet poplatku", "1000 CZK × 50 % + 50 CZK = 550 CZK",
     "1250 CZK", "-250 CZK", "550 CZK", "-200 CZK", "+50 CZK", "400 CZK", "uhraďte", "29. 12. 2026",
     "Variabilní symbol", "2045", "Zbývající rezervace platí"]) assertStringIncludes(cs, text);
   assertEquals(cs.includes("8750"), false);
   const en = cancellationSettlementEmail({...settlement, showBreakdown: false, basis: "gross"}, "en");
   assertStringIncludes(en, "before discounts");
   assertEquals(en.includes("1250 CZK"), false);
-  const adjusted = cancellationSettlementEmail({...settlement, calculatedFee: 350}, "cs");
-  assertStringIncludes(adjusted, "individuálně");
-  assertEquals(adjusted.includes("50 %"), false);
+  const adjusted = cancellationSettlementEmail({
+    ...settlement, showBreakdown: false, balance: -250, fee: 4100, paid: 4400, returned: 50,
+    calculationBasisAmount: 8750, calculatedFee: 4375, surchargeTotal: 0, payment: null,
+    onSiteCharges: [{amount: 170, currency: "EUR", convertedAmount: 4250}],
+  }, "cs");
+  for (const text of ["individuálně", "Základ pro výpočet poplatku (po slevách)", "8750 CZK × 50 % = 4375 CZK",
+    "Storno poplatek po úpravě", "Výpočet vratky", "4400 CZK − 4100 CZK − 50 CZK = 250 CZK"]) {
+    assertStringIncludes(adjusted, text);
+  }
 });
 
 Deno.test("fixed fee and pending refund do not invite a second payment", () => {
@@ -114,4 +120,58 @@ Deno.test("fixed fee and pending refund do not invite a second payment", () => {
   }
   assertStringIncludes(cancellationSettlementEmail({...snapshot, invoiceReview: true}, "cs"), "zálohovou fakturu");
   assertStringIncludes(cancellationSettlementEmail({...snapshot, payment: null}, "cs"), "Zatím nic neplaťte");
+});
+
+Deno.test("cancellation explains the on-site base and identifies refund routing without exposing full accounts", () => {
+  const refund = {
+    ...snapshot, balance: -125, fee: 4375, paid: 4500, payment: null,
+    onSiteCharges: [{currency: "EUR", amount: 170, convertedAmount: 4250}],
+    refundRouting: {state: "in_progress" as const, destinationEnding: "5399", originalEndings: ["4321"]},
+  };
+  const rendered = cancellationSettlementEmail(refund, "cs");
+  assertStringIncludes(rendered, "170 EUR → 4250 CZK");
+  for (const text of ["Účet původní platby", "•••• 4321", "Způsob probíhající vratky", "Bankovní převod",
+    "•••• 5399", "kontaktujte pořadatele", "overflow-wrap: anywhere", "Poplatek a platby"]) {
+    assertStringIncludes(rendered, text);
+  }
+});
+
+Deno.test("suggested and active refunds display the full labelled destination", () => {
+  const settlement = {...snapshot, balance: -100, payment: null};
+  const route = {destinationEnding: "5399", originalEndings: ["5399"],
+    bankName: "Banka <test> & Co", destinationLabel: "19-2000145399/0800"};
+  const suggested = cancellationSettlementEmail({...settlement, refundRouting: {...route, state: "suggested"}}, "cs");
+  assertStringIncludes(suggested, "Navrhovaný účet");
+  assertStringIncludes(suggested, "19-2000145399/0800");
+  assertEquals(suggested.includes("•••• 5399"), false);
+  assertStringIncludes(suggested, "Banka &lt;test&gt; &amp; Co");
+  assertEquals(suggested.includes("probíhající"), false);
+  for (const [destinationLabel, display] of [[route.destinationLabel, route.destinationLabel],
+    ["SK3112000000198742637541", "SK31 1200 0000 1987 4263 7541"]]) {
+    const active = cancellationSettlementEmail({...settlement, pending: 25,
+      refundRouting: {...route, state: "in_progress", destinationLabel}}, "en");
+    for (const text of [display, "Pending refund method", "Bank transfer", "25 CZK", "Banka &lt;test&gt; &amp; Co"]) {
+      assertStringIncludes(active, text);
+    }
+    assertEquals(active.includes("•••• 5399"), false);
+    assertEquals(active.includes("Please pay"), false);
+  }
+});
+
+Deno.test("unresolved refund distinguishes the original payment from a refund instruction", () => {
+  for (const [paymentMethod, text] of [["cash", "Cash"], ["bank", "Bank transfer"], ["stripe", "Online via payment gateway"]]) {
+    const html = cancellationSettlementEmail({...snapshot, balance: -100, refundRouting: {
+      state: "review", paymentMethod, destinationLabel: "123/0100", destinationEnding: "1234", originalEndings: [],
+    }}, "en");
+    assertStringIncludes(html, text);
+    assertStringIncludes(html, "To be confirmed by the organizer");
+    for (const forbidden of ["card", "123/0100", "1234", "RF72TEST"]) assertEquals(html.includes(forbidden), false);
+  }
+});
+
+Deno.test("inconsistent refund amount suppresses routing and the planned date", () => {
+  const html = cancellationSettlementEmail({...snapshot, balance: -50, pending: 100,
+    refundRouting: {state: "in_progress", destinationLabel: "123/0100", destinationEnding: "0123", originalEndings: []}}, "en");
+  assertStringIncludes(html, "reviewing the amount");
+  for (const forbidden of ["123/0100", "0123", "Dec 29"]) assertEquals(html.includes(forbidden), false);
 });
