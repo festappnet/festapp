@@ -1,6 +1,7 @@
 import { generateQrCode } from "../_shared/qrCodePayment.ts";
 import {
   cancellationOrderTemplateValues,
+  cancellationPayment,
   cancellationSettlementEmail,
   type CancellationEmailSnapshot,
 } from "../_shared/cancellationSettlementEmail.ts";
@@ -33,12 +34,12 @@ export async function getTicketOrderStornoTemplate(
   const subs = {
     ...cancellationOrderTemplateValues(occasion.title, order.order_symbol, tone, lang, settlement),
     amount: formatCurrency(orderHistory.price, orderHistory.currency_code),
-    cancellationSettlement: settlement ? cancellationSettlementEmail(settlement, lang) : "",
+    cancellationSettlement: settlement ? cancellationSettlementEmail(settlement, lang, tone) : "",
   };
 
   let paymentQrPng: Uint8Array | undefined;
-  const payment = settlement?.payment;
-  if (payment && !settlement.directionBlocked) {
+  const payment = cancellationPayment(settlement);
+  if (payment) {
     try {
       paymentQrPng = await generateQrCode({
         amount: payment.amount,

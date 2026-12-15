@@ -12,9 +12,13 @@ import 'package:fstapp/theme_config.dart';
 /// shell (login, unit) knowingly have none.
 class OfflineBanner extends StatelessWidget {
   final Future<DateTime?> Function() loadLastSyncedAt;
+  // A separately hosted service may be offline while the app API is reachable.
+  final bool forceOffline;
 
   const OfflineBanner(
-      {super.key, Future<DateTime?> Function()? loadLastSyncedAt})
+      {super.key,
+      this.forceOffline = false,
+      Future<DateTime?> Function()? loadLastSyncedAt})
       : loadLastSyncedAt =
             loadLastSyncedAt ?? OfflineDataService.getLastSyncedAt;
 
@@ -23,7 +27,7 @@ class OfflineBanner extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: ConnectivityService.isOfflineNotifier,
       builder: (context, isOffline, _) {
-        if (!isOffline) return const SizedBox.shrink();
+        if (!isOffline && !forceOffline) return const SizedBox.shrink();
         return Material(
           color: ThemeConfig.grey300(context),
           child: FutureBuilder<DateTime?>(

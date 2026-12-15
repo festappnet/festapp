@@ -27,7 +27,8 @@ function tokenIdentity(token: string) {
   return null;
 }
 
-export function festappSession(organizations: LoginOrganization[], organization: number, setColorMode: (mode: MailColorMode) => void) {
+export function festappSession(organizations: LoginOrganization[], organization: number, setColorMode: (mode: MailColorMode) => void,
+  setOfflineImages: (enabled: boolean) => void) {
   const app = organizations.find((entry) => entry.id === organization);
   const mobile = mobileFestapp();
   const origin = app?.appOrigin && exactAppOrigin(app.appOrigin);
@@ -41,7 +42,7 @@ export function festappSession(organizations: LoginOrganization[], organization:
     pending = new Promise<string>((resolve, reject) => {
       const nonce = crypto.randomUUID();
       const timer = window.setTimeout(() => finish(), 6000);
-      function finish(token?: string, colorMode?: MailColorMode) {
+      function finish(token?: string, colorMode?: MailColorMode, offlineImages?: unknown) {
         window.clearTimeout(timer);
         window.removeEventListener('message', receive);
         window.removeEventListener('festapp-mail:mobile-token', receiveMobile);
@@ -51,13 +52,14 @@ export function festappSession(organizations: LoginOrganization[], organization:
         else {
           identity = nextIdentity;
           if (colorMode) setColorMode(colorMode);
+          if (mobile && typeof offlineImages === 'boolean') setOfflineImages(offlineImages);
           resolve(token);
         }
       }
-      function accept(data: { nonce?: unknown; accessToken?: unknown; colorMode?: unknown } | null) {
+      function accept(data: { nonce?: unknown; accessToken?: unknown; colorMode?: unknown; offlineImages?: unknown } | null) {
         if (data?.nonce !== nonce) return;
         const token = data.accessToken;
-        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined, readMailColorMode(data.colorMode));
+        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined, readMailColorMode(data.colorMode), data.offlineImages);
       }
       function receive(event: MessageEvent) {
         if (event.origin === origin && event.source === opener && event.data?.type === RESPONSE) accept(event.data);

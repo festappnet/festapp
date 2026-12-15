@@ -132,10 +132,7 @@ export function generateChangeOverview(
         products(t.products ?? [], color, prefix),
       )
     ).join("");
-  let html =
-    `<div style="margin: 20px auto; padding: 24px; font-family: sans-serif; color: #333; background-color: #f9fafb; border: 1px solid #e2e8f0; border-radius: 8px;">`;
-  html +=
-    `<p style="font-size: 20px; font-weight: bold; margin: 0 0 16px 0; padding-bottom: 16px; border-bottom: 1px solid #e2e8f0;">${tr.title}</p>`;
+  let html = "";
   html += tickets(
     tr.cancelled,
     changes.cancelledTickets,
@@ -182,5 +179,13 @@ export function generateChangeOverview(
             </span>
         </div>`;
   }
-  return html + "</div>";
+  return orderChangeCard(tr.title, html);
+}
+
+export function orderChangeCard(title: string, content: string): string {
+  let html =
+    `<div style="margin: 20px auto; padding: 24px; font-family: sans-serif; color: #333; background-color: #f9fafb; border: 1px solid #e2e8f0; border-radius: 8px;">`;
+  html +=
+    `<p style="font-size: 20px; font-weight: bold; margin: 0 0 16px 0; padding-bottom: 16px; border-bottom: 1px solid #e2e8f0;">${escape(title)}</p>`;
+  return html + content + "</div>";
 }

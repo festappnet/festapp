@@ -7,6 +7,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
+import 'package:fstapp/services/connectivity_service.dart';
+import 'package:fstapp/services/offline_mail.dart';
 import 'package:fstapp/services/webmail_browser.dart';
 import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +49,7 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ConnectivityService.isOfflineNotifier.addListener(_check);
     // Supabase replays the latest session on subscription.
     _subscription = _auth.onAuthStateChange.listen(
       (_) => _check(),
@@ -74,13 +77,20 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
     }
     final revision = ++_revision;
     var allowed = false;
+    final platform = WebmailMenuEntry.mobilePlatform;
+    final mail = platform == null
+        ? null
+        : OfflineMail(widget.organization, widget.userId, platform);
     try {
-      allowed = await DbOrganizations.hasWebmailMailbox(
-        widget.organization,
-        mobilePlatform: WebmailMenuEntry.mobilePlatform,
-      );
+      allowed = mail == null
+          ? await DbOrganizations.hasWebmailMailbox(widget.organization)
+          : await mail.refresh();
     } catch (_) {
-      // A missing feature, expired session or failed lookup hides the link.
+      try {
+        allowed = mail != null && await mail.hasLocalAccess();
+      } catch (_) {
+        // Unavailable storage cannot establish an offline grant.
+      }
     }
     if (mounted && revision == _revision && _auth.currentUser?.id == userId) {
       setState(() => _allowedUser = allowed ? userId : null);
@@ -90,6 +100,7 @@ class _WebmailMenuEntryState extends State<WebmailMenuEntry>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ConnectivityService.isOfflineNotifier.removeListener(_check);
     _subscription.cancel();
     super.dispose();
   }

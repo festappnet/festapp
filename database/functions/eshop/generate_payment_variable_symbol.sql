@@ -18,6 +18,9 @@ DECLARE
     v_max_attempts INT := 1;
     v_safety_counter INT := 0; -- Safety break for the sequential loop
 BEGIN
+    -- An order and a separate cancellation collection must not receive the
+    -- same legacy reference when they are created concurrently.
+    PERFORM pg_advisory_xact_lock(hashtextextended('legacy-payment-symbol:'||p_bank_account_id,0));
     IF public.payment_reference_scope_enabled_internal(p_form_id) THEN
       RAISE EXCEPTION 'PAYMENT_REFERENCE_RESERVATION_REQUIRED'; END IF;
     IF EXISTS(SELECT 1 FROM eshop.payment_reference_namespaces n

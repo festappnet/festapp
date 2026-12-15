@@ -54,6 +54,7 @@ const sources = [
     "metaSurcharge.ts",
     "utilities.ts",
     "changeOverview.ts",
+    "cancellationSettlementEmail.ts",
     "emailActionLink.ts",
     "saleOpeningPresentation.ts",
     "emailContentCompletion.ts",
@@ -381,16 +382,25 @@ for (const locale of ["cs", "en"] as const) {
     ] as const) {
       const snapshot: CancellationEmailSnapshot = {
         revision: 1, full: scenario !== "settlement-refund", ticketCount: 1, balance,
-        fee: balance === 0 ? 4500 : null, paid: balance === 0 ? 4500 : null,
+        fee: balance == null ? null : balance < 0 ? 125 : 4250,
+        calculatedFee: balance == null ? null : balance < 0 ? 125 : 4250,
+        paid: balance == null ? null : balance < 0 ? 250 : balance === 0 ? 4250 : 0,
+        returned: 0, days: 3, band: { method: "percent", value: 50, from: 0, to: 7 },
         currency: "CZK", pending: 0, directionBlocked: false, dueOn: "2027-01-15",
         originalPrice: 8750, originalCurrency: "CZK",
-        showBreakdown: true, basis: "gross",
-        priceSummary: [{currency: "CZK", gross: 4500, discount: 0, net: 4500},
-          {currency: "EUR", gross: 170, discount: 0, net: 170}],
+        showBreakdown: true, basis: "net",
+        calculationBasisAmount: balance === -125 ? 250 : 8500,
+        priceSummary: balance === -125 ? [{currency: "CZK", gross: 250, discount: 0, net: 250}]
+          : balance === 4250 ? [{currency: "EUR", gross: 350, discount: 10, net: 340}]
+          : [{currency: "CZK", gross: 8750, discount: 250, net: 8500}],
+        fx: balance === 4250 ? {rate: 25, units: 1, mode: "manual"} : null,
+        fxConversions: balance === 4250 ? [{fromCurrency: "EUR", fromAmount: 340, toCurrency: "CZK", toAmount: 8500}] : undefined,
+        collectionAmount: balance === 4250 ? 4250 : undefined,
+        collectionCurrency: balance === 4250 ? "CZK" : undefined,
         payment: balance === 4250 ? {
-          amount: 170, currency: "EUR", account: "CZ6508000000192000145399",
+          amount: 4250, currency: "CZK", account: "CZ6508000000192000145399",
           creditor: locale === "cs" ? "Pořadatel ukázkové akce" : "Sample event organizer",
-          variableSymbol: 2045, creditorReference: "RF18539007547034",
+          variableSymbol: 2045, creditorReference: null,
         } : null,
       };
       records.push({
@@ -399,7 +409,7 @@ for (const locale of ["cs", "en"] as const) {
           ...cancellationOrderTemplateValues(fixture.occasionTitle, fixture.orderSymbol, tone, locale, snapshot),
           ...overviewEmailSubstitutions(fixture.overviewUrl, locale, []),
           amount: formatCurrency(8750, "CZK"),
-          cancellationSettlement: cancellationSettlementEmail(snapshot, locale),
+          cancellationSettlement: cancellationSettlementEmail(snapshot, locale, tone),
         },
         requiredLinks: overviewRequiredLinks(fixture.overviewUrl, locale, []),
       });
