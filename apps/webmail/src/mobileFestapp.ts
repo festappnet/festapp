@@ -7,9 +7,14 @@ export function mobileFestapp(): MobilePlatform | undefined {
   return platform === 'ios' || platform === 'android' ? platform : undefined;
 }
 
+export function mobileMailBridge() {
+  if (window !== window.top || !mobileFestapp()) return undefined;
+  return (window as Window & { FestappMobileMail?: { postMessage(message: string): void } }).FestappMobileMail;
+}
+
 export function postToMobile(message: object): boolean {
-  const host = (window as Window & { FestappMobileMail?: { postMessage(message: string): void } }).FestappMobileMail;
-  if (!host || window !== window.top || !mobileFestapp()) return false;
+  const host = mobileMailBridge();
+  if (!host) return false;
   host.postMessage(JSON.stringify(message));
   return true;
 }

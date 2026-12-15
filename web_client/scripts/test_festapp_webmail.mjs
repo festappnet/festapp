@@ -1927,6 +1927,8 @@ async function assertWebmailOrigins(browser) {
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
   const embeddedMessage = embedded.getByRole('heading', { name: incoming.subject, exact: true });
   await embeddedMessage.waitFor();
+  const closeMail = embedded.locator('.login').getByRole('button', { name: 'Zavřít', exact: true });
+  assert.equal(await closeMail.count(), 0);
   const assuranceRoute = '**/rest/v1/rpc/get_account_assurance_v1';
   const unavailableAssurance = (route) => route.fulfill({ status: 503, json: { message: 'Temporary outage' } });
   await embedded.route(assuranceRoute, unavailableAssurance);
@@ -1939,10 +1941,13 @@ async function assertWebmailOrigins(browser) {
   await interrupted.waitFor();
   assert.equal(await interrupted.textContent(), 'Obnovujeme připojení k poště…');
   assert.equal(await embeddedMessage.isVisible(), false);
+  await closeMail.click();
+  assert.equal(await embedded.evaluate(() => window.nativeMailRequests.some(({ type }) => type === 'close')), true);
   await embedded.unroute(assuranceRoute, unavailableAssurance);
   await embedded.evaluate(() => window.dispatchEvent(new Event('online')));
   await embeddedMessage.waitFor();
   assert.equal(await embedded.evaluate(() => window.mailRecoveryMarker), true);
+  assert.equal(await closeMail.count(), 0);
   assert.equal(await embedded.locator('.draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();

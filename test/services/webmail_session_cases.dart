@@ -8,8 +8,9 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   Future<void> openMail(
     WidgetTester tester,
-    Future<bool> Function()? goBackInWebview,
-  ) async {
+    Future<bool> Function()? goBackInWebview, {
+    bool showBackButton = false,
+  }) async {
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -20,9 +21,10 @@ void main() {
     unawaited(
       navigator.currentState!.push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => MobileWebmailBackScope(
+          builder: (_) => MobileWebmailScaffold(
             goBackInWebview: goBackInWebview,
-            child: const Scaffold(body: Text('Mail')),
+            showBackButton: showBackButton,
+            body: const Text('Mail'),
           ),
         ),
       ),
@@ -35,6 +37,7 @@ void main() {
     (tester) async {
       var steps = 0;
       await openMail(tester, () async => ++steps == 1);
+      expect(find.byType(BackButton), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Mail'), findsOneWidget);
@@ -46,6 +49,34 @@ void main() {
       expect(steps, 2);
     },
   );
+
+  testWidgets(
+    'the native Back button leaves Mail while WebView history is unresponsive',
+    (tester) async {
+      final history = Completer<bool>();
+      await openMail(tester, () => history.future, showBackButton: true);
+      expect(tester.getTopLeft(find.text('Mail')).dy, 0);
+      await tester.binding.handlePopRoute();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('AV'), findsOneWidget);
+      expect(find.text('Mail'), findsNothing);
+      history.complete(false);
+      await tester.pump();
+    },
+  );
+
+  testWidgets('system Back leaves Mail when WebView history times out', (
+    tester,
+  ) async {
+    final history = Completer<bool>();
+    await openMail(tester, () => history.future);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('AV'), findsOneWidget);
+    expect(find.text('Mail'), findsNothing);
+  });
 
   testWidgets(
     'a repeated system Back waits for the current Mail history check',
