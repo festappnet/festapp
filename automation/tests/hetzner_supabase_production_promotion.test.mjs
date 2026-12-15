@@ -309,6 +309,11 @@ test('promotion shell preserves rollback and excludes activation/write-authority
   assert.match(bundleInstaller, /unsafe path/);
   assert.match(bundleInstaller, /tar --no-xattrs --no-same-owner/);
   assert.match(bundleInstaller, /staged Function directory set is not canonical/);
+  assert.match(bundleInstaller, /FESTAPP_FUNCTION_BUNDLE_ROUTER_MODE/);
+  assert.match(bundleInstaller, /Function artifact must not contain a host router/);
+  assert.match(bundleInstaller, /diff -qr volumes\/functions\/main/);
+  assert.match(bundleInstaller, /staged Function router differs from the installed router/);
+  assert.match(bundleInstaller, /router_preserved:\$router_preserved/);
   assert.match(bundleInstaller, /const memoryLimitMb = 512/);
   assert.match(bundleInstaller, /const workerTimeoutMs = 7/);
   assert.match(bundleInstaller, /runtime_restarted:false/);

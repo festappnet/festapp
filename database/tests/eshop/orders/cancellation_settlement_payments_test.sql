@@ -35,6 +35,10 @@ BEGIN
  x:=x||jsonb_build_object('order',v_order_id,'payment',payment.id,'variableSymbol',payment.variable_symbol::text);
  ASSERT (SELECT (lines#>>'{0,net}')::numeric=850 AND (lines#>>'{0,discounts,0,source}')::bigint=code_id
          FROM eshop.cancellation_contracts c WHERE c.order_id=v_order_id);
+ SET LOCAL ROLE authenticated;
+ p:=public.preview_cancellation_settlement(v_order_id,jsonb_build_object('effectiveAt',now(),'reason','withdrawal'));
+ ASSERT (p->>'paid')::numeric=0 AND (p->>'confirmedBalance')::numeric=850,p::text;
+ RESET ROLE;
  UPDATE eshop.discount_codes SET is_active=false,value=2500 WHERE id=code_id;
  movement:=pg_temp.payment_pair(x,1400);
  price_lines:=(SELECT jsonb_agg(jsonb_build_object('ticket',id,'currency','CZK','gross',1100,'net',850,
