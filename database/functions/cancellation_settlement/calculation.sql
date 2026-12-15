@@ -60,7 +60,7 @@ BEGIN
  IF v_branch='zero' THEN v_band:='{"method":"zero"}';
  ELSIF v_branch='bands' AND p_effective_at<p_starts_at THEN
   SELECT value INTO v_band FROM jsonb_array_elements(p_rules->'bands')
-   WHERE v_days BETWEEN (value->>'from')::int AND (value->>'to')::int;
+   WHERE v_days <@ int4range((value->>'from')::int,(value->>'to')::int,'[]');
  END IF;
  IF v_band IS NULL OR v_band->>'method'='review' THEN v_status:='review'; END IF;
 

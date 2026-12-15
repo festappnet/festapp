@@ -10,6 +10,7 @@ import 'package:fstapp/components/unit/db_units.dart';
 import 'package:fstapp/components/unit/unit_website_consent.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fstapp/components/unit/views/unit_settings_screen.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:festapp_core/time.dart' as tz;
 import 'package:http/http.dart' as http;
@@ -20,6 +21,7 @@ import 'package:fstapp/components/forms/form_strings.dart';
 import 'package:fstapp/components/unit/views/unit_measurement_settings.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/fixtures/cancellation_policy_fixture.dart';
 import '../../support/fixtures/widget_environment_fixture.dart';
 import '../../support/fixtures/root_supabase_fixture.dart';
 import '../../support/fixtures/rights_context_fixture.dart';
@@ -81,34 +83,7 @@ void main() {
         } else if (request.url.path.endsWith('/get_cancellation_policy')) {
           cancellationReads++;
           expect(jsonDecode(request.body), {'p_unit': 7, 'p_profile': null});
-          body = {
-            'version': 1,
-            'profileVersion': 1,
-            'profile': '4f477091-21bb-4a2d-b83f-73e489243487',
-            'effectiveAt': '2026-12-15T16:00:00Z',
-            'draftVersion': 0,
-            'profiles': [
-              {
-                'id': '4f477091-21bb-4a2d-b83f-73e489243487',
-                'name': 'Silvestrovská pouť',
-              },
-            ],
-            'forms': [
-              {'id': 521, 'label': 'Silvestrovská pouť do Medjugorje'},
-            ],
-            'rules': {
-              'scope': 'forms',
-              'name': 'Silvestrovská pravidla',
-              'formIds': [521],
-              'basis': 'gross',
-              'currency': 'CZK',
-              'simulationOnly': true,
-              'reasons': {'withdrawal': 'bands'},
-              'bands': [
-                {'from': 0, 'to': 14, 'method': 'percent', 'value': 100},
-              ],
-            },
-          };
+          body = travelPolicy();
         } else if (request.url.path.endsWith('/get_unit_for_edit')) {
           body = {'code': 200, 'data': stored};
         } else if (request.url.path.endsWith(
@@ -257,6 +232,9 @@ void main() {
       await environment.pumpWidget(
         tester,
         MaterialApp(
+          locale: const Locale('cs'),
+          supportedLocales: const [Locale('cs')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: DependencyMaterialBridge.builder,
           home: UnitSettingsScreen(
             unit: UnitModel.fromJson(stored),
@@ -273,8 +251,46 @@ void main() {
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(cancellationReads, 1);
-      expect(find.text('Silvestrovská pravidla'), findsOneWidget);
-      expect(find.text('Silvestrovská pouť do Medjugorje'), findsOneWidget);
+      final dialog = find.byType(AppDialog);
+      expect(dialog, findsOneWidget);
+      for (final label in [
+        'Storno podmínky',
+        'Silvestrovská pravidla',
+        'Silvestrovská pouť do Medjugorje',
+        'Otevřít editor formuláře',
+      ]) {
+        expect(
+          find.descendant(of: dialog, matching: find.textContaining(label)),
+          findsWidgets,
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      expect(cancellationReads, 2);
+      final details = find.byKey(const ValueKey('policy-editDetails'));
+      await tester.ensureVisible(details);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      final name = find.widgetWithText(TextFormField, 'Název podmínek');
+      await tester.enterText(name, 'Upravená pravidla');
+      await tester.pumpAndSettle();
+      final close = find
+          .descendant(of: dialog, matching: find.byIcon(Icons.close))
+          .first;
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pokračovat v úpravách'));
+      await tester.pumpAndSettle();
+      expect(find.text('Upravená pravidla'), findsOneWidget);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zahodit změny'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
       expect(tester.takeException(), isNull);
     });
     tearDownAll(() => backend.dispose());

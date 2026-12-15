@@ -2,6 +2,7 @@ UPDATE public.email_capacity SET paused=true,worker_url=NULL;
 DO $$
 DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; sibling_unit bigint; other_unit bigint; oc bigint;
  ord bigint; v_command uuid:=gen_random_uuid(); payment bigint; rules jsonb; second jsonb;
+ candidate jsonb; invalid_bands jsonb; profile text; form_id bigint; new_link text;
  p jsonb; result jsonb; input jsonb; start_at timestamptz;
 BEGIN
  PERFORM public.create_user_for_test('settlement-manager','settlement-manager@example.invalid');
@@ -20,7 +21,7 @@ BEGIN
  start_at:=((now() AT TIME ZONE 'Europe/Prague')::date + interval '30 days 18 hours') AT TIME ZONE 'Europe/Prague';
  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
  VALUES('Silvestrovská pouť',org,un,gen_random_uuid()::text,start_at,start_at+interval '1 day') RETURNING id INTO oc;
- INSERT INTO public.occasion_users(occasion,"user",is_editor_order) VALUES(oc,actor,true);
+ INSERT INTO public.occasion_users(occasion,"user",is_editor_order,is_editor_order_view) VALUES(oc,actor,true,true);
  INSERT INTO eshop.payment_info(amount,payment_method,currency_code) VALUES(4500,'bank','CZK') RETURNING id INTO payment;
  INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data,payment_info)
  VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',4500,'CZK','{"email":"buyer@example.invalid"}',payment)
@@ -28,7 +29,7 @@ BEGIN
 
  rules:='{"name":"Podmínky zájezdů","timezone":"Europe/Prague","scope":"unit","formIds":[],"basis":"gross",
  "currency":"CZK","startSource":"occasion","dueDays":14,"fallbackDays":3,
- "reasons":{"withdrawal":"bands","cancelled_by_organizer":"zero","no_show":"review"},
+ "reasons":{"withdrawal":"bands","cancelled_by_organizer":"zero","no_show":"review","transport":"review"},"reasonLabels":{"transport":"Změna dopravy"},
  "bands":[{"from":31,"to":60,"method":"percent","value":20},{"from":15,"to":30,"method":"percent","value":50},
  {"from":0,"to":14,"method":"percent","value":100}]}';
  second:='{"name":"Workshop","timezone":"Europe/Prague","scope":"unit","formIds":[],"basis":"net",
@@ -84,6 +85,108 @@ BEGIN
  ASSERT (SELECT (data#>>'{cancellationSettlement,balance}')::numeric=50 FROM public.email_messages WHERE order_id=ord);
  ASSERT (SELECT note IS NULL AND (calculation->>'balance')::numeric=0 AND confirmed_fee=50
          FROM eshop.cancellation_revisions WHERE command_id=v_command);
+
+ -- Published, draft and scheduled profiles have independent identities.
+ INSERT INTO public.forms(occasion,title,link) VALUES(oc,'Registrace',gen_random_uuid()::text)
+ RETURNING id INTO form_id;
+ SET LOCAL ROLE authenticated;
+ p:=public.get_cancellation_policy(un);
+ ASSERT p#>>'{forms,0,formLabel}'='Registrace' AND (p#>>'{forms,0,occasionId}')::bigint=oc;
+ ASSERT (p#>>'{forms,0,startsAt}')::timestamptz=start_at AND (p#>>'{forms,0,canOpenEditor}')::boolean;
+ ASSERT p#>>ARRAY['currentByForm',form_id::text,'scope']='unit';
+ ASSERT public.get_cancellation_policy(sibling_unit)->'forms'='[]'::jsonb;
+ ASSERT public.get_cancellation_context(ord)#>>'{reasonLabels,transport}'='Změna dopravy';
+ candidate:=rules||jsonb_build_object('profileId','00000000-0000-0000-0000-000000000000',
+   'name','Silvestrovská pouť','scope','forms','formIds',jsonb_build_array(form_id),
+   'bands',rules->'bands'||'[{"from":61,"to":null,"method":"zero"}]'::jsonb);
+ BEGIN
+  PERFORM public.preview_cancellation_policy_publication(other_unit,now(),candidate);
+  RAISE EXCEPTION 'cross-tenant preview allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.preview_cancellation_policy_publication(sibling_unit,now(),candidate);
+  RAISE EXCEPTION 'foreign form accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_SCOPE_INVALID'; END;
+ FOR invalid_bands IN SELECT value FROM jsonb_array_elements('[
+  [{"from":15,"to":30,"method":"review"},{"from":30,"to":null,"method":"zero"}],
+  [{"from":0,"to":null,"method":"zero"},{"from":61,"to":null,"method":"review"}],
+  [{"from":0,"to":14,"method":"zero"},{"from":14,"to":30,"method":"review"}]
+ ]') LOOP
+  BEGIN
+   PERFORM public.save_cancellation_policy_draft(un,1,now(),candidate||jsonb_build_object('bands',invalid_bands),0);
+   RAISE EXCEPTION 'overlapping draft accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_BANDS_OVERLAP'; END;
+  BEGIN
+   PERFORM public.publish_cancellation_policy(un,1,now(),candidate||jsonb_build_object('bands',invalid_bands));
+   RAISE EXCEPTION 'overlapping publication accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_BANDS_OVERLAP'; END;
+ END LOOP;
+ BEGIN
+  PERFORM public.save_cancellation_policy_draft(un,1,now(),candidate||'{"bands":[{"from":0,"method":"zero"}]}',0);
+  RAISE EXCEPTION 'missing upper bound accepted as explicit null';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_BAND_INVALID'; END;
+ p:=public.simulate_cancellation_policy(un,candidate,start_at,start_at-interval '100000 days','withdrawal',
+  ARRAY[1]::bigint[],'[{"currency":"CZK","gross":100,"net":85}]','[]');
+ ASSERT (p->>'fee')::numeric=0,p::text;
+ p:=public.simulate_cancellation_policy(un,jsonb_set(candidate,'{bands,3,to}','99999'),start_at,
+  start_at-interval '100000 days','withdrawal',ARRAY[1]::bigint[],'[{"currency":"CZK","gross":100,"net":85}]','[]');
+ ASSERT p->>'status'='review',p::text;
+ p:=public.preview_cancellation_policy_publication(un,now(),candidate);
+ ASSERT p->>'confirmation' IS NULL AND p#>>'{assignments,0,before,scope}'='unit'
+   AND p#>>'{assignments,0,after,name}'='Silvestrovská pouť';
+ p:=public.publish_cancellation_policy(un,1,now(),candidate);
+ profile:=p->>'profile';
+ ASSERT p#>>ARRAY['currentByForm',form_id::text,'profile']=profile;
+ p:=public.publish_cancellation_policy(un,2,now()+interval '2 days',candidate||
+   jsonb_build_object('profileId',profile,'name','Od středy'));
+ ASSERT p->>'effectiveVersion'='2' AND p->>'profileVersion'='3' AND p#>>'{scheduled,0,version}'='3';
+ ASSERT p#>>'{effectiveRules,name}'='Silvestrovská pouť' AND p#>>ARRAY['currentByForm',form_id::text,'version']='2';
+ candidate:=candidate||'{"name":"Jiná pravidla"}';
+ p:=public.save_cancellation_policy_draft(un,3,now(),candidate,0);
+ ASSERT p->>'draftVersion'='1' AND p->>'effectiveVersion' IS NULL;
+ ASSERT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'profiles') pr WHERE pr->>'draftVersion'='1');
+ p:=public.preview_cancellation_policy_publication(un,now(),candidate);
+ ASSERT p#>>'{assignments,0,before,version}'='2' AND p#>>'{assignments,0,transitionAt}' IS NULL;
+ ASSERT p#>>'{assignments,1,before,version}'='3' AND p#>>'{assignments,1,conflict}'='true';
+ ASSERT (p#>>'{assignments,1,transitionAt}')::timestamptz=now()+interval '2 days';
+ p:=public.preview_cancellation_policy_publication(un,now()+interval '3 days',candidate);
+ ASSERT p#>>'{assignments,0,before,version}'='3' AND p#>>'{assignments,0,conflict}'='true';
+ ASSERT p->>'confirmation' IS NOT NULL;
+ BEGIN
+  PERFORM public.publish_cancellation_policy(un,3,now()+interval '3 days',candidate,1);
+  RAISE EXCEPTION 'takeover without approval';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_ASSIGNMENT_CONFLICT'; END;
+ candidate:=candidate||jsonb_build_object('assignmentConfirmation',p->>'confirmation');
+ BEGIN
+  PERFORM public.publish_cancellation_policy(un,3,now(),candidate,1);
+  RAISE EXCEPTION 'stale assignment confirmation reused for earlier effective date';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_ASSIGNMENT_CONFLICT'; END;
+ p:=public.publish_cancellation_policy(un,3,now()+interval '3 days',candidate,1);
+ ASSERT p->>'profileVersion'='4' AND NOT (p->'rules' ? 'assignmentConfirmation');
+ BEGIN
+  PERFORM public.publish_cancellation_policy(un,3,now()+interval '3 days',candidate,1);
+  RAISE EXCEPTION 'concurrent publishing conflict not caught';
+ EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='CANCELLATION_POLICY_CHANGED'; END;
+ -- The current owner has no immediate conflict, but would displace a scheduled takeover.
+ candidate:=(candidate-'assignmentConfirmation')||jsonb_build_object('profileId',profile);
+ p:=public.preview_cancellation_policy_publication(un,now(),candidate);
+ ASSERT p#>>'{assignments,0,conflict}'='false' AND p#>>'{assignments,2,conflict}'='true';
+ ASSERT p#>>'{assignments,2,before,version}'='4' AND p->>'confirmation' IS NOT NULL;
+ BEGIN
+  PERFORM public.publish_cancellation_policy(un,4,now(),candidate);
+  RAISE EXCEPTION 'scheduled takeover silently displaced';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_ASSIGNMENT_CONFLICT'; END;
+ RESET ROLE;
+ ASSERT (public.resolve_cancellation_policy_internal(un,form_id,now()+interval '3 days')).version=4;
+ ASSERT (SELECT cp.version=1 FROM eshop.cancellation_contracts ct JOIN eshop.cancellation_policies cp
+          ON cp.id=ct.policy_id WHERE ct.order_id=ord);
+ UPDATE public.occasions SET start_time=start_at+interval '1 hour',link=gen_random_uuid()::text WHERE id=oc;
+ UPDATE public.forms SET link=gen_random_uuid()::text WHERE id=form_id RETURNING link INTO new_link;
+ SET LOCAL ROLE authenticated;
+ p:=public.get_cancellation_policy(un);
+ ASSERT p#>>'{forms,0,formLink}'=new_link AND (p#>>'{forms,0,startsAt}')::timestamptz=start_at+interval '1 hour';
+ RESET ROLE;
+ ASSERT (SELECT starts_at=start_at FROM eshop.cancellation_contracts WHERE order_id=ord);
 END $$;
 
 DO $$

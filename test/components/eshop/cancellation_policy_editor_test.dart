@@ -2,8 +2,11 @@ import 'package:festapp_core/time.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_editor.dart';
+import 'package:fstapp/components/eshop/cancellation/cancellation_policy_model.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../support/fixtures/cancellation_policy_fixture.dart';
 
 class _LocalPolicies extends CancellationApi {
   _LocalPolicies()
@@ -15,11 +18,70 @@ class _LocalPolicies extends CancellationApi {
         ),
       );
 
-  final saved = <int, CancellationData>{};
+  final saved = <int, CancellationData>{1: travelPolicy()};
+  final publications = <int, CancellationData>{};
+  bool failLoad = false, failSave = false, conflict = false;
+  DateTime? previewTime, simulationStart;
+  CancellationData? simulationRules;
 
   @override
-  Future<CancellationData> policy(int unit, {String? profile}) async =>
-      saved[unit] ?? {'version': 0, 'forms': []};
+  Future<CancellationData> policy(int unit, {String? profile}) async {
+    if (failLoad) throw Exception('offline');
+    return saved[unit] ?? {'version': 0, 'forms': []};
+  }
+
+  @override
+  Future<CancellationData> savePolicyDraft(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules, {
+    required int expectedDraft,
+  }) async {
+    if (failSave) throw Exception('offline');
+    final previous = await policy(unit);
+    if (version != previous['version'] ||
+        expectedDraft != (previous['draftVersion'] ?? 0)) {
+      throw const PostgrestException(message: 'CANCELLATION_POLICY_CHANGED');
+    }
+    return saved[unit] = {
+      ...previous,
+      'draftRules': {...rules}..remove('profileId'),
+      'draftVersion': expectedDraft + 1,
+      'draftEffectiveAt': effectiveAt.toUtc().toIso8601String(),
+    };
+  }
+
+  @override
+  Future<CancellationData> previewPublication(
+    int unit,
+    DateTime effectiveAt,
+    CancellationData rules,
+  ) async {
+    previewTime = effectiveAt.toUtc();
+    return {
+      'assignments': [
+        if (conflict)
+          {
+            'formId': 521,
+            'before': {
+              'profile': 'other',
+              'name': 'Winter trip',
+              'scope': 'forms',
+              'version': 1,
+            },
+            'after': {
+              'profile': rules['profileId'],
+              'name': rules['name'],
+              'scope': 'forms',
+              'version': 2,
+            },
+            'conflict': true,
+          },
+      ],
+      'confirmation': conflict ? 'approved-impact' : null,
+    };
+  }
 
   @override
   Future<CancellationData> publish(
@@ -29,18 +91,54 @@ class _LocalPolicies extends CancellationApi {
     CancellationData rules, {
     int expectedDraft = 0,
   }) async {
+    final previous = await policy(unit);
+    expect(version, previous['version']);
+    expect(expectedDraft, previous['draftVersion'] ?? 0);
+    expect(effectiveAt.toUtc(), previewTime);
+    publications[unit] = rules;
+    final published = {...rules}
+      ..remove('profileId')
+      ..remove('assignmentConfirmation');
     return saved[unit] = {
+      ...previous,
       'version': version + 1,
       'profileVersion': version + 1,
       'effectiveAt': effectiveAt.toUtc().toIso8601String(),
-      'rules': rules,
-      'forms': [],
+      'effectiveSince': effectiveAt.toUtc().toIso8601String(),
+      'effectiveVersion': version + 1,
+      'rules': published,
+      'effectiveRules': published,
+      'draftVersion': 0,
+      'draftRules': null,
     };
+  }
+
+  @override
+  Future<CancellationData> simulate({
+    required int unit,
+    required CancellationData rules,
+    required DateTime startsAt,
+    required DateTime effectiveAt,
+    required String reason,
+    required List<CancellationData> lines,
+    required List<CancellationData> movements,
+  }) async {
+    simulationStart = startsAt.toUtc();
+    simulationRules = rules;
+    expect(reason, 'withdrawal');
+    expect(
+      movements.every((m) => num.parse(m['amount'].toString()) == 0),
+      isTrue,
+    );
+    return {'days': 20, 'fee': 2250, 'balance': 2250, 'currency': 'CZK'};
   }
 }
 
+Finder _action(String name) => find.byKey(ValueKey('policy-$name'));
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -51,24 +149,35 @@ Future<void> _field(
   String value, {
   int index = 0,
 }) async {
-  final finder = find.widgetWithText(TextFormField, label).at(index);
+  final finder = find.widgetWithText(TextField, label).at(index);
   await tester.ensureVisible(finder);
   await tester.enterText(finder, value);
   await tester.pumpAndSettle();
 }
 
-Future<void> _load(WidgetTester tester, _LocalPolicies api, int unit) async {
+Future<void> _load(
+  WidgetTester tester,
+  _LocalPolicies api, {
+  int unit = 1,
+  double width = 960,
+  double scale = 1,
+  Future<void> Function(CancellationData)? onOpenForm,
+}) async {
+  tester.view.physicalSize = Size(width, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: CancellationPolicyEditor(
-              key: ValueKey(unit),
-              api: api,
-              unit: unit,
-            ),
+        body: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: CancellationPolicyEditor(
+            key: UniqueKey(),
+            api: api,
+            unit: unit,
+            onOpenForm: onOpenForm,
           ),
         ),
       ),
@@ -80,60 +189,278 @@ Future<void> _load(WidgetTester tester, _LocalPolicies api, int unit) async {
 void main() {
   setUpAll(OccasionTimeContext.initializeTimeZones);
 
+  test('inclusive bands reject shared days and two open ends but preserve finite limits', () {
+    final draft = PolicyDraft(travelPolicy()['rules']);
+    final [early, far, near, late] = draft.bands;
+    expect(draft.gaps, isEmpty);
+    expect(early.overlap(far), isNull);
+    expect(far.overlap(near), isNull);
+    expect(near.overlap(late), isNull);
+    far.from = '30';
+    expect(far.overlap(near), 30);
+    expect(near.overlap(far), 30);
+    far.from = '32';
+    expect((draft.gaps.single.lower, draft.gaps.single.upper), (31, 31));
+    far.to = null;
+    expect(early.overlap(far), 61);
+    far.to = '';
+    expect(far.validBounds, isFalse);
+    for (final limit in [9999, 99999]) {
+      early.to = limit.toString();
+      expect(early.toJson('CZK')['to'], limit);
+    }
+
+    final scope = PolicyDraft(travelPolicy()['rules']);
+    scope.setScope('disabledForms');
+    scope.formIds.clear();
+    expect(scope.limited, isTrue);
+    scope.formIds.add(9192);
+    scope.setScope('unit');
+    expect(scope.toJson(newPolicyProfile)['formIds'], isEmpty);
+  });
+
   testWidgets(
-    'the same narrow editor publishes the travel and workshop bands independently',
+    'effective, scheduled and draft policies stay distinct at 320px with large text',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
       final api = _LocalPolicies();
-
-      await _load(tester, api, 1);
-      await _field(tester, 'Policy name', 'Hvězda Mořská');
-      await _tap(tester, find.text('Disabled'));
-      await _tap(tester, find.text('All forms in this unit').last);
-      await _tap(tester, find.text('Price after discounts'));
-      await _tap(tester, find.text('Price before discounts').last);
-      for (final (index, from, to, percent) in [
-        (0, '31', '60', '20'),
-        (1, '15', '30', '50'),
-        (2, '0', '14', '100'),
+      final data = api.saved[1]!;
+      final rules = data['rules'] as CancellationData;
+      final future = {...rules, 'name': 'Future season'};
+      data.addAll({
+        'version': 2,
+        'profileVersion': 2,
+        'rules': future,
+        'effectiveAt': '2040-01-01T00:00:00Z',
+        'scheduled': [
+          {
+            'version': 2,
+            'rules': future,
+            'effectiveAt': '2040-01-01T00:00:00Z',
+          },
+        ],
+        'draftVersion': 3,
+        'draftRules': {...rules, 'name': 'Draft season'},
+        'draftEffectiveAt': '2040-02-01T00:00:00Z',
+      });
+      await _load(tester, api, width: 320, scale: 1.4);
+      expect(find.textContaining('Silvestrovská pravidla'), findsWidgets);
+      expect(find.textContaining('Draft season'), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+      for (final text in [
+        'Simulation only',
+        '61 days or more',
+        '31-60 days',
+        '15-30 days',
+        '20 %',
+        '50 %',
+        '100 %',
       ]) {
-        await _tap(tester, find.text('Add band'));
-        await _field(tester, 'From (days)', from, index: index);
-        await _field(tester, 'To (days)', to, index: index);
-        await _field(tester, 'Rate or amount', percent, index: index);
+        expect(find.textContaining(text), findsWidgets);
       }
-      await _tap(tester, find.text('Publish policy'));
-      final travel = api.saved[1]!['rules'] as Map;
-      expect(travel['name'], 'Hvězda Mořská');
-      expect(travel['basis'], 'gross');
+      expect(find.textContaining('9999'), findsNothing);
+      await _tap(tester, _action('viewScheduled'));
+      expect(find.textContaining('Future season'), findsWidgets);
+      await _tap(tester, _action('viewDraft'));
+      expect(find.textContaining('Draft season'), findsWidgets);
+      await _tap(tester, _action('reviewPublish'));
       expect(
-        (travel['bands'] as List).map(
-          (band) => (band['from'], band['to'], band['value']),
-        ),
-        [(0, 14, 100), (15, 30, 50), (31, 60, 20)],
+        find.textContaining('Future season → Draft season'),
+        findsOneWidget,
       );
-
-      await _load(tester, api, 2);
-      await _field(tester, 'Policy name', 'Ceramics workshop');
-      await _tap(tester, find.text('Disabled'));
-      await _tap(tester, find.text('All forms in this unit').last);
-      await _tap(tester, find.text('Add band'));
-      await _field(tester, 'From (days)', '7');
-      await _field(tester, 'To (days)', '1000');
-      await _tap(tester, find.text('Percentage'));
-      await _tap(tester, find.text('No fee').last);
-      await _tap(tester, find.text('Publish policy'));
-      final workshop = api.saved[2]!['rules'] as Map;
-      expect(workshop['basis'], 'net');
-      expect(
-        (workshop['bands'] as List).single,
-        containsPair('method', 'zero'),
-      );
-      expect((api.saved[1]!['rules'] as Map)['name'], 'Hvězda Mořská');
+      await _tap(tester, _action('back'));
+      await _tap(tester, _action('viewEffective'));
+      expect(find.textContaining('Draft season'), findsNothing);
+      await _tap(tester, _action('viewDraft'));
+      await _tap(tester, _action('editRates'));
+      await _tap(tester, find.byKey(const ValueKey('policy-band-0')));
+      expect(find.byKey(const ValueKey('policy-day-slider')), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'To (days)'), findsNothing);
+      await _tap(tester, _action('cancel'));
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'form navigation and unpaid simulation use the current event metadata',
+    (tester) async {
+      final api = _LocalPolicies();
+      CancellationData? opened;
+      Future<void> open(CancellationData form) async {
+        opened = form;
+      }
+
+      await _load(tester, api, onOpenForm: open);
+      await _tap(tester, find.text('Open form editor'));
+      expect(opened?['formLink'], 'medjugorje');
+      final form = api.saved[1]!['forms'][0];
+      form['formLink'] = 'winter-pilgrimage';
+      form['startsAt'] = '2027-01-02T18:30:00Z';
+      opened = null;
+      await _tap(tester, find.text('Open form editor'));
+      expect(find.textContaining('2027'), findsWidgets);
+      expect(opened?['formLink'], 'winter-pilgrimage');
+      expect(opened?['occasionLink'], 'pout');
+      await _tap(tester, _action('simulate'));
+      await _field(tester, 'Payments received (CZK)', '0');
+      await _tap(tester, _action('check'));
+      expect(api.simulationStart, DateTime.utc(2027, 1, 2, 18, 30));
+      expect(api.simulationRules?['simulationOnly'], isTrue);
+      expect(find.textContaining('2250'), findsWidgets);
+      expect(find.textContaining('Model payment due'), findsWidgets);
+      expect(api.publications, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a changed rate survives offline retry and reopening before confirmed reassignment',
+    (tester) async {
+      final api = _LocalPolicies()..failLoad = true;
+      await _load(tester, api, width: 390);
+      api.failLoad = false;
+      await _tap(tester, _action('retry'));
+      await _tap(tester, _action('editRates'));
+      final range = find.byKey(const ValueKey('policy-day-range'));
+      expect(
+        tester.widget<RangeSlider>(range).values,
+        const RangeValues(31, 60),
+      );
+      tester.widget<RangeSlider>(range).onChanged!(const RangeValues(30, 60));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Day 30'), findsAtLeastNWidgets(2));
+      await _field(tester, 'From (days)', '31');
+      expect(find.textContaining('Day 30'), findsNothing);
+      expect(tester.widget<RangeSlider>(range).values.start, 31);
+      final percent = find.byKey(const ValueKey('policy-percent-slider'));
+      await tester.ensureVisible(percent);
+      final track = tester.getRect(percent);
+      await tester.tapAt(Offset(track.center.dx, track.center.dy));
+      await tester.pumpAndSettle();
+      final draggedRate = tester.widget<Slider>(percent).value;
+      expect(draggedRate, greaterThan(20));
+      expect(
+        find.widgetWithText(TextFormField, draggedRate.round().toString()),
+        findsOneWidget,
+      );
+      await tester.dragFrom(track.center, const Offset(45, 0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(percent).value, greaterThan(draggedRate));
+      await _field(tester, 'Rate or amount', '25');
+      expect(tester.widget<Slider>(percent).value, 25);
+      await _tap(tester, _action('done'));
+      api.failSave = true;
+      await _tap(tester, _action('saveDraft'));
+      expect(api.saved[1]!['draftVersion'], 0);
+      api.failSave = false;
+      await _tap(tester, _action('saveDraft'));
+      final saved = api.saved[1]!;
+      expect(saved['draftRules']['bands'][2]['value'], 25);
+      expect(saved['effectiveRules']['bands'][2]['value'], 20);
+      expect(saved['draftRules']['bands'][3]['to'], isNull);
+      await _load(tester, api);
+      await _tap(tester, _action('viewDraft'));
+      api.conflict = true;
+      await _tap(tester, _action('reviewPublish'));
+      expect(find.textContaining('Winter trip'), findsWidgets);
+      expect(find.textContaining('20 % → 25 %'), findsOneWidget);
+      expect(api.publications, isEmpty);
+      expect(tester.widget<FilledButton>(_action('publish')).onPressed, isNull);
+      await _tap(tester, _action('confirmAssignment'));
+      await _tap(tester, _action('publish'));
+      expect(api.publications[1]?['assignmentConfirmation'], 'approved-impact');
+      expect(api.publications[1]?['bands'][2]['value'], 25);
+      expect(api.publications[1]?['simulationOnly'], isTrue);
+    },
+  );
+
+  testWidgets(
+    'a concurrent draft is compared before retrying with the latest revision',
+    (tester) async {
+      final api = _LocalPolicies();
+      await _load(tester, api);
+      await _tap(tester, _action('editDetails'));
+      await _field(tester, 'Policy name', 'My trip');
+      await _tap(tester, _action('done'));
+      final previous = api.saved[1]!;
+      api.saved[1] = {
+        ...previous,
+        'draftVersion': 4,
+        'draftRules': {
+          ...previous['rules'] as CancellationData,
+          'name': 'Their trip',
+        },
+      };
+      await _tap(tester, _action('saveDraft'));
+      expect(api.saved[1]!['draftVersion'], 4);
+      await _tap(tester, _action('compare'));
+      expect(find.textContaining('Their trip → My trip'), findsOneWidget);
+      await _tap(tester, _action('keepMine'));
+      await _tap(tester, _action('saveDraft'));
+      expect(api.saved[1]!['draftVersion'], 5);
+      expect(api.saved[1]!['draftRules']['name'], 'My trip');
+      expect(api.publications, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a second unit creates a net workshop policy with a fixed fee per person and a free open band',
+    (tester) async {
+      final api = _LocalPolicies();
+      await _load(tester, api, unit: 2, width: 390);
+      await _tap(tester, _action('create'));
+      await _field(tester, 'Policy name', 'Ceramics workshop');
+      await _tap(tester, _action('done'));
+      await _tap(tester, _action('editScope'));
+      await _tap(tester, find.text('Disabled for the whole unit'));
+      await _tap(tester, find.text('All forms in this unit').last);
+      await _tap(tester, _action('done'));
+      await _tap(tester, _action('editRates'));
+      await _tap(tester, find.text('Fill gap'));
+      await _tap(tester, find.text('Split band'));
+      await _field(tester, 'Split at day', '7');
+      await _tap(tester, find.text('Split'));
+      final method = find.byKey(const ValueKey(('method', 'review')));
+      await _tap(tester, method);
+      await _tap(tester, find.text('No fee').last);
+      await _tap(tester, find.byKey(const ValueKey('policy-band-1')));
+      await _tap(tester, method);
+      await _tap(tester, find.text('Fixed amount').last);
+      await _field(tester, 'Rate or amount', '15');
+      await _tap(tester, find.byKey(const ValueKey(('currency', 'CZK'))));
+      await _tap(tester, find.text('EUR').last);
+      await _tap(tester, _action('done'));
+      await _tap(tester, _action('reviewPublish'));
+      await _tap(tester, _action('publish'));
+      final workshop = api.publications[2]!;
+      expect(workshop['scope'], 'unit');
+      expect(workshop['basis'], 'net');
+      final [late, early] = policyRows(workshop['bands']);
+      expect(
+        (
+          late['from'],
+          late['to'],
+          late['method'],
+          late['value'],
+          late['currency'],
+          late['per'],
+        ),
+        (0, 6, 'fixed', 15, 'EUR', 'ticket'),
+      );
+      expect((early['from'], early['to'], early['method']), (7, null, 'zero'));
+      expect(api.saved[1]!['rules']['name'], 'Silvestrovská pravidla');
+    },
+  );
+
+  test('renaming a custom reason preserves its identifier and detects duplicate labels', () {
+    final policy = PolicyDraft({
+      'reasons': {'illness': 'zero', 'injury': 'review'},
+      'reasonLabels': {'illness': 'Illness', 'injury': 'Injury'},
+    });
+    final reason = policy.reasons.first;
+    reason.label = 'Injury';
+    expect(policy.duplicate(reason), isTrue);
+    reason.label = 'Hospital stay';
+    final encoded = policy.toJson(newPolicyProfile);
+    expect(encoded['reasons']['illness'], 'zero');
+    expect(encoded['reasonLabels']['illness'], 'Hospital stay');
+  });
 }

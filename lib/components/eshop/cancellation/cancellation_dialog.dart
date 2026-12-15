@@ -617,16 +617,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
                           (key) => DropdownMenuItem(
                             value: key,
                             child: Text(
-                              const [
-                                    'withdrawal',
-                                    'nonpayment',
-                                    'organizer',
-                                    'extraordinary',
-                                    'no_show',
-                                    'other',
-                                  ].contains(key)
-                                  ? t(key)
-                                  : key,
+                              CancellationStrings.reasonLabel(
+                                context,
+                                key,
+                                labels:
+                                    widget.capabilities['reasonLabels'] as Map?,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
