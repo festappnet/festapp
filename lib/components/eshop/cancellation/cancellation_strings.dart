@@ -578,6 +578,15 @@ abstract final class CancellationStrings {
     'continueToEmail': ('Pokračovat k e-mailu', 'Continue to email'),
     'reviewCancellation': ('Zkontrolovat storno', 'Review cancellation'),
     'confirmSendEmail': ('Potvrdit a odeslat e-mail', 'Confirm and send email'),
+    'refundAfterCancelTitle': ('Storno je potvrzené', 'Cancellation confirmed'),
+    'refundAfterCancelBody': (
+      'Vratku můžete připravit hned nebo později v detailu objednávky.',
+      'You can prepare the refund now or return to it later in the order details.',
+    ),
+    'refundLater': ('Později', 'Later'),
+    'refundNow': ('Vrátit peníze teď', 'Refund now'),
+    'refundOriginalPayment': ('Původní platba', 'Original payment'),
+    'refundCash': ('V hotovosti', 'In cash'),
     'refundDueOn': ('Plánovaný termín vratky', 'Planned refund date'),
     'onSiteFeeBasis': (
       'Doplatek na místě v základu',
@@ -643,6 +652,10 @@ abstract final class CancellationStrings {
       'Effective cancellation date and time',
     ),
     'customerDue': ('Zákazník doplatí', 'Customer pays'),
+    'refundLoadFailed': (
+      'Storno je uložené. Vratku se nepodařilo načíst. Otevřete ji v historii storna.',
+      'Cancellation saved. The refund could not be loaded. Open it from the cancellation history.',
+    ),
     'prepareRefund': ('Připravit vratku', 'Prepare refund'),
     'refund': ('Vrátíme zákazníkovi', 'Refund to customer'),
     'even': ('Vyrovnáno', 'Settled'),

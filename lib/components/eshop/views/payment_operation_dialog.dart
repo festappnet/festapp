@@ -597,6 +597,17 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                             PaymentOperationStrings.text('ledgerIncomplete'),
                           ),
                         if (widget.refund) _refundMethods(locked),
+                        if (widget.refund &&
+                            _selected?.verification ==
+                                'verified_provider_observation')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              PaymentOperationStrings.text(
+                                'providerRefundDestination',
+                              ),
+                            ),
+                          ),
                         if (!widget.refund && _methods.length > 1)
                           DropdownButtonFormField<String>(
                             initialValue: _method,

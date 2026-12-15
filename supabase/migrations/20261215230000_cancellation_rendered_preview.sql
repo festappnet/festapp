@@ -309,7 +309,7 @@ CREATE OR REPLACE FUNCTION public.cancellation_refund_accounts_internal(
   SELECT CASE WHEN t.ingest_source IN ('banksync_api','fio_api','legacy') THEN
    public.try_payment_reference_account_internal(public.bank_sync_counter_account_internal(t.counter_account,
      CASE WHEN p_currency='CZK' THEN t.bank_code END)) END account,
-   trim(t.currency) currency
+   trim(t.currency) currency,nullif(btrim(t.bank_name),'') bank_name
   FROM jsonb_array_elements(p_movements) m
   JOIN eshop.transactions t ON t.id=(m->>'id')::bigint
   WHERE m->>'kind'='income' AND (m->>'amount')::numeric>0 AND t.amount>0
@@ -329,11 +329,21 @@ CREATE OR REPLACE FUNCTION public.cancellation_refund_accounts_internal(
    CASE WHEN count(DISTINCT account)=1 AND bool_and(account IS NOT NULL AND currency=p_currency)
     THEN min(account) END destination
   FROM queued
+ ), destination AS (
+  SELECT CASE WHEN pending.running THEN pending.destination ELSE possible.suggestion END account,
+   CASE WHEN pending.running THEN 'in_progress' WHEN possible.suggestion IS NOT NULL THEN 'suggested' ELSE 'review' END state,
+   possible.accounts
+  FROM possible CROSS JOIN pending
  )
- SELECT jsonb_build_object('originalAccounts',possible.accounts,
-   'state',CASE WHEN pending.running THEN 'in_progress' WHEN possible.suggestion IS NOT NULL THEN 'suggested' ELSE 'review' END,
-   'destination',CASE WHEN pending.running THEN pending.destination ELSE possible.suggestion END)
- FROM possible CROSS JOIN pending;
+ SELECT jsonb_build_object('originalAccounts',d.accounts,'state',d.state,'destination',d.account,
+   'bankName',coalesce(
+     CASE WHEN d.account LIKE 'CZ%' THEN public.get_bank_name_from_code(substring(d.account,5,4)) END,
+     (SELECT max(p.bank_name) FROM payers p WHERE p.account=d.account)),
+   'destinationLabel',CASE WHEN d.account ~ '^CZ[0-9]{22}$' THEN
+     concat(CASE WHEN substring(d.account,9,6)::integer<>0 THEN substring(d.account,9,6)::integer::text||'-' END,
+       substring(d.account,15,10)::bigint::text,'/',substring(d.account,5,4))
+     ELSE d.account END)
+ FROM destination d;
 $$;
 CREATE OR REPLACE FUNCTION public.preview_cancellation_internal(p_order bigint,p_input jsonb,p_case uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
@@ -536,6 +546,7 @@ BEGIN
   'contractVersion',addendum.version,'contractLines',lines,'surcharges',surcharge,
   'automaticAllocation',v_auto,'allocationCandidates',money->'candidates','allocations',allocations,
   'movementFacts',amounts,'confirmedFee',fee,'confirmedBalance',balance,
+  'paymentMethod',money->'paymentMethod',
   'availableRefund',greatest(0,-balance-(v_result->>'pending')::numeric),
   'refundRouting',CASE WHEN balance<0 THEN
    public.cancellation_refund_accounts_internal(p_order,p_case,v_currency,money->'movements') END,
@@ -557,6 +568,10 @@ CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
   'onSiteCharges',p_calculation->'onSiteCharges',
   'refundRouting',CASE WHEN (p_calculation->>'confirmedBalance')::numeric<0 THEN
    jsonb_build_object('state',p_calculation#>>'{refundRouting,state}',
+    'paymentMethod',p_calculation->>'paymentMethod',
+    'bankName',p_calculation#>>'{refundRouting,bankName}',
+    'destinationLabel',CASE WHEN p_calculation#>>'{refundRouting,state}'='in_progress'
+       THEN p_calculation#>>'{refundRouting,destinationLabel}' END,
     'destinationEnding',right(p_calculation#>>'{refundRouting,destination}',4),
     'originalEndings',coalesce((SELECT jsonb_agg(right(account,4) ORDER BY account)
      FROM jsonb_array_elements_text(coalesce(p_calculation#>'{refundRouting,originalAccounts}','[]')) account),'[]')) END,

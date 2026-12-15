@@ -259,6 +259,17 @@ class _LocalSettlement extends CancellationApi {
   final bool useFallback, requiresReview, skipEmail;
   final num paid, returned;
   CancellationData? confirmed;
+  CancellationData? receipt;
+  CancellationData? liveContext;
+  int contextReads = 0;
+  bool? changed;
+
+  @override
+  Future<CancellationData> context(int order) async {
+    contextReads++;
+    return liveContext ?? (throw StateError('offline'));
+  }
+
   String? savedReviewFingerprint;
   String? fingerprint;
   int previews = 0;
@@ -384,6 +395,7 @@ class _LocalSettlement extends CancellationApi {
     confirmed = input;
     this.fingerprint = fingerprint;
     return {
+      ...?receipt,
       if (skipEmail) 'email': {'state': 'skipped', 'reason': 'no_recipient'},
       if (skipEmail) 'payment': {'amount': 4500},
     };
@@ -419,7 +431,7 @@ Future<void> _openSettlement(
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
-            onPressed: () => CancellationDialog.open(
+            onPressed: () async => api.changed = await CancellationDialog.open(
               context,
               api: api,
               order: 7848,
@@ -497,6 +509,78 @@ Future<void> _load(
 
 void main() {
   setUpAll(OccasionTimeContext.initializeTimeZones);
+
+  _LocalSettlement refundCase({
+    int revision = 2,
+    bool allowed = true,
+    num available = 20,
+  }) => _LocalSettlement(paid: 5000)
+    ..receipt = {'caseId': 'confirmed', 'revision': 2, 'balance': -500}
+    ..liveContext = {
+      'unit': 4,
+      'cases': [
+        {
+          'caseId': 'confirmed',
+          'revisions': [
+            {'revision': 1},
+            {'revision': revision},
+          ],
+          'live': {'canRefund': allowed, 'sourceRefundAmount': available},
+        },
+      ],
+    };
+
+  testWidgets('a confirmed refund opens payment preparation separately', (
+    tester,
+  ) async {
+    final api = refundCase();
+    await _openSettlement(tester, api, width: 900, scale: 1);
+    expect(api.contextReads, 0);
+    await _confirmSettlement(tester);
+    expect(api.contextReads, 1);
+    expect(find.text('PaymentOperations.refund'), findsNothing);
+    await tester.tap(find.text('Refund now'));
+    await tester.pumpAndSettle();
+    expect(find.text('PaymentOperations.refund'), findsOneWidget);
+    expect(api.changed, isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(api.changed, isTrue);
+
+    final deferred = refundCase();
+    await _openSettlement(tester, deferred, width: 900, scale: 1);
+    await _confirmSettlement(tester);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(find.text('PaymentOperations.refund'), findsNothing);
+    expect(deferred.changed, isTrue);
+  });
+
+  testWidgets('stale, unavailable or unauthorized refunds stay closed', (
+    tester,
+  ) async {
+    for (final api in [
+      refundCase(revision: 3),
+      refundCase(allowed: false),
+      refundCase(available: 0),
+      refundCase()..receipt!['caseId'] = 'another',
+    ]) {
+      await _openSettlement(tester, api, width: 900, scale: 1);
+      await _confirmSettlement(tester);
+      expect(api.contextReads, 1);
+      expect(api.changed, isTrue);
+    }
+  });
+
+  testWidgets('a refund lookup error preserves the committed cancellation', (
+    tester,
+  ) async {
+    final api = refundCase()..liveContext = null;
+    await _openSettlement(tester, api, width: 900, scale: 1);
+    await _confirmSettlement(tester);
+    expect(api.changed, isTrue);
+    expect(find.textContaining('Cancellation saved.'), findsOneWidget);
+  });
 
   testWidgets(
     'cancellation shows the applied band and signed net refund without overriding the preview',

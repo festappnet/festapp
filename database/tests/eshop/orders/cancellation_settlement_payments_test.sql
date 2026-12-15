@@ -290,6 +290,10 @@ BEGIN
    AND (preview->>'confirmedBalance')::numeric=-300 AND preview->>'fx' IS NULL,preview::text;
  ASSERT preview#>>'{refundRouting,state}'='suggested'
    AND preview#>>'{refundRouting,destination}'='CZ6508000000192000145399'
+   AND preview#>>'{refundRouting,destinationLabel}'='19-2000145399/0800'
+   AND preview#>>'{refundRouting,bankName}'='Česká spořitelna'
+   AND preview#>>'{emailSnapshot,refundRouting,paymentMethod}'='bank'
+   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}' IS NULL
    AND preview#>>'{emailSnapshot,refundRouting,destinationEnding}'='5399'
    AND strpos((preview->'emailSnapshot')::text,'CZ6508000000192000145399')=0,preview::text;
  default_date:=(preview->>'dueOn')::date;
@@ -332,6 +336,8 @@ BEGIN
  preview:=public.preview_cancellation_settlement(v_order,'{}',v_case);
  ASSERT preview#>>'{refundRouting,state}'='in_progress'
    AND preview#>>'{refundRouting,destination}'=pending_recipient
+   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}'='1234/2010'
+   AND preview#>>'{emailSnapshot,refundRouting,bankName}'='Fio banka'
    AND preview#>>'{refundRouting,originalAccounts,0}'='CZ6508000000192000145399',preview::text;
  RESET ROLE;
 END $$;

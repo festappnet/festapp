@@ -5913,6 +5913,7 @@
     "received": "Received",
     "prepareBank": "Generate payment QR code",
     "recordCashRefund": "Record cash refund",
+    "providerRefundDestination": "The payment provider returns the money to the original payment method.",
     "refundVia": "Refund via",
     "processing": "Processing",
     "providerPending": "The request was accepted. The refund has not yet been confirmed.",

@@ -5918,6 +5918,7 @@
     "received": "Přijato",
     "prepareBank": "Vygenerovat platební QR kód",
     "recordCashRefund": "Zaznamenat vrácení hotovosti",
+    "providerRefundDestination": "Platební brána vrátí peníze původní platební metodou.",
     "refundVia": "Vrátit přes",
     "processing": "Zpracovává se",
     "providerPending": "Požadavek byl přijat. Vrácení peněz zatím nebylo potvrzeno.",

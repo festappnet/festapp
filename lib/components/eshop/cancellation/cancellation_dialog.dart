@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:festapp_core/eshop.dart';
 import 'package:festapp_core/formatting.dart';
 import 'package:fstapp/components/email_templates/db_email_templates.dart';
 import 'package:fstapp/components/email_templates/email_composition_editor.dart';
@@ -11,8 +12,11 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../views/payment_operation_flow.dart';
 import 'cancellation_api.dart';
 import 'cancellation_strings.dart';
+
+typedef _Refund = ({int unit, String caseId, int revision, String amount});
 
 class CancellationDialog extends StatefulWidget {
   const CancellationDialog({
@@ -43,21 +47,54 @@ class CancellationDialog extends StatefulWidget {
     String? caseId,
     String? orderLabel,
     CancellationData? reviewDraft,
-  }) async =>
-      await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => CancellationDialog(
-          api: api,
-          order: order,
-          capabilities: capabilities,
-          ticketIds: ticketIds,
-          caseId: caseId,
-          orderLabel: orderLabel,
-          reviewDraft: reviewDraft,
+  }) async {
+    final result = await showDialog<Object>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CancellationDialog(
+        api: api,
+        order: order,
+        capabilities: capabilities,
+        ticketIds: ticketIds,
+        caseId: caseId,
+        orderLabel: orderLabel,
+        reviewDraft: reviewDraft,
+      ),
+    );
+    if (result is! _Refund) return result == true;
+    if (!context.mounted) return true;
+    final prepare = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AppAlertDialog(
+        title: Text(CancellationStrings.text(dialog, 'refundAfterCancelTitle')),
+        content: Text(
+          CancellationStrings.text(dialog, 'refundAfterCancelBody'),
         ),
-      ) ==
-      true;
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(CancellationStrings.text(dialog, 'refundLater')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(CancellationStrings.text(dialog, 'refundNow')),
+          ),
+        ],
+      ),
+    );
+    if (prepare == true && context.mounted) {
+      await showOrderPaymentOperationDialog(
+        context,
+        orderId: order,
+        unitId: result.unit,
+        refund: true,
+        cancellationCase: result.caseId,
+        cancellationRevision: result.revision,
+        initialRefundAmount: result.amount,
+      );
+    }
+    return true;
+  }
 
   @override
   State<CancellationDialog> createState() => _CancellationDialogState();
@@ -452,7 +489,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
         ScaffoldMessenger.maybeOf(context)
             ?.showSnackBar(SnackBar(content: Text(message)));
       }
-      Navigator.pop(context, true);
+      final refund = await _availableRefund(confirmed);
+      if (mounted) Navigator.pop<Object>(context, refund ?? true);
       return;
     }
     setState(() {
@@ -460,6 +498,58 @@ class _CancellationDialogState extends State<CancellationDialog> {
       _changedReview = changed;
     });
     if (changed) await _calculate();
+  }
+
+  Future<_Refund?> _availableRefund(CancellationData receipt) async {
+    final caseId = receipt['caseId'];
+    final revision = receipt['revision'];
+    final balance = receipt['balance'];
+    if (caseId is! String ||
+        revision is! int ||
+        balance is! num ||
+        balance >= 0) {
+      return null;
+    }
+
+    // The settlement is committed. A failed read must never invite a second
+    // confirmation. Refund preparation remains available in the case history.
+    final CancellationData data;
+    try {
+      data = await widget.api.context(widget.order);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(t('refundLoadFailed'))));
+      }
+      return null;
+    }
+    if (!mounted) return null;
+    final unit = data['unit'];
+    final cases = data['cases'];
+    if (unit is! int || cases is! List) return null;
+    for (final entry in cases.whereType<Map>()) {
+      if (entry['caseId'] != caseId) continue;
+      final revisions = entry['revisions'];
+      final live = entry['live'];
+      if (revisions is! List ||
+          revisions.isEmpty ||
+          revisions.last is! Map ||
+          revisions.last['revision'] != revision ||
+          live is! Map ||
+          live['canRefund'] != true ||
+          live['directionBlocked'] == true) {
+        return null;
+      }
+      final amount = live['sourceRefundAmount'];
+      if (amount is! num || amount <= 0) return null;
+      return (
+        unit: unit,
+        caseId: caseId,
+        revision: revision,
+        amount: amount.toString(),
+      );
+    }
+    return null;
   }
 
   Future<void> _pickEffective() async {
@@ -501,25 +591,46 @@ class _CancellationDialogState extends State<CancellationDialog> {
     await _calculate(refreshRate: false);
   }
 
+  String _bankAccountLabel(String iban, {String? label, String? bankName}) {
+    final cz = IbanUtils.parseCzIban(iban);
+    final bank =
+        bankName ?? cz?.bankName ?? IbanUtils.parseSkIban(iban)?.bankName;
+    final number =
+        label ??
+        (cz == null
+            ? iban
+            : '${cz.prefix == '0' ? '' : '${cz.prefix}-'}${cz.number}/${cz.bankCode}');
+    return bank == null || bank.isEmpty ? number : '$number · $bank';
+  }
+
   Widget _refundAccounts(CancellationData preview) {
     final routing = preview['refundRouting'];
     if (routing is! Map) return const SizedBox.shrink();
     final sources = (routing['originalAccounts'] as List? ?? [])
-        .whereType<String>();
+        .whereType<String>()
+        .map((account) => _bankAccountLabel(account));
     final destination = routing['destination'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Divider(height: 20),
         if (sources.isNotEmpty)
-          _label('refundOriginalAccounts', sources.join(' · ')),
+          _label('refundOriginalAccounts', sources.join(' · '))
+        else if (preview['paymentMethod'] == 'cash')
+          _label('refundOriginalPayment', t('refundCash')),
         _label(
           routing['state'] == 'in_progress' && destination != null
               ? 'refundPendingAccount'
               : destination != null
               ? 'refundSuggestedAccount'
               : 'refundDestination',
-          destination is String ? destination : t('refundAccountUnconfirmed'),
+          destination is String
+              ? _bankAccountLabel(
+                  destination,
+                  label: routing['destinationLabel'] as String?,
+                  bankName: routing['bankName'] as String?,
+                )
+              : t('refundAccountUnconfirmed'),
         ),
       ],
     );
