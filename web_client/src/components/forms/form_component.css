@@ -794,8 +794,8 @@ body.dark-mode .surcharge-info {
 .overview-eyebrow, .overview-reference { margin: 0; }
 .overview-eyebrow { font-weight: 600; }
 .overview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-block-start: 24px; font-size: .875rem; }
-.order-overview button:not(.result-copy) { font: inherit; padding: 10px 18px; min-height: 44px; border: 1px solid currentColor; border-radius: 8px; color: inherit; background: transparent; cursor: pointer; }
-.order-overview button:not(.result-copy):hover { background: var(--hover-color, #8882); }
+.order-overview button:not(.result-copy, .organization-identity-button, .organization-identity-close) { font: inherit; padding: 10px 18px; min-height: 44px; border: 1px solid currentColor; border-radius: 8px; color: inherit; background: transparent; cursor: pointer; }
+.order-overview button:not(.result-copy, .organization-identity-button, .organization-identity-close):hover { background: var(--hover-color, #8882); }
 .overview-status { border-inline-start: 4px solid var(--primary-color, #1565c0); background: var(--card-bg, #ffffff); padding: 20px 24px; border-radius: 0 8px 8px 0; }
 .overview-people, .overview-transactions { list-style: none; padding: 0; margin: 0; }
 .overview-people > li, .overview-transactions li { display: flex; justify-content: space-between; gap: 16px; padding-block: 12px; border-block-end: 1px solid var(--border-color, #8885); }
@@ -868,6 +868,36 @@ body.dark-mode .surcharge-info {
 .overview-state-icon { width: 28px; height: 28px; fill: currentColor; flex-shrink: 0; }
 
 .order-overview .overview-event-title { margin: 0 0 20px; font-size: 1.0625rem; }
+.order-overview .overview-event-title:has(+ .overview-organizer) { margin-block-end: 0; }
+.overview-organizer { margin-block: 8px 20px; overflow-wrap: anywhere; }
+.overview-organizer .organization-identity-button {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    max-width: 100%;
+    padding-inline: 0;
+    font-size: inherit;
+    font-weight: 600;
+    text-align: start;
+}
+.overview-organizer .organization-identity-name {
+    min-width: 0;
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+.overview-organizer .organization-identity-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    font-size: .8125rem;
+    line-height: 1.4;
+}
+.overview-organizer .organization-identity-badge svg { flex: 0 0 16px; }
 .order-overview .overview-updated { text-align: end; font-size: .8125rem; margin: 8px 0 24px; }
 .overview-customer { margin: 0 0 24px; padding-block-start: 16px; border-block-start: 1px solid var(--border-color, #8885); }
 .overview-customer > div { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-block: 6px; }

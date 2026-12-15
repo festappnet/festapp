@@ -2992,7 +2992,8 @@
     },
     {
       "migration": "20261214213000_waitlist_customer_submitted_answers.sql",
-      "active": true,
+      "active": false,
+      "sha256": "5fc600ecfb4466c824bfc1c32cab8aa4e33356b784fb61339ce850cce4c7d176",
       "header": "-- Show submitted form-level answers on the customer waitlist overview.",
       "sources": [
         "eshop_waitlist/order_overview.sql"
@@ -3065,6 +3066,24 @@
       "selectors": {
         "webmail/projections.sql": [
           "webmail_box_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261215110000_customer_order_organizer.sql",
+      "active": true,
+      "header": "-- Include the scoped organizer name in customer order overviews.",
+      "sources": [
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "get_customer_order_overview_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "public.get_customer_order_overview_internal(text,bigint)"
         ]
       }
     }

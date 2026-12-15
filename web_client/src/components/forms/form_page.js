@@ -198,7 +198,7 @@ export class FormPage extends Component {
         // Keep visible content while an embedded browser waits for the RPC.
         this.pageHost.replaceChildren();
         this.host = document.createElement('div');
-        const footer = document.createElement('div'); footer.className = 'organization-identity-slot';
+        const footer = document.createElement('div'); footer.className = 'organization-identity-slot'; footer.hidden = true;
         this.pageHost.append(this.host, footer);
         this.identityFooter = new OrganizationIdentityFooter(footer);
         this.renderLoading();
@@ -228,10 +228,9 @@ export class FormPage extends Component {
                 this.setOverviewLayout(true);
                 this.overviewScope = viewScope;
                 this.host.replaceChildren();
-                const identityFooter = this.identityFooter;
                 this.host._overviewEmbedBridge=this.embedBridge || null;
                 const overview = await loadOrderOverview(this.host, this.waitlistCommands, viewScope,
-                    this.continuationScope ? () => this.continueOverviewOffer() : null, false, false, value => { if (loadGeneration === this.loadGeneration) identityFooter.render(value); });
+                    this.continuationScope ? () => this.continueOverviewOffer() : null);
                 if (loadGeneration !== this.loadGeneration) return;
                 this.currentLink = overview?.root?.formLink || link;
                 return;
@@ -402,7 +401,7 @@ export class FormPage extends Component {
                 if (!section.isConnected) return;
                 this.overviewScope = viewScope;
                 section._overviewEmbedBridge=this.embedBridge || null;
-                await loadOrderOverview(section, this.waitlistCommands, viewScope, null, true, false, undefined, { supplementaryWaitlist: true, onData });
+                await loadOrderOverview(section, this.waitlistCommands, viewScope, null, true, false, { supplementaryWaitlist: true, onData });
             } catch (failure) {
                 if (!section.isConnected) return;
                 if (failure?.message === 'OVERVIEW_UNAVAILABLE') {

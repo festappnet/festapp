@@ -99,6 +99,11 @@ BEGIN
  PERFORM assert_true(NOT source::text LIKE '%'||view_token||'%','resolver SQL contains no raw token');
  r:=public.get_customer_order_overview(view_token,oid);
  PERFORM assert_eq(r->>'code','200'::text,'view available while waiting');
+ PERFORM assert_eq(r->>'organizerName','Waitlist regression'::text,'view shows the event unit name without a verified profile');
+ UPDATE public.units SET organization=(y->>'organization')::bigint WHERE id=(x->>'unit')::bigint;
+ PERFORM assert_true(public.get_customer_order_overview(view_token,oid)->>'organizerName' IS NULL,
+  'view never projects a unit name from another organization');
+ UPDATE public.units SET organization=(x->>'organization')::bigint WHERE id=(x->>'unit')::bigint;
  PERFORM assert_eq(r#>>'{root,communicationTone}','formal'::text,'overview defaults to formal');
  UPDATE public.units SET data=coalesce(data,'{}')||'{"communication_tone":"informal"}'::jsonb WHERE id=(x->>'unit')::bigint;
  PERFORM assert_eq(public.get_customer_order_overview(view_token,oid)#>>'{root,communicationTone}','informal'::text,'overview inherits organizer tone');
