@@ -39,7 +39,8 @@ class EmailPreviewExamples {
   }
 
   List<EmailPreviewScenario> scenariosFor(String templateCode,
-      {List<EmailPreviewPaymentAccount> paymentAccounts = const []}) {
+      {List<EmailPreviewPaymentAccount> paymentAccounts = const [],
+      bool includeSettlementSamples = false}) {
     final codes = (EmailTemplateModel.substitutionDefinitions[templateCode] ??
             const <EmailTemplateSub>[])
         .map((entry) => entry.code)
@@ -49,9 +50,14 @@ class EmailPreviewExamples {
     final matchingPayment = matching.where(
       (r) => r.contextDefaults['preview_payment_method'] == paymentMethod,
     );
-    final scenarios = paymentMethod != null && matchingPayment.isNotEmpty
+    final defaults = paymentMethod != null && matchingPayment.isNotEmpty
         ? matchingPayment
         : matching;
+    final scenarios = [
+      if (includeSettlementSamples)
+        ...matching.where((r) => r.isCancellationSettlement),
+      ...defaults.where((r) => !r.isCancellationSettlement),
+    ];
     return scenarios.map((r) {
       final currency = context?.products.firstOrNull?.currency ??
           r.contextDefaults['preview_currency'] ??

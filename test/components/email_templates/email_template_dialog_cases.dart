@@ -129,7 +129,10 @@ void main() {
         Duration.zero,
         () => const EmailAuthoringContext(
           senderAddress: 'sender@test.invalid',
-          walletProviders: {TicketWalletProvider.google, TicketWalletProvider.apple},
+          walletProviders: {
+            TicketWalletProvider.google,
+            TicketWalletProvider.apple,
+          },
           language: 'en',
           ticketDeliveryMode: 'pdf_attachment',
         ),
@@ -313,7 +316,10 @@ void main() {
       final heading = code.startsWith('TICKET_')
           ? 'orderCommunication'
           : '${code}_heading';
-      final scenarios = examples.scenariosFor(code);
+      final scenarios = examples.scenariosFor(
+        code,
+        includeSettlementSamples: code == 'TICKET_ORDER_STORNO',
+      );
       final formal = scenarios.firstWhere((s) => s.tone == 'formal');
       expect(
         find.byWidgetPredicate(
@@ -430,7 +436,9 @@ void main() {
     addTearDown(logs.dispose);
   });
   for (final (metadataFirst, artworkAvailable) in [
-    (true, true), (false, true), (false, false),
+    (true, true),
+    (false, true),
+    (false, false),
   ]) {
     testWidgets(
       'bank sample survives load order $metadataFirst and artwork availability $artworkAvailable',
@@ -483,7 +491,10 @@ void main() {
           completeMetadata();
         }
         await tester.pumpAndSettle();
-        expect(find.text(account.accountNumber), findsNWidgets(artworkAvailable ? 1 : 2));
+        expect(
+          find.text(account.accountNumber),
+          findsNWidgets(artworkAvailable ? 1 : 2),
+        );
         expect(find.text(account.iban), findsOneWidget);
         final preview = tester.widget<EmailPreviewHtml>(
           find.byType(EmailPreviewHtml),
@@ -531,11 +542,14 @@ void main() {
           .widgetList<RichHtmlEditor>(find.byType(RichHtmlEditor))
           .last
           .controller;
+      final overviewPreviews = find.byWidgetPredicate(
+        (widget) => widget is EmailPreviewHtml && widget.html.contains('href='),
+      );
       metadata.complete(
         const EmailAuthoringContext(senderAddress: 'sender@test.invalid'),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(EmailPreviewHtml), findsNothing);
+      expect(overviewPreviews, findsNothing);
       expect(body.html, '<p>Content</p>');
       expect(body.hasUserChanges, isFalse);
       void insert(String code) {
@@ -558,17 +572,17 @@ void main() {
       insert('order_overview_button');
       await tester.pumpAndSettle();
       expect(
-        tester.widget<EmailPreviewHtml>(find.byType(EmailPreviewHtml)).html,
+        tester.widget<EmailPreviewHtml>(overviewPreviews).html,
         contains('href='),
       );
       body.undo();
       await tester.pumpAndSettle();
-      expect(find.byType(EmailPreviewHtml), findsNothing);
+      expect(overviewPreviews, findsNothing);
       expect(body.html, '<p>Content</p>');
       await tester.ensureVisible(find.byIcon(Icons.open_in_full));
       await tester.tap(find.byIcon(Icons.open_in_full));
       await tester.pumpAndSettle();
-      expect(find.byType(EmailPreviewHtml), findsNothing);
+      expect(overviewPreviews, findsNothing);
       expect(body.html, '<p>Content</p>');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -576,7 +590,7 @@ void main() {
         insert('fullOrder');
         await tester.pumpAndSettle();
         expect(
-          tester.widget<EmailPreviewHtml>(find.byType(EmailPreviewHtml)).html,
+          tester.widget<EmailPreviewHtml>(overviewPreviews).html,
           contains('href='),
         );
         body.undo();
@@ -586,6 +600,99 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'storno author can position one settlement block and preview each result',
+    (tester) async {
+      tester.view.physicalSize = const Size(1024, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const code = 'TICKET_ORDER_STORNO';
+      const token = 'cancellationSettlement';
+      final examples = EmailPreviewExamples.fromJson(
+        jsonDecode(
+          File('assets/email_templates/preview_examples.json')
+              .readAsStringSync(),
+        ),
+        context: const EmailPreviewContext(paymentMethod: 'cash'),
+      );
+      final draft = '<p>Draft wording</p>';
+      await openTemplate(
+        tester,
+        code: code,
+        html: draft,
+        previewExamplesLoader: () async => examples,
+        authoringContextLoader: () async => const EmailAuthoringContext(
+          senderAddress: 'sender@test.invalid',
+          wrapperHtml: '<main>{{content}}</main>',
+        ),
+      );
+      final body = tester
+          .widgetList<RichHtmlEditor>(find.byType(RichHtmlEditor))
+          .last
+          .controller;
+      final node = body.editor.document.first;
+      body.editor.execute([
+        ChangeSelectionRequest(
+          DocumentSelection.collapsed(
+            position: DocumentPosition(
+              nodeId: node.id,
+              nodePosition: node.endPosition,
+            ),
+          ),
+          SelectionChangeType.placeCaret,
+          SelectionReason.userInteraction,
+        ),
+      ]);
+      expect(body.insertTemplateToken(token), isTrue);
+      await tester.pumpAndSettle();
+      expect(body.html, contains('{{$token}}'));
+
+      final scenarios = examples
+          .scenariosFor(code, includeSettlementSamples: true)
+          .where(
+            (scenario) =>
+                scenario.isCancellationSettlement &&
+                scenario.locale == 'cs' &&
+                scenario.tone == 'formal',
+          )
+          .toList();
+      expect(scenarios.map((scenario) => scenario.scenario), [
+        'settlement-collection',
+        'settlement-refund',
+        'settlement-even',
+        'settlement-review',
+      ]);
+      final defaultBlock = scenarios.first.values[token]!;
+      expect(scenarios.first.composeHtml(draft), contains(defaultBlock));
+      expect(
+        scenarios.first.composeHtml(body.html).split(defaultBlock),
+        hasLength(2),
+      );
+
+      final previewButton = find.byIcon(Icons.preview_outlined).first;
+      await tester.ensureVisible(previewButton);
+      await tester.tap(previewButton);
+      await tester.pumpAndSettle();
+      final selector = find.byWidgetPredicate(
+        (widget) => widget is DropdownButtonFormField<String>,
+      );
+      for (final sample in scenarios) {
+        await tester.ensureVisible(selector);
+        await tester.tap(selector);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(EmailTemplatesStrings.scenarioName(sample.scenario)).last,
+        );
+        await tester.pumpAndSettle();
+        final message = tester.widget<EmailReceivedMessage>(
+          find.byType(EmailReceivedMessage),
+        );
+        expect(message.html.split(sample.values[token]!), hasLength(2));
+      }
+    },
+  );
 
   testWidgets(
     'wrapper overview action suppresses automatic editor completion',

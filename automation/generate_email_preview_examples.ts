@@ -396,10 +396,11 @@ for (const locale of ["cs", "en"] as const) {
         templateCode: "TICKET_ORDER_STORNO", scenario, locale, tone,
         values: {
           ...cancellationOrderTemplateValues(fixture.occasionTitle, fixture.orderSymbol, tone, locale, snapshot),
+          ...overviewEmailSubstitutions(fixture.overviewUrl, locale, []),
           amount: formatCurrency(8750, "CZK"),
           cancellationSettlement: cancellationSettlementEmail(snapshot, locale),
         },
-        requiredLinks: [],
+        requiredLinks: overviewRequiredLinks(fixture.overviewUrl, locale, []),
       });
     }
   }
