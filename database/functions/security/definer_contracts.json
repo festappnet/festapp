@@ -3857,6 +3857,10 @@
       "signature": "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)",
       "source": "database/functions/cancellation_settlement/contracts.sql"
     },
+    "2976ccc1a7df11fcb8e09eaae39ac756df67aac053efed95352b38f03e65de81": {
+      "signature": "public.order_has_cancellation_settlement_internal(bigint)",
+      "source": "database/functions/cancellation_settlement/commands.sql"
+    },
     "2849ad1d7e4a42fcd3f109f466e1d8eecf5f477b06fe8b55e895391bdbd06d7e": {
       "signature": "public.get_cancellation_policy(bigint,uuid)",
       "source": "database/functions/cancellation_settlement/policy.sql"

@@ -31,7 +31,7 @@ BEGIN
  v_version:=CASE WHEN v_kind='order_reminder' THEN v_pi.email_reminder_version ELSE v_order.email_payment_version END;
  v_recipient:=coalesce(p_data->>'recipient',v_order.data->>'email');
  v_key:=coalesce(p_request,p_data->>'command_id',v_order.id||':'||v_version||':'||coalesce(v_recipient,'')||':'||coalesce(p_data->>'is_deposit_reminder','false'));
- IF v_kind='order_storno' AND EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=v_order.id) THEN
+ IF v_kind='order_storno' AND public.order_has_cancellation_settlement_internal(v_order.id) THEN
   IF coalesce(p_request,'') LIKE 'manual:%' THEN
    RAISE EXCEPTION 'CANCELLATION_SETTLEMENT_REVISION_REQUIRED' USING ERRCODE='PT409';
   END IF;

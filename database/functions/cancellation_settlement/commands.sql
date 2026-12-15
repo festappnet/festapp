@@ -1,3 +1,11 @@
+-- The mail worker only needs to know whether a settlement owns the notice.
+CREATE OR REPLACE FUNCTION public.order_has_cancellation_settlement_internal(p_order bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=p_order);
+$$;
+REVOKE ALL ON FUNCTION public.order_has_cancellation_settlement_internal(bigint) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.order_has_cancellation_settlement_internal(bigint) TO service_role;
+
 -- Only a private command may stage an admission change. Bind it to the
 -- transaction and exact stored selection so legacy and bulk RPCs cannot bypass it.
 CREATE OR REPLACE FUNCTION public.assert_cancellation_settlement_internal(p_order bigint,p_tickets bigint[])
