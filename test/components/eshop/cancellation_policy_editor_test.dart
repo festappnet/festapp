@@ -486,6 +486,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      await _tap(tester, find.byTooltip('Go to email summary'));
+      expect(find.text('Customer email summary').hitTestable(), findsOneWidget);
       await _tap(tester, find.text('Adjust settlement'));
       final amount = _settlement('amount');
       await tester.ensureVisible(amount);

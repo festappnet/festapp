@@ -622,6 +622,7 @@ abstract final class CancellationStrings {
     'difference': ('Rozdíl', 'Balance'),
     'previousFee': ('Dříve potvrzený poplatek', 'Previously confirmed fee'),
     'policyRate': ('Podle podmínek', 'Policy rate'),
+    'jumpToEmail': ('Přejít na shrnutí e-mailu', 'Go to email summary'),
     'notifyCustomer': (
       'Po potvrzení zařadíme e-mail k odeslání, pokud má objednávka platnou e-mailovou adresu.',
       'After confirmation, the email will be queued if the order has a valid email address.',
@@ -756,9 +757,13 @@ abstract final class CancellationStrings {
       'U objednávky chybí e-mailová adresa. Platební údaje z historie storna předejte zákazníkovi ručně.',
       'The order has no email address. Share the payment details from the cancellation history with the customer.',
     ),
+    'invoiceReviewDue': (
+      'Doplatek po kontrole dokladu',
+      'Balance due after invoice review',
+    ),
     'invoiceReview': (
-      'Zkontrolujte původní doklad v účetnictví. Festapp uloží výsledek storna bez nové platební výzvy.',
-      'Review the original document in your invoicing system. Festapp records the settlement without issuing a new payment request.',
+      'Festapp nevystaví novou platební výzvu. Zkontrolujte původní doklad v účetnictví.',
+      'Festapp will not issue a new payment request. Review the original invoice in your invoicing system.',
     ),
     'emailInvoiceReview': (
       'Původní doklad ověřujeme. S platbou prosím vyčkejte.',
