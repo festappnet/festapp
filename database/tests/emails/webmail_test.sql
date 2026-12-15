@@ -16,13 +16,22 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>19
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>17
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
+ IF EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r
+   WHERE has_schema_privilege(r,'billing','USAGE,CREATE')
+    OR has_table_privilege(r,'billing.webmail_ai_months','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+    OR has_table_privilege(r,'billing.webmail_ai_attempts','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+  OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='billing' AND c.relname IN ('webmail_ai_months','webmail_ai_attempts')
+    AND c.relkind='r' AND c.relrowsecurity)<>2
+  OR to_regclass('billing.webmail_ai_expiration') IS NULL
+  OR to_regclass('mail.webmail_ai_attempts') IS NOT NULL OR to_regclass('mail.webmail_ai_months') IS NOT NULL
+ THEN RAISE EXCEPTION 'private mail billing boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text)','EXECUTE') OR
     has_function_privilege('service_role','public.webmail_settle_classification_internal(bigint,uuid,text,jsonb)','EXECUTE') OR
-    has_table_privilege('service_role','mail.webmail_ai_attempts','SELECT') OR
     has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_inbound_receipts(text[])','EXECUTE') OR
     has_function_privilege('anon','public.webmail_inbound_receipts(text[])','EXECUTE') OR
@@ -115,7 +124,7 @@ BEGIN
    IF public.webmail_reserve_classification(box,address,repeat('b',64))<>'{"allowed":false}'::jsonb
     OR NOT public.webmail('admin',params||'{"classificationSettings":true}') @> '{"exhausted":true,"attempts":11}'::jsonb
     THEN RAISE EXCEPTION 'monetary limit exceeded'; END IF;
-   IF NOT EXISTS(SELECT 1 FROM mail.webmail_ai_attempts WHERE mailbox=box AND provider_request_id='fixture-1'
+   IF NOT EXISTS(SELECT 1 FROM billing.webmail_ai_attempts WHERE mailbox=box AND provider_request_id='fixture-1'
      AND latency_ms=120 AND input_tokens=1000 AND output_tokens=0)
     THEN RAISE EXCEPTION 'provider receipt lost'; END IF;
    PERFORM public.webmail_settle_classification_internal(org,box,lpad('2',64,'0'),

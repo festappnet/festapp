@@ -363,6 +363,6 @@ test('parallel spam checks cannot overspend or charge a retry twice', { skip: !d
   assert.equal(retries.filter(Boolean).length, 1);
   const claims = await Promise.all(Array.from({ length: 12 }, (_, i) => reserve(i + 2)));
   assert.equal(claims.filter(Boolean).length, 9);
-  assert.equal(await psql(`SELECT reserved_nanos FROM mail.webmail_ai_months
+  assert.equal(await psql(`SELECT reserved_nanos FROM billing.webmail_ai_months
     WHERE organization=(SELECT organization FROM mail.webmail_boxes WHERE id='${box}');`), 10 * 24576 * 38);
 });

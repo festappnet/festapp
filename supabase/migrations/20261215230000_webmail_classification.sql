@@ -7,7 +7,13 @@ ALTER TABLE mail.webmail_settings
  ADD COLUMN spam_enabled boolean NOT NULL DEFAULT false,
  ADD COLUMN spam_budget_cents integer NOT NULL DEFAULT 100 CHECK(spam_budget_cents BETWEEN 1 AND 10000);
 
-CREATE TABLE mail.webmail_ai_months (
+-- Metering is private. All access goes through the audited public mail RPCs.
+CREATE SCHEMA billing;
+REVOKE USAGE,CREATE ON SCHEMA billing FROM PUBLIC,anon,authenticated,service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA billing REVOKE ALL ON TABLES FROM PUBLIC,anon,authenticated,service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA billing REVOKE ALL ON SEQUENCES FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE TABLE billing.webmail_ai_months (
  organization bigint REFERENCES mail.webmail_settings ON DELETE CASCADE,
  period date NOT NULL,
  reserved_nanos bigint NOT NULL DEFAULT 0 CHECK(reserved_nanos>=0),
@@ -22,7 +28,7 @@ CREATE TABLE mail.webmail_ai_months (
  latency_sum_ms bigint NOT NULL DEFAULT 0, latency_samples integer NOT NULL DEFAULT 0,
  PRIMARY KEY(organization,period)
 );
-CREATE TABLE mail.webmail_ai_attempts (
+CREATE TABLE billing.webmail_ai_attempts (
  organization bigint NOT NULL, period date NOT NULL, mailbox uuid NOT NULL, digest text NOT NULL,
  attempt_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
  started_at timestamptz NOT NULL DEFAULT clock_timestamp(), finished_at timestamptz,
@@ -31,12 +37,12 @@ CREATE TABLE mail.webmail_ai_attempts (
  provider_request_id text, latency_ms integer, input_tokens integer, output_tokens integer,
  outcome text CHECK(outcome IN ('keep','spam','error')), failure text,
  PRIMARY KEY(mailbox,digest),
- FOREIGN KEY(organization,period) REFERENCES mail.webmail_ai_months ON DELETE CASCADE
+ FOREIGN KEY(organization,period) REFERENCES billing.webmail_ai_months ON DELETE CASCADE
 );
-CREATE INDEX webmail_ai_expiration ON mail.webmail_ai_attempts(organization,period);
-ALTER TABLE mail.webmail_ai_months ENABLE ROW LEVEL SECURITY;
-ALTER TABLE mail.webmail_ai_attempts ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON mail.webmail_ai_months,mail.webmail_ai_attempts FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX webmail_ai_expiration ON billing.webmail_ai_attempts(organization,period);
+ALTER TABLE billing.webmail_ai_months ENABLE ROW LEVEL SECURITY;
+ALTER TABLE billing.webmail_ai_attempts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON billing.webmail_ai_months,billing.webmail_ai_attempts FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.webmail_reserve_classification(p_mailbox uuid,p_recipient text,p_digest text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
@@ -50,19 +56,19 @@ BEGIN
  WHERE a.address=lower(btrim(p_recipient)) AND a.mailbox=p_mailbox AND s.enabled AND s.receive AND d.receive AND s.spam_enabled
  FOR UPDATE OF s;
  IF NOT FOUND OR EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=p_mailbox AND digest=p_digest)
-  OR EXISTS(SELECT 1 FROM mail.webmail_ai_attempts WHERE mailbox=p_mailbox AND digest=p_digest)
+  OR EXISTS(SELECT 1 FROM billing.webmail_ai_attempts WHERE mailbox=p_mailbox AND digest=p_digest)
  THEN RETURN '{"allowed":false}'; END IF;
  month_start:=date_trunc('month',clock_timestamp() AT TIME ZONE 'UTC')::date;
- INSERT INTO mail.webmail_ai_months(organization,period) VALUES(org,month_start) ON CONFLICT DO NOTHING;
- UPDATE mail.webmail_ai_months SET reserved_nanos=reserved_nanos+hold,attempts=attempts+1
+ INSERT INTO billing.webmail_ai_months(organization,period) VALUES(org,month_start) ON CONFLICT DO NOTHING;
+ UPDATE billing.webmail_ai_months SET reserved_nanos=reserved_nanos+hold,attempts=attempts+1
  WHERE organization=org AND period=month_start AND spent_nanos+reserved_nanos+hold<=cap;
  IF NOT FOUND THEN
-  UPDATE mail.webmail_ai_months SET skipped=skipped+1 WHERE organization=org AND period=month_start;
+  UPDATE billing.webmail_ai_months SET skipped=skipped+1 WHERE organization=org AND period=month_start;
   RETURN '{"allowed":false}';
  END IF;
- INSERT INTO mail.webmail_ai_attempts(organization,period,mailbox,digest) VALUES(org,month_start,p_mailbox,p_digest);
+ INSERT INTO billing.webmail_ai_attempts(organization,period,mailbox,digest) VALUES(org,month_start,p_mailbox,p_digest);
  -- Keep only recent replay keys. Monthly totals contain no message identifiers.
- DELETE FROM mail.webmail_ai_attempts WHERE ctid IN (SELECT ctid FROM mail.webmail_ai_attempts
+ DELETE FROM billing.webmail_ai_attempts WHERE ctid IN (SELECT ctid FROM billing.webmail_ai_attempts
   WHERE organization=org AND period<month_start-interval '1 month' LIMIT 20);
  RETURN '{"allowed":true}';
 END $$;
@@ -94,14 +100,14 @@ BEGIN
  END IF;
  -- No content, scores or raw provider diagnostics are retained. The durable
  -- attempt UUID remains the correlation key when the provider supplies none.
- UPDATE mail.webmail_ai_attempts SET finished_at=clock_timestamp(),outcome=result,failure=failure_code,
+ UPDATE billing.webmail_ai_attempts SET finished_at=clock_timestamp(),outcome=result,failure=failure_code,
   input_tokens=tokens,output_tokens=output_count,latency_ms=elapsed,provider_request_id=provider_id
  WHERE organization=org AND mailbox=box AND digest=fingerprint AND finished_at IS NULL
  RETURNING period INTO billed_month;
  IF NOT FOUND THEN RETURN false; END IF;
  is_spam:=result='spam' AND EXISTS(SELECT 1 FROM mail.webmail_settings
   WHERE organization=org AND enabled AND spam_enabled);
- UPDATE mail.webmail_ai_months SET
+ UPDATE billing.webmail_ai_months SET
   reserved_nanos=reserved_nanos-CASE WHEN charged THEN 24576*38 ELSE 0 END,
   spent_nanos=spent_nanos+coalesce(tokens,0)*38,
   completed=completed+(result<>'error')::int,spam=spam+is_spam::int,
@@ -141,7 +147,7 @@ BEGIN
    'avgLatencyMs',m.latency_sum_ms/nullif(m.latency_samples,0),
    'exhausted',coalesce(m.spent_nanos+m.reserved_nanos+24576*38>s.spam_budget_cents::bigint*10000000,false))
    FROM (SELECT org AS organization) x LEFT JOIN mail.webmail_settings s USING(organization)
-   LEFT JOIN mail.webmail_ai_months m ON m.organization=x.organization
+   LEFT JOIN billing.webmail_ai_months m ON m.organization=x.organization
     AND m.period=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date);
  END IF;
  IF p_action='admin' THEN

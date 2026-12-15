@@ -23,7 +23,7 @@ BEGIN
    'avgLatencyMs',m.latency_sum_ms/nullif(m.latency_samples,0),
    'exhausted',coalesce(m.spent_nanos+m.reserved_nanos+24576*38>s.spam_budget_cents::bigint*10000000,false))
    FROM (SELECT org AS organization) x LEFT JOIN mail.webmail_settings s USING(organization)
-   LEFT JOIN mail.webmail_ai_months m ON m.organization=x.organization
+   LEFT JOIN billing.webmail_ai_months m ON m.organization=x.organization
     AND m.period=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date);
  END IF;
  IF p_action='admin' THEN

@@ -1,6 +1,6 @@
 # Festapp Pošta
 
-Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Nové tabulky patří do privátního schématu `mail`. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
+Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Schránky a nastavení včetně přepínače a rozpočtu zůstávají v privátním schématu `mail`. Rezervace, pokusy a měsíční spotřeba patří do odděleného schématu `billing` bez přímého přístupu přes PostgREST. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
 
 ## Profil odesílatele a Odeslané
 
