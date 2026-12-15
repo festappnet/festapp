@@ -3053,6 +3053,20 @@
           "public.seating_admissions_internal(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261215101500_webmail_mailbox_navigation_groups.sql",
+      "active": true,
+      "header": "-- Allow explicit mailbox navigation groups independently of mail transport.",
+      "sources": [
+        "webmail/mailbox_navigation.sql",
+        "webmail/projections.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ]
+      }
     }
   ]
 }

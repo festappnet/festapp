@@ -1925,7 +1925,24 @@ async function assertWebmailOrigins(browser) {
     assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
   }
   await embedded.goto(embeddedUrl('ios') + `&mailbox=${second.id}&message=${incoming.id}`);
-  await embedded.getByRole('heading', { name: incoming.subject, exact: true }).waitFor();
+  const embeddedMessage = embedded.getByRole('heading', { name: incoming.subject, exact: true });
+  await embeddedMessage.waitFor();
+  const assuranceRoute = '**/rest/v1/rpc/get_account_assurance_v1';
+  const unavailableAssurance = (route) => route.fulfill({ status: 503, json: { message: 'Temporary outage' } });
+  await embedded.route(assuranceRoute, unavailableAssurance);
+  await embedded.evaluate(() => {
+    window.mailRecoveryMarker = true;
+    window.dispatchEvent(new Event('festapp-mail:mobile-resume'));
+  });
+  const reconnecting = embedded.getByText('Obnovujeme připojení k poště…', { exact: true });
+  const interrupted = reconnecting.or(embedded.getByText(messageUnavailable, { exact: true }));
+  await interrupted.waitFor();
+  assert.equal(await interrupted.textContent(), 'Obnovujeme připojení k poště…');
+  assert.equal(await embeddedMessage.isVisible(), false);
+  await embedded.unroute(assuranceRoute, unavailableAssurance);
+  await embedded.evaluate(() => window.dispatchEvent(new Event('online')));
+  await embeddedMessage.waitFor();
+  assert.equal(await embedded.evaluate(() => window.mailRecoveryMarker), true);
   assert.equal(await embedded.locator('.draft-window').count(), 0);
   await embedded.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
   await embedded.locator('.message-row').filter({ hasText: incoming.subject }).waitFor();
@@ -1960,7 +1977,12 @@ async function assertWebmailOrigins(browser) {
     ...mailbox('a381109b-c46f-4811-bd03-cc60efc02bb3', 'Archiv týmu přednášek', 'prednasky@archiv.example.org'),
     sendAs: [], transportDisabled: true,
   };
-  contextMailboxes = [archive, second];
+  const serviceMailboxes = [
+    { ...mailbox('549e74b4-1216-4130-98a5-11617d5b3045', 'Hlášení zneužití', 'abuse@example.org'), navigationGroup: 'service' },
+    { ...mailbox('5b2ab254-4225-4750-83c9-dc89dac671ac', 'Postmaster', 'postmaster@example.org'), navigationGroup: 'service' },
+    { ...mailbox('433ec88b-74e4-4f69-8430-c425e379f28b', 'Zkušební pošta', 'posta-test@example.org'), navigationGroup: 'service' },
+  ];
+  contextMailboxes = [archive, ...serviceMailboxes, second];
   await embedded.goto(embeddedUrl('android') + `&mailbox=${archive.id}`);
   const archiveCard = embedded.locator('.mailbox-current');
   const archiveName = archiveCard.getByText(archive.name, { exact: true });
@@ -1978,9 +2000,25 @@ async function assertWebmailOrigins(browser) {
   assert.equal(await embedded.getByRole('menuitemradio').count(), 0);
   await archiveInfo.click();
   await archiveName.click();
+  const serviceSection = embedded.getByRole('menuitem', { name: /Provozní schránky/ });
+  const archiveSection = embedded.getByRole('menuitem', { name: /Archivní schránky/ });
   const activeMailboxOption = embedded.getByRole('menuitemradio', { name: /Přednášky prednasky@example.org/ });
   const disabledMailboxOption = embedded.getByRole('menuitemradio', { name: /Archiv týmu přednášek.*Příjem a odesílání vypnuté/ });
+  assert.equal(await serviceSection.getAttribute('aria-expanded'), 'false');
+  assert.equal(await archiveSection.getAttribute('aria-expanded'), 'false');
+  assert.equal(await archiveSection.evaluate((element) => element === document.activeElement), true);
+  assert.equal(await embedded.getByRole('menuitemradio').count(), 1);
   assert.equal(await embedded.getByRole('menuitemradio').first().getAttribute('data-mailbox'), second.id);
+  await serviceSection.click();
+  assert.equal(await embedded.getByRole('group', { name: 'Provozní schránky', exact: true }).getByRole('menuitemradio').count(), 3);
+  assert.equal(await disabledMailboxOption.count(), 0);
+  await serviceSection.click();
+  const mailboxSearch = embedded.getByRole('searchbox', { name: 'Vyhledat schránku', exact: true });
+  await mailboxSearch.fill('zkusebni posta');
+  assert.equal(await embedded.getByRole('menuitemradio').count(), 1);
+  await embedded.getByRole('menuitemradio', { name: /Zkušební pošta/ }).waitFor();
+  await mailboxSearch.clear();
+  await archiveSection.press('Enter');
   assert.equal(await embedded.getByRole('menuitemradio').last().getAttribute('data-mailbox'), archive.id);
   assert.equal(await disabledMailboxOption.isEnabled(), true);
   await disabledMailboxOption.press('Home');

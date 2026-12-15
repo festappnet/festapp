@@ -1,11 +1,11 @@
 CREATE OR REPLACE FUNCTION public.webmail_box_internal(b mail.webmail_boxes,p_actor uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('id',b.id,'organization',b.organization,'name',b.name,'usedBytes',b.used_bytes,
-  'address',(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND is_primary),
+  'address',primary_address.address,
   'hasImportedHistory',EXISTS(SELECT 1 FROM mail.webmail_workspace_imports r WHERE r.mailbox=b.id),
   'aliases',ARRAY(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND NOT is_primary ORDER BY address),
-  'transportDisabled',coalesce((SELECT bool_and(NOT d.receive AND NOT d.send)
-   FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id),false),
+  'transportDisabled',transport.disabled,
+  'navigationGroup',coalesce(navigation.navigation_group,CASE WHEN transport.disabled THEN 'archive' ELSE 'main' END),
   'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
    WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
   'unreadDigest',(SELECT coalesce(p.enabled,true) FROM mail.webmail_digest_config c
@@ -14,7 +14,16 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'notify',m.notify,'extendedPreview',m.extended_preview,'signature',m.signature,
   'manage',m.manage,'labels',b.labels,'folders',b.folders,
   'rules',b.rules,'vacation',b.vacation)
- FROM mail.webmail_members m WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
+ FROM mail.webmail_members m
+ LEFT JOIN mail.webmail_addresses primary_address
+  ON primary_address.mailbox=b.id AND primary_address.is_primary
+ LEFT JOIN mail.webmail_mailbox_navigation navigation
+  ON navigation.organization=b.organization AND navigation.address=primary_address.address
+ CROSS JOIN LATERAL (
+  SELECT coalesce(bool_and(NOT d.receive AND NOT d.send),false) AS disabled
+  FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id
+ ) transport
+ WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
 $$;
 CREATE OR REPLACE FUNCTION public.webmail_inbox_item(p_cutoff timestamptz, i mail.webmail_items)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
