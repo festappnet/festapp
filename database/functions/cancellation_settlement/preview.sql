@@ -214,6 +214,8 @@ BEGIN
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
+  'originalPrice',coalesce((prior.calculation->>'originalPrice')::numeric,o.price),
+  'collectionCreditor',CASE WHEN account.id IS NOT NULL THEN public.cancellation_creditor_internal(o.occasion,account.creditor_name) END,
   'invoiceReview',invoice_review,'collectionAccount',account.account_number,'collectionAccountId',account.id,'policyId',policy.id,'policyVersion',policy.version,
   'order',p_order,'orderState',o.state,'orderVersion',o.email_payment_version,'case',p_case,
   'revision',coalesce(prior.revision,0)+1,'ticketIds',chosen,'full',v_full,'reason',reason,
@@ -228,15 +230,48 @@ BEGIN
   'canAdjust',public.can_adjust_cancellation_settlement(p_order),'note',v_note);
 END $$;
 
+-- A draft and the immutable queued revision share the same customer-visible projection.
+CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
+ p_calculation jsonb,p_case uuid,p_currency text,p_payment jsonb
+) RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT jsonb_build_object('caseId',p_case,'revision',p_calculation->'revision','full',p_calculation->'full',
+  'ticketCount',jsonb_array_length(p_calculation->'ticketIds'),'currency',p_calculation->>'currency','balance',p_calculation->'confirmedBalance',
+  'fee',p_calculation->'confirmedFee','paid',p_calculation->'paid','returned',p_calculation->'returned',
+  'priceSummary',p_calculation->'prices','basis',p_calculation->'basis',
+  'band',p_calculation->'band','days',p_calculation->'days','calculatedFee',p_calculation->'fee',
+  'surchargeTotal',p_calculation->'surchargeTotal','calculationBasisAmount',p_calculation->'calculationBasisAmount',
+  'fx',CASE WHEN p_calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
+    'rate',p_calculation#>'{fx,rate}','units',p_calculation#>'{fx,units}','mode',p_calculation#>'{fx,mode}') END,
+  'fxConversions',p_calculation->'fxConversions',
+  'showBreakdown',p_calculation->'showBreakdown','invoiceReview',p_calculation->'invoiceReview',
+  'dueOn',p_calculation->>'dueOn','payment',p_payment,'collectionAmount',p_calculation->'collectionAmount',
+  'collectionCurrency',p_calculation->'collectionCurrency','directionBlocked',p_calculation->'directionBlocked',
+  'pending',p_calculation->'pending','originalPrice',p_calculation->'originalPrice','originalCurrency',p_currency);
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.preview_cancellation_settlement(p_order bigint,p_input jsonb,p_case uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_preview jsonb;
+DECLARE v_preview jsonb; v_payment jsonb; o eshop.orders; oc public.occasions;
 BEGIN
- IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM eshop.orders o WHERE o.id=p_order AND public.can_write_orders(o.occasion)) THEN
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM eshop.orders target WHERE target.id=p_order AND public.can_write_orders(target.occasion)) THEN
   RAISE insufficient_privilege;
  END IF;
  v_preview:=public.preview_cancellation_internal(p_order,p_input,p_case);
- RETURN (v_preview-ARRAY['contractLines','movementFacts'])||jsonb_build_object('fingerprint',
+ SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
+ SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
+ -- A draft never allocates a payment, reference or QR. The allocator runs only at confirmation.
+ IF (v_preview->>'collectionAmount')::numeric>0 AND v_preview->>'collectionAccount' IS NOT NULL
+    AND v_preview->'directionBlocked'='false' AND v_preview->'invoiceReview'='false'
+    AND (v_preview->>'collectionCurrency'<>'EUR' OR length(v_preview->>'collectionCreditor') BETWEEN 1 AND 70) THEN
+  v_payment:=jsonb_build_object('amount',v_preview->'collectionAmount','currency',v_preview->'collectionCurrency',
+   'dueOn',v_preview->'dueOn','account',v_preview->'collectionAccount','creditor',v_preview->'collectionCreditor');
+ END IF;
+ RETURN (v_preview-ARRAY['contractLines','movementFacts'])||jsonb_build_object(
+  'emailSnapshot',public.cancellation_email_snapshot_internal(v_preview,p_case,o.currency_code,v_payment),
+  'emailRecipient',public.normalize_order_email_contact(o.data->>'email'),
+  'emailSender',CASE WHEN NOT public.is_demo_occasion(oc.id) THEN public.organizer_order_sender_internal(oc.unit,oc.organization)->>'address' END,
+  'fingerprint',
   encode(extensions.digest(v_preview::text,'sha256'),'hex'));
 END $$;
 

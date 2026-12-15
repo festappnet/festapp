@@ -107,6 +107,7 @@ function feeExplanation(data: CancellationEmailSnapshot, cs: boolean, money: (n:
 
 export function cancellationSettlementEmail(
   data: CancellationEmailSnapshot, language: string, tone: Tone = "formal",
+  preview = false,
 ): string {
   const { balance, currency, fee, paid, returned, pending } = data;
   if (balance == null || !hasFinancialNotice(data)) return "";
@@ -193,7 +194,9 @@ export function cancellationSettlementEmail(
     : `Please pay the amount shown below${due ? " by " + bold(due) : ""}.`;
   return summary + styledParagraph(request) + verticalSpacer("16px") + generatePaymentDetails({
     accountNumber: payment.account, creditor: payment.creditor,
-    variableSymbol: escapeEmailHtml(payment.creditorReference || String(payment.variableSymbol)),
+    variableSymbol: preview
+      ? (cs ? "Přidělíme při potvrzení storna" : "Assigned when cancellation is confirmed")
+      : escapeEmailHtml(payment.creditorReference || String(payment.variableSymbol)),
     amount: escapeEmailHtml(money(payment.amount, payment.currency)), lang: cs ? "cs" : "en",
   });
 }

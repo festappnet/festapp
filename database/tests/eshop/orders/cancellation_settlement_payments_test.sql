@@ -190,6 +190,13 @@ BEGIN
  SET LOCAL ROLE authenticated;
  preview:=public.preview_cancellation_settlement(v_order,input);
  ASSERT (preview->>'collectionAccountId')::bigint=v_bank AND (preview->>'confirmedBalance')::numeric=500,preview::text;
+ ASSERT (preview#>>'{emailSnapshot,payment,amount}')::numeric=500
+   AND preview#>>'{emailSnapshot,payment,account}'=v_bank::text||'/2010'
+   AND preview#>>'{emailSnapshot,payment,variableSymbol}' IS NULL,preview::text;
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions WHERE case_id=v_case);
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
+ SET LOCAL ROLE authenticated;
  result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
  RESET ROLE;
  SELECT * INTO STRICT instruction FROM eshop.cancellation_payment_instructions WHERE case_id=v_case AND revision=1;
@@ -199,6 +206,8 @@ BEGIN
  WHERE order_id=v_order AND message_kind='order_storno';
  ASSERT snapshot->'payment'=instruction.details AND (snapshot->>'calculatedFee')::numeric=500
    AND (snapshot->>'calculationBasisAmount')::numeric=1000 AND (snapshot#>>'{band,value}')::numeric=50,snapshot::text;
+ ASSERT (snapshot-ARRAY['caseId','payment'])=((preview->'emailSnapshot')-ARRAY['caseId','payment']),snapshot::text;
+ ASSERT ((snapshot->'payment')-ARRAY['variableSymbol','creditorReference'])=(preview#>'{emailSnapshot,payment}'),snapshot::text;
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
 END $$;
 
@@ -229,6 +238,7 @@ BEGIN
  SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
  WHERE order_id=v_order AND message_kind='order_storno';
  ASSERT (snapshot->>'invoiceReview')::boolean AND snapshot->>'payment' IS NULL,snapshot::text;
+ ASSERT snapshot-'caseId'=(preview->'emailSnapshot')-'caseId',snapshot::text;
  ASSERT (SELECT data->>'fakturoid_invoice_id'='test-invoice' FROM eshop.orders WHERE id=v_order);
 END $$;
 

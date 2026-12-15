@@ -14,6 +14,7 @@ import { getBaseOrderData } from "./shared.ts";
 export async function getTicketOrderStornoTemplate(
   reqData: any,
   authorizationHeader: string,
+  preview = false,
 ) {
   const { orderId, requestSecret, lang: requestedLanguage } = reqData.data;
   const lang = resolveEmailLanguage(requestedLanguage);
@@ -34,12 +35,12 @@ export async function getTicketOrderStornoTemplate(
   const subs = {
     ...cancellationOrderTemplateValues(occasion.title, order.order_symbol, tone, lang, settlement),
     amount: formatCurrency(orderHistory.price, orderHistory.currency_code),
-    cancellationSettlement: settlement ? cancellationSettlementEmail(settlement, lang, tone) : "",
+    cancellationSettlement: settlement ? cancellationSettlementEmail(settlement, lang, tone, preview) : "",
   };
 
   let paymentQrPng: Uint8Array | undefined;
   const payment = cancellationPayment(settlement);
-  if (payment) {
+  if (payment && !preview) {
     try {
       paymentQrPng = await generateQrCode({
         amount: payment.amount,
@@ -56,7 +57,7 @@ export async function getTicketOrderStornoTemplate(
     }
   }
   return {
-    subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, tone,
+    hasOverview: order.form != null, subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, tone,
     cancellationNotice: settlement
       ? subs.cancellationSettlement || subs.orderCommunication
       : undefined,

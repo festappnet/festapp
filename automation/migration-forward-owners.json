@@ -3252,7 +3252,8 @@
     },
     {
       "migration": "20261215220000_cancellation_manual_fx.sql",
-      "active": true,
+      "sha256": "a6f112689ae37fcf25e3b2a45e4227072b064cf1173389ccc563402dc992c648",
+      "checkSources": true,
       "header": "-- Persist and explain an operator-selected EUR and CZK settlement rate.",
       "sources": [
         "cancellation_settlement/calculation.sql",
@@ -3265,6 +3266,25 @@
         "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "preview_cancellation_internal", "get_cancellation_context"],
         "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal"],
         "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
+      }
+    },
+    {
+      "migration": "20261215230000_cancellation_rendered_preview.sql",
+      "active": true,
+      "header": "-- Preview a cancellation email from the same calculation and delivery template as confirmation.",
+      "sources": [
+        "cancellation_settlement/instructions.sql",
+        "cancellation_settlement/preview.sql",
+        "cancellation_settlement/commands.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/instructions.sql": ["cancellation_creditor_internal", "issue_cancellation_payment_internal"],
+        "cancellation_settlement/preview.sql": ["preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement"],
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement"]
+      },
+      "privilegeSelectors": {
+        "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],
+        "cancellation_settlement/preview.sql": ["public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
       }
     }
   ]

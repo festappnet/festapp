@@ -142,6 +142,35 @@ class CancellationApi {
     'p_case': caseId,
   });
 
+  Future<CancellationData> previewEmail(
+    int order,
+    CancellationData input,
+    String fingerprint, {
+    String? caseId,
+  }) async {
+    final response = await _client.functions.invoke(
+      'send-email',
+      body: {
+        'action': 'previewCancellation',
+        'orderId': order,
+        'input': input,
+        'caseId': caseId,
+        'fingerprint': fingerprint,
+      },
+    );
+    final data = response.data;
+    if (data is! Map ||
+        (data['skipped'] != true &&
+            (data['from'] is! String ||
+                data['to'] is! String ||
+                data['subject'] is! String ||
+                data['html'] is! String ||
+                (data['wrapper'] != null && data['wrapper'] is! String)))) {
+      throw const FormatException('Invalid cancellation email preview');
+    }
+    return CancellationData.from(data);
+  }
+
   Future<void> checkFixing(String date) async {
     await _client.functions.invoke(
       'report-exchange-rates',
