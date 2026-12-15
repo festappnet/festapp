@@ -1,5 +1,7 @@
 import { formatDisplayNumber } from '../../utils/formatters.js';
 import { LocalizationService } from '../../services/localization_service.js';
+import { PublicOrderStrings } from './public_order_strings.js';
+import { renderOverviewHeader } from './order_overview_details.js';
 import { WaitlistStrings as S } from './waitlist_strings.js';
 
 export function ticketLabel(person, index = 0, form = null, total = 1) {
@@ -33,6 +35,60 @@ export function appendWaitlistContext(container, context) {
         header.appendChild(symbol);
     }
     container.appendChild(header);
+}
+
+export function renderCustomerWaitlistStatus(host, { title, symbol, people, offers, timeZone, tone, canOpenOffer, outcome }) {
+    const doc = host.ownerDocument;
+    const add = (parent, tag, value) => {
+        const node = doc.createElement(tag);
+        node.textContent = value;
+        parent.appendChild(node);
+        return node;
+    };
+    const text = key => PublicOrderStrings.text(`OrderOverview.${key}`, tone);
+    renderOverviewHeader(host, S.text('registrationDetail', tone), symbol, title);
+    const status = add(host, 'section', '');
+    status.className = 'overview-status customer-waitlist-status';
+    const heading = outcome ? `${outcome}Title` : offers.length ? 'activeOffer' : 'customerStatus';
+    add(status, 'h2', outcome === 'preparing' ? text('preparing') : S.text(heading, tone));
+    if (outcome && outcome !== 'preparing') add(status, 'p', S.text(`${outcome}Explanation`, tone));
+    if (!outcome) {
+        const explanation = offers.length ? 'customerOfferEmail' : 'customerWaitingExplanation';
+        add(status, 'p', canOpenOffer && offers.length ? text('offerReady') : S.text(explanation, tone));
+    }
+    for (const offer of offers) {
+        const deadline = offer.expiresAt && new Intl.DateTimeFormat(LocalizationService.currentLocale, {
+            dateStyle: 'medium', timeStyle: 'short', timeZone,
+        }).format(new Date(offer.expiresAt));
+        const places = `${text('offeredPlaces')}: ${offer.pendingPlaces}`;
+        add(status, 'p', deadline ? `${places} · ${S.expiresAt}: ${deadline}` : places);
+    }
+    const list = add(status, 'ul', '');
+    list.className = 'customer-waitlist-people';
+    const showStatuses = offers.length || people.some(person => person.lifecycle !== 'waiting');
+    for (const person of people) {
+        const row = add(list, 'li', '');
+        add(row, 'strong', person.name);
+        if (showStatuses) {
+            add(row, 'span', text(person.lifecycle));
+        }
+    }
+    return status;
+}
+
+export function appendWaitlistDetails(host, tone, orderSymbol) {
+    const details = host.ownerDocument.createElement('details');
+    details.className = 'customer-waitlist-details';
+    const summary = host.ownerDocument.createElement('summary');
+    summary.textContent = S.text('registrationDetail', tone);
+    details.appendChild(summary);
+    if (orderSymbol) {
+        const reference = host.ownerDocument.createElement('p');
+        reference.textContent = `${S.text('registrationSymbol', tone)}: ${orderSymbol}`;
+        details.appendChild(reference);
+    }
+    host.appendChild(details);
+    return details;
 }
 
 export function prepareOfferSession(session, model) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';
 import {JSDOM, CookieJar} from 'jsdom';
+import {controlConsentPoll, flushConsentMessages} from '../support/consent_link_poll.js';
 
 import {cookieconsentFixture, cookieconsentConfig, consentRevision} from '../support/cookieconsent_fixture.js';
 
@@ -35,12 +36,13 @@ const basePolicy = () => ({enabled:true, organization_allowed:true, runtime_supp
 async function website() {
  const dom = new JSDOM('<a data-festapp-consent-link target="_blank" href="https://tickets.example/form/test">Koupit</a>', {url:HOST,runScripts:'outside-only',pretendToBeVisual:true});
  const win = dom.window;
+ const poll = controlConsentPoll(win);
  const cmp = await cookieconsentFixture(win);
  const script=win.document.createElement('script');script.src=PRODUCT+'/embed.js';
  script.setAttribute('data-festapp-consent',JSON.stringify(cookieconsentConfig));
  Object.defineProperty(win.document,'currentScript',{value:script});
  win.eval(readFileSync(new URL('../../public/embed.js',import.meta.url),'utf8'));
- return {win, choose:cmp.choose, requests:[], sent:[], closed:false, close() { win.dispatchEvent(new win.Event('pagehide')); win.close(); }};
+ return {win, poll, choose:cmp.choose, requests:[], sent:[], closed:false, close() { win.dispatchEvent(new win.Event('pagehide')); win.close(); }};
 }
 function transportLog() {
  const log = {activations:[], stops:0, updates:[], renews:[]};
@@ -59,7 +61,7 @@ function linkedForm(site, {jar = new CookieJar(), policy = basePolicy(), opener 
  const dom = new JSDOM('<html lang="cs"><body style="overflow:auto"><main></main></body></html>',
   {url:PRODUCT + '/form/test', referrer:HOST + '/event', cookieJar:jar, runScripts:'outside-only', pretendToBeVisual:true});
  const win = dom.window, grants = [];
- const form = {win, grants, policy, closed:false};
+ const form = {win, grants, policy, closed:false, poll:controlConsentPoll(win)};
  const clone = data => JSON.parse(JSON.stringify(data));
  const hostProxy = {get closed() { return site.closed; }, postMessage(data, origin) {
   if (origin !== HOST || site.closed) return;
@@ -135,7 +137,7 @@ for (const [name, change] of Object.entries(changes)) test(`CookieConsent link: 
   assert.equal(site.requests.filter(m => m.type === 'request').length, requests, 'no new request to the website');
   assert.ok(site.requests.some(m => m.type === 'detach'), 'the old channel is detached');
   // The website choice changes again; the new scope stays local.
-  site.choose(none); site.choose(both); await settle(1200);
+  site.choose(none); site.choose(both); await site.poll();
   assert.deepEqual(form.consent(), none);
   assert.equal(form.win.document.cookie, '');
  } finally { form.close(); site.close(); }
@@ -161,7 +163,7 @@ test('CookieConsent link: replayed and out-of-order host messages cannot restore
  try {
   await ready(form);
   const granted = site.sent.find(m => m.type === 'response' && m.choice.analytics);
-  site.choose(none); await settle(1200);
+  site.choose(none); await site.poll();
   assert.deepEqual(form.consent(), none);
   form.deliver(granted); form.deliver({...granted}); await settle();
   assert.deepEqual(form.consent(), none, 'an old sequence is inert');
@@ -182,7 +184,7 @@ test('CookieConsent link: absolute lease deadline revokes after a suspended time
   form.win.Date.now = () => realNow() + skew;
   await form.session.refresh(); await settle(60);
   assert.equal(form.session.permitted(), false, 'policy renewal cannot extend an expired source lease');
-  form.deliver(site.sent.at(-1)); await settle(1100);
+  form.deliver(site.sent.at(-1)); await flushConsentMessages();
   assert.deepEqual(form.consent(), none);
   assert.ok(form.notice(), 'expiry restores the local notice');
  } finally { form.win.Date.now = realNow; form.close(); site.close(); }
@@ -197,9 +199,9 @@ test('CookieConsent link: a local choice in another tab wins over later website 
   assert.deepEqual(a.consent(), both);
   b = linkedForm(site, {jar, opener:false}); await ready(b);
   b.win.document.querySelector('.cn-decline').click(); await settle();
-  site.choose({marketing:false}); await settle(1200);
+  site.choose({marketing:false}); await site.poll();
   assert.deepEqual(a.consent(), none, 'the newer local decline is adopted');
-  site.choose(both); await settle(1200);
+  site.choose(both); await site.poll();
   assert.deepEqual(a.consent(), none, 'the website no longer controls this visit');
  } finally { a.close(); b?.close(); site.close(); }
 });
@@ -212,7 +214,7 @@ test('CookieConsent link: a website change during open settings never re-enables
   form.fab().click(); await settle();
   form.win.document.querySelector('#service-item-analytics').click(); await settle();
   assert.deepEqual(form.consent(), {analytics:false, marketing:true}, 'a draft refusal applies immediately');
-  site.choose({marketing:false}); await settle(1200);
+  site.choose({marketing:false}); await site.poll();
   assert.deepEqual(form.consent(), none, 'the website narrows marketing; the draft keeps analytics off');
   assert.equal(form.win.document.cookie, '');
  } finally { form.close(); site.close(); }
@@ -238,7 +240,7 @@ test('CookieConsent link: closing the website ends the import within a second', 
  const form = linkedForm(site);
  try {
   await ready(form);
-  site.closed = true; await settle(1200);
+  site.closed = true; await form.poll();
   assert.deepEqual(form.consent(), none); assert.ok(form.notice());
  } finally { form.close(); site.close(); }
 });
@@ -249,7 +251,7 @@ test('CookieConsent link: a website revoke followed by a reload ends the import 
  const form = linkedForm(site);
  try {
   await ready(form);
-  site.choose(none); await settle(1200);
+  site.choose(none); await site.poll();
   assert.deepEqual(form.consent(), none); assert.equal(form.notice(), false);
   // Browsers report another source for messages posted by an unloading page.
   site.unloading = true; site.win.dispatchEvent(new site.win.Event('pagehide')); await settle(100);

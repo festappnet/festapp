@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:badges/badges.dart' as badges;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/_shared/async_reload_coordinator.dart';
 import 'package:fstapp/components/occasion/occasion_home_strings.dart';
@@ -277,14 +278,21 @@ class _OccasionHomePageState extends State<OccasionHomePage>
                       },
                       destinations: visibleTabKeys.map((key) {
                         final tab = _availableTabs[key]!;
+                        final prayerIcon = key == OccasionTab.more &&
+                                AppConfig.backendActivationTenantId ==
+                                    'hvezdamorska'
+                            ? const _PrayerIcon()
+                            : null;
+                        final icon = prayerIcon ??
+                            tab.buildIcon(listenableContext, _messageCount,
+                                messageCountString);
                         return NavigationDestination(
-                          icon: tab.buildIcon(listenableContext, _messageCount,
-                              messageCountString),
+                          icon: icon,
                           selectedIcon: suppressSelection
-                              ? tab.buildIcon(listenableContext, _messageCount,
-                                  messageCountString)
-                              : tab.buildActiveIcon(listenableContext,
-                                  _messageCount, messageCountString),
+                              ? icon
+                              : prayerIcon ??
+                                  tab.buildActiveIcon(listenableContext,
+                                      _messageCount, messageCountString),
                           label: key == OccasionTab.user
                               ? (occasionLinkModel?.userInfo?.name ??
                                   UserStrings.signIn)
@@ -310,6 +318,25 @@ class _OccasionHomePageState extends State<OccasionHomePage>
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _PrayerIcon extends StatelessWidget {
+  const _PrayerIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    final size = theme.size ?? 24;
+    return SvgPicture.asset(
+      'assets/icons/prayer.svg',
+      width: size,
+      height: size,
+      colorFilter: ColorFilter.mode(
+        theme.color ?? Theme.of(context).colorScheme.onSurface,
+        BlendMode.srcIn,
       ),
     );
   }

@@ -227,14 +227,36 @@ test('payment status distinguishes awaiting, overdue and completed without an ov
 });
 
 test('refresh preserves each disclosure by identity and keeps newly added answers collapsed', async t=>{
- const host=setup(t),data=fixture();data.people[0].answers=[{title:'Name',value:'A'}];
+ const host=setup(t),data=fixture();data.people[1].answers=[{title:'Name',value:'A'}];
  const commands={overview:async()=>data};
  await loadOrderOverview(host,commands,{});
  host.querySelector('.overview-answers').open=true;
- data.people.unshift({id:99,effectiveLifecycle:'waiting',answers:[{title:'Name',value:'B'}]});
+ data.people.unshift({id:99,currentOrderId:2,effectiveLifecycle:'admitted',answers:[{title:'Name',value:'B'}]});
  await loadOrderOverview(host,commands,{},null,false,true);
- assert.equal(host.querySelector('[data-overview-key="answers:ticket:1"]').open,true);
+ assert.equal(host.querySelector('[data-overview-key="answers:ticket:2"]').open,true);
  assert.equal(host.querySelector('[data-overview-key="answers:ticket:99"]').open,false);
+});
+
+test('direct waitlist and partial admission show submitted details inline only for waiting registrations', t => {
+    const host = setup(t), data = fixture();
+    data.root.answers = [{ type: 'email', value: 'alex@example.test' }, { type: 'note', value: '<b>Note</b>' }];
+    data.people[0].answers = [{ title: 'Meal', value: ['Soup', 'Salad'] }];
+    data.people[1].answers = [{ title: 'Meal', value: 'Rice' }];
+    data.timeline = [{ kind: 'waitlist_entered', at: data.serverTime }];
+    for (const partial of [false, true]) {
+        renderOrderOverview(host, partial ? data : { ...data, orders: [], people: [data.people[0]] });
+        const card = host.querySelector('.order-overview-card');
+        assert.equal(card.closest('details'), null);
+        assert.equal(card.querySelector('details, b'), null);
+        assert.equal(card.querySelector('.overview-customer a').href, 'mailto:alex@example.test');
+        assert.deepEqual([...card.querySelectorAll('.overview-answers dd')].map(node => node.textContent), ['<b>Note</b>', 'Soup, Salad']);
+        if (partial) assert.equal(host.querySelector('details.overview-answers').open, false);
+        else {
+            assert.equal(host.querySelectorAll('h1').length, 1);
+            assert.ok(host.querySelector('.overview-status'));
+            assert.ok(host.querySelector('.overview-history-card time'));
+        }
+    }
 });
 
 test('overview groups contacts, admissions and total with history last', t=>{
@@ -396,7 +418,7 @@ test('cash overview preserves remaining balance and instructions with no bank or
  assert.equal(host.querySelector('.result-payment-qr'),null);assert.doesNotMatch(host.textContent,/123\/0100|VS:|IBAN/);
 });
 
-for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl']) {
+for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl', 'es']) {
     test(`overview uses effective tone in waiting, offers and refresh errors: ${locale}`, async t => {
         const host = setup(t);
         const original = LocalizationService.translations;
@@ -409,13 +431,15 @@ for (const locale of ['cs', 'sk', 'de', 'uk', 'en', 'pl']) {
             data.orders = []; data.offers = [];
             const suffix = tone === 'informal' ? '_informal' : '';
             renderOrderOverview(host, data);
-            assert.ok(host.querySelector('.overview-status').textContent.includes(strings[`not_required_yet${suffix}`]));
-            assert.ok(host.querySelector('.overview-status').textContent.includes(strings[`waitingExplanation${suffix}`]));
-            assert.ok(host.querySelector('.overview-history-card').textContent.includes(strings[`waitingExplanation${suffix}`]));
-            data.offers = [{ pendingPlaces: 1 }];
+            const waitlist = LocalizationService.translations.Waitlist;
+            const status = host.querySelector('.customer-waitlist-status');
+            assert.ok(status.textContent.includes(waitlist[`customerWaitingExplanation${suffix}`] ?? waitlist.customerWaitingExplanation));
+            assert.equal(host.querySelector('.order-overview-card').closest('details'), null);
+            assert.equal(host.querySelector('.overview-timeline-current'), null);
+            data.offers = [{ pendingPlaces: 1, expiresAt: data.serverTime }];
             renderOrderOverview(host, data);
-            assert.ok(host.textContent.includes(strings[`offerReady${suffix}`]));
-            assert.ok(host.textContent.includes(strings[`offerEmail${suffix}`]));
+            assert.ok(host.querySelector('.customer-waitlist-status').textContent.includes(waitlist.activeOffer));
+            assert.ok(host.textContent.includes(waitlist[`customerOfferEmail${suffix}`] ?? waitlist.customerOfferEmail));
             await loadOrderOverview(host, { overview: async () => { throw new Error('offline'); } }, {}, null, false, true);
             assert.equal(host.querySelector('[role=alert]').textContent, strings[`failed${suffix}`]);
         }

@@ -26,6 +26,7 @@ import '../../single_data_grid/data_grid_strings.dart';
 import '../../single_data_grid/single_data_grid_header.dart';
 import '../../email_delivery/email_delivery_history.dart';
 import '../../email_delivery/order_email_issue.dart';
+import '../../blueprint/seating_strings.dart';
 import '../../forms/waitlist_commands.dart';
 import '../../forms/widgets_view/form_helper.dart';
 import '../../forms/widgets_view/card_payment_status.dart';
@@ -39,6 +40,7 @@ import '../order_cancel_confirmation.dart';
 import '../db_tickets.dart';
 import 'order_email_repair_dialog.dart';
 import 'order_history_dialog.dart';
+import 'order_agreement_download_button.dart';
 import 'transactions_dialog.dart';
 import 'products_dialog.dart';
 import 'order_product_buyer_answers_dialog.dart';
@@ -269,14 +271,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
       !_visibleOrderPhone(field) &&
       !(field.type == FormMetadata.fieldTypeEmail && field.isHidden != true);
 
-  bool get _hasRemainingAnswers => d.fields.any(
-    (field) =>
-        field.isTicketField != true &&
-        field.type != FormMetadata.fieldTypeTicket &&
-        field.type != FormMetadata.fieldTypeSpot &&
-        _remainingAnswer(field),
-  );
-
   Widget _contact({bool recovery = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Column(
@@ -478,6 +472,11 @@ class _OrderDetailViewState extends State<OrderDetailView>
     final admission = ticket['admission'];
     final multiple = (admission?['spotCount'] as int? ?? 0) > 1;
     final reason = admission?['reason'] as String?;
+    // In the worklist projection PRODUCT_MISMATCH means missing plan
+    // coverage. A rejected seat assignment has its own command response.
+    if (!multiple && reason == 'PRODUCT_MISMATCH') {
+      return SeatingStrings.text('productCoverageMissing');
+    }
     return reason == null && !multiple ? null :
         OrderDetailStrings.admissionReason(reason ?? 'ADMISSION_DATA_AMBIGUOUS', multiple: multiple);
   }
@@ -656,7 +655,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
     ),
   );
 
-  Widget _answersView({bool Function(FormFieldDefinition)? includeField}) =>
+  OrderDetailAnswers _answersView({bool Function(FormFieldDefinition)? includeField}) =>
       OrderDetailAnswers(
         detail: d,
         includeField: includeField ?? _remainingAnswer,
@@ -750,6 +749,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
 
   Widget _overview() {
     final issues = OrderEmailIssue.fromSummary(d.emailSummary);
+    final answers = _answersView();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -827,7 +827,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
         ),
         const SizedBox(height: 28),
         _contents(),
-        if (_hasRemainingAnswers)
+        if (answers.hasFields)
           ExpansionTile(
             key: PageStorageKey(('order-answers', c.orderId)),
             shape: const Border(),
@@ -838,7 +838,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
             children: [
               KeyedSubtree(
                 key: const PageStorageKey('answers-content'),
-                child: _answersView(),
+                child: answers,
               ),
             ],
           ),
@@ -1179,22 +1179,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
       );
       return;
     }
-    if (action == 'contract') {
-      await ExceptionHandler.guard(
-        context,
-        futureFunction: () async {
-          final bytes = await DbOrders.downloadContractPdf(c.orderId);
-          if (bytes != null)
-            await FileSaver.instance.saveFile(
-              name: 'smlouva-${d.model.orderSymbol}',
-              bytes: bytes,
-              fileExtension: 'pdf',
-              mimeType: MimeType.pdf,
-            );
-        },
-      );
-      return;
-    }
     if (c.busy || c.stale || !d.canWrite || !d.model.allows('cancel')) return;
     final ok = await confirmOrderCancellation(context, [d.model]);
     if (ok != true ||
@@ -1302,6 +1286,12 @@ class _OrderDetailViewState extends State<OrderDetailView>
                             ),
                           ],
                         );
+                        final showAgreement =
+                            c.validContext &&
+                            d.canWrite &&
+                            FeatureService.isFeatureEnabled(
+                              FeatureConstants.contract,
+                            );
                         final moreActions = PopupMenuButton<String>(
                           tooltip: OrderDetailStrings.text('dalsi_akce'),
                           enabled: !c.busy,
@@ -1314,15 +1304,6 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   OrderDetailStrings.text(
                                     'sprava_cekaci_listiny',
                                   ),
-                                ),
-                              ),
-                            if (FeatureService.isFeatureEnabled(
-                              FeatureConstants.contract,
-                            ))
-                              PopupMenuItem(
-                                value: 'contract',
-                                child: Text(
-                                  OrderDetailStrings.text('stahnout_smlouvu'),
                                 ),
                               ),
                           ],
@@ -1345,6 +1326,16 @@ class _OrderDetailViewState extends State<OrderDetailView>
                           alignment: Alignment.center,
                           icon: const Icon(Icons.open_in_new, size: 16),
                         );
+                        final orderLinks = [
+                          customerOverview,
+                          if (showAgreement)
+                            OrderAgreementDownloadButton(
+                              key: ValueKey(c.orderId),
+                              orderId: c.orderId,
+                              orderSymbol: d.model.orderSymbol,
+                              enabled: !c.busy && !c.stale,
+                            ),
+                        ];
                         final closeAction = IconButton(
                           constraints: const BoxConstraints(
                             minWidth: 44,
@@ -1387,7 +1378,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                       style: titleStyle,
                                     ),
                                   ),
-                                  customerOverview,
+                                  ...orderLinks,
                                 ],
                               ),
                             ] else
@@ -1403,7 +1394,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                             style: titleStyle,
                                           ),
                                         ),
-                                        customerOverview,
+                                        ...orderLinks,
                                       ],
                                     ),
                                   ),
@@ -1439,10 +1430,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   ),
                                   if ((d.canWrite &&
                                           d.model.allows('cancel')) ||
-                                      d.model.isWaitlisted ||
-                                      FeatureService.isFeatureEnabled(
-                                        FeatureConstants.contract,
-                                      ))
+                                      d.model.isWaitlisted)
                                     Wrap(
                                       alignment: WrapAlignment.end,
                                       crossAxisAlignment:
@@ -1475,11 +1463,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                                         _more('cancel'),
                                                   ),
                                           ),
-                                        if (d.model.isWaitlisted ||
-                                            FeatureService.isFeatureEnabled(
-                                              FeatureConstants.contract,
-                                            ))
-                                          moreActions,
+                                        if (d.model.isWaitlisted) moreActions,
                                       ],
                                     ),
                                 ],

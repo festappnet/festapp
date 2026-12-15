@@ -8,15 +8,31 @@
     { "pattern": "mail.festapp.net", "custom_domain": true },
     { "pattern": "mail.absolventskyvelehrad.cz", "custom_domain": true }
   ],
-  "vars": { "SUPABASE_URL": "https://api.festapp.net" },
+  "vars": {
+    "SUPABASE_URL": "https://api.festapp.net",
+    "WEBMAIL_DURABLE_INBOUND_DOMAINS": "absolventskyvelehrad.cz"
+  },
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/mail-api/*", "/internal/*"]
+    "run_worker_first": ["/", "/index.html", "/google-auth", "/google-auth/", "/mail-api/*", "/internal/*"]
   },
-  "triggers": { "crons": ["7,27,47 * * * *"] },
+  "triggers": { "crons": ["7,27,47 * * * *", "* * * * *"] },
   "r2_buckets": [
-    { "binding": "MAIL", "bucket_name": "festapp-images-private" }
-  ]
+    { "binding": "MAIL", "bucket_name": "festapp-images-private" },
+    { "binding": "INBOUND_RAW", "bucket_name": "festapp-webmail-inbound-raw" }
+  ],
+  "d1_databases": [
+    {
+      "binding": "INBOUND_DB",
+      "database_name": "festapp-webmail-inbound",
+      "database_id": "8d48263d-d5e6-422b-b981-70b033f84182",
+      "migrations_dir": "d1"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "INBOUND_SIGNAL", "queue": "festapp-webmail-inbound" }],
+    "consumers": [{ "queue": "festapp-webmail-inbound", "max_batch_size": 1, "max_concurrency": 2 }]
+  }
 }

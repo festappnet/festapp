@@ -18,34 +18,50 @@ import xml.etree.ElementTree as ET
 
 # Repository and installed backup toolkit share the selected-set format owner.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'restore'))
-from backup_manifest import validate_artifacts
+from backup_manifest import parse_prefix, validate_artifacts, validate_dependency, validate_location
 
 HOST = 'festapp-supabase-rehearsal-01'
 BUCKET = 'festapp-supabase-backups'
 PREFIX = f'backups/{HOST}/'
 LEGACY_ARTIFACTS = {'postgres.dump.age', 'globals.sql.age', 'storage.tar.age', 'runtime.tar.age'}
 ASSET_ARTIFACTS = {'postgres.dump.age', 'globals.sql.age', 'r2-images.tar.age', 'runtime.tar.age'}
+WEEKLY_PREFIX = PREFIX + 'weekly-v3/'
+LOCK_DAYS = {'weekly': 22, 'daily': 14, 'intraday': 7}
+CLOCK_GUARD = dt.timedelta(minutes=5)
 NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
 
 
-def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4):
-    """Keep recent daily sets, four completed calendar weeks and latest three."""
-    if daily_days < 7 or weekly_copies < 4:
-        raise ValueError('Retention must preserve at least 7 days and 4 weekly copies')
+def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4, *, retain_all_days=None):
+    """Keep all recent sets, then one per UTC day, completed weeks and the latest three."""
+    retain_all_days = daily_days if retain_all_days is None else retain_all_days
+    if not 7 <= retain_all_days <= daily_days or weekly_copies < 4:
+        raise ValueError('Retention must preserve at least 7 days of all sets and 4 weekly copies')
     keep = set()
+    daily = {}
     weekly = {}
+    now = now.astimezone(dt.timezone.utc)
+    daily_cutoff = now - dt.timedelta(days=daily_days)
+    all_sets_cutoff = now - dt.timedelta(days=retain_all_days)
     current_week = now.date().isocalendar()[:2]
-    for prefix in complete_sets:
-        if not re.fullmatch(re.escape(PREFIX) + r'\d{8}T\d{6}Z', prefix):
+    by_run = {}
+    for prefix in sorted(complete_sets, key=lambda p: (p.rsplit('/', 1)[-1], p)):
+        cohort, _, run = parse_prefix(prefix)
+        if cohort not in ('', 'weekly-v3'):
             raise ValueError('Unexpected backup prefix')
-        stamp = dt.datetime.strptime(prefix.rsplit('/', 1)[-1], '%Y%m%dT%H%M%SZ').replace(tzinfo=dt.timezone.utc)
-        if stamp >= now - dt.timedelta(days=daily_days):
+        by_run.setdefault(run, set()).add(prefix)
+        stamp = dt.datetime.strptime(run, '%Y%m%dT%H%M%SZ').replace(tzinfo=dt.timezone.utc)
+        if stamp >= all_sets_cutoff:
             keep.add(prefix)
-        week = stamp.date().isocalendar()[:2]
+        day = stamp.date()
+        if stamp >= daily_cutoff:
+            daily[day] = prefix
+        week = day.isocalendar()[:2]
         if week < current_week:
-            weekly[week] = max(weekly.get(week, prefix), prefix)
+            weekly[week] = prefix
+    keep.update(daily.values())
     keep.update(weekly[w] for w in sorted(weekly)[-weekly_copies:])
-    keep.update(sorted(complete_sets)[-3:])
+    for run in list(by_run)[-3:]:
+        keep.update(by_run[run])
     return keep, sorted(set(complete_sets) - keep)
 
 
@@ -99,8 +115,12 @@ class Store:
             for obj in root.findall('s:Contents', NS):
                 rows.append({'Path': obj.findtext('s:Key', namespaces=NS),
                              'Size': int(obj.findtext('s:Size', namespaces=NS)),
+                             'ETag': obj.findtext('s:ETag', namespaces=NS),
                              'ModTime': obj.findtext('s:LastModified', namespaces=NS)})
-            if root.findtext('s:IsTruncated', namespaces=NS) != 'true':
+            truncated = root.findtext('s:IsTruncated', namespaces=NS)
+            if truncated not in ('true', 'false'):
+                raise RuntimeError('Invalid R2 inventory response')
+            if truncated == 'false':
                 return rows
             token = root.findtext('s:NextContinuationToken', namespaces=NS)
             if not token:
@@ -109,48 +129,144 @@ class Store:
     def delete(self, keys):
         for offset in range(0, len(keys), 1000):
             batch = keys[offset:offset + 1000]
-            if any(not key.startswith(PREFIX) for key in batch):
-                raise ValueError('Delete outside backup prefix')
+            for key in batch:
+                prefix, _, name = key.rpartition('/')
+                cohort, _, _ = parse_prefix(prefix)
+                if cohort not in ('', 'weekly-v3') or name not in LEGACY_ARTIFACTS | ASSET_ARTIFACTS | {'manifest.json'}:
+                    raise ValueError('Delete outside backup scope')
             root = ET.Element('Delete', xmlns=NS['s'])
             for key in batch:
                 ET.SubElement(ET.SubElement(root, 'Object'), 'Key').text = key
             ET.SubElement(root, 'Quiet').text = 'true'
             result = ET.fromstring(self.request('POST', params={'delete': ''}, body=ET.tostring(root), md5=True))
-            if result.findall('s:Error', NS):
+            if result.tag != '{' + NS['s'] + '}DeleteResult' or result.findall('.//{*}Error'):
                 raise RuntimeError('R2 reported partial deletion; inspect the protected manifest')
 
 
-def complete_sets(store, rows):
-    grouped = {}
+def scoped_inventory(rows, include_weekly):
+    inventory = {}
     for row in rows:
-        prefix, _, name = row['Path'].rpartition('/')
-        if re.fullmatch(re.escape(PREFIX) + r'\d{8}T\d{6}Z', prefix):
-            grouped.setdefault(prefix, {})[name] = row
-    complete = {}
+        key = row['Path']
+        prefix, _, name = key.rpartition('/')
+        if include_weekly and key.startswith(WEEKLY_PREFIX):
+            parse_prefix(prefix)  # Unknown layouts could hide a reference to a base.
+            if not name:
+                raise ValueError('Missing backup object name')
+        elif not re.fullmatch(re.escape(PREFIX) + r'[0-9]{8}T[0-9]{6}Z', prefix):
+            continue
+        if key in inventory:
+            raise RuntimeError('Duplicate backup object in inventory')
+        inventory[key] = row
+    return inventory
+
+
+def inspect_sets(store, inventory):
+    grouped = {}
+    for key, row in inventory.items():
+        prefix, _, name = key.rpartition('/')
+        grouped.setdefault(prefix, {})[name] = row
+    complete, manifests = {}, {}
     for prefix, objects in grouped.items():
-        if set(objects) not in (LEGACY_ARTIFACTS | {'manifest.json'}, ASSET_ARTIFACTS | {'manifest.json'}):
-            continue  # Preserve incomplete, unrecognized or extended sets.
+        weekly = prefix.startswith(WEEKLY_PREFIX)
+        if not weekly and set(objects) not in (LEGACY_ARTIFACTS | {'manifest.json'}, ASSET_ARTIFACTS | {'manifest.json'}):
+            continue
+        if 'manifest.json' not in objects:
+            # The writer publishes the manifest last. These objects are not a recovery point.
+            if set(objects) <= ASSET_ARTIFACTS:
+                continue
+            raise RuntimeError('Incomplete weekly-v3 inventory has unexpected artifacts')
         manifest = json.loads(store.request('GET', prefix + '/manifest.json'))
-        if (manifest.get('source_host') != HOST or manifest.get('encrypted') is not True
-                or manifest.get('consistency') != 'online-operational-backup-not-promotion-rpo0'
-                or manifest.get('destination', {}).get('prefix') != prefix
-                or manifest.get('destination', {}).get('bucket') != BUCKET):
-            continue  # Preserve non-routine recovery evidence.
         try:
-            validate_artifacts(manifest)
-        except (AssertionError, KeyError, ValueError):
-            continue  # Unknown formats are preserved rather than guessed.
+            version = validate_artifacts(manifest)
+            if weekly:
+                _, tier, _ = validate_location(manifest, prefix)
+                if version != (2 if tier == 'weekly' else 3):
+                    raise ValueError('Unexpected backup version for tier')
+            elif (version not in (1, 2) or manifest.get('destination', {}).get('prefix') != prefix
+                  or manifest.get('destination', {}).get('bucket') != BUCKET):
+                continue
+        except (AssertionError, KeyError, ValueError) as error:
+            if weekly:
+                raise RuntimeError('Invalid weekly-v3 manifest') from error
+            continue  # Preserve unknown legacy formats.
+        manifests[prefix] = manifest
         facts = manifest['artifacts']
-        artifacts = set(facts)
-        if set(objects) != artifacts | {'manifest.json'} or any(
-                objects[name]['Size'] != facts[name].get('bytes') or objects[name]['Size'] <= 0
-                or not re.fullmatch(r'[0-9a-f]{64}', facts[name].get('sha256', ''))
-                for name in artifacts):
+        if set(objects) != set(facts) | {'manifest.json'}:
+            continue  # Incomplete and extended sets still pin their bases.
+        if any(type(fact.get('bytes')) is not int or objects[name]['Size'] != fact['bytes'] or objects[name]['Size'] <= 0
+               or not re.fullmatch(r'[0-9a-f]{64}', fact.get('sha256', ''))
+               for name, fact in facts.items()):
             raise RuntimeError('Backup manifest and object inventory disagree')
         complete[prefix] = list(objects.values())
-    if len(complete) < 3:
+
+    referenced = set()
+    for manifest in manifests.values():
+        if manifest['version'] == 3:
+            base = manifest['base_prefix']
+            if base not in complete:
+                raise RuntimeError('Missing or incomplete weekly base')
+            validate_dependency(manifest, manifests[base])
+            referenced.add(base)
+    if len({prefix.rsplit('/', 1)[-1] for prefix in complete}) < 3:
         raise RuntimeError('Fewer than three verified complete backup sets; refusing cleanup')
-    return complete
+    return complete, referenced
+
+
+def complete_sets(store, rows):
+    return inspect_sets(store, scoped_inventory(rows, False))[0]
+
+
+def lock_expiry(prefix, objects):
+    _, tier, _ = parse_prefix(prefix)
+    if not tier:
+        return None
+    stamps = []
+    for row in objects:
+        stamp = dt.datetime.fromisoformat(row['ModTime'].replace('Z', '+00:00'))
+        if stamp.utcoffset() is None:
+            raise ValueError('Missing time zone in R2 LastModified')
+        stamps.append(stamp)
+    return max(stamps) + dt.timedelta(days=LOCK_DAYS[tier]) + CLOCK_GUARD
+
+
+def plan_cleanup(store, inventory, now, daily_days, weekly_copies, retain_all_days):
+    complete, referenced = inspect_sets(store, inventory)
+    keep, candidates = choose_sets(complete, now, daily_days, weekly_copies, retain_all_days=retain_all_days)
+    locked = {}
+    for prefix in candidates:
+        expiry = lock_expiry(prefix, complete[prefix])
+        if expiry and expiry > now:
+            locked[prefix] = expiry.isoformat()
+    # Defer base deletion until a later inventory proves every child is gone.
+    keep.update(referenced)
+    keep.update(locked)
+    remove = sorted(set(complete) - keep)
+    selected = [row for prefix in remove for row in complete[prefix]]
+    return {'version': 1, 'created_at': now.isoformat(), 'bucket': BUCKET, 'scope_prefix': PREFIX,
+            'daily_days': daily_days, 'retain_all_days': retain_all_days, 'weekly_copies': weekly_copies,
+            'referenced_bases': sorted(referenced), 'locked_until': locked,
+            'status': 'planned', 'selected': selected, 'preserved_sets': sorted(keep),
+            'selected_bytes': sum(row['Size'] for row in selected), 'selected_sets': len(remove)}
+
+
+def apply_cleanup(store, inventory, evidence, evidence_path):
+    keys = [row['Path'] for row in evidence['selected']]
+    try:
+        if keys:
+            # Include new references and changes to survivors in the preflight.
+            if scoped_inventory(store.list(), evidence['include_weekly']) != inventory:
+                raise RuntimeError('Inventory changed before deletion')
+            store.delete(keys)
+            after = scoped_inventory(store.list(), evidence['include_weekly'])
+            deleted = set(keys)
+            if after != {key: row for key, row in inventory.items() if key not in deleted}:
+                raise RuntimeError('Unexpected inventory after deletion')
+    except Exception:
+        evidence['status'] = 'failed'
+        save(evidence_path, evidence)
+        raise
+    evidence['status'] = 'deleted_and_verified' if keys else 'nothing_to_delete'
+    save(evidence_path, evidence)
 
 
 def save(path, value):
@@ -164,9 +280,11 @@ def save(path, value):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--include-weekly', action='store_true', help='Include weekly-v3 production sets and their dependencies')
     parser.add_argument('--config', default='/etc/festapp-backup/r2.env')
     parser.add_argument('--evidence-dir', required=True)
     parser.add_argument('--daily-days', type=int, default=14)
+    parser.add_argument('--retain-all-days', type=int, help='Days to keep every complete set (default: daily-days)')
     parser.add_argument('--weekly-copies', type=int, default=4)
     args = parser.parse_args()
     if os.geteuid() != 0 or socket.gethostname().split('.')[0] != HOST:
@@ -182,38 +300,20 @@ def main():
             config[key] = value.strip('"').strip("'")
     store = Store(config)
     now = dt.datetime.now(dt.timezone.utc)
-    rows = store.list()
-    complete = complete_sets(store, rows)
-    keep, remove = choose_sets(complete, now, args.daily_days, args.weekly_copies)
-    selected = [row for prefix in remove for row in complete[prefix]]
-    evidence = {'version': 1, 'created_at': now.isoformat(), 'bucket': BUCKET, 'scope_prefix': PREFIX,
-                'daily_days': args.daily_days, 'weekly_copies': args.weekly_copies,
-                'status': 'planned', 'selected': selected, 'preserved_sets': sorted(keep),
-                'selected_bytes': sum(row['Size'] for row in selected), 'selected_sets': len(remove)}
+    inventory = scoped_inventory(store.list(), args.include_weekly)
+    retain_all_days = args.daily_days if args.retain_all_days is None else args.retain_all_days
+    evidence = plan_cleanup(store, inventory, now, args.daily_days, args.weekly_copies, retain_all_days)
+    evidence['include_weekly'] = args.include_weekly
     evidence_dir = Path(args.evidence_dir)
     if not evidence_dir.is_dir() or evidence_dir.stat().st_uid != 0:
         raise RuntimeError('Evidence directory must exist and be root-owned')
     evidence_path = evidence_dir / ('backup-retention-' + now.strftime('%Y%m%dT%H%M%S') + '-' + os.urandom(4).hex() + '.json')
     save(evidence_path, evidence)
-    if args.apply and selected:
-        # Recheck identities immediately before irreversible deletion. A backup
-        # writer uploads immutable keys; unexpected change aborts this operation.
-        current = {row['Path']: row for row in store.list()}
-        if any(current.get(row['Path']) != row for row in selected):
-            raise RuntimeError('Inventory changed before deletion')
-        store.delete([row['Path'] for row in selected])
-        after = {row['Path']: row for row in store.list()}
-        if any(row['Path'] in after for row in selected):
-            raise RuntimeError('Selected objects remain after deletion')
-        if any(after.get(row['Path']) != row for prefix in keep for row in complete[prefix]):
-            raise RuntimeError('Preserved recovery points changed during deletion')
-        evidence['status'] = 'deleted_and_verified'
-        save(evidence_path, evidence)
-    elif args.apply:
-        evidence['status'] = 'nothing_to_delete'
-        save(evidence_path, evidence)
-    print(json.dumps({'status': evidence['status'], 'selected_sets': len(remove), 'preserved_sets': len(keep),
-                      'selected_objects': len(selected), 'selected_bytes': evidence['selected_bytes'],
+    if args.apply:
+        apply_cleanup(store, inventory, evidence, evidence_path)
+    print(json.dumps({'status': evidence['status'], 'selected_sets': evidence['selected_sets'],
+                      'preserved_sets': len(evidence['preserved_sets']),
+                      'selected_objects': len(evidence['selected']), 'selected_bytes': evidence['selected_bytes'],
                       'evidence_file': str(evidence_path)}))
 
 

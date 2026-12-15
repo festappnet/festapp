@@ -188,10 +188,23 @@ test('single management entry needs no checkbox, multi-entry selects IDs and nev
     page.host.querySelector('button').click();
     assert.deepEqual(calls.pop(), ['withdraw', [8837]]);
     page.renderWaitlistManagement({ tickets: [first, { id: 9000, lifecycle: 'waiting', answers: { fields: [{2: 'Robin'}] } }] });
+    const withdrawal = page.host.querySelector('.customer-waitlist-withdraw');
+    assert.equal(withdrawal.open, false);
     assert.ok(page.host.querySelector('button').disabled);
-    assert.match(page.host.textContent, /Vyberte přihlášky/);
+    assert.match(withdrawal.textContent, /Vyberte přihlášky/);
+    withdrawal.open = true;
     page.host.querySelectorAll('input')[1].click(); page.host.querySelector('button').click();
     assert.deepEqual(calls.pop(), ['withdraw', [9000]]);
+    page.renderWaitlistManagement({
+        occasionTitle: 'Koncert v zahradě',
+        timeZone: 'Europe/Prague',
+        waitlistSummary: { pendingPlaces: 1, earliestExpiry: '2026-10-10T18:00:00Z' },
+        tickets: [{ ...first, lifecycle: 'offered', displayName: 'Alex' }, { id: 9000, lifecycle: 'waiting', displayName: 'Robin' }],
+    });
+    const status = page.host.querySelector('.customer-waitlist-status');
+    assert.equal(page.host.querySelector('.overview-event-title').textContent, 'Koncert v zahradě');
+    assert.match(status.textContent, /Aktuální nabídka místa.*e-mailu.*Nabídnutá místa: 1/);
+    assert.deepEqual([...status.querySelectorAll('li')].map(row => row.textContent), ['AlexNabídnuto', 'RobinČeká']);
     page.renderWaitlistManagement({ tickets: [{ ...first, lifecycle: 'withdrawn' }] });
     assert.equal(page.host.querySelector('.result-title').textContent, 'Vyřazeno z náhradníků');
     assert.match(page.host.querySelector('.result-subtitle').textContent, /Vyřazené přihlášky/);
@@ -223,6 +236,36 @@ test('withdraw and decline use shared preview and only execute after its confirm
             assert.deepEqual(calls.at(-1), [operation, { ...page.waitlistScope, ticketIds: [8837] }]);
         }
     } finally { OrderPreview.show = show; d.window.close(); }
+});
+
+test('waitlist action confirmation focuses Cancel and only confirms from the submission button', async t => {
+    const d = dom();
+    t.after(() => d.window.close());
+    const { RouterService } = await import('../../src/services/router_service.js');
+    const goBack = t.mock.method(RouterService, 'goBackProgrammatically', () => {});
+    t.mock.method(RouterService, 'pushOverlayState', () => {});
+    const confirm = t.mock.fn();
+    const model = new FormModel({ registrationMode: 'waitlist', fields: [] });
+
+    OrderPreview.show(null, model, { totalPrice: 0, currency: 'CZK' }, confirm, null, { fields: [], ticket: [] }, {
+        title: 'Odhlásit se z čekací listiny',
+        submitLabel: 'Odhlásit',
+        explanation: 'Kdo bude chtít místo, musí se znovu přihlásit.',
+        occasionTitle: 'Koncert v zahradě',
+        people: ['<Alex>', 'Robin'],
+    });
+
+    const dialog = document.querySelector('.waitlist-confirmation');
+    const cancel = dialog.querySelector('.btn-back-to-form');
+    assert.equal(document.activeElement, cancel);
+    assert.ok(document.getElementById(dialog.getAttribute('aria-describedby')));
+    assert.equal(dialog.querySelector('[data-payment-methods]'), null);
+    assert.deepEqual([...dialog.querySelectorAll('li')].map(person => person.textContent), ['<Alex>', 'Robin']);
+    cancel.click();
+    assert.equal(goBack.mock.callCount(), 1);
+    assert.equal(confirm.mock.callCount(), 0);
+    dialog.querySelector('.btn-submit-order').click();
+    assert.equal(confirm.mock.callCount(), 1);
 });
 
 test('waitlist validates into the classic preview and submits personal payload through the shared result lifecycle', async () => {
@@ -273,6 +316,38 @@ test('waitlist validates into the classic preview and submits personal payload t
     }
 });
 
+test('management link shows the submitted order-level fields even without individual answers', async t => {
+    const d = dom();
+    t.after(() => d.window.close());
+    const { FormPage } = await import('../../src/components/forms/form_page.js');
+    const page = new FormPage('host');
+    page.waitlistScope = { orderId: 20, token: 'a'.repeat(64) };
+    const serverTime = '2026-10-15T12:00:00Z';
+    page.waitlistCommands = {
+        overviewAccess: async () => `https://example.test/order?order_id=20&token=${'b'.repeat(64)}`,
+        overview: async () => ({
+            root: { id: 20, symbol: 'ABC123', answers: [
+                { type: 'name', value: 'Alex' }, { type: 'surname', value: 'Novák' },
+                { type: 'email', value: 'alex@example.test' }, { type: 'note', value: 'Bez lepku' },
+            ] },
+            people: [{ id: 4, effectiveLifecycle: 'waiting', answers: [] }], orders: [], offers: [],
+            serverTime, timeline: [{ kind: 'waitlist_entered', at: serverTime }],
+        }),
+    };
+    page.renderWaitlistManagement({ orderSymbol: 'ABC123', tickets: [{ id: 4, lifecycle: 'waiting' }] });
+    await page.attachOverview();
+    const card = page.host.querySelector('.order-overview-card');
+    assert.equal(page.host.querySelectorAll('h1').length, 1);
+    assert.ok(page.host.querySelector('.overview-status .waitlist-withdraw'));
+    assert.equal(card.closest('details'), null);
+    assert.equal(card.querySelector('details'), null);
+    assert.equal(card.querySelector('h2').textContent, 'Zadané údaje');
+    assert.equal(card.querySelector('.overview-customer strong').textContent, 'Alex Novák');
+    assert.equal(card.querySelector('.overview-customer a').textContent, 'alex@example.test');
+    assert.equal(card.querySelector('.overview-answers dd').textContent, 'Bez lepku');
+    assert.ok(page.host.querySelector('.overview-history-card time'));
+});
+
 test('management and confirmation retain event and enrollment context without interpreting customer answers as markup', async () => {
     const d = dom(); const { FormPage } = await import('../../src/components/forms/form_page.js');
     const page = new FormPage('host'); page.waitlistScope = { orderId: 20 };
@@ -282,21 +357,32 @@ test('management and confirmation retain event and enrollment context without in
     };
     page.applyTheme = () => {};
     page.renderWaitlistManagement(bundle);
-    assert.equal(page.host.querySelector('.waitlist-context h1').textContent, 'Víkend <setkání>');
-    assert.equal(page.host.querySelector('.waitlist-order-symbol').textContent, 'Symbol přihlášky: ABC123');
-    assert.equal(page.host.querySelector('.waitlist-person-row strong').textContent, 'Alex');
-    assert.equal(page.host.querySelector('.waitlist-person-status').textContent, 'Zatím jste náhradník, místo ještě není potvrzené.');
-    assert.equal(page.host.querySelector('.waitlist-withdraw').textContent, 'Nemám již zájem se zúčastnit');
+    assert.equal(page.host.querySelector('.order-overview .overview-event-title').textContent, 'Víkend <setkání>');
+    assert.equal(page.host.querySelector('.order-overview h1').textContent, 'Podrobnosti přihlášky ABC123');
+    assert.equal(page.host.querySelector('.customer-waitlist-people strong').textContent, 'Alex');
+    assert.equal(page.host.querySelector('.customer-waitlist-status h2').textContent, 'Na čekací listině');
+    assert.equal(page.host.querySelector('.waitlist-withdraw').textContent, 'Odhlásit se z čekací listiny');
     assert.equal(page.host.querySelector('setkání'), null);
     const original = OrderPreview.show;
     try {
         OrderPreview.show = (form, model, price, confirm, close, payload, presentation) => {
             assert.equal(presentation.occasionTitle, bundle.occasionTitle);
-            assert.equal(presentation.orderSymbol, bundle.orderSymbol);
-            assert.match(presentation.explanation, /^Ukončíte čekání na místo/);
-            assert.equal(presentation.title, 'Nemám již zájem se zúčastnit');
+            assert.equal(presentation.orderSymbol, undefined);
+            assert.deepEqual(presentation.people, ['Alex']);
+            assert.equal(presentation.submitLabel, 'Odhlásit');
+            assert.equal(presentation.explanation, 'Pokud budete chtít místo, přihlaste se znovu.');
+            assert.equal(presentation.title, 'Odhlásit se z čekací listiny');
         };
         await page.resolveWaitlist('withdraw', [8837]);
+        bundle.form.data = { communication_tone: 'informal' };
+        OrderPreview.show = (form, model, price, confirm, close, payload, presentation) => {
+            assert.equal(presentation.explanation, presentation.people.length === 1
+                ? 'Pokud budeš chtít místo, přihlas se znovu.'
+                : 'Kdo bude chtít místo, musí se znovu přihlásit.');
+        };
+        await page.resolveWaitlist('withdraw', [8837]);
+        bundle.tickets.push({ id: 8838, lifecycle: 'waiting', displayName: 'Robin' });
+        await page.resolveWaitlist('withdraw', [8837, 8838]);
     } finally { OrderPreview.show = original; }
     page.waitlistScope = { offerId: 'expired' };
     page.renderWaitlistManagement({ offerStatus: 'expired', form: null, tickets: [] });

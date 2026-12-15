@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
@@ -207,6 +208,20 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
     });
   }
 
+  Future<bool> _goBackInWebview() async {
+    final controller = _controller;
+    if (controller == null || !_sameSession) return true;
+    try {
+      final hasHistory = await controller.canGoBack();
+      if (!_sameSession || _controller != controller) return true;
+      if (!hasHistory) return false;
+      await controller.goBack();
+    } on PlatformException {
+      // The WebView can be disposed while processing a back gesture.
+    }
+    return true;
+  }
+
   Future<Session?> _freshSession() async {
     if (!_sameSession) return null;
     if (_auth.currentSession?.isExpired == true) {
@@ -271,7 +286,9 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
         case 'download':
           await _download(controller, scope.entry, data);
         case 'close':
-          if (mounted) Navigator.of(context).maybePop();
+          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+            Navigator.of(context).pop();
+          }
       }
     } catch (_) {
       // A stale document can disappear while a channel request is in flight.
@@ -370,26 +387,80 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.copy['title']!)),
-    body: SafeArea(
-      child: switch (_controller) {
-        final controller? => WebViewWidget(
-          key: ObjectKey(controller),
-          controller: controller,
-        ),
-        _ when _failed => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
-              if (_sameSession)
-                TextButton(onPressed: _open, child: Text(CommonStrings.retry)),
-            ],
+  Widget build(BuildContext context) => MobileWebmailBackScope(
+    goBackInWebview: widget.platform == 'android' && _controller != null
+        ? _goBackInWebview
+        : null,
+    child: Scaffold(
+      body: SafeArea(
+        child: switch (_controller) {
+          final controller? => WebViewWidget(
+            key: ObjectKey(controller),
+            controller: controller,
           ),
-        ),
-        _ => const Center(child: CircularProgressIndicator()),
-      },
+          _ when _failed => Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.copy['unavailable']!, textAlign: TextAlign.center),
+                if (_sameSession)
+                  TextButton(
+                    onPressed: _open,
+                    child: Text(CommonStrings.retry),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: Text(CommonStrings.close),
+                ),
+              ],
+            ),
+          ),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      ),
     ),
+  );
+}
+
+class MobileWebmailBackScope extends StatefulWidget {
+  const MobileWebmailBackScope({
+    required this.child,
+    this.goBackInWebview,
+    super.key,
+  });
+
+  final Widget child;
+  final Future<bool> Function()? goBackInWebview;
+
+  @override
+  State<MobileWebmailBackScope> createState() => _MobileWebmailBackScopeState();
+}
+
+class _MobileWebmailBackScopeState extends State<MobileWebmailBackScope> {
+  bool _handlingBack = false;
+
+  Future<void> _handleBack() async {
+    final goBack = widget.goBackInWebview;
+    if (_handlingBack || goBack == null) return;
+    _handlingBack = true;
+    try {
+      if (await goBack()) return;
+      if (mounted &&
+          widget.goBackInWebview == goBack &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _handlingBack = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<void>(
+    canPop: widget.goBackInWebview == null,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) unawaited(_handleBack());
+    },
+    child: widget.child,
   );
 }

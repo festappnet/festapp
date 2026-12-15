@@ -363,7 +363,7 @@ Deno.serve(async (req) => {
     const paymentInfo = ticketOrder.order?.payment_info;
     let paymentQr: (ReturnType<typeof paymentQrResponse> & { png_base64?: string }) | null = null;
     if (paymentInfo?.payment_method === "bank" && Number(paymentInfo.amount) > 0) {
-      if (payload.paymentQrArtwork === true && !replacement) {
+      if (!replacement) {
         try {
           const { data: details, error } = await supabaseAdmin.rpc(
             "get_order_details_for_email",
@@ -373,7 +373,9 @@ Deno.serve(async (req) => {
             throw new Error("checkout_payment_details_unavailable");
           }
           const locale = preparedOrder?.lang || details.data.occasion?.locale;
-          paymentQr = await checkoutPaymentQr(order, details.data.payment_info, locale);
+          paymentQr = await checkoutPaymentQr(order, details.data, locale, {
+            artwork: payload.paymentQrArtwork === true,
+          });
         } catch {
           // A committed order remains successful if the QR cannot be issued.
           console.warn("Could not prepare checkout payment QR");

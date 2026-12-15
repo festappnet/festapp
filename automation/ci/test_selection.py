@@ -1,6 +1,8 @@
 """CI input invalidation and trusted executed-check reuse boundaries."""
 from datetime import datetime, timedelta, timezone
+import fnmatch
 import hashlib
+import os
 import json
 import copy
 from pathlib import Path
@@ -19,6 +21,24 @@ POLICY = json.loads((ROOT / selection.POLICY).read_text())
 SHA = 'a' * 40
 BASE = 'b' * 40
 URL = 'https://github.com/fixture/repo/actions/runs/123'
+
+
+class GlobOwnershipTest(unittest.TestCase):
+    def test_compiled_groups_match_fnmatch(self):
+        groups = [(), ('',), ('a/?/[!x].js', 'a/**/x*.js', 'čísla/[0-9]', 'literal[[]')]
+        for lane in CONTRACT['jobs'].values():
+            groups.append(tuple(selection.lane_inputs(lane)))
+            groups.extend(tuple(group['inputs']) for group in lane.get('inputGroups', []))
+        groups.append(tuple(CONTRACT.get('independentInputs', [])))
+        groups.extend(tuple(step['inputs']) for step in CONTRACT['steps'].values() if 'inputs' in step)
+        paths = ['', 'a/b/y.js', 'a/b/x.js', 'a/b/c/x\n.js', 'a/B/Y.JS', 'a/b/y.js.extra',
+                 'čísla/5', 'literal[', 'unknown/path', '.github/workflows/test.yml']
+        paths.extend(entry.split(b'\t', 1)[1].decode() for entry in selection.tree('HEAD')[::101] if entry)
+        for patterns in groups:
+            match = selection._glob_matcher(patterns)
+            for path in paths:
+                self.assertEqual(bool(match(os.path.normcase(path))),
+                                 any(fnmatch.fnmatch(path, p) for p in patterns), (path, patterns))
 
 
 class CanonicalTranslationOwnershipTest(unittest.TestCase):
@@ -42,23 +62,41 @@ class CanonicalTranslationOwnershipTest(unittest.TestCase):
             self.assertIn('seat-measurement', selection.unit_owners(source, 'database-regressions', CONTRACT), source)
 
 
+class WebmailOwnershipTest(unittest.TestCase):
+    def test_browser_harness_and_test_asset_invalidate_both_viewports(self):
+        for path in ('web_client/scripts/test_festapp_webmail.mjs',
+                     'web/organizers-media/layout-scout.jpg', 'web_client/pnpm-lock.yaml'):
+            matches = selection.unit_owners(path, 'server-policy', CONTRACT)
+            self.assertTrue({'webmail-browser-desktop', 'webmail-browser-mobile'}.issubset(matches))
+        self.assertIn('webmail-contract', selection.unit_owners(
+            'supabase/functions/deno.lock', 'server-policy', CONTRACT))
+
+
 class MeasurementOwnershipTest(unittest.TestCase):
     def test_measurement_proofs_track_browser_and_generator_inputs_separately(self):
         node = 'web-measurement-contract'
         browser = 'web-measurement'
+        generators = 'web-measurement-source-contract'
         for expected, paths in (
             ({node, browser}, [
                 'assets/translations/cs.json', 'web_client/public/assets/translations/en.json',
                 'workers/form-measurement/src/worker.mjs', 'web_client/pnpm-lock.yaml',
                 'web_client/src/components/forms/form_measurement_runtime.js',
-                'web_client/public/embed.js', 'unclassified/shared-input',
+                'web_client/public/embed.js',
                 'web_client/vendor/venue-layout.tgz', 'web_client/pnpm-patches/example.patch',
                 'supabase/functions/_shared/communicationTone.ts', 'supabase/functions/_shared/numberFormatting.ts',
-                'automation/generate_authorization_projection.py',
+            ]),
+            ({node, browser, generators}, [
+                'unclassified/shared-input', 'web_client/src/services/authorization_capabilities.js',
+                'web_client/src/components/forms/form_measurement_limits.js',
             ]),
             ({node}, [
                 'web_client/tests/forms/form_measurement_contract.test.js',
                 'web_client/scripts/build_embed.mjs', 'web/index.html',
+            ]),
+            ({generators}, [
+                'automation/generate_authorization_projection.py',
+                'automation/authorization/context_capabilities.sql.in',
                 'automation/assemble-configuration-migration.py',
                 'lib/components/unit/unit_settings_fields.dart', 'database/functions/user_permissions/operation_rules.sql',
                 'supabase/migrations/new.sql', 'database/tests/canonical_mutation_source_parity_test.sql',
@@ -72,15 +110,17 @@ class MeasurementOwnershipTest(unittest.TestCase):
             for path in paths:
                 with self.subTest(path=path):
                     owners = selection.unit_owners(path, 'server-policy', CONTRACT)
-                    self.assertEqual(owners & {node, browser}, expected)
+                    self.assertEqual(owners & {node, browser, generators}, expected)
 
     def test_measurement_units_install_dependencies_without_requiring_each_others_execution(self):
         steps = CONTRACT['steps']
         browser = 'web-measurement'
         node = 'web-measurement-contract'
-        self.assertIn(node, steps[browser]['after'])
+        for unit in ('web-startup', node, browser):
+            self.assertEqual(steps[unit]['after'], ['web-install'])
+        self.assertEqual(steps['web-startup']['resources']['browser'], steps[browser]['resources']['browser'])
         for unit in (node, browser):
-            self.assertEqual(steps[unit]['requires'], ['web-install'])
+            self.assertEqual(steps[unit].get('requires', steps[unit]['after']), ['web-install'])
             self.assertEqual(selection.provisioning_flags([unit], CONTRACT)['browser'], unit == browser)
         self.assertIn('form_measurement*.test.js', steps[node]['script'])
         self.assertEqual(steps[browser]['script'].splitlines(), [
@@ -112,24 +152,61 @@ class HelpDependencyOwnershipTest(unittest.TestCase):
             self.assertEqual(selection.unit_owners(f'automation/release/help/{path}',
                                                   'wordpress-checkout-compatibility', CONTRACT), {'wordpress-cms'})
         for path, unit in (('en/ai-agents.html', 'mcp-auth-contract'), ('mcp-reference.json', 'mcp-api-contract')):
-            units = selection.unit_owners(f'automation/release/help/{path}', 'server-policy', CONTRACT)
+            units = selection.unit_owners(f'automation/release/help/{path}', 'backend-policy', CONTRACT)
             self.assertIn(unit, units)
-            self.assertIn('deploy-contract', units)
+            self.assertIn('deploy-contract', selection.unit_owners(f'automation/release/help/{path}',
+                                                                  'server-policy', CONTRACT))
 
 
 class CmsDependencyOwnershipTest(unittest.TestCase):
-    def test_combined_server_job_retains_independent_input_groups(self):
-        lane = 'server-policy'
-        job = CONTRACT['jobs'][lane]
-        groups = [unit for group in job['inputGroups'] for unit in group['steps']]
-        self.assertCountEqual(groups, job['steps'])
-        for path, expected in (
-            ('workers/image-worker/src/index.ts', {'image-install', 'image-policy', 'image-preflight', 'image-storage'}),
-            ('automation/release/software-version.conf', {'web-install', 'web-startup', 'renderer-install', 'deploy-contract'}),
-            ('tools/festapp/src/remote/config.mjs', {unit for unit in job['steps'] if unit.startswith('mcp-')}),
+    def test_server_and_backend_jobs_retain_independent_input_groups(self):
+        for lane in ('server-policy', 'backend-policy'):
+            job = CONTRACT['jobs'][lane]
+            groups = [unit for group in job['inputGroups'] for unit in group['steps']]
+            self.assertCountEqual(groups, job['steps'])
+        for lane, path, expected in (
+            ('backend-policy', 'workers/image-worker/src/index.ts',
+             {'image-install', 'image-policy', 'image-preflight', 'image-storage'}),
+            ('server-policy', 'automation/release/software-version.conf',
+             {'web-install', 'web-startup', 'renderer-install', 'deploy-contract'}),
+            ('backend-policy', 'tools/festapp/src/remote/config.mjs',
+             {unit for unit in CONTRACT['jobs']['backend-policy']['steps']
+              if unit.startswith('mcp-') and unit != 'mcp-web-contract'}),
         ):
             self.assertIn(lane, selection.owners(path, CONTRACT))
             self.assertEqual(selection.unit_owners(path, lane, CONTRACT), expected)
+
+    def test_mcp_web_edits_preserve_unrelated_backend_proofs(self):
+        lane = 'backend-policy'
+        for path in ('web_client/src/components/forms/waitlist_form.js',
+                     'web_client/tests/forms/waitlist_presentation.test.js'):
+            self.assertEqual(selection.unit_owners(path, lane, CONTRACT), {'mcp-web-contract'})
+        for path in ('web_client/pnpm-lock.yaml', 'web_client/src/theme_config.css',
+                     'web_client/src/components/users/connection_page_styles.js',
+                     'web_client/src/assets/fonts/fixture.woff2'):
+            required = {'mcp-auth-install', 'mcp-auth-contract', 'mcp-web-contract'}
+            self.assertTrue(required.issubset(selection.unit_owners(path, lane, CONTRACT)))
+        self.assertEqual(selection.unit_owners('web_client/tests/unregistered.test.js', lane, CONTRACT),
+                         set(CONTRACT['jobs'][lane]['steps']))
+
+    def test_consolidated_migration_checks_keep_input_ownership(self):
+        for lane, owner, name in (
+            ('database-regressions', 'seat-measurement', 'configuration'),
+            ('database-regressions', 'seat-measurement', 'form-measurement-consent'),
+            ('database-regressions', 'seat-measurement', 'form-measurement-consent-bridge'),
+            ('seat-checkout', 'seat-delivery', 'apple-ticket-wallet'),
+        ):
+            path = f'automation/assemble-{name}-migration.py'
+            command = f'python3 {path} --check'
+            with self.subTest(path=path):
+                executors = {unit for unit, row in CONTRACT['steps'].items() if command in row['script'].splitlines()}
+                self.assertEqual(executors, {owner})
+                self.assertIn(owner, selection.unit_owners(path, lane, CONTRACT))
+
+    def test_wallet_assembler_tracks_recipe_and_shared_migration_helpers(self):
+        for path in ('automation/migration_forward_owners.py', 'automation/migration-forward-owners.json',
+                     'automation/generate_canonical_source_contract.py', 'automation/apple-ticket-wallet-migration.json'):
+            self.assertIn('seat-delivery', selection.unit_owners(path, 'seat-checkout', CONTRACT))
 
     def test_mcp_source_does_not_invalidate_independent_sql_executors(self):
         independent={'seat-authorization','seat-payments','seat-orders','seat-delivery','seat-browser'}
@@ -161,7 +238,7 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
 
     def test_image_health_checker_has_only_actual_consumers(self):
         self.assertEqual(selection.owners('automation/verify_image_service.mjs',CONTRACT),
-                         {'server-policy'})
+                         {'server-policy', 'backend-policy'})
 
     def fingerprints(self, changed):
         import hashlib
@@ -307,14 +384,14 @@ class ScopedPolicyTest(unittest.TestCase):
 
     def test_independent_group_input_edit_preserves_sibling_proof(self):
         changed = copy.deepcopy(CONTRACT)
-        job = changed['jobs']['server-policy']
+        job = changed['jobs']['backend-policy']
         image = next(group for group in job['inputGroups'] if 'image-storage' in group['steps'])
         image['inputs'].append('automation/image-migration/example.txt')
         with selection.lookup(), patch.object(selection, 'tree', return_value=[]):
             self.assertEqual(selection.fingerprint(BASE,'server-policy',CONTRACT,'web-startup'),
                              selection.fingerprint(SHA,'server-policy',changed,'web-startup'))
-            self.assertNotEqual(selection.fingerprint(BASE,'server-policy',CONTRACT,'image-storage'),
-                                selection.fingerprint(SHA,'server-policy',changed,'image-storage'))
+            self.assertNotEqual(selection.fingerprint(BASE,'backend-policy',CONTRACT,'image-storage'),
+                                selection.fingerprint(SHA,'backend-policy',changed,'image-storage'))
 
     def test_raw_registry_is_projected_but_executable_ci_remains_trusted(self):
         def entries(sha):
@@ -333,14 +410,17 @@ class ScopedPolicyTest(unittest.TestCase):
 class InventoryPreflightTest(unittest.TestCase):
     def test_provisioning_follows_selected_executors(self):
         flags=selection.provisioning_flags
-        self.assertEqual(flags([],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=False,python_yaml=False))
-        self.assertEqual(flags(['ticket-edge'],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=True,python_yaml=False))
+        self.assertEqual(flags([],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=False,python_yaml=False,webmail_build=False))
+        self.assertEqual(flags(['ticket-edge'],CONTRACT),dict(flutter=False,sql=False,browser=False,go=False,deno=True,python_yaml=False,webmail_build=False))
         self.assertTrue(flags(['ticket-core'],CONTRACT)['flutter'])
+        self.assertEqual(flags(['ticket-rendering-install','ticket-rendering-client'],CONTRACT),
+                         dict(flutter=True,sql=False,browser=False,go=False,deno=False,python_yaml=False,webmail_build=False))
         self.assertTrue(flags(['image-storage'],CONTRACT)['python_yaml'])
+        self.assertTrue(flags(['webmail-build'],CONTRACT)['webmail_build'])
         self.assertTrue(flags(['mcp-edge-policy'],CONTRACT)['deno'])
         self.assertFalse(flags(['web-startup'],CONTRACT)['deno'])
-        self.assertEqual(flags(['seat-mcp-contracts-1'],CONTRACT),dict(flutter=False,sql=True,browser=False,go=False,deno=False,python_yaml=False))
-        self.assertEqual(flags(['seat-browser'],CONTRACT),dict(flutter=False,sql=True,browser=True,go=False,deno=False,python_yaml=False))
+        self.assertEqual(flags(['seat-mcp-contracts-1'],CONTRACT),dict(flutter=False,sql=True,browser=False,go=False,deno=False,python_yaml=False,webmail_build=False))
+        self.assertEqual(flags(['seat-browser'],CONTRACT),dict(flutter=False,sql=True,browser=True,go=False,deno=False,python_yaml=False,webmail_build=False))
         self.assertTrue(flags(['seat-mcp-contracts-2'],CONTRACT)['go'])
         with self.assertRaises(KeyError):flags(['unregistered-executor'],CONTRACT)
 
@@ -480,7 +560,7 @@ class ReusePolicyTest(unittest.TestCase):
     def setUp(self):
         import copy
         self.contract = copy.deepcopy(CONTRACT)
-        lane = self.contract['jobs']['server-policy']
+        lane = self.contract['jobs']['backend-policy']
         image_group = next(group for group in lane['inputGroups'] if 'image-storage' in group['steps'])
         lane['steps'] = image_group['steps'][:]
         lane['inputGroups'] = [image_group]
@@ -490,20 +570,20 @@ class ReusePolicyTest(unittest.TestCase):
                         event='push', status='completed', conclusion='success',
                         path='.github/workflows/image-upload-regressions.yml',
                         created_at=datetime.now(timezone.utc).isoformat(), html_url=URL)
-        self.job = dict(id=456, run_id=123, run_attempt=1, name='server-policy',
+        self.job = dict(id=456, run_id=123, run_attempt=1, name='backend-policy',
                         status='completed', conclusion='success', html_url=URL+'/job/456',
                         completed_at=datetime.now(timezone.utc).isoformat(),
                         steps=[dict(name='All lane tests executed', conclusion='success'),dict(name='Lane coverage verified',conclusion='success')])
         self.tools = dict(RUNNER_OS='Linux',RUNNER_ARCH='X64',ImageOS='ubuntu24',ImageVersion='fixture',
                           node='22.23.4',pnpm='11.24.0',python='fixture')
         self.receipt = dict(complete=True, dirty=False, inputsUnchanged=True,
-                            selectedJobs=['server-policy'],
+                            selectedJobs=['backend-policy'],
                             units={unit: {'status':'PASS','state':'executed','inputSha256':'same-inputs'} for unit in lane['steps']},
                             execution=dict(schemaVersion=2,state='executed',repositoryId=7,runId=123,
-                                attempt=1,jobId=456,lane='server-policy',event='push',workflow=self.run['path'],
+                                attempt=1,jobId=456,lane='backend-policy',event='push',workflow=self.run['path'],
                                 definition='trusted',checkoutSha=BASE,tree='tested-tree',toolchain=self.tools,
                                 inputSha256='same-inputs',inventory=CONTRACT['knownTestInputs']))
-        self.artifact = dict(id=99,name='ci-server-policy-1',expired=False,
+        self.artifact = dict(id=99,name='ci-backend-policy-1',expired=False,
                              workflow_run=dict(id=123,repository_id=7,head_repository_id=7,head_sha=BASE))
         self.missing = False
         self.corrupt = False
@@ -567,13 +647,13 @@ class ReusePolicyTest(unittest.TestCase):
              patch.object(selection,'toolchain',return_value=self.tools), \
              patch.object(selection,'api',side_effect=api), \
              patch.object(selection,'command',return_value=payload+(b'changed' if self.corrupt else b'')):
-            result=selection.decide('server-policy',event,None,'refs/heads/main',SHA,
+            result=selection.decide('backend-policy',event,None,'refs/heads/main',SHA,
                                     'fixture/repo',self.contract,self.contract,pr_head_sha=pr_head_sha)
             if consume:
                 if before_consume:
                     before_consume()
-                result.update(schemaVersion=2,sha=SHA,lane='server-policy',definition='trusted')
-                with selection.lookup():selection.verify_plan(result,'server-policy',SHA,'fixture/repo',self.contract)
+                result.update(schemaVersion=2,sha=SHA,lane='backend-policy',definition='trusted')
+                with selection.lookup():selection.verify_plan(result,'backend-policy',SHA,'fixture/repo',self.contract)
             return result
 
     def test_direct_executed_receipt_and_identical_inputs(self):
@@ -606,9 +686,9 @@ class ReusePolicyTest(unittest.TestCase):
         import hashlib
         def digest(sha,lane,policy,unit=None):
             return hashlib.sha256(selection.policy_inputs(lane,policy,unit)).hexdigest()
-        self.receipt['execution']['inputSha256']=digest(BASE,'server-policy',self.original_contract)
+        self.receipt['execution']['inputSha256']=digest(BASE,'backend-policy',self.original_contract)
         for name,row in self.receipt['units'].items():
-            row['inputSha256']=digest(BASE,'server-policy',self.original_contract,name)
+            row['inputSha256']=digest(BASE,'backend-policy',self.original_contract,name)
         self.contract['steps']['image-policy']['script']+='\nnew meaningful test'
         result=self.evaluate(fingerprint=digest,consume=True)
         self.assertIn('image-policy',result['execute'])
@@ -641,7 +721,7 @@ class ReusePolicyTest(unittest.TestCase):
                         updated_at=(now-timedelta(days=45)).isoformat(), run_attempt=2)
         self.job.update(completed_at=(now-timedelta(days=45)).isoformat(), run_attempt=2)
         self.receipt['execution']['attempt'] = 2
-        self.artifact['name'] = 'ci-server-policy-2'
+        self.artifact['name'] = 'ci-backend-policy-2'
         self.assertFalse(self.evaluate(consume=True)['run'])
         self.job['completed_at'] = (now-timedelta(days=91)).isoformat()
         self.assertTrue(self.evaluate()['run'])
@@ -800,7 +880,7 @@ class ReusePolicyTest(unittest.TestCase):
         for error in [OSError('offline'),ValueError('bad JSON'),KeyError('missing'),
                       subprocess.CalledProcessError(1,['gh','api'])]:
             with patch.object(selection,'reusable',side_effect=error):
-                self.assertTrue(selection.decide('server-policy','push',None,'refs/heads/main',SHA,
+                self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
 
     def test_mixed_coverage_consumes_only_direct_unit_proofs(self):
@@ -811,7 +891,7 @@ class ReusePolicyTest(unittest.TestCase):
             return 'changed' if sha==SHA and unit=='image-storage' else 'same-inputs'
         result=self.evaluate(fingerprint=digest,consume=True)
         self.assertEqual(result['execute'],['image-storage'])
-        self.assertEqual(set(result['reuse']),set(self.contract['jobs']['server-policy']['steps'])-{'image-storage'})
+        self.assertEqual(set(result['reuse']),set(self.contract['jobs']['backend-policy']['steps'])-{'image-storage'})
 
     def test_check_order_is_not_an_unnecessary_runtime_dependency(self):
         import copy
@@ -829,7 +909,7 @@ class ReusePolicyTest(unittest.TestCase):
         result['reuse']['image-install']=baseline['reuse']['image-install']
         with patch.object(selection,'definition',return_value='trusted'):
             with self.assertRaisesRegex(ValueError,'Missing execution dependency'):
-                selection.verify_plan(result,'server-policy',SHA,'fixture/repo',self.contract)
+                selection.verify_plan(result,'backend-policy',SHA,'fixture/repo',self.contract)
 
     def test_budget_expiry_keeps_verified_units_and_executes_changed_remainder(self):
         self.contract['steps']['image-storage']['after']=[]
@@ -847,13 +927,13 @@ class ReusePolicyTest(unittest.TestCase):
 
     def test_budget_never_admits_a_unit_whose_verification_did_not_finish(self):
         for policy in (self.contract,self.original_contract):
-            for unit in policy['jobs']['server-policy']['steps']:policy['steps'][unit]['after']=[]
+            for unit in policy['jobs']['backend-policy']['steps']:policy['steps'][unit]['after']=[]
         result=self.evaluate(expire_unit='image-policy',consume=True)
         self.assertEqual(set(result['reuse']),{'image-install'})
         self.assertEqual(set(result['execute']),{'image-policy','image-preflight','image-storage'})
         result=self.evaluate(expire_endpoint='actions/runs/123',consume=True)
         self.assertFalse(result['reuse'])
-        self.assertEqual(set(result['execute']),set(self.contract['jobs']['server-policy']['steps']))
+        self.assertEqual(set(result['execute']),set(self.contract['jobs']['backend-policy']['steps']))
 
     def test_mixed_receipt_cannot_refresh_a_reused_units_origin(self):
         self.receipt['units']['image-storage']['state']='reused'
@@ -897,27 +977,27 @@ class ReusePolicyTest(unittest.TestCase):
 
             with patch.object(selection, 'job_for', side_effect=lambda *_: read(self.job)), \
                  patch.object(selection, 'read_artifact', side_effect=lambda *_: read((self.receipt, 'artifact'))):
-                self.assertEqual(selection.read_latest_origin('fixture/repo', self.run, 'server-policy'),
+                self.assertEqual(selection.read_latest_origin('fixture/repo', self.run, 'backend-policy'),
                                  (self.job, self.receipt, 'artifact'))
 
     def test_plan_requires_complete_disjoint_coverage_and_dependency_closure(self):
-        units=self.contract['jobs']['server-policy']['steps']
-        plan=dict(schemaVersion=2,sha=SHA,lane='server-policy',definition='trusted',execute=units,reuse={})
+        units=self.contract['jobs']['backend-policy']['steps']
+        plan=dict(schemaVersion=2,sha=SHA,lane='backend-policy',definition='trusted',execute=units,reuse={})
         import copy
         with patch.object(selection,'definition',return_value='trusted'):
-            selection.verify_plan(plan,'server-policy',SHA,'fixture/repo',self.contract)
+            selection.verify_plan(plan,'backend-policy',SHA,'fixture/repo',self.contract)
             for field,value in [('execute',[]),('execute',[units[-1]]),('sha',BASE),('schemaVersion',1),('lane','other')]:
                 changed=copy.deepcopy(plan);changed[field]=value
-                with self.assertRaises(ValueError):selection.verify_plan(changed,'server-policy',SHA,'fixture/repo',self.contract)
+                with self.assertRaises(ValueError):selection.verify_plan(changed,'backend-policy',SHA,'fixture/repo',self.contract)
 
     def test_manual_review_transition_and_merge_queue_execute(self):
         with patch.object(selection,'reusable') as reuse:
             for event,action,ref in [('pull_request','ready_for_review','refs/pull/1/merge'),
                                      ('workflow_dispatch',None,'refs/heads/main'),
                                      ('merge_group',None,'refs/heads/queue')]:
-                self.assertTrue(selection.decide('server-policy',event,action,ref,SHA,
+                self.assertTrue(selection.decide('backend-policy',event,action,ref,SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
-            self.assertTrue(selection.decide('server-policy','push',None,'refs/heads/main',SHA,
+            self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
                                             'fixture/repo',CONTRACT,CONTRACT,attempt=2)['run'])
             reuse.assert_not_called()
 

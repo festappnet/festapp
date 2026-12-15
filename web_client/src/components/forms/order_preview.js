@@ -186,7 +186,12 @@ export class OrderPreview {
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-labelledby', 'order-preview-title');
         if (!isEmbed()) dialog.setAttribute('aria-modal', 'true');
-        if (data.paged) {
+        const isWaitlistConfirmation = dialog.classList.contains('waitlist-confirmation');
+        if (isWaitlistConfirmation) {
+            dialog.setAttribute('aria-describedby', 'waitlist-confirmation-explanation');
+            if (isEmbed()) revealEmbedStep(dialog);
+            backBtn.focus({preventScroll: true});
+        } else if (data.paged) {
             const heading = overlay.querySelector('#order-preview-title');
             heading.focus({preventScroll: true});
             if (isEmbed()) revealEmbedStep(heading);
@@ -281,7 +286,7 @@ export class OrderPreview {
         // Auto-Scroll to Bottom (User Request)
         // Ensure the body (scrollable area) is scrolled to show tickets/total/submit
         // "scrolling can be bit slower" -> Custom JS animation required as 'smooth' is browser-fixed.
-        if (!isEmbed()) setTimeout(() => {
+        if (!isEmbed() && !isWaitlistConfirmation) setTimeout(() => {
              if (body && !isClosing && overlay.isConnected) {
                  if (!data.paged) OrderPreview._animateScrollToBottom(body, 700); // 700ms duration (User Request)
              }
@@ -572,6 +577,9 @@ export class OrderPreview {
     static _render(data) {
         // Determine labels
         const isWaitlist = data.registrationMode === 'waitlist';
+        if (isWaitlist && data.presentation?.submitLabel) {
+            return OrderPreview._renderWaitlistConfirmation(data.presentation, data.tone);
+        }
         const itemLabel = isWaitlist ? WaitlistStrings.text((data.ticketCount ?? data.tickets.length) === 1 ? 'yourRegistration' : 'person', data.tone) : OrderItemStrings.text('FeatureOrders.ticket', { hasTickets: data.hasTickets });
 
         // Header
@@ -594,9 +602,6 @@ export class OrderPreview {
         }
         if (isWaitlist) html += `<p class="waitlist-intro preview-section">${data.presentation?.explanation || WaitlistStrings.text('explanation', data.tone)}</p>`;
 
-        if (data.presentation?.people) {
-            html += `<div class="preview-section">${data.presentation.people.map(name => htmlText`${name}`).join('<br>')}</div>`;
-        }
         // Personal Info
         if (data.personalInfo.length > 0) {
             html += `<div class="preview-section">`;
@@ -725,5 +730,32 @@ export class OrderPreview {
 
         html += `</div>`; // Close Content
         return html;
+    }
+
+    static _renderWaitlistConfirmation({ title, submitLabel, occasionTitle, orderSymbol, explanation, people = [] }, tone) {
+        const peopleList = people.map(name => htmlText`<li>${name}</li>`).join('');
+        const context = occasionTitle || orderSymbol || peopleList
+            ? `<div class="waitlist-confirmation-context">
+                ${occasionTitle ? htmlText`<strong>${occasionTitle}</strong>` : ''}
+                ${peopleList ? `<ul>${peopleList}</ul>` : ''}
+                ${orderSymbol ? htmlText`<p>${WaitlistStrings.text('registrationSymbol', tone)}: <span>${orderSymbol}</span></p>` : ''}
+            </div>`
+            : '';
+
+        return `<div class="order-preview-content waitlist-confirmation">
+            <div class="order-preview-handle-bar"><div class="order-preview-handle"></div></div>
+            <div class="order-preview-header">
+                <h2 id="order-preview-title" tabindex="-1">${htmlText`${title || submitLabel}`}</h2>
+                <button type="button" class="btn-close-preview"></button>
+            </div>
+            <div class="order-preview-body" tabindex="0" role="region" aria-labelledby="order-preview-title">
+                ${htmlText`<p id="waitlist-confirmation-explanation">${explanation}</p>`}
+                ${context}
+            </div>
+            <div class="preview-actions">
+                ${htmlText`<button type="button" class="btn-back-to-form">${CommonStrings.cancel}</button>`}
+                ${htmlText`<button type="button" class="btn-submit-order">${submitLabel}</button>`}
+            </div>
+        </div>`;
     }
 }

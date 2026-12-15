@@ -366,6 +366,13 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
       rightY -= (paymentLineHeight + 1);
   }
 
+  if (data.calculation.discountForDisplay) {
+    for (const line of wrapText(data.calculation.discountForDisplay, font, regularFontSize, paymentBlockWidth)) {
+      page.drawText(line, { x: paymentBlockX, y: rightY, font, size: regularFontSize, color: colorDataText });
+      rightY -= paymentLineHeight;
+    }
+  }
+
   page.drawText("Celkem:", { x: paymentBlockX, y: rightY, font: boldFont, size: regularFontSize, color: colorDataText });
   const totalPriceString = data.calculation.totalPriceForDisplay || '';
   page.drawText(totalPriceString, { x: paymentValueX, y: rightY, font: boldFont, size: regularFontSize + 1, color: colorBlack });
@@ -491,7 +498,13 @@ Deno.serve(async (req: Request) => {
 
     const limits=documentLimits(rpcData);
     boundDocumentInput(rpcData,limits.inputBytes);
-    const { order: rpcOrder, occasion, form_fields, payment_info } = rpcData.data;
+    const { order: rpcOrder, occasion, form_fields, payment_info, agreement_discount } = rpcData.data;
+    const features: unknown = occasion?.features;
+    const contractFeature = Array.isArray(features)
+        ? features.find((feature) => feature?.code === 'contract' && feature.is_enabled === true)
+        : null;
+    if (!contractFeature) throw new AuthError('Agreement feature is disabled', 403);
+
 
     const { data: externalServices, error: externalServicesError } =
       await supabaseAdmin.rpc("get_external_services", { p_order_id: orderId });
@@ -524,18 +537,14 @@ Deno.serve(async (req: Request) => {
     const occasionDescription = occasion?.description || '';
     const transportMatch = occasionDescription.match(/Doprava (.*?)\./);
 
-    const contractFeatureRaw = occasion?.features?.find((f:any) => f.code === 'contract');
-    // Only use the feature data if it is explicitly enabled
-    const contractFeature = contractFeatureRaw?.is_enabled ? contractFeatureRaw : null;
-
     const tourInfoData = {
-        tourDate: contractFeature?.tour_date || `${formatDate(occasion?.start_time)} - ${formatDate(occasion?.end_time)}`,
-        transport: contractFeature?.transport || transportMatch?.[1] || "Bude upřesněno",
-        departurePoint: contractFeature?.departure_point || "Podle domluvy",
-        notes: contractFeature?.notes || "",
-        tourName: contractFeature?.tour_name || occasion?.title || 'N/A',
-        placeOfStay: contractFeature?.place_of_stay || "Medjugorje",
-        nights: contractFeature?.number_of_days || nights,
+        tourDate: contractFeature.tour_date || `${formatDate(occasion?.start_time)} - ${formatDate(occasion?.end_time)}`,
+        transport: contractFeature.transport || transportMatch?.[1] || "Bude upřesněno",
+        departurePoint: contractFeature.departure_point || "Podle domluvy",
+        notes: contractFeature.notes || "",
+        tourName: contractFeature.tour_name || occasion?.title || 'N/A',
+        placeOfStay: contractFeature.place_of_stay || "Medjugorje",
+        nights: contractFeature.number_of_days || nights,
     };
 
     const depositFeatureRaw = occasion?.features?.find((f: any) => f.code === 'deposit');
@@ -624,7 +633,7 @@ Deno.serve(async (req: Request) => {
         };
     });
 
-    const orderAmount = payment_info?.amount != null ? Number(payment_info.amount) : 0;
+    const orderAmount = Number(payment_info?.amount ?? (agreement_discount ? rpcOrder.price : 0));
     const depositAmount = payment_info?.deposit_amount != null ? Number(payment_info.deposit_amount) : 0;
     const orderCurrency = payment_info?.currency_code || rpcOrder?.currency_code || 'Kč';
     // In virtual mode the "doplatek" is purely visual (rendered as a sub-line under each
@@ -645,8 +654,14 @@ Deno.serve(async (req: Request) => {
         }
     }
 
-    const totalPriceDisplay = orderAmount > 0
-        ? `${formatDisplayNumber(orderAmount, 'cs-CZ')} ${orderCurrency}`
+    const discountRate = agreement_discount?.basis_points != null
+        ? ` (${formatDisplayNumber(agreement_discount.basis_points / 100, 'cs-CZ')} %)`
+        : '';
+    const discountForDisplay = agreement_discount
+        ? `Zahrnutá sleva${discountRate}: −${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`
+        : '';
+    const totalPriceDisplay = orderAmount > 0 || agreement_discount
+        ? pdfFormatAmount(orderAmount, orderCurrency)
         : 'N/A';
 
     // Format per-currency meta surcharge sums for the PDF.
@@ -659,7 +674,7 @@ Deno.serve(async (req: Request) => {
         zaloha: {
             castka: isDepositPayment
                 ? `${formatDisplayNumber(depositAmount, 'cs-CZ')} ${orderCurrency}`
-                : (orderAmount > 0 ? `${formatDisplayNumber(orderAmount, 'cs-CZ')} ${orderCurrency}` : 'Dle pokynů'),
+                : (orderAmount > 0 || agreement_discount ? totalPriceDisplay : 'Dle pokynů'),
             uhraditDo: formatDate(payment_info?.deadline),
         },
         doplatek: {
@@ -668,6 +683,7 @@ Deno.serve(async (req: Request) => {
             uhraditDo: doplatekUhraditDo || 'Dle pokynů',
         },
         isDepositPayment,
+        discountForDisplay,
         totalPriceForDisplay: totalPriceDisplay,
         metaSurchargeSumLines,
     };
@@ -679,7 +695,7 @@ Deno.serve(async (req: Request) => {
         tourInfo: tourInfoData,
         client: clientData,
         calculation: calculationData,
-        paymentClause: contractFeature?.payment_info || agreementConfig.paymentClause,
+        paymentClause: contractFeature.payment_info || agreementConfig.paymentClause,
         termsClause: agreementConfig.termsClause,
         signatureDate: '',
     };

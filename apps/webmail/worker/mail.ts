@@ -36,7 +36,7 @@ export function senderDisplayName(name?: string) {
   return clean ? Array.from(clean).slice(0, 160).join('').trimEnd() : undefined;
 }
 
-export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recipient: string) {
+export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recipient: string, deliveryId?: string) {
   const mime = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 128 * 1024 });
   const attachments = await Promise.all(mime.attachments.map(async (attachment) => {
     if (!(attachment.content instanceof ArrayBuffer)) throw new Error('Invalid attachment payload');
@@ -67,7 +67,7 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
   const timestamp = mime.date ? Date.parse(mime.date) : NaN;
   // Use message content and addressing, excluding mutable transport headers.
   const identity = await digest(JSON.stringify({ envelopeFrom, ...headers, date: mime.date,
-    nonce: !headers.messageId && !mime.date ? crypto.randomUUID() : null,
+    nonce: !headers.messageId && !mime.date ? deliveryId ?? crypto.randomUUID() : null,
     attachments: attachments.map(({ name, cid, digest }) => ({ name, cid, digest })) }));
   // The legacy matching key keeps only the last ID. Only a single parent
   // qualifies for RFC 5322 section 3.6.4 fallback. Keep this outside the digest.

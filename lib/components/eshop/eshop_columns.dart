@@ -38,7 +38,6 @@ import 'package:fstapp/components/eshop/views/products_dialog.dart';
 import 'package:fstapp/components/eshop/views/transactions_dialog.dart';
 import 'package:fstapp/components/forms/widgets_view/form_helper.dart';
 import 'package:fstapp/components/eshop/db_tickets.dart';
-import 'package:fstapp/components/eshop/db_orders.dart';
 import 'package:fstapp/services/dialog_helper.dart';
 import 'package:fstapp/services/toast_helper.dart';
 import 'package:trina_grid/trina_grid.dart';
@@ -49,9 +48,9 @@ import 'views/inventory_inclusion_renderer.dart';
 import 'models/orders_history_model.dart';
 import 'orders_strings.dart';
 import 'views/order_history_dialog.dart';
+import 'views/order_agreement_download_button.dart';
 import 'views/order_state_display.dart';
 import 'views/order_state_cell.dart';
-import 'package:fstapp/components/features/features_strings.dart';
 import 'views/payment_operation_flow.dart';
 import 'payment_operation_strings.dart';
 
@@ -850,56 +849,27 @@ class EshopColumns {
             },
           ),
         ],
-        EshopColumnIds.ORDER_CONTRACT_DOWNLOAD: (Map<String, dynamic> data) => [
-              TrinaColumn(
-                title: "",
-                field: EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
-                type: TrinaColumnType.text(),
-                readOnly: true,
-                enableEditingMode: false,
-                width: 60,
-                renderer: (rendererContext) {
-                  return IconButton(
-                    icon: const Icon(Icons.download),
-                    tooltip: FeaturesStrings.downloadContract,
-                    onPressed: () async {
-                      final orderId = rendererContext
-                          .row.cells[EshopColumnIds.ORDER_ID]!.value as int;
-                      final orderSymbol = rendererContext
-                              .row.cells[EshopColumnIds.ORDER_SYMBOL]?.value ??
-                          "";
-
-                      final customerName = rendererContext
-                              .row.cells[EshopColumnIds.ORDER_DATA]?.value
-                              ?.toString() ??
-                          "";
-
-                      String dialogTitle = FeaturesStrings.generatingContract;
-                      if (customerName.isNotEmpty) {
-                        dialogTitle =
-                            FeaturesStrings.generatingContractFor(customerName);
-                      }
-
-                      final pdfBytes = await DialogHelper
-                          .showFutureProgressDialog<Uint8List?>(
-                        context: context,
-                        title: dialogTitle,
-                        futureCallback: () =>
-                            DbOrders.downloadContractPdf(orderId),
-                      );
-
-                      if (pdfBytes != null) {
-                        await FileSaver.instance.saveFile(
-                          name: "contract_$orderSymbol",
-                          bytes: pdfBytes,
-                          mimeType: MimeType.pdf,
-                        );
-                      }
-                    },
-                  );
-                },
-              ),
-            ],
+        EshopColumnIds.ORDER_CONTRACT_DOWNLOAD: [
+          TrinaColumn(
+            title: '',
+            field: EshopColumnIds.ORDER_CONTRACT_DOWNLOAD,
+            type: TrinaColumnType.text(),
+            readOnly: true,
+            enableEditingMode: false,
+            enableSorting: false,
+            width: 60,
+            renderer: (rendererContext) {
+              final cells = rendererContext.row.cells;
+              final orderId = cells[EshopColumnIds.ORDER_ID]!.value as int;
+              return OrderAgreementDownloadButton(
+                key: ValueKey(orderId),
+                orderId: orderId,
+                orderSymbol:
+                    cells[EshopColumnIds.ORDER_SYMBOL]?.value?.toString(),
+              );
+            },
+          ),
+        ],
         EshopColumnIds.ORDER_TRANSACTIONS: (Map<String, dynamic> data) => [
               TrinaColumn(
                 enableAutoEditing: false,

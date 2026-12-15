@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';
 import {JSDOM, CookieJar} from 'jsdom';
+import {controlConsentPoll, flushConsentMessages} from '../support/consent_link_poll.js';
 import {installHostConsentLink} from '../../src/embed/host_consent_link.js';
 import {createComplianzSource} from '../../src/embed/host_complianz.js';
 import {complianzFixture, complianzConfig, consentRevision} from '../support/complianz_fixture.js';
@@ -78,11 +79,12 @@ const basePolicy = () => ({enabled:true, organization_allowed:true, runtime_supp
 function website() {
  const dom = new JSDOM('<a data-festapp-consent-link target="_blank" href="https://tickets.example/form/test">Koupit</a>', {url:HOST,runScripts:'outside-only'});
  const win = dom.window;
+ const poll = controlConsentPoll(win);
  const cmp = complianzFixture(win);
  const registry = createConsentSourceRegistry();
  const disconnect = registry.connect(createComplianzSource(win, complianzConfig));
  const stop = installHostConsentLink(win, PRODUCT, registry);
- return {win, choose:cmp.choose, registry, requests:[], sent:[], closed:false, close() { stop(); disconnect(); win.close(); }};
+ return {win, poll, choose:cmp.choose, registry, requests:[], sent:[], closed:false, close() { stop(); disconnect(); win.close(); }};
 }
 function transportLog() {
  const log = {activations:[], stops:0, updates:[], renews:[]};
@@ -102,7 +104,7 @@ function linkedForm(site, {jar = new CookieJar(), policy = basePolicy(), opener 
   {url:PRODUCT + '/form/test', referrer:HOST + '/event', cookieJar:jar, runScripts:'outside-only', pretendToBeVisual:true});
  const win = dom.window, grants = [];
  win.structuredClone=structuredClone;
- const form = {win, grants, policy, closed:false};
+ const form = {win, grants, policy, closed:false, poll:controlConsentPoll(win)};
  const clone = data => JSON.parse(JSON.stringify(data));
  const hostProxy = {get closed() { return site.closed; }, postMessage(data, origin) {
   if (origin !== HOST || site.closed) return;
@@ -183,7 +185,7 @@ for (const [name, change] of Object.entries(changes)) test(`Complianz link: ${na
   assert.equal(site.requests.filter(m => m.type === 'request').length, requests, 'no new request to the website');
   assert.ok(site.requests.some(m => m.type === 'detach'), 'the old channel is detached');
   // The website choice changes again; the new scope stays local.
-  site.choose(none); site.choose(both); await settle(1200);
+  site.choose(none); site.choose(both); await site.poll();
   assert.deepEqual(form.consent(), none);
   assert.equal(form.win.document.cookie, '');
  } finally { form.close(); site.close(); }
@@ -209,7 +211,7 @@ test('Complianz link: replayed and out-of-order host messages cannot restore an 
  try {
   await ready(form);
   const granted = site.sent.find(m => m.type === 'response' && m.choice.analytics);
-  site.choose(none); await settle(1200);
+  site.choose(none); await site.poll();
   assert.deepEqual(form.consent(), none);
   form.deliver(granted); form.deliver({...granted}); await settle();
   assert.deepEqual(form.consent(), none, 'an old sequence is inert');
@@ -230,7 +232,7 @@ test('Complianz link: absolute lease deadline revokes after a suspended timer, a
   form.win.Date.now = () => realNow() + skew;
   await form.session.refresh(); await settle(60);
   assert.equal(form.session.permitted(), false, 'policy renewal cannot extend an expired source lease');
-  form.deliver(site.sent.at(-1)); await settle(1100);
+  form.deliver(site.sent.at(-1)); await flushConsentMessages();
   assert.deepEqual(form.consent(), none);
   assert.ok(form.notice(), 'expiry restores the local notice');
  } finally { form.win.Date.now = realNow; form.close(); site.close(); }
@@ -245,9 +247,9 @@ test('Complianz link: a local choice in another tab wins over later website upda
   assert.deepEqual(a.consent(), both);
   b = linkedForm(site, {jar, opener:false}); await ready(b);
   b.win.document.querySelector('.cn-decline').click(); await settle();
-  site.choose({marketing:false}); await settle(1200);
+  site.choose({marketing:false}); await site.poll();
   assert.deepEqual(a.consent(), none, 'the newer local decline is adopted');
-  site.choose(both); await settle(1200);
+  site.choose(both); await site.poll();
   assert.deepEqual(a.consent(), none, 'the website no longer controls this visit');
  } finally { a.close(); b?.close(); site.close(); }
 });
@@ -260,7 +262,7 @@ test('Complianz link: a website change during open settings never re-enables a s
   form.fab().click(); await settle();
   form.win.document.querySelector('#service-item-analytics').click(); await settle();
   assert.deepEqual(form.consent(), {analytics:false, marketing:true}, 'a draft refusal applies immediately');
-  site.choose({marketing:false}); await settle(1200);
+  site.choose({marketing:false}); await site.poll();
   assert.deepEqual(form.consent(), none, 'the website narrows marketing; the draft keeps analytics off');
   assert.equal(form.win.document.cookie, '');
  } finally { form.close(); site.close(); }
@@ -286,7 +288,7 @@ test('Complianz link: closing the website ends the import within a second', asyn
  const form = linkedForm(site);
  try {
   await ready(form);
-  site.closed = true; await settle(1200);
+  site.closed = true; await form.poll();
   assert.deepEqual(form.consent(), none); assert.ok(form.notice());
  } finally { form.close(); site.close(); }
 });
@@ -297,7 +299,7 @@ test('Complianz link: a website revoke followed by a reload ends the import and 
  const form = linkedForm(site);
  try {
   await ready(form);
-  site.choose(none); await settle(1200);
+  site.choose(none); await site.poll();
   assert.deepEqual(form.consent(), none); assert.equal(form.notice(), false);
   // Browsers report another source for messages posted by an unloading page.
   site.unloading = true; site.win.dispatchEvent(new site.win.Event('pagehide')); await settle(100);
@@ -498,7 +500,8 @@ for(const end of ['expired','detached','closed','withdrawn','unknown','scope-cha
    form.win.dispatchEvent(new form.win.Event('pageshow'));
    form.win.Date.now=original;
   }
-  await settle(end==='closed'?1100:80);
+  if(end==='closed')await form.poll();
+  else await settle(80);
   if(end==='scope-changed'){
    let releasePolicy;
    const freshPolicy=new Promise(resolve=>{releasePolicy=()=>resolve(form.policy);});

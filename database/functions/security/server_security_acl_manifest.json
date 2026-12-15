@@ -4230,6 +4230,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_inbound_receipts(text[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_workspace_target(bigint,text)": {
       "anon": false,
       "authenticated": false,
@@ -4358,6 +4363,7 @@
     "database/functions/webmail/delivery.sql",
     "database/functions/webmail/rpc.sql",
     "database/functions/webmail/storage.sql",
+    "database/functions/webmail/inbound_receipts.sql",
     "database/functions/webmail/transport.sql",
     "database/functions/webmail/workspace.sql"
   ],

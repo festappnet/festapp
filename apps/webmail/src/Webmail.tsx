@@ -642,7 +642,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
   const noticeSender = preferredNoticeSender ? mailboxes.find((item) => item.sendAs.includes(preferredNoticeSender))
     : canSend ? mailbox : mailboxes.find((item) => item.sendAs.length);
 
-  return <div className="desk">
+  return <div className="desk" data-embedded={mobileFestapp() ? '' : undefined}>
     <header className="topbar" inert={modalCompose || undefined}>
       {canSavePosition ? <button type="button" className="brand-home" title={m.folderInbox()} onClick={() => navigateFolder('inbox')}>
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
@@ -898,7 +898,7 @@ function MailSession() {
   }, []);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
-  const brand = connection?.tenant?.brandName || m.brand();
+  const brand = connection?.tenant?.brandName || document.querySelector('title[data-mail-brand]')?.getAttribute('data-mail-brand') || m.brand();
   useEffect(() => { document.title = brand; }, [brand]);
   useLayoutEffect(() => {
     const root = document.documentElement;

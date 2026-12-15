@@ -15,11 +15,14 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>15
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>16
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_inbound_receipts(text[])','EXECUTE') OR
+    has_function_privilege('anon','public.webmail_inbound_receipts(text[])','EXECUTE') OR
+    has_table_privilege('service_role','mail.webmail_inbound_receipts','SELECT') OR
     has_function_privilege('authenticated','public.webmail_thread_participants_internal(uuid,uuid,uuid)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
