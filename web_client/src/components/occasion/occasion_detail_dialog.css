@@ -1,0 +1,44 @@
+.occasion-detail-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.occasion-detail-reserve {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 20px;
+    border: 1px solid color-mix(in srgb, var(--primary-color) 45%, transparent);
+    border-radius: 999px;
+    background: var(--reserve-surface, color-mix(in srgb, var(--primary-color) 18%, var(--card-bg)));
+    color: var(--reserve-text, color-mix(in srgb, var(--primary-color) 65%, var(--text-color)));
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.occasion-detail-reserve:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.occasion-detail-reserve:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+}
+
+.occasion-detail-reserve-arrow {
+    flex: none;
+    font-family: system-ui, sans-serif;
+    font-size: 1.15em;
+    line-height: 1;
+}
+
+@media (max-width: 520px) {
+    .occasion-detail-reserve {
+        width: 100%;
+    }
+}

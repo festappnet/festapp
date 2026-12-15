@@ -1,3 +1,4 @@
+import './occasion_detail_dialog.css';
 import { LocalizationService } from '../../services/localization_service.js';
 import { RouterService } from '../../services/router_service.js';
 import { ThemeService } from '../../services/theme_service.js';
@@ -107,7 +108,12 @@ export class OccasionDetailDialog {
                         ${renderRichHtml(description)}
                     </div>
                     
-                    <button class="btn btn-primary btn-reserve" style="width: 100%; padding: 12px;">${reserveTitle}</button>
+                    <div class="occasion-detail-actions">
+                        <button type="button" class="occasion-detail-reserve">
+                            <span>${reserveTitle}</span>
+                            <span class="occasion-detail-reserve-arrow" aria-hidden="true">→</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         `.toString();
@@ -116,12 +122,12 @@ export class OccasionDetailDialog {
 
         // Bind Events
         const closeBtn = overlay.querySelector('.close-btn');
-        const reserveBtn = overlay.querySelector('.btn-reserve');
+        const reserveBtn = overlay.querySelector('.occasion-detail-reserve');
         const color = String(formFeature?.primaryColor || '').trim().replace(/^#/, '');
         if (/^(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) {
-            reserveBtn.style.setProperty('background-color', '#' + color, 'important');
-            reserveBtn.style.setProperty('color', ThemeService.getBestTextColor('#' + color), 'important');
-            reserveBtn.style.border = 'none';
+            const customColor = '#' + color;
+            reserveBtn.style.setProperty('--reserve-surface', customColor);
+            reserveBtn.style.setProperty('--reserve-text', ThemeService.getBestTextColor(customColor));
         }
 
         const onKeyDown = (e) => {
