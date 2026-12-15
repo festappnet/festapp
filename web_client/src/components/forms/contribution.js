@@ -172,9 +172,13 @@ export function buildContribution(field, session, onInteraction) {
         const active = !invalid && amount > 0
             ? offered.find(option => option.amount === amount && (!exactChoice || option.rate === chosenLevel))
             : null;
-        const note = active && settings.impact && Object.hasOwn(settings.impact, active.rate)
-            ? settings.impact[active.rate]
-            : '';
+        const impactLevel = !invalid && amount > 0 && settings.impact
+            ? settings.presets.findLast(level => {
+                const threshold = amountFor(level);
+                return Object.hasOwn(settings.impact, level) && threshold > 0 && threshold <= amount;
+            })
+            : undefined;
+        const note = impactLevel === undefined ? '' : settings.impact[impactLevel];
         if (impact.textContent !== note) impact.textContent = note;
         impact.hidden = !note;
         for (const button of choices.children) {

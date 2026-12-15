@@ -482,10 +482,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               ),
               validator: (_) => defaultError,
             ),
-          if (showPresets && validLevels)
+          if (validLevels && (showPresets || impact.isNotEmpty))
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               title: Text(FormStrings.contributionImpact),
+              subtitle: Text(FormStrings.contributionImpactHint),
               maintainState: true,
               key: ValueKey(basis),
               initiallyExpanded: impact.isNotEmpty,
@@ -495,7 +496,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     key: ValueKey(level),
                     initialValue: impact[level],
                     decoration: InputDecoration(
-                      labelText: '${formatDisplayNumber(level)} $suffix',
+                      labelText: FormStrings.contributionImpactFrom(
+                        '${formatDisplayNumber(level)} $suffix',
+                      ),
                     ),
                     minLines: 1,
                     maxLines: 3,
