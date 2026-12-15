@@ -1,5 +1,7 @@
 type MobilePlatform = 'ios' | 'android';
 
+export const mobileMailResumed = 'festapp-mail:mobile-resume';
+
 export function mobileFestapp(): MobilePlatform | undefined {
   const platform = new URLSearchParams(location.search).get('mobile');
   return platform === 'ios' || platform === 'android' ? platform : undefined;

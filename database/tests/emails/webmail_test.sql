@@ -15,7 +15,7 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>16
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>17
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
@@ -31,6 +31,8 @@ BEGIN
     has_function_privilege('authenticated','public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_search_mailboxes_internal(bigint,uuid,jsonb)','EXECUTE') OR
     has_table_privilege('authenticated','mail.webmail_items','SELECT') OR
+    has_table_privilege('authenticated','mail.webmail_mailbox_navigation','SELECT') OR
+    has_table_privilege('service_role','mail.webmail_mailbox_navigation','SELECT') OR
     has_function_privilege('anon','public.webmail(text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'webmail ACL exposed'; END IF;
  FOR idx IN 1..2 LOOP
@@ -64,9 +66,16 @@ BEGIN
   PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'manage',true,'sendAs',jsonb_build_array(address)));
   IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'true'::jsonb
    THEN RAISE EXCEPTION 'disabled mail transport is missing from mailbox context'; END IF;
+  IF public.webmail('context')#>>'{mailboxes,0,navigationGroup}' IS DISTINCT FROM 'archive'
+   THEN RAISE EXCEPTION 'inactive mailbox is missing the default archive group'; END IF;
   PERFORM public.webmail_verify_domain(org,domain_name,true,true);
   IF public.webmail('context')#>'{mailboxes,0,transportDisabled}' IS DISTINCT FROM 'false'::jsonb
    THEN RAISE EXCEPTION 'enabled mail transport was incorrectly marked disabled'; END IF;
+  IF public.webmail('context')#>>'{mailboxes,0,navigationGroup}' IS DISTINCT FROM 'main'
+   THEN RAISE EXCEPTION 'active mailbox is missing the default main group'; END IF;
+  INSERT INTO mail.webmail_mailbox_navigation(organization,address,navigation_group) VALUES(org,address,'service');
+  IF NOT public.webmail('context')->'mailboxes' @> '[{"navigationGroup":"service","transportDisabled":false}]'::jsonb
+   THEN RAISE EXCEPTION 'explicit mailbox group changed transport or was not applied'; END IF;
   IF jsonb_array_length(public.webmail('context')->'mailboxes')<>1 OR jsonb_array_length(public.webmail('admin',params)->'domains')<>1
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
+import 'package:fstapp/data_services/auth_refresh_recovery.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/webmail_color_mode.dart';
 import 'package:fstapp/services/webmail_session.dart';
@@ -52,6 +53,8 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   final _http = http.Client();
   WebViewController? _controller;
   WebmailDocumentScope? _document;
+  Timer? _retryTimer;
+  bool _opening = false;
   bool _failed = false;
   bool _downloading = false;
   String _colorMode = 'auto';
@@ -66,9 +69,14 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _login = _auth.onAuthStateChange.listen((_) {
-      if (!_sameSession) _closeDocument();
-    }, onError: (Object _) => _closeDocument());
+    _login = _auth.onAuthStateChange.listen(
+      (_) {
+        if (!_sameSession) _closeDocument();
+      },
+      onError: (Object error) {
+        if (!_sameSession || isTerminalAuthRefreshError(error)) _closeDocument();
+      },
+    );
     unawaited(_open());
   }
 
@@ -85,31 +93,63 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _controller != null) {
-      unawaited(_recheck());
+    if (state != AppLifecycleState.resumed) return;
+    final controller = _controller;
+    if (controller != null) {
+      unawaited(_recheck(controller));
+    } else if (_retryTimer != null) {
+      unawaited(_open());
     }
   }
 
-  Future<void> _recheck() async {
+  Future<void> _recheck(WebViewController controller) async {
+    if (!_sameSession) return _closeDocument();
+    final scope = _document;
+    if (scope == null) return;
     try {
-      if (_sameSession && await _hasMailbox() && _sameSession) return;
-    } catch (_) {
-      // Hide the document if access cannot be confirmed after resuming.
+      final url = await controller.currentUrl();
+      if (!_sameSession || _controller != controller) return;
+      if (url != null && scope.accepts(url)) {
+        final locations = jsonEncode(scope.locations);
+        await controller.runJavaScript('''
+          if (window === window.top &&
+              $locations.includes(window.location.href.split('#', 1)[0])) {
+            window.dispatchEvent(new Event('festapp-mail:mobile-resume'));
+          }
+        ''');
+      }
+    } on PlatformException {
+      // The WebView may still be resuming. The page also listens for visibility.
     }
-    _closeDocument();
+    try {
+      final allowed = await _freshSession() != null && await _hasMailbox();
+      if (_controller == controller && !allowed) _closeDocument();
+    } on PostgrestException catch (error) {
+      if (_controller == controller && error.code == '42501') _closeDocument();
+    } catch (_) {
+      // The embedded page verifies the session again after a temporary outage.
+    }
   }
 
   Future<void> _open() async {
+    if (!mounted || _opening || _controller != null) return;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _opening = true;
     setState(() => _failed = false);
     try {
-      final origin = Uri.parse(AppConfig.webmailOrigin);
+      final origin = Uri.tryParse(AppConfig.webmailOrigin);
       if (!_sameSession ||
           !AppConfig.webmailEnabled ||
           widget.organization !=
               AppConfig.backendActivationCanonicalOrganizationId ||
+          origin == null ||
           origin.scheme != 'https' ||
           origin.host.isEmpty ||
-          origin.toString() != origin.origin ||
+          origin.toString() != origin.origin) {
+        return _closeDocument();
+      }
+      if (await _freshSession() == null ||
           !await _hasMailbox() ||
           !mounted ||
           !_sameSession) {
@@ -152,7 +192,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
           },
           onWebResourceError: (error) {
             if (controller == _controller && error.isForMainFrame == true) {
-              _closeDocument();
+              _retryOpen();
             }
           },
           onHttpError: (error) {
@@ -160,7 +200,15 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
             if (controller == _controller &&
                 url != null &&
                 scope.accepts(url.toString())) {
-              _closeDocument();
+              final status = error.response?.statusCode;
+              if (status == null ||
+                  status == 408 ||
+                  status == 429 ||
+                  status >= 500) {
+                _retryOpen();
+              } else {
+                _closeDocument();
+              }
             }
           },
         ),
@@ -181,8 +229,16 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
         _document = scope;
       });
       await controller.loadRequest(document);
+    } on PostgrestException catch (error) {
+      if (error.code == '42501') {
+        _closeDocument();
+      } else {
+        _retryOpen();
+      }
     } catch (_) {
-      _closeDocument();
+      _retryOpen();
+    } finally {
+      _opening = false;
     }
   }
 
@@ -201,10 +257,27 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
 
   void _closeDocument() {
     if (!mounted) return;
+    _retryTimer?.cancel();
+    _retryTimer = null;
     setState(() {
       _controller = null;
       _document = null;
       _failed = true;
+    });
+  }
+
+  void _retryOpen() {
+    if (!_sameSession) return _closeDocument();
+    setState(() {
+      _controller = null;
+      _document = null;
+      _failed = false;
+    });
+    _retryTimer?.cancel();
+    _retryTimer = Timer(const Duration(seconds: 5), () {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_open());
+      }
     });
   }
 
@@ -295,19 +368,16 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
     }
   }
 
-  Future<void> _openExternalLink(
-    WebViewController controller,
-    Uri url,
-  ) async {
+  Future<void> _openExternalLink(WebViewController controller, Uri url) async {
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
     } catch (_) {
       // The platform may reject a link if no app can open it.
     }
     if (mounted && _sameSession && controller == _controller) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(widget.copy['openLinkFailed']!)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(widget.copy['openLinkFailed']!)));
     }
   }
 
@@ -381,6 +451,7 @@ class _MobileWebmailPageState extends State<MobileWebmailPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _retryTimer?.cancel();
     unawaited(_login.cancel());
     _http.close();
     super.dispose();

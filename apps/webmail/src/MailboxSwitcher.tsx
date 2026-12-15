@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Mailbox } from './api';
+import { mailboxGroup } from './mailLocation';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 
 import { foldMailSearch } from './mailSearch';
+
+type CollapsibleGroup = Exclude<ReturnType<typeof mailboxGroup>, 'main'>;
 
 export function UnreadCount({ count, unavailable }: { count?: number; unavailable?: boolean }) {
   const format = new Intl.NumberFormat(getLocale());
@@ -24,6 +27,7 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState({ service: false, archive: false });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -35,27 +39,38 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
   const unreadId = useId();
   const otherUnreadId = useId();
   const current = items.find(({ id }) => id === value);
+  const selected = current ?? items[0];
+  const currentGroup = selected && mailboxGroup(selected);
   const multiple = items.length > 1;
   const filter = foldMailSearch(query.trim());
-  const options = items.filter(({ name, address }) => !filter || foldMailSearch(name + ' ' + address).includes(filter))
-    .sort((left, right) => Number(Boolean(left.transportDisabled)) - Number(Boolean(right.transportDisabled)));
+  const grouped = { main: [] as Mailbox[], service: [] as Mailbox[], archive: [] as Mailbox[] };
+  for (const item of items) grouped[mailboxGroup(item)].push(item);
+  const groups = [
+    { key: 'service', label: m.serviceMailboxes(), options: grouped.service },
+    { key: 'archive', label: m.archiveMailboxes(), options: grouped.archive },
+  ] satisfies { key: CollapsibleGroup; label: string; options: Mailbox[] }[];
+  const matches = filter ? [...grouped.main, ...grouped.service, ...grouped.archive].filter(({ name, address }) =>
+    foldMailSearch(name + ' ' + address).includes(filter)) : [];
 
   function close(restore = false) {
     setOpen(false);
     setQuery('');
+    setExpanded({ service: false, archive: false });
     prefix.current = { text: '', time: 0 };
     if (restore) trigger.current?.focus({ preventScroll: true });
   }
 
   function buttons() {
-    return Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
+    return Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]') ?? []);
   }
 
   useLayoutEffect(() => {
     if (!open || !multiple) return;
     const entries = buttons();
-    (entries.find((element) => element.dataset.mailbox === value) ?? entries[0] ?? search.current)?.focus();
-  }, [open, multiple, value]);
+    (entries.find((element) => element.dataset.mailbox === selected?.id)
+      ?? entries.find((element) => currentGroup !== 'main' && element.dataset.mailboxGroup === currentGroup)
+      ?? entries[0] ?? search.current)?.focus();
+  }, [open, multiple, selected?.id, currentGroup]);
 
   useEffect(() => {
     if (!multiple) close();
@@ -92,17 +107,35 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
       const now = Date.now();
       const text = (now - prefix.current.time < 650 ? prefix.current.text : '') + foldMailSearch(event.key);
       prefix.current = { text, time: now };
-      const next = [...options.slice(index + 1), ...options.slice(0, index + 1)].find(({ name, address }) =>
-        [name, address].some((item) => foldMailSearch(item).startsWith(text)));
+      const next = [...entries.slice(index + 1), ...entries.slice(0, index + 1)].find((entry) => {
+        const item = items.find(({ id }) => id === entry.dataset.mailbox);
+        const labels = item ? [item.name, item.address] : [entry.querySelector('strong')?.textContent ?? ''];
+        return labels.some((label) => foldMailSearch(label).startsWith(text));
+      });
       if (next) {
         event.preventDefault();
-        entries.find((element) => element.dataset.mailbox === next.id)?.focus();
+        next.focus();
       }
     }
   }
 
-  if (!items.length) return null;
-  const selected = current ?? items[0];
+  if (!selected) return null;
+  const selectedId = selected.id;
+  function option(item: Mailbox) {
+    return <button key={item.id} className="mailbox-choice" type="button"
+      role="menuitemradio" aria-checked={item.id === selectedId} tabIndex={-1}
+      data-mailbox={item.id} data-transport-disabled={item.transportDisabled || undefined} onClick={() => {
+        close(true);
+        if (item.id !== selectedId) change(item.id);
+      }}>
+      <span className="mailbox-option-label">
+        <strong>{item.name}</strong><small>{item.address}</small>
+        {item.transportDisabled && <small className="mailbox-option-inactive">{m.mailboxTransportInactive()}</small>}
+      </span>
+      <UnreadCount count={counts?.get(item.id)} unavailable={unavailable} />
+      <span className="mailbox-option-mark" aria-hidden>{item.id === selectedId ? '✓' : ''}</span>
+    </button>;
+  }
   const otherUnread = items.some(({ id }) => id !== selected.id && (counts?.get(id) ?? 0) > 0);
   const otherUnreadLabel = otherUnread ? m.otherMailboxesUnread() : undefined;
   const selection = <>
@@ -140,24 +173,32 @@ export function MailboxSwitcher({ items, value, counts, unavailable, change }: {
       <span className="mailbox-chevron" aria-hidden>⌄</span>
     </div>
     {open && <div className="mailbox-options" onKeyDown={handleKeys}>
-      {items.length > 7 && <input ref={search} type="search" value={query} aria-label={m.searchMailboxes()}
+      {(items.length > 7 || groups.some(({ options }) => options.length > 0)) && <input ref={search} type="search" value={query} aria-label={m.searchMailboxes()}
         placeholder={m.searchMailboxes()} onChange={(event) => setQuery(event.target.value)} />}
       <div role="menu" id={menuId} ref={menu} aria-label={m.mailbox()}>
-        {options.map((item) => <button key={item.id} className="mailbox-choice" type="button"
-          role="menuitemradio" aria-checked={item.id === selected.id} tabIndex={-1}
-          data-mailbox={item.id} data-transport-disabled={item.transportDisabled || undefined} onClick={() => {
-            close(true);
-            if (item.id !== selected.id) change(item.id);
-          }}>
-          <span className="mailbox-option-label">
-            <strong>{item.name}</strong><small>{item.address}</small>
-            {item.transportDisabled && <small className="mailbox-option-inactive">{m.mailboxTransportInactive()}</small>}
-          </span>
-          <UnreadCount count={counts?.get(item.id)} unavailable={unavailable} />
-          <span className="mailbox-option-mark" aria-hidden>{item.id === selected.id ? '✓' : ''}</span>
-        </button>)}
+        {filter ? matches.map(option) : <>
+          {grouped.main.map(option)}
+          {groups.filter(({ options }) => options.length > 0).map(({ key, label, options }) => {
+            const labelId = `${menuId}-${key}-label`;
+            const groupId = `${menuId}-${key}`;
+            const unread = counts && options.every(({ id }) => counts.has(id))
+              ? options.reduce((total, { id }) => total + (counts.get(id) ?? 0), 0) : undefined;
+            return <div key={key} className="mailbox-section" role="none">
+              <button className="mailbox-choice mailbox-section-toggle" type="button" role="menuitem"
+                tabIndex={-1} data-mailbox-group={key} aria-expanded={expanded[key]} aria-controls={groupId}
+                onClick={() => setExpanded((previous) => ({ ...previous, [key]: !previous[key] }))}>
+                <span className="mailbox-option-label"><strong id={labelId}>{label}</strong></span>
+                <UnreadCount count={unread} unavailable={unavailable} />
+                <span className="mailbox-chevron" aria-hidden>⌄</span>
+              </button>
+              <div id={groupId} role="group" aria-labelledby={labelId} hidden={!expanded[key]}>
+                {expanded[key] && options.map(option)}
+              </div>
+            </div>;
+          })}
+        </>}
       </div>
-      {options.length === 0 && <p className="mailbox-empty" role="status">{m.noMailboxesMatch()}</p>}
+      {filter && matches.length === 0 && <p className="mailbox-empty" role="status">{m.noMailboxesMatch()}</p>}
     </div>}
   </div>;
 }

@@ -832,8 +832,10 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-options > [role="menu"] { overflow: auto; max-height: min(40dvh, 18rem); }
 .mailbox-options .mailbox-choice { width: 100%; max-width: none; border-color: transparent; }
 .mailbox-options .mailbox-choice[data-transport-disabled] { color: var(--muted); background: var(--secondary-surface); }
-.mailbox-options .mailbox-choice:not([data-transport-disabled]) + .mailbox-choice[data-transport-disabled] { margin-block-start: 5px; border-block-start-color: var(--line); }
 .mailbox-options .mailbox-choice[data-transport-disabled]:hover { background: var(--hover); }
+.mailbox-section { margin-block-start: 4px; padding-block-start: 4px; border-block-start: 1px solid var(--line); }
+.mailbox-section [role="group"] .mailbox-choice { padding-inline-start: 20px; }
+.mailbox-section-toggle[aria-expanded="true"] .mailbox-chevron { transform: rotate(180deg); }
 .mailbox-option-inactive { font-weight: 500; }
 .mailbox-options .mailbox-choice[aria-checked="true"] { background: var(--selected); }
 .mailbox-options .mailbox-choice:focus-visible { outline-offset: -2px; }

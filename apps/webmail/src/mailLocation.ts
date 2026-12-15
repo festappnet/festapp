@@ -8,6 +8,10 @@ export const OLDER_MAIL_FOLDER = '\0older-mail';
 export type MailEdition = 'current' | 'previous';
 export type MailLocation = { mailboxId: string; folder: string; edition?: MailEdition };
 
+export function mailboxGroup({ navigationGroup, transportDisabled }: Pick<Mailbox, 'navigationGroup' | 'transportDisabled'>) {
+  return navigationGroup ?? (transportDisabled ? 'archive' : 'main');
+}
+
 function locationKey(userId: string, organization: number) {
   return `festapp-webmail-location:${userId}:${organization}`;
 }
@@ -37,7 +41,7 @@ export function saveMailLocation(userId: string, organization: number, position:
 }
 
 export function resolveMailLocation(
-  mailboxes: Pick<Mailbox, 'id' | 'folders'>[],
+  mailboxes: Pick<Mailbox, 'id' | 'folders' | 'navigationGroup' | 'transportDisabled'>[],
   standardFolders: readonly string[],
   current: MailLocation,
   saved: MailLocation | null,
@@ -54,5 +58,6 @@ export function resolveMailLocation(
     return { mailboxId: mailbox.id, folder: 'inbox' };
   }
 
-  return { mailboxId: mailboxes[0]?.id ?? '', folder: 'inbox' };
+  const firstMailbox = mailboxes.find((mailbox) => mailboxGroup(mailbox) === 'main') ?? mailboxes[0];
+  return { mailboxId: firstMailbox?.id ?? '', folder: 'inbox' };
 }
