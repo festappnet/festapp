@@ -1,3 +1,4 @@
+import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { LanguagePicker } from './LanguagePicker';
@@ -124,7 +125,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
   }
 
   return <main className="login-wrap">
-    <dialog ref={dialog} className="login-dialog" aria-labelledby="webmail-login-title"
+    <dialog {...dialogBackdrop} ref={dialog} className="login-dialog" aria-labelledby="webmail-login-title"
       onCancel={(event) => event.preventDefault()}>
       <form className="login-form" onSubmit={googleStep ? completeGoogle : submit} aria-busy={busy}>
         <div className="login-header">

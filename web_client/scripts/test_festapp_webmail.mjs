@@ -943,7 +943,20 @@ try {
     await fitImage.click();
     await actualSize.waitFor();
     assert.ok(await fits());
-    await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
+    if (desktop) {
+      const { x, y, height } = await imageDialog.boundingBox();
+      const middle = y + height / 2;
+      await page.mouse.move(x + 10, middle);
+      await page.mouse.down();
+      await page.mouse.move(x / 2, middle);
+      await page.mouse.up();
+      assert.equal(await imageDialog.isVisible(), true);
+      await page.mouse.click(x / 2, middle);
+      await imageDialog.waitFor({ state: 'hidden' });
+      assert.equal(await imageCard.evaluate((element) => element === document.activeElement), true);
+    } else {
+      await imageDialog.getByRole('button', { name: 'Zavřít' }).click();
+    }
     const backToMessages = page.getByRole('button', { name: 'Zpět na zprávy' });
     assert.equal(await backToMessages.locator('svg[aria-hidden="true"]').count(), 1);
     await backToMessages.click();
