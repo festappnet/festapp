@@ -92,15 +92,21 @@ extension _BackfillSection on CancellationPolicyEditorState {
 
   Widget _backfillScope(PolicyDraft rules) {
     final ids = rules.formIds;
-    String eventName() =>
-        _forms
-            .where((f) => f['occasionId'] == widget.occasion)
-            .firstOrNull?['occasionTitle']
-            ?.toString() ??
-        '#${widget.occasion}';
+    String eventLabel() {
+      final id = rules.fields['occasionId'] ?? widget.occasion;
+      if (id == null) return t('eventSource');
+      final title = _forms
+          .where((f) => f['occasionId'] == id)
+          .firstOrNull?['occasionTitle']
+          ?.toString()
+          .trim();
+      final name = title == null || title.isEmpty ? '#$id' : title;
+      return "${t('eventSource')} · $name";
+    }
+
     return switch (rules.value('scope')) {
       'unit' => Text(t('backfillUnit')),
-      'occasion' => Text("${t('eventSource')} · ${eventName()}"),
+      'occasion' => Text(eventLabel()),
       _ when ids.length == 1 => Text(
         "${t('formSource')} · ${_formFull(_formById(ids.single))}",
       ),
@@ -236,11 +242,13 @@ extension _BackfillSection on CancellationPolicyEditorState {
     final counts = b.result ?? b.preview;
     final confirming = b.result == null && b.eligible;
     return [
-      Semantics(
-        header: true,
-        child: Text(t('backfill'), style: _text.titleLarge),
-      ),
-      const SizedBox(height: 12),
+      if (widget.onBackfillChanged == null) ...[
+        Semantics(
+          header: true,
+          child: Text(t('backfill'), style: _text.titleLarge),
+        ),
+        const SizedBox(height: 12),
+      ],
       Text(
         "${rules.value('name')} · v${_data!['effectiveVersion']} · ${t(_mode(rules))}",
         style: _text.titleSmall,

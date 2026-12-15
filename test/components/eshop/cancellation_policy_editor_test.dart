@@ -7,6 +7,7 @@ import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_dialog.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_model.dart';
+import 'package:fstapp/components/eshop/cancellation/cancellation_policy_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -625,6 +626,40 @@ void main() {
     scope.setScope('unit');
     expect(scope.toJson(newPolicyProfile)['formIds'], isEmpty);
   });
+
+  testWidgets(
+    'earlier booking dialog fits desktop content and restores the editor',
+    (tester) async {
+      final api = _LocalPolicies();
+      final data = api.saved[1]!;
+      final rules = data['effectiveRules'] as CancellationData;
+      rules['scope'] = 'occasion';
+      rules['occasionId'] = 12;
+      rules['formIds'] = <int>[];
+      data['forms'] = [];
+      tester.view.physicalSize = const Size(1440, 960);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: CancellationPolicyDialog(unit: 1, api: api)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final editor = find.byType(CancellationPolicyEditor);
+      final original = tester.getSize(editor);
+      expect(original.width, 960);
+      await _tap(tester, _action('backfill'));
+      expect(find.text('Event · #12'), findsOneWidget);
+      expect(find.text('Assign terms to earlier bookings'), findsOneWidget);
+      expect(tester.getSize(editor).width, 660);
+      expect(tester.getSize(editor).height, lessThan(original.height));
+      await _tap(tester, _action('back'));
+      expect(tester.getSize(editor), original);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('earlier bookings require evidence and a current preview', (
     tester,
