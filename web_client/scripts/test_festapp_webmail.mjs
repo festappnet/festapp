@@ -1723,9 +1723,11 @@ async function assertWebmailOrigins(browser) {
 
   const previousMail = openedMail;
   const logo = 'https://images.example.test/logo.png';
-  openedMail = { ...openedMail, html: `<style>
+  openedMail = { ...openedMail, labels: [], html: `<style>
     @media (prefers-color-scheme: dark) { .footer { color: #eee; background-color: #222 } }
-    </style><body><img alt="Logo" src="${logo}"><p style="color: #000; min-height: 1000px">Váš účet, vaše data</p>
+    </style><body><table style="width: 1600px; min-width: 1600px"><tr><td>
+    <img alt="Logo" src="${logo}" width="1500" height="300" style="min-width: 1500px; max-width: none !important">
+    </td></tr></table><p style="color: #000; min-height: 1000px">Váš účet, vaše data</p>
     <table><tr><td class="footer" bgcolor="#f5f5f5">Ochrana dat</td></tr></table></body>` };
   const passkey = await browser.newPage({ colorScheme: 'light' });
   const imageRequests = [];
@@ -1774,7 +1776,38 @@ async function assertWebmailOrigins(browser) {
     const overflow = await template.locator('html').evaluate((root) => getComputedStyle(root).overflowY);
     assert.equal(overflow, 'hidden', 'A loading image must not create a second vertical scrollbar');
   } finally { firstLogo.resolve(); }
-  await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
+  const readerLogo = template.locator('img[alt="Logo"]');
+  await readerLogo.evaluate((img) => img.decode());
+  await passkey.getByRole('button', { name: 'Podrobnosti zprávy', exact: true }).click();
+  await passkey.locator('.reader-details').waitFor({ state: 'visible' });
+  const readerFit = async () => ({
+    ...await passkey.locator('.thread').evaluate((thread) => {
+      const top = (selector) => thread.querySelector(selector).getBoundingClientRect().top;
+      const bottom = (selector) => thread.querySelector(selector).getBoundingClientRect().bottom;
+      return {
+        afterToolbar: Math.round(top('#thread-heading') - bottom('.thread-heading')),
+        afterSubject: Math.round(top('.mail-meta') - bottom('#thread-heading')),
+        afterSender: Math.round(top('.reader-details') - Math.max(bottom('.reader-identity'), bottom('.reader-context'))),
+      };
+    }),
+    ...await readerLogo.evaluate((img) => {
+      const root = img.ownerDocument.documentElement;
+      return {
+        overflow: Math.max(0, root.scrollWidth - root.clientWidth),
+        imageFits: img.getBoundingClientRect().right <= root.clientWidth + 1,
+      };
+    }),
+  });
+  const desktopFit = await readerFit();
+  const originalViewport = passkey.viewportSize();
+  await passkey.setViewportSize({ width: 390, height: 744 });
+  const mobileFit = await readerFit();
+  await passkey.setViewportSize(originalViewport);
+  for (const [platform, result] of [['desktop', desktopFit], ['mobile', mobileFit]]) {
+    assert.ok(result.afterToolbar <= 14 && result.afterSubject <= 14 && result.afterSender <= 8 && result.overflow <= 1 && result.imageFits,
+      `${platform} reader should have a compact header and fit a wide template: ${JSON.stringify(result)}`);
+  }
+  await passkey.getByRole('button', { name: 'Podrobnosti zprávy', exact: true }).click();
   assert.deepEqual(imageRequests, [undefined]);
   // One-message consent expires on reload; an explicit preference survives it.
   const imagePrompt = passkey.getByRole('button', { name: 'Zobrazit obrázky', exact: true });
