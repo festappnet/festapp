@@ -17,6 +17,8 @@ The selected manifest pins the base prefix and SHA-256 of the encrypted base
 asset. A missing or mismatched dependency makes the selected point unusable.
 Choose another verified point and preserve the failed inputs for investigation.
 
+Version 4 is a morning asset point. Download it with the same base-aware downloader and reconstruct its file archive with `r2_differential.py`. For database recovery at a morning point, use pgBackRest and the archive timestamps. For a combined logical recovery, choose a version 2 or 3 set that includes the database dump.
+
 List runs with `python3 download-backup.py` from the private kit. For a selected
 UTC run ID, pass `--run "$RUN_ID" --output "$NEW_DIR"`. Specify
 `--cohort pilot-v3` for a pilot, or `--cohort weekly-v3` or `--cohort legacy`

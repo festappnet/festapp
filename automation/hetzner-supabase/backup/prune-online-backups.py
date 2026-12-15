@@ -18,7 +18,8 @@ import xml.etree.ElementTree as ET
 
 # Repository and installed backup toolkit share the selected-set format owner.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'restore'))
-from backup_manifest import parse_prefix, validate_artifacts, validate_dependency, validate_location
+from backup_manifest import (ASSET_ONLY_VERSION, DIFFERENTIAL_VERSIONS, parse_prefix,
+                             validate_artifacts, validate_dependency, validate_location)
 
 HOST = 'festapp-supabase-rehearsal-01'
 BUCKET = 'festapp-supabase-backups'
@@ -31,7 +32,7 @@ CLOCK_GUARD = dt.timedelta(minutes=5)
 NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
 
 
-def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4, *, retain_all_days=None):
+def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4, *, retain_all_days=None, asset_only=()):
     """Keep all recent sets, then one per UTC day, completed weeks and the latest three."""
     retain_all_days = daily_days if retain_all_days is None else retain_all_days
     if not 7 <= retain_all_days <= daily_days or weekly_copies < 4:
@@ -44,11 +45,14 @@ def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4, *, retain_al
     all_sets_cutoff = now - dt.timedelta(days=retain_all_days)
     current_week = now.date().isocalendar()[:2]
     by_run = {}
+    database_runs = {}
     for prefix in sorted(complete_sets, key=lambda p: (p.rsplit('/', 1)[-1], p)):
         cohort, _, run = parse_prefix(prefix)
         if cohort not in ('', 'weekly-v3'):
             raise ValueError('Unexpected backup prefix')
         by_run.setdefault(run, set()).add(prefix)
+        if prefix not in asset_only:
+            database_runs.setdefault(run, set()).add(prefix)
         stamp = dt.datetime.strptime(run, '%Y%m%dT%H%M%SZ').replace(tzinfo=dt.timezone.utc)
         if stamp >= all_sets_cutoff:
             keep.add(prefix)
@@ -56,12 +60,13 @@ def choose_sets(complete_sets, now, daily_days=14, weekly_copies=4, *, retain_al
         if stamp >= daily_cutoff:
             daily[day] = prefix
         week = day.isocalendar()[:2]
-        if week < current_week:
+        if week < current_week and prefix not in asset_only:
             weekly[week] = prefix
     keep.update(daily.values())
     keep.update(weekly[w] for w in sorted(weekly)[-weekly_copies:])
-    for run in list(by_run)[-3:]:
-        keep.update(by_run[run])
+    for recent in (by_run, database_runs):
+        for run in list(recent)[-3:]:
+            keep.update(recent[run])
     return keep, sorted(set(complete_sets) - keep)
 
 
@@ -180,7 +185,8 @@ def inspect_sets(store, inventory):
             version = validate_artifacts(manifest)
             if weekly:
                 _, tier, _ = validate_location(manifest, prefix)
-                if version != (2 if tier == 'weekly' else 3):
+                versions = {'weekly': (2,), 'daily': (3,), 'intraday': DIFFERENTIAL_VERSIONS}
+                if version not in versions[tier]:
                     raise ValueError('Unexpected backup version for tier')
             elif (version not in (1, 2) or manifest.get('destination', {}).get('prefix') != prefix
                   or manifest.get('destination', {}).get('bucket') != BUCKET):
@@ -201,15 +207,16 @@ def inspect_sets(store, inventory):
 
     referenced = set()
     for manifest in manifests.values():
-        if manifest['version'] == 3:
+        if manifest['version'] in DIFFERENTIAL_VERSIONS:
             base = manifest['base_prefix']
             if base not in complete:
                 raise RuntimeError('Missing or incomplete weekly base')
             validate_dependency(manifest, manifests[base])
             referenced.add(base)
-    if len({prefix.rsplit('/', 1)[-1] for prefix in complete}) < 3:
+    asset_only = {prefix for prefix, manifest in manifests.items() if manifest['version'] == ASSET_ONLY_VERSION}
+    if len({prefix.rsplit('/', 1)[-1] for prefix in complete.keys() - asset_only}) < 3:
         raise RuntimeError('Fewer than three verified complete backup sets; refusing cleanup')
-    return complete, referenced
+    return complete, referenced, asset_only
 
 
 def complete_sets(store, rows):
@@ -230,8 +237,9 @@ def lock_expiry(prefix, objects):
 
 
 def plan_cleanup(store, inventory, now, daily_days, weekly_copies, retain_all_days):
-    complete, referenced = inspect_sets(store, inventory)
-    keep, candidates = choose_sets(complete, now, daily_days, weekly_copies, retain_all_days=retain_all_days)
+    complete, referenced, asset_only = inspect_sets(store, inventory)
+    keep, candidates = choose_sets(complete, now, daily_days, weekly_copies,
+                                   retain_all_days=retain_all_days, asset_only=asset_only)
     locked = {}
     for prefix in candidates:
         expiry = lock_expiry(prefix, complete[prefix])

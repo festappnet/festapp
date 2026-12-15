@@ -6,7 +6,7 @@ Actual production backup acquisition/key recovery remains an operational gate.
 import argparse,datetime,hashlib,json,os,re,shutil,subprocess,sys,tempfile,time,tarfile,traceback
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from backup_manifest import ASSET, validate_artifacts, verify_file
+from backup_manifest import ASSET, ASSET_ONLY_VERSION, validate_artifacts, verify_file
 from r2_differential import recover, verify_base
 
 def run(args,**kw):
@@ -14,7 +14,8 @@ def run(args,**kw):
 
 def validate_manifest(folder):
  m=json.loads((folder/'manifest.json').read_text())
- validate_artifacts(m)
+ if validate_artifacts(m) == ASSET_ONLY_VERSION:
+  raise ValueError('Morning asset-only set: reconstruct files with r2_differential.py and recover PostgreSQL separately with pgBackRest')
  assert re.fullmatch(r'\d{8}T\d{6}Z',m['run_id'])
  assert m['source_host']=='festapp-supabase-rehearsal-01'
  assert m['source_database']=='festapp_rehearsal_20260909220601'

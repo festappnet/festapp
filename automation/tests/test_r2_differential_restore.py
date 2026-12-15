@@ -126,29 +126,43 @@ class DifferentialRecovery(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('age') and shutil.which('age-keygen'), 'requires age')
     def test_download_and_independent_age_restore(self):
-        key = self.root / 'identity'
+        for version in (3, 4):
+            with self.subTest(version=version):
+                self.download_and_restore(version)
+
+    def download_and_restore(self, version):
+        root = self.root / str(version)
+        root.mkdir()
+        parent = PARENT if version == 3 else PARENT.replace('/pilot-v3/', '/weekly-v3/')
+        child = CHILD if version == 3 else CHILD.replace('/pilot-v3/daily/', '/weekly-v3/intraday/').replace('T210000Z', 'T030000Z')
+        key = root / 'identity'
         subprocess.run(['age-keygen', '-o', str(key)], check=True, capture_output=True)
         recipient = subprocess.check_output(['age-keygen', '-y', str(key)], text=True).strip()
         def encrypt(path):
             return subprocess.check_output(['age', '-r', recipient, str(path)])
         base = encrypt(self.base)
-        self.link['base_asset_sha256'] = fact(base)['sha256']
-        archive(self.diff, 3, CURRENT, self.changed, **self.link)
+        link = dict(base_prefix=parent, base_asset_sha256=fact(base)['sha256'])
+        archive(self.diff, 3, CURRENT, self.changed, **link)
         diff = encrypt(self.diff)
-        selected = dict(manifest(CHILD, 3, diff), **self.link)
-        files = {PARENT + '/manifest.json': json.dumps(manifest(PARENT, 2, base)).encode(),
-                 PARENT + '/' + bm.ASSET: base, CHILD + '/manifest.json': json.dumps(selected).encode(),
-                 CHILD + '/' + bm.ASSET: diff}
+        selected = dict(manifest(child, version, diff), **link)
+        if version == 4:
+            selected['capture_points'] = {'database': None}
+            del selected['artifacts']['postgres.dump.age']
+        files = {parent + '/manifest.json': json.dumps(manifest(parent, 2, base)).encode(),
+                 parent + '/' + bm.ASSET: base, child + '/manifest.json': json.dumps(selected).encode(),
+                 child + '/' + bm.ASSET: diff}
         for name in selected['artifacts'].keys() - {bm.ASSET}:
-            files[CHILD + '/' + name] = b'other'
+            files[child + '/' + name] = b'other'
         def fetch(command, remote, target):
             self.assertEqual(command, 'copyto')
             Path(target).write_bytes(files.pop(remote.removeprefix(downloader.REMOTE)))
-        folder = self.root / 'downloaded'
-        downloader.download(fetch, CHILD, folder)
+        folder = root / 'downloaded'
+        downloader.download(fetch, child, folder)
         self.assertFalse(files)
-        rd.recover(folder, key, self.out, selected)
-        with tarfile.open(self.out) as recovered:
+        self.assertEqual((folder / 'postgres.dump.age').exists(), version == 3)
+        output = root / 'output.tar'
+        rd.recover(folder, key, output, selected)
+        with tarfile.open(output) as recovered:
             self.assertEqual(recovered.extractfile(PRIVATE).read(), b'mail')
         (folder / 'base' / bm.ASSET).write_bytes(base[::-1])
         with self.assertRaises(ValueError):

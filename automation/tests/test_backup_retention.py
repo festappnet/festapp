@@ -219,6 +219,19 @@ class WeeklyRetentionTest(unittest.TestCase):
         self.assertEqual(evidence['status'], 'deleted_and_verified')
         self.assertEqual({row['Path'].rsplit('/', 1)[0] for row in self.plan()['selected']}, {self.base})
 
+    def test_morning_asset_only_set_pins_base_without_counting_as_weekly_database_backup(self):
+        morning = self.add(46, 'intraday', self.base)
+        manifest = self.manifests[morning]
+        manifest.update(version=4, capture_points={'database': None})
+        del manifest['artifacts']['postgres.dump.age']
+        self.rows = [row for row in self.rows if row['Path'] != morning + '/postgres.dump.age']
+        evidence = self.plan()
+        self.assertIn(self.base, evidence['referenced_bases'])
+        self.assertIn(morning + '/manifest.json', {row['Path'] for row in evidence['selected']})
+        manifest['capture_points']['database'] = {'started_at': self.now.isoformat()}
+        with self.assertRaisesRegex(RuntimeError, 'Invalid weekly-v3 manifest'):
+            self.plan()
+
     def test_incomplete_child_still_pins_base_until_its_manifest_is_absent(self):
         self.rows = [row for row in self.rows if row['Path'] != self.child + '/postgres.dump.age']
         self.assertEqual(self.plan()['selected_sets'], 0)

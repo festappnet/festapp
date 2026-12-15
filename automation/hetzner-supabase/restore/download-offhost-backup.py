@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from backup_manifest import (ASSET, BUCKET, ROOT, parse_prefix, validate_artifacts,
+from backup_manifest import (ASSET, BUCKET, DIFFERENTIAL_VERSIONS, ROOT, parse_prefix, validate_artifacts,
                              validate_dependency, validate_location, verify_file)
 
 REMOTE = 'recovery:' + BUCKET + '/'
@@ -56,7 +56,7 @@ def download(call, prefix, output):
         verify_file(target, metadata)
 
     selected = fetch_manifest(prefix, output)
-    if selected['version'] == 3:
+    if selected['version'] in DIFFERENTIAL_VERSIONS:
         parent = selected['base_prefix']
         base = fetch_manifest(parent, output / 'base')
         validate_dependency(selected, base)
