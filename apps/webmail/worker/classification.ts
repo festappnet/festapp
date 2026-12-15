@@ -11,11 +11,37 @@ const question = {
   },
 };
 
+const forwardedHeader = /^(?:-{2,}[ \t]*(?:forwarded message|original message|přeposlaná zpráva|původní (?:zpráva|e-mail))[ \t]*-{2,}|begin forwarded message:|začátek přeposílané zprávy:|(?:forwarded message from|přeposlaná zpráva od) .+)$/im;
+const clean = (s: string) => s.replace(/\s+/gu, ' ').trim();
+
 export function excerpt(mail: Message) {
-  const clean = (s: string) => s.replace(/\s+/gu, ' ').trim();
-  const text = mail.text.trim() || mail.html.slice(0, 12000)
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ');
-  return { subject: clean(mail.subject).slice(0, 200), body: clean(text).slice(0, 2000) };
+  const subject = clean(mail.subject).slice(0, 200);
+  const forward = /^(?:fwd?|přeposláno):/i.test(subject);
+  const reply = /^re:/i.test(subject);
+  const plain = mail.text.trim().slice(0, 12000);
+  const html = plain ? '' : mail.html.slice(0, 12000)
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const strip = (s: string) => s.replace(/<[^>]*>/g, ' ');
+  const text = plain || strip(html);
+  let own = text;
+  if (html && (forward || reply || /<blockquote\b[^>]*type=["']cite["']/i.test(html))) {
+    own = strip(html.replace(/<blockquote\b[^>]*>[\s\S]+?<\/blockquote>/gi, ' '));
+  }
+  const header = forwardedHeader.exec(own);
+  if (header && own.slice(header.index + header[0].length).trim()) {
+    own = own.slice(0, header.index);
+  }
+  // Recognize plain quoted lines, preserving new commentary below them.
+  own = own.replace(/^[ \t]*>+[ \t]*\S[^\r\n]*$/gm, ' ');
+  // Some clients flatten a forwarded quote onto the sender's last line.
+  if (forward) own = own.replace(/([.!?])[ \t]+>[ \t]+(?=\S+\s+\S)[^\r\n]+/g, '$1');
+  const commentary = clean(own);
+  // A subject prefix, a quote without commentary, or punctuation alone is
+  // never enough to bypass classification of the original text.
+  if (commentary !== clean(text) && /\p{L}/u.test(commentary)) {
+    return { subject: forward || header ? '' : subject, body: commentary.slice(0, 2000) };
+  }
+  return { subject, body: clean(text).slice(0, 2000) };
 }
 
 export async function classifySpam(ai: DecisionsAi, state: ReturnType<typeof excerpt>, timeout = 3500) {
