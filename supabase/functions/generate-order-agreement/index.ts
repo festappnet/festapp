@@ -275,7 +275,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   drawLabel("Položka", margin + fieldTextPadding, headerLabelY);
   drawLabel("Za osobu", colPriceX + fieldTextPadding, headerLabelY);
   drawLabel("Osob", colCountX + fieldTextPadding, headerLabelY);
-  drawLabel("Cena", colTotalX + fieldTextPadding, headerLabelY);
+  drawLabel(data.calculation.discount ? "Před slevou" : "Cena", colTotalX + fieldTextPadding, headerLabelY);
 
   leftY -= tableHeaderHeight;
 
@@ -360,7 +360,11 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
       { label: "Záloha:", ...data.calculation.zaloha },
       { label: "Doplatek:", ...data.calculation.doplatek },
     ]
-    : [{ label: "Úhrada:", ...data.calculation.zaloha }];
+    : [{
+      label: "Úhrada:",
+      uhraditDo: data.calculation.zaloha.uhraditDo,
+      castka: data.calculation.discount ? null : data.calculation.zaloha.castka,
+    }];
 
   function drawPaymentValue(text: string, baseline: number, size = regularFontSize, color = colorDataText) {
     const textWidth = font.widthOfTextAtSize(text, size);
@@ -370,9 +374,11 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   for (const section of paymentSections) {
     drawLabel(section.label, paymentContentX, rightY, boldFont, regularFontSize, colorDataText);
     rightY -= paymentLineHeight;
-    drawLabel("Částka:", paymentContentX, rightY);
-    drawPaymentValue(section.castka || '', rightY);
-    rightY -= paymentLineHeight;
+    if (section.castka != null) {
+      drawLabel("Částka:", paymentContentX, rightY);
+      drawPaymentValue(section.castka, rightY);
+      rightY -= paymentLineHeight;
+    }
     drawLabel("Uhradit do:", paymentContentX, rightY);
     drawPaymentValue(section.uhraditDo || '', rightY);
     rightY -= 9;
@@ -384,8 +390,15 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     rightY -= paymentLineHeight + 3;
   }
 
-  if (data.calculation.discountForDisplay) {
-    for (const line of wrapText(data.calculation.discountForDisplay, font, regularFontSize, paymentContentWidth)) {
+  const discount = data.calculation.discount;
+  if (discount) {
+    drawLabel("Cena před slevou", paymentContentX, rightY, font, regularFontSize);
+    drawPaymentValue(discount.originalPrice, rightY);
+    rightY -= paymentLineHeight;
+
+    const discountLabelWidth = paymentContentWidth - font.widthOfTextAtSize(discount.amount, regularFontSize) - fieldTextPadding;
+    drawPaymentValue(discount.amount, rightY, regularFontSize, colorAccent);
+    for (const line of wrapText(discount.label, font, regularFontSize, discountLabelWidth)) {
       drawLabel(line, paymentContentX, rightY, font, regularFontSize, colorAccent);
       rightY -= paymentLineHeight;
     }
@@ -396,7 +409,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     x: paymentBlockX, y: rightY - 8, width: paymentBlockWidth,
     height: 25, color: colorPrimaryBlue,
   });
-  const totalLabel = data.calculation.discountForDisplay ? "Celkem po slevě" : "Celkem";
+  const totalLabel = discount ? "Celkem po slevě" : "Celkem";
   drawLabel(totalLabel, paymentContentX, rightY, font, regularFontSize, colorWhite);
   drawPaymentValue(data.calculation.totalPriceForDisplay || '', rightY, regularFontSize + 3, colorWhite);
 
@@ -643,7 +656,7 @@ Deno.serve(async (req: Request) => {
 
         return {
             description: finalDescription,
-            pricePerPerson: p.price ?? 0,
+            pricePerPerson: (agreement_discount ? p.base_price : p.price) ?? p.price ?? 0,
             currency: p.currency_code || 'Kč',
             metaSurcharge,
         };
@@ -673,9 +686,13 @@ Deno.serve(async (req: Request) => {
     const discountRate = agreement_discount?.basis_points != null
         ? ` (${formatDisplayNumber(agreement_discount.basis_points / 100, 'cs-CZ')} %)`
         : '';
-    const discountForDisplay = agreement_discount
-        ? `Slevový kód${discountRate}: −${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`
-        : '';
+    const discount = agreement_discount
+        ? {
+            label: `Slevový kód${discountRate}`,
+            amount: `−${pdfFormatAmount(agreement_discount.amount, agreement_discount.currency)}`,
+            originalPrice: pdfFormatAmount(orderAmount + Number(agreement_discount.amount), orderCurrency),
+        }
+        : null;
     const totalPriceDisplay = orderAmount > 0 || agreement_discount
         ? pdfFormatAmount(orderAmount, orderCurrency)
         : 'N/A';
@@ -699,7 +716,7 @@ Deno.serve(async (req: Request) => {
             uhraditDo: doplatekUhraditDo || 'Dle pokynů',
         },
         isDepositPayment,
-        discountForDisplay,
+        discount,
         totalPriceForDisplay: totalPriceDisplay,
         metaSurchargeSumLines,
     };
