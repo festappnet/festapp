@@ -1,26 +1,47 @@
-import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MailAppearance } from './mailAppearance';
 import { mobileFestapp, postToMobile } from './mobileFestapp';
 import { readerDocument } from './markup';
 import { m } from './paraglide/messages.js';
 
-export const MessageFrame = memo(function MessageFrame({ html, text, images }: {
-  html: string; text: string; images?: ReadonlyMap<string, string>;
+export const MessageFrame = memo(function MessageFrame({ html, text, images, allowImagePrompt }: {
+  allowImagePrompt?: boolean; html: string; text: string; images?: ReadonlyMap<string, string>;
 }) {
   const inApp = Boolean(mobileFestapp());
   const mode = useContext(MailAppearance);
   const colorScheme = mode === 'auto' ? 'light dark' : mode;
-  const source = useMemo(() => readerDocument(html, text, images ?? new Map(), colorScheme),
+  const message = useMemo(() => readerDocument(html, text, images ?? new Map(), colorScheme),
     [html, text, images, colorScheme]);
+  const [approved, setApproved] = useState(false);
+  const external = allowImagePrompt && approved && message.remote.length > 0;
+  const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
   const bodyObserver = useRef<ResizeObserver | null>(null);
   useEffect(() => () => bodyObserver.current?.disconnect(), []);
-  function showHeight(event: React.SyntheticEvent<HTMLIFrameElement>) {
-    const body = event.currentTarget.contentDocument?.body;
+  // Refresh an already open image frame after a theme change or CID download.
+  useLayoutEffect(() => {
+    if (external && frame.current) showMessage(frame.current);
+  }, [message, external]);
+  function showMessage(element: HTMLIFrameElement) {
+    const doc = element.contentDocument;
+    if (!doc) return;
+    if (external && message.page) {
+      if (doc.location.pathname !== '/mail-api/image-frame') return;
+      const root = doc.importNode(message.page, true);
+      // The response enforces its own scriptless policy for this frame only.
+      root.querySelector('meta[http-equiv]')?.remove();
+      doc.documentElement.replaceWith(root);
+      for (const image of root.querySelectorAll<HTMLImageElement>('img[data-remote-index]')) {
+        image.referrerPolicy = 'no-referrer';
+        image.onerror = () => image.replaceWith(image.alt);
+        image.src = message.remote[Number(image.dataset.remoteIndex)];
+      }
+    }
+    const body = doc.body;
     if (!body) return;
     // Custom properties do not cross the sandbox boundary. Copy the color expressions
     // so the frame also follows system appearance changes in automatic mode.
-    const theme = getComputedStyle(event.currentTarget);
+    const theme = getComputedStyle(element);
     body.style.setProperty('--reader-ink', theme.getPropertyValue('--reader-ink'));
     body.style.setProperty('--link', theme.getPropertyValue('--link'));
     // Keep ordinary long messages in the reader scroll flow, including after reflow.
@@ -37,6 +58,13 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images }: {
       postToMobile({ type: 'link', href: link.href });
     };
   }
-  return <iframe className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={showHeight}
-    srcDoc={source} />;
+  return <>
+    {allowImagePrompt && !approved && message.remote.length > 0 && <div className="mail-image-prompt">
+      <span>{m.remoteImagePrivacy()}</span>
+      <button type="button" onClick={() => setApproved(true)}>{m.showImages()}</button>
+    </div>}
+    <iframe ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={height} onLoad={(event) => showMessage(event.currentTarget)}
+      src={external ? '/mail-api/image-frame' : undefined}
+      srcDoc={external ? undefined : message.source} />
+  </>;
 });

@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import type { Attachment } from './api';
-import { filterReaderStyle, readerStylesheet } from './readerStyles';
+import { readerImage } from './readerImages';
+import { filterReaderStyle, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
 
 const allow = {
   ALLOWED_TAGS: ['p', 'div', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'blockquote',
@@ -27,10 +28,22 @@ function oneLine(text: string) {
   return text.replace(/[\u00ad\u200b\ufeff]/g, '').replace(/\s+/gu, ' ').trim();
 }
 
+// Parse untrusted markup in a document without a browsing context. Even the
+// preview and reply paths must not start image requests before sanitization.
+function inertMail(html: string) {
+  const page = document.implementation.createHTMLDocument('').documentElement;
+  page.innerHTML = html;
+  return page;
+}
+
+function inertBody(html: string) {
+  return inertMail(html).querySelector('body') ?? document.createElement('body');
+}
+
 export function messagePreview(text?: string | null, html?: string | null) {
   let preview = oneLine(text ?? '');
   if (!preview && html) {
-    const fragment = DOMPurify.sanitize(html, {
+    const fragment = DOMPurify.sanitize(inertBody(html), {
       ...allow, ADD_TAGS: previewBreaks, ALLOWED_ATTR: ['hidden', 'aria-hidden', 'style'],
       ADD_FORBID_CONTENTS: ['noscript', 'template'], RETURN_DOM_FRAGMENT: true,
     });
@@ -53,7 +66,7 @@ export function messagePreview(text?: string | null, html?: string | null) {
 }
 
 export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean) {
-  const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
   resolveResources(fragment, imageUrls, removeMissing);
   const root = document.createElement('div');
@@ -70,6 +83,10 @@ function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, s
     else if (cid && image.hasAttribute('data-attachment-id')) image.setAttribute('src', pendingImage);
     else image.removeAttribute('src');
   }
+  secureLinks(fragment);
+}
+
+function secureLinks(fragment: ParentNode) {
   for (const link of fragment.querySelectorAll('a')) {
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener noreferrer');
@@ -80,14 +97,14 @@ function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, s
 // applies the editor's strict URI expression to numeric widths and colors too.
 const layoutAttributes = [
   'align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'width', 'height',
-  'nowrap', 'color', 'face', 'size', 'dir', 'lang', 'hidden', 'start', 'type', 'media',
+  'nowrap', 'text', 'color', 'face', 'size', 'dir', 'lang', 'hidden', 'start', 'type', 'media',
   'colspan', 'rowspan', 'span', 'hspace', 'vspace', 'role',
 ];
 
 // This document is exclusively for the sandboxed reader. Never insert it into
 // the application DOM or copy its CSS into replies and the editable composer.
-export function readerDocument(html: string, text: string, imageUrls: ReadonlyMap<string, string>, scheme: 'light' | 'dark' | 'light dark') {
-  const page = DOMPurify.sanitize(html || textMarkup(text), {
+export function readerDocument(html: string, text: string, imageUrls: ReadonlyMap<string, string>, scheme: ReaderScheme) {
+  const page = DOMPurify.sanitize(inertMail(html || textMarkup(text)), {
     ...allow, WHOLE_DOCUMENT: true, RETURN_DOM: true,
     ADD_TAGS: ['style', 'center', 'font', 'small', 'big', 'sub', 'sup', 'del', 'ins', 'strike', 'mark',
       'h5', 'h6', 'section', 'article', 'header', 'footer', 'address', 'figure', 'figcaption', 'caption',
@@ -96,35 +113,58 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
     ADD_URI_SAFE_ATTR: [...allow.ADD_URI_SAFE_ATTR, ...layoutAttributes],
     ADD_FORBID_CONTENTS: ['noscript', 'template'],
   });
-  if (!(page instanceof HTMLElement)) return textMarkup(text);
-  const head = page.querySelector('head');
-  if (!head) return textMarkup(text);
+  const head = page instanceof HTMLElement && page.querySelector('head');
+  if (!head) return { source: textMarkup(text), page: null, remote: [] };
+  const styled = !!page.querySelector('style,[style],[bgcolor],[color],body[text]');
   for (const element of page.querySelectorAll<HTMLElement>('[style]')) filterReaderStyle(element.style);
   filterReaderStyle(page.style);
   for (const style of page.querySelectorAll('style')) {
-    style.textContent = readerStylesheet(style.textContent ?? '');
+    if (style.media) style.media = readerMedia(style.media, scheme);
+    style.textContent = readerStylesheet(style.textContent ?? '', scheme);
   }
-  resolveResources(page, imageUrls, false);
+  secureLinks(page);
+  const remote: string[] = [];
+  for (const image of page.querySelectorAll('img')) {
+    const resource = readerImage(image.getAttribute('src') ?? '', imageUrls);
+    if (resource?.local) {
+      image.setAttribute('src', resource.local);
+    } else if (resource?.remote) {
+      image.removeAttribute('src');
+      image.setAttribute('data-remote-index', String(remote.push(resource.remote) - 1));
+    } else {
+      image.replaceWith(image.alt);
+    }
+  }
+  // HTML templates often specify black text but assume a white canvas. Keep
+  // both defaults together. Sender rules, including dark media queries and
+  // legacy body colors, retain precedence. Plain messages follow the app.
+  const defaults = styled
+    ? ':where(html) { color: #202124; background-color: #fff } :where(a) { color: #1558b0 }'
+    : ':where(body) { color: var(--reader-ink,CanvasText) } :where(a) { color: var(--link,LinkText) }';
   head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="${scheme}">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
     <style>
       :root { color-scheme: ${scheme} }
       html, body { height: auto !important; min-height: 0 !important }
-      :where(body) { display: flow-root; font: 16px/1.55 system-ui; color: var(--reader-ink,CanvasText); overflow-wrap: anywhere; margin: 0 }
+      :where(body) { display: flow-root; font: 16px/1.55 system-ui; overflow-wrap: anywhere; margin: 0 }
       :where(body > :first-child) { margin-block-start: 0 }
       :where(body > :last-child) { margin-block-end: 0 }
       :where(img, table) { max-width: 100% }
       :where(img:not([height])) { height: auto }
       :where(pre) { white-space: pre-wrap }
-      :where(a) { color: var(--link,LinkText) }
+      ${defaults}
       ${html ? '' : 'body > p { max-width: 76ch }'}
     </style>`);
-  return '<!doctype html>' + page.outerHTML;
+  const blocked = remote.length ? page.cloneNode(true) as HTMLElement : page;
+  for (const image of blocked.querySelectorAll<HTMLImageElement>('img[data-remote-index]')) {
+    image.replaceWith(image.alt);
+  }
+  return { source: '<!doctype html>' + blocked.outerHTML, page, remote };
 }
 
 export function composedMarkup(html: string, attachments: Attachment[]) {
-  const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
   for (const image of fragment.querySelectorAll('img')) {
     const attachment = attachments.find((item) => item.id === image.getAttribute('data-attachment-id'));
@@ -137,7 +177,7 @@ export function composedMarkup(html: string, attachments: Attachment[]) {
 }
 
 export function copyMailMarkup(html: string, originals: Attachment[], copies: ReadonlyMap<string, Attachment>) {
-  const fragment = DOMPurify.sanitize(html, { ...allow, RETURN_DOM_FRAGMENT: true });
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
   const byCid = new Map(originals.filter((file) => file.cid).map((file) => [file.cid, copies.get(file.id)]));
   for (const image of fragment.querySelectorAll('img')) {

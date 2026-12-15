@@ -172,3 +172,15 @@ test('Webmail serves only the logo of the configured application on a dedicated 
   fetchLogo.mock.mockImplementation(async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
   assert.equal((await worker.fetch(request('mail.example.org'), env)).status, 404);
 });
+
+test('opt-in image frame has no message data, scripts or other network access', async () => {
+  const request = new Request('https://mail.example.org/mail-api/image-frame?message=secret');
+  const frame = await worker.fetch(request as Parameters<typeof worker.fetch>[0], {} as Parameters<typeof worker.fetch>[1]);
+  assert.equal(frame.status, 200);
+  assert.equal(frame.headers.get('referrer-policy'), 'no-referrer');
+  const policy = frame.headers.get('content-security-policy')!;
+  assert.match(policy, /default-src 'none'; img-src data: https:;/);
+  assert.match(policy, /frame-ancestors 'self'/);
+  assert.doesNotMatch(policy, /allow-scripts|script-src|connect-src/);
+  assert.equal(await frame.text(), '<!doctype html><html><head></head><body></body></html>');
+});

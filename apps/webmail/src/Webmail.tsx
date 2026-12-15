@@ -14,6 +14,7 @@ import { Login, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup';
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
+import { contentId } from './readerImages';
 import { MessageFrame } from './MessageFrame';
 import { festappSession, FestappSessionDenied } from './festappSession';
 import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
@@ -69,12 +70,12 @@ function MessageBody({ api, mail }: { api: MailApi; mail: Message }) {
     let live = true;
     Promise.all(mail.attachments.filter((item) => item.cid && item.type.startsWith('image/')).map(async (item) => {
       try {
-        return [item.cid!, await asDataUrl(await api.attachment(mail.mailboxId, mail.id, item.id, true))] as const;
+        return [contentId(item.cid!), await asDataUrl(await api.attachment(mail.mailboxId, mail.id, item.id, true))] as const;
       } catch { return null; }
     })).then((entries) => { if (live) setImages(new Map(entries.filter((entry) => entry !== null))); });
     return () => { live = false; };
   }, [api, mail]);
-  return <MessageFrame html={mail.html} text={mail.text} images={images} />;
+  return <MessageFrame allowImagePrompt html={mail.html} text={mail.text} images={images} />;
 }
 
 async function download(api: MailApi, mail: Message, attachment: Attachment) {
@@ -788,7 +789,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations }: {
           {readerMessage.labels.length > 0 && <div className="chips reader-labels">
             {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
           </div>}
-            {mailboxThread.map((mail) => <article key={mail.id} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === linkedId ? linkedArticle : undefined}>
+            {mailboxThread.map((mail) => <article key={`${mail.mailboxId}:${mail.id}`} className="thread-mail" data-message-id={mail.id} tabIndex={-1} ref={mail.id === linkedId ? linkedArticle : undefined}>
               <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />

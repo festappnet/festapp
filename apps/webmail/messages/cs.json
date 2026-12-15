@@ -223,6 +223,8 @@
   "deliveryPartial": "Částečně doručeno",
   "deliveryScheduled": "Naplánováno",
   "deliverySuppressed": "Zablokováno",
+  "remoteImagePrivacy": "Načtením externích obrázků můžete odesílateli potvrdit otevření zprávy.",
+  "showImages": "Zobrazit obrázky",
   "messageContent": "Obsah zprávy",
   "mailbox": "Schránka",
   "searchStarColumn": "Hvězdička",
