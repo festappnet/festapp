@@ -58,6 +58,56 @@ abstract final class CancellationStrings {
     return '$count $unit ${days < 0 ? 'po začátku' : 'do začátku'}';
   }
 
+  static String customerPolicy(
+    BuildContext context, {
+    int? days,
+    String? rate,
+    String? surcharge,
+  }) {
+    final cs = Localizations.localeOf(context).languageCode == 'cs';
+    var timing = '';
+    if (days != null && days >= 0) {
+      if (days == 0) {
+        timing = cs
+            ? 'Ke stornu došlo v den akce. '
+            : 'The cancellation was made on the day of the event. ';
+      } else {
+        final day = days == 1
+            ? 'den'
+            : days < 5
+            ? 'dny'
+            : 'dní';
+        timing = cs
+            ? 'Ke stornu došlo $days $day před akcí. '
+            : 'The cancellation was made $days ${days == 1 ? 'day' : 'days'} before the event. ';
+      }
+    }
+    if (cs) {
+      final policy = rate == null
+          ? 'Podle storno podmínek neúčtujeme základní poplatek.'
+          : 'Podle storno podmínek účtujeme $rate.';
+      return '$timing$policy${surcharge == null ? '' : ' V částce jsou i příplatky ve výši $surcharge.'}';
+    }
+    final policy = rate == null
+        ? 'The cancellation policy waives the base fee.'
+        : 'Under the cancellation policy, we charge $rate.';
+    return '$timing$policy${surcharge == null ? '' : ' The total includes surcharges of $surcharge.'}';
+  }
+
+  static String settlementExplanation(
+    BuildContext context,
+    String fee,
+    String paid,
+    String? returned,
+  ) {
+    if (Localizations.localeOf(context).languageCode == 'cs') {
+      return 'Storno poplatek činí $fee. Započítali jsme platby ve výši $paid.'
+          '${returned == null ? '' : ' Z toho jsme vám již vrátili $returned.'}';
+    }
+    return 'The cancellation fee is $fee. We have credited $paid in payments.'
+        '${returned == null ? '' : ' We have already refunded $returned of this amount.'}';
+  }
+
   static const _copy = <String, (String, String)>{
     'unitSource': ('Pořadatel', 'Organizer'),
     'eventSource': ('Akce', 'Event'),
@@ -537,11 +587,24 @@ abstract final class CancellationStrings {
     'noBaseFee': ('Základní poplatek je nulový', 'No base fee'),
     'withSurcharge': ('plus příplatek', 'plus surcharge'),
     'policyVersion': ('Verze storno podmínek', 'Cancellation policy version'),
+    'percentSign': (' %', '%'),
+    'feeBasis': ('Výpočet poplatku', 'Fee calculation'),
+    'policyFee': ('Poplatek podle podmínek', 'Fee under the policy'),
+    'individualFee': (
+      'Výši storno poplatku stanovil pořadatel individuálně.',
+      'The organizer set the cancellation fee individually for this booking.',
+    ),
+    'blockedDue': (
+      'Doplatek čeká na dokončení vratky',
+      'Payment on hold pending a refund',
+    ),
+    'adjustedFee': ('Upravený storno poplatek', 'Adjusted cancellation fee'),
+    'difference': ('Rozdíl', 'Balance'),
     'previousFee': ('Dříve potvrzený poplatek', 'Previously confirmed fee'),
     'policyRate': ('Podle podmínek', 'Policy rate'),
     'notifyCustomer': (
-      'Po stornu se odešle e-mail, je-li uvedena adresa.',
-      'An email is sent after cancellation if an address is available.',
+      'Po potvrzení zařadíme e-mail k odeslání, pokud má objednávka platnou e-mailovou adresu.',
+      'After confirmation, the email will be queued if the order has a valid email address.',
     ),
     'wholeBooking': ('Celá objednávka', 'Entire order'),
     'selectedPlaces': ('Částečné storno', 'Partial cancellation'),
@@ -644,12 +707,37 @@ abstract final class CancellationStrings {
       'The rest of the booking remains valid.',
     ),
     'emailNoAccount': (
-      'Vhodný účet chybí. Platební pokyny zákazník dostane samostatně.',
-      'A compatible bank account is missing. Payment instructions will follow separately.',
+      'Pro tento formulář a měnu doplatku nelze vystavit platební výzvu. Zkontrolujte účet a nastavení bankovních plateb.',
+      'A payment request cannot be issued for this form and currency. Check the bank account and transfer settings.',
+    ),
+    'emailNoAmount': (
+      'V měně doplatku nevznikla kladná částka k úhradě. Platební výzva se nevystaví.',
+      'There is no positive amount in the collection currency. No payment request will be issued.',
+    ),
+    'invoiceReview': (
+      'Zkontrolujte původní doklad v účetnictví. Festapp uloží výsledek storna bez nové platební výzvy.',
+      'Review the original document in your invoicing system. Festapp records the settlement without issuing a new payment request.',
+    ),
+    'emailInvoiceReview': (
+      'Původní doklad ověřujeme. S platbou prosím vyčkejte.',
+      'We are checking the original invoice. Please wait before paying.',
+    ),
+    'emailWait': (
+      'Platební údaje nejsou k dispozici. Zatím nic neplaťte.',
+      'Payment details are unavailable. Please do not pay yet.',
     ),
     'emailPending': (
-      'Platební pokyny počkají na výsledek vratky.',
-      'Payment instructions will wait for the pending refund.',
+      'Předchozí vratku ještě zpracováváme. Zatím nic neplaťte.',
+      'A previous refund is still in progress. Please do not pay yet.',
+    ),
+    'plannedRefund': ('Plánovaná vratka', 'Planned refund'),
+    'refundBy': ('Termín vratky', 'Refund due by'),
+    'emailEven': ('Nic dalšího nehradíte.', 'No further payment is due.'),
+    'emailRequest': ('Prosíme o úhradu', 'Please pay'),
+    'amountDue': ('Doplatek', 'Amount due'),
+    'paymentReference': (
+      'Platební referenci přidělíme při potvrzení storna.',
+      'The payment reference is assigned when you confirm the cancellation.',
     ),
     'emailAccount': ('Účet pro doplatek', 'Collection account'),
     'due': ('Splatnost', 'Due date'),

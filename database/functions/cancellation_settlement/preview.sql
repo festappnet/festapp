@@ -61,7 +61,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  active bigint[]; chosen bigint[]; v_full boolean; v_auto boolean; effective timestamptz;
  rules jsonb; lines jsonb; amounts jsonb; money jsonb; pending jsonb; surcharge jsonb;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
- adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text;
+ adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -177,7 +177,14 @@ BEGIN
   END IF;
  END IF;
  IF v_status<>'calculated' THEN fee:=NULL; balance:=NULL; END IF;
- IF balance>0 THEN account:=public.cancellation_receiving_account_internal(p_order,v_collection_currency); END IF;
+ -- Keep the confirmed settlement and the outstanding billing-document work
+ -- distinct. The sale may already have an externally issued payment demand.
+ invoice_review:=coalesce(o.data ?| ARRAY['fakturoid_invoice_id','invoice_id'],false)
+  OR EXISTS(SELECT 1 FROM eshop.external_services WHERE unit=oc.unit AND type='FAKTUROID')
+  OR EXISTS(SELECT 1 FROM eshop.replacement_invoice_preparations WHERE order_id=o.id);
+ IF balance>0 AND NOT invoice_review THEN
+  account:=public.cancellation_receiving_account_internal(p_order,v_collection_currency);
+ END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
   'dueOn',(effective AT TIME ZONE (rules->>'timezone'))::date+
@@ -185,7 +192,7 @@ BEGIN
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
-  'collectionAccount',account.account_number,'policyId',policy.id,'policyVersion',policy.version,
+  'invoiceReview',invoice_review,'collectionAccount',account.account_number,'collectionAccountId',account.id,'policyId',policy.id,'policyVersion',policy.version,
   'order',p_order,'orderState',o.state,'orderVersion',o.email_payment_version,'case',p_case,
   'revision',coalesce(prior.revision,0)+1,'ticketIds',chosen,'full',v_full,'reason',reason,
   'reasons',coalesce(rules->'reasons','{}'),'effectiveAt',effective,

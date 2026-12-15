@@ -142,3 +142,68 @@ BEGIN
  ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=0;
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
 END $$;
+
+-- A checkout using the legacy bank reference allocator still collects its
+-- cancellation fee on the same account, with a different reference.
+DO $$
+DECLARE fixture jsonb:=pg_temp.payment_fixture(200); v_order bigint:=(fixture->>'order')::bigint;
+ v_bank bigint:=(fixture->>'bank')::bigint; v_original eshop.payment_info;
+ v_case uuid:=gen_random_uuid(); v_unit bigint; preview jsonb; input jsonb; result jsonb;
+ instruction eshop.cancellation_payment_instructions; snapshot jsonb;
+BEGIN
+ SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
+ UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
+ UPDATE eshop.bank_accounts SET account_number=v_bank::text||'/2010' WHERE id=v_bank;
+ SELECT * INTO STRICT v_original FROM eshop.payment_info WHERE id=(fixture->>'payment')::bigint;
+ ASSERT v_original.bank_account=v_bank AND v_original.variable_symbol IS NOT NULL;
+ ASSERT NOT public.payment_reference_scope_enabled_internal((fixture->>'form')::bigint);
+ PERFORM public.publish_cancellation_policy(v_unit,0,now(),
+  '{"name":"Zkušební podmínky","scope":"unit","formIds":[],"timezone":"Europe/Prague",
+    "startSource":"occasion","currency":"CZK","basis":"net","dueDays":14,
+    "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":31,"method":"percent","value":50}]}');
+ PERFORM public.capture_cancellation_contract_internal(v_order,now());
+ input:=jsonb_build_object('reason','withdrawal','effectiveAt',now());
+ SET LOCAL ROLE authenticated;
+ preview:=public.preview_cancellation_settlement(v_order,input);
+ ASSERT (preview->>'collectionAccountId')::bigint=v_bank AND (preview->>'confirmedBalance')::numeric=500,preview::text;
+ result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
+ RESET ROLE;
+ SELECT * INTO STRICT instruction FROM eshop.cancellation_payment_instructions WHERE case_id=v_case AND revision=1;
+ ASSERT (SELECT bank_account=v_bank AND variable_symbol<>v_original.variable_symbol AND amount=500
+         FROM eshop.payment_info WHERE id=instruction.payment_info_id);
+ SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
+ WHERE order_id=v_order AND message_kind='order_storno';
+ ASSERT snapshot->'payment'=instruction.details AND (snapshot->>'calculatedFee')::numeric=500
+   AND (snapshot->>'calculationBasisAmount')::numeric=1000 AND (snapshot#>>'{band,value}')::numeric=50,snapshot::text;
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
+END $$;
+
+-- A separately issued payment demand remains in accounting. Storno records
+-- its new balance but cannot issue a competing transfer request automatically.
+DO $$
+DECLARE fixture jsonb:=pg_temp.payment_fixture(200); v_order bigint:=(fixture->>'order')::bigint;
+ v_bank bigint:=(fixture->>'bank')::bigint; v_case uuid:=gen_random_uuid(); v_unit bigint;
+ preview jsonb; input jsonb; result jsonb; snapshot jsonb;
+BEGIN
+ SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
+ UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
+ UPDATE eshop.bank_accounts SET account_number=v_bank::text||'/2010' WHERE id=v_bank;
+ UPDATE eshop.orders SET data=data||'{"fakturoid_invoice_id":"test-invoice"}'::jsonb WHERE id=v_order;
+ PERFORM public.publish_cancellation_policy(v_unit,0,now(),
+  '{"name":"Zkušební podmínky","scope":"unit","formIds":[],"timezone":"Europe/Prague",
+    "startSource":"occasion","currency":"CZK","basis":"net","dueDays":14,
+    "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":31,"method":"percent","value":50}]}');
+ PERFORM public.capture_cancellation_contract_internal(v_order,now());
+ input:=jsonb_build_object('reason','withdrawal','effectiveAt',now());
+ SET LOCAL ROLE authenticated;
+ preview:=public.preview_cancellation_settlement(v_order,input);
+ ASSERT (preview->>'invoiceReview')::boolean AND preview->>'collectionAccount' IS NULL
+   AND (preview->>'confirmedBalance')::numeric=500,preview::text;
+ result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions WHERE case_id=v_case);
+ SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
+ WHERE order_id=v_order AND message_kind='order_storno';
+ ASSERT (snapshot->>'invoiceReview')::boolean AND snapshot->>'payment' IS NULL,snapshot::text;
+ ASSERT (SELECT data->>'fakturoid_invoice_id'='test-invoice' FROM eshop.orders WHERE id=v_order);
+END $$;

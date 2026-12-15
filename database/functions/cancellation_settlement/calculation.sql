@@ -121,6 +121,8 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('status',v_status,'days',v_days,'basis',p_rules->>'basis',
   'currency',v_currency,'band',v_band,'fx',v_fx,'prices',v_breakdown,'fee',v_fee,
+  'surchargeTotal',v_surcharge,
+  'calculationBasisAmount',CASE WHEN p_rules->>'basis'='gross' THEN v_gross ELSE v_net END,
   'paid',v_paid,'returned',v_returned,'pending',v_pending,'balance',v_balance,
   'availableRefund',greatest(0,-v_balance-v_pending),
   'directionBlocked',coalesce(v_balance>0 AND v_pending>0,false),

@@ -1,5 +1,5 @@
 import { assertStringIncludes, assertEquals } from "jsr:@std/assert@1";
-import { cancellationOrderTemplateValues, cancellationSettlementEmail, type CancellationEmailSnapshot } from "./cancellationSettlementEmail.ts";
+import { cancellationOrderTemplateValues, cancellationPayment, cancellationSettlementEmail, type CancellationEmailSnapshot } from "./cancellationSettlementEmail.ts";
 import { renderResolvedEmail } from "./emailDelivery.ts";
 
 const snapshot: CancellationEmailSnapshot = {
@@ -11,7 +11,8 @@ const snapshot: CancellationEmailSnapshot = {
 
 Deno.test("current settlement and payment currency come from one snapshot in custom templates", () => {
   const details = cancellationSettlementEmail(snapshot, "en");
-  for (const html of ["<p>Cancelled {{amount}}</p>", "<p>Cancelled {{amount}}</p>{{cancellationSettlement}}"]) {
+  for (const html of ["<p>Cancelled {{amount}}</p>", "<p>Cancelled {{amount}}</p>{{cancellationSettlement}}",
+    "{{cancellationSettlement}}<p>Cancelled {{amount}}</p>{{cancellationSettlement}}"]) {
     const prepared = renderResolvedEmail({
       to: "buyer@example.invalid", templateCode: "TICKET_ORDER_STORNO",
       substitutions: {amount: "8750 CZK", cancellationSettlement: details}, cancellationNotice: details,
@@ -52,7 +53,10 @@ Deno.test("unpaid cancellation without a fee and deferred review send a plain ca
 
 Deno.test("a confirmed fee can be due on an unpaid order, and a paid settlement can be even", () => {
   const unpaid = {...snapshot, paid: 0, fee: 4250, returned: 0};
-  assertStringIncludes(cancellationSettlementEmail(unpaid, "en"), "Amount due: 170 EUR");
+  const request = cancellationSettlementEmail(unpaid, "en");
+  for (const text of ["Please pay", "Dec 29, 2026", "170 EUR", "4250 CZK", "Payment Details:", "CZ65 0800"]) {
+    assertStringIncludes(request, text);
+  }
   const even = {...snapshot, balance: 0, paid: 100, fee: 100, returned: 0, payment: null};
   assertStringIncludes(cancellationSettlementEmail(even, "en"), "There is no balance due");
 });
@@ -61,4 +65,43 @@ Deno.test("a reverse-direction message contains no payment instructions", () => 
   const blocked = cancellationSettlementEmail({...snapshot, directionBlocked: true}, "en");
   assertStringIncludes(blocked, "A previous refund is still pending");
   assertEquals(blocked.includes("RF72TEST"), false);
+});
+
+Deno.test("confirmed cancellation shows the applicable rule and credits only payments allocated to cancelled places", () => {
+  const settlement: CancellationEmailSnapshot = {
+    ...snapshot, balance: 400, calculatedFee: 550, fee: 550, paid: 200, returned: 50,
+    days: 3, band: { method: "percent", value: "50", from: 0, to: 7 }, basis: "net",
+    calculationBasisAmount: 1000, surchargeTotal: 50, showBreakdown: true,
+    priceSummary: [{ currency: "CZK", gross: 1250, discount: 250, net: 1000 }],
+    payment: { ...snapshot.payment!, amount: 400, currency: "CZK", account: "123/0100", creditorReference: null },
+  };
+  const cs = cancellationSettlementEmail(settlement, "cs");
+  for (const text of ["3 dny před akcí", "50 % z ceny stornovaných míst po slevách", "1000 CZK × 50 %",
+    "1250 CZK", "-250 CZK", "550 CZK", "-200 CZK", "+50 CZK", "400 CZK", "uhraďte", "29. 12. 2026",
+    "Variabilní symbol", "2045", "Zbývající rezervace platí"]) assertStringIncludes(cs, text);
+  assertEquals(cs.includes("8750"), false);
+  const en = cancellationSettlementEmail({...settlement, showBreakdown: false, basis: "gross"}, "en");
+  assertStringIncludes(en, "before discounts");
+  assertEquals(en.includes("1250 CZK"), false);
+  const adjusted = cancellationSettlementEmail({...settlement, calculatedFee: 350}, "cs");
+  assertStringIncludes(adjusted, "individuálně");
+  assertEquals(adjusted.includes("50 %"), false);
+});
+
+Deno.test("fixed fee and pending refund do not invite a second payment", () => {
+  const refund: CancellationEmailSnapshot = {
+    ...snapshot, balance: -100, pending: 40, paid: 150, fee: 50, calculatedFee: 50,
+    ticketCount: 2, band: {method: "fixed", per: "ticket", currency: "CZK", value: 25},
+  };
+  const html = cancellationSettlementEmail(refund, "en");
+  for (const text of ["25 CZK per cancelled place", "100 CZK", "40 CZK", "Dec 29, 2026"]) assertStringIncludes(html, text);
+  for (const current of [refund, {...snapshot, invoiceReview: true}, {...snapshot, payment: null}, {...snapshot, directionBlocked: true},
+    {...snapshot, balance: 0}, {...snapshot, balance: null}]) {
+    assertEquals(cancellationPayment(current), null);
+    const block = cancellationSettlementEmail(current, "en");
+    assertEquals(block.includes("Please pay"), false);
+    assertEquals(block.includes("RF72TEST"), false);
+  }
+  assertStringIncludes(cancellationSettlementEmail({...snapshot, invoiceReview: true}, "cs"), "zálohovou fakturu");
+  assertStringIncludes(cancellationSettlementEmail({...snapshot, payment: null}, "cs"), "Zatím nic neplaťte");
 });

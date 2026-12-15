@@ -273,6 +273,10 @@ class _LocalSettlement extends CancellationApi {
         {'currency': 'CZK', 'gross': 5000, 'net': 4500, 'discount': 500},
       ],
       'balance': requiresReview ? null : 4500,
+      'collectionAmount': requiresReview || fee == 0 ? null : fee,
+      'collectionCurrency': 'CZK',
+      'collectionAccount': '1234/2010',
+      'calculationBasisAmount': 4500,
       'confirmedFee': requiresReview ? null : fee,
       'confirmedBalance': requiresReview ? null : fee,
       'paid': 0,
@@ -436,9 +440,21 @@ void main() {
         findsWidgets,
       );
 
-      await _tap(tester, _settlement('email'));
-      expect(find.textContaining('remains valid'), findsOneWidget);
-      await _tap(tester, _settlement('email'));
+      expect(_settlement('breakdown'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _settlement('email'),
+          matching: find.textContaining('remains valid'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: _settlement('email'),
+          matching: find.text('Please pay'),
+        ),
+        findsOneWidget,
+      );
       await _tap(tester, find.text('Adjust settlement'));
       final amount = _settlement('amount');
       await tester.ensureVisible(amount);

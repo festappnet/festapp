@@ -34,7 +34,11 @@ BEGIN
   'ticketCount',cardinality(c.tickets),'currency',r.calculation->>'currency','balance',r.confirmed_balance,
   'fee',r.confirmed_fee,'paid',r.calculation->'paid','returned',r.calculation->'returned',
   'priceSummary',r.calculation->'prices','basis',r.calculation->'basis',
-  'showBreakdown',r.calculation->'showBreakdown',
+  'band',r.calculation->'band','days',r.calculation->'days','calculatedFee',r.calculation->'fee',
+  'surchargeTotal',r.calculation->'surchargeTotal','calculationBasisAmount',r.calculation->'calculationBasisAmount',
+  'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
+    'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}') END,
+  'showBreakdown',r.calculation->'showBreakdown','invoiceReview',r.calculation->'invoiceReview',
   'dueOn',r.calculation->>'dueOn','payment',v_payment,'collectionAmount',r.calculation->'collectionAmount',
   'collectionCurrency',r.calculation->'collectionCurrency','directionBlocked',r.calculation->'directionBlocked',
   'pending',r.calculation->'pending','originalPrice',r.calculation->'originalPrice','originalCurrency',o.currency_code);

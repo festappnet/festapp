@@ -3231,6 +3231,23 @@
       "sources": [
         "cancellation_settlement/backfill.sql"
       ]
+    },
+    {
+      "migration": "20261215210000_cancellation_payment_message.sql",
+      "active": true,
+      "header": "-- Use checkout bank accounts and retain the facts behind cancellation payment requests.",
+      "sources": [
+        "eshop/generate_payment_variable_symbol.sql",
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/instructions.sql",
+        "cancellation_settlement/preview.sql",
+        "cancellation_settlement/commands.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
+        "cancellation_settlement/preview.sql": ["preview_cancellation_internal"],
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+      }
     }
   ]
 }

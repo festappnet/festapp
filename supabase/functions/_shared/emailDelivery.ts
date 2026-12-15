@@ -168,6 +168,11 @@ export function renderResolvedEmail(
     body = first < 0 ? body + ticketBlock : body.slice(0, first) + ticketBlock +
       body.slice(first + marker.length).replaceAll(marker, "");
   }
+  if (input.cancellationNotice) {
+    const marker = "{{cancellationSettlement}}", first = body.indexOf(marker);
+    if (first >= 0) body = body.slice(0, first + marker.length) +
+      body.slice(first + marker.length).replaceAll(marker, "");
+  }
   const paymentAction = String(input.substitutions.paymentAction ?? "");
   const paymentValues: Record<string, unknown> = {
     ...input.substitutions,
