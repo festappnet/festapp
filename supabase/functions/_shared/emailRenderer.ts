@@ -428,6 +428,7 @@ export async function renderQueuedEmail(
       ...overviewEmailSubstitutions(overviewUrl, row.data?.lang, overviewActions),
     },
     attachments: rendered.attachments ?? [],
+    cancellationNotice: rendered.cancellationNotice,
     paymentQr: rendered.paymentQrPng
       ? {
         png: rendered.paymentQrPng,

@@ -1,0 +1,140 @@
+-- test-setup: database/tests/helpers/payment_lifecycle_fixture.sql
+-- test-setup: database/tests/helpers/refund_operation_fixture.sql
+UPDATE public.email_capacity SET paused=true,worker_url=NULL;
+
+DO $$
+DECLARE x jsonb:=pg_temp.refund_fixture(); config jsonb; checkout jsonb; quote jsonb; r jsonb;
+ unit_id bigint:=(x->>'unit')::bigint; occasion_id bigint:=(x->>'occasion')::bigint;
+ v_order_id bigint; ticket_ids bigint[]; movement bigint; late_movement bigint; v_case uuid:=gen_random_uuid();
+ refund_id uuid:=gen_random_uuid(); payment eshop.payment_info; p jsonb; input jsonb; price_lines jsonb;
+ code_id bigint; start_at timestamptz; recipient text:=public.canonical_payment_reference_account_internal('1234/2010');
+BEGIN
+ start_at:=((now() AT TIME ZONE 'Europe/Prague')::date+interval '30 days 18 hours') AT TIME ZONE 'Europe/Prague';
+ UPDATE public.occasions SET start_time=start_at,end_time=start_at+interval '2 days',
+  features=features||'[{"code":"discount_codes","is_enabled":true}]' WHERE id=occasion_id;
+ config:='{"name":"Podmínky vzdělávacích akcí","scope":"unit","formIds":[],"timezone":"Europe/Prague",
+   "startSource":"occasion","basis":"net","currency":"CZK","dueDays":14,
+   "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":35,"method":"percent","value":50}]}';
+ SET LOCAL ROLE authenticated;
+ PERFORM public.publish_cancellation_policy(unit_id,0,now(),config);
+ code_id:=(public.save_discount_code(occasion_id,'{"code":"WORKSHOP15","kind":"percent","value":1500,"isActive":true}')->>'id')::bigint;
+ RESET ROLE;
+ checkout:=jsonb_build_object('form',(SELECT key FROM public.forms WHERE id=(x->>'form')::bigint),
+   'email','workshop-'||gen_random_uuid()||'@example.invalid','discount','{"code":"WORKSHOP15"}'::jsonb,
+   'ticket',(SELECT jsonb_agg(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',x->'product'))))
+    FROM generate_series(1,2)));
+ SET LOCAL ROLE authenticated;
+ quote:=public.quote_order_discount(checkout);
+ checkout:=jsonb_set(checkout,'{discount,fingerprint}',quote#>'{quote,fingerprint}');
+ r:=public.create_ticket_order_client_sync_v1(checkout,gen_random_uuid(),gen_random_uuid());
+ RESET ROLE;
+ ASSERT r->>'status'='applied',r::text;
+ v_order_id:=(r#>>'{data,order,id}')::bigint;
+ SELECT * INTO STRICT payment FROM eshop.payment_info WHERE id=(SELECT o.payment_info FROM eshop.orders o WHERE o.id=v_order_id);
+ SELECT array_agg(id ORDER BY id) INTO ticket_ids FROM public.get_order_tickets_internal(v_order_id);
+ x:=x||jsonb_build_object('order',v_order_id,'payment',payment.id,'variableSymbol',payment.variable_symbol::text);
+ ASSERT (SELECT (lines#>>'{0,net}')::numeric=850 AND (lines#>>'{0,discounts,0,source}')::bigint=code_id
+         FROM eshop.cancellation_contracts c WHERE c.order_id=v_order_id);
+ UPDATE eshop.discount_codes SET is_active=false,value=2500 WHERE id=code_id;
+ movement:=pg_temp.payment_pair(x,1400);
+ price_lines:=(SELECT jsonb_agg(jsonb_build_object('ticket',id,'currency','CZK','gross',1100,'net',850,
+  'discounts',jsonb_build_array(jsonb_build_object('type','price','source','Původní skupinová nabídka','amount',100),
+  jsonb_build_object('type','code','source',code_id,'amount',150)))) FROM unnest(ticket_ids) id);
+
+ SET LOCAL ROLE authenticated;
+ ASSERT public.record_cancellation_contract_addendum(v_order_id,0,start_at,price_lines,'Potvrzení sjednané ceny')=1;
+ input:=jsonb_build_object('effectiveAt',now(),'reason','withdrawal','tickets',ARRAY[ticket_ids[1]],
+  'allocations',jsonb_build_object(movement::text,550),'allocationEvidence','Rozpis původní úhrady','allocationConfirmed',true);
+ p:=public.preview_cancellation_settlement(v_order_id,input);
+ ASSERT (p->>'fee')::numeric=425 AND (p->>'balance')::numeric=-125,p::text;
+ r:=public.confirm_cancellation_settlement(v_order_id,input,p->>'fingerprint',v_case);
+ ASSERT (r->>'balance')::numeric=-125,r::text;
+ RESET ROLE;
+ ASSERT (SELECT t.state='storno' FROM eshop.tickets t WHERE t.id=ticket_ids[1]);
+ ASSERT (SELECT t.state='paid' FROM eshop.tickets t WHERE t.id=ticket_ids[2]);
+ ASSERT (SELECT o.price=850 FROM eshop.orders o WHERE o.id=v_order_id);
+ ASSERT public.cancellation_participation_delta_internal(payment.id)=-550;
+
+ SET LOCAL ROLE authenticated;
+ r:=public.command_payment_operation(jsonb_build_object('operation','prepare_refund','orderId',v_order_id,
+  'method','bank','amount','125','cancellationCase',v_case,'cancellationRevision',1,
+  'recipientIban',recipient,'recipientName','Zákazník'),refund_id);
+ RESET ROLE;
+ ASSERT (SELECT status='pending' FROM eshop.refund_requests WHERE id=refund_id),r::text;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=125;
+ input:=jsonb_build_object('allocationConfirmed',true);
+ SET LOCAL ROLE authenticated;
+ p:=public.preview_cancellation_settlement(v_order_id,input,v_case);
+ RESET ROLE;
+ r:=pg_temp.refund_bank_event(x,390,100000);
+ SELECT id INTO STRICT late_movement FROM eshop.transactions WHERE payment_info=payment.id AND amount=1000;
+ ASSERT public.cancellation_case_balance_internal(v_case)->'needsReview'='true';
+ ASSERT public.cancellation_has_pending_allocation_internal(payment.id);
+ ASSERT public.cancellation_participation_delta_internal(payment.id)=-1550;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=-125;
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.confirm_cancellation_settlement(v_order_id,input,p->>'fingerprint',gen_random_uuid(),v_case);
+  RAISE EXCEPTION 'a new bank movement did not stale the preview';
+ EXCEPTION WHEN serialization_failure THEN NULL; END;
+ input:=input||jsonb_build_object('allocations',jsonb_build_object(late_movement::text,1000),
+   'allocationEvidence','Doložená pozdní úhrada určená pro stornovanou osobu');
+ p:=public.preview_cancellation_settlement(v_order_id,input,v_case);
+ ASSERT (p->>'confirmedBalance')::numeric=-1125 AND (p->>'availableRefund')::numeric=1000,p::text;
+ r:=public.confirm_cancellation_settlement(v_order_id,input,p->>'fingerprint',gen_random_uuid(),v_case);
+ RESET ROLE;
+ ASSERT r->>'revision'='2',r::text;
+ ASSERT NOT public.cancellation_has_pending_allocation_internal(payment.id);
+ r:=pg_temp.refund_bank_event(x,391,-12500);
+ ASSERT r#>>'{refund,matched}'='true',r::text;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=-1000;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'pending')::numeric=0;
+ ASSERT (SELECT t.state='paid' FROM eshop.tickets t WHERE t.id=ticket_ids[2]);
+ ASSERT (SELECT count(*)=2 FROM public.email_messages m WHERE m.order_id=v_order_id AND m.message_kind='order_storno');
+ ASSERT (SELECT m.workflow_state='cancelled' FROM public.email_messages m
+         WHERE m.order_id=v_order_id AND m.data#>>'{cancellationSettlement,revision}'='1');
+ -- The last cancellation uses only the remaining allocation of the original
+ -- payment. The previous case keeps both its refund and its late allocation.
+ input:=jsonb_build_object('effectiveAt',now(),'reason','withdrawal',
+  'allocations',jsonb_build_object(movement::text,850),'allocationConfirmed',true,
+  'allocationEvidence','Zbývající podíl původní úhrady');
+ SET LOCAL ROLE authenticated;
+ p:=public.preview_cancellation_settlement(v_order_id,input);
+ ASSERT (p->>'confirmedBalance')::numeric=-425 AND p->'full'='true',p::text;
+ r:=public.confirm_cancellation_settlement(v_order_id,input,p->>'fingerprint',gen_random_uuid());
+ RESET ROLE;
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order_id);
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=-1000;
+ ASSERT (SELECT sum(amount)=1400 FROM eshop.cancellation_movement_allocations WHERE transaction_id=movement);
+END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.refund_fixture(); unit_id bigint:=(x->>'unit')::bigint; v_order bigint:=(x->>'order')::bigint;
+ v_case uuid:=gen_random_uuid(); tz_today date:=(now() AT TIME ZONE 'Europe/Prague')::date;
+ preview jsonb; input jsonb; result jsonb; instruction eshop.cancellation_payment_instructions; symbol text;
+BEGIN
+ INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
+ VALUES(tz_today,tz_today,1,25,'CNB_API') ON CONFLICT(requested_on) DO UPDATE SET rate=25,units=1;
+ UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(x->>'occasion')::bigint;
+ PERFORM public.publish_cancellation_policy(unit_id,0,now(),
+  '{"name":"Testovací pouť","scope":"unit","formIds":[],"timezone":"Europe/Prague","startSource":"occasion",
+    "currency":"CZK","collectionCurrency":"EUR","basis":"gross","dueDays":14,"fallbackDays":0,
+    "reasons":{"withdrawal":"bands"},"bands":[{"from":0,"to":31,"method":"percent","value":100}]}');
+ PERFORM public.capture_cancellation_contract_internal(v_order,now());
+ input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',5250);
+ SET LOCAL ROLE authenticated;
+ preview:=public.preview_cancellation_settlement(v_order,input);
+ ASSERT (preview->>'confirmedBalance')::numeric=4250 AND (preview->>'collectionAmount')::numeric=170,preview::text;
+ result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
+ RESET ROLE;
+ SELECT * INTO STRICT instruction FROM eshop.cancellation_payment_instructions WHERE case_id=v_case AND revision=1;
+ symbol:=instruction.details->>'variableSymbol';
+ ASSERT instruction.details->>'currency'='EUR' AND (instruction.details->>'amount')::numeric=170,instruction.details::text;
+ ASSERT public.is_valid_creditor_reference(instruction.details->>'creditorReference');
+ ASSERT symbol IS DISTINCT FROM x->>'variableSymbol';
+ ASSERT (SELECT data#>'{cancellationSettlement,payment}'=instruction.details FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
+ result:=pg_temp.refund_bank_event(x,392,17000,symbol,'{"currency":"EUR"}');
+ ASSERT (SELECT paid=170 AND currency_code='EUR' FROM eshop.payment_info WHERE id=instruction.payment_info_id),result::text;
+ ASSERT (public.cancellation_case_balance_internal(v_case)->>'balance')::numeric=0;
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
+END $$;

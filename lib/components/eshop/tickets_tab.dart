@@ -1,3 +1,5 @@
+import 'cancellation/cancellation_flow.dart';
+import 'package:fstapp/services/exception_handler.dart';
 import 'ticket_cancellation_updates.dart';
 
 import 'package:fstapp/components/ticket_layout/ticket_layout_strings.dart';
@@ -10,7 +12,6 @@ import 'package:fstapp/components/eshop/order_grid_filters.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_router.dart';
-import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/occasion_settings/occasion_feature_navigation.dart';
@@ -203,6 +204,31 @@ class _TicketsTabState extends State<TicketsTab> {
     if (selectedTickets.isEmpty) {
       return;
     }
+
+    final flow = CancellationFlow();
+    final byOrder = <int, List<TicketModel>>{};
+    for (final ticket in selectedTickets) {
+      final order = ticket.relatedOrder?.id;
+      if (order != null) (byOrder[order] ??= []).add(ticket);
+    }
+    final settings = await ExceptionHandler.guard(context, futureFunction: () async {
+      final entries = await Future.wait(byOrder.keys.map((id) async => MapEntry(id, await flow.load(id))));
+      return Map.fromEntries(entries);
+    });
+    if (!mounted || settings == null) return;
+    final processed = <int>{};
+    var changed = false;
+    for (final entry in byOrder.entries) {
+      final policy = settings[entry.key]!;
+      if (policy['configured'] != true) continue;
+      final ids = entry.value.map((ticket) => ticket.id!).toList();
+      processed.addAll(ids);
+      if (await flow.open(context, entry.key, policy, tickets: ids, label: entry.value.first.relatedOrder?.orderSymbol)) changed = true;
+      if (!mounted) return;
+    }
+    if (changed) refreshData();
+    selectedTickets = selectedTickets.where((ticket) => !processed.contains(ticket.id)).toList();
+    if (selectedTickets.isEmpty) return;
 
     var confirm = await DataGridActionConfirmation.show<TicketModel>(
       context: context,

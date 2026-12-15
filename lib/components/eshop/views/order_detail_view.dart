@@ -1,3 +1,5 @@
+import '../cancellation/cancellation_flow.dart';
+import '../cancellation/cancellation_history.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
 import 'buyer_email_dialog.dart';
 import 'customer_order_requests.dart';
@@ -1028,6 +1030,15 @@ class _OrderDetailViewState extends State<OrderDetailView>
                             onPressed: () => ExceptionHandler.guard(
                               context,
                               futureFunction: () async {
+                                final flow = CancellationFlow();
+                                final settlement = await flow.load(c.orderId);
+                                if (!mounted || c.busy || c.stale) return;
+                                if (settlement['configured'] == true) {
+                                  if (await flow.open(context, c.orderId, settlement, tickets: [ticket['id'] as int])) {
+                                    await _refresh();
+                                  }
+                                  return;
+                                }
                                 final ok = await showDialog<bool>(
                                   context: context,
                                   builder: (dialogContext) => AppAlertDialog(
@@ -1180,6 +1191,13 @@ class _OrderDetailViewState extends State<OrderDetailView>
       return;
     }
     if (c.busy || c.stale || !d.canWrite || !d.model.allows('cancel')) return;
+    final flow = CancellationFlow();
+    final settlement = await flow.load(c.orderId);
+    if (!mounted || c.busy || c.stale) return;
+    if (settlement['configured'] == true) {
+      if (await flow.open(context, c.orderId, settlement, label: d.model.orderSymbol)) await _refresh();
+      return;
+    }
     final ok = await confirmOrderCancellation(context, [d.model]);
     if (ok != true ||
         !mounted ||
@@ -1536,7 +1554,19 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   child: switch (i) {
                                     0 => _overview(),
                                     1 => _tickets(),
-                                    2 => _payments(),
+                                    2 => Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        _payments(),
+                                        CancellationHistory(
+                                          key: ValueKey('settlement-${c.orderId}-$_revision'),
+                                          order: c.orderId,
+                                          canOfferManual: d.model.allows('cancel'),
+                                          canEdit: d.canWrite && !c.stale,
+                                          onChanged: _refresh,
+                                        ),
+                                      ],
+                                    ),
                                     3 => _emails(),
                                     _ => OrderHistoryContent(
                                       key: ValueKey('history-$_revision'),

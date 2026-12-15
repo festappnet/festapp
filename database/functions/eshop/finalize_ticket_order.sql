@@ -428,6 +428,8 @@ BEGIN
             first_currency_code
         );
 
+        PERFORM public.capture_cancellation_contract_internal(order_id,now);
+
         UPDATE public.forms SET capacity_revision=capacity_revision+1 WHERE id=form_id;
         -- Get the reply-to email for the order
         reply_to := get_reply_to_email_for_order(order_id);

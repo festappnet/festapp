@@ -1,0 +1,133 @@
+UPDATE public.email_capacity SET paused=true,worker_url=NULL;
+DO $$
+DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; sibling_unit bigint; other_unit bigint; oc bigint;
+ ord bigint; v_command uuid:=gen_random_uuid(); payment bigint; rules jsonb; second jsonb;
+ p jsonb; result jsonb; input jsonb; start_at timestamptz;
+BEGIN
+ PERFORM public.create_user_for_test('settlement-manager','settlement-manager@example.invalid');
+ actor:=public.get_user_id('settlement-manager');
+ PERFORM public.create_user_for_test('settlement-other','settlement-other@example.invalid');
+ other_actor:=public.get_user_id('settlement-other');
+ INSERT INTO public.organizations(title) VALUES('Hvězda Mořská') RETURNING id INTO org;
+ INSERT INTO public.organizations(title) VALUES('Studio keramiky') RETURNING id INTO other_org;
+ UPDATE public.user_info SET organization=org WHERE id=actor;
+ UPDATE public.user_info SET organization=other_org WHERE id=other_actor;
+ INSERT INTO public.units(title,organization) VALUES('Hvězda Mořská',org) RETURNING id INTO un;
+ INSERT INTO public.units(title,organization) VALUES('Druhý turnus',org) RETURNING id INTO sibling_unit;
+ INSERT INTO public.units(title,organization) VALUES('Studio keramiky',other_org) RETURNING id INTO other_unit;
+ INSERT INTO public.unit_users(unit,"user",is_manager,is_editor) VALUES(un,actor,true,true),(sibling_unit,actor,true,true),(other_unit,other_actor,true,true);
+ INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,actor,true);
+ start_at:=((now() AT TIME ZONE 'Europe/Prague')::date + interval '30 days 18 hours') AT TIME ZONE 'Europe/Prague';
+ INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
+ VALUES('Silvestrovská pouť',org,un,gen_random_uuid()::text,start_at,start_at+interval '1 day') RETURNING id INTO oc;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor_order) VALUES(oc,actor,true);
+ INSERT INTO eshop.payment_info(amount,payment_method,currency_code) VALUES(4500,'bank','CZK') RETURNING id INTO payment;
+ INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data,payment_info)
+ VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',4500,'CZK','{"email":"buyer@example.invalid"}',payment)
+ RETURNING id INTO ord;
+
+ rules:='{"name":"Podmínky zájezdů","timezone":"Europe/Prague","scope":"unit","formIds":[],"basis":"gross",
+ "currency":"CZK","startSource":"occasion","dueDays":14,"fallbackDays":3,
+ "reasons":{"withdrawal":"bands","cancelled_by_organizer":"zero","no_show":"review"},
+ "bands":[{"from":31,"to":60,"method":"percent","value":20},{"from":15,"to":30,"method":"percent","value":50},
+ {"from":0,"to":14,"method":"percent","value":100}]}';
+ second:='{"name":"Workshop","timezone":"Europe/Prague","scope":"unit","formIds":[],"basis":"net",
+ "currency":"EUR","startSource":"occasion","dueDays":7,"fallbackDays":0,
+ "reasons":{"withdrawal":"bands"},
+ "bands":[{"from":7,"to":1000,"method":"zero"},{"from":0,"to":6,"method":"fixed","value":15,"currency":"EUR","per":"ticket"}]}';
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.publish_cancellation_policy(NULL,0,now(),rules);
+  RAISE EXCEPTION 'policy without a unit was allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ ASSERT public.save_cancellation_policy_draft(un,0,now(),rules,0)->>'draftVersion'='1';
+ ASSERT public.get_cancellation_policy(un)->'rules'='null';
+ ASSERT public.get_cancellation_policy(sibling_unit)->>'draftVersion'='0';
+ ASSERT public.publish_cancellation_policy(un,0,now(),rules,1)->>'version'='1';
+ ASSERT public.get_cancellation_policy(un)->>'draftVersion'='0';
+ ASSERT public.get_cancellation_policy(sibling_unit)->>'version'='0';
+ ASSERT public.publish_cancellation_policy(sibling_unit,0,now(),second)->>'version'='1';
+ ASSERT public.get_cancellation_policy(sibling_unit)->'rules'->>'name'='Workshop';
+ ASSERT public.get_cancellation_policy(un)->'rules'->>'name'='Podmínky zájezdů';
+ BEGIN
+  PERFORM public.publish_cancellation_policy(other_unit,0,now(),rules);
+  RAISE EXCEPTION 'cross-tenant publish allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',other_actor::text,true);
+ ASSERT public.publish_cancellation_policy(other_unit,0,now(),second)->>'version'='1';
+ p:=public.simulate_cancellation_policy(other_unit,second,start_at,start_at-interval '6 days','withdrawal',
+  ARRAY[1,2]::bigint[],'[{"currency":"EUR","gross":40,"net":40}]','[]');
+ ASSERT (p->>'fee')::numeric=30,p::text;
+ p:=public.simulate_cancellation_policy(other_unit,second,start_at,start_at-interval '7 days','withdrawal',
+  ARRAY[1,2]::bigint[],'[{"currency":"EUR","gross":40,"net":40}]','[]');
+ ASSERT (p->>'fee')::numeric=0,p::text;
+ RESET ROLE;
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence)
+ SELECT ord,id,start_at,'[]','fixture' FROM eshop.cancellation_policies WHERE unit_id=un;
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.storno_order_client_sync_v1(ord,gen_random_uuid());
+  RAISE EXCEPTION 'legacy cancellation bypassed the settlement';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',50);
+ p:=public.preview_cancellation_settlement(ord,input);
+ ASSERT (p->>'confirmedFee')::numeric=50,p::text;
+ result:=public.confirm_cancellation_settlement(ord,input,p->>'fingerprint',v_command);
+ ASSERT (result->>'balance')::numeric=50,result::text;
+ ASSERT (public.confirm_cancellation_settlement(ord,input,p->>'fingerprint',v_command)->>'replayed')::boolean;
+ RESET ROLE;
+ ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=ord);
+ ASSERT (SELECT count(*)=1 FROM public.email_messages WHERE order_id=ord AND message_kind='order_storno');
+ ASSERT (SELECT (data#>>'{cancellationSettlement,balance}')::numeric=50 FROM public.email_messages WHERE order_id=ord);
+ ASSERT (SELECT note IS NULL AND (calculation->>'balance')::numeric=0 AND confirmed_fee=50
+         FROM eshop.cancellation_revisions WHERE command_id=v_command);
+END $$;
+
+DO $$
+DECLARE rules jsonb; lines jsonb; moves jsonb; p jsonb; boundary record;
+ starts constant timestamptz:='2026-04-06 18:00+02'; effective timestamptz;
+BEGIN
+ rules:='{"timezone":"Europe/Prague","basis":"gross","currency":"CZK","fallbackDays":3,
+  "reasons":{"withdrawal":"bands"},"bands":[{"from":31,"to":60,"method":"percent","value":20},
+  {"from":15,"to":30,"method":"percent","value":50},{"from":0,"to":14,"method":"percent","value":100}]}';
+ lines:='[{"currency":"CZK","gross":4500,"net":4500},{"currency":"EUR","gross":170,"net":170}]';
+ moves:='[{"currency":"CZK","amount":4500,"kind":"income"}]';
+ FOR boundary IN SELECT * FROM (VALUES (60,1750),(31,1750),(30,4375),(15,4375),(14,8750),(0,8750)) a(days,fee) LOOP
+  effective:=((starts AT TIME ZONE 'Europe/Prague')-make_interval(days=>boundary.days,hours=>1)) AT TIME ZONE 'Europe/Prague';
+  INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
+  SELECT effective::date,effective::date,1,25,'CNB_API' ON CONFLICT DO NOTHING;
+  p:=public.calculate_cancellation_internal(rules,starts,effective,'withdrawal',ARRAY[1]::bigint[],lines,moves,'[]',now());
+  ASSERT (p->>'days')::int=boundary.days AND (p->>'fee')::numeric=boundary.fee,p::text;
+ END LOOP;
+ p:=public.calculate_cancellation_internal(rules,starts,starts-interval '61 days','withdrawal',ARRAY[1]::bigint[],
+  '[{"currency":"CZK","gross":4500,"net":4500}]',moves,'[]',now());
+ ASSERT p->>'status'='review',p::text;
+ p:=public.calculate_cancellation_internal(rules,starts,starts,'withdrawal',ARRAY[1]::bigint[],
+  '[{"currency":"CZK","gross":4500,"net":4500}]',moves,'[]',now());
+ ASSERT p->>'status'='review',p::text;
+ INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
+ VALUES('2026-04-12','2026-04-10',1,25,'CNB_TXT') ON CONFLICT DO NOTHING;
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-12',0,'2026-04-12 15:00+02')->>'mode'='exact';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 12:00+02')->>'mode'='unpublished';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 17:00+02')->>'mode'='fallback';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-14',3,'2026-04-14 17:00+02')->>'mode'='missing';
+ p:=public.calculate_cancellation_internal(rules||'{"basis":"net"}',starts,starts-interval '20 days','withdrawal',
+  ARRAY[1]::bigint[],'[{"ticket":1,"currency":"CZK","gross":2000,"net":1500,
+  "discounts":[{"type":"price","amount":200},{"type":"code","amount":300}]}]',
+  '[{"currency":"CZK","amount":1500,"kind":"income"}]','[]',now());
+ ASSERT (p->>'balance')::numeric=-750,p::text;
+ p:=public.calculate_cancellation_internal(rules,starts,starts-interval '30 days','withdrawal',ARRAY[1]::bigint[],
+  lines,moves||'[{"currency":"CZK","amount":1000,"kind":"income"},{"currency":"CZK","amount":125,"kind":"pending"}]',
+  '[]',now());
+ ASSERT (p->>'balance')::numeric=-1125 AND (p->>'availableRefund')::numeric=1000,p::text;
+ p:=public.calculate_cancellation_internal(rules||'{"fxMode":"contract","fixingDate":"2026-03-01",
+  "fixedRate":27,"fixingEvidence":"Doložený smluvní kurz","refundDueDays":7}',
+  starts,starts-interval '30 days','withdrawal',ARRAY[1]::bigint[],lines,moves,'[]',now());
+ ASSERT (p->>'balance')::numeric=45 AND p#>>'{fx,mode}'='contract',p::text;
+ p:=public.calculate_cancellation_internal(rules||'{"fxMode":"historical","fixingDate":"2026-03-07"}',
+  starts,starts-interval '30 days','withdrawal',ARRAY[1]::bigint[],lines,moves,'[]',now());
+ ASSERT (p->>'balance')::numeric=-125 AND p#>>'{fx,mode}'='historical',p::text;
+END $$;

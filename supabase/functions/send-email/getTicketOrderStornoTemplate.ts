@@ -1,48 +1,64 @@
+import { generateQrCode } from "../_shared/qrCodePayment.ts";
+import {
+  cancellationOrderTemplateValues,
+  cancellationSettlementEmail,
+  type CancellationEmailSnapshot,
+} from "../_shared/cancellationSettlementEmail.ts";
 import { resolveCommunicationTone } from "../_shared/communicationTone.ts";
-import { orderTemplateValues, resolveEmailLanguage } from "../_shared/emailCommunication.ts";
+import { resolveEmailLanguage } from "../_shared/emailCommunication.ts";
 import { supabaseAdmin } from "../_shared/supabaseUtil.ts";
 import { formatCurrency } from "../_shared/utilities.ts";
-import { authorizeRequest } from "../_shared/auth.ts";
 import { getBaseOrderData } from "./shared.ts";
 
-export async function getTicketOrderStornoTemplate(reqData: any, authorizationHeader: string) {
+export async function getTicketOrderStornoTemplate(
+  reqData: any,
+  authorizationHeader: string,
+) {
   const { orderId, requestSecret, lang: requestedLanguage } = reqData.data;
   const lang = resolveEmailLanguage(requestedLanguage);
+  const settlement = reqData.data.cancellationSettlement as
+    | CancellationEmailSnapshot
+    | undefined;
+  const { order, occasion, form_data, reply_to } = await getBaseOrderData(
+    orderId,
+    requestSecret,
+    authorizationHeader,
+  );
+  const tone = resolveCommunicationTone(form_data?.communication_tone);
+  const orderHistory = settlement
+    ? { price: settlement.originalPrice, currency_code: settlement.originalCurrency }
+    : (await supabaseAdmin.rpc("get_latest_order_history", { order_id: orderId })).data;
+  if (!orderHistory) throw new Error("Valid order history not found");
 
-  const { order, occasion, payment_info, bank_account, latest_history_id, reference_history, form_data, reply_to } = await getBaseOrderData(orderId, requestSecret, authorizationHeader);
-
- const tone = resolveCommunicationTone(form_data?.communication_tone);
-
- // Call the RPC function "get_latest_order_history" which returns the latest order history for non-zero price
- const { data: orderHistory, error: historyError } = await supabaseAdmin.rpc(
-   "get_latest_order_history",
-   { order_id: orderId }
- );
-
- if (historyError || !orderHistory) {
-   console.error("No valid order history found:", historyError);
-   throw new Error("Valid order history not found");
- }
-
- // Assuming the function returns a row with price and currency_code directly
- const { price, currency_code } = orderHistory;
-
-  // Prepare substitutions with price and currency code
-  const subs: Record<string, string> = {
-    ...orderTemplateValues("TICKET_ORDER_STORNO", occasion.title, order.order_symbol, tone, lang),
-    amount: formatCurrency(price, currency_code),
+  const subs = {
+    ...cancellationOrderTemplateValues(occasion.title, order.order_symbol, tone, lang, settlement),
+    amount: formatCurrency(orderHistory.price, orderHistory.currency_code),
+    cancellationSettlement: settlement ? cancellationSettlementEmail(settlement, lang) : "",
   };
 
-  // Add sender and receiver information
-  const sender = occasion.title;
-  const receiver = order.data.email;
-
-  // Build a context object for template selection.
-  const context = {
-    occasion: occasion.id,
-    unit: occasion.unit,
-    organization: occasion.organization,
+  let paymentQrPng: Uint8Array | undefined;
+  const payment = settlement?.payment;
+  if (payment && !settlement.directionBlocked) {
+    try {
+      paymentQrPng = await generateQrCode({
+        amount: payment.amount,
+        currency_code: payment.currency,
+        account_number: payment.account,
+        creditor_name: payment.creditor,
+        variable_symbol: payment.variableSymbol,
+        creditor_reference: payment.creditorReference,
+        payment_method: "bank",
+        collectionAction: { purpose: "collect_payment", method: "bank", allowed: true },
+      }, order.data, occasion.title, lang);
+    } catch {
+      // The confirmed bank details are available as text even if QR generation fails.
+    }
+  }
+  return {
+    subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, tone,
+    cancellationNotice: settlement
+      ? subs.cancellationSettlement || subs.orderCommunication
+      : undefined,
+    context: { occasion: occasion.id, unit: occasion.unit, organization: occasion.organization },
   };
-
-  return { subs, sender, receiver, context, reply_to };
 }

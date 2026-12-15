@@ -15,6 +15,10 @@ BEGIN
     SELECT * INTO v_order FROM eshop.orders WHERE id=order_id FOR UPDATE;
     IF v_order.id IS NULL THEN RAISE EXCEPTION 'Order not found'; END IF;
     IF v_order.state='storno' THEN RETURN; END IF;
+    IF NOT (p_notify IS FALSE AND EXISTS(SELECT 1 FROM public.email_messages m
+     WHERE m.order_id=v_order.id AND m.data->>'fakturoid_pending'='true' AND m.last_error='fakturoid_aborted')) THEN
+      PERFORM public.assert_cancellation_settlement_internal(order_id,public.cancellation_active_tickets_internal(order_id));
+    END IF;
     PERFORM public.check_order_is_mutable(order_id);
     -- Card finances and admission are resolved by provider facts and the
     -- audited refund decision, never by resetting an order's original price.
@@ -77,7 +81,9 @@ BEGIN
 
     -- The full transition owns the durable automatic commitment for every caller.
     SELECT * INTO v_occasion FROM public.occasions WHERE id=v_order.occasion;
-    IF p_notify AND position('@' in v_order.data->>'email')>0
+    IF p_notify AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_cases c
+      WHERE c.order_id=v_order.id AND c.admission_xid=pg_current_xact_id_if_assigned())
+      AND position('@' in v_order.data->>'email')>0
       AND length(v_order.data->>'email')<=320 THEN
       v_notice:=public.enqueue_order_email('TICKET_ORDER_STORNO',
         jsonb_build_object('order_id',order_id),v_occasion.organization,

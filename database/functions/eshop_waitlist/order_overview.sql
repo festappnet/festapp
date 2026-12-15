@@ -3,7 +3,7 @@ CREATE OR REPLACE FUNCTION public.customer_order_payment_internal(p_order bigint
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  WITH facts AS (
  SELECT o.*,public.payment_collection_action_internal(o.id) collection_action,p.payment_method,p.amount,coalesce(p.paid,0) received,coalesce(p.returned,0) returned,
- coalesce(p.paid,0)-coalesce(p.returned,0) net,
+ coalesce(p.paid,0)-coalesce(p.returned,0)+public.cancellation_participation_delta_internal(p.id) net,
  (SELECT coalesce(sum(r.amount),0) FROM eshop.refund_requests r WHERE r.payment_info=p.id AND r.status IN ('pending','processing','unknown')) pending,
  p.data->'payment_policy' payment_policy,p.deposit_amount,p.deposit_deadline,p.deadline,p.variable_symbol,p.creditor_reference,
  b.account_number,b.account_number_human_readable,
@@ -15,9 +15,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
  WHEN o.price=0 THEN 'free'
  WHEN p.id IS NULL OR p.currency_code IS DISTINCT FROM o.currency_code OR p.amount IS NULL OR p.amount<0 OR coalesce(p.paid,0)<0 OR coalesce(p.paid_externally,0)<>0
   OR (o.state IN ('paid','sent') AND o.price>0 AND coalesce(p.paid,0)=0) THEN 'unknown'
- WHEN coalesce(p.paid,0)-coalesce(p.returned,0)>=p.amount THEN 'fully_paid'
- WHEN coalesce(p.paid,0)-coalesce(p.returned,0)<=0 THEN 'unpaid'
- WHEN p.deposit_amount>0 AND coalesce(p.paid,0)-coalesce(p.returned,0)>=p.deposit_amount THEN 'deposit_paid'
+ WHEN coalesce(p.paid,0)-coalesce(p.returned,0)+public.cancellation_participation_delta_internal(p.id)>=p.amount THEN 'fully_paid'
+ WHEN coalesce(p.paid,0)-coalesce(p.returned,0)+public.cancellation_participation_delta_internal(p.id)<=0 THEN 'unpaid'
+ WHEN p.deposit_amount>0 AND coalesce(p.paid,0)-coalesce(p.returned,0)+public.cancellation_participation_delta_internal(p.id)>=p.deposit_amount THEN 'deposit_paid'
  ELSE 'partially_paid' END status
  FROM eshop.orders o LEFT JOIN eshop.payment_info p ON p.id=o.payment_info
  LEFT JOIN eshop.bank_accounts b ON b.id=p.bank_account WHERE o.id=p_order),

@@ -23,6 +23,7 @@ BEGIN
  IF v_order.state='storno' AND p_code<>'TICKET_ORDER_STORNO' THEN
   RAISE EXCEPTION 'ORDER_CANCELLED: Cancelled orders are read-only' USING ERRCODE='55000';
  END IF;
+ p_data:=p_data-'cancellationSettlement';
  v_kind:=CASE p_code WHEN 'TICKET_ORDER_CONFIRMATION' THEN 'order_confirmation' WHEN 'TICKET_ORDER_PAYMENT_DONE' THEN 'order_payment_notice'
   WHEN 'TICKET_ORDER_REMINDER' THEN 'order_reminder' WHEN 'TICKET_ORDER_STORNO' THEN 'order_storno' WHEN 'TICKET_ORDER_UPDATE' THEN 'order_update'
   WHEN 'ORDER_TICKETS' THEN 'order_tickets' END;
@@ -30,6 +31,18 @@ BEGIN
  v_version:=CASE WHEN v_kind='order_reminder' THEN v_pi.email_reminder_version ELSE v_order.email_payment_version END;
  v_recipient:=coalesce(p_data->>'recipient',v_order.data->>'email');
  v_key:=coalesce(p_request,p_data->>'command_id',v_order.id||':'||v_version||':'||coalesce(v_recipient,'')||':'||coalesce(p_data->>'is_deposit_reminder','false'));
+ IF v_kind='order_storno' AND public.order_has_cancellation_settlement_internal(v_order.id) THEN
+  IF coalesce(p_request,'') LIKE 'manual:%' THEN
+   RAISE EXCEPTION 'CANCELLATION_SETTLEMENT_REVISION_REQUIRED' USING ERRCODE='PT409';
+  END IF;
+  SELECT * INTO v_existing FROM public.email_messages m WHERE m.order_id=v_order.id
+   AND m.message_kind='order_storno' AND m.data ? 'cancellationSettlement'
+   ORDER BY m.id DESC LIMIT 1;
+  IF v_existing.id IS NOT NULL THEN
+   RETURN jsonb_build_object('message_id',v_existing.message_id,'state',v_existing.workflow_state,'replayed',true);
+  END IF;
+  RETURN '{"state":"skipped","reason":"settlement_pending"}'::jsonb;
+ END IF;
  IF v_kind='order_storno' AND coalesce(p_request,'') NOT LIKE 'manual:%' THEN
   -- requested_by is audit metadata, never proof of an explicit resend.
   v_recipient:=v_order.data->>'email';

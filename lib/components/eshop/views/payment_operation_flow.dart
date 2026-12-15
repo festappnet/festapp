@@ -20,10 +20,15 @@ Future<bool?> showOrderPaymentOperationDialog(
   required int orderId,
   required int unitId,
   bool refund = false,
+  String? cancellationCase,
+  int? cancellationRevision,
+  String? initialRefundAmount,
 }) => showDialog<bool>(
   context: context,
   builder: (_) =>
-      _PaymentOperationFlow(orderId: orderId, unitId: unitId, refund: refund),
+      _PaymentOperationFlow(orderId: orderId, unitId: unitId, refund: refund,
+        cancellationCase: cancellationCase, cancellationRevision: cancellationRevision,
+        initialRefundAmount: initialRefundAmount),
 );
 
 class _PaymentOperationFlow extends StatefulWidget {
@@ -31,9 +36,12 @@ class _PaymentOperationFlow extends StatefulWidget {
     required this.orderId,
     required this.unitId,
     required this.refund,
+    this.cancellationCase, this.cancellationRevision, this.initialRefundAmount,
   });
   final int orderId, unitId;
   final bool refund;
+  final String? cancellationCase, initialRefundAmount;
+  final int? cancellationRevision;
   @override
   State<_PaymentOperationFlow> createState() => _PaymentOperationFlowState();
 }
@@ -176,6 +184,9 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
         _data!.paymentInfo!.currencyCode!,
       ),
       initialPendingPayload: _pendingPayload,
+      cancellationCase: widget.cancellationCase,
+      cancellationRevision: widget.cancellationRevision,
+      initialRefundAmount: widget.initialRefundAmount,
       currency: _data!.paymentInfo!.currencyCode!,
       bankOptions: OrderPaymentBankOptions(
         actions: _data!.actions,

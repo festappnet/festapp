@@ -27,6 +27,11 @@ export const emailVariableContract = {
       "repeatable": false,
       "html": true
     },
+    "cancellationSettlement": {
+      "kind": "richBlock",
+      "repeatable": false,
+      "html": true
+    },
     "buyerNoticeHeading": {
       "kind": "text",
       "repeatable": false,
@@ -440,6 +445,7 @@ export const emailVariableContract = {
       "paymentMethodName"
     ],
     "TICKET_ORDER_STORNO": [
+      "cancellationSettlement",
       "orderCommunication",
       "order_overview_url",
       "order_overview_button",

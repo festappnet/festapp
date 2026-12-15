@@ -11,7 +11,11 @@ BEGIN
     SELECT o.* FROM eshop.orders o JOIN scope s ON s.id = o.occasion WHERE o.state IS DISTINCT FROM 'stock'
   ), payments AS MATERIALIZED (
     SELECT p.* FROM eshop.payment_info p
-    WHERE p.id IN (SELECT payment_info FROM orders_scope)
+    WHERE p.id IN (
+      SELECT payment_info FROM orders_scope
+      UNION SELECT i.payment_info_id FROM orders_scope o JOIN eshop.cancellation_cases c ON c.order_id=o.id
+      JOIN eshop.cancellation_payment_instructions i ON i.case_id=c.id
+    )
   ), invalid AS (
     SELECT EXISTS (SELECT 1 FROM payments p JOIN eshop.orders o ON o.payment_info = p.id
       WHERE o.occasion IS DISTINCT FROM (SELECT id FROM scope)
@@ -28,6 +32,11 @@ BEGIN
     SELECT payment_info_id,(coalesce(sum(amount_minor) FILTER(WHERE kind='payment'),0)/100)::numeric(30,2) AS received,
      (coalesce(sum(amount_minor) FILTER(WHERE kind='refund'),0)/100)::numeric(30,2) AS returned
     FROM stripe_movements GROUP BY payment_info_id
+  ), documented_receipts AS MATERIALIZED (
+    SELECT t.amount,t.currency,coalesce(t.transaction_type='manual',false) is_manual,
+     (t.date AT TIME ZONE 'UTC')::date AS occurred_on
+    FROM orders_scope o JOIN eshop.cancellation_external_receipts r ON r.order_id=o.id
+    JOIN eshop.transactions t ON t.id=r.transaction_id
   ), order_days AS (
     SELECT (created_at AT TIME ZONE 'Europe/Prague')::date AS day,currency_code::text AS currency,count(*) AS count
     FROM orders_scope GROUP BY 1,2
@@ -37,6 +46,8 @@ BEGIN
       coalesce(sum(amount) FILTER (WHERE NOT is_refund),0) AS received,
       coalesce(-sum(amount) FILTER (WHERE is_refund),0) AS returned
       FROM transactions_scope GROUP BY 1,2
+     UNION ALL
+     SELECT occurred_on,currency::text,sum(amount),0 FROM documented_receipts GROUP BY 1,2
      UNION ALL
      SELECT (occurred_at AT TIME ZONE 'Europe/Prague')::date,currency,
       (coalesce(sum(amount_minor) FILTER(WHERE kind='payment'),0)/100)::numeric(30,2),
@@ -58,19 +69,22 @@ BEGIN
       bool_or(p.deposit_amount IS NOT NULL) AS deposits,
       sum(CASE WHEN p.deposit_amount IS NOT NULL THEN least(coalesce(ft.gross_received,0),p.deposit_amount) ELSE 0 END) AS deposit,
       sum(CASE WHEN p.deposit_amount IS NOT NULL THEN greatest(coalesce(ft.gross_received,0)-p.deposit_amount,0) ELSE 0 END) AS beyond,
-      sum(CASE WHEN p.deposit_amount IS NOT NULL THEN least(coalesce(ft.net_received,0),p.deposit_amount) ELSE 0 END) AS deposit_net,
-      sum(CASE WHEN p.deposit_amount IS NOT NULL THEN greatest(coalesce(ft.net_received,0)-p.deposit_amount,0) ELSE 0 END) AS beyond_net
+      sum(CASE WHEN p.deposit_amount IS NOT NULL THEN least(coalesce(ft.net_received,0)+public.cancellation_participation_delta_internal(p.id),p.deposit_amount) ELSE 0 END) AS deposit_net,
+      sum(CASE WHEN p.deposit_amount IS NOT NULL THEN greatest(coalesce(ft.net_received,0)+public.cancellation_participation_delta_internal(p.id)-p.deposit_amount,0) ELSE 0 END) AS beyond_net
     FROM payments p LEFT JOIN manual m ON m.payment_info=p.id LEFT JOIN stripe_money sm ON sm.payment_info_id=p.id
      LEFT JOIN financial_totals ft ON ft.id=p.id GROUP BY p.currency_code
+  ), documented_money AS (
+    SELECT currency,sum(amount) AS received,coalesce(sum(amount) FILTER(WHERE is_manual),0) AS manual
+    FROM documented_receipts GROUP BY currency
   ), money AS (
-    SELECT coalesce(o.currency,p.currency)::text AS currency, coalesce(o.value,0) AS value,
-      coalesce(p.received,0) AS received, coalesce(p.returned,0) AS returned,
-      coalesce(p.manual,0) AS manual, coalesce(p.deposits,false) AS deposits,
+    SELECT coalesce(o.currency,p.currency,d.currency)::text AS currency, coalesce(o.value,0) AS value,
+      coalesce(p.received,0)+coalesce(d.received,0) AS received, coalesce(p.returned,0) AS returned,
+      coalesce(p.manual,0)+coalesce(d.manual,0) AS manual, coalesce(p.deposits,false) AS deposits,
       coalesce(p.stripe_received,0) AS stripe_received,coalesce(p.stripe_refunded,0) AS stripe_refunded,
       coalesce(p.disputed,0) AS disputed,coalesce(p.external_unattributed,0) AS external_unattributed,
       coalesce(p.deposit,0) AS deposit, coalesce(p.beyond,0) AS beyond,
       coalesce(p.deposit_net,0) AS deposit_net,coalesce(p.beyond_net,0) AS beyond_net
-    FROM order_money o FULL JOIN payment_money p USING(currency)
+    FROM order_money o FULL JOIN payment_money p USING(currency) FULL JOIN documented_money d USING(currency)
   ), ticket_scope AS (
     SELECT t.* FROM eshop.tickets t JOIN scope s ON s.id=t.occasion
     WHERE EXISTS (SELECT 1 FROM eshop.order_product_ticket i JOIN orders_scope o ON o.id=i."order" WHERE i.ticket=t.id)

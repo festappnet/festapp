@@ -20,6 +20,7 @@ WITH defaults(code, subject, html) AS (VALUES
 <p>Organizační tým {{occasionTitle}}</p>
 <p>Symbol objednávky: <strong>{{orderSymbol}}</strong></p>'),
 ('TICKET_ORDER_STORNO','{{occasionTitle}} - Storno rezervace','{{orderCommunication}}
+{{cancellationSettlement}}
 <p>&nbsp;</p>
 <p>Přejeme pěkný den</p>
 <p>Organizační tým {{occasionTitle}}</p>

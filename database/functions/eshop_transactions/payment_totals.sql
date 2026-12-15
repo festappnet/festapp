@@ -114,6 +114,10 @@ REVOKE ALL ON FUNCTION public.assert_payment_refund_reservations_internal(bigint
 CREATE OR REPLACE FUNCTION public.check_order_refund_delete_internal(p_order bigint)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 BEGIN
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE order_id=p_order)
+ OR EXISTS(SELECT 1 FROM eshop.cancellation_external_receipts WHERE order_id=p_order) THEN
+  RAISE EXCEPTION 'ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY';
+ END IF;
  IF EXISTS(SELECT 1 FROM eshop.refund_requests WHERE order_id=p_order)
  OR EXISTS(SELECT 1 FROM eshop.orders o JOIN eshop.transactions t ON t.payment_info=o.payment_info
    JOIN eshop.refund_settlements s ON s.transaction_id=t.id WHERE o.id=p_order) THEN

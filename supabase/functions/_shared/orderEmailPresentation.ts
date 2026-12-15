@@ -9,7 +9,9 @@ import { translations } from "./translations/translations.ts";
 // eligibility, attachments and sending; preview fixtures use these same branches.
 type Fields = Record<string, any>;
 export function confirmedNetPayment(payment: Fields | null | undefined, fallback = 0): number {
-  return Number(payment?.paid ?? fallback) - Number(payment?.returned ?? 0);
+  return payment?.participation_net == null
+    ? Number(payment?.paid ?? fallback) - Number(payment?.returned ?? 0)
+    : Number(payment.participation_net);
 }
 
 const translation = (lang: string) =>

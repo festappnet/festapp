@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION public.prepare_order_refund_internal(
 DECLARE o eshop.orders; pi eshop.payment_info; c jsonb; cap jsonb; req eshop.refund_requests;
  result jsonb; observed jsonb; debit_id bigint; v_method text:=p_method; amount numeric:=p_amount;
  existing_debits bigint[]:=p_existing_debits; p_command_id uuid:=p_command; input_data jsonb:=p_input;
- op text:='prepare_refund';
+ op text:='prepare_refund'; cancellation_revision eshop.cancellation_revisions;
 BEGIN
  IF jsonb_typeof(input_data) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'PAYMENT_INPUT_INVALID'; END IF;
  input_data:=input_data||jsonb_build_object('operation',op,'orderId',p_order,'method',p_method,'amount',p_amount::text);
@@ -18,6 +18,7 @@ BEGIN
  IF public.payment_method_is_online_internal(pi.payment_method) AND v_method IS DISTINCT FROM pi.payment_method THEN
   RAISE EXCEPTION 'PAYMENT_SOURCE_MISMATCH'; END IF;
  IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=o.id) THEN RAISE EXCEPTION 'ORDER_DELETION_IN_PROGRESS'; END IF;
+ cancellation_revision:=public.check_cancellation_refund_internal(o.id,amount,input_data);
  c:=public.payment_method_context_internal(o.id);
  -- No synthetic manager permission is passed to a connector. Online connector
  -- capability is independent of the caller; bank/cash retain their own checks.
@@ -42,6 +43,10 @@ BEGIN
    END IF;
    INSERT INTO eshop.refund_requests(id,order_id,payment_info,method,amount,currency,status,payload,created_by)
     VALUES(p_command_id,o.id,pi.id,v_method,amount,trim(pi.currency_code),'pending',input_data||jsonb_build_object('existingDebits',coalesce(to_jsonb(existing_debits),'[]')),auth.uid()) RETURNING * INTO req;
+   IF cancellation_revision.case_id IS NOT NULL THEN
+    INSERT INTO eshop.cancellation_refund_links(request_id,case_id,revision)
+    VALUES(req.id,cancellation_revision.case_id,cancellation_revision.revision);
+   END IF;
    IF public.payment_method_verification_internal(v_method)='verified_provider_observation' THEN
     UPDATE eshop.refund_requests SET payload=payload||jsonb_build_object('binding',public.payment_provider_call_internal(v_method,'refund_binding',jsonb_build_object('orderId',o.id))) WHERE id=req.id;
     result:=jsonb_build_object('nextAction','processing');
@@ -200,6 +205,7 @@ BEGIN
  IF cap->'refund' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'PAYMENT_REFUND_UNAVAILABLE'; END IF;
  IF jsonb_typeof(input_data->'amount') IS DISTINCT FROM 'string' OR input_data->>'amount' !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$' THEN RAISE EXCEPTION 'PAYMENT_AMOUNT_INVALID'; END IF;
  amount:=(input_data->>'amount')::numeric;
+ PERFORM public.check_cancellation_refund_internal(o.id,amount,input_data);
  IF EXISTS(SELECT 1 FROM eshop.payment_providers WHERE provider_key=input_data->>'method' AND NOT partial_refund_supported) AND amount IS DISTINCT FROM (c->>'net')::numeric THEN RAISE EXCEPTION 'PAYMENT_PARTIAL_REFUND_UNSUPPORTED'; END IF;
  IF amount<=0 OR amount>(c->>'available')::numeric THEN RAISE EXCEPTION 'REFUND_AVAILABLE_EXCEEDED'; END IF;
  threshold:=least(coalesce(pi.deposit_amount,o.price),o.price);
@@ -248,6 +254,7 @@ BEGIN
  IF input_data->>'currency' IS DISTINCT FROM trim(pi.currency_code) THEN RAISE EXCEPTION 'PAYMENT_CURRENCY_MISMATCH'; END IF;
  IF jsonb_typeof(input_data->'amount') IS DISTINCT FROM 'string' OR input_data->>'amount' !~ '^[0-9]{1,8}(\.[0-9]{1,2})?$' THEN RAISE EXCEPTION 'PAYMENT_AMOUNT_INVALID'; END IF;
  amount:=(input_data->>'amount')::numeric;
+ PERFORM public.check_cancellation_refund_internal(o.id,amount,input_data);
  IF amount<=0 OR amount>(c->>'available')::numeric THEN RAISE EXCEPTION 'REFUND_AVAILABLE_EXCEEDED'; END IF;
  SELECT recipient.iban,recipient.recipient_name INTO STRICT iban,name
  FROM public.bank_transfer_recipient_internal(input_data->>'recipientIban',input_data->>'recipientName',trim(pi.currency_code)) recipient;

@@ -24,6 +24,7 @@ DECLARE
   v_payment_reason text;
   v_payment_movement record;
   v_received_at timestamptz;
+  v_cancellation_orders bigint[];
 BEGIN
   PERFORM public.check_bank_account_writable((SELECT bank_account_id FROM eshop.transactions WHERE id=p_transaction_id));
   PERFORM public.check_bank_account_writable((SELECT bank_account FROM eshop.payment_info WHERE id=p_payment_info_id));
@@ -62,7 +63,10 @@ BEGIN
     coalesce(jsonb_agg(jsonb_build_array(id,form,payment_info) ORDER BY id),'[]'::jsonb)
   INTO v_order_ids,v_order_bindings
   FROM eshop.orders WHERE payment_info IN (v_old_payment_info_id,p_payment_info_id);
-  PERFORM public.lock_order_capacity_scope_internal(v_order_ids);
+  SELECT array_agg(DISTINCT c.order_id) INTO v_cancellation_orders
+  FROM eshop.cancellation_payment_instructions i JOIN eshop.cancellation_cases c ON c.id=i.case_id
+  WHERE i.payment_info_id IN (v_old_payment_info_id,p_payment_info_id);
+  PERFORM public.lock_order_capacity_scope_internal(v_order_ids||coalesce(v_cancellation_orders,'{}'));
   SELECT coalesce(jsonb_agg(jsonb_build_array(id,form,payment_info) ORDER BY id),'[]'::jsonb)
   INTO v_locked_order_bindings
   FROM eshop.orders WHERE payment_info IN (v_old_payment_info_id,p_payment_info_id);
@@ -119,6 +123,16 @@ BEGIN
     END LOOP;
   END IF;
 
+  IF v_old_payment_info_id IS DISTINCT FROM p_payment_info_id THEN
+    IF EXISTS(SELECT 1 FROM eshop.cancellation_movement_allocations a WHERE a.transaction_id=p_transaction_id)
+       OR EXISTS(SELECT 1 FROM eshop.cancellation_external_receipts e WHERE e.transaction_id=p_transaction_id)
+    THEN RAISE EXCEPTION 'CANCELLATION_MOVEMENT_REQUIRES_EXPLICIT_CORRECTION'; END IF;
+    IF v_cancellation_orders IS NOT NULL AND p_actor_kind='user' AND EXISTS(
+      SELECT 1 FROM eshop.orders o WHERE o.id=ANY(v_cancellation_orders)
+      AND (public.can_adjust_cancellation_settlement(o.id) IS NOT TRUE OR
+           public.can_manage_bank_account(v_transaction.bank_account_id) IS NOT TRUE))
+    THEN RAISE insufficient_privilege; END IF;
+  END IF;
   IF v_old_payment_info_id IS NOT DISTINCT FROM p_payment_info_id THEN
     RETURN jsonb_build_object('status', 'unchanged', 'transaction_id', p_transaction_id,
       'payment_info_id', p_payment_info_id);
@@ -151,6 +165,14 @@ BEGIN
   END IF;
 
   UPDATE eshop.transactions SET payment_info = p_payment_info_id WHERE id = p_transaction_id;
+  DELETE FROM eshop.cancellation_receipt_review
+  WHERE transaction_id=p_transaction_id AND reviewed_at IS NULL;
+  IF v_transaction.amount>0 AND p_payment_info_id IS NOT NULL THEN
+    INSERT INTO eshop.cancellation_receipt_review(transaction_id,order_id)
+    SELECT p_transaction_id,o.id FROM eshop.orders o WHERE o.payment_info=p_payment_info_id
+      AND o.state<>'storno' AND EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id)
+    ON CONFLICT(transaction_id) DO NOTHING;
+  END IF;
 
   IF v_old_payment_info_id IS NOT NULL THEN
     PERFORM public.refresh_payment_info_totals_internal(v_old_payment_info_id);
@@ -212,6 +234,10 @@ BEGIN
       END LOOP;
     END IF;
   END IF;
+  PERFORM public.notify_cancellation_payment_review_internal(o.id,p_transaction_id)
+  FROM eshop.orders o WHERE o.payment_info IN (v_old_payment_info_id,p_payment_info_id)
+    OR o.id=ANY(v_cancellation_orders);
+
   INSERT INTO eshop.transaction_pairing_events (
     transaction_snapshot_id, transaction_id, old_payment_info_id,
     new_payment_info_id, action, method, actor_id, actor_kind, details
