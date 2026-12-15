@@ -32,7 +32,9 @@ passes its stdin and stdout through, checks the host and uses the named SSH
 identity with password-backed `sudo`. For `--target`, it returns private,
 non-secret hostname and database assertions from the workstation. The
 canonical SQL caller checks those assertions against the live host and database.
-Keep the executable and its provisioning outside tracked source.
+Use this shared profile for the canonical Supabase backend. For tenant work,
+get the organization from the selected tenant's activation and verify it in the
+database. Keep the executable and its provisioning outside tracked source.
 
 The client-sync operational tools and the asset inventory and copy tools use
 this named transport. The historical restore drill uses it for the canonical

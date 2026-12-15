@@ -26,10 +26,17 @@ admin_ssh="${FESTAPP_ADMIN_SSH:-$HOME/.config/festapp/bin/named-admin-ssh}"
 "$admin_ssh" 'hostname -s' </dev/null
 ```
 
-Target assertions must match the SSH hostname, active `FESTAPP_RUNTIME_DATABASE` in `/opt/festapp-supabase/docker/.env`,
-`current_database()` and requested tenant organization before querying data or
-writing. Do not print the runtime .env, credentials or private connection data
-into public artifacts. Stop on a mismatch rather than trying another backend.
+The named SSH profile serves the entire canonical Supabase backend. Its target
+assertions cover the SSH hostname and database. Verify both against the live
+hostname, active `FESTAPP_RUNTIME_DATABASE` in
+`/opt/festapp-supabase/docker/.env` and `current_database()`.
+
+For a tenant operation, resolve the organization from that tenant's project
+configuration and live activation, then verify the organization in the
+database before accessing tenant data or making changes. For a shared backend
+operation, verify the host and database and follow the authorized release scope.
+Do not print the runtime .env, credentials or private connection data into
+public artifacts. Stop on a mismatch.
 
 ## Named SSH and recovery
 
