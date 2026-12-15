@@ -117,6 +117,61 @@ extension _Sections on CancellationPolicyEditorState {
     ),
   );
 
+  Widget _scheduleRow(PolicyDraft rules, [PolicyBand? band]) {
+    final review = band == null || band.method == 'review';
+    final fraction = band != null && band.method == 'percent' && band.validValue
+        ? double.parse(band.amount.replaceAll(',', '.')) / 100
+        : null;
+    final period = Text(
+      band == null ? t('atStart') : _range(band, rules),
+      style: _text.bodyMedium,
+    );
+    final fee = Text(
+      band == null ? t('review') : _fee(band, rules),
+      style: review
+          ? _text.bodyMedium?.copyWith(color: _colors.onSurfaceVariant)
+          : _text.titleMedium?.copyWith(color: _colors.primary),
+    );
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (box.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(350)) ...[
+                period,
+                const SizedBox(height: 4),
+                fee,
+              ] else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: period),
+                    const SizedBox(width: 16),
+                    Flexible(child: fee),
+                  ],
+                ),
+              if (fraction != null) ...[
+                const SizedBox(height: 6),
+                ExcludeSemantics(
+                  child: LinearProgressIndicator(
+                    value: fraction,
+                    minHeight: 5,
+                    color: _colors.primary,
+                    backgroundColor: _colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _heading(String name, [String? edit, _Page? page]) => Padding(
     padding: const EdgeInsets.only(top: 18, bottom: 6),
     child: Wrap(
@@ -361,21 +416,38 @@ extension _Sections on CancellationPolicyEditorState {
             children: [for (final f in selected) _formRow(f)],
           ),
         _heading('bands', 'editRates', _Page.rates),
-        Text(
-          '${t('before')} · ${t(r.value('startSource'))} / ${t('fee')}',
-          style: _text.bodySmall,
-        ),
-        for (final band in rates)
-          _row(
-            _range(band, r),
-            _fee(band, r),
-            emphasize: band.method != 'review',
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: _colors.surfaceContainerLow,
+            border: Border.all(color: _colors.outlineVariant),
+            borderRadius: BorderRadius.circular(14),
           ),
-        _row(t('atStart'), t('review')),
-        const SizedBox(height: 8),
-        Text(
-          '${t('basis')} · ${t(r.value('basis'))}. ${t('partialHelp')}',
-          style: _text.bodySmall,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                t(
+                  r.value('startSource') == 'occasion'
+                      ? 'beforeOccasion'
+                      : 'beforeService',
+                ),
+                style: _text.labelLarge?.copyWith(
+                  color: _colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              for (final band in rates) _scheduleRow(r, band),
+              _scheduleRow(r),
+              Divider(height: 16, color: _colors.outlineVariant),
+              Text(
+                '${t('basis')} · ${t(r.value('basis'))}. ${t('partialHelp')}',
+                style: _text.bodySmall?.copyWith(
+                  color: _colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
         _heading('reasons', 'editReasons', _Page.reasons),
         for (final reason in r.reasons)
@@ -689,23 +761,7 @@ extension _Sections on CancellationPolicyEditorState {
           (value) => _change(() => _date = value),
         ),
       ],
-      if (_page == _Page.rates) ...[
-        Text(t('bandHelp')),
-        _choice('basis', ['gross', 'net']),
-        for (final band in r.bands) _band(band),
-        for (final gap in r.gaps) ...[
-          _row(_range(gap, r), t('review')),
-          if (gap.lower! <= 99999 && r.bands.length < 50)
-            TextButton.icon(
-              icon: const Icon(Icons.add),
-              label: Text(t('fillGap')),
-              onPressed: () => _change(() {
-                r.bands.add(gap);
-                r.bands.sort((a, b) => b.lower!.compareTo(a.lower!));
-              }),
-            ),
-        ],
-      ],
+      if (_page == _Page.rates) _rates(r),
       if (_page == _Page.scope) ...[
         _choice(
           'scope',
@@ -815,171 +871,5 @@ extension _Sections on CancellationPolicyEditorState {
         ),
       ],
     ];
-  }
-
-  Widget _band(PolicyBand b) {
-    final bands = _draft.bands;
-    final other = bands.where((v) => b.overlap(v) != null).firstOrNull;
-    final shiftLower = other != null && b.lower! > other.lower!;
-    final move = other == null
-        ? null
-        : shiftLower
-        ? other.upper == null
-              ? null
-              : other.upper! + 1
-        : other.lower! - 1;
-    final shift =
-        move != null &&
-        move >= 0 &&
-        move <= 99999 &&
-        (shiftLower ? b.upper == null || move <= b.upper! : move >= b.lower!);
-    final splitAt = int.tryParse(_split);
-    final validSplit =
-        b.validBounds &&
-        splitAt != null &&
-        splitAt > b.lower! &&
-        splitAt <= 99999 &&
-        (b.upper == null || splitAt <= b.upper!);
-    return Column(
-      key: ObjectKey(b),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Divider(height: 24),
-        Row(
-          children: [
-            Expanded(child: Text(_range(b, _draft), style: _text.titleSmall)),
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: t('removeBand'),
-              onPressed: () => _change(() => bands.remove(b)),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: _field(
-                'from',
-                value: b.from,
-                change: (v) => b.from = v,
-                numeric: true,
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (b.to != null)
-              Expanded(
-                child: _field(
-                  'to',
-                  value: b.to,
-                  change: (v) => b.to = v,
-                  numeric: true,
-                ),
-              ),
-          ],
-        ),
-        if (b.upper != null && b.upper! >= 9999)
-          Text(t('convertEnd'), style: _text.bodySmall),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: b.to == null,
-          title: Text(t('openEnd')),
-          onChanged: (v) => _change(() => b.to = v == true ? null : b.from),
-        ),
-        if (other != null) ...[
-          _message(
-            '${t('day')} ${b.overlap(other)} ${t('inTwo')}',
-            warning: true,
-          ),
-          if (shift && b.validValue)
-            TextButton(
-              onPressed: () => _change(() {
-                final changed = b.toJson(_draft.currency);
-                changed[shiftLower ? 'from' : 'to'] = move;
-                bands[bands.indexOf(b)] = PolicyBand(changed);
-              }),
-              child: Text('${t('shift')} $move'),
-            ),
-        ],
-        _choice(
-          'method',
-          ['percent', 'fixed', 'zero', 'review'],
-          value: b.method,
-          change: (v) => b.method = v,
-        ),
-        if (b.priced)
-          _field(
-            'value',
-            value: b.amount,
-            change: (v) => b.amount = v,
-            numeric: true,
-            error: b.validValue ? null : t('number'),
-          ),
-        if (b.method == 'fixed') ...[
-          _choice(
-            'currency',
-            ['CZK', 'EUR'],
-            value: b.currency ?? _draft.currency,
-            change: (v) => b.currency = v,
-            literal: true,
-          ),
-          _choice(
-            'per',
-            ['ticket', 'order'],
-            value: b.per,
-            change: (v) => b.per = v,
-          ),
-        ],
-        if (_splitting == b) ...[
-          TextField(
-            key: ObjectKey(b),
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: t('splitAt'),
-              errorMaxLines: 4,
-              errorText: _split.isEmpty || validSplit
-                  ? null
-                  : t('invalidSplit'),
-            ),
-            onChanged: (v) => _update(() => _split = v),
-          ),
-          Wrap(
-            children: [
-              _button('cancel', () => _update(() => _splitting = null)),
-              _button(
-                'split',
-                !validSplit || !b.validValue
-                    ? null
-                    : () => _change(() {
-                        final original = b.toJson(_draft.currency);
-                        bands.replaceRange(
-                          bands.indexOf(b),
-                          bands.indexOf(b) + 1,
-                          [
-                            PolicyBand({...original, 'from': splitAt}),
-                            PolicyBand({...original, 'to': splitAt - 1}),
-                          ],
-                        );
-                        _splitting = null;
-                      }),
-              ),
-            ],
-          ),
-        ] else if (b.validBounds &&
-            b.validValue &&
-            b.lower! < 99999 &&
-            b.lower != b.upper &&
-            bands.length < 50)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _button(
-              'splitBand',
-              () => _update(() {
-                _splitting = b;
-                _split = '';
-              }),
-            ),
-          ),
-      ],
-    );
   }
 }

@@ -143,7 +143,14 @@ abstract final class CancellationStrings {
       'Zapínáte finanční vypořádání pro nové rezervace.',
       'You are enabling settlement for new bookings.',
     ),
-    'before': ('Dny před začátkem', 'Days before start'),
+    'beforeOccasion': (
+      'Dny před začátkem akce',
+      'Days before the event starts',
+    ),
+    'beforeService': (
+      'Dny před první sjednanou službou',
+      'Days before the first contracted service',
+    ),
     'untilStart': ('Až do začátku akce', 'Until the event starts'),
     'atStart': ('Od okamžiku zahájení', 'At or after the start'),
     'untilService': (
@@ -167,6 +174,12 @@ abstract final class CancellationStrings {
       'Partial cancellation uses only the price of the people or items being cancelled.',
     ),
     'fillGap': ('Doplnit pásmo', 'Fill gap'),
+    'uncoveredBands': ('Nepokrytá období', 'Uncovered periods'),
+    'bandBoundaries': ('Hranice pásma ve dnech', 'Band boundaries in days'),
+    'sliderLimits': (
+      'Hranice nad 365 dnů zadejte přímo do pole.',
+      'Enter boundaries above 365 days directly in the field.',
+    ),
     'openEnd': ('Bez horní hranice', 'No upper limit'),
     'splitBand': ('Rozdělit pásmo', 'Split band'),
     'splitAt': ('Rozdělit ode dne', 'Split at day'),

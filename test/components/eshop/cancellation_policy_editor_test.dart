@@ -270,6 +270,12 @@ void main() {
       await _tap(tester, _action('back'));
       await _tap(tester, _action('viewEffective'));
       expect(find.textContaining('Draft season'), findsNothing);
+      await _tap(tester, _action('viewDraft'));
+      await _tap(tester, _action('editRates'));
+      await _tap(tester, find.byKey(const ValueKey('policy-band-0')));
+      expect(find.byKey(const ValueKey('policy-day-slider')), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'To (days)'), findsNothing);
+      await _tap(tester, _action('cancel'));
       expect(tester.takeException(), isNull);
     },
   );
@@ -313,11 +319,33 @@ void main() {
       api.failLoad = false;
       await _tap(tester, _action('retry'));
       await _tap(tester, _action('editRates'));
-      await _field(tester, 'From (days)', '30', index: 1);
+      final range = find.byKey(const ValueKey('policy-day-range'));
+      expect(
+        tester.widget<RangeSlider>(range).values,
+        const RangeValues(31, 60),
+      );
+      tester.widget<RangeSlider>(range).onChanged!(const RangeValues(30, 60));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Day 30'), findsAtLeastNWidgets(2));
-      await _field(tester, 'From (days)', '31', index: 1);
+      await _field(tester, 'From (days)', '31');
       expect(find.textContaining('Day 30'), findsNothing);
+      expect(tester.widget<RangeSlider>(range).values.start, 31);
+      final percent = find.byKey(const ValueKey('policy-percent-slider'));
+      await tester.ensureVisible(percent);
+      final track = tester.getRect(percent);
+      await tester.tapAt(Offset(track.center.dx, track.center.dy));
+      await tester.pumpAndSettle();
+      final draggedRate = tester.widget<Slider>(percent).value;
+      expect(draggedRate, greaterThan(20));
+      expect(
+        find.widgetWithText(TextFormField, draggedRate.round().toString()),
+        findsOneWidget,
+      );
+      await tester.dragFrom(track.center, const Offset(45, 0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Slider>(percent).value, greaterThan(draggedRate));
       await _field(tester, 'Rate or amount', '25');
+      expect(tester.widget<Slider>(percent).value, 25);
       await _tap(tester, _action('done'));
       api.failSave = true;
       await _tap(tester, _action('saveDraft'));
@@ -390,12 +418,14 @@ void main() {
       await _tap(tester, find.text('Split band'));
       await _field(tester, 'Split at day', '7');
       await _tap(tester, find.text('Split'));
-      await _tap(tester, find.text('Manual review').first);
+      final method = find.byKey(const ValueKey(('method', 'review')));
+      await _tap(tester, method);
       await _tap(tester, find.text('No fee').last);
-      await _tap(tester, find.text('Manual review').last);
+      await _tap(tester, find.byKey(const ValueKey('policy-band-1')));
+      await _tap(tester, method);
       await _tap(tester, find.text('Fixed amount').last);
       await _field(tester, 'Rate or amount', '15');
-      await _tap(tester, find.text('CZK'));
+      await _tap(tester, find.byKey(const ValueKey(('currency', 'CZK'))));
       await _tap(tester, find.text('EUR').last);
       await _tap(tester, _action('done'));
       await _tap(tester, _action('reviewPublish'));

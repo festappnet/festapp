@@ -71,7 +71,8 @@
       "změna objednávky",
       "zrušení objednávky",
       "storno podmínky",
-      "storno poplatek"
+      "storno poplatek",
+      "posuvník storno sazby"
     ],
     "check-in": [
       "skener",
@@ -268,7 +269,8 @@
       "change an order",
       "cancel an order",
       "cancellation policy",
-      "cancellation fee"
+      "cancellation fee",
+      "cancellation rate slider"
     ],
     "check-in": [
       "scanner",

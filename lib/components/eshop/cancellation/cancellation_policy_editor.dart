@@ -10,6 +10,7 @@ import 'cancellation_policy_model.dart';
 import 'cancellation_strings.dart';
 
 part 'cancellation_policy_sections.dart';
+part 'cancellation_policy_rates.dart';
 part 'cancellation_policy_simulation.dart';
 
 class CancellationPolicyEditor extends StatefulWidget {
@@ -54,6 +55,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   bool _busy = false, _dirty = false, _showDraft = false, _accepted = false;
   bool _conflict = false, _asking = false;
   _Page _page = _Page.overview;
+  PolicyBand? _selectedBand;
+  int? _dragDayLimit;
   PolicyBand? _splitting;
   String _split = '';
   _Scenario? _scenario;
@@ -115,6 +118,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
       _notice = notice;
       _error = error;
       _search = '';
+      _selectedBand = null;
+      _dragDayLimit = null;
       _splitting = null;
     });
   }
@@ -432,6 +437,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     final actions = _actions();
     return LayoutBuilder(
       builder: (context, box) {
+        final gutter = box.maxWidth >= 640 ? 24.0 : 14.0;
         final fixed =
             box.hasBoundedHeight &&
             box.maxHeight >= 400 &&
@@ -442,12 +448,15 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
           children: [
             if (_busy) const LinearProgressIndicator(),
             if (actions.isNotEmpty) ...[
-              const Divider(height: 24),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 4,
-                children: actions,
+              const Divider(height: 1),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 10),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: actions,
+                ),
               ),
             ],
           ],
@@ -455,12 +464,17 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
         final body = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [content, if (!fixed) footer],
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 20),
+              child: content,
+            ),
+            if (!fixed) footer,
+          ],
         );
         final scroll = SingleChildScrollView(
           controller: _scroll,
           primary: false,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           child: body,
         );
         return AbsorbPointer(
