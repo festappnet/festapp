@@ -2,6 +2,29 @@ import 'package:test/test.dart';
 import 'package:festapp_core/forms.dart';
 
 void main() {
+  test('contribution notes use the highest reached monetary threshold', () {
+    final settings = ContributionSettings.fromData({
+      'contribution': {
+        ...ContributionSettings.defaults.toJson(),
+        'presets': [5, 10, 12, 15],
+        'impact': {'10': 'Venue', '15': 'Equipment'},
+      },
+    });
+    final options = ContributionOptions(settings, 45000, 'CZK');
+    expect(options.impactFor(0), isNull);
+    expect(options.impactFor(4400), isNull);
+    expect(options.impactFor(4500), 'Venue');
+    expect(options.impactFor(6000), 'Venue');
+    expect(options.impactFor(6700), 'Venue');
+    expect(options.impactFor(6800), 'Equipment');
+    expect(options.impactFor(25000), 'Equipment');
+
+    final roundedToSameAmount = ContributionOptions(settings, 500, 'CZK');
+    expect(roundedToSameAmount.impactFor(100), 'Equipment');
+    final emptyBasket = ContributionOptions(settings, 0, 'CZK');
+    expect(emptyBasket.impactFor(100), isNull);
+  });
+
   test(
     'slider marks are opt-in for existing sliders and preserve exact preset notes',
     () {

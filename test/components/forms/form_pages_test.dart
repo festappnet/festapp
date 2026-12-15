@@ -324,10 +324,11 @@ void main() {
     await tester.tapAt(point(100));
     await tester.pumpAndSettle();
     expect(key.currentState!.fields['8']!.value, '100');
-    expect(find.text(purpose), findsNothing);
+    expect(find.text(purpose), findsOneWidget);
     await tester.dragFrom(point(100), point(200) - point(100));
     await tester.pumpAndSettle();
     expect(key.currentState!.fields['8']!.value, '200');
+    expect(find.text(purpose), findsOneWidget);
     expect(manualAmount, findsNothing);
 
     late FieldHolder defaultField;

@@ -53,6 +53,9 @@ class FormStrings {
       'FormContribution.showSliderPoints'.tr();
   static String get contributionImpact =>
       'FormContribution.impact'.tr();
+  static String get contributionImpactHint => 'FormContribution.impactHint'.tr();
+  static String contributionImpactFrom(String threshold) =>
+      'FormContribution.impactFrom'.tr(namedArgs: {'threshold': threshold});
   static String get contributionPurpose =>
       'FormContribution.purpose'.tr();
   static String get contributionInvalidPoints =>

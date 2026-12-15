@@ -19,7 +19,7 @@ const contributionValues={
  showSliderPoints:z.boolean().optional().describe('Show preset marks on the slider where they fit its range and step.'),
  autoPresets:z.boolean().optional().describe('In the organizer editor, recalculate presets when the maximum or step changes. Include the intended preset list in this request.'),
  impact:z.record(z.string().regex(/^[1-9][0-9]{0,6}$/),z.string().max(240)).optional()
-  .describe('Optional text for an offered preset. The key is the preset value as a string, such as "100".'),
+  .describe('Optional notes keyed by preset value as a string, such as "100". Each note applies from its preset amount up to the next preset with a note. Percentage levels use their rounded amounts in the order currency.'),
 };
 const contributionProfile=z.strictObject({...contributionValues,basis:z.literal('fixed')});
 const contributionSettings=z.strictObject({...contributionValues,basis:z.enum(['percent','fixed'])
