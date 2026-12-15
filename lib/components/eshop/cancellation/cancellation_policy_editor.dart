@@ -9,16 +9,10 @@ import 'cancellation_api.dart';
 import 'cancellation_strings.dart';
 
 class CancellationPolicyEditor extends StatefulWidget {
-  const CancellationPolicyEditor({
-    super.key,
-    required this.unit,
-    this.api,
-    this.organization = false,
-  });
+  const CancellationPolicyEditor({super.key, required this.unit, this.api});
 
   final int unit;
   final CancellationApi? api;
-  final bool organization;
 
   @override
   State<CancellationPolicyEditor> createState() =>
@@ -34,7 +28,6 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   List<CancellationData> _forms = [];
   static const _newProfile = '00000000-0000-0000-0000-000000000000';
   int? _version, _profileVersion;
-  String? _inherited;
   int _draftVersion = 0;
   List<CancellationData> _profiles = [];
   String _profile = _newProfile;
@@ -70,11 +63,7 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     setState(() => _loading = true);
     final data = await ExceptionHandler.guard(
       context,
-      futureFunction: () => _api.policy(
-        widget.unit,
-        profile: profile,
-        organization: widget.organization,
-      ),
+      futureFunction: () => _api.policy(widget.unit, profile: profile),
     );
     if (!mounted) return;
     if (data != null) {
@@ -94,7 +83,6 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
           };
       _version = data['version'] as int;
       _profileVersion = data['profileVersion'] as int?;
-      _inherited = data['inherited'] as String?;
       _draftVersion = data['draftVersion'] as int? ?? 0;
       _profile = data['profile'] as String? ?? _newProfile;
       _profiles = (data['profiles'] as List? ?? [])
@@ -106,9 +94,7 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
           DateTime.now();
       _name = rules['name'] as String? ?? '';
       _terms = rules['terms'] as String? ?? '';
-      _scope =
-          rules['scope'] as String? ??
-          (widget.organization ? 'disabled' : 'inherit');
+      _scope = rules['scope'] as String? ?? 'disabled';
       _zone = rules['timezone'] as String? ?? _zone;
       _basis = rules['basis'] as String? ?? 'net';
       _currency = rules['currency'] as String? ?? 'CZK';
@@ -229,7 +215,6 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
               _effective,
               rules,
               expectedDraft: _draftVersion,
-              organization: widget.organization,
             )
           : _api.publish(
               widget.unit,
@@ -237,7 +222,6 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
               _effective,
               rules,
               expectedDraft: _draftVersion,
-              organization: widget.organization,
             ),
       showAsDialog: true,
     );
@@ -284,12 +268,8 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     if (rules == null) return;
     await showDialog<void>(
       context: context,
-      builder: (_) => _PolicySimulator(
-        api: _api,
-        unit: widget.unit,
-        rules: rules,
-        organization: widget.organization,
-      ),
+      builder: (_) =>
+          _PolicySimulator(api: _api, unit: widget.unit, rules: rules),
     );
   }
 
@@ -502,7 +482,6 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
                 : '${t('published')} $_profileVersion · ${date.format(_publishedEffective!.toLocal())}',
           ),
           if (_draftVersion > 0) Text(t('draftSaved')),
-          if (_scope == 'inherit' && _inherited != null) Text(_inherited!),
           _field(
             'name',
             _name,
@@ -511,14 +490,11 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
             validate: (v) =>
                 v == null || v.trim().isEmpty ? t('required') : null,
           ),
-          _choice(
-            'scope',
-            _scope,
-            widget.organization
-                ? const ['disabled', 'unit']
-                : const ['inherit', 'disabled', 'unit', 'forms'],
-            (v) => _scope = v,
-          ),
+          _choice('scope', _scope, const [
+            'disabled',
+            'unit',
+            'forms',
+          ], (v) => _scope = v),
           if (_scope == 'forms')
             ..._forms.map(
               (form) => CheckboxListTile(
@@ -753,12 +729,10 @@ class _PolicySimulator extends StatefulWidget {
     required this.api,
     required this.unit,
     required this.rules,
-    required this.organization,
   });
   final CancellationApi api;
   final int unit;
   final CancellationData rules;
-  final bool organization;
 
   @override
   State<_PolicySimulator> createState() => _PolicySimulatorState();
@@ -811,7 +785,6 @@ class _PolicySimulatorState extends State<_PolicySimulator> {
       context,
       futureFunction: () => widget.api.simulate(
         unit: widget.unit,
-        organization: widget.organization,
         rules: widget.rules,
         startsAt: start,
         effectiveAt: effective,

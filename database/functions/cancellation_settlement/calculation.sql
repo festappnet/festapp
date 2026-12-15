@@ -130,10 +130,12 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.simulate_cancellation_policy(
  p_unit bigint,p_rules jsonb,p_starts_at timestamptz,p_effective_at timestamptz,
- p_reason text,p_tickets bigint[],p_lines jsonb,p_movements jsonb,p_surcharges jsonb DEFAULT '[]',p_organization bigint DEFAULT NULL
+ p_reason text,p_tickets bigint[],p_lines jsonb,p_movements jsonb,p_surcharges jsonb DEFAULT '[]'
 ) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
- PERFORM public.cancellation_policy_owner_internal(p_unit,p_organization);
+ IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
  PERFORM public.validate_cancellation_rules_internal(p_rules);
  RETURN public.calculate_cancellation_internal(
   p_rules,p_starts_at,p_effective_at,p_reason,p_tickets,p_lines,p_movements,p_surcharges,now());
@@ -143,9 +145,9 @@ REVOKE ALL ON FUNCTION public.cancellation_fx_internal(numeric,text,text,numeric
  public.resolve_cancellation_fx_internal(date,integer,timestamptz),
  public.calculate_cancellation_internal(jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,timestamptz,jsonb)
  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,bigint)
+REVOKE ALL ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb)
  FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,bigint)
+GRANT EXECUTE ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb)
  TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.claim_cancellation_cnb_date(p_day date)

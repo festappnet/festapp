@@ -1,5 +1,3 @@
-import '../../eshop/cancellation/cancellation_policy_editor.dart';
-import '../../eshop/cancellation/cancellation_strings.dart';
 import '../../payments/payment_policy_settings.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
 
@@ -303,12 +301,6 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
                                         builder: (_) => VerificationQueue(
                                             organizationId: orgId)))),
                             PaymentPolicySettings(organizationId: orgId),
-                            ExpansionTile(
-                              key: ValueKey('organization-cancellation-$orgId'),
-                              maintainState: true,
-                              title: Text(CancellationStrings.text(context, 'policies')),
-                              children: [CancellationPolicyEditor(unit: orgId, organization: true)],
-                            ),
                             if (kIsWeb && AppConfig.webmailEnabled &&
                                 orgId == AppConfig.organization)
                               OrganizationWebmailSettings(organizationId: orgId),

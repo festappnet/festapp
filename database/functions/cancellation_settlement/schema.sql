@@ -1,16 +1,14 @@
 -- Private versioned policy, contract evidence and settlement journal.
 CREATE TABLE eshop.cancellation_policies (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  organization_id bigint NOT NULL REFERENCES public.organizations(id),
-  unit_id bigint REFERENCES public.units(id),
-  scope_unit bigint GENERATED ALWAYS AS (coalesce(unit_id,0)) STORED,
+  unit_id bigint NOT NULL REFERENCES public.units(id),
   profile_id uuid NOT NULL,
   version integer NOT NULL CHECK (version > 0),
   effective_at timestamptz NOT NULL,
   published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   published_by uuid NOT NULL,
   rules jsonb NOT NULL,
-  UNIQUE (organization_id, scope_unit, version)
+  UNIQUE (unit_id, version)
 );
 
 CREATE TABLE eshop.cancellation_contracts (
@@ -153,9 +151,7 @@ ALTER TABLE eshop.cancellation_review_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON eshop.cancellation_review_drafts FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE TABLE eshop.cancellation_policy_drafts (
-  organization_id bigint NOT NULL REFERENCES public.organizations(id),
-  unit_id bigint REFERENCES public.units(id),
-  scope_unit bigint GENERATED ALWAYS AS (coalesce(unit_id,0)) STORED,
+  unit_id bigint NOT NULL REFERENCES public.units(id),
   profile_id uuid NOT NULL,
   revision int NOT NULL,
   base_version int NOT NULL,
@@ -163,11 +159,11 @@ CREATE TABLE eshop.cancellation_policy_drafts (
   effective_at timestamptz NOT NULL,
   author uuid NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (organization_id,scope_unit,profile_id)
+  PRIMARY KEY (unit_id,profile_id)
 );
 ALTER TABLE eshop.cancellation_policy_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON eshop.cancellation_policy_drafts FROM PUBLIC,anon,authenticated,service_role;
-CREATE INDEX cancellation_policies_profile_idx ON eshop.cancellation_policies(organization_id,scope_unit,profile_id,version DESC);
+CREATE INDEX cancellation_policies_profile_idx ON eshop.cancellation_policies(unit_id,profile_id,version DESC);
 
 CREATE TABLE eshop.cancellation_receipt_review (
   transaction_id bigint PRIMARY KEY REFERENCES eshop.transactions(id) ON DELETE CASCADE,

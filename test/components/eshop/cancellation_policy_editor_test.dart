@@ -18,11 +18,8 @@ class _LocalPolicies extends CancellationApi {
   final saved = <int, CancellationData>{};
 
   @override
-  Future<CancellationData> policy(
-    int unit, {
-    String? profile,
-    bool organization = false,
-  }) async => saved[unit] ?? {'version': 0, 'forms': []};
+  Future<CancellationData> policy(int unit, {String? profile}) async =>
+      saved[unit] ?? {'version': 0, 'forms': []};
 
   @override
   Future<CancellationData> publish(
@@ -31,7 +28,6 @@ class _LocalPolicies extends CancellationApi {
     DateTime effectiveAt,
     CancellationData rules, {
     int expectedDraft = 0,
-    bool organization = false,
   }) async {
     return saved[unit] = {
       'version': version + 1,
@@ -95,8 +91,8 @@ void main() {
 
       await _load(tester, api, 1);
       await _field(tester, 'Policy name', 'Hvězda Mořská');
-      await _tap(tester, find.text('Use inherited policy'));
-      await _tap(tester, find.text('All forms').last);
+      await _tap(tester, find.text('Disabled'));
+      await _tap(tester, find.text('All forms in this unit').last);
       await _tap(tester, find.text('Price after discounts'));
       await _tap(tester, find.text('Price before discounts').last);
       for (final (index, from, to, percent) in [
@@ -122,8 +118,8 @@ void main() {
 
       await _load(tester, api, 2);
       await _field(tester, 'Policy name', 'Ceramics workshop');
-      await _tap(tester, find.text('Use inherited policy'));
-      await _tap(tester, find.text('All forms').last);
+      await _tap(tester, find.text('Disabled'));
+      await _tap(tester, find.text('All forms in this unit').last);
       await _tap(tester, find.text('Add band'));
       await _field(tester, 'From (days)', '7');
       await _field(tester, 'To (days)', '1000');

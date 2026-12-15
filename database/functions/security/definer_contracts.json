@@ -3825,8 +3825,8 @@
       "signature": "public.store_cancellation_cnb_rate(date,date,integer,numeric,text)",
       "source": "database/functions/cancellation_settlement/calculation.sql"
     },
-    "fc209fe54dd5266bc76aef8a761a394230a7c442230989b98c2e05d04e212ed0": {
-      "signature": "public.simulate_cancellation_policy(bigint,jsonb,timestamp with time zone,timestamp with time zone,text,bigint[],jsonb,jsonb,jsonb,bigint)",
+    "3e0c21ca802740e3521b87983c32400000b724f765a25fdeeaee9396a7bbdca1": {
+      "signature": "public.simulate_cancellation_policy(bigint,jsonb,timestamp with time zone,timestamp with time zone,text,bigint[],jsonb,jsonb,jsonb)",
       "source": "database/functions/cancellation_settlement/calculation.sql"
     },
     "a1d834139c9a0b692bc7203881e00a2d7d9e95b55114370f4482d5a88238738f": {
@@ -3857,16 +3857,16 @@
       "signature": "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)",
       "source": "database/functions/cancellation_settlement/contracts.sql"
     },
-    "5c0dceb9626e2e5f9f44da9112a5ef1e158e8c1e19b07b86fbefe3fe788aa525": {
-      "signature": "public.get_cancellation_policy(bigint,uuid,bigint)",
+    "2849ad1d7e4a42fcd3f109f466e1d8eecf5f477b06fe8b55e895391bdbd06d7e": {
+      "signature": "public.get_cancellation_policy(bigint,uuid)",
       "source": "database/functions/cancellation_settlement/policy.sql"
     },
-    "d650e2955bc875318e4eba5085853b22a9188f515d8ed5ea01703aa3eb2485a8": {
-      "signature": "public.publish_cancellation_policy(bigint,integer,timestamp with time zone,jsonb,integer,bigint)",
+    "14bdc3d20f50ae072b58a7418db12b54853f8bc03862a1cdaaf06c82476053c7": {
+      "signature": "public.publish_cancellation_policy(bigint,integer,timestamp with time zone,jsonb,integer)",
       "source": "database/functions/cancellation_settlement/policy.sql"
     },
-    "0d28e9e9d25d328e0aafc3625367cb43dd692d47d3a9c994048e6839da99fee1": {
-      "signature": "public.save_cancellation_policy_draft(bigint,integer,timestamp with time zone,jsonb,integer,bigint)",
+    "a99cdf9040f476ed8c2ea0c663411ea22b1924c0e03bf5dd0506c14e97812d03": {
+      "signature": "public.save_cancellation_policy_draft(bigint,integer,timestamp with time zone,jsonb,integer)",
       "source": "database/functions/cancellation_settlement/policy.sql"
     },
     "55260c5de24c61045be3954c1f78f11a50e94d701f8256001a5efaf504ae8891": {

@@ -1,8 +1,7 @@
 # Cancellation settlement
 
-Tenant administrators can publish an inherited default. Unit managers use the
-same editor to publish unit and form-specific policies. A form-specific
-assignment takes precedence over the unit policy and the tenant default. Published
+Unit managers create and publish cancellation policies in Unit settings.
+A form-specific policy takes precedence over that unit's default. Published
 revisions bind to a purchase at finalization. A scoped contract addendum keeps
 the original purchase evidence alongside later price or service-date evidence.
 Checkout discount allocations are read from the granted line amounts.

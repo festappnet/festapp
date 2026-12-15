@@ -1,6 +1,6 @@
 UPDATE public.email_capacity SET paused=true,worker_url=NULL;
 DO $$
-DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; other_unit bigint; oc bigint;
+DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; sibling_unit bigint; other_unit bigint; oc bigint;
  ord bigint; v_command uuid:=gen_random_uuid(); payment bigint; rules jsonb; second jsonb;
  p jsonb; result jsonb; input jsonb; start_at timestamptz;
 BEGIN
@@ -13,8 +13,9 @@ BEGIN
  UPDATE public.user_info SET organization=org WHERE id=actor;
  UPDATE public.user_info SET organization=other_org WHERE id=other_actor;
  INSERT INTO public.units(title,organization) VALUES('Hvězda Mořská',org) RETURNING id INTO un;
+ INSERT INTO public.units(title,organization) VALUES('Druhý turnus',org) RETURNING id INTO sibling_unit;
  INSERT INTO public.units(title,organization) VALUES('Studio keramiky',other_org) RETURNING id INTO other_unit;
- INSERT INTO public.unit_users(unit,"user",is_manager,is_editor) VALUES(un,actor,true,true),(other_unit,other_actor,true,true);
+ INSERT INTO public.unit_users(unit,"user",is_manager,is_editor) VALUES(un,actor,true,true),(sibling_unit,actor,true,true),(other_unit,other_actor,true,true);
  INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,actor,true);
  start_at:=((now() AT TIME ZONE 'Europe/Prague')::date + interval '30 days 18 hours') AT TIME ZONE 'Europe/Prague';
  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
@@ -37,12 +38,19 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
  PERFORM set_config('request.jwt.claim.role','authenticated',true);
  SET LOCAL ROLE authenticated;
- ASSERT public.publish_cancellation_policy(NULL,0,now(),rules||'{"name":"Výchozí politika tenantu"}',0,org)->>'version'='1';
- ASSERT public.get_cancellation_policy(un)->>'inherited'='Výchozí politika tenantu';
+ BEGIN
+  PERFORM public.publish_cancellation_policy(NULL,0,now(),rules);
+  RAISE EXCEPTION 'policy without a unit was allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  ASSERT public.save_cancellation_policy_draft(un,0,now(),rules,0)->>'draftVersion'='1';
  ASSERT public.get_cancellation_policy(un)->'rules'='null';
+ ASSERT public.get_cancellation_policy(sibling_unit)->>'draftVersion'='0';
  ASSERT public.publish_cancellation_policy(un,0,now(),rules,1)->>'version'='1';
  ASSERT public.get_cancellation_policy(un)->>'draftVersion'='0';
+ ASSERT public.get_cancellation_policy(sibling_unit)->>'version'='0';
+ ASSERT public.publish_cancellation_policy(sibling_unit,0,now(),second)->>'version'='1';
+ ASSERT public.get_cancellation_policy(sibling_unit)->'rules'->>'name'='Workshop';
+ ASSERT public.get_cancellation_policy(un)->'rules'->>'name'='Podmínky zájezdů';
  BEGIN
   PERFORM public.publish_cancellation_policy(other_unit,0,now(),rules);
   RAISE EXCEPTION 'cross-tenant publish allowed';

@@ -4,16 +4,14 @@
 -- Private versioned policy, contract evidence and settlement journal.
 CREATE TABLE eshop.cancellation_policies (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  organization_id bigint NOT NULL REFERENCES public.organizations(id),
-  unit_id bigint REFERENCES public.units(id),
-  scope_unit bigint GENERATED ALWAYS AS (coalesce(unit_id,0)) STORED,
+  unit_id bigint NOT NULL REFERENCES public.units(id),
   profile_id uuid NOT NULL,
   version integer NOT NULL CHECK (version > 0),
   effective_at timestamptz NOT NULL,
   published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   published_by uuid NOT NULL,
   rules jsonb NOT NULL,
-  UNIQUE (organization_id, scope_unit, version)
+  UNIQUE (unit_id, version)
 );
 
 CREATE TABLE eshop.cancellation_contracts (
@@ -156,9 +154,7 @@ ALTER TABLE eshop.cancellation_review_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON eshop.cancellation_review_drafts FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE TABLE eshop.cancellation_policy_drafts (
-  organization_id bigint NOT NULL REFERENCES public.organizations(id),
-  unit_id bigint REFERENCES public.units(id),
-  scope_unit bigint GENERATED ALWAYS AS (coalesce(unit_id,0)) STORED,
+  unit_id bigint NOT NULL REFERENCES public.units(id),
   profile_id uuid NOT NULL,
   revision int NOT NULL,
   base_version int NOT NULL,
@@ -166,11 +162,11 @@ CREATE TABLE eshop.cancellation_policy_drafts (
   effective_at timestamptz NOT NULL,
   author uuid NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (organization_id,scope_unit,profile_id)
+  PRIMARY KEY (unit_id,profile_id)
 );
 ALTER TABLE eshop.cancellation_policy_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON eshop.cancellation_policy_drafts FROM PUBLIC,anon,authenticated,service_role;
-CREATE INDEX cancellation_policies_profile_idx ON eshop.cancellation_policies(organization_id,scope_unit,profile_id,version DESC);
+CREATE INDEX cancellation_policies_profile_idx ON eshop.cancellation_policies(unit_id,profile_id,version DESC);
 
 CREATE TABLE eshop.cancellation_receipt_review (
   transaction_id bigint PRIMARY KEY REFERENCES eshop.transactions(id) ON DELETE CASCADE,
@@ -210,7 +206,7 @@ BEGIN
        (coalesce(p_rules->>'fixedRate','') !~ '^[0-9]{1,7}(\.[0-9]{1,6})?$'
         OR (p_rules->>'fixedRate')::numeric<=0
         OR length(btrim(coalesce(p_rules->>'fixingEvidence',''))) NOT BETWEEN 1 AND 1000))
-   OR coalesce(p_rules->>'scope','') NOT IN ('disabled','inherit','unit','forms')
+   OR coalesce(p_rules->>'scope','') NOT IN ('disabled','unit','forms')
    OR (p_rules->>'scope'='forms' AND jsonb_array_length(p_rules->'formIds')=0)
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rules->'formIds') f WHERE f::text !~ '^[1-9][0-9]{0,17}$')
  THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_RULES_INVALID'; END IF;
@@ -246,44 +242,26 @@ BEGIN
  END LOOP;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.cancellation_policy_owner_internal(p_unit bigint,p_organization bigint)
-RETURNS bigint LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE v_organization bigint;
-BEGIN
- IF auth.uid() IS NULL OR (p_unit IS NULL)=(p_organization IS NULL) THEN RAISE insufficient_privilege; END IF;
- IF p_unit IS NULL THEN
-  IF public.can_manage_organization_settings(p_organization) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
-  RETURN p_organization;
- END IF;
- IF public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
- SELECT organization INTO STRICT v_organization FROM public.units WHERE id=p_unit;
- RETURN v_organization;
-END $$;
-REVOKE ALL ON FUNCTION public.cancellation_policy_owner_internal(bigint,bigint) FROM PUBLIC,anon,authenticated,service_role;
-
-CREATE OR REPLACE FUNCTION public.get_cancellation_policy(p_unit bigint,p_profile uuid DEFAULT NULL,p_organization bigint DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.get_cancellation_policy(p_unit bigint,p_profile uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_profile uuid; latest eshop.cancellation_policies; draft eshop.cancellation_policy_drafts; v_version integer; v_org bigint;
+DECLARE v_profile uuid; latest eshop.cancellation_policies; draft eshop.cancellation_policy_drafts; v_version integer;
 BEGIN
- v_org:=public.cancellation_policy_owner_internal(p_unit,p_organization);
+ IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
  SELECT coalesce(max(version),0) INTO v_version FROM eshop.cancellation_policies
- WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0);
+ WHERE unit_id=p_unit;
  SELECT * INTO latest FROM eshop.cancellation_policies
- WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) AND (p_profile IS NULL OR profile_id=p_profile) ORDER BY version DESC LIMIT 1;
+ WHERE unit_id=p_unit AND (p_profile IS NULL OR profile_id=p_profile) ORDER BY version DESC LIMIT 1;
  v_profile:=coalesce(p_profile,latest.profile_id,'00000000-0000-0000-0000-000000000000');
- SELECT * INTO draft FROM eshop.cancellation_policy_drafts WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) AND profile_id=v_profile;
+ SELECT * INTO draft FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
  RETURN jsonb_build_object(
   'version',v_version,'profileVersion',latest.version,'profile',v_profile,'effectiveAt',latest.effective_at,
   'rules',latest.rules,'draftRules',draft.rules,'draftEffectiveAt',draft.effective_at,'draftVersion',coalesce(draft.revision,0),
-  'inherited',CASE WHEN p_unit IS NOT NULL THEN (
-   SELECT CASE WHEN rules->>'scope'='unit' THEN rules->>'name' END FROM eshop.cancellation_policies
-   WHERE organization_id=v_org AND unit_id IS NULL AND effective_at<=now()
-   ORDER BY version DESC LIMIT 1
-  ) END,
   'profiles',coalesce((
    SELECT jsonb_agg(jsonb_build_object('id',p.profile_id,'name',p.rules->>'name') ORDER BY p.version DESC)
    FROM (SELECT DISTINCT ON (profile_id) profile_id,rules,version FROM eshop.cancellation_policies
-    WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) ORDER BY profile_id,version DESC) p
+    WHERE unit_id=p_unit ORDER BY profile_id,version DESC) p
   ),'[]'),
   'forms',coalesce((
    SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',oc.title||' / '||coalesce(nullif(f.title,''),f.link))
@@ -293,71 +271,67 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.check_cancellation_publication_internal(
- p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int,p_organization bigint
+ p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int
 ) RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE v_profile uuid; v_version int; v_draft int; v_org bigint;
+DECLARE v_profile uuid; v_version int; v_draft int;
 BEGIN
- v_org:=public.cancellation_policy_owner_internal(p_unit,p_organization);
- IF p_unit IS NULL THEN
-  PERFORM 1 FROM public.organizations WHERE id=v_org FOR UPDATE;
- ELSE
-  PERFORM 1 FROM public.units WHERE id=p_unit FOR UPDATE;
+ IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
  END IF;
- v_org:=public.cancellation_policy_owner_internal(p_unit,p_organization);
+ PERFORM 1 FROM public.units WHERE id=p_unit FOR UPDATE;
+ IF NOT FOUND OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
  PERFORM public.validate_cancellation_rules_internal(p_rules);
  v_profile:=coalesce((p_rules->>'profileId')::uuid,
-  (SELECT profile_id FROM eshop.cancellation_policies WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0)
+  (SELECT profile_id FROM eshop.cancellation_policies WHERE unit_id=p_unit
    ORDER BY version DESC LIMIT 1),
   '00000000-0000-0000-0000-000000000000');
  IF (v_profile<>'00000000-0000-0000-0000-000000000000'
-     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_policies WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) AND profile_id=v_profile))
-  OR (p_unit IS NULL AND (p_rules->>'scope' NOT IN ('unit','disabled') OR jsonb_array_length(p_rules->'formIds')<>0))
+     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_policies WHERE unit_id=p_unit AND profile_id=v_profile))
   OR p_effective_at IS NULL OR NOT isfinite(p_effective_at)
   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_rules->'formIds') f(id)
             WHERE NOT EXISTS(SELECT 1 FROM public.forms form JOIN public.occasions oc ON oc.id=form.occasion
                              WHERE form.id=f.id::bigint AND oc.unit=p_unit))
  THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_SCOPE_INVALID'; END IF;
- SELECT coalesce(max(version),0) INTO v_version FROM eshop.cancellation_policies WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0);
- SELECT coalesce(max(revision),0) INTO v_draft FROM eshop.cancellation_policy_drafts WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) AND profile_id=v_profile;
+ SELECT coalesce(max(version),0) INTO v_version FROM eshop.cancellation_policies WHERE unit_id=p_unit;
+ SELECT coalesce(max(revision),0) INTO v_draft FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
  IF v_version IS DISTINCT FROM p_expected_version OR v_draft IS DISTINCT FROM p_expected_draft THEN
   RAISE serialization_failure USING MESSAGE='CANCELLATION_POLICY_CHANGED'; END IF;
  RETURN v_profile;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.publish_cancellation_policy(
- p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int DEFAULT 0,p_organization bigint DEFAULT NULL
+ p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int DEFAULT 0
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_profile uuid; v_target uuid; v_org bigint;
+DECLARE v_profile uuid; v_target uuid;
 BEGIN
- v_profile:=public.check_cancellation_publication_internal(p_unit,p_expected_version,p_effective_at,p_rules,p_expected_draft,p_organization);
- v_org:=public.cancellation_policy_owner_internal(p_unit,p_organization);
+ v_profile:=public.check_cancellation_publication_internal(p_unit,p_expected_version,p_effective_at,p_rules,p_expected_draft);
  v_target:=CASE WHEN v_profile='00000000-0000-0000-0000-000000000000' THEN gen_random_uuid() ELSE v_profile END;
- INSERT INTO eshop.cancellation_policies(organization_id,unit_id,profile_id,version,effective_at,published_by,rules)
- VALUES(v_org,p_unit,v_target,p_expected_version+1,p_effective_at,auth.uid(),p_rules-'profileId');
- DELETE FROM eshop.cancellation_policy_drafts WHERE organization_id=v_org AND scope_unit=coalesce(p_unit,0) AND profile_id=v_profile;
- RETURN public.get_cancellation_policy(p_unit,v_target,p_organization);
+ INSERT INTO eshop.cancellation_policies(unit_id,profile_id,version,effective_at,published_by,rules)
+ VALUES(p_unit,v_target,p_expected_version+1,p_effective_at,auth.uid(),p_rules-'profileId');
+ DELETE FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
+ RETURN public.get_cancellation_policy(p_unit,v_target);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.save_cancellation_policy_draft(
- p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int,p_organization bigint DEFAULT NULL
+ p_unit bigint,p_expected_version int,p_effective_at timestamptz,p_rules jsonb,p_expected_draft int
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_profile uuid; v_org bigint;
+DECLARE v_profile uuid;
 BEGIN
- v_profile:=public.check_cancellation_publication_internal(p_unit,p_expected_version,p_effective_at,p_rules,p_expected_draft,p_organization);
- v_org:=public.cancellation_policy_owner_internal(p_unit,p_organization);
- INSERT INTO eshop.cancellation_policy_drafts(organization_id,unit_id,profile_id,revision,base_version,rules,effective_at,author)
- VALUES(v_org,p_unit,v_profile,p_expected_draft+1,p_expected_version,p_rules-'profileId',p_effective_at,auth.uid())
- ON CONFLICT(organization_id,scope_unit,profile_id) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,
+ v_profile:=public.check_cancellation_publication_internal(p_unit,p_expected_version,p_effective_at,p_rules,p_expected_draft);
+ INSERT INTO eshop.cancellation_policy_drafts(unit_id,profile_id,revision,base_version,rules,effective_at,author)
+ VALUES(p_unit,v_profile,p_expected_draft+1,p_expected_version,p_rules-'profileId',p_effective_at,auth.uid())
+ ON CONFLICT(unit_id,profile_id) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,
   rules=excluded.rules,effective_at=excluded.effective_at,author=excluded.author,updated_at=clock_timestamp();
- RETURN public.get_cancellation_policy(p_unit,v_profile,p_organization);
+ RETURN public.get_cancellation_policy(p_unit,v_profile);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.resolve_cancellation_policy_internal(p_unit bigint,p_form bigint,p_at timestamptz)
 RETURNS eshop.cancellation_policies LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  WITH current_profiles AS (
   SELECT DISTINCT ON (p.profile_id) p.* FROM eshop.cancellation_policies p
-  WHERE p.organization_id=(SELECT organization FROM public.units WHERE id=p_unit)
-   AND p.scope_unit IN (0,p_unit) AND p.effective_at<=p_at ORDER BY p.profile_id,p.version DESC
+  WHERE p.unit_id=p_unit AND p.effective_at<=p_at ORDER BY p.profile_id,p.version DESC
  ), resolved AS (
   SELECT p.* FROM current_profiles p
   WHERE p.rules->>'scope'='unit'
@@ -365,7 +339,7 @@ RETURNS eshop.cancellation_policies LANGUAGE sql STABLE SECURITY INVOKER SET sea
    OR (p.rules->>'scope'='disabled' AND (p.rules->'formIds' @> jsonb_build_array(p_form)
                                        OR jsonb_array_length(p.rules->'formIds')=0))
   ORDER BY (p.rules->>'scope'<>'unit' AND p.rules->'formIds' @> jsonb_build_array(p_form)) DESC,
-   p.scope_unit DESC,p.version DESC LIMIT 1
+   p.version DESC LIMIT 1
  )
  SELECT * FROM resolved WHERE rules->>'scope'<>'disabled';
 $$;
@@ -397,14 +371,14 @@ REVOKE ALL ON FUNCTION public.validate_cancellation_rules_internal(jsonb),
  public.resolve_cancellation_policy_internal(bigint,bigint,timestamptz),
  public.capture_cancellation_contract_internal(bigint,timestamptz)
  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.check_cancellation_publication_internal(bigint,int,timestamptz,jsonb,int,bigint)
+REVOKE ALL ON FUNCTION public.check_cancellation_publication_internal(bigint,int,timestamptz,jsonb,int)
  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.get_cancellation_policy(bigint,uuid,bigint),
- public.publish_cancellation_policy(bigint,int,timestamptz,jsonb,int,bigint),
- public.save_cancellation_policy_draft(bigint,int,timestamptz,jsonb,int,bigint) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.get_cancellation_policy(bigint,uuid,bigint),
- public.publish_cancellation_policy(bigint,int,timestamptz,jsonb,int,bigint),
- public.save_cancellation_policy_draft(bigint,int,timestamptz,jsonb,int,bigint) TO authenticated;
+REVOKE ALL ON FUNCTION public.get_cancellation_policy(bigint,uuid),
+ public.publish_cancellation_policy(bigint,int,timestamptz,jsonb,int),
+ public.save_cancellation_policy_draft(bigint,int,timestamptz,jsonb,int) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_cancellation_policy(bigint,uuid),
+ public.publish_cancellation_policy(bigint,int,timestamptz,jsonb,int),
+ public.save_cancellation_policy_draft(bigint,int,timestamptz,jsonb,int) TO authenticated;
 
 -- SOURCE: cancellation_settlement/calculation.sql
 CREATE OR REPLACE FUNCTION public.cancellation_fx_internal(p_amount numeric,p_from text,p_to text,p_czk_per_eur numeric)
@@ -539,10 +513,12 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.simulate_cancellation_policy(
  p_unit bigint,p_rules jsonb,p_starts_at timestamptz,p_effective_at timestamptz,
- p_reason text,p_tickets bigint[],p_lines jsonb,p_movements jsonb,p_surcharges jsonb DEFAULT '[]',p_organization bigint DEFAULT NULL
+ p_reason text,p_tickets bigint[],p_lines jsonb,p_movements jsonb,p_surcharges jsonb DEFAULT '[]'
 ) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
- PERFORM public.cancellation_policy_owner_internal(p_unit,p_organization);
+ IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
  PERFORM public.validate_cancellation_rules_internal(p_rules);
  RETURN public.calculate_cancellation_internal(
   p_rules,p_starts_at,p_effective_at,p_reason,p_tickets,p_lines,p_movements,p_surcharges,now());
@@ -552,9 +528,9 @@ REVOKE ALL ON FUNCTION public.cancellation_fx_internal(numeric,text,text,numeric
  public.resolve_cancellation_fx_internal(date,integer,timestamptz),
  public.calculate_cancellation_internal(jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,timestamptz,jsonb)
  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,bigint)
+REVOKE ALL ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb)
  FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb,bigint)
+GRANT EXECUTE ON FUNCTION public.simulate_cancellation_policy(bigint,jsonb,timestamptz,timestamptz,text,bigint[],jsonb,jsonb,jsonb)
  TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.claim_cancellation_cnb_date(p_day date)

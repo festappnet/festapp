@@ -15,15 +15,8 @@ class CancellationApi {
   Future<CancellationData> _read(String rpc, CancellationData params) async =>
       CancellationData.from(await _client.rpc(rpc, params: params) as Map);
 
-  Future<CancellationData> policy(
-    int unit, {
-    String? profile,
-    bool organization = false,
-  }) => _read('get_cancellation_policy', {
-    'p_unit': organization ? null : unit,
-    'p_profile': profile,
-    if (organization) 'p_organization': unit,
-  });
+  Future<CancellationData> policy(int unit, {String? profile}) =>
+      _read('get_cancellation_policy', {'p_unit': unit, 'p_profile': profile});
 
   Future<CancellationData> publish(
     int unit,
@@ -31,17 +24,9 @@ class CancellationApi {
     DateTime effectiveAt,
     CancellationData rules, {
     int expectedDraft = 0,
-    bool organization = false,
   }) => _read(
     'publish_cancellation_policy',
-    _policyInput(
-      unit,
-      version,
-      effectiveAt,
-      rules,
-      expectedDraft,
-      organization,
-    ),
+    _policyInput(unit, version, effectiveAt, rules, expectedDraft),
   );
 
   Future<CancellationData> savePolicyDraft(
@@ -50,17 +35,9 @@ class CancellationApi {
     DateTime effectiveAt,
     CancellationData rules, {
     required int expectedDraft,
-    bool organization = false,
   }) => _read(
     'save_cancellation_policy_draft',
-    _policyInput(
-      unit,
-      version,
-      effectiveAt,
-      rules,
-      expectedDraft,
-      organization,
-    ),
+    _policyInput(unit, version, effectiveAt, rules, expectedDraft),
   );
 
   CancellationData _policyInput(
@@ -69,10 +46,8 @@ class CancellationApi {
     DateTime effectiveAt,
     CancellationData rules,
     int draft,
-    bool organization,
   ) => {
-    'p_unit': organization ? null : unit,
-    if (organization) 'p_organization': unit,
+    'p_unit': unit,
     'p_expected_version': version,
     'p_effective_at': effectiveAt.toUtc().toIso8601String(),
     'p_rules': rules,
@@ -87,10 +62,8 @@ class CancellationApi {
     required String reason,
     required List<CancellationData> lines,
     required List<CancellationData> movements,
-    bool organization = false,
   }) => _read('simulate_cancellation_policy', {
-    'p_unit': organization ? null : unit,
-    if (organization) 'p_organization': unit,
+    'p_unit': unit,
     'p_rules': rules,
     'p_starts_at': startsAt.toUtc().toIso8601String(),
     'p_effective_at': effectiveAt.toUtc().toIso8601String(),
