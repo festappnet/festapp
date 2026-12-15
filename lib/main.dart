@@ -34,6 +34,7 @@ import 'package:fstapp/services/connectivity_service.dart';
 import 'package:fstapp/services/health_tracking_http_client.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/notification_helper.dart';
+import 'package:fstapp/services/webmail_push_dismissal.dart';
 import 'package:fstapp/services/webmail_push_navigation.dart';
 import 'package:fstapp/services/installation_cutover_service.dart';
 import 'package:fstapp/startup/startup_failure_policy.dart';
@@ -576,6 +577,7 @@ class _MyAppState extends State<MyApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       WebmailPushNavigation.attach();
+      WebmailPushDismissal.attach();
       PaymentLinkService.attachNavigator((path) async {
         if (!mounted || RouterService.router.currentPath == path) return;
         if (await RetainedDraftGuard.instance.confirmPath(
@@ -590,6 +592,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    WebmailPushDismissal.detach();
     WebmailPushNavigation.detach();
     PaymentLinkService.detachNavigator();
     super.dispose();
