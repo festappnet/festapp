@@ -307,7 +307,7 @@ textarea { min-height: 80px; resize: vertical; }
 .reader-options:not([hidden]) { display: grid; gap: 6px; }
 .reader-options button { display: flex; align-items: center; gap: 8px; border: 0; }
 .reader-options :is(button, select) { min-height: 44px; min-width: 0; }
-#thread-heading { margin: 22px 24px 0; overflow-wrap: anywhere; font-size: clamp(20px, 2.5cqi, 24px); font-weight: 650; line-height: 1.3; letter-spacing: -.015em; }
+#thread-heading { margin: 12px 24px 0; overflow-wrap: anywhere; font-size: clamp(20px, 2.5cqi, 24px); font-weight: 650; line-height: 1.3; letter-spacing: -.015em; }
 .reader-labels { margin: 8px 24px 0; overflow-wrap: anywhere; }
 /* Keep the actions and minimized drafts outside the scrolling message, including tall HTML frames. */
 .desk:has(.thread) { --reader-gutter: 12px; grid-template-rows: auto minmax(0, 1fr) auto auto; }
@@ -346,7 +346,7 @@ textarea { min-height: 80px; resize: vertical; }
 @container (max-width: 520px) {
   .thread-reply:not(:empty) { padding: 0 6px 12px; }
 }
-.thread-mail { padding: 20px 24px; overflow-wrap: anywhere; }
+.thread-mail { padding: 12px 24px 20px; overflow-wrap: anywhere; }
 .thread-mail + .thread-mail { border-top: 1px solid var(--line); }
 .thread-mail > p, .mail-meta time { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .mail-meta { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
@@ -367,7 +367,7 @@ textarea { min-height: 80px; resize: vertical; }
 .reader-recipients span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader-recipients svg { width: 16px; flex: none; }
 .reader-recipients[aria-expanded=true] svg { transform: rotate(180deg); }
-.reader-details { grid-column: 2 / -1; margin: 10px 0 0; padding: 10px 12px; font-size: 13px; line-height: 1.6; background: var(--secondary-surface); border-radius: 8px; }
+.reader-details { grid-column: 2 / -1; margin: 6px 0 0; padding: 10px 12px; font-size: 13px; line-height: 1.6; background: var(--secondary-surface); border-radius: 8px; }
 .reader-details > div { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); gap: 8px; }
 .reader-details dt { color: var(--muted); }
 .reader-details dd { margin: 0; }
@@ -389,7 +389,7 @@ textarea { min-height: 80px; resize: vertical; }
 .mail-image-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mail-image-prompt button { color: var(--link); }
 .mail-body { width: 100%; border: 0; display: block; margin: 12px 0; }
-.thread-mail > .mail-body { margin: 16px 0 0; }
+.thread-mail > .mail-body { margin: 12px 0 0; }
 .message-attachments { border-top: 1px solid var(--line); margin-block-start: 20px; padding-block-start: 16px; }
 .message-attachments ul { margin: 0; list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(124px, 22vw, 168px)), 1fr)); max-width: 60rem; gap: 8px; }
 .message-attachments li { position: relative; min-width: 0; }
@@ -672,8 +672,8 @@ textarea { min-height: 80px; resize: vertical; }
   .thread { border: 0; }
   .thread-heading { justify-content: space-between; padding-top: max(4px, env(safe-area-inset-top)); }
   .reader-tools { border: 0; padding: 0; }
-  .thread-mail { padding: 16px; }
-  #thread-heading { margin: 16px 16px 0; font-size: 21px; }
+  .thread-mail { padding: 10px 16px 16px; }
+  #thread-heading { margin: 8px 16px 0; font-size: 21px; }
   .reader-labels { margin-inline: 16px; }
   .thread-actions { padding-inline: 10px; gap: 6px; border-inline: 0; }
   .thread-actions .reader-action { flex: 1; min-width: 0; gap: 4px; padding-inline: 4px; background: var(--selected); border-radius: 16px; font-weight: 650; }

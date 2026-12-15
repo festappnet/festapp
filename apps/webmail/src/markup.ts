@@ -131,6 +131,13 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
     hasPalette ||= stylesheet.hasPalette;
   }
   secureLinks(page);
+  // Widths in mail templates are preferred sizes. Keep fixed tables and
+  // inline images within the reader even when a sender sets a minimum width.
+  for (const element of page.querySelectorAll<HTMLElement>('table, img')) {
+    element.style.setProperty('min-width', '0', 'important');
+    element.style.setProperty('max-width', 'min(100%, 100vw)', 'important');
+    if (element instanceof HTMLImageElement) element.style.setProperty('height', 'auto', 'important');
+  }
   const remote: string[] = [];
   for (const image of page.querySelectorAll('img')) {
     const resource = readerImage(image.getAttribute('src') ?? '', imageUrls);
@@ -157,8 +164,6 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
       :where(body) { display: flow-root; font: 16px/1.55 system-ui; overflow-wrap: anywhere; margin: 0 }
       :where(body > :first-child) { margin-block-start: 0 }
       :where(body > :last-child) { margin-block-end: 0 }
-      :where(img, table) { max-width: 100% }
-      :where(img:not([height])) { height: auto }
       :where(pre) { white-space: pre-wrap }
       ${defaults}
       ${html ? '' : 'body > p { max-width: 76ch }'}
