@@ -350,11 +350,7 @@ class _CustomerSelfServiceSettingsState
     return FormSettingsSection(
       title: _transferText('settingsTitle'),
       summary: _transferText(
-        !_enabled
-            ? 'settingsOff'
-            : _transferEnabled
-            ? 'settingsEnabled'
-            : 'settingsDisabled',
+        _transferEnabled ? 'settingsEnabled' : 'settingsDisabled',
       ),
       children: [
         Text(_transferText('settingsHelp')),
@@ -474,6 +470,9 @@ class _CustomerSelfServiceSettingsState
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [_cancellationSettings(context), _transferSettings()],
+    children: [
+      _cancellationSettings(context),
+      if (_enabled) _transferSettings(),
+    ],
   );
 }
