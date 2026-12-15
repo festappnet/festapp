@@ -570,7 +570,7 @@ CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
    jsonb_build_object('state',p_calculation#>>'{refundRouting,state}',
     'paymentMethod',p_calculation->>'paymentMethod',
     'bankName',p_calculation#>>'{refundRouting,bankName}',
-    'destinationLabel',CASE WHEN p_calculation#>>'{refundRouting,state}'='in_progress'
+    'destinationLabel',CASE WHEN p_calculation#>>'{refundRouting,state}' IN ('in_progress','suggested')
        THEN p_calculation#>>'{refundRouting,destinationLabel}' END,
     'destinationEnding',right(p_calculation#>>'{refundRouting,destination}',4),
     'originalEndings',coalesce((SELECT jsonb_agg(right(account,4) ORDER BY account)

@@ -121,8 +121,7 @@ function refundDetails(data: CancellationEmailSnapshot, cs: boolean, due: string
   const active = route?.state === "in_progress";
   const proposed = route?.state === "suggested";
   const ending = route?.destinationEnding?.slice(-4);
-  // A suggested payer account is never a confirmed payout instruction.
-  const label = active ? route.destinationLabel?.trim() : "";
+  const label = active || proposed ? route.destinationLabel?.trim() : "";
   const account = label && isValidIban(label) ? formatIBAN(label)
     : label && /^(?:\d{1,6}-)?\d{1,10}\/\d{4}$/.test(label) ? label
     : (active || proposed) && ending ? `•••• ${ending}` : "";
@@ -209,14 +208,31 @@ export function cancellationSettlementEmail(
       charge.currency === currency || charge.convertedAmount == null
         ? source : `${source} → ${money(charge.convertedAmount)}`, true);
   }
-  if (data.band?.method === "percent" && data.calculatedFee === fee && data.calculationBasisAmount != null) {
-    row(cs ? "Výpočet poplatku" : "Fee calculation",
-      `${money(data.calculationBasisAmount)} × ${formatDisplayNumber(Number(data.band.value), language)} %`, true);
+  if (data.band?.method === "percent" && data.band.value != null &&
+      data.calculatedFee != null && data.calculationBasisAmount != null) {
+    const basis = money(data.calculationBasisAmount);
+    const rate = formatDisplayNumber(Number(data.band.value), language);
+    const surcharge = data.surchargeTotal ? ` + ${money(data.surchargeTotal)}` : "";
+    const basisLabel = cs ? "Základ pro výpočet poplatku" : "Cancellation fee basis";
+    const discounts = data.basis === "gross" ? (cs ? "před slevami" : "before discounts")
+      : data.basis === "net" ? (cs ? "po slevách" : "after discounts") : "";
+    row(discounts ? `${basisLabel} (${discounts})` : basisLabel, basis, true);
+    row(cs ? "Poplatek podle podmínek" : "Fee under the policy",
+      `${basis} × ${rate} %${surcharge} = ${money(data.calculatedFee)}`, true);
   }
   section(cs ? "Výpočet storno poplatku" : "Cancellation fee calculation");
-  if (fee != null) row(cs ? "Storno poplatek celkem" : "Total cancellation fee", money(fee));
+  if (fee != null) {
+    const adjusted = data.calculatedFee != null && data.calculatedFee !== fee;
+    row(adjusted ? (cs ? "Storno poplatek po úpravě" : "Adjusted cancellation fee")
+      : (cs ? "Storno poplatek celkem" : "Total cancellation fee"), money(fee));
+  }
   if (paid != null) row(cs ? "Zaplaceno za stornovaná místa" : "Paid for cancelled places", money(paid ? -paid : 0));
   if (returned) row(cs ? "Již vráceno" : "Already refunded", "+" + money(returned));
+  if (balance < 0 && !data.directionBlocked && fee != null && paid != null) {
+    const previous = returned ? ` − ${money(returned)}` : "";
+    row(cs ? "Výpočet vratky" : "Refund calculation",
+      `${money(paid)} − ${money(fee)}${previous} = ${money(-balance)}`, true);
+  }
 
   section(cs ? "Poplatek a platby" : "Fee and payments");
   const rule = feeExplanation(data, cs, money);

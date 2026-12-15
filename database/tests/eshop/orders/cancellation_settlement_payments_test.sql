@@ -293,7 +293,7 @@ BEGIN
    AND preview#>>'{refundRouting,destinationLabel}'='19-2000145399/0800'
    AND preview#>>'{refundRouting,bankName}'='Česká spořitelna'
    AND preview#>>'{emailSnapshot,refundRouting,paymentMethod}'='bank'
-   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}' IS NULL
+   AND preview#>>'{emailSnapshot,refundRouting,destinationLabel}'='19-2000145399/0800'
    AND preview#>>'{emailSnapshot,refundRouting,destinationEnding}'='5399'
    AND strpos((preview->'emailSnapshot')::text,'CZ6508000000192000145399')=0,preview::text;
  default_date:=(preview->>'dueOn')::date;
@@ -327,6 +327,7 @@ BEGIN
    AND (data#>>'{cancellationSettlement,balance}')::numeric=-300
    AND (data#>>'{cancellationSettlement,dueOn}')::date=custom_date
    AND data#>>'{cancellationSettlement,refundRouting,destinationEnding}'='5399'
+   AND data#>>'{cancellationSettlement,refundRouting,destinationLabel}'='19-2000145399/0800'
    AND strpos((data->'cancellationSettlement')::text,'CZ6508000000192000145399')=0 FROM public.email_messages
    WHERE order_id=v_order AND message_kind='order_storno');
  INSERT INTO eshop.refund_requests(order_id,payment_info,method,amount,currency,status,payload)
