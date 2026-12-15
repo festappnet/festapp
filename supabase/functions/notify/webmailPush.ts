@@ -39,7 +39,50 @@ function preview(value: unknown, limit: number) {
   return chars.length <= limit ? chars.join("") : chars.slice(0, limit - 1).join("").trimEnd() + "…";
 }
 
-function htmlPreview(value: string, limit: number) {
+const forwardMarker = /^[\p{Pd}_ ]*(?:(?:begin )?forwarded (?:message|mail|email)(?: from .*)?|original message|(?:začátek )?přeposlaná zpráva(?: od .*)?|přeposlaný e-mail|původní zpráva|preposlaná správa|pôvodná správa):?[\p{Pd}_ ]*$/iu;
+const senderHeader = /^(?:from|od|odesílatel|odosielateľ)\s*:/iu;
+const mailHeader = /^(?:from|od|odesílatel|odosielateľ|sent|odesláno|odoslané|date|datum|dátum|to|komu|cc|kopie|kópia|bcc|reply-to|subject|předmět|predmet)\s*:/iu;
+const replyMarker = /^(?:on .+ wrote|[^@]+@.+ (?:wrote|napsal(?:a|\/a)?)|dne .+ napsal(?:a|\/a)?(?: .+)?):$/iu;
+const arrows = /^[>›»→↪↩➜➡\uFE0F\s]+/u;
+
+function cleanSubject(value: unknown) {
+  const topic = preview(value, 240).replace(arrows, "")
+    .replace(/^(?:(?:re|fwd?|odp|přeposláno|přep)\s*:\s*)+/iu, "").replace(arrows, "");
+  return forwardMarker.test(topic) ? "" : preview(topic, 80);
+}
+
+// Keep line boundaries until we've distinguished an actual reply from a
+// forward that has no text of its own. In the latter case preview its body.
+function messageExcerpt(value: string) {
+  const lines = value.split(/\r\n?|\n/).map((raw) => ({
+    quoted: raw.trimStart().startsWith(">"),
+    text: raw.replace(arrows, "").trimEnd(),
+  })).filter((line) => line.text && !/^[-_]{4,}$/.test(line.text));
+  const result: string[] = [];
+  let readingHeaders = false;
+  let quotedBody = false;
+  let forwardedSubject = "";
+  for (const [index, { text, quoted }] of lines.entries()) {
+    if (replyMarker.test(text) || text === "--") break;
+    if (forwardMarker.test(text) || (senderHeader.test(text) && mailHeader.test(lines[index + 1]?.text ?? ""))) {
+      if (result.length) break;
+      readingHeaders = true;
+      continue;
+    }
+    if (readingHeaders && mailHeader.test(text)) {
+      const subject = text.match(/^(?:subject|předmět|predmet)\s*:(.*)$/iu);
+      if (subject && !forwardedSubject) forwardedSubject = cleanSubject(subject[1]);
+      continue;
+    }
+    if (!result.length) quotedBody = quoted;
+    if (quoted && !quotedBody) break;
+    readingHeaders = false;
+    result.push(text);
+  }
+  return { body: result.join(" "), forwardedSubject };
+}
+
+function htmlText(value: string) {
   const hidden = new Set(["head", "script", "style", "template"]);
   const breaks = new Set(["br", "p", "div", "li", "tr", "td", "th", "blockquote"]);
   const text: string[] = [];
@@ -47,17 +90,18 @@ function htmlPreview(value: string, limit: number) {
   new Parser({
     onopentag(name) {
       if (hidden.has(name)) hiddenDepth++;
-      if (hiddenDepth === 0 && breaks.has(name)) text.push(" ");
+      if (hiddenDepth === 0 && breaks.has(name)) text.push("\n");
+      if (hiddenDepth === 0 && name === "blockquote") text.push("----- Original message -----\n");
     },
     onclosetag(name) {
       if (hidden.has(name)) hiddenDepth--;
-      if (hiddenDepth === 0 && breaks.has(name)) text.push(" ");
+      if (hiddenDepth === 0 && breaks.has(name)) text.push("\n");
     },
     ontext(value) {
       if (hiddenDepth === 0) text.push(value);
     },
   }).end(value);
-  return preview(text.join(""), limit);
+  return text.join("");
 }
 
 export type WebmailDelivery = {
@@ -68,6 +112,7 @@ export type WebmailDelivery = {
   mobile_android: boolean;
   extended_preview?: boolean;
   can_reply?: boolean;
+  notification_sender?: string | null;
   notification_subject?: string | null;
   notification_text?: string | null;
   notification_html?: string | null;
@@ -114,10 +159,16 @@ export async function buildWebmailPush(
     );
   const ids = [...new Set(devices.map((device: { id: string }) => device.id))];
   if (!ids.length) return null;
-  const subject = preview(record.notification_subject, 80);
+  const sender = preview(record.notification_sender, 80);
+  const { body, forwardedSubject } = messageExcerpt(
+    record.notification_text?.trim() || htmlText(record.notification_html ?? ""),
+  );
+  const subject = cleanSubject(record.notification_subject) || forwardedSubject;
+  const heading = sender || subject;
   const limit = record.extended_preview === true ? 360 : 120;
-  const excerpt = preview(record.notification_text, limit) ||
-    htmlPreview(record.notification_html ?? "", limit);
+  const repeatsSubject = body === subject || body.startsWith(subject + " ") || body.startsWith(subject + ":");
+  const includeSubject = sender && subject && subject !== sender && !repeatsSubject;
+  const excerpt = preview(includeSubject ? [subject, body].filter(Boolean).join(" - ") : body, limit);
   const mailboxGroup = `webmail:${record.data.mailbox}`;
   const replyMinimum = parseVersion(replyPolicy?.minimumVersion);
   const replyLabel = preview(replyPolicy?.label, 32);
@@ -132,7 +183,7 @@ export async function buildWebmailPush(
     thread_id: mailboxGroup,
     android_group: mailboxGroup,
     ...(offerReply ? { buttons: [{ id: "webmail_reply", text: replyLabel }] } : {}),
-    headings: { en: subject || "Mail", cs: subject || "Pošta" },
+    headings: { en: heading || "Mail", cs: heading || "Pošta" },
     contents: { en: excerpt || "You have new mail.", cs: excerpt || "Přišla vám nová zpráva." },
     data: {
       kind: "webmail_incoming",

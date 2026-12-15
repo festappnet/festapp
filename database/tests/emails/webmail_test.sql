@@ -105,6 +105,7 @@ BEGIN
     AND heading='Pošta' AND content='Přišla vám nová zpráva.';
    push_delivery:=public.admit_notification_delivery_v1(push_id);
    IF push_delivery->>'mobile_ios'<>'true' OR push_delivery->>'notification_subject'<>'Reply'
+    OR push_delivery->>'notification_sender' IS DISTINCT FROM 'Alice Nováková'
     OR push_delivery->>'notification_text'<>'A short update'
     OR push_delivery->'extended_preview' IS DISTINCT FROM 'false'::jsonb
     OR push_delivery->'can_reply' IS DISTINCT FROM 'true'::jsonb
@@ -112,10 +113,13 @@ BEGIN
    IF public.webmail('settings',params||'{"extendedPreview":true}')->'extendedPreview' IS DISTINCT FROM 'true'::jsonb
     THEN RAISE EXCEPTION 'extended preview preference was not saved'; END IF;
    UPDATE mail.webmail_members SET send_as='{}' WHERE mailbox=box AND actor=person;
+   UPDATE mail.webmail_items SET from_name=NULL WHERE mailbox=box AND id=(msg->>'id')::uuid;
    push_delivery:=public.admit_notification_delivery_v1(push_id);
    IF push_delivery->'extended_preview' IS DISTINCT FROM 'true'::jsonb
+    OR push_delivery->>'notification_sender' IS DISTINCT FROM 'person@test.invalid'
     OR push_delivery->'can_reply' IS DISTINCT FROM 'false'::jsonb
     THEN RAISE EXCEPTION 'push did not respect preview choice or read-only grant'; END IF;
+   UPDATE mail.webmail_items SET from_name='Alice Nováková' WHERE mailbox=box AND id=(msg->>'id')::uuid;
    UPDATE mail.webmail_members SET send_as=ARRAY[address] WHERE mailbox=box AND actor=person;
    PERFORM public.webmail('settings',params||'{"notify":false}');
    IF public.admit_notification_delivery_v1(push_id)->>'discarded'<>'true' THEN RAISE EXCEPTION 'disabled mail preference was ignored'; END IF;

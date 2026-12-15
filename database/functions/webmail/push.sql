@@ -66,8 +66,9 @@ BEGIN
  END IF;
  SELECT s.mobile_ios,s.mobile_android,m.extended_preview,
   public.can_send_webmail(b.id,n.user_id,NULL) AS can_reply,
+  left(coalesce(nullif(btrim(i.from_name),''),i.content->>'from'),320) AS notification_sender,
   left(i.content->>'subject',240) AS notification_subject,
-  left(i.content->>'text',480) AS notification_text,
+  left(i.content->>'text',4096) AS notification_text,
   CASE WHEN coalesce(i.content->>'text','') !~ '[^[:space:]]'
     THEN left(i.content->>'html',16000) END AS notification_html
  INTO delivery FROM mail.webmail_settings s
@@ -85,6 +86,7 @@ BEGIN
  RETURN to_jsonb(n)||jsonb_build_object(
   'allowed',true,'mobile_ios',delivery.mobile_ios,'mobile_android',delivery.mobile_android,
   'extended_preview',delivery.extended_preview,'can_reply',delivery.can_reply,
+  'notification_sender',delivery.notification_sender,
   'notification_subject',delivery.notification_subject,'notification_text',delivery.notification_text,
   'notification_html',delivery.notification_html);
 END $$;

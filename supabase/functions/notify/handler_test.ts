@@ -181,6 +181,56 @@ Deno.test("webmail pushes contain a bounded preview and reach only supported nat
   ), null);
 });
 
+Deno.test("webmail shows the actual sender, topic and newest readable lines without forwarding metadata", async () => {
+  const { buildWebmailPush } = await import("./webmailPush.ts");
+  const user = "51000000-0000-4000-8000-000000000001";
+  const admitted = {
+    id: notification, organization: 8, to: user, mobile_ios: true, mobile_android: false,
+    data: { kind: "webmail_incoming", mailbox: "51000000-0000-4000-8000-000000000003", message: notification } as const,
+    notification_sender: "Jana\r\nNová",
+    notification_subject: "→ Fwd: RE: Příjezd",
+  };
+  const fetchUser: typeof fetch = () => Promise.resolve(Response.json({
+    identity: { external_id: user },
+    subscriptions: [{
+      id: "51000000-0000-4000-8000-000000000002", app_id: "app", type: "iOSPush", enabled: true, app_version: "0.20.731",
+    }],
+  }));
+  const forwarded = await buildWebmailPush({
+    ...admitted,
+    notification_text: [
+      "---------- Forwarded mail ---------", "> From: Karel <karel@example.org>",
+      "> Date: Mon, 7 Dec 2026 10:00", "> Subject: Příjezd", "> To: " + "team@example.org, ".repeat(35),
+      "> > Přijedeme 14. ledna", "> v 16:00.", "> -- ", "> Karel",
+    ].join("\r\n"),
+  }, "app", "key", fetchUser);
+  assertEquals(forwarded?.headings, { cs: "Jana Nová", en: "Jana Nová" });
+  assertEquals(forwarded?.contents.cs, "Příjezd - Přijedeme 14. ledna v 16:00.");
+  assertEquals(forwarded?.contents.en, forwarded?.contents.cs);
+  const reply = await buildWebmailPush({
+    ...admitted, notification_text: "Potvrzuji.\n\nDne 12. 12. 2026 Jana napsala:\n> Stará zpráva",
+  }, "app", "key", fetchUser);
+  assertEquals(reply?.contents.cs, "Příjezd - Potvrzuji.");
+  const html = await buildWebmailPush({
+    ...admitted, notification_subject: "Fwd: ↪️ ‐‐‐ Forwarded mail ‐‐‐",
+    notification_html: "<blockquote><div>--- Přeposlaná zpráva ---</div>Od: Pavel<br>Datum: 12.12.<br>" +
+      "Komu: tým<br>Předmět: Příjezd<br><p>Jedu vlakem &amp; autobusem.</p></blockquote>",
+  }, "app", "key", fetchUser);
+  assertEquals(html?.contents.cs, "Příjezd - Jedu vlakem & autobusem.");
+  const headerOnly = await buildWebmailPush({
+    ...admitted, notification_text: "Od: Pavel\nOdesláno: včera\nKomu: tým\nPředmět: Příjezd",
+  }, "app", "key", fetchUser);
+  assertEquals(headerOnly?.contents.cs, "Příjezd");
+  const normal = await buildWebmailPush({
+    ...admitted, notification_text: "Příjezd v 10:00\nDatum: 20. ledna\nCena: 200 Kč\n> Stará zpráva",
+  }, "app", "key", fetchUser);
+  assertEquals(normal?.contents.cs, "Příjezd v 10:00 Datum: 20. ledna Cena: 200 Kč");
+  const distinct = await buildWebmailPush({
+    ...admitted, notification_subject: "Hi", notification_text: "High season starts tomorrow.",
+  }, "app", "key", fetchUser);
+  assertEquals(distinct?.contents.cs, "Hi - High season starts tomorrow.");
+});
+
 Deno.test("webmail uses the Android build code for push and reply eligibility", async () => {
   const { buildWebmailPush } = await import("./webmailPush.ts");
   const user = "51000000-0000-4000-8000-000000000001";

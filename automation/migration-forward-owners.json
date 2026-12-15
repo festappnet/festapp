@@ -3166,6 +3166,24 @@
           "customer_order_payment_internal"
         ]
       }
+    },
+    {
+      "migration": "20261215121000_webmail_push_preview_sender.sql",
+      "active": true,
+      "header": "-- Project bounded sender and message text for authorized mail push previews.",
+      "sources": [
+        "webmail/push.sql"
+      ],
+      "selectors": {
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/push.sql": [
+          "public.admit_webmail_push_internal(public.log_notifications)"
+        ]
+      }
     }
   ]
 }
