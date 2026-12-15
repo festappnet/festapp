@@ -4,14 +4,23 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'cancellation_api.dart';
 import 'cancellation_dialog.dart';
 
-/// Existing callers retain the legacy confirmation when a booking has no
-/// published policy. Configured bookings use the shared financial preview.
+/// The same cancellation review is available from order, ticket and seat views.
 class CancellationFlow {
   CancellationFlow() : api = CancellationApi(Supabase.instance.client);
 
   final CancellationApi api;
 
   Future<CancellationData> load(int order) => api.context(order);
+
+  Future<bool> reviewWithoutPolicy(
+    BuildContext context, {
+    required bool fullOrder,
+    required List<Widget> items,
+  }) => CancellationDialog.reviewWithoutPolicy(
+    context,
+    fullOrder: fullOrder,
+    items: items,
+  );
 
   Future<bool> open(
     BuildContext context,

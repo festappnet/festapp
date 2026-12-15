@@ -38,7 +38,6 @@ import '../models/order_admin_detail.dart';
 import '../models/order_model.dart';
 import '../order_detail_controller.dart';
 import '../db_orders.dart';
-import '../order_cancel_confirmation.dart';
 import '../db_tickets.dart';
 import 'order_email_repair_dialog.dart';
 import 'order_history_dialog.dart';
@@ -1039,44 +1038,18 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                   }
                                   return;
                                 }
-                                final ok = await showDialog<bool>(
-                                  context: context,
-                                  builder: (dialogContext) => AppAlertDialog(
-                                    title: Text(
-                                      OrderDetailStrings.text(
-                                        _usesTicketTerminology
-                                            ? 'cancel_ticket_question'
-                                            : 'cancel_application_question',
-                                      ),
+                                final ok = await flow.reviewWithoutPolicy(
+                                  context,
+                                  fullOrder: false,
+                                  items: [
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(ticket['ticket_symbol']?.toString() ?? '#${ticket['id']}'),
+                                      subtitle: d.model.orderSymbol == null ? null : Text(d.model.orderSymbol!),
                                     ),
-                                    content: Text(
-                                      OrderDetailStrings.text(
-                                        'cancel_entry_hint',
-                                      ),
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(dialogContext, false),
-                                        child: Text(
-                                          OrderDetailStrings.text('zpet'),
-                                        ),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () =>
-                                            Navigator.pop(dialogContext, true),
-                                        child: Text(
-                                          OrderDetailStrings.text(
-                                            _usesTicketTerminology
-                                                ? 'cancel_ticket'
-                                                : 'cancel_application',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  ],
                                 );
-                                if (ok != true) return;
+                                if (!ok || !mounted || c.busy || c.stale) return;
                                 c.setBusy(true);
                                 try {
                                   await DbTickets.stornoTickets([
@@ -1198,8 +1171,17 @@ class _OrderDetailViewState extends State<OrderDetailView>
       if (await flow.open(context, c.orderId, settlement, label: d.model.orderSymbol)) await _refresh();
       return;
     }
-    final ok = await confirmOrderCancellation(context, [d.model]);
-    if (ok != true ||
+    final ok = await flow.reviewWithoutPolicy(
+      context,
+      fullOrder: true,
+      items: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(d.model.orderSymbol ?? '#${c.orderId}'),
+        ),
+      ],
+    );
+    if (!ok ||
         !mounted ||
         c.detail == null ||
         c.busy ||
@@ -1562,6 +1544,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                           key: ValueKey('settlement-${c.orderId}-$_revision'),
                                           order: c.orderId,
                                           canOfferManual: d.model.allows('cancel'),
+                                          orderCancelled: d.model.state == OrderModel.stornoState,
                                           canEdit: d.canWrite && !c.stale,
                                           onChanged: _refresh,
                                         ),

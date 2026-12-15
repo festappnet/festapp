@@ -22,7 +22,6 @@ import '../blueprint_seat_state.dart';
 import 'package:fstapp/components/eshop/db_tickets.dart';
 import 'package:fstapp/components/eshop/models/ticket_model.dart';
 import 'package:fstapp/components/eshop/models/order_model.dart';
-import 'package:fstapp/components/eshop/order_item_strings.dart';
 import 'package:fstapp/components/eshop/ticket_cancellation_updates.dart';
 import '../blueprint_text_preparation.dart';
 import 'package:fstapp/components/eshop/views/ticket_batches_page.dart';
@@ -1341,83 +1340,63 @@ class _BlueprintLayoutHostState extends State<BlueprintLayoutHost> {
         (order) async => MapEntry(order.orderId, await flow.load(order.orderId)),
       )));
       if (!mounted || !_canOrder || !identical(session, controller)) return;
-      if (policies.values.any((policy) => policy['configured'] == true)) {
-        final legacy = <int>[];
+      final hasPolicy = policies.values.any((policy) => policy['configured'] == true);
+      final standardTickets = <int>{};
+      if (hasPolicy) {
         for (final order in preview.orders) {
-          final tickets = preview.seats.where((seat) => seat['orderId'] == order.orderId)
-            .map((seat) => seat['ticketId'] as int).toSet().toList();
+          final tickets = preview.seats
+              .where((seat) => seat['orderId'] == order.orderId)
+              .map((seat) => seat['ticketId'] as int)
+              .toSet()
+              .toList();
           final policy = policies[order.orderId]!;
           if (policy['configured'] == true && tickets.isNotEmpty) {
-            await flow.open(context, order.orderId, policy, tickets: tickets, label: order.orderId.toString());
+            await flow.open(context, order.orderId, policy,
+              tickets: tickets, label: order.orderId.toString());
             if (!mounted || !_canOrder || !identical(session, controller)) return;
           } else {
-            legacy.addAll(tickets);
+            standardTickets.addAll(tickets);
           }
         }
-        if (legacy.isNotEmpty) {
-          final confirmLegacy = await showDialog<bool>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: Text(BlueprintStrings.cancelReservation),
-              content: Text(OrderItemStrings.cancelItemsConfirmationText),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(CommonStrings.back)),
-                FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(BlueprintStrings.cancelReservation)),
-              ],
-            ),
-          );
-          if (!mounted || !_canOrder || !identical(session, controller)) return;
-          if (confirmLegacy == true) {
-            final outcome = await DbTickets.stornoTickets(legacy);
-            if (mounted) await showTicketCancellationUpdates(context, outcome);
-          }
+        if (standardTickets.isEmpty) {
           await _refresh();
           return;
         }
-        await _refresh();
+      }
+      final confirmed = await flow.reviewWithoutPolicy(
+        context,
+        fullOrder: false,
+        items: [
+          for (final seat in preview.seats)
+            if (!hasPolicy || standardTickets.contains(seat['ticketId']))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(seat['title'] as String? ?? '#${seat['spotId']}'),
+                subtitle: Text('${BlueprintStrings.ticketLabel} ${seat['ticketId']} · '
+                    '${BlueprintStrings.orderLabel} ${seat['orderId']} · #${seat['blueprintId']}'),
+              ),
+          if (!hasPolicy)
+            for (final order in preview.orders)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${BlueprintStrings.orderLabel} ${order.orderId}'),
+                subtitle: Text(
+                  '${Utilities.formatPrice(context, double.parse(order.beforeAmount), currencyCode: order.currencyCode)} → ${Utilities.formatPrice(context, double.parse(order.afterAmount), currencyCode: order.currencyCode)}',
+                ),
+                trailing: Text(Utilities.formatPrice(
+                  context, double.parse(order.delta), currencyCode: order.currencyCode,
+                )),
+              ),
+        ],
+      );
+      if (!mounted || !_canOrder || !identical(session, controller)) return;
+      if (!confirmed) {
+        if (hasPolicy) await _refresh();
         return;
       }
-      final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-                  title: Text(BlueprintStrings.cancelReservation),
-                  content: SizedBox(
-                      width: 560,
-                      child: SingleChildScrollView(
-                          child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            Text(OrderItemStrings.cancelItemsConfirmationText),
-                            for (final seat in preview.seats)
-                              ListTile(
-                                  title: Text(seat['title'] as String? ??
-                                      '#${seat['spotId']}'),
-                                  subtitle: Text(
-                                      '${BlueprintStrings.ticketLabel}: ${seat['ticketId']} - ${BlueprintStrings.orderLabel} ${seat['orderId']} - #${seat['blueprintId']}')),
-                            for (final order in preview.orders)
-                              ListTile(
-                                  title: Text(
-                                      '${BlueprintStrings.orderLabel} ${order.orderId}'),
-                                  subtitle: Text(
-                                      '${Utilities.formatPrice(context, double.parse(order.beforeAmount), currencyCode: order.currencyCode)} → ${Utilities.formatPrice(context, double.parse(order.afterAmount), currencyCode: order.currencyCode)}'),
-                                  trailing: Text(Utilities.formatPrice(
-                                      context, double.parse(order.delta),
-                                      currencyCode: order.currencyCode))),
-                          ]))),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dialogContext, false),
-                        child: Text(CommonStrings.storno)),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(dialogContext, true),
-                        child: Text(BlueprintStrings.cancelReservation))
-                  ]));
-      if (!mounted ||
-          confirmed != true ||
-          !_canOrder ||
-          !identical(session, controller)) return;
-      final outcome = await DbTickets.cancelBlueprintTickets(preview);
+      final outcome = hasPolicy
+          ? await DbTickets.stornoTickets(standardTickets.toList())
+          : await DbTickets.cancelBlueprintTickets(preview);
       await _refresh();
       if (mounted) await showTicketCancellationUpdates(context, outcome);
     } catch (error) {

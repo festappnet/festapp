@@ -38,7 +38,6 @@ import 'package:fstapp/components/forms/models/form_bundle.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_action_confirmation.dart';
 
-import '../order_cancel_confirmation.dart';
 
 import '../../forms/waitlist_strings.dart';
 import '../../forms/views/waitlist_offers_dialog.dart';
@@ -1084,7 +1083,16 @@ class _OrdersContentState extends State<OrdersContent> {
         legacy.add(order);
       }
     }
-    if (legacy.isNotEmpty && await confirmOrderCancellation(context, legacy) && mounted) {
+    if (legacy.isNotEmpty &&
+        await flow.reviewWithoutPolicy(
+          context,
+          fullOrder: true,
+          items: [
+            for (final order in legacy)
+              ListTile(contentPadding: EdgeInsets.zero, title: Text(order.orderSymbol ?? '#${order.id}')),
+          ],
+        ) &&
+        mounted) {
       final checkedIds = _getChecked(singleDataGrid).map((order) => order.id).toSet();
       final futures = [
         for (final order in legacy)

@@ -18,11 +18,13 @@ class CancellationHistory extends StatefulWidget {
     super.key,
     required this.order,
     required this.canOfferManual,
+    required this.orderCancelled,
     required this.canEdit,
     required this.onChanged,
   });
   final int order;
   final bool canOfferManual;
+  final bool orderCancelled;
   final bool canEdit;
   final VoidCallback onChanged;
 
@@ -138,7 +140,16 @@ class _CancellationHistoryState extends State<CancellationHistory> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final effective = DateTime.parse(entry['effectiveAt'] as String).toLocal();
     final balance = live['balance'] as num?;
-    final result = balance == null
+    final pending = live['pending'] as num? ?? 0;
+    final placeCount = (entry['tickets'] as List?)?.length;
+    final pendingLabel = '${t('pending')} · ${_money(pending, currency)}';
+    final pendingCoversRefund =
+        balance != null && balance <= 0 && pending > 0 && pending >= -balance;
+    final result = pendingCoversRefund
+        ? pendingLabel
+        : live['directionBlocked'] == true
+        ? t('blockedDue')
+        : balance == null
         ? t(last['status'] == 'waiting_rate' ? 'waitingRate' : 'reviewStatus')
         : balance == 0
         ? t('even')
@@ -148,11 +159,16 @@ class _CancellationHistoryState extends State<CancellationHistory> {
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       title: Text(result),
-      subtitle: Text(DateFormat.yMd(locale).add_jm().format(effective)),
+      subtitle: Text(
+        [
+          if (placeCount != null)
+            CancellationStrings.places(context, placeCount),
+          DateFormat.yMd(locale).add_jm().format(effective),
+          if (pending > 0 && !pendingCoversRefund) pendingLabel,
+        ].join(' · '),
+      ),
       children: [
         if (live['needsReview'] == true) Text(t('updated')),
-        if ((live['pending'] as num? ?? 0) > 0)
-          Text('${t('pending')} ${_money(live['pending'], currency)}'),
         for (final revision in revisions.reversed)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -270,10 +286,14 @@ class _CancellationHistoryState extends State<CancellationHistory> {
                 child: Text(t('resumeReview')),
               ),
             ),
-          if (cases.isNotEmpty) ...[
+          if (widget.orderCancelled || cases.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
-              t('revisions'),
+              t(
+                widget.orderCancelled
+                    ? 'orderFullyCancelled'
+                    : 'orderPartiallyCancelled',
+              ),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             for (final entry in cases) _case(data, entry),

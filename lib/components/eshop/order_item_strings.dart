@@ -51,13 +51,6 @@ abstract final class OrderItemStrings {
       ? 'EmailDelivery.recovery.saveSendTickets'.tr()
       : 'EmailDelivery.recovery.saveSendConfirmation'.tr();
 
-  static String get cancelOrdersConfirmationText {
-    if (FeatureService.usesTicketTerminology()) {
-      return 'FeatureOrders.cancelOrdersAndTicketsConfirmation'.tr(); // "Do you want to cancel orders and all included tickets? The customer will receive an email about this cancellation."
-    }
-    return 'FeatureOrders.cancelOrdersConfirmation'.tr(); // "Do you want to cancel orders? The customer will receive an email about this cancellation."
-  }
-
   static String get itemSymbol {
     if (FeatureService.usesTicketTerminology()) {
       return 'FeatureOrders.ticketSymbol'.tr(); // "Ticket Symbol"
@@ -79,15 +72,6 @@ abstract final class OrderItemStrings {
       return 'FeatureOrders.scanTickets'.tr(); // "Scan tickets"
     }
     return 'FeatureOrders.scanEntries'.tr(); // "Scan applications"
-  }
-
-  static String get cancelItemsConfirmationText {
-    if (FeatureService.usesTicketTerminology()) {
-      return 'FeatureOrders.cancelTicketsConfirmation'
-          .tr(); // "Do you want to cancel the selected tickets?"
-    }
-    return 'FeatureOrders.cancelItemsConfirmation'
-        .tr(); // "Do you want to cancel the selected items?"
   }
 
   static String get validTickets => FeatureService.usesTicketTerminology()

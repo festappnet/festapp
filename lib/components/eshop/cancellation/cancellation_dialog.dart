@@ -96,8 +96,98 @@ class CancellationDialog extends StatefulWidget {
     return true;
   }
 
+  static Future<bool> reviewWithoutPolicy(
+    BuildContext context, {
+    required bool fullOrder,
+    required List<Widget> items,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) {
+          String t(String key) => CancellationStrings.text(dialog, key);
+          final theme = Theme.of(dialog);
+          final compact = MediaQuery.sizeOf(dialog).width < 520;
+          return AppAlertDialog(
+            key: const ValueKey('cancellation-without-policy'),
+            title: Text(
+              t(
+                !fullOrder
+                    ? 'selectedPlaces'
+                    : items.length == 1
+                    ? 'wholeCancellation'
+                    : 'wholeOrdersCancellation',
+              ),
+            ),
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 32,
+              vertical: 12,
+            ),
+            onClose: () => Navigator.pop(dialog, false),
+            scrollable: true,
+            content: SizedBox(
+              width: 570,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...items,
+                  const SizedBox(height: 12),
+                  _cancellationCard(
+                    dialog,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('noPolicyTitle'),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(t('noPolicyPayment')),
+                        if (fullOrder) ...[
+                          const SizedBox(height: 4),
+                          Text(t('noPolicyEmail')),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(t('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(
+                  t(fullOrder ? 'cancelSelectedOrders' : 'cancelPlaces'),
+                ),
+              ),
+            ],
+          );
+        },
+      ) ==
+      true;
+
   @override
   State<CancellationDialog> createState() => _CancellationDialogState();
+}
+
+Widget _cancellationCard(
+  BuildContext context, {
+  required Widget child,
+  bool error = false,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: error ? colors.errorContainer : colors.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: child,
+  );
 }
 
 class _CancellationDialogState extends State<CancellationDialog> {
@@ -110,6 +200,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
   Timer? _debounce;
   int _previewRevision = 0;
   bool _calculating = false;
+  bool _checkingFixing = false;
+  String? _fixingFeedback;
   final _manualFxRate = TextEditingController();
   bool _editingFx = false;
   final _note = TextEditingController();
@@ -251,6 +343,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     _emailMessage = null;
     _stale = true;
     _previewFailed = false;
+    _fixingFeedback = null;
     _command = null;
     _acceptFallback = false;
   });
@@ -323,6 +416,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   Future<void> _calculate({
     bool refreshRate = true,
     bool automatic = false,
+    String? recheckFixing,
   }) async {
     if (_busy || _calculating) return;
     _debounce?.cancel();
@@ -340,17 +434,27 @@ class _CancellationDialogState extends State<CancellationDialog> {
       });
       return;
     }
+    final inlineFixing = recheckFixing != null;
+    final oldFixing = _preview?['fx'] as Map?;
     final input = _input();
     final revision = ++_previewRevision;
     bool current() => mounted && revision == _previewRevision;
     setState(() {
       _calculating = automatic;
       _busy = !automatic;
-      _stale = true;
-      _previewFailed = false;
-      _acceptFallback = false;
+      _checkingFixing = inlineFixing;
+      _fixingFeedback = null;
+      if (!inlineFixing) {
+        _stale = true;
+        _previewFailed = false;
+        _acceptFallback = false;
+      }
     });
     Future<CancellationData> load() async {
+      if (recheckFixing != null) {
+        await widget.api.checkFixing(recheckFixing);
+        return widget.api.preview(widget.order, input, caseId: widget.caseId);
+      }
       final first = await widget.api.preview(
         widget.order,
         input,
@@ -375,7 +479,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     // A background calculation must never interrupt typing with an error
     // dialog. Explicit retries still show the detailed server error.
     CancellationData? result;
-    if (automatic) {
+    if (automatic || inlineFixing) {
       try {
         result = await load();
       } on Exception {
@@ -408,7 +512,27 @@ class _CancellationDialogState extends State<CancellationDialog> {
     setState(() {
       _calculating = false;
       _busy = false;
-      _previewFailed = calculated == null;
+      _checkingFixing = false;
+      _previewFailed = !inlineFixing && calculated == null;
+      if (inlineFixing) {
+        final newFixing = calculated?['fx'] as Map?;
+        _fixingFeedback = calculated == null
+            ? 'fixingCheckFailed'
+            : newFixing?['mode'] == 'exact'
+            ? 'fixingVerified'
+            : 'fixingNotAvailable';
+        if (calculated != null &&
+            const [
+              'mode',
+              'rate',
+              'units',
+              'fixingOn',
+              'requestedOn',
+              'ageDays',
+            ].any((key) => oldFixing?[key] != newFixing?[key])) {
+          _acceptFallback = false;
+        }
+      }
       if (calculated != null) {
         _preview = calculated;
         _emailMessage = message;
@@ -924,14 +1048,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
     return Semantics(
       key: const ValueKey('cancellation-result'),
       liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: _previewFailed
-              ? colors.errorContainer
-              : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
-        ),
+      child: _cancellationCard(
+        context,
+        error: _previewFailed,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1088,6 +1207,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final theme = Theme.of(context);
     final fx = preview['fx'] as Map;
     final mode = fx['mode'];
+    final requestedOn = fx['requestedOn'];
     final usable =
         !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
     return Column(
@@ -1173,13 +1293,28 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 ),
               ),
             if (!_stale &&
+                requestedOn is String &&
                 const {'missing', 'fallback', 'unpublished'}.contains(mode))
-              TextButton(
-                onPressed: _busy ? null : _calculate,
-                child: Text(t('tryRate')),
+              TextButton.icon(
+                key: const ValueKey('cancellation-fx-recheck'),
+                onPressed: _busy
+                    ? null
+                    : () => _calculate(recheckFixing: requestedOn),
+                icon: _checkingFixing
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh, size: 18),
+                label: Text(t(_checkingFixing ? 'checkingFixing' : 'tryRate')),
               ),
           ],
         ),
+        if (_fixingFeedback case final feedback?)
+          Semantics(
+            liveRegion: true,
+            child: Text(t(feedback), style: theme.textTheme.bodyMedium),
+          ),
         const Divider(height: 20),
       ],
     );
@@ -1650,6 +1785,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final close = _busy ? null : () => Navigator.pop(context, false);
     final full = preview?['full'] as bool? ?? widget.ticketIds == null;
     final count = (preview?['ticketIds'] as List? ?? widget.ticketIds)?.length;
+    final scopeTitle = widget.caseId != null
+        ? 'settlementRevision'
+        : full
+        ? 'wholeCancellation'
+        : 'selectedPlaces';
     final confirmLabel = widget.caseId != null
         ? 'saveRevision'
         : preview?['status'] != 'calculated'
@@ -1691,7 +1831,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     return PopScope(
       canPop: !_busy,
       child: AppAlertDialog(
-        title: Text(t('settlement'), textAlign: TextAlign.start),
+        title: Text(t(scopeTitle), textAlign: TextAlign.start),
         onClose: close,
         dismissible: !_busy,
         insetPadding: EdgeInsets.symmetric(
@@ -1716,14 +1856,16 @@ class _CancellationDialogState extends State<CancellationDialog> {
                       widget.orderLabel ?? '#${widget.order}',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    Text(
-                      [
-                        t(full ? 'wholeBooking' : 'selectedPlaces'),
-                        if (count != null)
-                          CancellationStrings.places(context, count),
-                      ].join(' · '),
-                      key: const ValueKey('cancellation-scope'),
-                    ),
+                    if (widget.caseId != null || count != null)
+                      Text(
+                        [
+                          if (widget.caseId != null)
+                            t(full ? 'wholeBooking' : 'selectedPlaces'),
+                          if (count != null)
+                            CancellationStrings.places(context, count),
+                        ].join(' · '),
+                        key: const ValueKey('cancellation-scope'),
+                      ),
                   ],
                 ),
                 if (widget.caseId == null) ...[
@@ -1774,7 +1916,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   ),
                 ] else
                   const SizedBox(height: 12),
-                if (_busy || _calculating) const LinearProgressIndicator(),
+                if (widget.caseId == null && !full)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(t('partialCancellationScope')),
+                  ),
+                if ((_busy || _calculating) && !_checkingFixing)
+                  const LinearProgressIndicator(),
                 if (_changedReview && !_stale)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
