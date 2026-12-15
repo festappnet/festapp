@@ -23,7 +23,12 @@ BEGIN
        (coalesce(p_rules->>'fixedRate','') !~ '^[0-9]{1,7}(\.[0-9]{1,6})?$'
         OR (p_rules->>'fixedRate')::numeric<=0
         OR length(btrim(coalesce(p_rules->>'fixingEvidence',''))) NOT BETWEEN 1 AND 1000))
-   OR coalesce(p_rules->>'scope','') NOT IN ('disabled','unit','forms')
+   OR coalesce(p_rules->>'scope','') NOT IN ('disabled','unit','forms','occasion','inherit')
+   OR (p_rules->>'scope' IN ('occasion','inherit') AND NOT p_rules ? 'occasionId')
+   OR (p_rules ? 'occasionId' AND (
+     coalesce((p_rules->'occasionId')::text,'') !~ '^[1-9][0-9]{0,17}$'
+     OR p_rules->>'scope'='unit' OR jsonb_array_length(p_rules->'formIds')>1
+     OR (p_rules->>'scope'='occasion' AND jsonb_array_length(p_rules->'formIds')<>0)))
    OR (p_rules->>'scope'='forms' AND jsonb_array_length(p_rules->'formIds')=0)
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rules->'formIds') f WHERE f::text !~ '^[1-9][0-9]{0,17}$')
  THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_RULES_INVALID'; END IF;
@@ -64,10 +69,24 @@ BEGIN
  END LOOP;
 END $$;
 
--- One precedence rule for checkout, effective assignments and proposed publication.
--- Retain explicit opt-outs here so a preview can distinguish them from an empty slot.
-CREATE OR REPLACE FUNCTION public.resolve_cancellation_assignment_internal(
- p_unit bigint,p_form bigint,p_at timestamptz,p_candidate eshop.cancellation_policies
+-- A context owns one revision stream, independent of the Unit editor's shared
+-- new-profile draft. The stored occasion also binds form overrides to that event.
+CREATE OR REPLACE FUNCTION public.cancellation_context_profile_internal(p_unit bigint,p_occasion bigint,p_form bigint)
+RETURNS uuid LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT md5('festapp/cancellation/context/v1/'||p_unit||'/'||p_occasion||'/'||coalesce(p_form::text,'event'))::uuid;
+$$;
+
+CREATE OR REPLACE FUNCTION public.cancellation_source_internal(p_rules jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT CASE WHEN p_rules->>'scope'='unit' THEN 'unit'
+             WHEN jsonb_array_length(p_rules->'formIds')>0 THEN 'form'
+             WHEN p_rules ? 'occasionId' THEN 'occasion' ELSE 'unit' END;
+$$;
+
+-- Select the latest effective revision per profile, then the winner per level.
+-- Inherit masks older assignments at that level only. Disabled stops the search.
+CREATE OR REPLACE FUNCTION public.cancellation_assignment_at_internal(
+ p_unit bigint,p_occasion bigint,p_form bigint,p_at timestamptz,p_candidate eshop.cancellation_policies
 ) RETURNS eshop.cancellation_policies LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  WITH revisions AS (
   SELECT * FROM eshop.cancellation_policies WHERE unit_id=p_unit AND effective_at<=p_at
@@ -75,14 +94,24 @@ CREATE OR REPLACE FUNCTION public.resolve_cancellation_assignment_internal(
   SELECT (p_candidate).* WHERE p_candidate.unit_id=p_unit AND p_candidate.effective_at<=p_at
  ), current_profiles AS (
   SELECT DISTINCT ON (profile_id) * FROM revisions ORDER BY profile_id,version DESC
+ ), levels AS (
+  SELECT p AS policy,CASE public.cancellation_source_internal(p.rules)
+                     WHEN 'form' THEN 3 WHEN 'occasion' THEN 2 ELSE 1 END AS priority
+  FROM current_profiles p
+  WHERE (NOT p.rules ? 'occasionId' OR p.rules->'occasionId'=to_jsonb(p_occasion))
+    AND (public.cancellation_source_internal(p.rules)<>'form'
+      OR (p_form IS NOT NULL AND p.rules->'formIds' @> jsonb_build_array(p_form)))
+ ), winners AS (
+  SELECT DISTINCT ON (priority) * FROM levels ORDER BY priority,(policy).version DESC
  )
- SELECT p.* FROM current_profiles p
- WHERE p.rules->>'scope'='unit'
-  OR (p.rules->>'scope'='forms' AND p.rules->'formIds' @> jsonb_build_array(p_form))
-  OR (p.rules->>'scope'='disabled' AND (p.rules->'formIds' @> jsonb_build_array(p_form)
-                                      OR jsonb_array_length(p.rules->'formIds')=0))
- ORDER BY (p.rules->>'scope'<>'unit' AND p.rules->'formIds' @> jsonb_build_array(p_form)) DESC,
-  p.version DESC LIMIT 1;
+ SELECT (policy).* FROM winners WHERE (policy).rules->>'scope'<>'inherit' ORDER BY priority DESC LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION public.resolve_cancellation_assignment_internal(
+ p_unit bigint,p_form bigint,p_at timestamptz,p_candidate eshop.cancellation_policies
+) RETURNS eshop.cancellation_policies LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT * FROM public.cancellation_assignment_at_internal(p_unit,
+  (SELECT occasion FROM public.forms WHERE id=p_form),p_form,p_at,p_candidate);
 $$;
 
 CREATE OR REPLACE FUNCTION public.resolve_cancellation_policy_internal(p_unit bigint,p_form bigint,p_at timestamptz)
@@ -94,24 +123,25 @@ $$;
 CREATE OR REPLACE FUNCTION public.cancellation_assignment_summary_internal(p eshop.cancellation_policies)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT CASE WHEN p.version IS NOT NULL THEN jsonb_build_object('profile',p.profile_id,
-  'version',p.version,'name',p.rules->>'name','scope',p.rules->>'scope','effectiveAt',p.effective_at) END;
+  'version',p.version,'name',p.rules->>'name','scope',p.rules->>'scope',
+  'source',public.cancellation_source_internal(p.rules),'effectiveAt',p.effective_at) END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_cancellation_policy(p_unit bigint,p_profile uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+CREATE OR REPLACE FUNCTION public.cancellation_editor_internal(p_unit bigint,p_profile uuid,p_occasion bigint,p_form bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE v_profile uuid; latest eshop.cancellation_policies; current_policy eshop.cancellation_policies; draft eshop.cancellation_policy_drafts; v_version integer;
 BEGIN
- IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
-  RAISE insufficient_privilege;
- END IF;
  SELECT coalesce(max(version),0) INTO v_version FROM eshop.cancellation_policies
  WHERE unit_id=p_unit;
  SELECT * INTO latest FROM eshop.cancellation_policies
- WHERE unit_id=p_unit AND (p_profile IS NULL OR profile_id=p_profile) ORDER BY version DESC LIMIT 1;
+ WHERE unit_id=p_unit AND (p_profile IS NULL OR profile_id=p_profile)
+   AND (rules ? 'occasionId')=(p_occasion IS NOT NULL) ORDER BY version DESC LIMIT 1;
  v_profile:=coalesce(p_profile,latest.profile_id,'00000000-0000-0000-0000-000000000000');
  SELECT * INTO current_policy FROM eshop.cancellation_policies
- WHERE unit_id=p_unit AND profile_id=v_profile AND effective_at<=now() ORDER BY version DESC LIMIT 1;
- SELECT * INTO draft FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
+ WHERE unit_id=p_unit AND profile_id=v_profile AND (rules ? 'occasionId')=(p_occasion IS NOT NULL)
+   AND effective_at<=now() ORDER BY version DESC LIMIT 1;
+ SELECT * INTO draft FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile
+   AND (rules ? 'occasionId')=(p_occasion IS NOT NULL);
  RETURN jsonb_build_object(
   'version',v_version,'profileVersion',latest.version,'profile',v_profile,'effectiveAt',latest.effective_at,
   'rules',latest.rules,'draftRules',draft.rules,'draftEffectiveAt',draft.effective_at,'draftVersion',coalesce(draft.revision,0),
@@ -120,7 +150,8 @@ BEGIN
    SELECT jsonb_agg(jsonb_build_object('version',p.version,'rules',p.rules,'effectiveAt',p.effective_at)
                     ORDER BY p.effective_at)
    FROM eshop.cancellation_policies p
-   WHERE p.unit_id=p_unit AND p.profile_id=v_profile AND p.effective_at>now()
+   WHERE p.unit_id=p_unit AND p.profile_id=v_profile AND (p.rules ? 'occasionId')=(p_occasion IS NOT NULL)
+    AND p.effective_at>now()
     AND NOT EXISTS (SELECT 1 FROM eshop.cancellation_policies newer
      WHERE newer.unit_id=p_unit AND newer.profile_id=v_profile
        AND newer.version>p.version AND newer.effective_at<=p.effective_at)
@@ -130,13 +161,14 @@ BEGIN
     'name',coalesce(p.rules->>'name',d.rules->>'name'),'draftVersion',coalesce(d.revision,0))
     ORDER BY p.version DESC NULLS LAST)
    FROM (SELECT DISTINCT ON (profile_id) profile_id,rules,version FROM eshop.cancellation_policies
-    WHERE unit_id=p_unit ORDER BY profile_id,version DESC) p
-   FULL JOIN (SELECT * FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit) d USING(profile_id)
+    WHERE unit_id=p_unit AND p_occasion IS NULL AND NOT rules ? 'occasionId' ORDER BY profile_id,version DESC) p
+   FULL JOIN (SELECT * FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND p_occasion IS NULL AND NOT rules ? 'occasionId') d USING(profile_id)
   ),'[]'),
   'currentByForm',coalesce((
    SELECT jsonb_object_agg(f.id,public.cancellation_assignment_summary_internal(
      public.resolve_cancellation_policy_internal(p_unit,f.id,now())))
    FROM public.forms f JOIN public.occasions oc ON oc.id=f.occasion WHERE oc.unit=p_unit
+    AND (p_occasion IS NULL OR oc.id=p_occasion) AND (p_form IS NULL OR f.id=p_form)
   ),'{}'),
   'forms',coalesce((
    SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',oc.title||' / '||coalesce(nullif(f.title,''),f.link),
@@ -144,7 +176,62 @@ BEGIN
      'occasionLink',oc.link,'occasionTitle',oc.title,'startsAt',oc.start_time,
      'canOpenEditor',public.can_author_forms(oc.id) IS TRUE) ORDER BY oc.start_time DESC,f.id)
    FROM public.forms f JOIN public.occasions oc ON oc.id=f.occasion WHERE oc.unit=p_unit
+    AND (p_occasion IS NULL OR oc.id=p_occasion) AND (p_form IS NULL OR f.id=p_form)
   ),'[]'));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.get_cancellation_policy(p_unit bigint,p_profile uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ IF auth.uid() IS NULL OR public.can_manage_unit_configuration(p_unit) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
+ RETURN public.cancellation_editor_internal(p_unit,p_profile,NULL,NULL);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.cancellation_context_at_internal(
+ p_unit bigint,p_occasion bigint,p_form bigint,p_at timestamptz
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+DECLARE chosen eshop.cancellation_policies; parent eshop.cancellation_policies;
+ target text:=CASE WHEN p_form IS NULL THEN 'occasion' ELSE 'form' END;
+BEGIN
+ chosen:=public.cancellation_assignment_at_internal(p_unit,p_occasion,p_form,p_at,NULL);
+ parent:=public.cancellation_assignment_at_internal(p_unit,CASE WHEN p_form IS NOT NULL THEN p_occasion END,NULL,p_at,NULL);
+ RETURN jsonb_build_object(
+  'mode',CASE WHEN public.cancellation_source_internal(chosen.rules) IS DISTINCT FROM target THEN 'inherit'
+              WHEN chosen.rules->>'scope'='disabled' THEN 'disabled' ELSE 'own' END,
+  'inheritedMode',CASE WHEN parent.version IS NULL THEN 'inherit'
+              WHEN parent.rules->>'scope'='disabled' THEN 'disabled' ELSE 'own' END,
+  'current',public.cancellation_assignment_summary_internal(chosen),
+  'inherited',public.cancellation_assignment_summary_internal(parent),
+  'currentRules',chosen.rules-'formIds','inheritedRules',parent.rules-'formIds');
+END $$;
+
+CREATE OR REPLACE FUNCTION public.get_cancellation_policy_context(
+ p_unit bigint,p_occasion bigint,p_form bigint DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE owner_unit bigint; profile uuid; editor jsonb; transitions jsonb;
+BEGIN
+ SELECT oc.unit INTO owner_unit FROM public.occasions oc WHERE oc.id=p_occasion;
+ IF auth.uid() IS NULL OR owner_unit IS NULL OR (p_unit IS NOT NULL AND owner_unit<>p_unit)
+  OR public.can_manage_unit_configuration(owner_unit) IS NOT TRUE
+  OR (p_form IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.forms WHERE id=p_form AND occasion=p_occasion))
+ THEN RAISE insufficient_privilege; END IF;
+ profile:=public.cancellation_context_profile_internal(owner_unit,p_occasion,p_form);
+ editor:=public.cancellation_editor_internal(owner_unit,profile,p_occasion,p_form);
+ WITH instants AS (
+  SELECT now() AS instant UNION SELECT effective_at FROM eshop.cancellation_policies
+   WHERE unit_id=owner_unit AND effective_at>now()
+ ), states AS (
+  SELECT instant,public.cancellation_context_at_internal(owner_unit,p_occasion,p_form,instant)
+    - ARRAY['currentRules','inheritedRules'] AS state FROM instants
+ ), changes AS (
+  SELECT *,lag(state) OVER (ORDER BY instant) AS prior FROM states
+ )
+ SELECT jsonb_agg(state||jsonb_build_object('effectiveAt',instant) ORDER BY instant)
+ INTO transitions FROM changes WHERE instant>now() AND state IS DISTINCT FROM prior;
+ RETURN editor||public.cancellation_context_at_internal(owner_unit,p_occasion,p_form,now())
+  ||jsonb_build_object('unit',owner_unit,'transitions',coalesce(transitions,'[]'));
 END $$;
 
 CREATE OR REPLACE FUNCTION public.cancellation_candidate_profile_internal(
@@ -153,12 +240,23 @@ CREATE OR REPLACE FUNCTION public.cancellation_candidate_profile_internal(
 DECLARE v_profile uuid;
 BEGIN
  PERFORM public.validate_cancellation_rules_internal(p_rules);
+ IF p_rules ? 'occasionId' THEN
+  v_profile:=public.cancellation_context_profile_internal(p_unit,(p_rules->>'occasionId')::bigint,
+   (p_rules#>>'{formIds,0}')::bigint);
+  IF (p_rules->>'profileId')::uuid IS DISTINCT FROM v_profile
+   OR NOT EXISTS(SELECT 1 FROM public.occasions oc WHERE oc.id=(p_rules->>'occasionId')::bigint AND oc.unit=p_unit)
+   OR (jsonb_array_length(p_rules->'formIds')>0 AND NOT EXISTS(
+    SELECT 1 FROM public.forms f WHERE f.id=(p_rules#>>'{formIds,0}')::bigint AND f.occasion=(p_rules->>'occasionId')::bigint))
+   OR p_effective_at IS NULL OR NOT isfinite(p_effective_at)
+  THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_SCOPE_INVALID'; END IF;
+  RETURN v_profile;
+ END IF;
  v_profile:=coalesce((p_rules->>'profileId')::uuid,
-  (SELECT profile_id FROM eshop.cancellation_policies WHERE unit_id=p_unit
+  (SELECT profile_id FROM eshop.cancellation_policies WHERE unit_id=p_unit AND NOT rules ? 'occasionId'
    ORDER BY version DESC LIMIT 1),
   '00000000-0000-0000-0000-000000000000');
  IF (v_profile<>'00000000-0000-0000-0000-000000000000'
-     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_policies WHERE unit_id=p_unit AND profile_id=v_profile))
+     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_policies WHERE unit_id=p_unit AND profile_id=v_profile AND NOT rules ? 'occasionId'))
   OR p_effective_at IS NULL OR NOT isfinite(p_effective_at)
   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_rules->'formIds') f(id)
             WHERE NOT EXISTS(SELECT 1 FROM public.forms form JOIN public.occasions oc ON oc.id=form.occasion
@@ -191,12 +289,14 @@ BEGIN
    public.cancellation_assignment_summary_internal(proposed) AS after_policy,
    (prior.profile_id<>p_profile AND prior.rules->>'scope'<>'unit'
     AND prior.rules->'formIds' @> jsonb_build_array(f.id)
-    AND proposed.profile_id=p_profile AND proposed.rules->>'scope'<>'unit') IS TRUE AS conflict
+    AND ((proposed.profile_id=p_profile AND proposed.rules->>'scope'<>'unit')
+      OR (p_rules->>'scope'='inherit' AND p_rules->'formIds' @> jsonb_build_array(f.id)))) IS TRUE AS conflict
   FROM public.forms f JOIN public.occasions oc ON oc.id=f.occasion
   CROSS JOIN transitions t
-  CROSS JOIN LATERAL public.resolve_cancellation_assignment_internal(p_unit,f.id,t.instant,NULL) prior
-  CROSS JOIN LATERAL public.resolve_cancellation_assignment_internal(p_unit,f.id,t.instant,candidate) proposed
-  WHERE oc.unit=p_unit AND (p_rules->>'scope'='unit' OR jsonb_array_length(p_rules->'formIds')=0
+  CROSS JOIN LATERAL public.cancellation_assignment_at_internal(p_unit,oc.id,f.id,t.instant,NULL) prior
+  CROSS JOIN LATERAL public.cancellation_assignment_at_internal(p_unit,oc.id,f.id,t.instant,candidate) proposed
+  WHERE oc.unit=p_unit AND (NOT p_rules ? 'occasionId' OR p_rules->'occasionId'=to_jsonb(oc.id))
+   AND (p_rules->>'scope'='unit' OR jsonb_array_length(p_rules->'formIds')=0
    OR p_rules->'formIds' @> jsonb_build_array(f.id) OR prior.profile_id=p_profile)
  ), changes AS (
   SELECT *,old_version IS DISTINCT FROM lag(old_version) OVER by_form
@@ -258,6 +358,9 @@ BEGIN
  INSERT INTO eshop.cancellation_policies(unit_id,profile_id,version,effective_at,published_by,rules)
  VALUES(p_unit,v_target,p_expected_version+1,p_effective_at,auth.uid(),p_rules-ARRAY['profileId','assignmentConfirmation']);
  DELETE FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
+ IF p_rules ? 'occasionId' THEN
+  RETURN public.get_cancellation_policy_context(p_unit,(p_rules->>'occasionId')::bigint,(p_rules#>>'{formIds,0}')::bigint);
+ END IF;
  RETURN public.get_cancellation_policy(p_unit,v_target);
 END $$;
 
@@ -271,6 +374,9 @@ BEGIN
  VALUES(p_unit,v_profile,p_expected_draft+1,p_expected_version,p_rules-ARRAY['profileId','assignmentConfirmation'],p_effective_at,auth.uid())
  ON CONFLICT(unit_id,profile_id) DO UPDATE SET revision=excluded.revision,base_version=excluded.base_version,
   rules=excluded.rules,effective_at=excluded.effective_at,author=excluded.author,updated_at=clock_timestamp();
+ IF p_rules ? 'occasionId' THEN
+  RETURN public.get_cancellation_policy_context(p_unit,(p_rules->>'occasionId')::bigint,(p_rules#>>'{formIds,0}')::bigint);
+ END IF;
  RETURN public.get_cancellation_policy(p_unit,v_profile);
 END $$;
 
@@ -280,8 +386,8 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
- policy:=public.resolve_cancellation_policy_internal(oc.unit,o.form,p_at);
- IF policy.id IS NULL THEN RETURN; END IF;
+ policy:=public.cancellation_assignment_at_internal(oc.unit,oc.id,o.form,p_at,NULL);
+ IF policy.id IS NULL OR policy.rules->>'scope'='disabled' THEN RETURN; END IF;
  SELECT coalesce(jsonb_agg(jsonb_build_object('ticket',x.ticket,'line',x.id,'currency',o.currency_code,
    'gross',coalesce(x.base_price,x.net_price),'net',x.net_price,
    'discounts',CASE WHEN x.discount_amount>0 THEN jsonb_build_array(jsonb_build_object(
@@ -297,6 +403,14 @@ BEGIN
  ON CONFLICT(order_id) DO NOTHING;
 END $$;
 
+REVOKE ALL ON FUNCTION public.get_cancellation_policy_context(bigint,bigint,bigint) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.get_cancellation_policy_context(bigint,bigint,bigint) TO authenticated;
+REVOKE ALL ON FUNCTION public.cancellation_context_profile_internal(bigint,bigint,bigint),
+ public.cancellation_source_internal(jsonb),
+ public.cancellation_assignment_at_internal(bigint,bigint,bigint,timestamptz,eshop.cancellation_policies),
+ public.cancellation_editor_internal(bigint,uuid,bigint,bigint),
+ public.cancellation_context_at_internal(bigint,bigint,bigint,timestamptz)
+ FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.resolve_cancellation_assignment_internal(bigint,bigint,timestamptz,eshop.cancellation_policies),
  public.cancellation_assignment_summary_internal(eshop.cancellation_policies),
  public.cancellation_candidate_profile_internal(bigint,timestamptz,jsonb),

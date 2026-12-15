@@ -4325,6 +4325,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.get_cancellation_policy_context(bigint,bigint,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.get_cancellation_policy(bigint,uuid)": {
       "anon": false,
       "authenticated": true,

@@ -33,9 +33,47 @@ abstract final class CancellationStrings {
   }
 
   static const _copy = <String, (String, String)>{
+    'unitSource': ('Pořadatel', 'Organizer'),
+    'eventSource': ('Akce', 'Event'),
+    'formSource': ('Formulář', 'Form'),
+    'eventPolicies': ('Storno podmínky akce', 'Event cancellation policy'),
+    'formPolicies': ('Storno podmínky formuláře', 'Form cancellation policy'),
+    'eventPolicyHelp': (
+      'Výchozí podmínky pro formuláře této akce.',
+      'Default policy for forms at this event.',
+    ),
+    'formPolicyHelp': (
+      'Převzít podmínky akce, nastavit vlastní nebo je vypnout.',
+      'Use the event policy, set your own or turn it off.',
+    ),
+    'parentScheduled': (
+      'Změna nadřazených podmínek od',
+      'Parent policy changes on',
+    ),
+    'inheritedDetails': (
+      'Převzaté sazby a výjimky',
+      'Inherited rates and exceptions',
+    ),
+    'inheritUnit': ('Převzít od pořadatele', 'Use organizer settings'),
+    'inheritEvent': ('Převzít z akce', 'Use event settings'),
+    'ownEvent': ('Vlastní podmínky akce', 'Custom event policy'),
+    'ownForm': ('Vlastní podmínky formuláře', 'Custom form policy'),
+    'ownEventHelp': (
+      'Platí pro formuláře, které přebírají nastavení akce.',
+      'Applies to forms that use the event settings.',
+    ),
+    'ownFormHelp': (
+      'Platí pouze pro tento formulář.',
+      'Applies only to this form.',
+    ),
+    'withoutPolicy': ('Bez storno podmínek', 'No cancellation policy'),
+    'withoutPolicyHelp': (
+      'Žádné podmínky se nepřevezmou. Objednávky můžete dál stornovat běžným způsobem.',
+      'No policy is inherited. Orders can still be cancelled as usual.',
+    ),
     'policySettingsSummary': (
-      'Sazby, výjimky a formuláře',
-      'Rates, exceptions and forms',
+      'Výchozí podmínky pořadatele a výjimky pro formuláře',
+      'Organizer defaults and form exceptions',
     ),
     'unpaid_contract_unconfirmed': (
       'Nezaplacení bez potvrzené smlouvy',

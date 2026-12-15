@@ -134,6 +134,67 @@ class _LocalPolicies extends CancellationApi {
   }
 }
 
+class _FormPolicies extends _LocalPolicies {
+  _FormPolicies() {
+    final base = travelPolicy();
+    const eventPolicy = {
+      'name': 'Silvestrovská pouť',
+      'scope': 'occasion',
+      'source': 'occasion',
+      'version': 1,
+    };
+    saved[1] = {
+      ...base,
+      'unit': 1,
+      'profile': '4f477091-21bb-4a2d-b83f-73e489243487',
+      'mode': 'inherit',
+      'current': eventPolicy,
+      'inherited': eventPolicy,
+      'inheritedRules': base['rules'],
+      'rules': null,
+      'effectiveRules': null,
+      'effectiveVersion': null,
+      'profiles': [],
+    };
+  }
+
+  @override
+  Future<CancellationData> policyContext(
+    int? unit,
+    int occasion, {
+    int? form,
+  }) async {
+    expect((unit, occasion, form), (1, 12, 521));
+    return saved[1]!;
+  }
+
+  @override
+  Future<CancellationData> publish(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules, {
+    int expectedDraft = 0,
+  }) async {
+    final published = await super.publish(
+      unit,
+      version,
+      effectiveAt,
+      rules,
+      expectedDraft: expectedDraft,
+    );
+    return saved[unit] = {
+      ...published,
+      'mode': 'disabled',
+      'current': {
+        'scope': 'disabled',
+        'source': 'form',
+        'version': version + 1,
+      },
+    };
+  }
+}
+
 Finder _action(String name) => find.byKey(ValueKey('policy-$name'));
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
@@ -159,6 +220,8 @@ Future<void> _load(
   WidgetTester tester,
   _LocalPolicies api, {
   int unit = 1,
+  int? occasion,
+  int? form,
   double width = 960,
   double scale = 1,
   Future<void> Function(CancellationData)? onOpenForm,
@@ -177,6 +240,8 @@ Future<void> _load(
             key: UniqueKey(),
             api: api,
             unit: unit,
+            occasion: occasion,
+            form: form,
             onOpenForm: onOpenForm,
           ),
         ),
@@ -188,6 +253,26 @@ Future<void> _load(
 
 void main() {
   setUpAll(OccasionTimeContext.initializeTimeZones);
+
+  testWidgets('form policy can opt out of the visible event default', (
+    tester,
+  ) async {
+    final api = _FormPolicies();
+    await _load(tester, api, occasion: 12, form: 521, width: 360);
+    expect(_action('context-current'), findsOneWidget);
+    expect(find.textContaining('Silvestrovská pouť'), findsWidgets);
+    expect(_action('mode-inherit'), findsOneWidget);
+    expect(_action('mode-own'), findsOneWidget);
+    await _tap(tester, _action('mode-disabled'));
+    await _tap(tester, _action('reviewPublish'));
+    await _tap(tester, _action('publish'));
+    final published = api.publications[1]!;
+    expect(published['profileId'], api.saved[1]!['profile']);
+    expect(published['occasionId'], 12);
+    expect(published['formIds'], [521]);
+    expect(published['scope'], 'disabled');
+    expect(tester.takeException(), isNull);
+  });
 
   test('inclusive bands reject shared days and two open ends but preserve finite limits', () {
     final draft = PolicyDraft(travelPolicy()['rules']);

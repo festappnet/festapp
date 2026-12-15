@@ -187,6 +187,91 @@ BEGIN
  ASSERT p#>>'{forms,0,formLink}'=new_link AND (p#>>'{forms,0,startsAt}')::timestamptz=start_at+interval '1 hour';
  RESET ROLE;
  ASSERT (SELECT starts_at=start_at FROM eshop.cancellation_contracts WHERE order_id=ord);
+
+ -- Context assignments retain their parent dynamically, including for future forms.
+ DECLARE event_rules jsonb; form_rules jsonb; new_form bigint; new_order bigint;
+         another_oc bigint; another_form bigint; legacy_count int;
+ BEGIN
+  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
+  VALUES('Víkendový pobyt',org,un,gen_random_uuid()::text,start_at,start_at+interval '1 day') RETURNING id INTO another_oc;
+  INSERT INTO public.forms(occasion,title,link) VALUES(another_oc,'Přihláška',gen_random_uuid()::text) RETURNING id INTO another_form;
+  SET LOCAL ROLE authenticated;
+  legacy_count:=jsonb_array_length(public.get_cancellation_policy(un)->'profiles');
+  BEGIN
+   PERFORM public.get_cancellation_policy_context(sibling_unit,oc);
+   RAISE EXCEPTION 'mismatched Unit allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN
+   PERFORM public.get_cancellation_policy_context(un,oc,another_form);
+   RAISE EXCEPTION 'mismatched form allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM set_config('request.jwt.claim.sub',other_actor::text,true);
+  BEGIN
+   PERFORM public.get_cancellation_policy_context(NULL,oc);
+   RAISE EXCEPTION 'foreign user allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+  p:=public.get_cancellation_policy_context(NULL,oc);
+  ASSERT p->>'mode'='inherit' AND p#>>'{current,source}'='unit' AND p->'profiles'='[]'::jsonb;
+  ASSERT jsonb_array_length(p->'forms')=1 AND (p->>'unit')::bigint=un;
+  event_rules:=rules||jsonb_build_object('profileId',p->>'profile','scope','occasion','occasionId',oc,'name','Podmínky pouti');
+  p:=public.save_cancellation_policy_draft(un,4,now(),event_rules,0);
+  ASSERT p->>'draftVersion'='1' AND p->>'mode'='inherit';
+  ASSERT public.get_cancellation_policy_context(un,another_oc)->>'draftVersion'='0';
+  ASSERT public.get_cancellation_policy_context(un,oc,form_id)->>'draftVersion'='0';
+  ASSERT jsonb_array_length(public.get_cancellation_policy(un)->'profiles')=legacy_count;
+  BEGIN
+   PERFORM public.publish_cancellation_policy(un,4,now(),event_rules||jsonb_build_object('occasionId',another_oc),1);
+   RAISE EXCEPTION 'profile retargeted to sibling occasion';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_SCOPE_INVALID'; END;
+  p:=public.publish_cancellation_policy(un,4,now(),event_rules,1);
+  ASSERT p->>'mode'='own' AND p#>>'{current,source}'='occasion' AND p#>>'{inherited,source}'='unit';
+  ASSERT public.get_cancellation_policy(un)->>'profileVersion'='4';
+  ASSERT public.get_cancellation_policy(un,(p->>'profile')::uuid)->>'profileVersion' IS NULL;
+  ASSERT public.get_cancellation_policy_context(un,another_oc,another_form)#>>'{current,source}'='unit';
+  p:=public.get_cancellation_policy_context(un,oc,form_id);
+  ASSERT p->>'mode'='own' AND p#>>'{current,version}'='2' AND p#>>'{inherited,version}'='5';
+  ASSERT p#>>'{transitions,0,current,version}'='3' AND NOT (p->'currentRules' ? 'formIds');
+  RESET ROLE;
+  INSERT INTO public.forms(occasion,title,link) VALUES(oc,'Dobrovolníci',gen_random_uuid()::text) RETURNING id INTO new_form;
+  INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data)
+  VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',0,'CZK','{}') RETURNING id INTO new_order;
+  PERFORM public.capture_cancellation_contract_internal(new_order,now());
+  ASSERT (SELECT cp.version=5 FROM eshop.cancellation_contracts ct JOIN eshop.cancellation_policies cp
+          ON cp.id=ct.policy_id WHERE ct.order_id=new_order);
+  SET LOCAL ROLE authenticated;
+  p:=public.get_cancellation_policy_context(un,oc,new_form);
+  ASSERT p->>'mode'='inherit' AND p#>>'{current,source}'='occasion' AND jsonb_array_length(p->'forms')=1;
+  form_rules:=rules||jsonb_build_object('profileId',p->>'profile','scope','disabled','occasionId',oc,'formIds',jsonb_build_array(new_form));
+  p:=public.preview_cancellation_policy_publication(un,now(),form_rules);
+  ASSERT jsonb_array_length(p->'assignments')=1 AND p#>>'{assignments,0,after,scope}'='disabled';
+  p:=public.publish_cancellation_policy(un,5,now(),form_rules);
+  ASSERT p->>'mode'='disabled' AND p#>>'{current,source}'='form';
+  RESET ROLE;
+  ASSERT (public.resolve_cancellation_policy_internal(un,new_form,now())).id IS NULL;
+  SET LOCAL ROLE authenticated;
+  p:=public.publish_cancellation_policy(un,6,now(),form_rules||'{"scope":"forms"}');
+  ASSERT p->>'mode'='own' AND p#>>'{current,version}'='7';
+  p:=public.publish_cancellation_policy(un,7,now(),form_rules||'{"scope":"inherit"}');
+  ASSERT p->>'mode'='inherit' AND p#>>'{current,version}'='5';
+  p:=public.publish_cancellation_policy(un,8,now(),event_rules||'{"scope":"disabled"}');
+  ASSERT p->>'mode'='disabled' AND p#>>'{current,source}'='occasion';
+  ASSERT public.get_cancellation_policy_context(un,oc,new_form)#>>'{current,scope}'='disabled';
+  ASSERT public.get_cancellation_policy_context(un,another_oc,another_form)#>>'{current,scope}'='unit';
+  p:=public.publish_cancellation_policy(un,9,now()+interval '1 day',event_rules||'{"scope":"inherit"}');
+  ASSERT p->>'mode'='disabled' AND p#>>'{transitions,0,current,source}'='unit';
+  p:=public.get_cancellation_policy_context(un,oc,form_id);
+  form_rules:=form_rules||jsonb_build_object('profileId',p->>'profile','scope','inherit','formIds',jsonb_build_array(form_id));
+  p:=public.preview_cancellation_policy_publication(un,now(),form_rules);
+  ASSERT p->>'confirmation' IS NOT NULL AND p#>>'{assignments,0,after,source}'='occasion';
+  p:=public.publish_cancellation_policy(un,10,now(),form_rules||jsonb_build_object('assignmentConfirmation',p->>'confirmation'));
+  ASSERT p->>'mode'='inherit' AND p#>>'{current,scope}'='disabled';
+  RESET ROLE;
+  ASSERT (public.resolve_cancellation_policy_internal(un,form_id,now()+interval '4 days')).version=1;
+  PERFORM public.capture_cancellation_contract_internal(new_order,now()+interval '4 days');
+  ASSERT (SELECT cp.version=5 FROM eshop.cancellation_contracts ct JOIN eshop.cancellation_policies cp
+          ON cp.id=ct.policy_id WHERE ct.order_id=new_order);
+ END;
 END $$;
 
 DO $$

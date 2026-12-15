@@ -196,7 +196,7 @@ extension _Sections on CancellationPolicyEditorState {
       _forms.firstWhere((f) => f['id'] == id, orElse: () => {'id': id});
   List<CancellationData> _assigned(PolicyDraft r) => r.limited
       ? [for (final id in r.formIds) _formById(id)]
-      : r.value('scope') == 'unit'
+      : const {'unit', 'occasion'}.contains(r.value('scope'))
       ? _forms
       : [];
 
@@ -271,10 +271,7 @@ extension _Sections on CancellationPolicyEditorState {
                   if (!mounted || _dirty) return;
                 }
                 await _run(() async {
-                  final fresh = await _api.policy(
-                    widget.unit,
-                    profile: _profile,
-                  );
+                  final fresh = await _api.policy(_unit, profile: _profile);
                   if (!mounted) return;
                   final target = policyRows(fresh['forms'])
                       .where((v) => v['id'] == id && v['canOpenEditor'] == true)
@@ -285,10 +282,7 @@ extension _Sections on CancellationPolicyEditorState {
                   }
                   await widget.onOpenForm!(target);
                   if (!mounted) return;
-                  final updated = await _api.policy(
-                    widget.unit,
-                    profile: _profile,
-                  );
+                  final updated = await _api.policy(_unit, profile: _profile);
                   if (!mounted) return;
                   // Refresh metadata without adopting a new write token for
                   // rules the editor has never displayed.
@@ -335,7 +329,8 @@ extension _Sections on CancellationPolicyEditorState {
             '${p['name']}${(p['draftVersion'] ?? 0) > 0 ? ' · ${t('draft')}' : ''}',
     };
     return [
-      if (_profiles.isNotEmpty)
+      if (_contextual) ..._contextStatus(),
+      if (!_contextual && _profiles.isNotEmpty)
         DropdownButtonFormField<String>(
           key: ValueKey((_profile, _selection)),
           initialValue: available.containsKey(_profile) ? _profile : null,
@@ -364,8 +359,11 @@ extension _Sections on CancellationPolicyEditorState {
         ),
       ] else ...[
         const SizedBox(height: 12),
-        Text(r.value('name'), style: _text.titleLarge),
-        Text(_source(), style: _text.bodySmall),
+        if (!_contextual ||
+            (_showDraft || _scheduledIndex != null) && _contextMode(r) == 'own')
+          Text(r.value('name'), style: _text.titleLarge),
+        if (!_contextual || _showDraft || _scheduledIndex != null)
+          Text(_source(), style: _text.bodySmall),
         Wrap(
           spacing: 6,
           children: [
@@ -397,72 +395,77 @@ extension _Sections on CancellationPolicyEditorState {
                 ),
           ],
         ),
-        _message(
-          '${t(_mode(r))}\n${t(switch (_mode(r)) {
-            'disabled' => 'disabledHelp',
-            'modelOnly' => 'modelHelp',
-            _ => 'staffHelp',
-          })}',
-        ),
-        _heading('assignment', 'editScope', _Page.scope),
-        if (r.value('scope') != 'forms' || selected.isEmpty)
-          Text(t(r.scopeChoice)),
-        if (selected.length <= 3)
-          ...selected.map((f) => _formRow(f))
-        else
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text('${t('forms')} · ${selected.length}'),
-            children: [for (final f in selected) _formRow(f)],
+        if (_contextual) ..._contextChoices(r),
+        if (!_contextual || _contextMode(r) == 'own') ...[
+          _message(
+            '${t(_mode(r))}\n${t(switch (_mode(r)) {
+              'disabled' => 'disabledHelp',
+              'modelOnly' => 'modelHelp',
+              _ => 'staffHelp',
+            })}',
           ),
-        _heading('bands', 'editRates', _Page.rates),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: _colors.surfaceContainerLow,
-            border: Border.all(color: _colors.outlineVariant),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                t(
-                  r.value('startSource') == 'occasion'
-                      ? 'beforeOccasion'
-                      : 'beforeService',
-                ),
-                style: _text.labelLarge?.copyWith(
-                  color: _colors.onSurfaceVariant,
-                ),
+          if (!_contextual) ...[
+            _heading('assignment', 'editScope', _Page.scope),
+            if (r.value('scope') != 'forms' || selected.isEmpty)
+              Text(t(r.scopeChoice)),
+            if (selected.length <= 3)
+              ...selected.map((f) => _formRow(f))
+            else
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('${t('forms')} · ${selected.length}'),
+                children: [for (final f in selected) _formRow(f)],
               ),
-              const SizedBox(height: 4),
-              for (final band in rates) _scheduleRow(r, band),
-              _scheduleRow(r),
-              Divider(height: 16, color: _colors.outlineVariant),
-              Text(
-                '${t('basis')} · ${t(r.value('basis'))}. ${t('partialHelp')}',
-                style: _text.bodySmall?.copyWith(
-                  color: _colors.onSurfaceVariant,
+          ],
+          _heading('bands', 'editRates', _Page.rates),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: _colors.surfaceContainerLow,
+              border: Border.all(color: _colors.outlineVariant),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t(
+                    r.value('startSource') == 'occasion'
+                        ? 'beforeOccasion'
+                        : 'beforeService',
+                  ),
+                  style: _text.labelLarge?.copyWith(
+                    color: _colors.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 4),
+                for (final band in rates) _scheduleRow(r, band),
+                _scheduleRow(r),
+                Divider(height: 16, color: _colors.outlineVariant),
+                Text(
+                  '${t('basis')} · ${t(r.value('basis'))}. ${t('partialHelp')}',
+                  style: _text.bodySmall?.copyWith(
+                    color: _colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        _heading('reasons', 'editReasons', _Page.reasons),
-        for (final reason in r.reasons)
-          _row(
-            _reason(reason),
-            t(reason.method == 'bands' ? 'useBands' : reason.method),
-          ),
-        const SizedBox(height: 8),
-        Text(t('nonpaymentHint'), style: _text.bodySmall),
-        _heading('finance', 'editFinance', _Page.finance),
-        for (final entry in _financeSummary(r).entries)
-          _row(t(entry.key), entry.value),
-        _heading('details', 'editDetails', _Page.details),
-        if (_showDraft) _row(t('effective'), _dateLabel(_date, r.zone)),
-        if (r.value('terms').isNotEmpty) _row(t('terms'), r.value('terms')),
+          _heading('reasons', 'editReasons', _Page.reasons),
+          for (final reason in r.reasons)
+            _row(
+              _reason(reason),
+              t(reason.method == 'bands' ? 'useBands' : reason.method),
+            ),
+          const SizedBox(height: 8),
+          Text(t('nonpaymentHint'), style: _text.bodySmall),
+          _heading('finance', 'editFinance', _Page.finance),
+          for (final entry in _financeSummary(r).entries)
+            _row(t(entry.key), entry.value),
+          _heading('details', 'editDetails', _Page.details),
+          if (_showDraft) _row(t('effective'), _dateLabel(_date, r.zone)),
+          if (r.value('terms').isNotEmpty) _row(t('terms'), r.value('terms')),
+        ],
       ],
     ];
   }
@@ -493,21 +496,25 @@ extension _Sections on CancellationPolicyEditorState {
   Map<String, String> _summary(PolicyDraft? r) => r == null
       ? {}
       : {
-          t('name'): r.value('name'),
-          t('scope'): [
-            t(r.scopeChoice),
-            if (r.limited)
-              for (final id in r.formIds) _formFull(_formById(id)),
-          ].join(' · '),
-          t('basis'): t(r.value('basis')),
-          for (final b in r.bands) _range(b, r): _fee(b, r),
-          for (final reason in r.reasons)
-            '${t('reason')} · ${_reason(reason)}': t(
-              reason.method == 'bands' ? 'useBands' : reason.method,
-            ),
-          for (final entry in _financeSummary(r).entries)
-            t(entry.key): entry.value,
-          t('terms'): r.value('terms'),
+          if (_contextual) t('scope'): t(_contextChoiceKey(_contextMode(r))),
+          if (!_contextual || _contextMode(r) == 'own') ...{
+            t('name'): r.value('name'),
+            if (!_contextual)
+              t('scope'): [
+                t(r.scopeChoice),
+                if (r.limited)
+                  for (final id in r.formIds) _formFull(_formById(id)),
+              ].join(' · '),
+            t('basis'): t(r.value('basis')),
+            for (final b in r.bands) _range(b, r): _fee(b, r),
+            for (final reason in r.reasons)
+              '${t('reason')} · ${_reason(reason)}': t(
+                reason.method == 'bands' ? 'useBands' : reason.method,
+              ),
+            for (final entry in _financeSummary(r).entries)
+              t(entry.key): entry.value,
+            t('terms'): r.value('terms'),
+          },
         };
 
   PolicyDraft? _beforePublication() {
@@ -586,7 +593,8 @@ extension _Sections on CancellationPolicyEditorState {
             ),
           if (a['conflict'] == true)
             _message(t('assignmentConflict'), warning: true)
-          else if (a['before']?['scope'] == 'unit' &&
+          else if (!_contextual &&
+              a['before']?['scope'] == 'unit' &&
               a['after']?['scope'] == 'forms')
             Text(t('exceptions')),
         ],
@@ -607,7 +615,8 @@ extension _Sections on CancellationPolicyEditorState {
       case _Page.details:
         if (r.value('name').trim().isEmpty) return 'required';
       case _Page.scope:
-        if (r.limited &&
+        if (!_contextual &&
+            r.limited &&
             (r.formIds.isEmpty ||
                 r.formIds.any((id) => !_forms.any((f) => f['id'] == id)))) {
           return 'selectForm';
@@ -750,7 +759,7 @@ extension _Sections on CancellationPolicyEditorState {
       Text(t(_dirty ? 'unsaved' : 'draft'), style: _text.bodySmall),
       const SizedBox(height: 8),
       if (_page == _Page.details) ...[
-        if (_published == null && _data?['draftRules'] == null)
+        if (!_contextual && _published == null && _data?['draftRules'] == null)
           Text(t('newHelp')),
         _field('name', length: 120),
         _field('terms', length: 200),

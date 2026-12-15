@@ -18,6 +18,16 @@ class CancellationApi {
   Future<CancellationData> policy(int unit, {String? profile}) =>
       _read('get_cancellation_policy', {'p_unit': unit, 'p_profile': profile});
 
+  Future<CancellationData> policyContext(
+    int? unit,
+    int occasion, {
+    int? form,
+  }) => _read('get_cancellation_policy_context', {
+    'p_unit': unit,
+    'p_occasion': occasion,
+    'p_form': form,
+  });
+
   Future<CancellationData> previewPublication(
     int unit,
     DateTime effectiveAt,

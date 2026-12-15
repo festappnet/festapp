@@ -52,6 +52,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../_shared/common_strings.dart';
 import 'occasion_advanced_settings.dart';
+import '../eshop/cancellation/cancellation_policy_settings.dart';
 import 'occasion_features_section.dart';
 import 'occasion_save_state.dart';
 import 'occasion_settings_strings.dart';
@@ -866,19 +867,29 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                     ],
                   ),
                 ),
-                advanced: OccasionAdvancedSettings(
-                  linkController: _linkController,
-                  savedLink: _savedLink,
-                  replyToEmailController: _replyToEmailController,
-                  isEditingEnabled: isEditingEnabled,
-                  onLinkChanged: (fixed) {
-                    setState(() {
-                      _linkValue = fixed;
-                    });
-                  },
-                  onLinkSaved: (val) {
-                    _linkValue = val;
-                  },
+                advanced: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CancellationPolicySettings(
+                      unit: occasion!.unit,
+                      occasion: occasion!.id!,
+                      title: occasion!.title,
+                    ),
+                    OccasionAdvancedSettings(
+                      linkController: _linkController,
+                      savedLink: _savedLink,
+                      replyToEmailController: _replyToEmailController,
+                      isEditingEnabled: isEditingEnabled,
+                      onLinkChanged: (fixed) {
+                        setState(() {
+                          _linkValue = fixed;
+                        });
+                      },
+                      onLinkSaved: (val) {
+                        _linkValue = val;
+                      },
+                    ),
+                  ],
                 ),
                 features: OccasionFeaturesSection(
                   controller: _featuresController,

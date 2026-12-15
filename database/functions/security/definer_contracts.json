@@ -3865,6 +3865,10 @@
       "signature": "public.preview_cancellation_policy_publication(bigint,timestamp with time zone,jsonb)",
       "source": "database/functions/cancellation_settlement/policy.sql"
     },
+    "07e59786d3c6aa2dfd988a1423840e89271a0d1b116c0d0509d278d50df1972f": {
+      "signature": "public.get_cancellation_policy_context(bigint,bigint,bigint)",
+      "source": "database/functions/cancellation_settlement/policy.sql"
+    },
     "2849ad1d7e4a42fcd3f109f466e1d8eecf5f477b06fe8b55e895391bdbd06d7e": {
       "signature": "public.get_cancellation_policy(bigint,uuid)",
       "source": "database/functions/cancellation_settlement/policy.sql"

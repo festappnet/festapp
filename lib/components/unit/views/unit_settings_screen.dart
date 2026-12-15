@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../../eshop/cancellation/cancellation_policy_editor.dart';
+import '../../eshop/cancellation/cancellation_policy_settings.dart';
 import '../../forms/views/reservation_page.dart';
 import '../../navigation/navigation_paths.dart';
 import '../../navigation/root_route_navigation.dart';
@@ -527,9 +527,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   }
 
   Future<void> _openCancellationPolicies(int unitId) async {
-    final editor = GlobalKey<CancellationPolicyEditorState>();
     StackRouter? formRouter;
-    var checkingClose = false;
     var restoringSettings = false;
     await showDialog<void>(
       context: context,
@@ -570,88 +568,36 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
           });
         }
 
-        Future<void> close() async {
-          if (checkingClose) return;
-          checkingClose = true;
-          try {
-            if (await editor.currentState?.canLeave() == false ||
-                !dialogContext.mounted) {
+        return CancellationPolicyDialog(
+          unit: unitId,
+          beforeClose: restoreSettings,
+          onOpenForm: (form) async {
+            final occasionLink = form['occasionLink'];
+            final formLink = form['formLink'];
+            if (!mounted ||
+                form['canOpenEditor'] != true ||
+                occasionLink is! String ||
+                occasionLink.isEmpty ||
+                formLink is! String ||
+                formLink.isEmpty) {
               return;
             }
-            await restoreSettings();
-            if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-          } finally {
-            checkingClose = false;
-          }
-        }
-
-        final content = SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
-                child: AppDialogHeader(
-                  title: Text(
-                    CancellationStrings.text(dialogContext, 'policies'),
-                  ),
-                  onClose: close,
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: CancellationPolicyEditor(
-                  key: editor,
-                  unit: unitId,
-                  onOpenForm: (form) async {
-                    final occasionLink = form['occasionLink'];
-                    final formLink = form['formLink'];
-                    if (!mounted ||
-                        form['canOpenEditor'] != true ||
-                        occasionLink is! String ||
-                        occasionLink.isEmpty ||
-                        formLink is! String ||
-                        formLink.isEmpty) {
-                      return;
-                    }
-                    final path = Uri(
-                      pathSegments: [
-                        '',
-                        occasionLink,
-                        ReservationsPage.ROUTE,
-                        NavigationPaths.forms,
-                        formLink,
-                        NavigationPaths.editor,
-                      ],
-                    ).toString();
-                    // Keep the modal under the form route so Back restores its
-                    // selected policy. Keep the root because web history may
-                    // rebuild the Unit tab while the modal stays mounted.
-                    final root = formRouter = context.router.root;
-                    await pushRootPath<void>(root, path);
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-        final fullscreen = MediaQuery.sizeOf(dialogContext).width < 650;
-        return PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(close());
+            final path = Uri(
+              pathSegments: [
+                '',
+                occasionLink,
+                ReservationsPage.ROUTE,
+                NavigationPaths.forms,
+                formLink,
+                NavigationPaths.editor,
+              ],
+            ).toString();
+            // Keep the modal under the form route so Back restores its
+            // selected policy. Keep the root because web history may
+            // rebuild the Unit tab while the modal stays mounted.
+            final root = formRouter = context.router.root;
+            await pushRootPath<void>(root, path);
           },
-          child: fullscreen
-              ? AppDialog.fullscreen(onClose: close, child: content)
-              : AppDialog(
-                  constraints: const BoxConstraints(
-                    maxWidth: 960,
-                    maxHeight: 840,
-                  ),
-                  insetPadding: const EdgeInsets.all(24),
-                  clipBehavior: Clip.antiAlias,
-                  onClose: close,
-                  child: content,
-                ),
         );
       },
     );

@@ -3205,7 +3205,8 @@
     },
     {
       "migration": "20261215130000_cancellation_policy_editor.sql",
-      "active": true,
+      "sha256": "622dca44b35550fbf5acb9de8c56f3dfb97759c7db9898307ad603b0100a0eaf",
+      "checkSources": true,
       "header": "-- Show current Unit policies, preview competing assignments and support open day ranges.",
       "sources": [
         "cancellation_settlement/policy.sql",
@@ -3216,6 +3217,12 @@
         "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
         "cancellation_settlement/preview.sql": ["get_cancellation_context"]
       }
+    },
+    {
+      "migration": "20261215150000_cancellation_policy_context.sql",
+      "active": true,
+      "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
+      "sources": ["cancellation_settlement/policy.sql"]
     }
   ]
 }
