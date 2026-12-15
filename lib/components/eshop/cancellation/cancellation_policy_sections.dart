@@ -417,6 +417,21 @@ extension _Sections on CancellationPolicyEditorState {
                 children: [for (final f in selected) _formRow(f)],
               ),
           ],
+          if (!_showDraft &&
+              _scheduledIndex == null &&
+              _effective != null &&
+              _profile != newPolicyProfile &&
+              _data?['effectiveVersion'] is int &&
+              (!_contextual ||
+                  (_data?['current'] as Map?)?['profile'] == _profile) &&
+              const {'unit', 'occasion', 'forms'}.contains(r.value('scope')))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _button('backfill', () {
+                _backfill = _Backfill();
+                _go(_Page.backfill);
+              }),
+            ),
           _heading('bands', 'editRates', _Page.rates),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

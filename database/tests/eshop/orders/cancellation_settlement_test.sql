@@ -4,6 +4,8 @@ DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; s
  ord bigint; v_command uuid:=gen_random_uuid(); payment bigint; rules jsonb; second jsonb;
  candidate jsonb; invalid_bands jsonb; profile text; form_id bigint; new_link text;
  p jsonb; result jsonb; input jsonb; start_at timestamptz;
+ backfill_from date; backfill_order bigint; backfill_ticket bigint; backfill_product bigint;
+ legacy_orders bigint[]:='{}'; fixture_index int; booking_time timestamptz; unit_profile uuid;
 BEGIN
  PERFORM public.create_user_for_test('settlement-manager','settlement-manager@example.invalid');
  actor:=public.get_user_id('settlement-manager');
@@ -188,6 +190,57 @@ BEGIN
  RESET ROLE;
  ASSERT (SELECT starts_at=start_at FROM eshop.cancellation_contracts WHERE order_id=ord);
 
+ backfill_from:=(now() AT TIME ZONE 'Europe/Prague')::date-10;
+ booking_time:=backfill_from::timestamp AT TIME ZONE 'Europe/Prague';
+ INSERT INTO eshop.products(occasion,title,price,currency_code)
+ VALUES(oc,'Historická rezervace',1000,'CZK') RETURNING id INTO backfill_product;
+ SELECT profile_id INTO unit_profile FROM eshop.cancellation_policies WHERE unit_id=un AND version=1;
+ FOR fixture_index IN 1..5 LOOP
+  INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,form,state,price,currency_code,created_at,data)
+  VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,
+   CASE WHEN fixture_index<>5 THEN form_id END,CASE WHEN fixture_index=3 THEN 'storno' ELSE 'ordered' END,1000,'CZK',
+   CASE WHEN fixture_index=4 THEN booking_time-interval '1 second' ELSE booking_time END,'{}')
+  RETURNING id INTO backfill_order;
+  legacy_orders:=array_append(legacy_orders,backfill_order);
+  INSERT INTO eshop.tickets(occasion,state)
+  VALUES(oc,CASE WHEN fixture_index=3 THEN 'storno' ELSE 'ordered' END)
+  RETURNING id INTO backfill_ticket;
+  INSERT INTO eshop.order_product_ticket("order",ticket,product,base_price,net_price)
+  VALUES(backfill_order,backfill_ticket,backfill_product,
+   CASE WHEN fixture_index=2 THEN NULL ELSE 1000 END,1000);
+ END LOOP;
+
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.preview_cancellation_policy_backfill(other_unit,profile::uuid,2,backfill_from);
+  RAISE EXCEPTION 'cross-tenant backfill preview allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ p:=public.preview_cancellation_policy_backfill(un,profile::uuid,2,backfill_from);
+ ASSERT p->>'eligible'='2' AND p->>'needsReview'='1' AND p->>'skipped'='1',p::text;
+ BEGIN
+  PERFORM public.apply_cancellation_policy_backfill(un,profile::uuid,2,backfill_from,
+   'Doložená verze podmínek',repeat('0',64));
+  RAISE EXCEPTION 'backfill accepted a stale preview';
+ EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='CANCELLATION_BACKFILL_CHANGED'; END;
+ result:=public.apply_cancellation_policy_backfill(un,profile::uuid,2,backfill_from,
+   'Doložená verze podmínek',p->>'confirmation');
+ ASSERT result->>'applied'='2' AND result->>'needsReview'='1',result::text;
+ ASSERT public.get_cancellation_context(legacy_orders[1])->>'configured'='true';
+ p:=public.preview_cancellation_policy_backfill(un,profile::uuid,2,backfill_from);
+ ASSERT p->>'eligible'='0' AND p->>'skipped'='3',p::text;
+ p:=public.preview_cancellation_policy_backfill(un,unit_profile,1,backfill_from);
+ ASSERT p->>'eligible'='1' AND p->>'needsReview'='0',p::text;
+ RESET ROLE;
+ ASSERT (SELECT cp.version=2 AND NOT ct.incomplete
+   AND ct.evidence::jsonb->>'source'='existing_agreed_terms'
+   AND ct.evidence::jsonb->>'author'=actor::text
+   FROM eshop.cancellation_contracts ct JOIN eshop.cancellation_policies cp ON cp.id=ct.policy_id
+   WHERE ct.order_id=legacy_orders[1]);
+ ASSERT (SELECT ct.incomplete FROM eshop.cancellation_contracts ct WHERE ct.order_id=legacy_orders[2]);
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_contracts WHERE order_id=ANY(legacy_orders[3:4]));
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE order_id=ANY(legacy_orders));
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=ANY(legacy_orders));
+
  -- Context assignments retain their parent dynamically, including for future forms.
  DECLARE event_rules jsonb; form_rules jsonb; new_form bigint; new_order bigint;
          another_oc bigint; another_form bigint; legacy_count int;
@@ -229,6 +282,10 @@ BEGIN
   ASSERT public.get_cancellation_policy(un)->>'profileVersion'='4';
   ASSERT public.get_cancellation_policy(un,(p->>'profile')::uuid)->>'profileVersion' IS NULL;
   ASSERT public.get_cancellation_policy_context(un,another_oc,another_form)#>>'{current,source}'='unit';
+  p:=public.preview_cancellation_policy_backfill(un,(event_rules->>'profileId')::uuid,5,backfill_from);
+  ASSERT p->>'eligible'='1',p::text;
+  p:=public.preview_cancellation_policy_backfill(un,unit_profile,1,backfill_from);
+  ASSERT p->>'eligible'='0',p::text;
   p:=public.get_cancellation_policy_context(un,oc,form_id);
   ASSERT p->>'mode'='own' AND p#>>'{current,version}'='2' AND p#>>'{inherited,version}'='5';
   ASSERT p#>>'{transitions,0,current,version}'='3' AND NOT (p->'currentRules' ? 'formIds');

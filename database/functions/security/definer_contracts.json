@@ -3888,6 +3888,14 @@
     "3902027cfdb8107e5b1a221f2fd8554034b0f5f821c73ed5a43fca826728a3fa": {
       "signature": "public.get_cancellation_context(bigint)",
       "source": "database/functions/cancellation_settlement/preview.sql"
+    },
+    "a3846344a742624cfe80002dacc40cbcefa06c6ee34729012dea990369c6e392": {
+      "signature": "public.preview_cancellation_policy_backfill(bigint,uuid,integer,date)",
+      "source": "database/functions/cancellation_settlement/backfill.sql"
+    },
+    "ebb878993c6c9b1bc1dcbeaa913960b61dd15299499a345a16379e1930500179": {
+      "signature": "public.apply_cancellation_policy_backfill(bigint,uuid,integer,date,text,text)",
+      "source": "database/functions/cancellation_settlement/backfill.sql"
     }
   }
 }

@@ -97,6 +97,67 @@ abstract final class CancellationStrings {
       'Žádné podmínky se nepřevezmou. Objednávky můžete dál stornovat běžným způsobem.',
       'No policy is inherited. Orders can still be cancelled as usual.',
     ),
+    'backfill': (
+      'Přiřadit podmínky starším objednávkám',
+      'Assign terms to earlier bookings',
+    ),
+    'backfillHelp': (
+      'Vyberte den, od kterého jste se zákazníky sjednávali tyto podmínky. Přiřadit je můžete jen aktivním objednávkám bez uložených podmínek. Dosavadní storna zůstanou beze změny.',
+      'Choose the day you started agreeing these terms with customers. The preview covers active bookings within this version’s scope. Existing terms and cancellations will remain unchanged.',
+    ),
+    'backfillFrom': (
+      'Objednávky vytvořené od tohoto dne včetně',
+      'Bookings created on or after',
+    ),
+    'backfillPick': ('Vyberte datum', 'Choose date'),
+    'backfillPreview': ('Zobrazit náhled', 'Preview bookings'),
+    'backfillApply': ('Potvrdit přiřazení', 'Confirm assignment'),
+    'backfillEligible': ('Objednávky k přiřazení', 'Bookings to update'),
+    'backfillApplied': (
+      'Objednávky s nově přiřazenými podmínkami',
+      'Bookings updated',
+    ),
+    'backfillReview': (
+      'Z toho k ručnímu posouzení',
+      'Of these, requiring manual review',
+    ),
+    'backfillSkipped': ('Vynechané objednávky', 'Skipped bookings'),
+    'backfillReviewHelp': (
+      'Podmínky se vztahují i na objednávky k ručnímu posouzení. Při stornu u nich doplníte podklady pro výpočet.',
+      'Bookings flagged for review also receive the terms. If cancelled, they will need additional information entered manually for the calculation.',
+    ),
+    'backfillEmpty': (
+      'Od vybraného data nelze podmínky přiřadit žádné objednávce.',
+      'No bookings qualify from the selected date.',
+    ),
+    'backfillAgreement': (
+      'Přiřazení potvrďte jen tehdy, pokud jste tyto podmínky sjednali u všech vybraných objednávek. Uveďte, čím to můžete doložit.',
+      'Confirm only if these terms were already agreed for all eligible bookings. Provide a reference to the supporting evidence.',
+    ),
+    'backfillExample': (
+      'Např. článek 5 smlouvy přiložené k potvrzení objednávky',
+      'For example, clause 5 of the agreement attached to the booking confirmation',
+    ),
+    'backfillEffects': (
+      'Přiřazením podmínek žádnou objednávku nestornujete, neodešlete e-mail ani nezměníte platby.',
+      'Assigning terms does not cancel bookings, send email or change payments.',
+    ),
+    'backfillChanged': (
+      'Výběr objednávek se změnil. Zobrazte nový náhled a zkontrolujte počty.',
+      'The bookings have changed. Preview again and check the counts.',
+    ),
+    'backfillPolicyChanged': (
+      'Účinná verze se změnila. Obnovte přehled, ověřte podmínky a zobrazte nový náhled.',
+      'The effective policy has changed. Refresh the overview, check the terms and preview again.',
+    ),
+    'backfillPreviewError': (
+      'Náhled se nepodařilo načíst. Zkuste to znovu.',
+      'Could not load the preview. Please try again.',
+    ),
+    'backfillApplyError': (
+      'Výsledek přiřazení se nepodařilo ověřit. Zobrazte nový náhled.',
+      'Could not verify the assignment. Preview the bookings again.',
+    ),
     'policySettingsSummary': (
       'Výchozí podmínky pořadatele a výjimky pro formuláře',
       'Organizer defaults and form exceptions',
@@ -108,7 +169,7 @@ abstract final class CancellationStrings {
     'material_change': ('Podstatná změna podmínek', 'Material change of terms'),
     'create': ('Vytvořit podmínky', 'Create policy'),
     'empty': (
-      'Nové rezervace zatím používají běžné storno. Nastavte, kdy se má účtovat poplatek a pro které formuláře pravidla platí.',
+      'Pro nové objednávky zatím platí běžné storno. Nastavte, kdy se má účtovat poplatek a pro které formuláře pravidla platí.',
       'New bookings currently use standard cancellation. Choose when to charge a fee and which forms to cover.',
     ),
     'noPolicy': ('Běžné storno', 'Standard cancellation'),
@@ -178,7 +239,7 @@ abstract final class CancellationStrings {
     'unchanged': ('Pravidla zůstávají stejná.', 'The rules are unchanged.'),
     'reviewPublish': ('Zkontrolovat a publikovat', 'Review and publish'),
     'newBookings': (
-      'Změna platí pro nové rezervace od uvedeného okamžiku, nejdříve od publikace. Dřívější rezervace si ponechají původní podmínky.',
+      'Změna platí pro nové objednávky od uvedeného okamžiku, nejdříve od publikace. U dřívějších objednávek zůstanou původní podmínky.',
       'Changes apply to new bookings from the selected time, no earlier than publication. Existing bookings keep their original terms.',
     ),
     'editRates': ('Upravit sazby', 'Edit rates'),
@@ -196,7 +257,7 @@ abstract final class CancellationStrings {
       'Settlement after staff confirmation',
     ),
     'modelHelp': (
-      'Storno lze zaznamenat. U rezervací s touto verzí se peníze vypořádají mimo tento postup.',
+      'Storno lze zaznamenat. U objednávek s touto verzí se peníze vypořádají mimo tento postup.',
       'Staff can record cancellations. Payments and refunds for bookings with this version are handled separately.',
     ),
     'staffHelp': (
@@ -204,7 +265,7 @@ abstract final class CancellationStrings {
       'The calculation is a proposal. Staff can adjust the amount before confirming it.',
     ),
     'activating': (
-      'Zapínáte finanční vypořádání pro nové rezervace.',
+      'Zapínáte finanční vypořádání pro nové objednávky.',
       'You are enabling settlement for new bookings.',
     ),
     'beforeOccasion': (
@@ -266,7 +327,7 @@ abstract final class CancellationStrings {
       'Each reason must have a unique name.',
     ),
     'nonpaymentHint': (
-      'Nezaplacení je samostatný důvod storna. I u neuhrazené rezervace může podle jiného pravidla vzniknout doplatek.',
+      'Nezaplacení je samostatný důvod storna. I u neuhrazené objednávky může podle jiného pravidla vzniknout doplatek.',
       'Non-payment is a specific cancellation reason. Other rules can still result in a payment due on an unpaid booking.',
     ),
     'searchForms': ('Hledat akci nebo formulář', 'Search events or forms'),
@@ -295,7 +356,7 @@ abstract final class CancellationStrings {
     'modelDue': ('Modelový doplatek', 'Model payment due'),
     'modelRefund': ('Modelová vratka', 'Model refund'),
     'simulationHelp': (
-      'Zkouška pro jednu osobu nemění rezervace, platby ani e-maily.',
+      'Zkouška pro jednu osobu nemění objednávky, platby ani e-maily.',
       'This example for one person does not change bookings, payments or emails.',
     ),
     'calculationError': (
@@ -358,10 +419,10 @@ abstract final class CancellationStrings {
     'draftSaved': ('Koncept je uložený.', 'Draft saved.'),
     'policies': ('Storno podmínky', 'Cancellation policy'),
     'name': ('Název podmínek', 'Policy name'),
-    'scope': ('Platí pro nové rezervace', 'Apply to new bookings'),
+    'scope': ('Platí pro nové objednávky', 'Apply to new bookings'),
     'disabled': ('Vypnuto', 'Disabled'),
     'disabledHelp': (
-      'Rezervace v tomto rozsahu používají běžné storno.',
+      'Pro tyto objednávky platí běžné storno.',
       'Bookings in this scope use the standard cancellation flow.',
     ),
     'replacesScheduled': (
@@ -407,7 +468,7 @@ abstract final class CancellationStrings {
     'removeBand': ('Odebrat pásmo', 'Remove band'),
     'per': ('Účtovat', 'Charge per'),
     'ticket': ('Za osobu', 'Person'),
-    'order': ('Za rezervaci', 'Booking'),
+    'order': ('Za objednávku', 'Booking'),
     'basis': ('Základ pro procentní sazbu', 'Percentage basis'),
     'gross': ('Cena před slevami', 'Price before discounts'),
     'net': ('Cena po slevách', 'Price after discounts'),

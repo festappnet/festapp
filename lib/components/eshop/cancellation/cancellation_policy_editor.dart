@@ -11,6 +11,7 @@ import 'cancellation_strings.dart';
 
 part 'cancellation_policy_sections.dart';
 part 'cancellation_policy_context.dart';
+part 'cancellation_policy_backfill.dart';
 part 'cancellation_policy_rates.dart';
 part 'cancellation_policy_simulation.dart';
 
@@ -36,6 +37,7 @@ class CancellationPolicyEditor extends StatefulWidget {
 
 enum _Page {
   overview,
+  backfill,
   details,
   rates,
   reasons,
@@ -66,6 +68,7 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   PolicyBand? _splitting;
   String _split = '';
   _Scenario? _scenario;
+  late _Backfill _backfill;
   final _form = GlobalKey<FormState>();
   int _selection = 0;
   ({
@@ -179,6 +182,17 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     } catch (error) {
       if (!mounted) return;
       final message = error is PostgrestException ? error.message : '';
+      if (_page == _Page.backfill) {
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+        _backfill.preview = null;
+        _backfill.stalePolicy = message.contains('CANCELLATION_POLICY_CHANGED');
+        _error = _backfill.stalePolicy
+            ? 'backfillPolicyChanged'
+            : message.contains('CANCELLATION_BACKFILL_CHANGED')
+            ? 'backfillChanged'
+            : failure;
+        return;
+      }
       _conflict |= message.contains('CANCELLATION_POLICY_CHANGED');
       _error = switch (message) {
         'CANCELLATION_ASSIGNMENT_CONFLICT' => 'conflictRefresh',
@@ -369,6 +383,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
             _button('reviewPublish', _conflict ? null : _review, primary: true),
           ],
         ];
+      case _Page.backfill:
+        return _backfillActions(back);
       case _Page.simulation:
         return [
           _button('back', back),
@@ -446,6 +462,8 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
         ],
         if (_page == _Page.overview)
           ..._overview()
+        else if (_page == _Page.backfill)
+          ..._backfillSection()
         else if (_page == _Page.simulation)
           ..._simulation()
         else if (_reviewing)

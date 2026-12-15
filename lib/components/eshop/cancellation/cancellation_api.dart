@@ -28,6 +28,42 @@ class CancellationApi {
     'p_form': form,
   });
 
+  CancellationData _backfillInput(
+    int unit,
+    String profile,
+    int version,
+    DateTime from,
+  ) => {
+    'p_unit': unit,
+    'p_profile': profile,
+    'p_version': version,
+    // Preserve the selected policy-local calendar day across client time zones.
+    'p_from': from.toIso8601String().split('T').first,
+  };
+
+  Future<CancellationData> previewBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from,
+  ) => _read(
+    'preview_cancellation_policy_backfill',
+    _backfillInput(unit, profile, version, from),
+  );
+
+  Future<CancellationData> applyBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from, {
+    required String evidence,
+    required String confirmation,
+  }) => _read('apply_cancellation_policy_backfill', {
+    ..._backfillInput(unit, profile, version, from),
+    'p_evidence': evidence,
+    'p_confirmation': confirmation,
+  });
+
   Future<CancellationData> previewPublication(
     int unit,
     DateTime effectiveAt,

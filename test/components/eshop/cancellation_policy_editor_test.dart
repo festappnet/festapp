@@ -24,6 +24,44 @@ class _LocalPolicies extends CancellationApi {
   bool failLoad = false, failSave = false, conflict = false;
   DateTime? previewTime, simulationStart;
   CancellationData? simulationRules;
+  bool staleBackfill = false;
+  int applied = 0;
+
+  @override
+  Future<CancellationData> previewBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from,
+  ) async {
+    expect(profile, saved[unit]!['profile']);
+    expect(version, saved[unit]!['effectiveVersion']);
+    expect(from.hour, 0);
+    return {
+      'eligible': 3,
+      'needsReview': 1,
+      'skipped': 2,
+      'confirmation': 'reviewed',
+    };
+  }
+
+  @override
+  Future<CancellationData> applyBackfill(
+    int unit,
+    String profile,
+    int version,
+    DateTime from, {
+    required String evidence,
+    required String confirmation,
+  }) async {
+    expect(evidence, 'Clause 5');
+    expect(confirmation, 'reviewed');
+    if (staleBackfill) {
+      throw const PostgrestException(message: 'CANCELLATION_BACKFILL_CHANGED');
+    }
+    applied++;
+    return {'applied': 3, 'needsReview': 1};
+  }
 
   @override
   Future<CancellationData> policy(int unit, {String? profile}) async {
@@ -504,6 +542,35 @@ void main() {
     expect(scope.toJson(newPolicyProfile)['formIds'], isEmpty);
   });
 
+  testWidgets('earlier bookings require evidence and a current preview', (
+    tester,
+  ) async {
+    final api = _LocalPolicies()..staleBackfill = true;
+    await _load(tester, api);
+    await _tap(tester, _action('backfill'));
+    final apply = _action('backfillApply');
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await _tap(tester, _action('backfillFrom'));
+    await _tap(tester, find.text('OK'));
+    await _tap(tester, _action('backfillPreview'));
+    expect(find.text('Bookings to update'), findsOneWidget);
+    expect(find.text('Of these, requiring manual review'), findsOneWidget);
+    expect(find.text('Skipped bookings'), findsOneWidget);
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(_action('backfillEvidence'), '  Clause 5  ');
+    await tester.pumpAndSettle();
+    await _tap(tester, apply);
+    expect(api.applied, 0);
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    expect(find.textContaining('The bookings have changed'), findsOneWidget);
+    api.staleBackfill = false;
+    await _tap(tester, _action('backfillPreview'));
+    await _tap(tester, apply);
+    expect(api.applied, 1);
+    expect(find.text('Bookings updated'), findsOneWidget);
+    expect(apply, findsNothing);
+  });
+
   testWidgets(
     'effective, scheduled and draft policies stay distinct at 320px with large text',
     (tester) async {
@@ -543,10 +610,13 @@ void main() {
         expect(find.textContaining(text), findsWidgets);
       }
       expect(find.textContaining('9999'), findsNothing);
+      expect(_action('backfill'), findsOneWidget);
       await _tap(tester, _action('viewScheduled'));
+      expect(_action('backfill'), findsNothing);
       expect(find.textContaining('Future season'), findsWidgets);
       await _tap(tester, _action('viewDraft'));
       expect(find.textContaining('Draft season'), findsWidgets);
+      expect(_action('backfill'), findsNothing);
       await _tap(tester, _action('reviewPublish'));
       expect(
         find.textContaining('Future season → Draft season'),

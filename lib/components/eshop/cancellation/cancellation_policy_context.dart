@@ -68,7 +68,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
       _ => null,
     };
     return [
-      if (source != null) source,
+      ?source,
       if (summary['scope'] == 'disabled')
         t('withoutPolicy')
       else

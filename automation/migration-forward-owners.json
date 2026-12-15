@@ -3223,6 +3223,14 @@
       "active": true,
       "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
       "sources": ["cancellation_settlement/policy.sql"]
+    },
+    {
+      "migration": "20261215190000_cancellation_existing_bookings.sql",
+      "active": true,
+      "header": "-- Attach previously agreed cancellation policy versions to eligible existing bookings.",
+      "sources": [
+        "cancellation_settlement/backfill.sql"
+      ]
     }
   ]
 }
