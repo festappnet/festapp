@@ -66,6 +66,7 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   bool _isLoading = true;
   bool _canEdit = false;
   int? _openedCancellationPolicyUnit;
+  final _cancellationPolicyStorage = PageStorageBucket();
   late UnitModel _unit;
   late Future<bool> _newsletterAvailable;
 
@@ -1033,7 +1034,14 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                         title: Text(
                           CancellationStrings.text(context, 'policies'),
                         ),
-                        children: [CancellationPolicyEditor(unit: _unit.id!)],
+                        children: [
+                          // Keep editor scroll offsets separate from the tile's
+                          // saved expansion state.
+                          PageStorage(
+                            bucket: _cancellationPolicyStorage,
+                            child: CancellationPolicyEditor(unit: _unit.id!),
+                          ),
+                        ],
                       ),
                     const SizedBox(height: 24),
                     if (_canEdit)

@@ -40,6 +40,7 @@ void main() {
     late Map<String, dynamic> stored;
     final saves = <Map<String, dynamic>>[];
     var updates = 0;
+    var cancellationReads = 0;
     var rejectSave = false;
     var rejectApproval = false;
     String? approvalError;
@@ -77,6 +78,37 @@ void main() {
             request: request,
             headers: {'content-type': 'application/json'},
           );
+        } else if (request.url.path.endsWith('/get_cancellation_policy')) {
+          cancellationReads++;
+          expect(jsonDecode(request.body), {'p_unit': 7, 'p_profile': null});
+          body = {
+            'version': 1,
+            'profileVersion': 1,
+            'profile': '4f477091-21bb-4a2d-b83f-73e489243487',
+            'effectiveAt': '2026-12-15T16:00:00Z',
+            'draftVersion': 0,
+            'profiles': [
+              {
+                'id': '4f477091-21bb-4a2d-b83f-73e489243487',
+                'name': 'Silvestrovská pouť',
+              },
+            ],
+            'forms': [
+              {'id': 521, 'label': 'Silvestrovská pouť do Medjugorje'},
+            ],
+            'rules': {
+              'scope': 'forms',
+              'name': 'Silvestrovská pravidla',
+              'formIds': [521],
+              'basis': 'gross',
+              'currency': 'CZK',
+              'simulationOnly': true,
+              'reasons': {'withdrawal': 'bands'},
+              'bands': [
+                {'from': 0, 'to': 14, 'method': 'percent', 'value': 100},
+              ],
+            },
+          };
         } else if (request.url.path.endsWith('/get_unit_for_edit')) {
           body = {'code': 200, 'data': stored};
         } else if (request.url.path.endsWith(
@@ -199,11 +231,58 @@ void main() {
         );
       });
     });
+    testWidgets('click opens the published Unit storno editor', (tester) async {
+      stored = {
+        'id': 7,
+        'organization': 1,
+        'title': 'Hvězda Mořská',
+        'aggregate_version': 4,
+        'data': {'timezone': 'Europe/Prague', 'measurement_enabled': false},
+      };
+      final rights = RightsContextFixture(
+        context: OccasionLinkModel.fromJson({
+          'code': 200,
+          'unit': {'id': 7},
+          'organization': {'FORM_MEASUREMENT_ENABLED': true},
+          'capabilities': {'unit.settings.write': true},
+        }),
+      );
+      addTearDown(rights.dispose);
+      final environment = WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: jsonDecode(
+          File('assets/translations/cs.json').readAsStringSync(),
+        ),
+      );
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: UnitSettingsScreen(
+            unit: UnitModel.fromJson(stored),
+            onUnitUpdated: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(cancellationReads, 0);
+      final tile = find.byKey(
+        const PageStorageKey('unit-cancellation-policy-7'),
+      );
+      await tester.ensureVisible(tile);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(cancellationReads, 1);
+      expect(find.text('Silvestrovská pravidla'), findsOneWidget);
+      expect(find.text('Silvestrovská pouť do Medjugorje'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
     tearDownAll(() => backend.dispose());
     setUp(() {
       backend.requests.clear();
       saves.clear();
       updates = 0;
+      cancellationReads = 0;
       rejectSave = false;
       rejectApproval = false;
       approvalError = null;
