@@ -7,6 +7,7 @@ import { assertCanonicalEmailTemplate } from "./emailVariables.ts";
 import { styleEmailPlainValues } from "./emailPlainValueStyles.ts";
 import {
   completeEmailContent,
+  defaultEmailContentWrapper,
   usableEmailWrapper,
   paymentQrEmailHtml,
   type EmailPaymentQrBlock,
@@ -155,7 +156,8 @@ export function renderResolvedEmail(
   assertCanonicalEmailTemplate(template.subject);
   assertCanonicalEmailTemplate(template.html);
   assertCanonicalEmailTemplate(resolved?.wrapper?.html);
-  const wrapperHtml = usableEmailWrapper(resolved?.wrapper?.html);
+  const wrapperHtml = usableEmailWrapper(resolved?.wrapper?.html) ??
+    (input.templateCode === "TICKET_ORDER_STORNO" ? defaultEmailContentWrapper : null);
   const subject = substituteEmailSubject(
     template.subject,
     input.subjectSubstitutions ?? input.substitutions,

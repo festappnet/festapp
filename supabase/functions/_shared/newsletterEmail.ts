@@ -9,7 +9,7 @@ import {
 } from "./emailCompositionBlocks.ts";
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
-import { usableEmailWrapper } from "./emailContentCompletion.ts";
+import { defaultEmailContentWrapper, usableEmailWrapper } from "./emailContentCompletion.ts";
 import { substituteEmailSubject } from "./emailTemplateComposition.ts";
 import {
   emailVariableContract,
@@ -348,7 +348,7 @@ export function renderNewsletter(
   // wrapperless newsletters as part of the layout.
   const wrapper = profile?.wrapperHtml ??
     usableEmailWrapper(context.wrapperHtml) ??
-    '<div style="max-width: 680px; margin: 0 auto;"><div style="padding: 0 24px;">{{content}}</div></div>';
+    defaultEmailContentWrapper;
   const prepared = renderResolvedEmail(
     {
       templateCode: "NEWSLETTER",

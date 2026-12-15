@@ -1,5 +1,6 @@
 import 'package:festapp_core/formatting.dart';
 import 'package:fstapp/components/email_templates/db_email_templates.dart';
+import 'package:fstapp/components/email_templates/email_composition_editor.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/data_services/client_sync/client_command_identity.dart';
 import 'package:fstapp/services/exception_handler.dart';
@@ -1316,17 +1317,19 @@ class _CancellationDialogState extends State<CancellationDialog> {
               ),
             ),
           const SizedBox(height: 8),
-          EmailReceivedMessage(
-            maxWidth: 680,
-            subject: message['subject'] as String,
-            senderAddress: message['from'] as String,
-            recipientLabel: message['to'] as String,
-            html: message['html'] as String,
-            allowedRemoteImageSources: EmailAuthoringContext(
-              senderAddress: '',
-              wrapperHtml: message['wrapper'] as String?,
-            ).bannerImageSources,
-            preserveMessageColors: true,
+          EmailPreviewVariants(
+            html: EmailReceivedMessage(
+              maxWidth: 680,
+              subject: message['subject'] as String,
+              senderAddress: message['from'] as String,
+              recipientLabel: message['to'] as String,
+              html: message['html'] as String,
+              allowedRemoteImageSources: EmailAuthoringContext(
+                senderAddress: '',
+                wrapperHtml: message['wrapper'] as String?,
+              ).bannerImageSources,
+              preserveMessageColors: true,
+            ),
           ),
         ],
       ],

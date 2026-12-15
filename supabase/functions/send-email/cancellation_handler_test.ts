@@ -7,7 +7,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
   let handler: ((request:Request)=>Promise<Response>) | undefined;
   const queued: Record<string,unknown>[]=[];
   let editor=true, state="accepted";
-  let scenario = "pay";
+  let scenario = "pay", wrapperAvailable = true;
   const unexpected: string[] = [];
   const json=(data:unknown)=>Response.json(data);
   globalThis.fetch=async(input,init)=>{
@@ -33,7 +33,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       assertEquals(args,{p_code:"TICKET_ORDER_STORNO",p_context:{organization:1,unit:2,occasion:12}});
       return json({template:{id:7,subject:"Storno {{orderSymbol}}",
         html:"<p>Text pořadatele</p>{{orderCommunication}}{{cancellationSettlement}}{{order_overview_button}}"},
-        wrapper:{html:'<section><img src="https://img.festapp.net/images/klub.webp">{{content}}<p>Patička</p></section>'}});
+        wrapper:wrapperAvailable?{html:'<section><img src="https://img.festapp.net/images/klub.webp">{{content}}<p>Patička</p></section>'}:null});
     }
     if(url.pathname.endsWith("/get_order_details_for_email")) return json({code:200,data:{
       occasion:{id:12,organization:1,unit:2,title:"Podzimní ples"},
@@ -83,6 +83,13 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       assertEquals(/12345|cid:|#pay=|undefined/.test(message.html),false);
       assertEquals(message.attachments,undefined);
     }
+    scenario="zero";
+    wrapperAvailable=false;
+    const fallback=await (await handler(preview())).json();
+    assertEquals(fallback.wrapper,null);
+    assertStringIncludes(fallback.html,'style="padding: 0 24px;"');
+    assertStringIncludes(fallback.html,"Text pořadatele");
+    assertEquals(fallback.html.includes("Patička"),false);
     scenario="pay";
     editor=false;
     assertEquals((await handler(preview())).status,403);
