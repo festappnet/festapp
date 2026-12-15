@@ -60,6 +60,7 @@ class CancellationDialog extends StatefulWidget {
 
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
+  final _adjustments = ExpansibleController();
   final _amount = TextEditingController();
   final _manualFxRate = TextEditingController();
   bool _editingFx = false;
@@ -165,6 +166,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   @override
   void dispose() {
+    _adjustments.dispose();
     for (final controller in [
       _amount,
       _manualFxRate,
@@ -236,7 +238,20 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   Future<void> _calculate({bool refreshRate = true}) async {
-    if (_busy || _form.currentState?.validate() == false) return;
+    if (_busy) return;
+    final invalid = _form.currentState?.validateGranularly();
+    if (invalid != null && invalid.isNotEmpty) {
+      final field = invalid.first;
+      if (field.widget.key != const ValueKey('cancellation-fx-rate')) {
+        _adjustments.expand();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (field.mounted) {
+          Scrollable.ensureVisible(field.context, alignment: 0.3);
+        }
+      });
+      return;
+    }
     final input = _input();
     setState(() {
       _busy = true;
@@ -320,28 +335,37 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final command = _command ??= ClientCommandIdentity.newCommandId();
     setState(() => _busy = true);
     var changed = false;
-    final confirmed = await ExceptionHandler.guard(
+    final confirmed = await ExceptionHandler.guard<CancellationData?>(
       context,
       showAsDialog: true,
       futureFunction: () async {
         try {
-          await widget.api.confirm(
+          return await widget.api.confirm(
             widget.order,
             request,
             preview['fingerprint'] as String,
             command,
             caseId: widget.caseId,
           );
-          return true;
         } on PostgrestException catch (error) {
           if (error.message != 'CANCELLATION_PREVIEW_CHANGED') rethrow;
           changed = true;
-          return false;
+          return null;
         }
       },
     );
     if (!mounted) return;
-    if (confirmed == true) {
+    if (confirmed != null) {
+      final email = confirmed['email'];
+      if (email is Map && email['reason'] == 'no_recipient') {
+        final message = t(
+          confirmed['payment'] is Map
+              ? 'emailNoRecipientSharePayment'
+              : 'emailNoRecipient',
+        );
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(message)));
+      }
       Navigator.pop(context, true);
       return;
     }
@@ -528,11 +552,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
-  Widget _exchangeRate(CancellationData preview) {
+  List<Widget> _conversionRows(
+    CancellationData preview, {
+    bool customer = false,
+  }) {
     final fx = preview['fx'] as Map;
     final mode = fx['mode'];
-    final usable =
-        !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
     final units = fx['units'] ?? 1;
     final conversions = (preview['fxConversions'] as List? ?? []).cast<Map>();
     final balance = preview['confirmedBalance'] as num?;
@@ -553,48 +578,59 @@ class _CancellationDialogState extends State<CancellationDialog> {
       final operator = source == 'EUR' ? '×' : '÷';
       return Text(
         '${_money(from, source)} $operator $factor = ${_money(to, target)}',
-        key: ValueKey(key),
+        key: ValueKey(customer ? 'email-$key' : key),
         style: theme.textTheme.titleMedium,
       );
     }
 
+    return [
+      _label(
+        mode == 'manual' ? 'manualFx' : 'rate',
+        '$units EUR = ${_money(fx['rate'], 'CZK')}',
+      ),
+      if (conversions.isNotEmpty) ...[
+        Text(t('convertedBasis')),
+        for (final (index, row) in conversions.indexed)
+          formula(
+            'cancellation-fx-base-$index',
+            row['fromAmount'],
+            row['fromCurrency'],
+            row['toAmount'],
+            row['toCurrency'],
+          ),
+      ],
+      if (balance != null &&
+          balance > 0 &&
+          preview['collectionAmount'] != null &&
+          preview['collectionCurrency'] != null &&
+          preview['collectionCurrency'] != preview['currency']) ...[
+        Text(t('convertedPayment')),
+        formula(
+          'cancellation-fx-collection',
+          balance,
+          preview['currency'],
+          preview['collectionAmount'],
+          preview['collectionCurrency'],
+        ),
+      ],
+    ];
+  }
+
+  Widget _exchangeRate(CancellationData preview) {
+    final theme = Theme.of(context);
+    final fx = preview['fx'] as Map;
+    final mode = fx['mode'];
+    final usable =
+        !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
     return Column(
       key: const ValueKey('cancellation-fx'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!_stale) ...[
           if (usable) ...[
-            _label(
-              mode == 'manual' ? 'manualFx' : 'rate',
-              '$units EUR = ${_money(fx['rate'], 'CZK')}',
-            ),
+            ..._conversionRows(preview),
             if (mode != 'manual' && fx['source'] != null)
               Text(fx['source'].toString()),
-            if (conversions.isNotEmpty) ...[
-              Text(t('convertedBasis')),
-              for (final (index, row) in conversions.indexed)
-                formula(
-                  'cancellation-fx-base-$index',
-                  row['fromAmount'],
-                  row['fromCurrency'],
-                  row['toAmount'],
-                  row['toCurrency'],
-                ),
-            ],
-            if (balance != null &&
-                balance > 0 &&
-                preview['collectionAmount'] != null &&
-                preview['collectionCurrency'] != null &&
-                preview['collectionCurrency'] != preview['currency']) ...[
-              Text(t('convertedPayment')),
-              formula(
-                'cancellation-fx-collection',
-                balance,
-                preview['currency'],
-                preview['collectionAmount'],
-                preview['collectionCurrency'],
-              ),
-            ],
           ],
           if (mode != 'manual' && fx['requestedOn'] != null)
             _label('requestedFixing', _date(fx['requestedOn'])),
@@ -781,6 +817,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
         preview['automaticAllocation'] != true && movements.isNotEmpty;
     return ExpansionTile(
       key: const ValueKey('cancellation-adjust'),
+      controller: _adjustments,
+      expansionAnimationStyle: AnimationStyle.noAnimation,
       title: Text(t('adjust')),
       initiallyExpanded:
           _amount.text.isNotEmpty ||
@@ -979,6 +1017,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
               'pending',
             ].any((key) => (preview[key] ?? 0) != 0));
     final rule = _rule(preview, customer: true);
+    final band = preview['band'] as Map?;
+    final basis = preview['calculationBasisAmount'];
     return Column(
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1017,6 +1057,27 @@ class _CancellationDialogState extends State<CancellationDialog> {
           Text(t('emailCancelled')),
         if (showSettlement) ...[
           if (rule.isNotEmpty) Text(rule),
+          if (preview['showBreakdown'] == true)
+            for (final price
+                in (preview['prices'] as List? ?? []).cast<Map>()) ...[
+              if ((price['discount'] as num? ?? 0) != 0) ...[
+                _label('gross', _money(price['gross'], price['currency'])),
+                _label(
+                  'discount',
+                  '− ${_money(price['discount'], price['currency'])}',
+                ),
+              ],
+              _label('net', _money(price['net'], price['currency'])),
+            ],
+          if ((preview['fx'] as Map?)?['rate'] != null)
+            ..._conversionRows(preview, customer: true),
+          if (band?['method'] == 'percent' &&
+              preview['fee'] == preview['confirmedFee'] &&
+              basis != null)
+            _label(
+              'feeBasis',
+              '${_money(basis)} × ${formatExactDisplayNumber(band!['value'].toString(), locale: _locale)}${t('percentSign')}',
+            ),
           if (preview['confirmedFee'] != null)
             Text(
               CancellationStrings.settlementExplanation(

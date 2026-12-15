@@ -235,16 +235,19 @@ class _FormPolicies extends _LocalPolicies {
 }
 
 class _LocalSettlement extends CancellationApi {
-  _LocalSettlement({this.useFallback = false, this.requiresReview = false})
-    : super(
-        SupabaseClient(
-          'https://settlement.example.invalid',
-          'test',
-          authOptions: const AuthClientOptions(autoRefreshToken: false),
-        ),
-      );
+  _LocalSettlement({
+    this.useFallback = false,
+    this.requiresReview = false,
+    this.skipEmail = false,
+  }) : super(
+         SupabaseClient(
+           'https://settlement.example.invalid',
+           'test',
+           authOptions: const AuthClientOptions(autoRefreshToken: false),
+         ),
+       );
 
-  final bool useFallback, requiresReview;
+  final bool useFallback, requiresReview, skipEmail;
   CancellationData? confirmed;
   String? savedReviewFingerprint;
   String? fingerprint;
@@ -330,7 +333,7 @@ class _LocalSettlement extends CancellationApi {
   }
 
   @override
-  Future<void> confirm(
+  Future<CancellationData> confirm(
     int order,
     CancellationData input,
     String fingerprint,
@@ -339,6 +342,10 @@ class _LocalSettlement extends CancellationApi {
   }) async {
     confirmed = input;
     this.fingerprint = fingerprint;
+    return {
+      if (skipEmail) 'email': {'state': 'skipped', 'reason': 'no_recipient'},
+      if (skipEmail) 'payment': {'amount': 4500},
+    };
   }
 }
 
@@ -477,6 +484,13 @@ void main() {
       await _tap(tester, find.text('Adjust settlement'));
       final amount = _settlement('amount');
       await tester.ensureVisible(amount);
+      await tester.enterText(amount, '1,234');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Adjust settlement'));
+      await _tap(tester, _settlement('check'));
+      expect(find.text('Enter a valid number.'), findsOneWidget);
+      expect(_settlement('confirm'), findsNothing);
+      await tester.ensureVisible(amount);
       await tester.enterText(amount, '0');
       await tester.pumpAndSettle();
       expect(_settlement('confirm'), findsNothing);
@@ -502,7 +516,7 @@ void main() {
   testWidgets(
     'cancellation requires accepting the displayed fallback exchange rate',
     (tester) async {
-      final api = _LocalSettlement(useFallback: true);
+      final api = _LocalSettlement(useFallback: true, skipEmail: true);
       await _openSettlement(tester, api, width: 1000, scale: 1);
       final confirm = _settlement('confirm');
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
@@ -510,6 +524,7 @@ void main() {
       await _tap(tester, find.byType(CheckboxListTile));
       await _tap(tester, confirm);
       expect(api.confirmed?['acceptFallback'], true);
+      expect(find.textContaining('Share the payment details'), findsOneWidget);
       expect(api.fingerprint, 'preview-2');
       expect(tester.takeException(), isNull);
     },
@@ -529,6 +544,10 @@ void main() {
       await _tap(tester, _settlement('check'));
       final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
       expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
+      expect(
+        find.descendant(of: _settlement('email'), matching: find.text(formula)),
+        findsOneWidget,
+      );
       expect(find.byType(CheckboxListTile), findsNothing);
       await _tap(tester, _settlement('confirm'));
       expect(api.confirmed?['manualFxRate'], '20.0');

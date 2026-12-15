@@ -149,7 +149,7 @@ class CancellationApi {
     );
   }
 
-  Future<void> confirm(
+  Future<CancellationData> confirm(
     int order,
     CancellationData input,
     String fingerprint,
@@ -167,6 +167,7 @@ class CancellationApi {
     if (caseId == null && result['replayed'] != true) {
       await ClientCommandResponse.from(result).applyConfirmedReplacements();
     }
+    return result;
   }
 
   Future<int> recordContract(

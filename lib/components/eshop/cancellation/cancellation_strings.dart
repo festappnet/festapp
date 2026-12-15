@@ -715,7 +715,7 @@ abstract final class CancellationStrings {
     ),
     'surcharge': ('Doložený příplatek', 'Documented surcharge'),
     'surchargeEvidence': ('Podklad k příplatku', 'Surcharge evidence'),
-    'email': ('Náhled sdělení zákazníkovi', 'Customer message preview'),
+    'email': ('Shrnutí e-mailu zákazníkovi', 'Customer email summary'),
     'emailCancelled': (
       'Objednávka byla stornována.',
       'The booking was cancelled.',
@@ -731,6 +731,14 @@ abstract final class CancellationStrings {
     'emailNoAmount': (
       'V měně doplatku nevznikla kladná částka k úhradě. Platební výzva se nevystaví.',
       'There is no positive amount in the collection currency. No payment request will be issued.',
+    ),
+    'emailNoRecipient': (
+      'E-mail se neodeslal. U objednávky chybí e-mailová adresa.',
+      'No email was sent because the order has no email address.',
+    ),
+    'emailNoRecipientSharePayment': (
+      'U objednávky chybí e-mailová adresa. Platební údaje z historie storna předejte zákazníkovi ručně.',
+      'The order has no email address. Share the payment details from the cancellation history with the customer.',
     ),
     'invoiceReview': (
       'Zkontrolujte původní doklad v účetnictví. Festapp uloží výsledek storna bez nové platební výzvy.',
