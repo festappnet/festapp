@@ -16,7 +16,7 @@ function model(spam: number, overrides = {}, tokens = 227): DecisionsAi {
 }
 
 test('only high spam probability changes delivery, independently of confidence', async () => {
-  for (const [probability, outcome] of [[0.9926, 'spam'], [0.99, 'spam'], [0.9899, 'keep'], [0.0176, 'keep']] as const) {
+  for (const [probability, outcome] of [[0.9926, 'spam'], [0.9533, 'spam'], [0.95, 'spam'], [0.9499, 'keep'], [0.5625, 'keep'], [0.0176, 'keep']] as const) {
     const receipt = await classifySpam(model(probability), state);
     assert.equal(receipt.outcome, outcome);
     assert.equal(receipt.tokens, 227);
@@ -73,4 +73,35 @@ test('safe error categories preserve unknown costs without provider details', as
   assert.equal((await classifySpam({ run: async () => { throw { code: 3036 }; } }, state)).error, 'allocation');
   assert.equal((await classifySpam({ run: () => new Promise<Response>(() => {}) }, state, 10)).error, 'timeout');
   assert.equal((await classifySpam({ run: async () => new Response('x'.repeat(17000)) }, state)).error, 'invalid');
+});
+
+test('forwarded reports classify the sender’s own commentary, not the quoted request', () => {
+  const subject = 'Fwd: Vaše schránka bude odstraněna';
+  const report = 'Dobrý den, níže přeposílám podezřelou zprávu. Je to podvod?';
+  const lure = 'Vaše schránka bude ihned zrušena! Pošlete heslo a ověřovací kód.';
+  for (const separator of [' > ', '\n> ', '\n---------- Původní zpráva ----------\n',
+    '\n---------- Forwarded message ---------\n', '\nPřeposlaná zpráva od sender@example.org\n']) {
+    assert.deepEqual(excerpt({ subject, text: report + separator + lure, html: '' }), { subject: '', body: report });
+  }
+  assert.deepEqual(excerpt({ subject, text: '', html: '<p>' + report + '</p><blockquote>' + lure + '</blockquote>' }),
+    { subject: '', body: report });
+  assert.deepEqual(excerpt({ subject: 'Re: Dotaz', text: 'Ano.\n> ' + lure + '\nDěkuji.', html: '' }),
+    { subject: 'Re: Dotaz', body: 'Ano. Děkuji.' });
+  for (const text of [lure, '> ' + lure, 'Sleva > 50 % na celou objednávku']) {
+    assert.deepEqual(excerpt({ subject, text, html: '' }), { subject, body: text });
+  }
+  assert.deepEqual(excerpt({ subject, text: '', html: '<blockquote>' + lure + '</blockquote>' }), { subject, body: lure });
+  assert.deepEqual(excerpt({ subject: 'Nabídka', text: report + ' > ' + lure, html: '' }),
+    { subject: 'Nabídka', body: report + ' > ' + lure });
+});
+
+test('plain text wins and bounded HTML fallback ignores non-visible content', () => {
+  const subject = 'Dotaz';
+  const text = 'Kdy začíná registrace?';
+  assert.deepEqual(excerpt({ subject, text, html: '<b>Send your password immediately.</b>' }), { subject, body: text });
+  const hidden = '<head><title>hidden</title></head><!-- hidden --><template>hidden</template><style>hidden</style><script>hidden</script>';
+  for (const [open, close] of [['<!--', '-->'], ...['script', 'style', 'head', 'template'].map(tag => ['<' + tag + '>', '</' + tag + '>'])]) {
+    const html = hidden + '<p>' + text + '</p>' + open + 'hidden'.repeat(2200) + close;
+    assert.deepEqual(excerpt({ subject, text: '', html }), { subject, body: text });
+  }
 });
