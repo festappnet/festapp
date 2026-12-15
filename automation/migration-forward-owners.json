@@ -3108,7 +3108,8 @@
     },
     {
       "migration": "20261215120000_cancellation_settlement.sql",
-      "active": true,
+      "sha256": "9c10d9c4231f43c442430324dabe148db90b5f7479fd3ada32c501eef6ed68b4",
+      "checkSources": true,
       "header": "-- Add private, versioned cancellation settlement without activating any organizer.",
       "sources": [
         "cancellation_settlement/schema.sql",
@@ -3200,6 +3201,20 @@
       "privilegeSelectors": {
         "webmail/rpc.sql": ["public.webmail(text,jsonb)"],
         "webmail/push.sql": ["public.admit_webmail_push_internal(public.log_notifications)"]
+      }
+    },
+    {
+      "migration": "20261215130000_cancellation_policy_editor.sql",
+      "active": true,
+      "header": "-- Show current Unit policies, preview competing assignments and support open day ranges.",
+      "sources": [
+        "cancellation_settlement/policy.sql",
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/preview.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
+        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
       }
     }
   ]

@@ -4320,6 +4320,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.preview_cancellation_policy_publication(bigint,timestamp with time zone,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.get_cancellation_policy(bigint,uuid)": {
       "anon": false,
       "authenticated": true,

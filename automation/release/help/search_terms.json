@@ -69,7 +69,9 @@
       "znovu poslat vstupenky",
       "překlep v emailu",
       "změna objednávky",
-      "zrušení objednávky"
+      "zrušení objednávky",
+      "storno podmínky",
+      "storno poplatek"
     ],
     "check-in": [
       "skener",
@@ -264,7 +266,9 @@
       "resend tickets",
       "email typo",
       "change an order",
-      "cancel an order"
+      "cancel an order",
+      "cancellation policy",
+      "cancellation fee"
     ],
     "check-in": [
       "scanner",

@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import '../../eshop/cancellation/cancellation_policy_editor.dart';
+import '../../forms/views/reservation_page.dart';
+import '../../navigation/navigation_paths.dart';
+import '../../navigation/root_route_navigation.dart';
 import '../../eshop/cancellation/cancellation_strings.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -65,8 +70,6 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
   bool _isSaving = false;
   bool _isLoading = true;
   bool _canEdit = false;
-  int? _openedCancellationPolicyUnit;
-  final _cancellationPolicyStorage = PageStorageBucket();
   late UnitModel _unit;
   late Future<bool> _newsletterAvailable;
 
@@ -521,6 +524,137 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
         });
       }
     }
+  }
+
+  Future<void> _openCancellationPolicies(int unitId) async {
+    final editor = GlobalKey<CancellationPolicyEditorState>();
+    StackRouter? formRouter;
+    var checkingClose = false;
+    var restoringSettings = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        Future<void> restoreSettings() async {
+          final root = formRouter;
+          if (root == null || restoringSettings) return;
+          final segments = root.currentSegments;
+          final onSameUnit = segments.any(
+            (route) =>
+                route.name == UnitAdminRoute.name &&
+                route.params.getInt('id') == unitId,
+          );
+          if (!onSameUnit ||
+              segments.any((route) => route.name == UnitSettingsRoute.name)) {
+            return;
+          }
+          restoringSettings = true;
+          try {
+            await root.navigate(
+              UnitAdminRoute(
+                id: unitId,
+                children: [
+                  UnitAdministrationTabsRoute(children: [UnitSettingsRoute()]),
+                ],
+              ),
+            );
+          } finally {
+            restoringSettings = false;
+          }
+        }
+
+        if (ModalRoute.isCurrentOf(dialogContext) == true &&
+            formRouter != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (dialogContext.mounted) unawaited(restoreSettings());
+          });
+        }
+
+        Future<void> close() async {
+          if (checkingClose) return;
+          checkingClose = true;
+          try {
+            if (await editor.currentState?.canLeave() == false ||
+                !dialogContext.mounted) {
+              return;
+            }
+            await restoreSettings();
+            if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+          } finally {
+            checkingClose = false;
+          }
+        }
+
+        final content = SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                child: AppDialogHeader(
+                  title: Text(
+                    CancellationStrings.text(dialogContext, 'policies'),
+                  ),
+                  onClose: close,
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: CancellationPolicyEditor(
+                  key: editor,
+                  unit: unitId,
+                  onOpenForm: (form) async {
+                    final occasionLink = form['occasionLink'];
+                    final formLink = form['formLink'];
+                    if (!mounted ||
+                        form['canOpenEditor'] != true ||
+                        occasionLink is! String ||
+                        occasionLink.isEmpty ||
+                        formLink is! String ||
+                        formLink.isEmpty) {
+                      return;
+                    }
+                    final path = Uri(
+                      pathSegments: [
+                        '',
+                        occasionLink,
+                        ReservationsPage.ROUTE,
+                        NavigationPaths.forms,
+                        formLink,
+                        NavigationPaths.editor,
+                      ],
+                    ).toString();
+                    // Keep the modal under the form route so Back restores its
+                    // selected policy. Keep the root because web history may
+                    // rebuild the Unit tab while the modal stays mounted.
+                    final root = formRouter = context.router.root;
+                    await pushRootPath<void>(root, path);
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+        final fullscreen = MediaQuery.sizeOf(dialogContext).width < 650;
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) unawaited(close());
+          },
+          child: fullscreen
+              ? AppDialog.fullscreen(onClose: close, child: content)
+              : AppDialog(
+                  constraints: const BoxConstraints(
+                    maxWidth: 960,
+                    maxHeight: 840,
+                  ),
+                  insetPadding: const EdgeInsets.all(24),
+                  clipBehavior: Clip.antiAlias,
+                  onClose: close,
+                  child: content,
+                ),
+        );
+      },
+    );
   }
 
   Future<void> _deleteUnit() async {
@@ -1017,31 +1151,22 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                         ],
                       ),
                     if (_canEdit && _unit.id != null)
-                      ExpansionTile(
+                      ListTile(
                         key: PageStorageKey(
                           'unit-cancellation-policy-${_unit.id}',
                         ),
-                        maintainState:
-                            _openedCancellationPolicyUnit == _unit.id,
-                        onExpansionChanged: (_) {
-                          if (_openedCancellationPolicyUnit != _unit.id) {
-                            setState(
-                              () => _openedCancellationPolicyUnit = _unit.id,
-                            );
-                          }
-                        },
-                        tilePadding: EdgeInsets.zero,
+                        contentPadding: EdgeInsets.zero,
                         title: Text(
                           CancellationStrings.text(context, 'policies'),
                         ),
-                        children: [
-                          // Keep editor scroll offsets separate from the tile's
-                          // saved expansion state.
-                          PageStorage(
-                            bucket: _cancellationPolicyStorage,
-                            child: CancellationPolicyEditor(unit: _unit.id!),
+                        subtitle: Text(
+                          CancellationStrings.text(
+                            context,
+                            'policySettingsSummary',
                           ),
-                        ],
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _openCancellationPolicies(_unit.id!),
                       ),
                     const SizedBox(height: 24),
                     if (_canEdit)
