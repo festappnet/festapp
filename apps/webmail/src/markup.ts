@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import type { Attachment } from './api';
 import { readerImage } from './readerImages';
-import { filterReaderStyle, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
+import { filterReaderStyle, hasReaderPalette, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
 
 const allow = {
   ALLOWED_TAGS: ['p', 'div', 'span', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'a', 'blockquote',
@@ -115,15 +115,20 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
   });
   const head = page instanceof HTMLElement && page.querySelector('head');
   if (!head) return { source: textMarkup(text), page: null, remote: [] };
-  const styled = !!page.querySelector('style,[style],[bgcolor],[color],body[text]');
-  for (const element of page.querySelectorAll<HTMLElement>('[style]')) filterReaderStyle(element.style);
-  filterReaderStyle(page.style);
+  const legacyPalette = '[bgcolor], [color], body[text]';
+  let hasPalette = page.matches(legacyPalette) || !!page.querySelector(legacyPalette);
+  for (const element of [page, ...page.querySelectorAll<HTMLElement>('[style]')]) {
+    filterReaderStyle(element.style);
+    hasPalette ||= hasReaderPalette(element.style);
+  }
   // The reader sizes its iframe to the content. The frame must not create
   // a vertical scrollbar before its first measurement or while images reflow.
   page.style.setProperty('overflow-y', 'hidden', 'important');
   for (const style of page.querySelectorAll('style')) {
     if (style.media) style.media = readerMedia(style.media, scheme);
-    style.textContent = readerStylesheet(style.textContent ?? '', scheme);
+    const stylesheet = readerStylesheet(style.textContent ?? '', scheme);
+    style.textContent = stylesheet.css;
+    hasPalette ||= stylesheet.hasPalette;
   }
   secureLinks(page);
   const remote: string[] = [];
@@ -138,10 +143,9 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
       image.replaceWith(image.alt);
     }
   }
-  // HTML templates often specify black text but assume a white canvas. Keep
-  // both defaults together. Sender rules, including dark media queries and
-  // legacy body colors, retain precedence. Plain messages follow the app.
-  const defaults = styled
+  // Layout and typography alone can use the app theme. Authored foregrounds
+  // and backgrounds may assume a light canvas, so give them matching defaults.
+  const defaults = hasPalette
     ? ':where(html) { color: #202124; background-color: #fff } :where(a) { color: #1558b0 }'
     : ':where(body) { color: var(--reader-ink,CanvasText) } :where(a) { color: var(--link,LinkText) }';
   head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta name="referrer" content="no-referrer">

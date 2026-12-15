@@ -14,6 +14,10 @@ Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlíže
 
 Informační ikonu najdete hned vedle názvu vybrané schránky v přepínači i ve správě schránek. Zobrazuje se, když mají všechny její adresy vypnutý příjem i odesílání. Historické zprávy v takové schránce zůstávají dostupné podle vašich oprávnění.
 
+## Vzhled zpráv
+
+V tmavém režimu se text a pozadí zpráv bez vlastních barev přizpůsobí vzhledu Pošty. Zprávy s vlastní barvou textu či pozadí a obrázky se zobrazují v původních barvách.
+
 ## Nastavení schránky a správa pošty
 
 V **Nastavení schránky** zkontrolujte adresu a upravte podpis nebo upozornění. E-mailový souhrn zahrnuje všechny vaše schránky v organizaci. Pokud schránku spravujete, v části **Pro všechny** nastavíte sdílené složky, štítky, pravidla a automatickou odpověď. Každou část uložte samostatně.

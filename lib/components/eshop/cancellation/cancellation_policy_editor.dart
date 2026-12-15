@@ -1,57 +1,94 @@
-import 'package:fstapp/services/exception_handler.dart';
+import 'package:festapp_core/formatting.dart';
+import 'package:festapp_core/time.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:timezone/timezone.dart' as tz;
 
 import 'cancellation_api.dart';
+import 'cancellation_policy_model.dart';
 import 'cancellation_strings.dart';
 
-class CancellationPolicyEditor extends StatefulWidget {
-  const CancellationPolicyEditor({super.key, required this.unit, this.api});
+part 'cancellation_policy_sections.dart';
+part 'cancellation_policy_rates.dart';
+part 'cancellation_policy_simulation.dart';
 
+class CancellationPolicyEditor extends StatefulWidget {
+  const CancellationPolicyEditor({
+    super.key,
+    required this.unit,
+    this.api,
+    this.onOpenForm,
+  });
   final int unit;
   final CancellationApi? api;
-
+  final Future<void> Function(CancellationData form)? onOpenForm;
   @override
-  State<CancellationPolicyEditor> createState() =>
-      _CancellationPolicyEditorState();
+  CancellationPolicyEditorState createState() =>
+      CancellationPolicyEditorState();
 }
 
-class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
+enum _Page {
+  overview,
+  details,
+  rates,
+  reasons,
+  scope,
+  finance,
+  preview,
+  simulation,
+  compare,
+}
+
+class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   late final _api = widget.api ?? CancellationApi(Supabase.instance.client);
+  final _scroll = ScrollController();
+  CancellationData? _data, _remote, _impact, _candidate;
+  List<CancellationData> _forms = [], _profiles = [], _scheduled = [];
+  late PolicyDraft _draft;
+  PolicyDraft? _effective, _published;
+  DateTime? _effectiveSince;
+  late DateTime _date;
+  int? _scheduledIndex;
+  String _profile = newPolicyProfile, _search = '';
+  String? _notice, _error;
+  bool _busy = false, _dirty = false, _showDraft = false, _accepted = false;
+  bool _conflict = false, _asking = false;
+  _Page _page = _Page.overview;
+  PolicyBand? _selectedBand;
+  int? _dragDayLimit;
+  PolicyBand? _splitting;
+  String _split = '';
+  _Scenario? _scenario;
   final _form = GlobalKey<FormState>();
-  final _bands = <CancellationData>[];
-  final _reasons = <CancellationData>[];
-  final _selectedForms = <int>{};
-  List<CancellationData> _forms = [];
-  static const _newProfile = '00000000-0000-0000-0000-000000000000';
-  int? _version, _profileVersion;
-  int _draftVersion = 0;
-  List<CancellationData> _profiles = [];
-  String _profile = _newProfile;
-  bool _loading = true;
-  bool _busy = false;
-  bool _overlap = false;
-  bool _simulationOnly = false;
-  bool _showBreakdown = false;
-  String _name = '', _terms = '', _zone = 'Europe/Prague';
-  String _scope = 'disabled',
-      _basis = 'net',
-      _currency = 'CZK',
-      _collection = 'CZK';
-  String _start = 'occasion', _due = '14', _fallback = '0';
-  String _fxMode = 'cnb',
-      _fixingDate = '',
-      _fixedRate = '',
-      _fixingEvidence = '',
-      _refundDue = '14';
-  bool _allowFallback = false;
-  DateTime _effective = DateTime.now();
-  DateTime? _publishedEffective;
+  int _selection = 0;
+  ({
+    CancellationData rules,
+    DateTime date,
+    bool dirty,
+    bool showDraft,
+    int? scheduled,
+  })?
+  _beforeEdit;
 
   String t(String key) => CancellationStrings.text(context, key);
+  String get _locale => Localizations.localeOf(context).toLanguageTag();
+  bool get _hasDraft => _dirty || _data?['draftRules'] != null;
+  bool get _empty =>
+      _published == null &&
+      _effective == null &&
+      !_hasDraft &&
+      _scheduled.isEmpty;
+  bool get _reviewing => _page == _Page.preview || _page == _Page.compare;
+  bool get _conflicting =>
+      policyRows(_impact?['assignments']).any((a) => a['conflict'] == true);
+  PolicyDraft get _shown => _showDraft
+      ? _draft
+      : _scheduledIndex != null
+      ? PolicyDraft(
+          CancellationData.from(_scheduled[_scheduledIndex!]['rules'] as Map),
+        )
+      : _effective ?? _published ?? _draft;
 
   @override
   void initState() {
@@ -59,853 +96,402 @@ class _CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     _load();
   }
 
-  Future<void> _load({String? profile}) async {
-    setState(() => _loading = true);
-    final data = await ExceptionHandler.guard(
-      context,
-      futureFunction: () => _api.policy(widget.unit, profile: profile),
-    );
-    if (!mounted) return;
-    if (data != null) {
-      final rules =
-          ((data['draftRules'] ?? data['rules']) as Map?)
-              ?.cast<String, dynamic>() ??
-          {};
-      final reasons =
-          (rules['reasons'] as Map?) ??
-          {
-            'withdrawal': 'bands',
-            'nonpayment': 'review',
-            'organizer': 'review',
-            'extraordinary': 'review',
-            'no_show': 'review',
-            'other': 'review',
-          };
-      _version = data['version'] as int;
-      _profileVersion = data['profileVersion'] as int?;
-      _draftVersion = data['draftVersion'] as int? ?? 0;
-      _profile = data['profile'] as String? ?? _newProfile;
-      _profiles = (data['profiles'] as List? ?? [])
-          .map((p) => CancellationData.from(p as Map))
-          .toList();
-      _effective =
-          DateTime.tryParse(data['draftEffectiveAt']?.toString() ?? '')
-              ?.toLocal() ??
-          DateTime.now();
-      _name = rules['name'] as String? ?? '';
-      _terms = rules['terms'] as String? ?? '';
-      _scope = rules['scope'] as String? ?? 'disabled';
-      _zone = rules['timezone'] as String? ?? _zone;
-      _basis = rules['basis'] as String? ?? 'net';
-      _currency = rules['currency'] as String? ?? 'CZK';
-      _collection = rules['collectionCurrency'] as String? ?? _currency;
-      _start = rules['startSource'] as String? ?? 'occasion';
-      _due = (rules['dueDays'] ?? 14).toString();
-      _refundDue = (rules['refundDueDays'] ?? rules['dueDays'] ?? 14)
-          .toString();
-      _fxMode = rules['fxMode'] as String? ?? 'cnb';
-      _fixingDate = rules['fixingDate'] as String? ?? '';
-      _fixedRate = rules['fixedRate']?.toString() ?? '';
-      _fixingEvidence = rules['fixingEvidence'] as String? ?? '';
-      _fallback = (rules['fallbackDays'] ?? 0).toString();
-      _allowFallback = _fallback != '0';
-      _simulationOnly = rules['simulationOnly'] == true;
-      _showBreakdown = rules['showBreakdown'] == true;
-      _publishedEffective = DateTime.tryParse(
-        data['effectiveAt']?.toString() ?? '',
-      );
-      _forms = (data['forms'] as List? ?? [])
-          .map((value) => CancellationData.from(value as Map))
-          .toList();
-      _selectedForms
-        ..clear()
-        ..addAll((rules['formIds'] as List? ?? []).cast<int>());
-      _reasons
-        ..clear()
-        ..addAll(
-          reasons.entries.map(
-            (entry) => {'name': entry.key, 'method': entry.value},
-          ),
-        );
-      _bands
-        ..clear()
-        ..addAll(
-          (rules['bands'] as List? ?? []).map(
-            (value) => CancellationData.from(value as Map),
-          ),
-        );
-    }
-    setState(() => _loading = false);
-  }
-
-  String? _number(String? input, {int limit = 99999, bool decimal = false}) {
-    final raw = input?.trim().replaceAll(',', '.') ?? '';
-    final valid = (decimal ? RegExp(r'^\d+(\.\d{1,2})?$') : RegExp(r'^\d+$'))
-        .hasMatch(raw);
-    final value = num.tryParse(raw);
-    return valid && value != null && value <= limit ? null : t('number');
-  }
-
-  CancellationData? _validatedRules() {
-    if (_form.currentState?.validate() != true) return null;
-    final sorted =
-        _bands
-            .map(
-              (band) => {
-                ...band,
-                'from': int.parse(band['from'].toString()),
-                'to': int.parse(band['to'].toString()),
-                if (band['method'] == 'percent' || band['method'] == 'fixed')
-                  'value': num.parse(
-                    band['value'].toString().replaceAll(',', '.'),
-                  ),
-              },
-            )
-            .toList()
-          ..sort((a, b) => (a['from'] as int).compareTo(b['from'] as int));
-    var last = -1;
-    var overlap = false;
-    for (final band in sorted) {
-      final from = band['from'] as int;
-      final to = band['to'] as int;
-      overlap |= from <= last || to < from;
-      last = to;
-    }
-    setState(() => _overlap = overlap);
-    if (overlap) return null;
-    return {
-      'profileId': _profile,
-      'name': _name.trim(),
-      'terms': _terms.trim(),
-      'scope': _scope,
-      'formIds': _selectedForms.toList()..sort(),
-      'basis': _basis,
-      'timezone': _zone.trim(),
-      'currency': _currency,
-      'collectionCurrency': _collection,
-      'startSource': _start,
-      'dueDays': int.parse(_due),
-      'refundDueDays': int.parse(_refundDue),
-      'fxMode': _fxMode,
-      if (_fxMode != 'cnb') 'fixingDate': _fixingDate.trim(),
-      if (_fxMode == 'contract')
-        'fixedRate': num.parse(_fixedRate.trim().replaceAll(',', '.')),
-      if (_fxMode == 'contract') 'fixingEvidence': _fixingEvidence.trim(),
-      'fallbackDays': _allowFallback ? int.parse(_fallback) : 0,
-      'simulationOnly': _simulationOnly,
-      'showBreakdown': _showBreakdown,
-      'bands': sorted,
-      'reasons': {
-        for (final reason in _reasons)
-          reason['name'].toString().trim(): reason['method'],
-      },
-    };
-  }
-
-  Future<void> _publish({bool draft = false}) async {
-    final rules = _validatedRules();
-    if (rules == null || _scope == 'forms' && _selectedForms.isEmpty) return;
-    setState(() => _busy = true);
-    final data = await ExceptionHandler.guard(
-      context,
-      futureFunction: () => draft
-          ? _api.savePolicyDraft(
-              widget.unit,
-              _version!,
-              _effective,
-              rules,
-              expectedDraft: _draftVersion,
-            )
-          : _api.publish(
-              widget.unit,
-              _version!,
-              _effective,
-              rules,
-              expectedDraft: _draftVersion,
-            ),
-      showAsDialog: true,
-    );
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      if (data != null) {
-        _version = data['version'] as int;
-        _profileVersion = data['profileVersion'] as int?;
-        _draftVersion = data['draftVersion'] as int? ?? 0;
-        _profile = data['profile'] as String? ?? _profile;
-        _profiles = (data['profiles'] as List? ?? [])
-            .map((p) => CancellationData.from(p as Map))
-            .toList();
-        _publishedEffective = DateTime.tryParse(
-          data['effectiveAt']?.toString() ?? '',
-        );
-      }
-    });
-  }
-
-  Future<void> _pickEffective() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _effective,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (date != null && mounted) {
-      final now = DateTime.now();
-      final zone = tz.timeZoneDatabase.locations[_zone] ?? tz.local;
-      final selectedDay = tz.TZDateTime(zone, date.year, date.month, date.day);
-      final today = tz.TZDateTime.from(now, zone);
-      final sameDay =
-          today.year == date.year &&
-          today.month == date.month &&
-          today.day == date.day;
-      setState(() => _effective = sameDay ? now : selectedDay);
-    }
-  }
-
-  Future<void> _simulate() async {
-    final rules = _validatedRules();
-    if (rules == null) return;
-    await showDialog<void>(
-      context: context,
-      builder: (_) =>
-          _PolicySimulator(api: _api, unit: widget.unit, rules: rules),
-    );
-  }
-
-  Widget _choice(
-    String key,
-    String value,
-    List<String> options,
-    ValueChanged<String> change, {
-    bool literal = false,
-  }) => DropdownButtonFormField<String>(
-    initialValue: value,
-    isExpanded: true,
-    decoration: InputDecoration(labelText: t(key)),
-    items: options
-        .map(
-          (option) => DropdownMenuItem(
-            value: option,
-            child: Text(
-              literal ? option : t(option),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        )
-        .toList(),
-    onChanged: _busy ? null : (next) => setState(() => change(next!)),
-  );
-
-  Widget _field(
-    String key,
-    String initial,
-    ValueChanged<String> change, {
-    String? Function(String?)? validate,
-    bool number = false,
-    int? length,
-  }) => TextFormField(
-    initialValue: initial,
-    enabled: !_busy,
-    decoration: InputDecoration(labelText: t(key)),
-    maxLength: length,
-    keyboardType: number
-        ? const TextInputType.numberWithOptions(decimal: true)
-        : null,
-    validator: validate,
-    onChanged: change,
-  );
-
-  Widget _band(CancellationData band) {
-    final method = band['method'] as String;
-    return Padding(
-      key: ObjectKey(band),
-      padding: const EdgeInsets.only(top: 8, bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Divider(),
-          Row(
-            children: [
-              Expanded(
-                child: _field(
-                  'from',
-                  band['from'].toString(),
-                  (v) => band['from'] = v,
-                  validate: _number,
-                  number: true,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _field(
-                  'to',
-                  band['to'].toString(),
-                  (v) => band['to'] = v,
-                  validate: _number,
-                  number: true,
-                ),
-              ),
-              IconButton(
-                onPressed: _busy
-                    ? null
-                    : () => setState(() => _bands.remove(band)),
-                tooltip: t('removeBand'),
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ),
-          _choice('method', method, const [
-            'percent',
-            'fixed',
-            'zero',
-            'review',
-          ], (v) => band['method'] = v),
-          if (method == 'percent' || method == 'fixed')
-            _field(
-              'value',
-              (band['value'] ?? 0).toString(),
-              (v) => band['value'] = v,
-              validate: (v) => _number(
-                v,
-                decimal: true,
-                limit: method == 'percent' ? 100 : 999999999,
-              ),
-              number: true,
-            ),
-          if (method == 'fixed') ...[
-            _choice(
-              'currency',
-              band['currency'] as String? ?? _currency,
-              const ['CZK', 'EUR'],
-              (v) => band['currency'] = v,
-              literal: true,
-            ),
-            _choice('per', band['per'] as String? ?? 'ticket', const [
-              'ticket',
-              'order',
-            ], (v) => band['per'] = v),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _reason(CancellationData reason) {
-    final name = reason['name'] as String;
-    final builtIn =
-        const [
-          'withdrawal',
-          'nonpayment',
-          'organizer',
-          'extraordinary',
-          'no_show',
-          'other',
-        ].contains(name) &&
-        reason['custom'] != true;
-    return Column(
-      key: ObjectKey(reason),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (builtIn)
-          Padding(padding: const EdgeInsets.only(top: 12), child: Text(t(name)))
-        else
-          _field(
-            'reason',
-            name,
-            (v) => reason['name'] = v,
-            length: 100,
-            validate: (v) =>
-                v == null || v.trim().isEmpty ? t('required') : null,
-          ),
-        Row(
-          children: [
-            Expanded(
-              child: _choice('method', reason['method'] as String, const [
-                'bands',
-                'zero',
-                'review',
-              ], (v) => reason['method'] = v),
-            ),
-            IconButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _reasons.remove(reason)),
-              tooltip: t('removeReason'),
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_version == null)
-      return Column(
-        children: [
-          Text(t('loadError')),
-          TextButton(onPressed: _load, child: Text(t('refresh'))),
-        ],
-      );
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final date = DateFormat.yMd(locale);
-    return Form(
-      key: _form,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_profiles.isNotEmpty)
-            DropdownButtonFormField<String>(
-              key: ValueKey(_profile),
-              initialValue: _profile,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: t('policies')),
-              items: [
-                DropdownMenuItem(
-                  value: _newProfile,
-                  child: Text(t('newPolicy')),
-                ),
-                for (final profile in _profiles)
-                  DropdownMenuItem(
-                    value: profile['id'] as String,
-                    child: Text(profile['name'].toString()),
-                  ),
-              ],
-              onChanged: _busy ? null : (value) => _load(profile: value),
-            ),
-          Text(
-            _profileVersion == null
-                ? t('unpublished')
-                : '${t('published')} $_profileVersion · ${date.format(_publishedEffective!.toLocal())}',
-          ),
-          if (_draftVersion > 0) Text(t('draftSaved')),
-          _field(
-            'name',
-            _name,
-            (v) => _name = v,
-            length: 120,
-            validate: (v) =>
-                v == null || v.trim().isEmpty ? t('required') : null,
-          ),
-          _choice('scope', _scope, const [
-            'disabled',
-            'unit',
-            'forms',
-          ], (v) => _scope = v),
-          if (_scope == 'forms')
-            ..._forms.map(
-              (form) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(form['label']?.toString() ?? '#${form['id']}'),
-                value: _selectedForms.contains(form['id']),
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() {
-                        final id = form['id'] as int;
-                        if (value == true) {
-                          _selectedForms.add(id);
-                        } else {
-                          _selectedForms.remove(id);
-                        }
-                      }),
-              ),
-            ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(t('effective')),
-            subtitle: Text(date.format(_effective.toLocal())),
-            trailing: const Icon(Icons.calendar_today_outlined),
-            onTap: _busy ? null : _pickEffective,
-          ),
-          const SizedBox(height: 12),
-          Text(t('bands'), style: Theme.of(context).textTheme.titleMedium),
-          Text(t('bandHelp')),
-          _choice('basis', _basis, const ['gross', 'net'], (v) => _basis = v),
-          ..._bands.map(_band),
-          if (_overlap)
-            Text(
-              t('overlap'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: _busy
-                  ? null
-                  : () => setState(
-                      () => _bands.add({
-                        'from': 0,
-                        'to': 0,
-                        'method': 'percent',
-                        'value': 0,
-                        'per': 'ticket',
-                        'currency': _currency,
-                      }),
-                    ),
-              icon: const Icon(Icons.add),
-              label: Text(t('addBand')),
-            ),
-          ),
-          ExpansionTile(
-            maintainState: true,
-            tilePadding: EdgeInsets.zero,
-            title: Text(t('advanced')),
-            children: [
-              _field('terms', _terms, (v) => _terms = v, length: 200),
-              _choice('when', _start, const [
-                'occasion',
-                'first_service',
-              ], (v) => _start = v),
-              _field(
-                'timezone',
-                _zone,
-                (v) => _zone = v,
-                validate: (v) =>
-                    tz.timeZoneDatabase.locations.containsKey(v?.trim())
-                    ? null
-                    : t('required'),
-              ),
-              _choice(
-                'settlementCurrency',
-                _currency,
-                const ['CZK', 'EUR'],
-                (v) => _currency = v,
-                literal: true,
-              ),
-              _choice(
-                'collectionCurrency',
-                _collection,
-                const ['CZK', 'EUR'],
-                (v) => _collection = v,
-                literal: true,
-              ),
-              _field(
-                'dueDays',
-                _due,
-                (v) => _due = v,
-                number: true,
-                validate: (v) => _number(v, limit: 999),
-              ),
-              _field(
-                'refundDueDays',
-                _refundDue,
-                (v) => _refundDue = v,
-                number: true,
-                validate: (v) => _number(v, limit: 999),
-              ),
-              _choice('fxMode', _fxMode, const [
-                'cnb',
-                'contract',
-                'historical',
-              ], (v) => _fxMode = v),
-              if (_fxMode != 'cnb')
-                _field(
-                  'fixingDate',
-                  _fixingDate,
-                  (v) => _fixingDate = v,
-                  validate: (v) {
-                    final input = v?.trim() ?? '';
-                    final date = DateTime.tryParse(input);
-                    if (date == null ||
-                        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(input) ||
-                        !date.toIso8601String().startsWith(input)) {
-                      return t('required');
-                    }
-                    return null;
-                  },
-                ),
-              if (_fxMode == 'contract') ...[
-                _field(
-                  'fixedRate',
-                  _fixedRate,
-                  (v) => _fixedRate = v,
-                  number: true,
-                  validate: (v) =>
-                      (num.tryParse((v ?? '').replaceAll(',', '.')) ?? 0) <=
-                              0 ||
-                          !RegExp(r'^\d{1,7}([.,]\d{1,6})?$').hasMatch(v ?? '')
-                      ? t('number')
-                      : null,
-                ),
-                _field(
-                  'fixingEvidence',
-                  _fixingEvidence,
-                  (v) => _fixingEvidence = v,
-                  validate: (v) =>
-                      (v ?? '').trim().isEmpty ? t('required') : null,
-                  length: 1000,
-                ),
-              ],
-              if (_fxMode == 'cnb')
-                _choice(
-                  'fallbackMode',
-                  _allowFallback ? 'fallback' : 'wait',
-                  const ['wait', 'fallback'],
-                  (v) {
-                    _allowFallback = v == 'fallback';
-                    if (_allowFallback && _fallback == '0') _fallback = '3';
-                  },
-                ),
-              if (_fxMode == 'cnb' && _allowFallback)
-                _field(
-                  'fallbackDays',
-                  _fallback,
-                  (v) => _fallback = v,
-                  number: true,
-                  validate: (v) => _number(v, limit: 99),
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(t('customerBreakdown')),
-                value: _showBreakdown,
-                onChanged: _busy
-                    ? null
-                    : (v) => setState(() => _showBreakdown = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(t('simulationOnly')),
-                value: _simulationOnly,
-                onChanged: _busy
-                    ? null
-                    : (v) => setState(() => _simulationOnly = v),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  t('reasons'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              ..._reasons.map(_reason),
-              TextButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () => setState(
-                        () => _reasons.add({
-                          'name': '',
-                          'method': 'review',
-                          'custom': true,
-                        }),
-                      ),
-                icon: const Icon(Icons.add),
-                label: Text(t('addReason')),
-              ),
-            ],
-          ),
-          if (_busy) const LinearProgressIndicator(),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.end,
-            children: [
-              OutlinedButton(
-                onPressed: _busy ? null : _simulate,
-                child: Text(t('simulate')),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => _publish(draft: true),
-                child: Text(t('saveDraft')),
-              ),
-              FilledButton(
-                onPressed: _busy || _scope == 'forms' && _selectedForms.isEmpty
-                    ? null
-                    : _publish,
-                child: Text(t('publish')),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PolicySimulator extends StatefulWidget {
-  const _PolicySimulator({
-    required this.api,
-    required this.unit,
-    required this.rules,
-  });
-  final CancellationApi api;
-  final int unit;
-  final CancellationData rules;
-
-  @override
-  State<_PolicySimulator> createState() => _PolicySimulatorState();
-}
-
-class _PolicySimulatorState extends State<_PolicySimulator> {
-  final _key = GlobalKey<FormState>();
-  final _start = TextEditingController(
-    text: DateTime.now()
-        .add(const Duration(days: 30))
-        .toIso8601String()
-        .substring(0, 10),
-  );
-  final _days = TextEditingController(text: '30');
-  final _gross = TextEditingController(text: '2000');
-  final _net = TextEditingController(text: '1500');
-  final _paid = TextEditingController(text: '1500');
-  CancellationData? _result;
-  bool _busy = false;
-  String t(String key) => CancellationStrings.text(context, key);
-  late String _reason =
-      (widget.rules['reasons'] as Map).keys.firstOrNull?.toString() ??
-      'withdrawal';
-  late final String _currency = widget.rules['currency'] as String;
-
   @override
   void dispose() {
-    _start.dispose();
-    _days.dispose();
-    _gross.dispose();
-    _net.dispose();
-    _paid.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _calculate() async {
-    if (_key.currentState?.validate() != true) return;
-    final date = DateTime.parse(_start.text);
-    final zone = tz.getLocation(widget.rules['timezone'] as String);
-    final start = tz.TZDateTime(zone, date.year, date.month, date.day, 18);
-    final effective = tz.TZDateTime(
-      zone,
-      date.year,
-      date.month,
-      date.day - int.parse(_days.text),
-      12,
-    );
-    setState(() => _busy = true);
-    final result = await ExceptionHandler.guard(
-      context,
-      futureFunction: () => widget.api.simulate(
-        unit: widget.unit,
-        rules: widget.rules,
-        startsAt: start,
-        effectiveAt: effective,
-        reason: _reason,
-        lines: [
-          {
-            'currency': _currency,
-            'gross': _gross.text.replaceAll(',', '.'),
-            'net': _net.text.replaceAll(',', '.'),
-          },
-        ],
-        movements: [
-          {
-            'kind': 'income',
-            'currency': _currency,
-            'amount': _paid.text.replaceAll(',', '.'),
-          },
+  void _update(VoidCallback change) => setState(change);
+  void _change(VoidCallback change) => setState(() {
+    change();
+    _dirty = true;
+    _notice = null;
+    _error = null;
+  });
+
+  void _go(_Page page, {String? error, String? notice}) {
+    FocusScope.of(context).unfocus();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      _page = page;
+      _notice = notice;
+      _error = error;
+      _search = '';
+      _selectedBand = null;
+      _dragDayLimit = null;
+      _splitting = null;
+    });
+  }
+
+  void _read(CancellationData data, {bool draft = false}) {
+    PolicyDraft? read(dynamic raw) =>
+        raw is Map ? PolicyDraft(CancellationData.from(raw)) : null;
+    _beforeEdit = null;
+    _data = data;
+    _profile = data['profile'] as String? ?? newPolicyProfile;
+    _forms = policyRows(data['forms']);
+    _profiles = policyRows(data['profiles']);
+    _scheduled = policyRows(data['scheduled']);
+    _published = read(data['rules']);
+    _effective = read(data['effectiveRules']);
+    _effectiveSince = DateTime.tryParse('${data['effectiveSince']}');
+    _draft =
+        read(data['draftRules'] ?? data['rules'] ?? data['effectiveRules']) ??
+        PolicyDraft({});
+    _date =
+        DateTime.tryParse('${data['draftEffectiveAt']}') ??
+        (_scheduled.isNotEmpty
+            ? DateTime.tryParse('${data['effectiveAt']}')
+            : null) ??
+        DateTime.now().toUtc();
+    _dirty = _conflict = false;
+    _remote = _impact = _candidate = null;
+    _showDraft =
+        draft ||
+        _effective == null && _scheduled.isEmpty && data['draftRules'] != null;
+    _scheduledIndex = !_showDraft && _effective == null && _scheduled.isNotEmpty
+        ? 0
+        : null;
+  }
+
+  Future<void> _run(Future<void> Function() task, String failure) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = _notice = null;
+    });
+    try {
+      await task();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is PostgrestException ? error.message : '';
+      _conflict |= message.contains('CANCELLATION_POLICY_CHANGED');
+      _error = switch (message) {
+        'CANCELLATION_ASSIGNMENT_CONFLICT' => 'conflictRefresh',
+        'CANCELLATION_SCOPE_INVALID' => 'selectForm',
+        'CANCELLATION_BANDS_OVERLAP' => 'overlap',
+        'CANCELLATION_REASON_INVALID' => 'duplicateReason',
+        _ => _conflict ? 'concurrent' : failure,
+      };
+      if (_page == _Page.preview) _go(_Page.overview, error: _error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _load({String? profile, bool compare = false}) => _run(() async {
+    final result = await _api.policy(widget.unit, profile: profile);
+    if (!mounted) return;
+    if (compare) {
+      _remote = result;
+      _go(_Page.compare);
+    } else {
+      _read(result);
+      _go(_Page.overview);
+    }
+  }, 'loadError');
+
+  Future<bool> canLeave() async {
+    if (_busy || _asking) return false;
+    if (!_dirty) return true;
+    _asking = true;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AppAlertDialog(
+        title: Text(t('unsaved')),
+        content: Text(t('leaveHelp')),
+        onClose: () => Navigator.pop(ctx),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(t('stay')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: Text(t('discard')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'save'),
+            child: Text(t('saveDraft')),
+          ),
         ],
       ),
     );
-    if (mounted)
-      setState(() {
-        _result = result;
-        _busy = false;
-      });
+    _asking = false;
+    if (!mounted) return false;
+    if (result == 'save') {
+      await _save();
+      return mounted && !_dirty;
+    }
+    return result == 'discard';
+  }
+
+  CancellationData? _validated() {
+    for (final section in [
+      _Page.details,
+      _Page.scope,
+      _Page.rates,
+      _Page.reasons,
+      _Page.finance,
+    ]) {
+      final error = _problem(section);
+      if (error != null) {
+        _showDraft = true;
+        _go(section, error: error);
+        return null;
+      }
+    }
+    return _draft.toJson(_profile);
+  }
+
+  Future<void> _save({bool publish = false}) async {
+    if (_conflict || _busy) return;
+    final rules = publish ? _candidate : _validated();
+    if (rules == null) return;
+    await _run(() async {
+      final version = _data!['version'] as int;
+      final expected = _data!['draftVersion'] as int? ?? 0;
+      final result = publish
+          ? await _api.publish(widget.unit, version, _date, {
+              ...rules,
+              if (_accepted && _impact?['confirmation'] != null)
+                'assignmentConfirmation': _impact!['confirmation'],
+            }, expectedDraft: expected)
+          : await _api.savePolicyDraft(
+              widget.unit,
+              version,
+              _date,
+              rules,
+              expectedDraft: expected,
+            );
+      if (!mounted) return;
+      _read(result, draft: !publish);
+      if (publish) {
+        final index = _scheduled.indexWhere(
+          (s) => s['version'] == result['profileVersion'],
+        );
+        if (index >= 0) _scheduledIndex = index;
+      }
+      _go(_Page.overview, notice: publish ? 'publishedSuccess' : 'draftSaved');
+    }, 'saveError');
+  }
+
+  Future<void> _review() async {
+    final rules = _validated();
+    if (rules == null) return;
+    await _run(() async {
+      final impact = await _api.previewPublication(widget.unit, _date, rules);
+      if (!mounted) return;
+      _candidate = rules;
+      _impact = impact;
+      _accepted = false;
+      _go(_Page.preview);
+    }, 'impactError');
+  }
+
+  void _edit(_Page page) {
+    _beforeEdit = page == _Page.overview
+        ? null
+        : (
+            rules: _draft.toJson(_profile),
+            date: _date,
+            dirty: _dirty,
+            showDraft: _showDraft,
+            scheduled: _scheduledIndex,
+          );
+    if (!_showDraft && !_hasDraft) {
+      final selected = _scheduledIndex;
+      _draft = PolicyDraft(_shown.toJson(_profile));
+      _date = selected == null
+          ? DateTime.now().toUtc()
+          : DateTime.tryParse('${_scheduled[selected]['effectiveAt']}') ??
+                DateTime.now().toUtc();
+    }
+    _showDraft = true;
+    _scheduledIndex = null;
+    _go(page);
+  }
+
+  void _done() {
+    final problem = _problem(_page);
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    _beforeEdit = null;
+    _draft.bands.sort((a, b) => b.lower!.compareTo(a.lower!));
+    _go(_Page.overview);
+  }
+
+  Widget _button(
+    String key,
+    VoidCallback? action, {
+    bool primary = false,
+    String? label,
+    Key? identity,
+  }) {
+    final id = identity ?? ValueKey('policy-$key');
+    final child = Text(label ?? t(key), textAlign: TextAlign.center);
+    return primary
+        ? FilledButton(key: id, onPressed: _busy ? null : action, child: child)
+        : TextButton(key: id, onPressed: _busy ? null : action, child: child);
+  }
+
+  List<Widget> _actions() {
+    void back() => _go(_Page.overview);
+    switch (_page) {
+      case _Page.overview:
+        return [
+          if (!_empty) _button('simulate', _simulate),
+          if (_showDraft && _hasDraft) ...[
+            if (_dirty) _button('saveDraft', _conflict ? null : _save),
+            _button('reviewPublish', _conflict ? null : _review, primary: true),
+          ],
+        ];
+      case _Page.simulation:
+        return [
+          _button('back', back),
+          _button('check', _calculate, primary: true),
+        ];
+      case _Page.preview:
+        return [
+          _button('back', back),
+          _button(
+            'publish',
+            _conflicting && (!_accepted || _impact?['confirmation'] == null)
+                ? null
+                : () => _save(publish: true),
+            primary: true,
+          ),
+        ];
+      case _Page.compare:
+        return [
+          _button('back', back),
+          _button('useRemote', () {
+            _read(_remote!);
+            back();
+          }),
+          _button('keepMine', () {
+            final local = _draft;
+            final date = _date;
+            _read(_remote!);
+            _draft = local;
+            _date = date;
+            _dirty = _showDraft = true;
+            back();
+          }, primary: true),
+        ];
+      default:
+        return [
+          if (_beforeEdit case final original?)
+            _button('cancel', () {
+              _draft = PolicyDraft(original.rules);
+              _date = original.date;
+              _dirty = original.dirty;
+              _showDraft = original.showDraft;
+              _scheduledIndex = original.scheduled;
+              _beforeEdit = null;
+              back();
+            }),
+          _button('done', _done, primary: true),
+        ];
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AppAlertDialog(
-      title: Text(t('simulate')),
-      scrollable: true,
-      onClose: () => Navigator.pop(context),
-      content: Form(
-        key: _key,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _start,
-              decoration: InputDecoration(
-                labelText: t('modelStart'),
-                hintText: '2027-01-15',
+    if (_data == null) {
+      return Center(
+        child: _busy
+            ? const CircularProgressIndicator()
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(t('loadError')),
+                  _button('retry', _load, label: t('refresh')),
+                ],
               ),
-              validator: (v) =>
-                  DateTime.tryParse(v ?? '') == null ? t('required') : null,
-            ),
-            TextFormField(
-              controller: _days,
-              decoration: InputDecoration(labelText: t('days')),
-              keyboardType: TextInputType.number,
-              validator: (v) =>
-                  int.tryParse(v ?? '') == null ? t('number') : null,
-            ),
-            for (final entry in [
-              ('gross', _gross),
-              ('net', _net),
-              ('paid', _paid),
-            ])
-              TextFormField(
-                controller: entry.$2,
-                decoration: InputDecoration(
-                  labelText: '${t(entry.$1)} ($_currency)',
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                validator: (v) =>
-                    !RegExp(r'^\d{1,9}([,.]\d{1,2})?$').hasMatch(v ?? '')
-                    ? t('number')
-                    : null,
-              ),
-            if ((widget.rules['reasons'] as Map).isNotEmpty)
-              DropdownButtonFormField<String>(
-                initialValue: _reason,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: t('reason')),
-                items: (widget.rules['reasons'] as Map).keys
-                    .cast<String>()
-                    .map(
-                      (key) => DropdownMenuItem(
-                        value: key,
-                        child: Text(
-                          const [
-                                'withdrawal',
-                                'nonpayment',
-                                'organizer',
-                                'extraordinary',
-                                'no_show',
-                                'other',
-                              ].contains(key)
-                              ? t(key)
-                              : key,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) => setState(() => _reason = v!),
-              ),
-            if (_busy) const LinearProgressIndicator(),
-            if (_result case final data?)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  data['fee'] == null
-                      ? t('reviewStatus')
-                      : '${t('fee')} ${data['fee']} $_currency',
-                ),
-                subtitle: data['balance'] == null
-                    ? null
-                    : Text('${t('proposal')} ${data['balance']} $_currency'),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: _busy ? null : _calculate,
-          child: Text(t('check')),
-        ),
+      );
+    }
+    final content = Column(
+      key: ValueKey((_page, _profile)),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_notice != null) _message(t(_notice!)),
+        if (_error != null) _message(t(_error!), warning: true),
+        if (_conflict && _page != _Page.compare) ...[
+          if (_error != 'concurrent') _message(t('concurrent'), warning: true),
+          _button('compare', () => _load(profile: _profile, compare: true)),
+        ],
+        if (_page == _Page.overview)
+          ..._overview()
+        else if (_page == _Page.simulation)
+          ..._simulation()
+        else if (_reviewing)
+          ..._comparison()
+        else
+          ..._section(),
       ],
+    );
+    final actions = _actions();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final gutter = box.maxWidth >= 640 ? 24.0 : 14.0;
+        final fixed =
+            box.hasBoundedHeight &&
+            box.maxHeight >= 400 &&
+            MediaQuery.textScalerOf(context).scale(14) <= 23;
+        final footer = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            if (actions.isNotEmpty) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 10),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: actions,
+                ),
+              ),
+            ],
+          ],
+        );
+        final body = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 16, gutter, 20),
+              child: content,
+            ),
+            if (!fixed) footer,
+          ],
+        );
+        final scroll = SingleChildScrollView(
+          controller: _scroll,
+          primary: false,
+          child: body,
+        );
+        return AbsorbPointer(
+          absorbing: _busy,
+          child: !box.hasBoundedHeight
+              ? body
+              : fixed
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: scroll),
+                    footer,
+                  ],
+                )
+              : scroll,
+        );
+      },
     );
   }
 }

@@ -35,6 +35,14 @@ export function allowsReaderDeclaration(property: string, value: string) {
   return true;
 }
 
+const themeNeutralPaint = /^(?:inherit|initial|unset|revert|revert-layer|transparent|currentcolor|none)?$/i;
+
+export function hasReaderPalette(style: Pick<CSSStyleDeclaration, 'getPropertyValue'>) {
+  return ['color', 'background-color', 'background-image'].some(
+    (property) => !themeNeutralPaint.test(style.getPropertyValue(property)),
+  );
+}
+
 export function filterReaderStyle(style: CSSStyleDeclaration) {
   for (const property of Array.from(style)) {
     if (!allowsReaderDeclaration(property, style.getPropertyValue(property))) style.removeProperty(property);
@@ -52,24 +60,33 @@ export function readerMedia(query: string, scheme: ReaderScheme) {
     (_, mode: string) => mode.toLowerCase() === scheme ? '(min-width: 0px)' : '(max-width: -1px)');
 }
 
-function readerRules(rules: CSSRuleList, scheme: ReaderScheme): string {
+type ReaderStylesheet = { css: string; hasPalette: boolean };
+
+function readerRules(rules: CSSRuleList, scheme: ReaderScheme): ReaderStylesheet {
   const result: string[] = [];
+  let hasPalette = false;
   for (const rule of Array.from(rules)) {
     if (rule instanceof CSSStyleRule) {
       filterReaderStyle(rule.style);
+      hasPalette ||= hasReaderPalette(rule.style);
       if (rule.style.length) result.push(`${rule.selectorText}{${rule.style.cssText}}`);
     } else if (rule instanceof CSSMediaRule) {
-      result.push(`@media ${readerMedia(rule.conditionText, scheme)}{${readerRules(rule.cssRules, scheme)}}`);
+      const nested = readerRules(rule.cssRules, scheme);
+      hasPalette ||= nested.hasPalette;
+      result.push(`@media ${readerMedia(rule.conditionText, scheme)}{${nested.css}}`);
     }
   }
-  return result.join('\n');
+  return { css: result.join('\n'), hasPalette };
 }
 
-export function readerStylesheet(source: string, scheme: ReaderScheme) {
+export function readerStylesheet(source: string, scheme: ReaderScheme): ReaderStylesheet {
   // Constructed sheets ignore imports and never load resources into the app.
-  if (typeof CSSStyleSheet === 'undefined' || !CSSStyleSheet.prototype.replaceSync) return '';
+  if (typeof CSSStyleSheet === 'undefined' || !CSSStyleSheet.prototype.replaceSync) {
+    return { css: '', hasPalette: false };
+  }
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(source);
+  const { css, hasPalette } = readerRules(sheet.cssRules, scheme);
   // A stylesheet is raw text when the sanitized document is serialized to srcDoc.
-  return readerRules(sheet.cssRules, scheme).replaceAll('<', '\\3c ');
+  return { css: css.replaceAll('<', '\\3c '), hasPalette };
 }
