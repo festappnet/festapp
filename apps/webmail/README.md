@@ -1,6 +1,6 @@
 # Festapp Pošta
 
-Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Nové tabulky patří do privátního schématu `mail`. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
+Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Schránky a nastavení včetně přepínače a rozpočtu zůstávají v privátním schématu `mail`. Rezervace, pokusy a měsíční spotřeba patří do odděleného schématu `billing` bez přímého přístupu přes PostgREST. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
 
 ## Profil odesílatele a Odeslané
 
@@ -27,6 +27,14 @@ Ve **Správě pošty** zkontrolujte název organizace.
 - **Schránky** umožňují vyhledat název, adresu nebo alias. Po založení schránky klikněte na **Přidělit přístup**.
 - V části **Přístupy** uvidíte lidi s přidělenou schránkou. Dalšího člověka najděte přes **Adresář organizace**. Ověřte jeho e-mail a příslušnost k aktuálnímu týmu. Klikněte na **Upravit**, vyberte schránky, správu a adresy pro odesílání a uložte oprávnění. Přes **Náhled oznámení** zkontrolujte adresáta a obsah před odesláním.
 - V části **Provoz pošty** najdete dostupnost služby, intervaly souhrnů, limity, začátek ročníku a stav domén. Přepínače se ukládají okamžitě.
+
+## Automatické třídění spamu
+
+V **Úpravě organizace > Pošta** správce zapne třídění a nastaví měsíční rozpočet v USD. Výchozí částka je 1 USD, funkce je po instalaci vypnutá. Cílem prvního zapnutí je jen Absolventský Velehrad (organizace 8). Když zbývá méně než 20 %, zobrazí se upozornění. Při nedostatku prostředků pokračuje běžné doručování až do zvýšení limitu nebo začátku dalšího měsíce v UTC.
+
+Worker po schválení rezervace předá [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) předmět do 200 znaků a úryvek do 2 000 znaků. Nepředává přílohy ani původní zprávu. Při volbě spamu s pravděpodobností alespoň 95 % zprávu zařadí do složky Spam, odkud ji lze vrátit. Výslovné pravidlo pro složku má přednost. Chyba, časový limit nebo nejasný výsledek doručení nezastaví. Importy ani tiché obnovení pošty se neposuzují.
+
+Odhad vychází z ceníkové sazby 0,038 USD za milion vstupních tokenů před bezplatnou kvótou a slevami. Každý pokus dočasně zablokuje cenu celého kontextu 24 576 tokenů (0,000933888 USD). Jakmile model potvrdí spotřebu, do odhadu se započítají vykázané vstupní tokeny i při neplatné odpovědi. Při neznámé ceně zůstane rezervace v měsíčním limitu. Správce vidí počty kontrol, chyb a vynechání, tokeny, průměrnou dobu odezvy a čas i kategorii poslední chyby. Vyčerpání bezplatné kvóty Cloudflare a požadavek na placený tarif se liší od limitu organizace. Soukromý záznam pokusu zahrnuje verzi zadání a sazby, identifikátor pokusu a případně požadavku poskytovatele. Neobsahuje obsah zprávy ani původní odpověď modelu. Při změně ceny nebo modelu současně upravte sazbu, rezervaci a kontrolu odpovědi v SQL i Workeru.
 
 ## Sestavení a kontrola
 

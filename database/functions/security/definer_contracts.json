@@ -3789,6 +3789,10 @@
       "signature": "public.webmail_receive(jsonb)",
       "source": "database/functions/webmail/transport.sql"
     },
+    "e610ee81c74595ec0b657e5929f7dfe5c82a8e624b5428d0d967671fb1116092": {
+      "signature": "public.webmail_reserve_classification(uuid,text,text)",
+      "source": "database/functions/webmail/classification.sql"
+    },
     "6c252e9c7ddfaf5653e3c56974ded90109c064fa39c929296cbe2e69bdf72c8d": {
       "signature": "public.webmail_inbound_receipts(text[])",
       "source": "database/functions/webmail/inbound_receipts.sql"
