@@ -1,4 +1,5 @@
 import { clearMobileMailStorage, mobileFestapp, mobileMailBridge, mobileMailResumed, postToMobile } from './mobileFestapp';
+import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { ChangeLocale, LanguagePicker, useDocumentLocale } from './LanguagePicker';
@@ -808,7 +809,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
-    {trashSelection?.navigation === navigation && <dialog className="panel trash-confirmation" aria-labelledby="trash-confirmation-text"
+    {trashSelection?.navigation === navigation && <dialog {...dialogBackdrop} className="panel trash-confirmation" aria-labelledby="trash-confirmation-text"
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
       onClose={(event) => {
         setTrashSelection(undefined);

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { m } from './paraglide/messages.js';
+import { dialogBackdrop } from './dialogBackdrop';
 import { MailError } from './notice';
 import { MAX_PREVIEW_BYTES, MAX_PREVIEW_TEXT, previewType } from './previewType';
 import { PdfPreview, pdfThumbnail } from './pdfPreview';
@@ -140,7 +141,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
     return () => observer.disconnect();
   }, [imageSize, isImage]);
 
-  return <dialog ref={dialog} className={`attachment-dialog${isImage ? ' image-dialog' : ''}${isPdf ? ' pdf-dialog' : ''}`} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
+  return <dialog {...dialogBackdrop} ref={dialog} className={`attachment-dialog${isImage ? ' image-dialog' : ''}${isPdf ? ' pdf-dialog' : ''}`} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="panel-heading"><h2 id="attachment-preview-title" title={file.name}>{file.name}</h2><div className="actions">
       {isImage && canZoom && <button type="button" onClick={() => setActualSize(!actualSize)}>
         {actualSize ? m.fitImage() : '100 %'}
