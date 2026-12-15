@@ -662,7 +662,7 @@ void main() {
         'settlement-collection',
         'settlement-refund',
         'settlement-even',
-        'settlement-review',
+        'settlement-confirmation',
       ]);
       final defaultBlock = scenarios.first.values[token]!;
       expect(scenarios.first.composeHtml(draft), contains(defaultBlock));
@@ -689,7 +689,13 @@ void main() {
         final message = tester.widget<EmailReceivedMessage>(
           find.byType(EmailReceivedMessage),
         );
-        expect(message.html.split(sample.values[token]!), hasLength(2));
+        final block = sample.values[token]!;
+        if (block.isEmpty) {
+          expect(message.html, contains(sample.values['orderCommunication']));
+          expect(message.html, isNot(contains('Vypořádání storna')));
+        } else {
+          expect(message.html.split(block), hasLength(2));
+        }
       }
     },
   );

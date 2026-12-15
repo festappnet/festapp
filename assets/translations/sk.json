@@ -2236,7 +2236,7 @@
       "settlement-collection": "Doplatok",
       "settlement-refund": "Vrátenie platby",
       "settlement-even": "Vysporiadané",
-      "settlement-review": "Čaká na posúdenie",
+      "settlement-confirmation": "Iba potvrdenie storna",
       "suggestTitle": "Použiť premenný názov akcie namiesto „{}“?",
       "replaceVariable": "Nahradiť údajom",
       "keepText": "Ponechať text",

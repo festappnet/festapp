@@ -1979,7 +1979,7 @@
       "settlement-collection": "Dopłata",
       "settlement-refund": "Zwrot",
       "settlement-even": "Rozliczone",
-      "settlement-review": "Oczekuje na rozpatrzenie",
+      "settlement-confirmation": "Tylko potwierdzenie anulowania",
       "suggestTitle": "Użyć zmiennej nazwy wydarzenia zamiast „{}”?",
       "replaceVariable": "Zastąp zmienną",
       "keepText": "Zachowaj tekst",

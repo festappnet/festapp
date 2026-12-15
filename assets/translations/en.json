@@ -1555,7 +1555,7 @@
       "settlement-collection": "Payment due",
       "settlement-refund": "Refund",
       "settlement-even": "Settled",
-      "settlement-review": "Awaiting review",
+      "settlement-confirmation": "Cancellation confirmation only",
       "suggestTitle": "Use the event name variable instead of “{}”?",
       "replaceVariable": "Replace with variable",
       "keepText": "Keep text",

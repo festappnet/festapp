@@ -1326,7 +1326,7 @@
       "settlement-collection": "Доплата",
       "settlement-refund": "Повернення",
       "settlement-even": "Врегульовано",
-      "settlement-review": "Очікує на розгляд",
+      "settlement-confirmation": "Лише підтвердження скасування",
       "suggestTitle": "Використати змінну назви події замість «{}»?",
       "replaceVariable": "Замінити змінною",
       "keepText": "Залишити текст",

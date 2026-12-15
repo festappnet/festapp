@@ -1977,7 +1977,7 @@
       "settlement-collection": "Nachzahlung",
       "settlement-refund": "Erstattung",
       "settlement-even": "Ausgeglichen",
-      "settlement-review": "Prüfung ausstehend",
+      "settlement-confirmation": "Nur Stornierungsbestätigung",
       "suggestTitle": "Den Veranstaltungsnamen als Variable statt „{}“ verwenden?",
       "replaceVariable": "Durch Variable ersetzen",
       "keepText": "Text beibehalten",

@@ -520,12 +520,15 @@ class EmailPreviewScenario {
         }
       }
     }
-    final settlement = values['cancellationSettlement'] ?? '';
-    if (isCancellationSettlement &&
-        settlement.isNotEmpty &&
-        !out.toString().contains(settlement)) {
-      out.write(settlement);
-      capture?.trailing.write(settlement);
+    if (isCancellationSettlement) {
+      final settlement = values['cancellationSettlement'] ?? '';
+      final notice = settlement.isNotEmpty
+          ? settlement
+          : values['orderCommunication'] ?? '';
+      if (notice.isNotEmpty && !out.toString().contains(notice)) {
+        out.write(notice);
+        capture?.trailing.write(notice);
+      }
     }
     if (inlinePaymentQrHtml.isNotEmpty) out.write(_emailPaymentQrSlot);
     final content = out.toString();

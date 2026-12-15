@@ -56,6 +56,9 @@ export async function getTicketOrderStornoTemplate(
   }
   return {
     subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, tone,
+    cancellationNotice: settlement
+      ? subs.cancellationSettlement || subs.orderCommunication
+      : undefined,
     context: { occasion: occasion.id, unit: occasion.unit, organization: occasion.organization },
   };
 }

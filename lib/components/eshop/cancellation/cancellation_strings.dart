@@ -200,9 +200,9 @@ abstract final class CancellationStrings {
     'surcharge': ('Doložený příplatek', 'Documented surcharge'),
     'surchargeEvidence': ('Podklad k příplatku', 'Surcharge evidence'),
     'email': ('Náhled sdělení zákazníkovi', 'Customer message preview'),
-    'emailWait': (
-      'Potvrdíme storno. Výši vypořádání sdělíme samostatně.',
-      'We will confirm the cancellation and send the settlement separately.',
+    'emailCancelled': (
+      'Rezervace byla stornována.',
+      'The booking was cancelled.',
     ),
     'emailPartial': (
       'Zbývající rezervace platí.',

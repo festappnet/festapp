@@ -377,10 +377,11 @@ for (const locale of ["cs", "en"] as const) {
   for (const tone of communicationTones) {
     for (const [scenario, balance] of [
       ["settlement-collection", 4250], ["settlement-refund", -125],
-      ["settlement-even", 0], ["settlement-review", null],
+      ["settlement-even", 0], ["settlement-confirmation", null],
     ] as const) {
       const snapshot: CancellationEmailSnapshot = {
         revision: 1, full: scenario !== "settlement-refund", ticketCount: 1, balance,
+        fee: balance === 0 ? 4500 : null, paid: balance === 0 ? 4500 : null,
         currency: "CZK", pending: 0, directionBlocked: false, dueOn: "2027-01-15",
         originalPrice: 8750, originalCurrency: "CZK",
         showBreakdown: true, basis: "gross",

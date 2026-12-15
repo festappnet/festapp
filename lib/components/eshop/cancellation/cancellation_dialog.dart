@@ -541,29 +541,40 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
-  Widget _email(CancellationData preview) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    title: Text(t('email')),
-    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (preview['full'] != true) ...[
-        _label('count', '${(preview['ticketIds'] as List).length}'),
-        Text(t('emailPartial')),
+  Widget _email(CancellationData preview) {
+    final balance = preview['confirmedBalance'];
+    final showSettlement =
+        balance != null &&
+        !(balance == 0 &&
+            preview['confirmedFee'] == 0 &&
+            preview['paid'] == 0 &&
+            preview['returned'] == 0 &&
+            preview['pending'] == 0);
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: Text(t('email')),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (preview['full'] != true) ...[
+          _label('count', '${(preview['ticketIds'] as List).length}'),
+          Text(t('emailPartial')),
+        ] else
+          Text(t('emailCancelled')),
+        if (showSettlement)
+          if (preview['directionBlocked'] == true)
+            Text(t('emailPending'))
+          else ...[
+            Text(_result(preview)),
+            if (balance != 0) _label('due', _date(preview['dueOn'])),
+            if (preview['collectionAmount'] != null)
+              if (preview['collectionAccount'] != null)
+                _label('emailAccount', preview['collectionAccount'] as String)
+              else
+                Text(t('emailNoAccount')),
+          ],
       ],
-      Text(
-        preview['status'] == 'calculated' ? _result(preview) : t('emailWait'),
-      ),
-      if (preview['status'] == 'calculated')
-        _label('due', _date(preview['dueOn'])),
-      if (preview['directionBlocked'] == true)
-        Text(t('emailPending'))
-      else if (preview['collectionAmount'] != null)
-        if (preview['collectionAccount'] != null)
-          _label('emailAccount', preview['collectionAccount'] as String)
-        else
-          Text(t('emailNoAccount')),
-    ],
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

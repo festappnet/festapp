@@ -24,7 +24,8 @@ BEGIN
  IF v_recipient IS NULL OR position('@' in v_recipient)=0 THEN RETURN '{"state":"skipped","reason":"no_recipient"}'; END IF;
  v_snapshot:=jsonb_build_object('caseId',p_case,'revision',p_revision,'full',r.calculation->'full',
   'ticketCount',cardinality(c.tickets),'currency',r.calculation->>'currency','balance',r.confirmed_balance,
-  'fee',r.confirmed_fee,'priceSummary',r.calculation->'prices','basis',r.calculation->'basis',
+  'fee',r.confirmed_fee,'paid',r.calculation->'paid','returned',r.calculation->'returned',
+  'priceSummary',r.calculation->'prices','basis',r.calculation->'basis',
   'showBreakdown',r.calculation->'showBreakdown',
   'dueOn',r.calculation->>'dueOn','payment',v_payment,'collectionAmount',r.calculation->'collectionAmount',
   'collectionCurrency',r.calculation->'collectionCurrency','directionBlocked',r.calculation->'directionBlocked',

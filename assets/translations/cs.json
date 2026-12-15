@@ -1556,7 +1556,7 @@
       "settlement-collection": "Doplatek",
       "settlement-refund": "Vratka",
       "settlement-even": "Vyrovnáno",
-      "settlement-review": "Čeká na posouzení",
+      "settlement-confirmation": "Pouze potvrzení storna",
       "suggestTitle": "Použít proměnný název akce místo „{}“?",
       "replaceVariable": "Nahradit údajem",
       "keepText": "Ponechat text",
