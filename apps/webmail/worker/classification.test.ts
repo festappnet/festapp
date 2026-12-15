@@ -94,3 +94,14 @@ test('forwarded reports classify the sender’s own commentary, not the quoted r
   assert.deepEqual(excerpt({ subject: 'Nabídka', text: report + ' > ' + lure, html: '' }),
     { subject: 'Nabídka', body: report + ' > ' + lure });
 });
+
+test('plain text wins and bounded HTML fallback ignores non-visible content', () => {
+  const subject = 'Dotaz';
+  const text = 'Kdy začíná registrace?';
+  assert.deepEqual(excerpt({ subject, text, html: '<b>Send your password immediately.</b>' }), { subject, body: text });
+  const hidden = '<head><title>hidden</title></head><!-- hidden --><template>hidden</template><style>hidden</style><script>hidden</script>';
+  for (const [open, close] of [['<!--', '-->'], ...['script', 'style', 'head', 'template'].map(tag => ['<' + tag + '>', '</' + tag + '>'])]) {
+    const html = hidden + '<p>' + text + '</p>' + open + 'hidden'.repeat(2200) + close;
+    assert.deepEqual(excerpt({ subject, text: '', html }), { subject, body: text });
+  }
+});

@@ -20,8 +20,9 @@ export function excerpt(mail: Message) {
   const reply = /^re:/i.test(subject);
   const plain = mail.text.trim().slice(0, 12000);
   const html = plain ? '' : mail.html.slice(0, 12000)
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-  const strip = (s: string) => s.replace(/<[^>]*>/g, ' ');
+    // A closing tag or comment delimiter may be beyond the bounded slice.
+    .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|head|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ');
+  const strip = (s: string) => s.replace(/<[^>]*(?:>|$)/g, ' ');
   const text = plain || strip(html);
   let own = text;
   if (html && (forward || reply || /<blockquote\b[^>]*type=["']cite["']/i.test(html))) {
