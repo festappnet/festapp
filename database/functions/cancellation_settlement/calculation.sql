@@ -57,6 +57,7 @@ DECLARE
  v_gross numeric; v_net numeric; v_paid numeric; v_returned numeric; v_pending numeric;
  v_fee numeric; v_balance numeric; v_surcharge numeric; v_breakdown jsonb;
  v_conversions jsonb:='[]'; v_basis text:=p_rules->>'basis';
+ v_onsite jsonb:='[]'; v_onsite_total numeric;
 BEGIN
  IF v_branch='zero' THEN v_band:='{"method":"zero"}';
  ELSIF v_branch='bands' AND p_effective_at<p_starts_at THEN
@@ -65,7 +66,16 @@ BEGIN
  END IF;
  IF v_band IS NULL OR v_band->>'method'='review' THEN v_status:='review'; END IF;
 
- IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_lines||p_movements||p_surcharges) j
+ -- On-site amounts use the same fixing, enter both bases at face value,
+ -- and never enter the payment ledger or a fixed/waived fee.
+ IF v_band->>'method'='percent' THEN
+  SELECT coalesce(jsonb_agg(jsonb_build_object('amount',amount,'currency',currency)
+    ORDER BY currency),'[]'::jsonb) INTO v_onsite
+  FROM (SELECT sum((j#>>'{onSite,amount}')::numeric) amount,j#>>'{onSite,currency}' currency
+    FROM jsonb_array_elements(p_lines) j WHERE jsonb_typeof(j->'onSite')='object' GROUP BY 2) charges
+  WHERE amount<>0;
+ END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_lines||p_movements||p_surcharges||v_onsite) j
   WHERE j->>'currency' IS DISTINCT FROM v_currency)
   OR coalesce(p_rules->>'collectionCurrency',v_currency)<>v_currency
   OR coalesce(p_rules->>'previousCurrency',v_currency)<>v_currency
@@ -108,6 +118,15 @@ BEGIN
   SELECT coalesce(sum(public.cancellation_fx_internal((j->>'gross')::numeric,j->>'currency',v_currency,v_rate)),0),
    coalesce(sum(public.cancellation_fx_internal((j->>'net')::numeric,j->>'currency',v_currency,v_rate)),0)
    INTO v_gross,v_net FROM jsonb_array_elements(p_lines) j;
+  SELECT coalesce(sum(converted),0),coalesce(jsonb_agg(charge||jsonb_build_object('convertedAmount',round(converted,2))
+    ORDER BY charge->>'currency'),'[]'::jsonb)
+  INTO v_onsite_total,v_onsite
+  FROM (SELECT charge,public.cancellation_fx_internal((charge->>'amount')::numeric,
+    charge->>'currency',v_currency,v_rate) converted FROM jsonb_array_elements(v_onsite) charge) amounts;
+  IF v_band->>'method'='percent' THEN
+   v_gross:=greatest(0,v_gross+v_onsite_total);
+   v_net:=greatest(0,v_net+v_onsite_total);
+  END IF;
   SELECT round(coalesce(sum(amount) FILTER(WHERE kind='income'),0),2),
    round(coalesce(sum(amount) FILTER(WHERE kind='refund'),0),2),
    round(coalesce(sum(amount) FILTER(WHERE kind='pending'),0),2)
@@ -130,7 +149,7 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('status',v_status,'days',v_days,'basis',p_rules->>'basis',
   'currency',v_currency,'band',v_band,'fx',v_fx,'prices',v_breakdown,'fee',v_fee,
-  'surchargeTotal',v_surcharge,'fxConversions',v_conversions,
+  'surchargeTotal',v_surcharge,'fxConversions',v_conversions,'onSiteCharges',v_onsite,
   'calculationBasisAmount',CASE WHEN p_rules->>'basis'='gross' THEN v_gross ELSE v_net END,
   'paid',v_paid,'returned',v_returned,'pending',v_pending,'balance',v_balance,
   'availableRefund',greatest(0,-v_balance-v_pending),

@@ -115,3 +115,16 @@ Deno.test("fixed fee and pending refund do not invite a second payment", () => {
   assertStringIncludes(cancellationSettlementEmail({...snapshot, invoiceReview: true}, "cs"), "zálohovou fakturu");
   assertStringIncludes(cancellationSettlementEmail({...snapshot, payment: null}, "cs"), "Zatím nic neplaťte");
 });
+
+Deno.test("cancellation explains the on-site base and identifies refund routing without exposing full accounts", () => {
+  const refund = {
+    ...snapshot, balance: -125, fee: 4375, paid: 4500, payment: null,
+    onSiteCharges: [{currency: "EUR", amount: 170, convertedAmount: 4250}],
+    refundRouting: {state: "in_progress" as const, destinationEnding: "5399", originalEndings: ["4321"]},
+  };
+  const rendered = cancellationSettlementEmail(refund, "cs");
+  assertStringIncludes(rendered, "170 EUR → 4250 CZK");
+  assertStringIncludes(rendered, "Původní platba přišla z účtu končícího na 4321");
+  assertStringIncludes(rendered, "Probíhající vratka směřuje na účet končící na 5399");
+  assertStringIncludes(rendered, "kontaktujte pořadatele");
+});

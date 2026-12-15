@@ -262,6 +262,7 @@ class _LocalSettlement extends CancellationApi {
   String? savedReviewFingerprint;
   String? fingerprint;
   int previews = 0;
+  Completer<void>? emailGate;
 
   @override
   Future<CancellationData> preview(
@@ -347,6 +348,7 @@ class _LocalSettlement extends CancellationApi {
     String? caseId,
   }) async {
     emailInputs.add({...input, 'fingerprint': fingerprint});
+    await emailGate?.future;
     if (skipEmail) return {'skipped': true};
     return {
       'from': 'organizer@example.invalid',
@@ -401,6 +403,7 @@ Future<void> _openSettlement(
   required double width,
   required double scale,
   List<int>? tickets,
+  bool canAdjust = true,
 }) async {
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
@@ -420,8 +423,8 @@ Future<void> _openSettlement(
               context,
               api: api,
               order: 7848,
-              capabilities: const {
-                'canAdjust': true,
+              capabilities: {
+                'canAdjust': canAdjust,
                 'reasons': {'withdrawal': 'bands'},
               },
               ticketIds: tickets,
@@ -526,6 +529,105 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'inline cancellation uses only the last signed amount and email at large text',
+    (tester) async {
+      final api = _LocalSettlement(paid: 5000);
+      await _openSettlement(tester, api, width: 320, scale: 1.7);
+      await _tap(tester, _settlement('edit-balance'));
+      final field = _settlement('inline-balance');
+      expect(
+        find.descendant(of: _settlement('result'), matching: field),
+        findsOneWidget,
+      );
+      final controller = tester.widget<TextFormField>(field).controller!;
+      expect(controller.text, '-500');
+      expect(controller.selection.textInside(controller.text), '-500');
+      await tester.enterText(field, '-1,234');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Enter a valid number.'), findsOneWidget);
+      expect(_settlement('email-review'), findsNothing);
+      expect(api.previews, 1);
+      await tester.enterText(field, '-2');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(field, '-245,75');
+      final gate = api.emailGate = Completer<void>();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(api.previews, 2);
+      expect(api.emailInputs.last['balance'], '-245.75');
+      expect(_settlement('email-review'), findsNothing);
+      api.emailGate = null;
+      await tester.enterText(field, '0');
+      await tester.pump(const Duration(milliseconds: 450));
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Settled'), findsWidgets);
+      expect(api.emailInputs.last['balance'], '0');
+      await _tap(tester, _settlement('email-review'));
+      expect(
+        tester
+            .widget<EmailReceivedMessage>(find.byType(EmailReceivedMessage))
+            .subject,
+        'Booking cancellation preview-3',
+      );
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['balance'], '0');
+      expect(api.confirmed?.containsKey('fee'), isFalse);
+      expect(api.fingerprint, 'preview-3');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'inline cancellation restores the policy and keeps a fee until editing',
+    (tester) async {
+      final api = _LocalSettlement(paid: 5000);
+      await _openSettlement(tester, api, width: 900, scale: 1);
+      await _tap(tester, find.text('Adjust settlement'));
+      await _tap(tester, _settlement('mode'));
+      await _tap(tester, find.text('Cancellation fee').last);
+      await tester.enterText(_settlement('amount'), '4000');
+      await tester.pumpAndSettle();
+      await _tap(tester, _settlement('check'));
+      await _tap(tester, _settlement('edit-balance'));
+      final field = _settlement('inline-balance');
+      expect(tester.widget<TextFormField>(field).controller!.text, '-1000');
+      await _tap(tester, _settlement('balance-done'));
+      expect(
+        tester.widget<TextFormField>(_settlement('amount')).controller!.text,
+        '4000',
+      );
+      await _tap(tester, _settlement('edit-balance'));
+      await tester.enterText(field, '-410,25');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(api.emailInputs.last['balance'], '-410.25');
+      expect(api.emailInputs.last.containsKey('fee'), isFalse);
+      await _tap(tester, _settlement('reset'));
+      expect(field, findsNothing);
+      expect(api.previews, 4);
+      await _confirmSettlement(tester);
+      expect(api.confirmed?.containsKey('balance'), isFalse);
+      expect(api.confirmed?.containsKey('fee'), isFalse);
+      expect(api.fingerprint, 'preview-4');
+    },
+  );
+
+  testWidgets('read-only cancellation has no inline amount action', (
+    tester,
+  ) async {
+    await _openSettlement(
+      tester,
+      _LocalSettlement(),
+      width: 360,
+      scale: 1,
+      canAdjust: false,
+    );
+    expect(_settlement('edit-balance'), findsNothing);
+    expect(_settlement('adjust'), findsNothing);
+    expect(_settlement('email-review'), findsOneWidget);
+  });
 
   testWidgets(
     'cancellation resets a manual refund to the signed policy balance',

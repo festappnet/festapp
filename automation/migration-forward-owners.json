@@ -3220,13 +3220,15 @@
     },
     {
       "migration": "20261215150000_cancellation_policy_context.sql",
-      "active": true,
+      "sha256": "5d7b0b7848273bcba244eae7aff164e41d4c50eba80f237dd671f21df55cc22f",
+      "checkSources": true,
       "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
       "sources": ["cancellation_settlement/policy.sql"]
     },
     {
       "migration": "20261215190000_cancellation_existing_bookings.sql",
-      "active": true,
+      "sha256": "865ec3a6a846f9a7378919a6fbe5a7e9321f64e9881bbccafb9e7900c50f1903",
+      "checkSources": true,
       "header": "-- Attach previously agreed cancellation policy versions to eligible existing bookings.",
       "sources": [
         "cancellation_settlement/backfill.sql"
@@ -3273,18 +3275,27 @@
       "active": true,
       "header": "-- Preview a cancellation email from the same calculation and delivery template as confirmation.",
       "sources": [
+        "cancellation_settlement/contracts.sql",
+        "cancellation_settlement/policy.sql",
+        "cancellation_settlement/backfill.sql",
+        "cancellation_settlement/calculation.sql",
         "cancellation_settlement/instructions.sql",
         "cancellation_settlement/preview.sql",
         "cancellation_settlement/commands.sql"
       ],
       "selectors": {
+        "cancellation_settlement/contracts.sql": ["cancellation_capture_onsite_internal"],
+        "cancellation_settlement/policy.sql": ["capture_cancellation_contract_internal"],
+        "cancellation_settlement/backfill.sql": ["cancellation_backfill_plan_internal"],
+        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
         "cancellation_settlement/instructions.sql": ["cancellation_creditor_internal", "issue_cancellation_payment_internal"],
-        "cancellation_settlement/preview.sql": ["preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement", "get_cancellation_context"],
+        "cancellation_settlement/preview.sql": ["cancellation_refund_accounts_internal", "preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement", "get_cancellation_context"],
         "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
       },
       "privilegeSelectors": {
+        "cancellation_settlement/contracts.sql": ["public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)"],
         "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],
-        "cancellation_settlement/preview.sql": ["public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
+        "cancellation_settlement/preview.sql": ["public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)", "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
       }
     }
   ]

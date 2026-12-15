@@ -579,6 +579,27 @@ abstract final class CancellationStrings {
     'reviewCancellation': ('Zkontrolovat storno', 'Review cancellation'),
     'confirmSendEmail': ('Potvrdit a odeslat e-mail', 'Confirm and send email'),
     'refundDueOn': ('Plánovaný termín vratky', 'Planned refund date'),
+    'onSiteFeeBasis': (
+      'Doplatek na místě v základu',
+      'On-site amount in the fee basis',
+    ),
+    'refundOriginalAccounts': (
+      'Účet původní platby',
+      'Original payment account',
+    ),
+    'refundSuggestedAccount': (
+      'Navržený účet pro vratku',
+      'Suggested refund account',
+    ),
+    'refundPendingAccount': (
+      'Účet probíhající vratky',
+      'Account for pending refund',
+    ),
+    'refundDestination': ('Účet pro vratku', 'Refund account'),
+    'refundAccountUnconfirmed': (
+      'Účet ještě není potvrzený',
+      'Account not yet confirmed',
+    ),
     'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
     'wholeBooking': ('Celá objednávka', 'Entire order'),
     'selectedPlaces': ('Částečné storno', 'Partial cancellation'),
@@ -592,6 +613,7 @@ abstract final class CancellationStrings {
     'resetAmount': ('Obnovit výpočet', 'Restore calculation'),
     'customAmount': ('Ruční úprava', 'Manual adjustment'),
     'adjustField': ('Co chcete upravit?', 'What would you like to adjust?'),
+    'editBalance': ('Upravit výslednou částku', 'Edit final amount'),
     'adjustBalance': ('Výsledná částka', 'Final amount'),
     'amountHelp': (
       'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',

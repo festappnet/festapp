@@ -54,6 +54,44 @@ BEGIN
    'paymentMethod',pi.payment_method,'paymentCurrency',pi.currency_code);
 END $$;
 
+-- Provide information about the original transfer and any existing payout.
+-- A suggested destination is not an authorization to send money.
+CREATE OR REPLACE FUNCTION public.cancellation_refund_accounts_internal(
+ p_order bigint,p_case uuid,p_currency text,p_movements jsonb
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ WITH payers AS (
+  SELECT CASE WHEN t.ingest_source IN ('banksync_api','fio_api','legacy') THEN
+   public.try_payment_reference_account_internal(public.bank_sync_counter_account_internal(t.counter_account,
+     CASE WHEN p_currency='CZK' THEN t.bank_code END)) END account,
+   trim(t.currency) currency
+  FROM jsonb_array_elements(p_movements) m
+  JOIN eshop.transactions t ON t.id=(m->>'id')::bigint
+  WHERE m->>'kind'='income' AND (m->>'amount')::numeric>0 AND t.amount>0
+ ), queued AS (
+  SELECT public.try_payment_reference_account_internal(r.payload#>>'{instructions,recipientIban}') account,
+   r.currency
+  FROM eshop.refund_requests r LEFT JOIN eshop.cancellation_refund_links link ON link.request_id=r.id
+  WHERE r.order_id=p_order AND r.status IN ('pending','processing','unknown')
+   AND (link.case_id=p_case OR link.case_id IS NULL)
+ ), possible AS (
+  SELECT coalesce(jsonb_agg(DISTINCT account ORDER BY account) FILTER(WHERE account IS NOT NULL),'[]') accounts,
+   CASE WHEN count(DISTINCT account)=1 AND bool_and(account IS NOT NULL AND currency=p_currency)
+    THEN min(account) END suggestion
+  FROM payers
+ ), pending AS (
+  SELECT count(*)>0 running,
+   CASE WHEN count(DISTINCT account)=1 AND bool_and(account IS NOT NULL AND currency=p_currency)
+    THEN min(account) END destination
+  FROM queued
+ )
+ SELECT jsonb_build_object('originalAccounts',possible.accounts,
+   'state',CASE WHEN pending.running THEN 'in_progress' WHEN possible.suggestion IS NOT NULL THEN 'suggested' ELSE 'review' END,
+   'destination',CASE WHEN pending.running THEN pending.destination ELSE possible.suggestion END)
+ FROM possible CROSS JOIN pending;
+$$;
+REVOKE ALL ON FUNCTION public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.preview_cancellation_internal(p_order bigint,p_input jsonb,p_case uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
@@ -155,6 +193,15 @@ BEGIN
  ELSE
   lines:=prior.calculation->'contractLines';
  END IF;
+ -- An addendum already states the complete agreed base. Existing automatic
+ -- contracts can recover the amount from the original sale snapshot.
+ IF addendum.version IS NULL AND (p_case IS NULL OR prior.confirmed_fee IS NULL OR p_input->'recalculate'='true')
+   AND EXISTS(SELECT 1 FROM jsonb_array_elements(lines) j WHERE NOT (j ? 'onSite')) THEN
+  lines:=public.cancellation_capture_onsite_internal(lines,coalesce((
+   SELECT h.data FROM eshop.orders_history h WHERE h."order"=p_order AND h.state='ordered'
+    AND jsonb_typeof(h.data->'tickets')='array' ORDER BY h.created_at,h.id LIMIT 1
+  ),o.data),oc.features);
+ END IF;
  v_result:=public.calculate_cancellation_internal(rules,
   coalesce(CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
    THEN (prior.calculation->>'startsAt')::timestamptz END,addendum.starts_at,contract.starts_at,oc.start_time),
@@ -247,6 +294,8 @@ BEGIN
   'automaticAllocation',v_auto,'allocationCandidates',money->'candidates','allocations',allocations,
   'movementFacts',amounts,'confirmedFee',fee,'confirmedBalance',balance,
   'availableRefund',greatest(0,-balance-(v_result->>'pending')::numeric),
+  'refundRouting',CASE WHEN balance<0 THEN
+   public.cancellation_refund_accounts_internal(p_order,p_case,v_currency,money->'movements') END,
   'directionBlocked',coalesce(balance>0 AND (v_result->>'pending')::numeric>0,false),
   'canAdjust',public.can_adjust_cancellation_settlement(p_order),'note',v_note);
 END $$;
@@ -264,6 +313,12 @@ CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
   'fx',CASE WHEN p_calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
     'rate',p_calculation#>'{fx,rate}','units',p_calculation#>'{fx,units}','mode',p_calculation#>'{fx,mode}') END,
   'fxConversions',p_calculation->'fxConversions',
+  'onSiteCharges',p_calculation->'onSiteCharges',
+  'refundRouting',CASE WHEN (p_calculation->>'confirmedBalance')::numeric<0 THEN
+   jsonb_build_object('state',p_calculation#>>'{refundRouting,state}',
+    'destinationEnding',right(p_calculation#>>'{refundRouting,destination}',4),
+    'originalEndings',coalesce((SELECT jsonb_agg(right(account,4) ORDER BY account)
+     FROM jsonb_array_elements_text(coalesce(p_calculation#>'{refundRouting,originalAccounts}','[]')) account),'[]')) END,
   'showBreakdown',p_calculation->'showBreakdown','invoiceReview',p_calculation->'invoiceReview',
   'dueOn',p_calculation->>'dueOn','payment',p_payment,'collectionAmount',p_calculation->'collectionAmount',
   'collectionCurrency',p_calculation->'collectionCurrency','directionBlocked',p_calculation->'directionBlocked',

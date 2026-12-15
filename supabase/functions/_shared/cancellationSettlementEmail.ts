@@ -33,6 +33,12 @@ export type CancellationEmailSnapshot = {
   surchargeTotal?: number | null;
   fx?: { rate: number; units: number; mode?: string } | null;
   fxConversions?: { fromCurrency: string; fromAmount: number; toCurrency: string; toAmount: number }[];
+  onSiteCharges?: { currency: string; amount: number; convertedAmount?: number }[];
+  refundRouting?: {
+    state: "in_progress" | "suggested" | "review" | null;
+    destinationEnding: string | null;
+    originalEndings: string[];
+  } | null;
   payment: null | {
     amount: number;
     currency: string;
@@ -147,6 +153,12 @@ export function cancellationSettlementEmail(
         formula(currency, balance, data.collectionCurrency, data.collectionAmount));
     }
   }
+  for (const charge of data.onSiteCharges ?? []) {
+    const source = money(charge.amount, charge.currency);
+    row(cs ? "Doplatek na místě v základu" : "On-site amount in the fee basis",
+      charge.currency === currency || charge.convertedAmount == null
+        ? source : `${source} → ${money(charge.convertedAmount)}`);
+  }
   if (data.band?.method === "percent" && data.calculatedFee === fee && data.calculationBasisAmount != null) {
     row(cs ? "Výpočet poplatku" : "Fee calculation",
       `${money(data.calculationBasisAmount)} × ${formatDisplayNumber(Number(data.band.value), language)} %`);
@@ -174,7 +186,27 @@ export function cancellationSettlementEmail(
     }
     const progress = pending && pending > 0
       ? (cs ? `Z toho už zpracováváme vratku ve výši ${money(pending)}.` : `${money(pending)} of this refund is already in progress.`) : "";
-    return summary + styledParagraph(escapeEmailHtml([refund, progress].filter(Boolean).join(" ")));
+    const routing = data.refundRouting;
+    const ending = routing?.destinationEnding;
+    const original = routing?.originalEndings ?? [];
+    const source = original.length === 1 && original[0] !== ending
+      ? (cs ? `Původní platba přišla z účtu končícího na ${original[0]}.`
+        : `The original payment came from the account ending in ${original[0]}.`)
+      : "";
+    const account = ending
+      ? routing?.state === "in_progress"
+        ? (cs ? `Probíhající vratka směřuje na účet končící na ${ending}.`
+          : `The pending refund is going to the account ending in ${ending}.`)
+        : (cs ? `Vratku plánujeme na účet původní platby končící na ${ending}.`
+          : `We plan to refund the original payment account ending in ${ending}.`)
+      : routing ? (cs ? "Účet pro vratku ještě ověříme." : "We will check the refund account.") : "";
+    const contact = routing
+      ? (cs ? "Pokud potřebujete účet upřesnit, kontaktujte pořadatele."
+        : "Contact the organizer if you need to clarify the refund account.")
+      : "";
+    return summary + styledParagraph(escapeEmailHtml(
+      [refund, progress, source, account, contact].filter(Boolean).join(" "),
+    ));
   }
   if (balance === 0) return summary + styledParagraph(cs ? "Vše je vyrovnáno." : "There is no balance due.");
   if (data.invoiceReview) {

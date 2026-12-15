@@ -30,7 +30,7 @@ BEGIN
   from_instant:=p_from::timestamp AT TIME ZONE (chosen.rules->>'timezone');
 
   WITH scoped_occasions AS MATERIALIZED (
-    SELECT oc.id,oc.start_time,chosen.rules->>'scope' IN ('unit','occasion')
+    SELECT oc.id,oc.start_time,oc.features,chosen.rules->>'scope' IN ('unit','occasion')
       AND (public.cancellation_assignment_at_internal(p_unit,oc.id,NULL,p_at,NULL)).id=chosen.id
       AS includes_orders_without_form
     FROM public.occasions oc
@@ -40,7 +40,7 @@ BEGIN
     SELECT f.id,f.occasion FROM public.forms f JOIN scoped_occasions oc ON oc.id=f.occasion
     WHERE (public.resolve_cancellation_policy_internal(p_unit,f.id,p_at)).id=chosen.id
   ), scoped_orders AS MATERIALIZED (
-    SELECT o.id,o.state,o.email_payment_version,o.price,o.currency_code,oc.start_time,
+    SELECT o.id,o.state,o.email_payment_version,o.price,o.currency_code,o.data,oc.features,oc.start_time,
       o.state IN ('ordered','paid','sent')
         AND NOT EXISTS (SELECT 1 FROM eshop.cancellation_contracts c WHERE c.order_id=o.id)
         AND NOT EXISTS (SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id)
@@ -61,7 +61,7 @@ BEGIN
         OR o.currency_code IS NULL OR o.currency_code NOT IN ('CZK','EUR')
         OR line_stats.count=0 OR line_stats.incomplete
         OR line_stats.net IS DISTINCT FROM o.price AS needs_review,
-      line_stats.lines
+      public.cancellation_capture_onsite_internal(line_stats.lines,o.data,o.features) AS lines
     FROM scoped_orders o
     CROSS JOIN LATERAL (
       SELECT count(*) AS count,
