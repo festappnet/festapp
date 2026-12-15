@@ -17,11 +17,11 @@ portal.
 
 ## One platform, connected products
 
-![Festapp connects ticketing and registration, branded event apps, and email services including Festapp Pošta](docs/images/readme/festapp-platform.svg)
+![Festapp connects ticketing and registration, branded event apps, and email services including Festapp Mail](docs/images/readme/festapp-platform.svg)
 
 Each organization configures its branding and features on the shared platform.
 Email services include automatic messages for sign-in, orders and tickets,
-plus personal and shared mailboxes in [Festapp Pošta](apps/webmail/README.md).
+plus personal and shared mailboxes in [Festapp Mail](apps/webmail/README.md).
 
 ## Ticketing for organizers
 
