@@ -32,6 +32,32 @@ abstract final class CancellationStrings {
     }
   }
 
+  static String places(BuildContext context, int count) {
+    final cs = Localizations.localeOf(context).languageCode == 'cs';
+    final unit = switch (count) {
+      1 => cs ? 'místo' : 'place',
+      >= 2 && <= 4 when cs => 'místa',
+      _ => cs ? 'míst' : 'places',
+    };
+    return '$count $unit';
+  }
+
+  static String timing(BuildContext context, int days) {
+    final cs = Localizations.localeOf(context).languageCode == 'cs';
+    if (days == 0) return cs ? 'V den zahájení' : 'On the start date';
+    final count = days.abs();
+    if (!cs) {
+      final unit = count == 1 ? 'day' : 'days';
+      return '$count $unit ${days < 0 ? 'after' : 'before'} start';
+    }
+    final unit = count == 1
+        ? 'den'
+        : count < 5
+        ? 'dny'
+        : 'dní';
+    return '$count $unit ${days < 0 ? 'po začátku' : 'do začátku'}';
+  }
+
   static const _copy = <String, (String, String)>{
     'unitSource': ('Pořadatel', 'Organizer'),
     'eventSource': ('Akce', 'Event'),
@@ -443,9 +469,58 @@ abstract final class CancellationStrings {
     'paid': ('Přijaté platby', 'Payments received'),
     'number': ('Zadejte platné číslo.', 'Enter a valid number.'),
     'required': ('Vyplňte toto pole.', 'Complete this field.'),
+    'grossRate': (' % z ceny před slevami', '% of the price before discounts'),
+    'netRate': (' % z ceny po slevách', '% of the discounted price'),
+    'ticketRate': ('za osobu', 'per person'),
+    'orderRate': ('za objednávku', 'per order'),
+    'noBaseFee': ('Základní poplatek je nulový', 'No base fee'),
+    'withSurcharge': ('plus příplatek', 'plus surcharge'),
+    'policyVersion': ('Verze storno podmínek', 'Cancellation policy version'),
+    'previousFee': ('Dříve potvrzený poplatek', 'Previously confirmed fee'),
+    'policyRate': ('Podle podmínek', 'Policy rate'),
+    'notifyCustomer': (
+      'Po stornu se odešle e-mail, je-li uvedena adresa.',
+      'An email is sent after cancellation if an address is available.',
+    ),
+    'wholeBooking': ('Celá objednávka', 'Entire order'),
+    'selectedPlaces': ('Částečné storno', 'Partial cancellation'),
+    'cancelBooking': ('Stornovat objednávku', 'Cancel order'),
+    'cancelPlaces': ('Stornovat vybraná místa', 'Cancel selected places'),
+    'calculating': ('Počítám vypořádání…', 'Calculating settlement…'),
+    'stalePreview': (
+      'Údaje se změnily. Před potvrzením zobrazte nový návrh.',
+      'Details changed. Calculate a new preview before confirming.',
+    ),
+    'resetAmount': ('Obnovit výpočet', 'Restore calculation'),
+    'customAmount': ('Ruční úprava', 'Manual adjustment'),
+    'adjustField': ('Co chcete upravit?', 'What would you like to adjust?'),
+    'adjustBalance': ('Výsledná částka', 'Final amount'),
+    'amountHelp': (
+      'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',
+      'Enter a negative amount for a refund or a positive amount for a payment due.',
+    ),
+    'deferHelp': (
+      'Uložením k posouzení zůstane objednávka v platnosti. Při stornu se částka dořeší později.',
+      'Saving for review keeps the booking active. If you cancel now, settlement follows later.',
+    ),
+    'reviewAllocation': (
+      'Zkontrolujte přiřazení plateb a vratek.',
+      'Review payment and refund allocations.',
+    ),
+    'reviewExternal': (
+      'Platby mimo rezervaci vyžadují kontrolu.',
+      'External payments need review.',
+    ),
+    'revisionRecalculate': (
+      'Přepočítat poplatek podle podmínek',
+      'Recalculate the fee under the policy',
+    ),
+    'refundHelp': (
+      'Potvrzením se peníze neodešlou. Vratku vyřídíte samostatně.',
+      'Confirmation does not send money. Process the refund separately.',
+    ),
     'settlement': ('Vypořádání storna', 'Cancellation settlement'),
     'check': ('Zobrazit návrh', 'Calculate preview'),
-    'confirm': ('Potvrdit storno', 'Confirm cancellation'),
     'defer': ('Stornovat, částku doplnit později', 'Cancel and settle later'),
     'effectiveAt': (
       'Datum a čas účinku storna',
@@ -476,10 +551,6 @@ abstract final class CancellationStrings {
     'rate': ('Použitý kurz', 'Exchange rate'),
     'adjust': ('Upravit vypořádání', 'Adjust settlement'),
     'fee': ('Storno poplatek', 'Cancellation fee'),
-    'balanceEdit': (
-      'Saldo (kladně doplatek, záporně vratka)',
-      'Balance (positive to collect, negative to refund)',
-    ),
     'note': ('Poznámka (volitelná)', 'Note (optional)'),
     'proposal': ('Původní návrh', 'Original proposal'),
     'confirmed': ('Potvrzená částka', 'Confirmed amount'),
@@ -504,11 +575,11 @@ abstract final class CancellationStrings {
     'surchargeEvidence': ('Podklad k příplatku', 'Surcharge evidence'),
     'email': ('Náhled sdělení zákazníkovi', 'Customer message preview'),
     'emailCancelled': (
-      'Rezervace byla stornována.',
+      'Objednávka byla stornována.',
       'The booking was cancelled.',
     ),
     'emailPartial': (
-      'Zbývající rezervace platí.',
+      'Ostatní místa zůstávají v platnosti.',
       'The rest of the booking remains valid.',
     ),
     'emailNoAccount': (
