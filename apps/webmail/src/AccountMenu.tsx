@@ -5,8 +5,9 @@ import { LanguagePicker } from './LanguagePicker';
 import { ChangeMailAppearance, MailAppearance } from './mailAppearance';
 import { m } from './paraglide/messages.js';
 
-export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }: {
+export function AccountMenu({ profile, organization, appOrigin, inApp, signOut, offlineImages, changeOfflineImages }: {
   profile?: AccountProfile | null; organization?: string; appOrigin?: string; inApp?: boolean; signOut: () => void;
+  offlineImages?: boolean; changeOfflineImages?: (enabled: boolean) => void;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
@@ -58,6 +59,10 @@ export function AccountMenu({ profile, organization, appOrigin, inApp, signOut }
             </label>)}
           </div>
         </fieldset>
+        {offlineImages !== undefined && changeOfflineImages && <label className="check account-action">
+          <input type="checkbox" checked={offlineImages} onChange={(event) => changeOfflineImages(event.target.checked)} />
+          {m.mobileOfflineImages()}
+        </label>}
         <button className="quiet account-action" type="button" onClick={signOut}>{inApp ? m.mobileCloseMail() : m.signOut()}</button>
       </div>
     </div>

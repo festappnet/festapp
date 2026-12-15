@@ -13,6 +13,21 @@ const keys = {
   unavailable: 'mobileSessionUnavailable',
   downloadFailed: 'downloadFailed',
   openLinkFailed: 'mobileOpenLinkFailed',
+  offlineImages: 'mobileOfflineImages',
+  offlineEmpty: 'mobileOfflineEmpty',
+  offlineScope: 'mobileOfflineScope',
+  noResults: 'noMatchingMessages',
+  search: 'search',
+  allMailboxes: 'allMailboxes',
+  allFolders: 'mobileAllFolders',
+  noSubject: 'noSubject',
+  inbox: 'folderInbox',
+  sent: 'folderSent',
+  drafts: 'folderDrafts',
+  spam: 'folderSpam',
+  archive: 'folderArchive',
+  trash: 'folderTrash',
+  outbox: 'folderOutbox',
 };
 const literal = (value) => JSON.stringify(value).replaceAll('$', '\\$');
 const entries = ['cs', 'en'].flatMap((locale) => {
