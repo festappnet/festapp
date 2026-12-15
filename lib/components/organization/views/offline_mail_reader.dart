@@ -37,6 +37,7 @@ class OfflineMailReaderState extends State<OfflineMailReader> {
   List<String> _folders = [];
   String? _box, _folder;
   MailRow? _selected;
+  bool? _offlineImages;
   double _position = 0;
   Map<String, String> get copy => widget.copy;
 
@@ -55,9 +56,11 @@ class OfflineMailReaderState extends State<OfflineMailReader> {
     try {
       final boxes = await widget.mail.boxes();
       final folders = await widget.mail.folders();
+      final offlineImages = await widget.mail.imagesEnabled();
       if (!mounted) return;
       _boxes = boxes;
       _folders = folders;
+      _offlineImages = offlineImages;
       await _load(reset: true);
       if (mounted && widget.mailboxId != null && widget.messageId != null) {
         await _open(widget.mailboxId!, widget.messageId!);
@@ -161,6 +164,19 @@ class OfflineMailReaderState extends State<OfflineMailReader> {
     _ => folder.toString(),
   };
 
+  Future<void> _changeOfflineImages(bool enabled) async {
+    try {
+      await widget.mail.setImages(enabled);
+      final current = await widget.mail.imagesEnabled();
+      if (mounted) setState(() => _offlineImages = current);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(copy['unavailable']!)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -177,6 +193,17 @@ class OfflineMailReaderState extends State<OfflineMailReader> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
+          if (_offlineImages case final enabled?)
+            PopupMenuButton<bool>(
+              onSelected: _changeOfflineImages,
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(
+                  checked: enabled,
+                  value: !enabled,
+                  child: Text(copy['offlineImages']!),
+                ),
+              ],
+            ),
         ],
       ),
       Expanded(child: _selected == null ? _list() : _reader(_selected!)),

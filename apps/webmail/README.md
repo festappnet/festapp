@@ -84,7 +84,7 @@ Při otevření Pošty s připojením začne aplikace průběžně ukládat nejn
 
 Bez internetu otevřete **Poštu** ze stejné nabídky účtu i po novém spuštění aplikace, pokud Festapp stále může použít dříve ověřený účet a Pošta má uložená data. Proužek **Offline** ukazuje stav připojení. V telefonu lze číst a hledat v uložených zprávách podle odesílatele, příjemce, předmětu i obsahu a omezit výsledky na konkrétní schránku nebo složku. Odesílání a změny ve schránce vyžadují připojení.
 
-Volba **Ukládat vložené obrázky pro čtení offline** v nabídce účtu řídí stahování obrázků vložených do zpráv. Vložené obrázky mohou zabrat dohromady až 128 MiB na účet. Vypnutí volby odstraní místní obrázky, uložený text lze dál číst. Pošta ukládá data do soukromého úložiště aplikace pro daný účet a při odhlášení je odstraní.
+Volba **Ukládat vložené obrázky pro čtení offline** v nabídce účtu a v nabídce offline Pošty řídí stahování obrázků vložených do zpráv. Vložené obrázky mohou zabrat dohromady až 128 MiB na účet. Vypnutí volby odstraní místní obrázky, uložený text lze dál číst. Pošta ukládá data do soukromého úložiště aplikace pro daný účet a při odhlášení je odstraní.
 
 ## Import z Google Workspace
 
