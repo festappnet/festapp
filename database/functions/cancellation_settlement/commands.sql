@@ -49,7 +49,7 @@ BEGIN
  IF p_command_id IS NULL OR p_fingerprint IS NULL THEN RAISE invalid_parameter_value; END IF;
  PERFORM public.lock_customer_order_change_internal(p_order);
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN RAISE insufficient_privilege; END IF;
- IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate'])
+ IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'])
   AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  request:=jsonb_build_object('order',p_order,'case',p_case,'preview',p_fingerprint,'input',p_input);
  SELECT * INTO saved FROM eshop.cancellation_revisions WHERE command_id=p_command_id;
@@ -179,7 +179,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN
   RAISE insufficient_privilege;
  END IF;
- IF p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate'] AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN
+ IF p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'] AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN
   RAISE insufficient_privilege;
  END IF;
  preview:=public.preview_cancellation_internal(p_order,p_input);

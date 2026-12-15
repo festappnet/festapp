@@ -62,7 +62,6 @@ class CancellationDialog extends StatefulWidget {
 
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
-  final _emailHeading = GlobalKey();
   CancellationData? _emailMessage;
   final _adjustments = ExpansibleController();
   final _amount = TextEditingController();
@@ -84,6 +83,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
       'other',
   ];
   DateTime _effective = DateTime.now();
+  DateTime? _refundDueOn;
+  bool _refundDueEdited = false;
   String _adjust = 'balance';
   bool _amountEdited = false;
   String _surchargeCurrency = 'CZK';
@@ -147,6 +148,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
     super.initState();
     if (widget.reviewDraft case final input?) {
       _effective = DateTime.parse(input['effectiveAt'] as String).toLocal();
+      _refundDueEdited = input.containsKey('refundDueOn');
+      _refundDueOn = DateTime.tryParse(input['refundDueOn']?.toString() ?? '');
       final reason = input['reason'] as String?;
       if (reason != null && _reasons.contains(reason)) _reason = reason;
       _allocationConfirmed = input['allocationConfirmed'] == true;
@@ -248,6 +251,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
         'allocationEvidence': _allocationEvidence.text.trim(),
       if (_allocationConfirmed) 'allocationConfirmed': true,
       if (_amountEdited) _adjust: _wire(_amount),
+      if (_refundDueEdited)
+        'refundDueOn': _refundDueOn?.toIso8601String().split('T').first,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       if (_recalculate) 'recalculate': true,
       if (_canAdjust && _editingFx) 'manualFxRate': _wire(_manualFxRate),
@@ -438,7 +443,62 @@ class _CancellationDialogState extends State<CancellationDialog> {
       time.hour,
       time.minute,
     );
+    if (_refundDueEdited) _refundDueOn = null;
     _edit();
+  }
+
+  Future<void> _pickRefundDate(DateTime current, DateTime first) async {
+    final date = await showDatePicker(
+      context: context,
+      helpText: t('refundDueOn'),
+      initialDate: current,
+      firstDate: first,
+      lastDate: DateTime(9999, 12, 31),
+    );
+    if (!mounted || date == null || date == current) return;
+    _refundDueEdited = true;
+    _refundDueOn = date;
+    _edit();
+    await _calculate(refreshRate: false);
+  }
+
+  Widget _refundDate(CancellationData preview) {
+    final current = DateTime.tryParse(preview['dueOn']?.toString() ?? '');
+    final first = DateTime.tryParse(preview['effectiveDay']?.toString() ?? '');
+    if (current == null || first == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(t('refundDueOn')),
+          if (_canAdjust)
+            OutlinedButton.icon(
+              key: const ValueKey('cancellation-refund-date'),
+              onPressed: _busy ? null : () => _pickRefundDate(current, first),
+              icon: const Icon(Icons.calendar_today_outlined, size: 18),
+              label: Text(_date(current)),
+            )
+          else
+            Text(_date(current)),
+          if (_canAdjust && preview['refundDueOnOverride'] != null)
+            TextButton(
+              key: const ValueKey('cancellation-refund-date-reset'),
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      _refundDueEdited = true;
+                      _refundDueOn = null;
+                      _edit();
+                      await _calculate(refreshRate: false);
+                    },
+              child: Text(t('refundDateDefault')),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _label(String key, String value) => Padding(
@@ -639,6 +699,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
               _exchangeRate(preview),
             if (!_stale && preview != null) ...[
               _breakdown(preview),
+              if (balance != null && balance < 0) _refundDate(preview),
               if (balance == null && widget.caseId == null) ...[
                 const SizedBox(height: 8),
                 Text(t('deferHelp')),
@@ -1184,37 +1245,59 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
-  void _scrollToEmail() {
-    final heading = _emailHeading.currentContext;
-    if (heading == null) return;
-    Scrollable.ensureVisible(
-      heading,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
+  Future<void> _reviewAndConfirm(String confirmLabel) async {
+    final preview = _preview;
+    if (_busy || _stale || preview == null) return;
+    final message = _emailMessage;
+    final hasRecipient = message != null && message['skipped'] != true;
+    final outcome = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AppAlertDialog(
+        title: Text(t(hasRecipient ? 'email' : 'reviewCancellation')),
+        onClose: () => Navigator.pop(dialog),
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        content: SizedBox(width: 640, child: _email(preview, message)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(t('back')),
+          ),
+          if (message == null)
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(t('retryEmail')),
+            )
+          else
+            FilledButton(
+              key: const ValueKey('cancellation-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(t(hasRecipient ? 'confirmSendEmail' : confirmLabel)),
+            ),
+        ],
+      ),
     );
+    if (!mounted || outcome == null) return;
+    if (outcome) {
+      await _confirm();
+    } else {
+      await _calculate(refreshRate: false);
+    }
   }
 
-  Widget _email(CancellationData preview) {
-    final message = _emailMessage;
+  Widget _email(CancellationData preview, CancellationData? message) {
     final theme = Theme.of(context);
     return Column(
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Text(
-          t('email'),
-          key: _emailHeading,
-          style: theme.textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        if (message == null) ...[
-          Text(t('emailUnavailable')),
-          TextButton(
-            onPressed: _busy ? null : () => _calculate(refreshRate: false),
-            child: Text(t('retryEmail')),
-          ),
-        ] else if (message['skipped'] == true)
+        if (preview['status'] != 'calculated') ...[
+          Text(t('deferHelp'), style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+        ],
+        if (message == null)
+          Text(t('emailUnavailable'))
+        else if (message['skipped'] == true)
           Text(t('emailMissingRecipient'))
         else ...[
           if (message['pendingReference'] == true)
@@ -1281,9 +1364,20 @@ class _CancellationDialogState extends State<CancellationDialog> {
         )
       else
         FilledButton(
-          key: const ValueKey('cancellation-confirm'),
-          onPressed: _busy || (fallback && !_acceptFallback) ? null : _confirm,
-          child: Text(t(confirmLabel), textAlign: TextAlign.center),
+          key: const ValueKey('cancellation-email-review'),
+          onPressed: _busy || (fallback && !_acceptFallback)
+              ? null
+              : () => _reviewAndConfirm(confirmLabel),
+          child: Text(
+            t(
+              preview['status'] != 'calculated'
+                  ? confirmLabel
+                  : _emailMessage?['skipped'] == true
+                  ? 'reviewCancellation'
+                  : 'continueToEmail',
+            ),
+            textAlign: TextAlign.center,
+          ),
         ),
     ];
     return PopScope(
@@ -1383,26 +1477,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   ),
                 _summary(preview),
                 if (preview != null) ...[
-                  if (!_stale)
-                    Tooltip(
-                      message: t('jumpToEmail'),
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(t('notifyCustomer')),
-                        trailing: const Icon(Icons.arrow_downward),
-                        onTap: _scrollToEmail,
-                      ),
-                    ),
                   if (_canAdjust) _editMoney(preview),
-                  if (!_stale) ...[
-                    _email(preview),
-                    if (widget.caseId == null &&
-                        preview['status'] != 'calculated')
-                      OutlinedButton(
-                        onPressed: _busy ? null : _saveReview,
-                        child: Text(t('saveReview')),
-                      ),
-                  ],
+                  if (!_stale &&
+                      widget.caseId == null &&
+                      preview['status'] != 'calculated')
+                    OutlinedButton(
+                      onPressed: _busy ? null : _saveReview,
+                      child: Text(t('saveReview')),
+                    ),
                 ],
                 if (inlineActions) AppDialogActions(actions: actions),
               ],

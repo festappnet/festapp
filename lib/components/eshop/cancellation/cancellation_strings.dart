@@ -575,11 +575,11 @@ abstract final class CancellationStrings {
     'difference': ('Rozdíl', 'Balance'),
     'previousFee': ('Dříve potvrzený poplatek', 'Previously confirmed fee'),
     'policyRate': ('Podle podmínek', 'Policy rate'),
-    'jumpToEmail': ('Přejít na náhled e-mailu', 'Go to email preview'),
-    'notifyCustomer': (
-      'Po potvrzení zařadíme e-mail k odeslání, pokud má objednávka platnou e-mailovou adresu.',
-      'After confirmation, the email will be queued if the order has a valid email address.',
-    ),
+    'continueToEmail': ('Pokračovat k e-mailu', 'Continue to email'),
+    'reviewCancellation': ('Zkontrolovat storno', 'Review cancellation'),
+    'confirmSendEmail': ('Potvrdit a odeslat e-mail', 'Confirm and send email'),
+    'refundDueOn': ('Plánovaný termín vratky', 'Planned refund date'),
+    'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
     'wholeBooking': ('Celá objednávka', 'Entire order'),
     'selectedPlaces': ('Částečné storno', 'Partial cancellation'),
     'cancelBooking': ('Stornovat objednávku', 'Cancel order'),
@@ -683,8 +683,8 @@ abstract final class CancellationStrings {
     'surchargeEvidence': ('Podklad k příplatku', 'Surcharge evidence'),
     'email': ('Náhled e-mailu zákazníkovi', 'Customer email preview'),
     'emailUnavailable': (
-      'Náhled e-mailu se nepodařilo načíst. Po potvrzení se e-mail přesto zařadí k odeslání, pokud má objednávka platnou adresu.',
-      'The preview could not be loaded. Confirming still queues the email if the order has a valid address.',
+      'Náhled e-mailu se nepodařilo načíst. Před potvrzením jej zkuste načíst znovu.',
+      'The email preview could not be loaded. Retry the preview before confirming.',
     ),
     'retryEmail': ('Načíst náhled znovu', 'Retry preview'),
     'emailMissingRecipient': (

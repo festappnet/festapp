@@ -314,7 +314,9 @@ class _LocalSettlement extends CancellationApi {
       'pending': 0,
       'availableRefund': 0,
       'automaticAllocation': true,
-      'dueOn': '2027-01-03',
+      'effectiveDay': '2026-12-15',
+      'dueOn': input['refundDueOn'] ?? '2027-01-03',
+      'refundDueOnOverride': input['refundDueOn'],
       if (manualRate != null)
         'fx': {
           'mode': 'manual',
@@ -350,7 +352,9 @@ class _LocalSettlement extends CancellationApi {
       'from': 'organizer@example.invalid',
       'to': 'customer@example.invalid',
       'subject': 'Booking cancellation $fingerprint',
-      'html': '<p>Active template $fingerprint</p>',
+      'html':
+          "<p>Active template $fingerprint</p>"
+          "${input['refundDueOn'] == null ? '' : "<p>Refund due ${input['refundDueOn']}</p>"}",
       'pendingReference': !requiresReview && input['balance'] != '0',
     };
   }
@@ -385,6 +389,11 @@ class _LocalSettlement extends CancellationApi {
 }
 
 Finder _settlement(String name) => find.byKey(ValueKey('cancellation-$name'));
+
+Future<void> _confirmSettlement(WidgetTester tester) async {
+  await _tap(tester, _settlement('email-review'));
+  await _tap(tester, _settlement('confirm'));
+}
 
 Future<void> _openSettlement(
   WidgetTester tester,
@@ -510,7 +519,7 @@ void main() {
       expect(num.parse(amount()), 4500);
       expect(_settlement('check'), findsNothing);
       expect(api.previews, 1);
-      await _tap(tester, _settlement('confirm'));
+      await _confirmSettlement(tester);
       expect(api.confirmed?.containsKey('balance'), isFalse);
       expect(api.confirmed?.containsKey('fee'), isFalse);
       expect(api.fingerprint, 'preview-1');
@@ -533,7 +542,7 @@ void main() {
       await _tap(tester, _settlement('reset'));
       expect(tester.widget<TextFormField>(amount).controller!.text, '-500');
       expect(_settlement('reset'), findsNothing);
-      await _tap(tester, _settlement('confirm'));
+      await _confirmSettlement(tester);
       expect(api.confirmed?.containsKey('balance'), isFalse);
       expect(api.fingerprint, 'preview-3');
     },
@@ -555,6 +564,8 @@ void main() {
       );
 
       expect(_settlement('breakdown'), findsOneWidget);
+      expect(find.byType(EmailReceivedMessage), findsNothing);
+      await _tap(tester, _settlement('email-review'));
       final email = tester.widget<EmailReceivedMessage>(
         find.byType(EmailReceivedMessage),
       );
@@ -566,8 +577,10 @@ void main() {
         '<p>Active template preview-1</p>',
       );
       expect(api.emailInputs.single['tickets'], [4]);
-      await _tap(tester, find.byTooltip('Go to email preview'));
       expect(find.text('Customer email preview').hitTestable(), findsOneWidget);
+      expect(api.confirmed, isNull);
+      await _tap(tester, find.widgetWithText(TextButton, 'Back'));
+      expect(find.byType(EmailReceivedMessage), findsNothing);
       await _tap(tester, find.text('Adjust settlement'));
       final amount = _settlement('amount');
       expect(
@@ -580,12 +593,12 @@ void main() {
       await _tap(tester, find.text('Adjust settlement'));
       await _tap(tester, _settlement('check'));
       expect(find.text('Enter a valid number.'), findsOneWidget);
-      expect(_settlement('confirm'), findsNothing);
+      expect(_settlement('email-review'), findsNothing);
       await tester.ensureVisible(amount);
       await tester.enterText(amount, '0');
       await tester.pumpAndSettle();
       expect(find.byType(EmailReceivedMessage), findsNothing);
-      expect(_settlement('confirm'), findsNothing);
+      expect(_settlement('email-review'), findsNothing);
       expect(
         find.descendant(of: result, matching: find.text('4500 CZK')),
         findsNothing,
@@ -597,6 +610,7 @@ void main() {
         findsOneWidget,
       );
       expect(api.emailInputs.last['balance'], '0');
+      await _tap(tester, _settlement('email-review'));
       expect(
         tester
             .widget<EmailReceivedMessage>(find.byType(EmailReceivedMessage))
@@ -618,13 +632,14 @@ void main() {
     (tester) async {
       final api = _LocalSettlement(useFallback: true, skipEmail: true);
       await _openSettlement(tester, api, width: 1000, scale: 1);
-      final confirm = _settlement('confirm');
+      final review = _settlement('email-review');
       expect(find.byType(EmailReceivedMessage), findsNothing);
-      expect(find.textContaining('No email will be sent'), findsOneWidget);
-      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      expect(tester.widget<FilledButton>(review).onPressed, isNull);
       expect(find.textContaining('12/14/2026'), findsWidgets);
       await _tap(tester, find.byType(CheckboxListTile));
-      await _tap(tester, confirm);
+      await _tap(tester, review);
+      expect(find.textContaining('No email will be sent'), findsOneWidget);
+      await _tap(tester, _settlement('confirm'));
       expect(api.confirmed?['acceptFallback'], true);
       expect(find.textContaining('Share the payment details'), findsOneWidget);
       expect(api.fingerprint, 'preview-2');
@@ -642,7 +657,7 @@ void main() {
       await tester.ensureVisible(input);
       await tester.enterText(input, '20,0');
       await tester.pumpAndSettle();
-      expect(_settlement('confirm'), findsNothing);
+      expect(_settlement('email-review'), findsNothing);
       await _tap(tester, _settlement('check'));
       final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
       expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
@@ -650,12 +665,42 @@ void main() {
       expect(api.emailInputs.last['fingerprint'], 'preview-3');
       expect(api.emailInputs.length, 2);
       expect(find.byType(CheckboxListTile), findsNothing);
-      await _tap(tester, _settlement('confirm'));
+      await _confirmSettlement(tester);
       expect(api.confirmed?['manualFxRate'], '20.0');
       expect(api.confirmed?.containsKey('balance'), isFalse);
       expect(api.confirmed?.containsKey('fee'), isFalse);
       expect(api.confirmed?.containsKey('acceptFallback'), isFalse);
       expect(api.fingerprint, 'preview-3');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'refund date is editable and confirmation uses the email preview date',
+    (tester) async {
+      final api = _LocalSettlement(paid: 5000);
+      await _openSettlement(tester, api, width: 900, scale: 1);
+      await _tap(tester, _settlement('refund-date'));
+      await _tap(tester, find.text('8'));
+      await _tap(tester, find.widgetWithText(TextButton, 'OK'));
+      expect(api.emailInputs.last['refundDueOn'], '2027-01-08');
+      await _tap(tester, _settlement('refund-date-reset'));
+      expect(api.emailInputs.last.containsKey('refundDueOn'), isTrue);
+      expect(api.emailInputs.last['refundDueOn'], isNull);
+      await _tap(tester, _settlement('refund-date'));
+      await _tap(tester, find.text('9'));
+      await _tap(tester, find.widgetWithText(TextButton, 'OK'));
+      await _tap(tester, _settlement('email-review'));
+      expect(
+        tester
+            .widget<EmailReceivedMessage>(find.byType(EmailReceivedMessage))
+            .html,
+        contains('Refund due 2027-01-09'),
+      );
+      expect(api.confirmed, isNull);
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['refundDueOn'], '2027-01-09');
+      expect(api.fingerprint, api.emailInputs.last['fingerprint']);
       expect(tester.takeException(), isNull);
     },
   );

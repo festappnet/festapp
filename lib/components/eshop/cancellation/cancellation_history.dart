@@ -168,6 +168,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
                   '${t('proposal')} ${_money(revision['proposal'], currency)}',
                 if (revision['fx'] case final Map fx when fx['rate'] != null)
                   '${t(fx['mode'] == 'manual' ? 'manualFx' : 'rate')} ${fx['units']} EUR = ${_money(fx['rate'], 'CZK')}',
+                if (revision['refundDueOn'] case final String date)
+                  "${t('refundDueOn')} · ${DateFormat.yMd(locale).format(DateTime.parse(date))}",
                 if (revision['note'] != null) revision['note'].toString(),
               ].join('\n'),
             ),

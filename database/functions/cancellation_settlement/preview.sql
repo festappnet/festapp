@@ -64,6 +64,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
  manual_fx jsonb; manual_rate text;
+ v_effective_day date; v_due_on date; v_refund_due_override date;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -199,6 +200,27 @@ BEGIN
   END IF;
  END IF;
  IF v_status<>'calculated' THEN fee:=NULL; balance:=NULL; END IF;
+ v_effective_day:=(effective AT TIME ZONE (rules->>'timezone'))::date;
+ IF p_input ? 'refundDueOn' THEN
+  IF public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  IF p_input->'refundDueOn'<>'null'::jsonb THEN
+   IF coalesce(p_input->>'refundDueOn','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+   BEGIN
+    v_refund_due_override:=(p_input->>'refundDueOn')::date;
+   EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID';
+   END;
+   IF v_refund_due_override<v_effective_day THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+  END IF;
+ ELSIF balance<0 THEN
+  v_refund_due_override:=(prior.calculation->>'refundDueOnOverride')::date;
+ END IF;
+ IF balance IS NULL OR balance>=0 THEN v_refund_due_override:=NULL; END IF;
+ v_due_on:=coalesce(v_refund_due_override,v_effective_day+
+   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14));
+
  -- Keep the confirmed settlement and the outstanding billing-document work
  -- distinct. The sale may already have an externally issued payment demand.
  invoice_review:=coalesce(o.data ?| ARRAY['fakturoid_invoice_id','invoice_id'],false)
@@ -209,8 +231,7 @@ BEGIN
  END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
-  'dueOn',(effective AT TIME ZONE (rules->>'timezone'))::date+
-   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14),
+  'dueOn',v_due_on,'effectiveDay',v_effective_day,'refundDueOnOverride',v_refund_due_override,
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
@@ -305,6 +326,7 @@ BEGIN
       'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',r.revision,'actor',r.author,'at',r.created_at,
          'proposal',r.calculation->'balance','status',r.calculation->'status','note',r.note,
          'currency',r.calculation->'currency','fee',r.confirmed_fee,'balance',r.confirmed_balance,
+         'refundDueOn',CASE WHEN r.confirmed_balance<0 THEN r.calculation->'dueOn' END,
          'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
            'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
          'payment',i.details) ORDER BY r.revision)

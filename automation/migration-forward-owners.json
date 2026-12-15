@@ -3279,8 +3279,8 @@
       ],
       "selectors": {
         "cancellation_settlement/instructions.sql": ["cancellation_creditor_internal", "issue_cancellation_payment_internal"],
-        "cancellation_settlement/preview.sql": ["preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement"]
+        "cancellation_settlement/preview.sql": ["preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement", "get_cancellation_context"],
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
       },
       "privilegeSelectors": {
         "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],

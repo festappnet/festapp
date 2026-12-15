@@ -247,6 +247,7 @@ DO $$
 DECLARE fixture jsonb:=pg_temp.payment_fixture(); v_order bigint:=(fixture->>'order')::bigint;
  v_payment bigint:=(fixture->>'payment')::bigint; v_bank bigint:=(fixture->>'bank')::bigint;
  v_unit bigint; v_transaction bigint; v_case uuid:=gen_random_uuid(); preview jsonb; input jsonb; live jsonb;
+ custom_date date; default_date date; default_fingerprint text;
 BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
  UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
@@ -267,11 +268,35 @@ BEGIN
  preview:=public.preview_cancellation_settlement(v_order,input);
  ASSERT preview->>'currency'='EUR' AND preview->>'collectionCurrency'='EUR'
    AND (preview->>'confirmedBalance')::numeric=-300 AND preview->>'fx' IS NULL,preview::text;
+ default_date:=(preview->>'dueOn')::date;
+ default_fingerprint:=preview->>'fingerprint';
+ custom_date:=default_date-4;
+ BEGIN
+  PERFORM public.preview_cancellation_settlement(v_order,input||'{"refundDueOn":"2000-01-01"}');
+  ASSERT false,'A date before the effective day should fail';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='CANCELLATION_REFUND_DATE_INVALID',SQLERRM;
+ END;
+ BEGIN
+  PERFORM public.preview_cancellation_settlement(v_order,input||'{"refundDueOn":"2027-02-30"}');
+  ASSERT false,'An invalid calendar date should fail';
+ EXCEPTION WHEN invalid_parameter_value THEN
+  ASSERT SQLERRM='CANCELLATION_REFUND_DATE_INVALID',SQLERRM;
+ END;
+ input:=input||jsonb_build_object('refundDueOn',custom_date);
+ preview:=public.preview_cancellation_settlement(v_order,input);
+ ASSERT (preview->>'dueOn')::date=custom_date AND
+   (preview#>>'{emailSnapshot,dueOn}')::date=custom_date AND
+   preview->>'fingerprint'<>default_fingerprint,preview::text;
  PERFORM public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
+ ASSERT (public.get_cancellation_context(v_order)#>>'{cases,0,revisions,0,refundDueOn}')::date=custom_date;
+ ASSERT (public.preview_cancellation_settlement(v_order,'{}',v_case)->>'dueOn')::date=custom_date;
+ ASSERT (public.preview_cancellation_settlement(v_order,'{"refundDueOn":null}',v_case)->>'dueOn')::date=default_date;
  RESET ROLE;
  live:=public.cancellation_case_balance_internal(v_case);
  ASSERT live->>'currency'='EUR' AND (live->>'sourceRefundAmount')::numeric=300,live::text;
  ASSERT (SELECT data#>>'{cancellationSettlement,currency}'='EUR'
-   AND (data#>>'{cancellationSettlement,balance}')::numeric=-300 FROM public.email_messages
+   AND (data#>>'{cancellationSettlement,balance}')::numeric=-300
+   AND (data#>>'{cancellationSettlement,dueOn}')::date=custom_date FROM public.email_messages
    WHERE order_id=v_order AND message_kind='order_storno');
 END $$;

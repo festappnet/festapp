@@ -58,6 +58,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
  manual_fx jsonb; manual_rate text;
+ v_effective_day date; v_due_on date; v_refund_due_override date;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -193,6 +194,27 @@ BEGIN
   END IF;
  END IF;
  IF v_status<>'calculated' THEN fee:=NULL; balance:=NULL; END IF;
+ v_effective_day:=(effective AT TIME ZONE (rules->>'timezone'))::date;
+ IF p_input ? 'refundDueOn' THEN
+  IF public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  IF p_input->'refundDueOn'<>'null'::jsonb THEN
+   IF coalesce(p_input->>'refundDueOn','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+   BEGIN
+    v_refund_due_override:=(p_input->>'refundDueOn')::date;
+   EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID';
+   END;
+   IF v_refund_due_override<v_effective_day THEN
+    RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_REFUND_DATE_INVALID'; END IF;
+  END IF;
+ ELSIF balance<0 THEN
+  v_refund_due_override:=(prior.calculation->>'refundDueOnOverride')::date;
+ END IF;
+ IF balance IS NULL OR balance>=0 THEN v_refund_due_override:=NULL; END IF;
+ v_due_on:=coalesce(v_refund_due_override,v_effective_day+
+   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14));
+
  -- Keep the confirmed settlement and the outstanding billing-document work
  -- distinct. The sale may already have an externally issued payment demand.
  invoice_review:=coalesce(o.data ?| ARRAY['fakturoid_invoice_id','invoice_id'],false)
@@ -203,8 +225,7 @@ BEGIN
  END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
-  'dueOn',(effective AT TIME ZONE (rules->>'timezone'))::date+
-   coalesce((CASE WHEN balance<0 THEN rules->>'refundDueDays' END)::int,(rules->>'dueDays')::int,14),
+  'dueOn',v_due_on,'effectiveDay',v_effective_day,'refundDueOnOverride',v_refund_due_override,
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
@@ -264,6 +285,50 @@ BEGIN
   'fingerprint',
   encode(extensions.digest(v_preview::text,'sha256'),'hex'));
 END $$;
+CREATE OR REPLACE FUNCTION public.get_cancellation_context(p_order bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE o eshop.orders; result jsonb;
+BEGIN
+ SELECT * INTO o FROM eshop.orders WHERE id=p_order;
+ IF auth.uid() IS NULL OR o.id IS NULL OR public.can_read_orders(o.occasion) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+ SELECT jsonb_build_object('configured',p.id IS NOT NULL,'canCancel',public.can_write_orders(o.occasion),
+   'canAdjust',public.can_adjust_cancellation_settlement(p_order),'reasons',coalesce(p.rules->'reasons','{}'),
+   'reasonLabels',coalesce(p.rules->'reasonLabels','{}'),
+   'contractVersion',coalesce((SELECT max(version) FROM eshop.cancellation_contract_addenda WHERE order_id=o.id),0),
+   'startsAt',coalesce((SELECT a.starts_at FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
+    ORDER BY a.version DESC LIMIT 1),ct.starts_at,(SELECT oc.start_time FROM public.occasions oc WHERE oc.id=o.occasion)),
+   'unit',(SELECT unit FROM public.occasions WHERE id=o.occasion),
+   'contractInputs',CASE WHEN public.can_adjust_cancellation_settlement(o.id) THEN
+     coalesce((SELECT a.lines FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
+       ORDER BY a.version DESC LIMIT 1),ct.lines,'[]') ELSE '[]' END,
+   'contractTickets',coalesce((
+    SELECT jsonb_agg(jsonb_build_object('id',t.id,'label',public.customer_ticket_label_internal(t.id,o.form)) ORDER BY t.id)
+    FROM eshop.tickets t WHERE t.id IN (
+      SELECT unnest(public.cancellation_active_tickets_internal(o.id))
+      UNION SELECT unnest(c.tickets) FROM eshop.cancellation_cases c WHERE c.order_id=o.id
+    )
+   ),'[]'),
+   'reviewDraft',(SELECT d.input FROM eshop.cancellation_review_drafts d WHERE d.order_id=o.id
+    AND public.can_write_orders(o.occasion)),
+   'cases',coalesce((
+    SELECT jsonb_agg(jsonb_build_object('caseId',c.id,'tickets',c.tickets,'effectiveAt',c.effective_at,'live',public.cancellation_case_balance_internal(c.id),
+      'revisions',(SELECT jsonb_agg(jsonb_build_object('revision',r.revision,'actor',r.author,'at',r.created_at,
+         'proposal',r.calculation->'balance','status',r.calculation->'status','note',r.note,
+         'currency',r.calculation->'currency','fee',r.confirmed_fee,'balance',r.confirmed_balance,
+         'refundDueOn',CASE WHEN r.confirmed_balance<0 THEN r.calculation->'dueOn' END,
+         'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
+           'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
+         'payment',i.details) ORDER BY r.revision)
+       FROM eshop.cancellation_revisions r LEFT JOIN eshop.cancellation_payment_instructions i
+         ON i.case_id=r.case_id AND i.revision=r.revision WHERE r.case_id=c.id))
+     ORDER BY c.recorded_at,c.id)
+    FROM eshop.cancellation_cases c WHERE c.order_id=o.id
+   ),'[]'))
+ INTO result FROM eshop.orders target
+ LEFT JOIN eshop.cancellation_contracts ct ON ct.order_id=target.id
+ LEFT JOIN eshop.cancellation_policies p ON p.id=ct.policy_id WHERE target.id=p_order;
+ RETURN result;
+END $$;
 REVOKE ALL ON FUNCTION public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: cancellation_settlement/commands.sql
@@ -297,7 +362,7 @@ BEGIN
  IF p_command_id IS NULL OR p_fingerprint IS NULL THEN RAISE invalid_parameter_value; END IF;
  PERFORM public.lock_customer_order_change_internal(p_order);
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN RAISE insufficient_privilege; END IF;
- IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate'])
+ IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'])
   AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  request:=jsonb_build_object('order',p_order,'case',p_case,'preview',p_fingerprint,'input',p_input);
  SELECT * INTO saved FROM eshop.cancellation_revisions WHERE command_id=p_command_id;
@@ -390,4 +455,26 @@ BEGIN
    'balance',preview->'confirmedBalance','email',notice);
  UPDATE eshop.cancellation_revisions SET receipt=response WHERE case_id=v_case_id AND revision=v_revision;
  RETURN response;
+END $$;
+CREATE OR REPLACE FUNCTION public.save_cancellation_review(p_order bigint,p_input jsonb,p_fingerprint text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+DECLARE preview jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN
+  RAISE insufficient_privilege;
+ END IF;
+ PERFORM public.lock_customer_order_change_internal(p_order);
+ IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN
+  RAISE insufficient_privilege;
+ END IF;
+ IF p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'] AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN
+  RAISE insufficient_privilege;
+ END IF;
+ preview:=public.preview_cancellation_internal(p_order,p_input);
+ IF encode(extensions.digest(preview::text,'sha256'),'hex') IS DISTINCT FROM p_fingerprint THEN
+  RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED'; END IF;
+ INSERT INTO eshop.cancellation_review_drafts(order_id,input,fingerprint,assigned_to)
+ VALUES(p_order,p_input,p_fingerprint,auth.uid())
+ ON CONFLICT(order_id) DO UPDATE SET input=excluded.input,fingerprint=excluded.fingerprint,
+  updated_at=clock_timestamp(),assigned_to=excluded.assigned_to;
 END $$;
