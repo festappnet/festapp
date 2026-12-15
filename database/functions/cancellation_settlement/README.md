@@ -43,3 +43,11 @@ contract acceptance dates and accounting evidence for real bookings are separate
 pilot decisions. Hosted card admission and refunds continue through their
 provider-owned workflows. A case whose refund exceeds the amount available from
 the supported original source stays visible for financial review.
+
+## Release record
+
+The forward migration carries the canonical SQL definitions into existing
+installations. Keeping both the source definitions and the generated migration
+lets CI check parity while preserving the original migration history. The
+editor, admission commands, payment reconciliation and email rendering ship
+together so a confirmed settlement revision can be followed across all four.
