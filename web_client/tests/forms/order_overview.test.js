@@ -29,6 +29,39 @@ test('partial overview renders separate payment facts and no write controls', t 
     assert.equal(host.querySelector('input'), null);
     assert.equal(host.querySelector('img,canvas'), null);
 });
+test('the organizer is visible beneath the event title in order and waitlist overviews', t => {
+    const host = setup(t);
+    const translations = LocalizationService.translations;
+    LocalizationService.translations = JSON.parse(readFileSync(new URL('../../../assets/translations/cs.json', import.meta.url), 'utf8'));
+    t.after(() => { LocalizationService.translations = translations; });
+    const data = fixture();
+    data.organizerName = 'Horizon <img src=x>';
+    for (const orders of [data.orders, []]) {
+        renderOrderOverview(host, { ...data, orders });
+        const organizer = host.querySelector('.overview-event-title + .overview-organizer');
+        assert.equal(organizer.textContent, 'Pořadatel: Horizon <img src=x>');
+        assert.equal(organizer.nextElementSibling.classList.contains('overview-status'), true);
+        assert.equal(organizer.querySelector('img, button'), null);
+    }
+
+    data.organizationIdentity = {
+        unitId: 7, revision: 1, legalName: 'Horizon Theatre', countryCode: 'CZ',
+        registrationNumber: '01234567', contactEmail: 'info@example.test',
+        address: { street: 'Ulice 1', city: 'Praha', postalCode: '11000' },
+    };
+    renderOrderOverview(host, data);
+    const button = host.querySelector('.overview-organizer button');
+    assert.equal(button.querySelector('.organization-identity-name').textContent, 'Pořadatel: Horizon Theatre');
+    const badge = button.querySelector('.organization-identity-badge');
+    assert.equal(badge.textContent, 'Ověřený pořadatel');
+    assert.ok(badge.querySelector('svg[aria-hidden="true"]'));
+
+    data.organizationIdentity.registrationNumber = null;
+    renderOrderOverview(host, data);
+    const organizer = host.querySelector('.overview-organizer');
+    assert.equal(organizer.textContent, 'Pořadatel: Horizon <img src=x>');
+    assert.equal(organizer.querySelector('button, .organization-identity-badge'), null);
+});
 test('refresh reads current ticket facts; failure replaces old sensitive data; retry restores', async t => {
     const host = setup(t); let fail = false; let calls = 0;
     const commands = { overview: async () => { calls++; if (fail) throw new Error('offline'); const f = fixture(); f.orders[0].tickets[0].displayStatus = calls === 1 ? 'unused' : 'used'; return f; } };

@@ -12,14 +12,34 @@ const icon = () => {
 export class OrganizationIdentityFooter {
     constructor(host) { this.host = host; }
     clear() { if (this.dialog?.open) this.dialog.close(); this.dialog?.remove(); this.dialog = null; this.host.replaceChildren(); this.host.hidden = true; }
-    render(value) {
-        this.clear(); const identity = parseOrganizationIdentity(value); if (!identity) return;
+    render(value, { organizerName, showVerificationLabel = false } = {}) {
+        this.clear();
+        const identity = parseOrganizationIdentity(value);
+        if (!identity) {
+            const name = typeof organizerName === 'string' ? organizerName.trim() : '';
+            if (!name) return;
+            const label = this.host.ownerDocument.createElement('strong');
+            label.textContent = `${t('organizer')}: ${name}`;
+            this.host.append(label);
+            this.host.hidden = false;
+            return;
+        }
         this.host.hidden = false;
         const button = document.createElement('button'); button.type = 'button'; button.className = 'organization-identity-button';
         button.setAttribute('aria-label', `${t('organizer')}: ${identity.legalName}, ${t('verified')}, ${t('showDetails')}`);
-        const words = identity.legalName.split(' '); const last = words.pop();
-        button.append(document.createTextNode(`${t('organizer')}: ${words.length ? `${words.join(' ')} ` : ''}`));
-        const tail = document.createElement('span'); tail.className = 'organization-identity-tail'; tail.append(document.createTextNode(last), icon()); button.append(tail);
+        if (showVerificationLabel) {
+            const name = document.createElement('span');
+            name.className = 'organization-identity-name';
+            name.textContent = `${t('organizer')}: ${identity.legalName}`;
+            const badge = document.createElement('span');
+            badge.className = 'organization-identity-badge';
+            badge.append(icon(), document.createTextNode(t('verified')));
+            button.append(name, badge);
+        } else {
+            const words = identity.legalName.split(' '); const last = words.pop();
+            button.append(document.createTextNode(`${t('organizer')}: ${words.length ? `${words.join(' ')} ` : ''}`));
+            const tail = document.createElement('span'); tail.className = 'organization-identity-tail'; tail.append(document.createTextNode(last), icon()); button.append(tail);
+        }
         button.onclick = () => this.open(identity, button); this.host.append(button);
     }
     open(identity, opener) {

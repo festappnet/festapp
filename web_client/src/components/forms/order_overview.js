@@ -16,6 +16,7 @@ import { formatDisplayNumber, formatPrice } from '../../utils/formatters.js';
 import { renderCardPaymentStatus, formatCardMoney } from './card_payment_status.js';
 import { renderOverviewHeader, renderOverviewProducts, renderOverviewCustomer, renderOverviewAnswers, renderOverviewChanges } from './order_overview_details.js';
 import { PublicOrderStrings } from './public_order_strings.js';
+import { OrganizationIdentityFooter } from './organization_identity_footer.js';
 import {paymentMethodText} from './payment_method_strings.js';
 import { renderPaymentDetails } from './payment_details.js';
 import { presentPayment } from '../../../../supabase/functions/_shared/paymentPresentation.ts';
@@ -81,22 +82,31 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
     const activeOffers = data.offers.filter(o => o.pendingPlaces > 0);
     const compactWaitlist = !supplementaryWaitlist && waiting && !data.orders.length;
     const waitlistDetails = supplementaryWaitlist || compactWaitlist;
+    let waitlistStatus = null;
     if (compactWaitlist) {
         const people = data.people.map((person, index) => ({
             name: person.label || (data.people.length === 1 ? overviewText('registration') : `${overviewText('registration')} ${index + 1}`),
             lifecycle: person.effectiveLifecycle,
         }));
-        const status = renderCustomerWaitlistStatus(host, {
+        waitlistStatus = renderCustomerWaitlistStatus(host, {
             title: data.root.title, symbol: data.root.symbol, people, offers: activeOffers, tone, canOpenOffer: Boolean(onContinue),
         });
         if (onContinue && activeOffers.length) {
-            const button = line(status, 'button', overviewText('continue'));
+            const button = line(waitlistStatus, 'button', overviewText('continue'));
             button.type = 'button';
             button.onclick = onContinue;
         }
     } else if (!supplementaryWaitlist) {
         renderOverviewHeader(host, overviewText('title'), data.root.symbol, data.root.title);
     }
+
+    const organizer = document.createElement('div');
+    organizer.className = 'overview-organizer';
+    new OrganizationIdentityFooter(organizer).render(data.organizationIdentity, {
+        organizerName: data.organizerName,
+        showVerificationLabel: true,
+    });
+    if (!organizer.hidden) host.insertBefore(organizer, waitlistStatus);
 
     const paymentLinks = new Map();
     if (!waitlistDetails || data.orders.length) {
@@ -304,7 +314,7 @@ function scheduleOverviewRefresh(host, refresh) {
     if (visible()) timer = win.setTimeout(run, 30000);
 }
 
-export async function loadOrderOverview(host, commands, scope, onContinue, offerInPage = false, background = false, onIdentity = () => {}, options = {}) {
+export async function loadOrderOverview(host, commands, scope, onContinue, offerInPage = false, background = false, options = {}) {
     const { supplementaryWaitlist = false, onData } = options;
     const changeScope = `${scope?.orderId ?? ''}:${scope?.token ?? ''}`;
     if (host._customerChangeScope && host._customerChangeScope !== changeScope) { delete host._customerChangeSession; delete host.dataset.customerEditing; }
@@ -313,7 +323,6 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
     const generation = (host._overviewGeneration || 0) + 1; host._overviewGeneration = generation;
     host.classList.add('order-overview');
     if (!background) {
-        onIdentity(null);
         host._overviewSnapshot = null;
         host.replaceChildren(); host.setAttribute('aria-busy', 'true');
         const loading = line(host, 'div', '');
@@ -326,7 +335,6 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
         const data = await commands.overview(scope);
         if (host._overviewGeneration !== generation) return;
         const orderClient = commands.clientFor?.(scope) ?? commands.client;
-        onIdentity(data.organizationIdentity);
         onData?.(data);
         updateOverviewPurchases(host, data, scope, orderClient);
         const snapshot = JSON.stringify({ ...data, serverTime: null });
@@ -344,9 +352,9 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
                     link.download = `ticket_${String(symbol).replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`;
                     document.body.appendChild(link); link.click(); link.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options),
+                }, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, options),
                 commands.paymentQrArtwork ? (id, payload) => commands.paymentQrArtwork(scope, id, payload) : null, supplementaryWaitlist);
-            renderCustomerOrderChanges(host, data, scope, orderClient, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options));
+            renderCustomerOrderChanges(host, data, scope, orderClient, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, options));
             if (data.metaPurchaseConsent) {
                 const button = host.ownerDocument.createElement('button');
                 button.type = 'button';
@@ -380,7 +388,6 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
         if (host._overviewGeneration !== generation) return;
         host._purchaseSession?.dispose(); host._purchaseRuntime?.destroy();
         delete host._purchaseSession; delete host._purchaseRuntime; delete host._purchaseScope;
-        onIdentity(null);
         unavailable = error.message === 'OVERVIEW_UNAVAILABLE';
         host._overviewSnapshot = null;
         host.replaceChildren();
@@ -391,11 +398,11 @@ export async function loadOrderOverview(host, commands, scope, onContinue, offer
         }
         line(host, 'p', overviewText('failed', host._overviewTone)).setAttribute('role', 'alert');
         const retry = line(host, 'button', LocalizationService.tr('Common.retry')); retry.type = 'button';
-        retry.onclick = () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, onIdentity, options);
+        retry.onclick = () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, false, options);
     } finally {
         if (host._overviewGeneration === generation) {
             host.removeAttribute('aria-busy');
-            if (!unavailable) scheduleOverviewRefresh(host, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, true, onIdentity, options));
+            if (!unavailable) scheduleOverviewRefresh(host, () => loadOrderOverview(host, commands, scope, onContinue, offerInPage, true, options));
         }
     }
 }

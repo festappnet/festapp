@@ -171,6 +171,7 @@ BEGIN
    OR h.items IS DISTINCT FROM h.previous_items OR h.details IS DISTINCT FROM h.previous_details
  ) events),
  'organizationIdentity',CASE WHEN occ.organization=(SELECT organization FROM public.units WHERE id=occ.unit) THEN public.get_verified_unit_identity_internal(occ.unit) END,
+ 'organizerName',(SELECT nullif(btrim(u.title),'') FROM public.units u WHERE u.id=occ.unit AND u.organization=occ.organization),
  'allowedActions',public.customer_order_actions_internal(root.id),'changeRequests',public.customer_order_change_requests_internal(root.id),
  'ticketTransfers',public.ticket_transfer_overview_internal(root.id),
  'serverTime',statement_timestamp(),'accessExpiresAt',cap.expires_at,'actions',jsonb_build_array('refresh'),
