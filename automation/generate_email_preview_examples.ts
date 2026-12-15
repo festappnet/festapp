@@ -1,7 +1,8 @@
+import { cancellationOrderTemplateValues, cancellationSettlementEmail, type CancellationEmailSnapshot } from "../supabase/functions/_shared/cancellationSettlementEmail.ts";
 import { waitlistEmailCopy, waitlistCountPhrase } from "../supabase/functions/_shared/waitlistEmailCopy.ts";
 import { emailVariableContract } from "../supabase/functions/_shared/emailVariables.ts";
 import { orderCommunication, orderTemplateValues } from "../supabase/functions/_shared/emailCommunication.ts";
-import { communicationTones } from "../supabase/functions/_shared/communicationTone.ts";
+import { communicationTones, type Tone } from "../supabase/functions/_shared/communicationTone.ts";
 import { saleOpeningSubstitutions } from '../supabase/functions/_shared/saleOpeningPresentation.ts';
 import { confirmationPaymentSubstitutions, providerPaymentSubstitutions, updateBalanceReasoning, paidPaymentSubstitutions, reminderBalanceReasoning } from "../supabase/functions/_shared/orderEmailPresentation.ts";
 import { generateFullOrder } from "../supabase/functions/_shared/orderOverview.ts";
@@ -77,7 +78,14 @@ const sourceDigest = Array.from(
     ),
   ),
 ).map((b) => b.toString(16).padStart(2, "0")).join("");
-const records: Record<string, unknown>[] = [];
+type PreviewRecord = Record<string, unknown> & {
+  templateCode: string;
+  scenario: string;
+  locale: string;
+  tone: Tone;
+  values: Record<string, unknown>;
+};
+const records: PreviewRecord[] = [];
 const scalar = {
   appName: "Festapp",
   name: "Jana",
@@ -365,6 +373,38 @@ for (const locale of ['cs','en'] as const) {
    });
  }
 }
+for (const locale of ["cs", "en"] as const) {
+  for (const tone of communicationTones) {
+    for (const [scenario, balance] of [
+      ["settlement-collection", 4250], ["settlement-refund", -125],
+      ["settlement-even", 0], ["settlement-review", null],
+    ] as const) {
+      const snapshot: CancellationEmailSnapshot = {
+        revision: 1, full: scenario !== "settlement-refund", ticketCount: 1, balance,
+        currency: "CZK", pending: 0, directionBlocked: false, dueOn: "2027-01-15",
+        originalPrice: 8750, originalCurrency: "CZK",
+        showBreakdown: true, basis: "gross",
+        priceSummary: [{currency: "CZK", gross: 4500, discount: 0, net: 4500},
+          {currency: "EUR", gross: 170, discount: 0, net: 170}],
+        payment: balance === 4250 ? {
+          amount: 170, currency: "EUR", account: "CZ6508000000192000145399",
+          creditor: locale === "cs" ? "Pořadatel ukázkové akce" : "Sample event organizer",
+          variableSymbol: 2045, creditorReference: "RF18539007547034",
+        } : null,
+      };
+      records.push({
+        templateCode: "TICKET_ORDER_STORNO", scenario, locale, tone,
+        values: {
+          ...cancellationOrderTemplateValues(fixture.occasionTitle, fixture.orderSymbol, tone, locale, snapshot),
+          amount: formatCurrency(8750, "CZK"),
+          cancellationSettlement: cancellationSettlementEmail(snapshot, locale),
+        },
+        requiredLinks: [],
+      });
+    }
+  }
+}
+
 const moneySlots: Record<string, string> = {
   [formatCurrency(450, "CZK")]: "{{preview_price_0}}",
   [formatCurrency(350, "CZK")]: "{{preview_price_1}}",

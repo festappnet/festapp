@@ -62,6 +62,9 @@ BEGIN
             CONTINUE;
         END IF;
 
+        PERFORM public.assert_cancellation_settlement_internal(v_order_id,
+          ARRAY(SELECT DISTINCT x FROM unnest(v_tickets_to_cancel_in_order) x ORDER BY x));
+
         -- 5. Calculate how many would remain
         v_remaining_count := array_length(v_tickets_in_order, 1) - array_length(v_tickets_to_cancel_in_order, 1);
 
@@ -107,7 +110,14 @@ BEGIN
             -- Fence unsent snapshots of the previous ticket set, and keep the
             -- payment amount aligned with the new order total.
             PERFORM public.cancel_order_email_intents(v_order_id);
-            UPDATE eshop.payment_info SET amount=GREATEST(0, COALESCE(v_current_price,0)-v_removed_price)
+            UPDATE eshop.payment_info SET amount=GREATEST(0, COALESCE(v_current_price,0)-v_removed_price),
+              deposit_amount=CASE WHEN deposit_amount IS NOT NULL AND EXISTS(
+                  SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=v_order_id AND c.admission_xid=pg_current_xact_id_if_assigned())
+                THEN greatest(0,deposit_amount-coalesce((SELECT sum((p#>>'{data,deposit,amount}')::numeric)
+                  FROM jsonb_array_elements(v_original_data->'tickets') t
+                  CROSS JOIN LATERAL jsonb_array_elements(t->'products') p
+                  WHERE (t->>'id')::bigint=ANY(v_tickets_to_cancel_in_order)),0))
+                ELSE deposit_amount END
             WHERE id=(SELECT payment_info FROM eshop.orders WHERE id=v_order_id);
 
             -- 4. Update Order (Data & Price)
@@ -119,6 +129,10 @@ BEGIN
                 updated_at = NOW()
             WHERE id = v_order_id;
 
+            IF EXISTS(SELECT 1 FROM eshop.cancellation_cases c
+             WHERE c.order_id=v_order_id AND c.admission_xid=pg_current_xact_id_if_assigned()) THEN
+                PERFORM public.reconcile_order_payment_internal_v1(v_order_id,'payment_fact');
+            END IF;
             -- Refresh only this order's existing reminder schedule for its new amount.
             PERFORM public.set_payment_deadline(pi.id,pi.deadline)
             FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id

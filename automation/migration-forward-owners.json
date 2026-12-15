@@ -3105,6 +3105,67 @@
           "public.get_customer_order_overview_internal(text,bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261215120000_cancellation_settlement.sql",
+      "active": true,
+      "header": "-- Add private, versioned cancellation settlement without activating any organizer.",
+      "sources": [
+        "cancellation_settlement/schema.sql",
+        "cancellation_settlement/policy.sql",
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/contracts.sql",
+        "cancellation_settlement/preview.sql",
+        "cancellation_settlement/finance.sql",
+        "cancellation_settlement/instructions.sql",
+        "cancellation_settlement/commands.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop_orders/update_order_and_tickets_to_storno.sql",
+        "eshop_orders/storno_tickets_bulk.sql",
+        "eshop_payment_references/allocation.sql",
+        "emails/email_queue.sql",
+        "emails/email_domain.sql",
+        "customer_order_changes/preview.sql",
+        "eshop_transactions/payment_totals.sql",
+        "payment_providers/operations.sql",
+        "eshop_transactions/apply_transaction_pairing.sql",
+        "eshop_orders/recalculate_order_payment_status.sql",
+        "emails/queue_payment_reminders.sql",
+        "eshop/get_report_ws.sql",
+        "payment_providers/collection_action.sql",
+        "eshop_orders/ensure_order_payment_instructions.sql",
+        "eshop_orders/update_order_and_tickets_to_paid.sql",
+        "eshop_orders/scan_ticket.sql",
+        "eshop_orders/get_orders.sql",
+        "eshop_waitlist/order_overview.sql",
+        "eshop/get_order_details_for_email.sql",
+        "seed/crons.sql"
+      ],
+      "selectors": {
+        "emails/email_queue.sql": [
+          "email_intent_valid"
+        ],
+        "emails/email_domain.sql": [
+          "enqueue_order_email"
+        ],
+        "customer_order_changes/preview.sql": [
+          "preview_customer_order_change_internal"
+        ],
+        "eshop_transactions/payment_totals.sql": [
+          "check_order_refund_delete_internal"
+        ],
+        "eshop_payment_references/allocation.sql": [
+          "reserve_payment_reference_internal"
+        ],
+        "payment_providers/operations.sql": [
+          "prepare_order_refund_internal",
+          "preview_payment_operation",
+          "get_bank_refund_instructions"
+        ],
+        "eshop_waitlist/order_overview.sql": [
+          "customer_order_payment_internal"
+        ]
+      }
     }
   ]
 }

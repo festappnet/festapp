@@ -1,3 +1,4 @@
+import '../../eshop/cancellation/cancellation_flow.dart';
 import 'blueprint_seat_swap_dialog.dart';
 import 'package:fstapp/components/eshop/ticket_commands.dart';
 
@@ -1335,6 +1336,47 @@ class _BlueprintLayoutHostState extends State<BlueprintLayoutHost> {
       final preview = await DbTickets.previewBlueprintCancellation(
           session.snapshot.occasionId, blueprintId, ids);
       if (!mounted || !_canOrder || !identical(session, controller)) return;
+      final flow = CancellationFlow();
+      final policies = Map.fromEntries(await Future.wait(preview.orders.map(
+        (order) async => MapEntry(order.orderId, await flow.load(order.orderId)),
+      )));
+      if (!mounted || !_canOrder || !identical(session, controller)) return;
+      if (policies.values.any((policy) => policy['configured'] == true)) {
+        final legacy = <int>[];
+        for (final order in preview.orders) {
+          final tickets = preview.seats.where((seat) => seat['orderId'] == order.orderId)
+            .map((seat) => seat['ticketId'] as int).toSet().toList();
+          final policy = policies[order.orderId]!;
+          if (policy['configured'] == true && tickets.isNotEmpty) {
+            await flow.open(context, order.orderId, policy, tickets: tickets, label: order.orderId.toString());
+            if (!mounted || !_canOrder || !identical(session, controller)) return;
+          } else {
+            legacy.addAll(tickets);
+          }
+        }
+        if (legacy.isNotEmpty) {
+          final confirmLegacy = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: Text(BlueprintStrings.cancelReservation),
+              content: Text(OrderItemStrings.cancelItemsConfirmationText),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(CommonStrings.back)),
+                FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(BlueprintStrings.cancelReservation)),
+              ],
+            ),
+          );
+          if (!mounted || !_canOrder || !identical(session, controller)) return;
+          if (confirmLegacy == true) {
+            final outcome = await DbTickets.stornoTickets(legacy);
+            if (mounted) await showTicketCancellationUpdates(context, outcome);
+          }
+          await _refresh();
+          return;
+        }
+        await _refresh();
+        return;
+      }
       final confirmed = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(

@@ -67,7 +67,7 @@ BEGIN
     AND pi.payment_method='bank' AND public.payment_collection_action_internal(o.id)->'allowed'='true'::jsonb
     AND pi.data#>>'{payment_policy,mode}' IS DISTINCT FROM 'none'
     AND pi.deposit_amount IS NOT NULL
-    AND coalesce(pi.paid,0)-coalesce(pi.returned,0) < pi.amount
+    AND coalesce(pi.paid,0)-coalesce(pi.returned,0)+public.cancellation_participation_delta_internal(pi.id) < pi.amount
 
     AND (deposit_settings.feature->>'is_enabled')::boolean IS TRUE
 

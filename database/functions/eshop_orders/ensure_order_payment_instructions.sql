@@ -21,7 +21,7 @@ BEGIN
    RAISE EXCEPTION 'STRIPE_BANK_INSTRUCTIONS_FORBIDDEN'; END IF;
  -- Stripe creates references/attempts through its provider lifecycle. Bank
  -- instructions must never be fabricated for a card payment or a free order.
- IF pi.amount>0 AND pi.amount>coalesce(pi.paid,0)-coalesce(pi.returned,0) AND pi.payment_method='bank' THEN
+ IF pi.amount>0 AND pi.amount>coalesce(pi.paid,0)-coalesce(pi.returned,0)+public.cancellation_participation_delta_internal(pi.id) AND pi.payment_method='bank' THEN
    SELECT * INTO STRICT f FROM public.forms WHERE id=o.form;
    SELECT unit,organization INTO unit_id,org_id FROM public.occasions WHERE id=o.occasion;
    IF NOT coalesce(public.payment_method_policy_enabled_internal(unit_id,'bank'),false) THEN RAISE EXCEPTION 'PAYMENT_METHOD_POLICY_DISABLED'; END IF;

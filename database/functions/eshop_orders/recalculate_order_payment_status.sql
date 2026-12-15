@@ -52,8 +52,11 @@ BEGIN
     END IF;
 
     -- The saved deposit is a commercial snapshot, capped by the current price.
-    v_eligible := coalesce(v_order.price,0)<=0 OR (coalesce(v_payment.paid,0)-coalesce(v_payment.returned,0))>=
+    v_eligible := coalesce(v_order.price,0)<=0 OR (coalesce(v_payment.paid,0)-coalesce(v_payment.returned,0)+public.cancellation_participation_delta_internal(v_payment.id))>=
         least(coalesce(v_payment.deposit_amount,v_order.price),v_order.price);
+    IF public.cancellation_has_pending_allocation_internal(v_payment.id) THEN
+        v_eligible := v_was_eligible;
+    END IF;
     v_promote := v_eligible AND NOT v_was_eligible;
 
     IF p_reason='product_edit' OR v_eligible IS DISTINCT FROM v_was_eligible THEN

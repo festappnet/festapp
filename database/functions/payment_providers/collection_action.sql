@@ -17,7 +17,8 @@ BEGIN
  SELECT * INTO fin FROM public.payment_financial_totals_bulk_internal(ARRAY[pi.id]);
  availability:=public.form_payment_availability_internal(o.form);
  allowed:=coalesce(policy#>ARRAY['methods',pi.payment_method,'policyEnabled']='true'::jsonb,false)
-  AND o.state IN ('ordered','created','paid','sent') AND pi.amount>coalesce(fin.net_received,0)
+  AND o.state IN ('ordered','created','paid','sent') AND pi.amount>coalesce(fin.net_received,0)+public.cancellation_participation_delta_internal(pi.id)
+  AND NOT public.cancellation_has_pending_allocation_internal(pi.id)
   AND NOT coalesce(fin.invalid_identity,true) AND coalesce(fin.disputed,0)=0
   AND (pi.deadline>now() OR (pi.payment_method IN ('bank','cash') AND (pi.data#>>'{payment_policy,mode}'='none' OR pi.deposit_amount IS NOT NULL)))
   AND CASE WHEN public.payment_method_is_online_internal(pi.payment_method) THEN availability#>ARRAY['providers',pi.payment_method,'collectionAvailable']='true'::jsonb ELSE availability->'available' ? pi.payment_method END;

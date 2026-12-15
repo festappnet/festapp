@@ -1,0 +1,207 @@
+import 'package:festapp_core/sync.dart';
+import 'package:fstapp/data_services/client_sync/client_command_replacements.dart';
+import 'package:fstapp/data_services/client_sync/client_command_transport.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+typedef CancellationData = Map<String, dynamic>;
+
+class CancellationApi {
+  CancellationApi(this._client)
+    : _transport = ClientCommandTransport.supabase(_client);
+
+  final SupabaseClient _client;
+  final ClientCommandTransport _transport;
+
+  Future<CancellationData> _read(String rpc, CancellationData params) async =>
+      CancellationData.from(await _client.rpc(rpc, params: params) as Map);
+
+  Future<CancellationData> policy(
+    int unit, {
+    String? profile,
+    bool organization = false,
+  }) => _read('get_cancellation_policy', {
+    'p_unit': organization ? null : unit,
+    'p_profile': profile,
+    if (organization) 'p_organization': unit,
+  });
+
+  Future<CancellationData> publish(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules, {
+    int expectedDraft = 0,
+    bool organization = false,
+  }) => _read(
+    'publish_cancellation_policy',
+    _policyInput(
+      unit,
+      version,
+      effectiveAt,
+      rules,
+      expectedDraft,
+      organization,
+    ),
+  );
+
+  Future<CancellationData> savePolicyDraft(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules, {
+    required int expectedDraft,
+    bool organization = false,
+  }) => _read(
+    'save_cancellation_policy_draft',
+    _policyInput(
+      unit,
+      version,
+      effectiveAt,
+      rules,
+      expectedDraft,
+      organization,
+    ),
+  );
+
+  CancellationData _policyInput(
+    int unit,
+    int version,
+    DateTime effectiveAt,
+    CancellationData rules,
+    int draft,
+    bool organization,
+  ) => {
+    'p_unit': organization ? null : unit,
+    if (organization) 'p_organization': unit,
+    'p_expected_version': version,
+    'p_effective_at': effectiveAt.toUtc().toIso8601String(),
+    'p_rules': rules,
+    'p_expected_draft': draft,
+  };
+
+  Future<CancellationData> simulate({
+    required int unit,
+    required CancellationData rules,
+    required DateTime startsAt,
+    required DateTime effectiveAt,
+    required String reason,
+    required List<CancellationData> lines,
+    required List<CancellationData> movements,
+    bool organization = false,
+  }) => _read('simulate_cancellation_policy', {
+    'p_unit': organization ? null : unit,
+    if (organization) 'p_organization': unit,
+    'p_rules': rules,
+    'p_starts_at': startsAt.toUtc().toIso8601String(),
+    'p_effective_at': effectiveAt.toUtc().toIso8601String(),
+    'p_reason': reason,
+    'p_tickets': [1],
+    'p_lines': lines,
+    'p_movements': movements,
+  });
+
+  Future<CancellationData> context(int order) =>
+      _read('get_cancellation_context', {'p_order': order});
+
+  Future<CancellationData> preview(
+    int order,
+    CancellationData input, {
+    String? caseId,
+  }) => _read('preview_cancellation_settlement', {
+    'p_order': order,
+    'p_input': input,
+    'p_case': caseId,
+  });
+
+  Future<void> checkFixing(String date) async {
+    await _client.functions.invoke(
+      'report-exchange-rates',
+      queryParameters: {'date': date},
+    );
+  }
+
+  Future<void> confirm(
+    int order,
+    CancellationData input,
+    String fingerprint,
+    String command, {
+    String? caseId,
+  }) async {
+    final result = CancellationData.from(
+      await _transport.invoke('confirm_cancellation_settlement', {
+        'p_order': order,
+        'p_input': input,
+        'p_fingerprint': fingerprint,
+        'p_case': caseId,
+      }, commandId: command) as Map,
+    );
+    if (caseId == null && result['replayed'] != true) {
+      await ClientCommandResponse.from(result).applyConfirmedReplacements();
+    }
+  }
+
+  Future<int> recordContract(
+    int order,
+    int version,
+    DateTime firstService,
+    List<CancellationData> lines,
+    String evidence,
+  ) async => await _client.rpc<int>(
+    'record_cancellation_contract_addendum',
+    params: {
+      'p_order': order,
+      'p_expected_version': version,
+      'p_starts_at': firstService.toUtc().toIso8601String(),
+      'p_lines': lines,
+      'p_evidence': evidence,
+    },
+  );
+
+  Future<void> saveReview(
+    int order,
+    CancellationData input,
+    String fingerprint,
+  ) async {
+    await _client.rpc(
+      'save_cancellation_review',
+      params: {
+        'p_order': order,
+        'p_input': input,
+        'p_fingerprint': fingerprint,
+      },
+    );
+  }
+
+  Future<int> recordCashReceipt(
+    int order,
+    String command,
+    String currency,
+    String amount,
+    DateTime receivedAt,
+    String evidence,
+  ) async => await _client.rpc<int>(
+    'record_cancellation_external_receipt',
+    params: {
+      'p_order': order,
+      'p_command_id': command,
+      'p_currency': currency,
+      'p_amount': amount,
+      'p_received_at': receivedAt.toUtc().toIso8601String(),
+      'p_evidence': evidence,
+    },
+  );
+
+  Future<void> resend(
+    int order,
+    String caseId,
+    int revision,
+    String request,
+  ) async {
+    await _read('resend_cancellation_settlement', {
+      'p_order': order,
+      'p_case': caseId,
+      'p_revision': revision,
+      'p_request': request,
+    });
+  }
+}

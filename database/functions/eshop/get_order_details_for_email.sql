@@ -21,7 +21,7 @@ BEGIN
         'wallet', jsonb_build_object(
           'feature',(SELECT f FROM jsonb_array_elements(occ.features) f WHERE f->>'code'='ticket'),
           'fingerprint',public.ticket_wallet_fingerprint(occ.id)),
-        'payment_info', to_jsonb(pi.*)||jsonb_build_object('collectionAction',public.payment_collection_action_internal(o.id),'providerPayment',CASE WHEN public.payment_method_is_online_internal(pi.payment_method) THEN public.provider_order_payment_projection_internal(o.id) END),
+        'payment_info', to_jsonb(pi.*)||jsonb_build_object('participation_net',coalesce(pi.paid,0)-coalesce(pi.returned,0)+public.cancellation_participation_delta_internal(pi.id),'collectionAction',public.payment_collection_action_internal(o.id),'providerPayment',CASE WHEN public.payment_method_is_online_internal(pi.payment_method) THEN public.provider_order_payment_projection_internal(o.id) END),
         'bank_account', CASE
             WHEN upper(o.currency_code) = 'EUR'
               AND ba.id IS NOT NULL

@@ -1,3 +1,5 @@
+import '../../eshop/cancellation/cancellation_policy_editor.dart';
+import '../../eshop/cancellation/cancellation_strings.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:collection/collection.dart';
 
@@ -1010,6 +1012,14 @@ class _UnitSettingsScreenState extends State<UnitSettingsScreen> {
                             },
                           ),
                         ],
+                      ),
+                    if (_canEdit && _unit.id != null)
+                      ExpansionTile(
+                        key: const PageStorageKey('unit-cancellation-policy'),
+                        maintainState: true,
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(CancellationStrings.text(context, 'policies')),
+                        children: [CancellationPolicyEditor(key: ValueKey(_unit.id), unit: _unit.id!)],
                       ),
                     const SizedBox(height: 24),
                     if (_canEdit)
