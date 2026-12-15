@@ -27,22 +27,26 @@ class DbOrganizations {
         );
   }
 
-  static Future<bool> webmailEnabled(int organizationId) async {
-    final result = await _supabase.rpc<Map<String, dynamic>>(
-      'webmail',
-      params: {'p_action': 'context'},
-    );
-    final organizations = result['organizations'] as List<dynamic>;
-    final organization = organizations.whereType<Map<String, dynamic>>().firstWhere(
-      (row) => row['id'] == organizationId && row['admin'] == true,
-    );
-    return organization['enabled'] == true;
-  }
+  static Future<Map<String, dynamic>> webmailSettings(int organizationId) =>
+      _supabase.rpc<Map<String, dynamic>>('webmail', params: {
+        'p_action': 'admin',
+        'p_data': {'organization': organizationId, 'classificationSettings': true},
+      });
 
-  static Future<void> setWebmailEnabled(int organizationId, bool enabled) async {
+  static Future<void> setWebmailSettings(
+    int organizationId, {
+    bool? enabled,
+    bool? spamEnabled,
+    int? budgetCents,
+  }) async {
     await _supabase.rpc('webmail', params: {
       'p_action': 'configure',
-      'p_data': {'organization': organizationId, 'enabled': enabled},
+      'p_data': {
+        'organization': organizationId,
+        'enabled': ?enabled,
+        'spamEnabled': ?spamEnabled,
+        'spamBudgetCents': ?budgetCents,
+      },
     });
   }
 

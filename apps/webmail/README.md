@@ -28,6 +28,14 @@ Ve **Správě pošty** zkontrolujte název organizace.
 - V části **Přístupy** uvidíte lidi s přidělenou schránkou. Dalšího člověka najděte přes **Adresář organizace**. Ověřte jeho e-mail a příslušnost k aktuálnímu týmu. Klikněte na **Upravit**, vyberte schránky, správu a adresy pro odesílání a uložte oprávnění. Přes **Náhled oznámení** zkontrolujte adresáta a obsah před odesláním.
 - V části **Provoz pošty** najdete dostupnost služby, intervaly souhrnů, limity, začátek ročníku a stav domén. Přepínače se ukládají okamžitě.
 
+## Automatické třídění spamu
+
+V **Úpravě organizace > Pošta** správce zapne třídění a nastaví měsíční rozpočet v USD. Výchozí částka je 1 USD, funkce je po instalaci vypnutá. Cílem prvního zapnutí je jen Absolventský Velehrad (organizace 8). Když zbývá méně než 20 %, zobrazí se upozornění. Při nedostatku prostředků pokračuje běžné doručování až do zvýšení limitu nebo začátku dalšího měsíce v UTC.
+
+Worker po schválení rezervace předá [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) předmět do 200 znaků a úryvek do 2 000 znaků. Nepředává přílohy ani původní zprávu. Při volbě spamu s pravděpodobností alespoň 99 % zprávu zařadí do složky Spam, odkud ji lze vrátit. Výslovné pravidlo pro složku má přednost. Chyba, časový limit nebo nejasný výsledek doručení nezastaví. Importy ani tiché obnovení pošty se neposuzují.
+
+Odhad vychází z ceníkové sazby 0,038 USD za milion vstupních tokenů před bezplatnou kvótou a slevami. Každý pokus dočasně zablokuje cenu celého kontextu 24 576 tokenů (0,000933888 USD). Po úspěchu se účtuje pouze vykázaný počet tokenů. Při neznámé ceně zůstane rezervace v měsíčním limitu. Měsíční součty neobsahují text zpráv. Při změně ceny nebo modelu současně upravte sazbu, rezervaci a kontrolu odpovědi v SQL i Workeru.
+
 ## Sestavení a kontrola
 
 ```sh

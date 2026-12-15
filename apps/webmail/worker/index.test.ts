@@ -184,3 +184,30 @@ test('opt-in image frame has no message data, scripts or other network access', 
   assert.doesNotMatch(policy, /allow-scripts|script-src|connect-src/);
   assert.equal(await frame.text(), '<!doctype html><html><head></head><body></body></html>');
 });
+
+test('inference needs an explicit reservation and never blocks normal mail', async (t) => {
+  const steps: string[] = [];
+  let allowed: boolean | null = false;
+  const env = {
+    SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    MAIL: { async put() {} },
+    AI: { async run() { steps.push('infer'); throw Error('unavailable'); } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const data = JSON.parse(String(init.body));
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    if (url.pathname.endsWith('reserve_classification')) {
+      assert.deepEqual(Object.keys(data).sort(), ['p_digest', 'p_mailbox', 'p_recipient']);
+      assert.equal(data.p_mailbox, box);
+      steps.push('reserve');
+      return allowed === null ? new Response(null, { status: 503 }) : Response.json({ allowed });
+    }
+    steps.push(data.p_data.classification?.outcome ?? 'normal');
+    return Response.json({ id: item, mailboxId: box });
+  });
+  for (allowed of [false, null, true]) {
+    await worker.email({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(example).body,
+      rawSize: example.length } as unknown as ForwardableEmailMessage, env);
+  }
+  assert.deepEqual(steps, ['reserve', 'normal', 'reserve', 'normal', 'reserve', 'infer', 'error']);
+});

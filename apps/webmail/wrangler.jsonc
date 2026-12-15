@@ -8,6 +8,7 @@
     { "pattern": "mail.festapp.net", "custom_domain": true },
     { "pattern": "mail.absolventskyvelehrad.cz", "custom_domain": true }
   ],
+  "ai": { "binding": "AI" },
   "vars": {
     "SUPABASE_URL": "https://api.festapp.net",
     "WEBMAIL_DURABLE_INBOUND_DOMAINS": "absolventskyvelehrad.cz"

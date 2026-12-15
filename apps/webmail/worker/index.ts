@@ -1,8 +1,10 @@
+import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
 import { inbound, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
+  AI?: DecisionsAi;
   WEBMAIL_DURABLE_INBOUND_DOMAINS?: string;
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
@@ -56,10 +58,10 @@ async function backendJson<T>(operation: string, url: URL, init: RequestInit): P
   }
 }
 
-async function serviceRpc<T>(env: Env, name: string, data: unknown): Promise<T> {
+async function serviceRpc<T>(env: Env, name: string, data: unknown, timeout = 20_000): Promise<T> {
   return await backendJson<T>(name, new URL(`/functions/v1/webmail-transport/${name}`, env.SUPABASE_URL), {
     method: 'POST', headers: { authorization: `Bearer ${env.WEBMAIL_TRANSPORT_TOKEN}`, 'content-type': 'application/json' },
-    body: JSON.stringify(data), signal: AbortSignal.timeout(20_000),
+    body: JSON.stringify(data), signal: AbortSignal.timeout(timeout),
   });
 }
 
@@ -144,9 +146,20 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
     await put(key, content, attachment.type, hash);
     refs.push({ ...attachment, id, key });
   }
+  let classification;
+  if (env.AI && !recoverySilent) {
+    const state = excerpt(mail);
+    if (state.subject || state.body) {
+      // Reserve before disclosure. No retries on uncertain provider outcomes.
+      const permit = await serviceRpc<{ allowed: boolean }>(env, 'webmail_reserve_classification', {
+        p_mailbox: mailboxId, p_recipient: recipient, p_digest: mail.digest,
+      }, 2000).catch(() => null);
+      if (permit?.allowed === true) classification = await classifySpam(env.AI, state);
+    }
+  }
   try {
     return await serviceRpc<ReceiveResult>(env, 'webmail_receive', {
-      p_data: { ...mail, mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
+      p_data: { ...mail, classification, mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
         ...(envelope && { deliveryId: envelope.id, rawHash: envelope.rawHash, recoverySilent }) },
     });
   } catch (error) {

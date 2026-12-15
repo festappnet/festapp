@@ -345,3 +345,24 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   await h.queue(corrupted);
   assert.equal(h.db.prepare('SELECT last_error FROM inbound_deliveries WHERE id=?').get(corrupted)?.last_error, 'invalid_original');
 });
+
+test('parallel spam checks cannot overspend or charge a retry twice', { skip: !dbUrl }, async () => {
+  const psql = postgres();
+  const box = 'bbbb0000-0000-0000-0000-000000000008';
+  await psql(`
+    INSERT INTO public.organizations(title) VALUES('AI budget test') RETURNING id AS org \\gset
+    INSERT INTO mail.webmail_settings(organization,enabled,receive,spam_enabled,spam_budget_cents)
+      VALUES(:org,true,true,true,1);
+    INSERT INTO mail.webmail_domains(domain,organization,receive) VALUES('budget.invalid',:org,true);
+    INSERT INTO mail.webmail_boxes(id,organization,name) VALUES('${box}',:org,'Test');
+    INSERT INTO mail.webmail_addresses(address,organization,mailbox,is_primary)
+      VALUES('mail@budget.invalid',:org,'${box}',true);`);
+  const reserve = (n: number) => psql(`SELECT public.webmail_reserve_classification(
+    '${box}','mail@budget.invalid',lpad('${n}',64,'0'))->'allowed';`);
+  const retries = await Promise.all([reserve(1), reserve(1), reserve(1)]);
+  assert.equal(retries.filter(Boolean).length, 1);
+  const claims = await Promise.all(Array.from({ length: 12 }, (_, i) => reserve(i + 2)));
+  assert.equal(claims.filter(Boolean).length, 9);
+  assert.equal(await psql(`SELECT reserved_nanos FROM mail.webmail_ai_months
+    WHERE organization=(SELECT organization FROM mail.webmail_boxes WHERE id='${box}');`), 10 * 24576 * 38);
+});

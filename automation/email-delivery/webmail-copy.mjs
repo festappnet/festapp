@@ -6,6 +6,19 @@ const header = new URL('../../web_client/src/components/users/webmail_copy.g.js'
 const titles = {};
 const entryCopy = {};
 const keys = {
+  spamEnabled: 'platform_mail_spamEnabled',
+  spamPrivacy: 'platform_mail_spamPrivacy',
+  budget: 'platform_mail_budget',
+  budgetHint: 'platform_mail_budgetHint',
+  saveBudget: 'platform_mail_saveBudget',
+  estimated: 'platform_mail_estimated',
+  reserved: 'platform_mail_reserved',
+  classified: 'platform_mail_classified',
+  pending: 'platform_mail_pending',
+  limitWarning: 'platform_mail_limitWarning',
+  exhausted: 'platform_mail_exhausted',
+  refreshUsage: 'platform_mail_refreshUsage',
+
   title: 'platform_mail_title',
   enabled: 'platform_mail_enabled',
   userAccess: 'platform_mail_user_access',
