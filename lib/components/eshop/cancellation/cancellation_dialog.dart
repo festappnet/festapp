@@ -60,6 +60,7 @@ class CancellationDialog extends StatefulWidget {
 
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
+  final _emailHeading = GlobalKey();
   final _adjustments = ExpansibleController();
   final _amount = TextEditingController();
   final _manualFxRate = TextEditingController();
@@ -119,6 +120,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
     }
     if (balance == 0) return t('even');
     if (data['directionBlocked'] == true) return t('blockedDue');
+    if (balance > 0 && data['invoiceReview'] == true) {
+      return t('invoiceReviewDue');
+    }
     return t(balance > 0 ? 'customerDue' : 'refund');
   }
 
@@ -521,6 +525,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   ),
                 ),
               ],
+              if (preview['invoiceReview'] == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    t('invoiceReview'),
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                ),
               if (rule.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(rule, key: const ValueKey('cancellation-rule')),
@@ -533,14 +545,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
               _exchangeRate(preview),
             if (!_stale && preview != null) ...[
               _breakdown(preview),
-              if (preview['invoiceReview'] == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    t('invoiceReview'),
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                ),
               if (balance == null && widget.caseId == null) ...[
                 const SizedBox(height: 8),
                 Text(t('deferHelp')),
@@ -560,6 +564,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final mode = fx['mode'];
     final units = fx['units'] ?? 1;
     final conversions = (preview['fxConversions'] as List? ?? []).cast<Map>();
+    final charges = (preview['surcharges'] as List? ?? []).cast<Map>();
     final balance = preview['confirmedBalance'] as num?;
     final theme = Theme.of(context);
 
@@ -598,6 +603,19 @@ class _CancellationDialogState extends State<CancellationDialog> {
             row['toAmount'],
             row['toCurrency'],
           ),
+      ],
+      if (!customer &&
+          charges.length == 1 &&
+          charges.single['currency'] != preview['currency'] &&
+          preview['surchargeTotal'] != null) ...[
+        Text(t('surcharge')),
+        formula(
+          'cancellation-fx-surcharge',
+          charges.single['amount'],
+          charges.single['currency'],
+          preview['surchargeTotal'],
+          preview['currency'],
+        ),
       ],
       if (balance != null &&
           balance > 0 &&
@@ -994,6 +1012,16 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  void _scrollToEmail() {
+    final heading = _emailHeading.currentContext;
+    if (heading == null) return;
+    Scrollable.ensureVisible(
+      heading,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
   Widget _email(CancellationData preview) {
     final theme = Theme.of(context);
     final balance = preview['confirmedBalance'] as num?;
@@ -1024,8 +1052,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 16),
-        Text(t('email'), style: theme.textTheme.titleMedium),
-        Text(t('notifyCustomer'), style: theme.textTheme.bodyMedium),
+        Text(
+          t('email'),
+          key: _emailHeading,
+          style: theme.textTheme.titleMedium,
+        ),
         if (canCollect)
           Text(t('paymentReference'), style: theme.textTheme.bodyMedium),
         if (request && !canCollect && !invoiceReview)
@@ -1247,6 +1278,16 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   ),
                 _summary(preview),
                 if (preview != null) ...[
+                  if (!_stale)
+                    Tooltip(
+                      message: t('jumpToEmail'),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(t('notifyCustomer')),
+                        trailing: const Icon(Icons.arrow_downward),
+                        onTap: _scrollToEmail,
+                      ),
+                    ),
                   if (_canAdjust) _editMoney(preview),
                   if (!_stale) ...[
                     _email(preview),

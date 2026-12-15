@@ -23,12 +23,16 @@ class CancellationPolicyEditor extends StatefulWidget {
     this.form,
     this.api,
     this.onOpenForm,
+    this.onBackfillChanged,
   }) : assert(unit != null || occasion != null),
        assert(form == null || occasion != null);
   final int? unit;
   final int? occasion;
   final int? form;
   final CancellationApi? api;
+
+  /// A hosting dialog can provide the backfill title and shrink to the task.
+  final ValueChanged<bool>? onBackfillChanged;
   final Future<void> Function(CancellationData form)? onOpenForm;
   @override
   CancellationPolicyEditorState createState() =>
@@ -122,6 +126,9 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   });
 
   void _go(_Page page, {String? error, String? notice}) {
+    if ((_page == _Page.backfill) != (page == _Page.backfill)) {
+      widget.onBackfillChanged?.call(page == _Page.backfill);
+    }
     FocusScope.of(context).unfocus();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(() {
@@ -475,6 +482,10 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     final actions = _actions();
     return LayoutBuilder(
       builder: (context, box) {
+        final compact =
+            _page == _Page.backfill &&
+            widget.onBackfillChanged != null &&
+            MediaQuery.sizeOf(context).width >= 650;
         final gutter = box.maxWidth >= 640 ? 24.0 : 14.0;
         final fixed =
             box.hasBoundedHeight &&
@@ -521,9 +532,13 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
               ? body
               : fixed
               ? Column(
+                  mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: scroll),
+                    Flexible(
+                      fit: compact ? FlexFit.loose : FlexFit.tight,
+                      child: scroll,
+                    ),
                     footer,
                   ],
                 )

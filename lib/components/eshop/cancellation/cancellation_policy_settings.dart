@@ -65,6 +65,7 @@ class CancellationPolicyDialog extends StatefulWidget {
     this.occasion,
     this.form,
     this.title,
+    this.api,
     this.beforeClose,
     this.onOpenForm,
   });
@@ -73,6 +74,7 @@ class CancellationPolicyDialog extends StatefulWidget {
   final int? occasion;
   final int? form;
   final String? title;
+  final CancellationApi? api;
   final Future<void> Function()? beforeClose;
   final Future<void> Function(CancellationData)? onOpenForm;
 
@@ -84,6 +86,7 @@ class CancellationPolicyDialog extends StatefulWidget {
 class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
   final _editor = GlobalKey<CancellationPolicyEditorState>();
   bool _checkingClose = false;
+  bool _backfill = false;
 
   Future<void> _close() async {
     if (_checkingClose) return;
@@ -99,13 +102,18 @@ class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final heading = widget.occasion == null
+    final fullscreen = MediaQuery.sizeOf(context).width < 650;
+    final compact = _backfill && !fullscreen;
+    final heading = _backfill
+        ? 'backfill'
+        : widget.occasion == null
         ? 'policies'
         : widget.form == null
         ? 'eventPolicies'
         : 'formPolicies';
     final content = SafeArea(
       child: Column(
+        mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
@@ -113,7 +121,8 @@ class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
               title: Text(
                 [
                   CancellationStrings.text(context, heading),
-                  if (widget.title?.trim().isNotEmpty == true) widget.title!,
+                  if (!_backfill && widget.title?.trim().isNotEmpty == true)
+                    widget.title!,
                 ].join(' · '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -122,8 +131,11 @@ class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
             ),
           ),
           const Divider(height: 1),
-          Expanded(
+          Flexible(
+            fit: compact ? FlexFit.loose : FlexFit.tight,
             child: CancellationPolicyEditor(
+              api: widget.api,
+              onBackfillChanged: (active) => setState(() => _backfill = active),
               key: _editor,
               unit: widget.unit,
               occasion: widget.occasion,
@@ -139,10 +151,13 @@ class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_close());
       },
-      child: MediaQuery.sizeOf(context).width < 650
+      child: fullscreen
           ? AppDialog.fullscreen(onClose: _close, child: content)
           : AppDialog(
-              constraints: const BoxConstraints(maxWidth: 960, maxHeight: 840),
+              constraints: BoxConstraints(
+                maxWidth: compact ? 660 : 960,
+                maxHeight: 840,
+              ),
               insetPadding: const EdgeInsets.all(24),
               clipBehavior: Clip.antiAlias,
               onClose: _close,
