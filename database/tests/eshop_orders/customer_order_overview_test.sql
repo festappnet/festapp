@@ -189,7 +189,9 @@ BEGIN
  SELECT id,pid,25,'CZK','2026-10-15','manual','2026-10-15 10:00:00+00' FROM cash;
  INSERT INTO eshop.orders_history("order",state,price,currency_code,data,created_at)
  VALUES(child,'ordered',100,'CZK','{"tickets":[{"id":1,"products":[{"id":1,"title":"Before","price":100}]}]}',now()+interval '1 second'),
-       (child,'ordered',200,'CZK','{"tickets":[{"id":1,"products":[{"id":1,"title":"After","price":200}]}],"note_hidden":"PRIVATE NOTE"}',now()+interval '2 seconds');
+       (child,'ordered',200,'CZK','{"tickets":[{"id":1,"products":[{"id":1,"title":"After","price":200}]}],"note_hidden":"PRIVATE NOTE"}',now()+interval '2 seconds'),
+       (child,'ordered',0,'CZK','{"tickets":[{"id":1,"products":[]}]}',now()+interval '3 seconds'),
+       (child,'ordered',200,'CZK','{"tickets":[{"id":1,"products":[{"id":1,"title":"Restored","price":200}]}]}',now()+interval '4 seconds');
  r:=public.get_customer_order_overview(view_token,oid);
  PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(r->'timeline') e WHERE e->>'kind'='payment_received' AND (e->>'at')::timestamptz='2026-10-14 19:30:31+00' AND e->>'timeKind'='recorded'),'timeline retains exact recording timestamp');
  PERFORM assert_eq((SELECT jsonb_array_length(o#>'{payment,transactions}') FROM jsonb_array_elements(r->'orders') o WHERE (o->>'id')::bigint=child),3,'only matched transactions');
@@ -199,6 +201,12 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM jsonb_array_elements(r->'timeline') e WHERE e->>'kind'='payment_received'),2::bigint,'each incoming movement appears separately');
  PERFORM assert_true(NOT r::text LIKE '%PRIVATE%' AND NOT r::text LIKE '%UNRELATED%','transaction and history private fields excluded');
  PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(r->'timeline') e WHERE e->>'kind'='order_changed' AND (e->>'previousTotal')::numeric=100 AND (e->>'total')::numeric=200 AND e->>'itemsChanged'='true'),'recorded edits retain before and after');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(r->'timeline') e
+  WHERE e->>'kind'='order_changed' AND e->>'itemsChanged'='true' AND e->'itemsBefore'->0->>'title'='After'
+   AND e->'itemsAfter'='[]'::jsonb),'removing the last item produces an empty after array');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(r->'timeline') e
+  WHERE e->>'kind'='order_changed' AND e->>'itemsChanged'='true' AND e->'itemsBefore'='[]'::jsonb
+   AND e->'itemsAfter'->0->>'title'='Restored'),'adding the first item produces an empty before array');
  BEGIN PERFORM public.get_order_overview_admin_context(child); RAISE EXCEPTION 'anonymous admin access';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('request.jwt.claim.sub',x->>'actor',true);
