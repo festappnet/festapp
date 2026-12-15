@@ -23,5 +23,5 @@ export async function classifySpam(ai: DecisionsAi, state: ReturnType<typeof exc
   if (decision.error) return { ...decision, outcome: 'error' };
   // Do not pass the model answer, score or original input through as telemetry.
   const { choice, probability, ...receipt } = decision;
-  return { ...receipt, outcome: choice === 'spam' && probability >= 0.99 ? 'spam' : 'keep' };
+  return { ...receipt, outcome: choice === 'spam' && probability >= 0.95 ? 'spam' : 'keep' };
 }

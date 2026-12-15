@@ -16,7 +16,7 @@ function model(spam: number, overrides = {}, tokens = 227): DecisionsAi {
 }
 
 test('only high spam probability changes delivery, independently of confidence', async () => {
-  for (const [probability, outcome] of [[0.9926, 'spam'], [0.99, 'spam'], [0.9899, 'keep'], [0.0176, 'keep']] as const) {
+  for (const [probability, outcome] of [[0.9926, 'spam'], [0.9533, 'spam'], [0.95, 'spam'], [0.9499, 'keep'], [0.5625, 'keep'], [0.0176, 'keep']] as const) {
     const receipt = await classifySpam(model(probability), state);
     assert.equal(receipt.outcome, outcome);
     assert.equal(receipt.tokens, 227);
