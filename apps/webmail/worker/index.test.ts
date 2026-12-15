@@ -12,7 +12,9 @@ test('SMTP only succeeds after the original is durable and inbound is recorded',
   const email = () => ({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(example).body,
     rawSize: example.length, setReject: (reason: string) => { rejection = reason; } }) as unknown as ForwardableEmailMessage;
   const env = { SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
-    MAIL: { async put(key: string) { assert.match(key, new RegExp(`^mail/${box}/incoming/[0-9a-f]{64}/[a-f0-9-]{36}/original.eml$`)); steps.push('r2'); } } } as unknown as Parameters<typeof worker.email>[1];
+    MAIL: { async put(key: string, _value: ArrayBuffer, options: R2PutOptions) {
+      assert.deepEqual(options.customMetadata, { smtpRecipient: 'hello@example.org' });
+      assert.match(key, new RegExp(`^mail/${box}/incoming/[0-9a-f]{64}/[a-f0-9-]{36}/original.eml$`)); steps.push('r2'); } } } as unknown as Parameters<typeof worker.email>[1];
   const request = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-secret');
     if (url.pathname.endsWith('resolve_recipient')) { steps.push('resolve'); return Response.json({ mailboxId: box }); }

@@ -1,3 +1,4 @@
+import type { Check, Delivery } from './delivery';
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
 import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message, type MessageSender } from './api';
 import type { ReplyAction } from './draftWindows';
@@ -146,6 +147,39 @@ function SenderDetails({ api, mailboxId, messageId }: { api: MailApi; mailboxId:
   </div>;
 }
 
+function DeliveryDetails({ api, mail }: { api: MailApi; mail: Message }) {
+  const [delivery, setDelivery] = useState<Delivery>();
+  useEffect(() => {
+    const request = new AbortController();
+    api.delivery(mail.mailboxId, mail.id, request.signal).catch(() => ({})).then(result => {
+      if (!request.signal.aborted) setDelivery(result);
+    });
+    return () => request.abort();
+  }, [api, mail.mailboxId, mail.id]);
+
+  if (!delivery?.recipient) return <div><dt>{m.deliveryDetails()}</dt>
+    <dd role="status">{delivery ? m.deliveryUnavailable() : m.loading()}</dd></div>;
+
+  const { recipient, spf, dkim, dmarc } = delivery;
+  const hiddenAddress = ![...mail.to, ...mail.cc].some(address => address.toLowerCase() === recipient.toLowerCase());
+  const labels = {
+    pass: m.authPass, fail: m.authFail, softfail: m.authSoftfail, neutral: m.authNeutral,
+    none: m.authNone, temperror: m.authTemporary, permerror: m.authError, policy: m.authPolicy,
+  };
+  function result(check?: Check) {
+    return check ? <>{labels[check.status]()} {check.domain && <bdi>{check.domain}</bdi>}</> : m.authUnavailable();
+  }
+  return <>
+    <div><dt>{m.deliveredTo()}</dt><dd><bdi>{recipient}</bdi>
+      {hiddenAddress && <small>{m.deliveryDifference()}</small>}</dd></div>
+    {spf || dkim || dmarc ? <>
+      <div><dt>{m.mailFromDomain()}</dt><dd>{result(spf)}</dd></div>
+      <div><dt>{m.signatureDomain()}</dt><dd>{result(dkim)}</dd></div>
+      <div><dt>{m.senderAlignment()}</dt><dd>{result(dmarc)}<small>{m.authCaution()}</small></dd></div>
+    </> : <div><dt>{m.senderVerification()}</dt><dd>{m.authUnavailable()}</dd></div>}
+  </>;
+}
+
 export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, copying, download }: ReplyProps & {
   api: MailApi;
   timestamp: string; download: () => void;
@@ -189,6 +223,7 @@ export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, c
     <dl className="reader-details" id={detailsId} hidden={!expanded}>
       {expanded && fields.filter(([, values]) => values.length).map(([label, values]) =>
         <div key={label}><dt>{label}</dt><dd dir="auto">{values.join(', ')}</dd></div>)}
+      {expanded && incoming && <DeliveryDetails api={api} mail={mail} />}
     </dl>
   </header>;
 }

@@ -370,7 +370,8 @@ textarea { min-height: 80px; resize: vertical; }
 .reader-details { grid-column: 2 / -1; margin: 6px 0 0; padding: 10px 12px; font-size: 13px; line-height: 1.6; background: var(--secondary-surface); border-radius: 8px; }
 .reader-details > div { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); gap: 8px; }
 .reader-details dt { color: var(--muted); }
-.reader-details dd { margin: 0; }
+.reader-details dd { margin: 0; overflow-wrap: anywhere; }
+.reader-details dd small { display: block; font-size: 12px; color: var(--muted); }
 .reader-context { color: var(--muted); display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
 .mail-meta time { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .reply .reader-action:is(:hover, :focus-visible) { color: var(--ink); }

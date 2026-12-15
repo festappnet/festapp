@@ -305,3 +305,21 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
 
   return { receive, consume, recover, sweep, status, retry, compare };
 }
+
+// Older durable deliveries predate the recipient stamp on MAIL. The object UUID
+// encodes the first 128 bits of the delivery ID. Use a primary-key range and
+// require the committed item, mailbox and stored bytes to match the receipt.
+export async function legacyRecipient(bindings: InboundBindings, mailboxId: string, messageId: string,
+  objectId: string, original: R2Object) {
+  const { INBOUND_DB: db, INBOUND_RAW: bucket } = bindings;
+  if (!db || !bucket || !UUID.test(objectId) || !original.checksums.sha256) return;
+  const prefix = objectId.replaceAll('-', '');
+  const row = await db.prepare(`SELECT id, mailbox_id, raw_hash, route_version, accepted_at FROM inbound_deliveries
+    WHERE id BETWEEN ? AND ? AND mailbox_id=? AND item_id=? AND state='delivered' AND raw_hash=?`)
+    .bind(prefix.padEnd(64, '0'), prefix.padEnd(64, 'f'), mailboxId, messageId, hex(original.checksums.sha256)).first<Row>();
+  if (!row) return;
+  const object = await bucket.head(key(row.id));
+  if (!object) return;
+  const envelope = await verifiedEnvelope(object);
+  if (matches(row, envelope)) return envelope.recipient;
+}

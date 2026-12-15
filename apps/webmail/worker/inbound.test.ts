@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import worker from './index';
+import { legacyRecipient } from './inbound';
 import { digest } from './mail';
 import { webmailTransport } from '../../../supabase/functions/webmail-transport/handler';
 
@@ -130,7 +131,7 @@ function harness(t: TestContext) {
     });
     return worker.fetch(request as Parameters<typeof worker.fetch>[0], env);
   }
-  return { db, raw, mail, signals, fail, receive, queue, ops, advance(ms: number) { time += ms; },
+  return { env, db, raw, mail, signals, fail, receive, queue, ops, advance(ms: number) { time += ms; },
     tick: () => worker.scheduled(cron, env) };
 }
 
@@ -365,4 +366,19 @@ test('parallel spam checks cannot overspend or charge a retry twice', { skip: !d
   assert.equal(claims.filter(Boolean).length, 9);
   assert.equal(await psql(`SELECT reserved_nanos FROM billing.webmail_ai_months
     WHERE organization=(SELECT organization FROM mail.webmail_boxes WHERE id='${box}');`), 10 * 24576 * 38);
+});
+
+test('legacy SMTP recipient requires a matching durable delivery, exact mailbox, message and checksum', async t => {
+  const h = harness(t);
+  await h.receive(source('envelope'), alias.toUpperCase());
+  const id = h.signals[0];
+  const object = [...h.raw.objects.values()][0] as unknown as R2Object;
+  const uuid = id.slice(0, 32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5');
+  const read = (mailbox = boxA, item = boxB) => legacyRecipient(h.env, mailbox, item, uuid, object);
+  assert.equal(await read(), undefined);
+  h.db.prepare("UPDATE inbound_deliveries SET state='delivered',item_id=? WHERE id=?").run(boxB, id);
+  assert.equal(await read(), alias);
+  assert.equal(await read(boxB), undefined);
+  assert.equal(await read(boxA, boxA), undefined);
+  assert.equal(await legacyRecipient(h.env, boxA, boxB, uuid, { ...object, checksums: { sha256: new ArrayBuffer(32) } } as R2Object), undefined);
 });
