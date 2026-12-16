@@ -72,6 +72,8 @@ const discardedReply = { ...liveReply, id: '9171b929-3fe8-440d-a4b3-e556c6f3e659
   status: 'draft', replyToId: incoming.id, subject: 'Zahozený koncept odpovědi' };
 let newMail = [];
 let pendingSearch;
+let pendingFolderReads;
+let pendingMessageRead;
 let openedMail = incoming;
 let loseNextDiscard = false;
 let denyNextDiscard = false;
@@ -412,6 +414,7 @@ const server = createServer(async (request, response) => {
         return json(response, { inboxUnread: unreadSnapshot() });
       }
       if (action === 'list' || action === 'list_snapshot') {
+        if (data.mailboxId === second.id) await pendingFolderReads?.get(data.folder)?.promise;
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
           : [];
@@ -433,6 +436,7 @@ const server = createServer(async (request, response) => {
         return json(response, [...submittedReplies, discardedReply, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
       }
       if (action === 'get') {
+        if (data.id === incoming.id) await pendingMessageRead?.promise;
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
           : data.id === incoming.id && data.mailboxId === second.id ? openedMail
@@ -545,6 +549,45 @@ try {
     }
     await assertInboxRow(page);
     await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
+    if (viewport.width >= 700) {
+      const sent = page.getByRole('button', { name: 'Odeslané', exact: true });
+      const inbox = page.getByRole('button', { name: 'Doručené', exact: true });
+      const releaseSent = Promise.withResolvers();
+      const releaseInbox = Promise.withResolvers();
+      const releaseReader = Promise.withResolvers();
+      pendingFolderReads = new Map([['sent', releaseSent], ['inbox', releaseInbox]]);
+      pendingMessageRead = releaseReader;
+      try {
+        await sent.click();
+        const folderSkeleton = page.locator('.mail-skeleton-list');
+        await folderSkeleton.waitFor();
+        assert.equal(await page.locator('.message-row').count(), 0);
+        releaseSent.resolve();
+        await page.getByText('V Odeslaných této schránky nejsou uložené žádné zprávy.', { exact: true }).waitFor();
+
+        const refreshedInbox = page.waitForResponse((response) =>
+          response.url().endsWith('/rpc/webmail') && response.request().postDataJSON()?.p_data?.folder === 'inbox');
+        await inbox.click();
+        const message = page.getByRole('button', { name: /Podklady k programu/ });
+        await message.waitFor({ timeout: 3000 });
+        assert.equal(await folderSkeleton.count(), 0);
+        releaseInbox.resolve();
+        await refreshedInbox;
+
+        await message.click();
+        const readerSkeleton = page.locator('.mail-skeleton-reader');
+        await readerSkeleton.waitFor();
+        await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
+        await message.waitFor();
+        assert.equal(await message.evaluate((element) => element === document.activeElement), true);
+      } finally {
+        releaseSent.resolve();
+        releaseInbox.resolve();
+        releaseReader.resolve();
+        pendingFolderReads = undefined;
+        pendingMessageRead = undefined;
+      }
+    }
     const favicon = page.locator('head link[rel~="icon"]');
     const badgedIcon = favicon.and(page.locator('[data-mail-unread]'));
     await page.locator('head link[data-mail-unread="99+"]').waitFor({ state: 'attached' });

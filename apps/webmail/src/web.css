@@ -772,12 +772,31 @@ textarea { min-height: 80px; resize: vertical; }
 .mailbox-switcher label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mailbox-switcher select { width: auto; max-width: 255px; min-width: 125px; }
 
-.search-loading > div { display: grid; grid-template-columns: 24% 1fr 12%; gap: 8%; padding: 18px; border-bottom: 1px solid var(--line); }
-.search-loading i { height: 10px; border-radius: 5px; background: var(--line); }
-.search-loading > div:nth-child(odd) i:nth-child(2) { width: 70%; }
+.mail-skeleton > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, .35fr);
+  align-items: center; gap: clamp(12px, 4vw, 48px); min-height: 40px;
+  padding-inline: 16px; border-bottom: 1px solid var(--line);
+}
+.mail-skeleton i { height: 10px; border-radius: 5px; background: var(--line); }
+.mail-skeleton > div:nth-of-type(even) i:nth-child(2) { width: 70%; }
+.mail-skeleton-reader { padding: 18px 24px 24px; }
+.mail-skeleton-reader > div { grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 0 0 16px; border: 0; }
+.mail-skeleton-reader > div:first-of-type { gap: 14px; padding-block-end: 28px; }
+.mail-skeleton-reader > div:first-of-type i:first-child { width: min(60%, 340px); height: 18px; }
+.mail-skeleton-reader i:nth-child(2) { width: 84%; }
+.mail-skeleton-reader i:nth-child(3) { width: 56%; }
+@media (max-width: 700px) {
+  .mail-skeleton:not(.mail-skeleton-reader) > div {
+    grid-template-columns: minmax(0, 1fr) 44px; gap: 7px 12px; align-content: center; min-height: 87px;
+    padding-inline: 61px 16px;
+  }
+  .mail-skeleton:not(.mail-skeleton-reader) i:nth-child(1) { width: 56%; }
+  .mail-skeleton:not(.mail-skeleton-reader) i:nth-child(2) { grid-area: 2 / 1 / 3 / -1; }
+  .mail-skeleton:not(.mail-skeleton-reader) i:nth-child(3) { grid-area: 1 / 2; }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .search-loading > div { animation: search-pulse 1.2s ease-in-out infinite alternate; }
-  @keyframes search-pulse { from { opacity: .5; } to { opacity: .9; } }
+  .mail-skeleton i { animation: mail-skeleton-pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes mail-skeleton-pulse { from { opacity: .55; } to { opacity: 1; } }
 }
 .mail-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .mailbox-name-with-info { display: flex; align-items: center; gap: 6px; }
