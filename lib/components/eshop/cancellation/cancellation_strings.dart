@@ -672,6 +672,8 @@ abstract final class CancellationStrings {
     'adjustField': ('Co chcete upravit?', 'What would you like to adjust?'),
     'editBalance': ('Upravit výslednou částku', 'Edit final amount'),
     'adjustBalance': ('Výsledná částka', 'Final amount'),
+    'balancePending': ('Čeká na výpočet', 'Pending calculation'),
+    'settlementExchangeRate': ('Přepočet měny', 'Currency conversion'),
     'amountHelp': (
       'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',
       'Enter a negative amount for a refund or a positive amount for a payment due.',
