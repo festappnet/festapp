@@ -613,7 +613,19 @@ class _CancellationDialogState extends State<CancellationDialog> {
     });
     Future<CancellationData> load() async {
       if (recheckFixing != null) {
-        await widget.api.checkFixing(recheckFixing);
+        try {
+          await widget.api.checkFixing(recheckFixing);
+        } on FunctionException catch (error) {
+          // The dated endpoint also returns 503 when ČNB still serves the
+          // previous business day. Read the current preview to distinguish
+          // that expected state from an unavailable fixing.
+          if (error.status != 503 ||
+              !const {'unpublished', 'previous'}.contains(oldFixing?['mode'])) {
+            rethrow;
+          }
+          // A read also picks up an exact fixing stored by a concurrent check.
+          // After the publication window the preview can require a fallback.
+        }
         return widget.api.preview(widget.order, input, caseId: widget.caseId);
       }
       final first = await widget.api.preview(
@@ -625,8 +637,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       if (refreshRate &&
           fx?['requestedOn'] is String &&
           fx?['mode'] != 'manual' &&
-          fx?['mode'] != 'exact' &&
-          fx?['mode'] != 'unpublished') {
+          fx?['mode'] != 'exact') {
         try {
           await widget.api.checkFixing(fx!['requestedOn'] as String);
         } on FunctionException {
@@ -679,9 +690,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
         final newFixing = calculated?['fx'] as Map?;
         _fixingFeedback = calculated == null
             ? 'fixingCheckFailed'
-            : newFixing?['mode'] == 'exact'
-            ? 'fixingVerified'
-            : 'fixingNotAvailable';
+            : switch (newFixing?['mode']) {
+                'exact' => 'fixingVerified',
+                'unpublished' => 'fixingNotPublished',
+                'previous' => null,
+                _ => 'fixingNotAvailable',
+              };
         if (calculated != null &&
             const [
               'mode',
@@ -1388,6 +1402,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
         Text(t('settlementExchangeRate'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         if (!_stale) ...[
+          if (mode == 'previous')
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(t('previousFixingHelp')),
+            ),
           if (usable) ...[
             ..._conversionRows(preview),
             if (mode != 'manual' && fx['source'] != null)
@@ -1467,7 +1486,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
               ),
             if (!_stale &&
                 requestedOn is String &&
-                const {'missing', 'fallback', 'unpublished'}.contains(mode))
+                const {
+                  'missing',
+                  'fallback',
+                  'unpublished',
+                  'previous',
+                }.contains(mode))
               TextButton.icon(
                 key: const ValueKey('cancellation-fx-recheck'),
                 onPressed: _busy

@@ -16,6 +16,9 @@ export function createRateHandler(deps: {
   let expires = 0;
   let pending: Promise<object> | undefined;
   const now = deps.now ?? Date.now;
+  const pragueDate = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit",
+  });
   const reply = (status: number, body: object) => new Response(JSON.stringify(body), {
     status, headers: {...cors, "Content-Type": "application/json", "Cache-Control": "no-store"},
   });
@@ -42,7 +45,11 @@ export function createRateHandler(deps: {
         if (!deps.claimDate || !deps.storeDate) return reply(503, {error: "Dated exchange rates unavailable"});
         const claim = await deps.claimDate(date);
         if (claim === "busy") return reply(202, {state: "waiting"});
-        if (claim === "fetch") await deps.storeDate(date, await fetchCnbDated(date, deps.fetch));
+        if (claim === "fetch") {
+          const fixing = await fetchCnbDated(date, deps.fetch, date === pragueDate.format(now()));
+          await deps.storeDate(date, fixing);
+          return reply(200, {state: fixing.publicationPending ? "previous" : "available", date});
+        }
         return reply(200, {state: "available", date});
       }
       if (cached && now() < expires) return reply(200, cached);

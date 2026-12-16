@@ -12,9 +12,13 @@ BEGIN
  IF p_requested>(clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
    OR p_requested-p_fixing NOT BETWEEN 0 AND 7 THEN
   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_FIXING_INVALID'; END IF;
- INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
+ INSERT INTO eshop.cancellation_cnb_rates AS saved
+  (requested_on,fixing_on,units,rate,source)
  VALUES(p_requested,p_fixing,p_units,p_rate,p_source)
- ON CONFLICT(requested_on) DO NOTHING;
+ ON CONFLICT(requested_on) DO UPDATE SET
+  fixing_on=excluded.fixing_on,units=excluded.units,rate=excluded.rate,
+  source=excluded.source,verified_at=excluded.verified_at,publication_pending=false
+ WHERE saved.publication_pending;
 END $$;
 REVOKE ALL ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,numeric,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,numeric,text) TO service_role;
@@ -22,20 +26,34 @@ GRANT EXECUTE ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,n
 CREATE OR REPLACE FUNCTION public.resolve_cancellation_fx_internal(p_day date,p_fallback_days integer,p_now timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE rate eshop.cancellation_cnb_rates; mode text:='exact';
- today date:=(p_now AT TIME ZONE 'Europe/Prague')::date;
+ local_now timestamp:=p_now AT TIME ZONE 'Europe/Prague';
+ today date:=local_now::date;
+ awaiting_daily_fixing boolean:=p_day=today AND extract(isodow FROM p_day)<6
+   AND local_now::time<time '14:30';
 BEGIN
  SELECT * INTO rate FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day;
- IF rate.requested_on IS NULL THEN
-  SELECT * INTO rate FROM eshop.cancellation_cnb_rates
-   WHERE fixing_on<=p_day
-   ORDER BY fixing_on DESC,requested_on DESC LIMIT 1;
-  mode:=CASE
-   WHEN p_day>today OR (p_day=today AND extract(isodow FROM p_day)<6
-                       AND (p_now AT TIME ZONE 'Europe/Prague')::time<time '14:30')
-     THEN 'unpublished'
-   WHEN rate.fixing_on IS NULL OR p_fallback_days=0 OR p_day-rate.fixing_on>p_fallback_days
-     THEN 'missing'
-   ELSE 'fallback' END;
+ IF rate.publication_pending AND p_day=today
+   AND (awaiting_daily_fixing OR rate.verified_at BETWEEN p_now-interval '10 minutes' AND p_now) THEN
+  mode:='previous';
+ ELSIF rate.requested_on IS NULL OR rate.publication_pending THEN
+  IF awaiting_daily_fixing THEN
+   SELECT * INTO rate FROM eshop.cancellation_cnb_rates
+    WHERE requested_on=p_day-1 AND NOT publication_pending;
+  ELSE
+   rate:=NULL;
+  END IF;
+  IF rate.requested_on IS NOT NULL THEN
+   mode:='previous';
+  ELSE
+   SELECT * INTO rate FROM eshop.cancellation_cnb_rates
+    WHERE fixing_on<=p_day
+    ORDER BY fixing_on DESC,requested_on DESC LIMIT 1;
+   mode:=CASE
+    WHEN p_day>today OR awaiting_daily_fixing THEN 'unpublished'
+    WHEN rate.fixing_on IS NULL OR p_fallback_days=0 OR p_day-rate.fixing_on>p_fallback_days
+      THEN 'missing'
+    ELSE 'fallback' END;
+  END IF;
  END IF;
  RETURN jsonb_build_object('mode',mode,'requestedOn',p_day,'fixingOn',rate.fixing_on,
   'ageDays',p_day-rate.fixing_on,'source',rate.source,'units',rate.units,'rate',rate.rate,
@@ -92,7 +110,11 @@ BEGIN
      'pair','EUR/CZK','rounding','half_away_from_zero_2');
    ELSE
     v_fx:=public.resolve_cancellation_fx_internal(v_fixing_on,0,p_now);
-    IF v_fx->>'mode'='exact' THEN v_fx:=v_fx||'{"mode":"historical"}'::jsonb; END IF;
+    CASE v_fx->>'mode'
+     WHEN 'exact' THEN v_fx:=v_fx||'{"mode":"historical"}'::jsonb;
+     WHEN 'previous' THEN v_fx:=v_fx||'{"mode":"unpublished"}'::jsonb;
+     ELSE NULL;
+    END CASE;
    END IF;
   ELSE
    v_fx:=public.resolve_cancellation_fx_internal(v_day,coalesce((p_rules->>'fallbackDays')::int,0),p_now);
@@ -107,7 +129,7 @@ BEGIN
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'gross',gross,'net',net,'discount',gross-net)
   ORDER BY currency),'[]'::jsonb) INTO v_breakdown FROM sums;
- IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','fallback','contract','historical','manual') THEN
+ IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','previous','fallback','contract','historical','manual') THEN
   IF v_fx IS NOT NULL THEN
    SELECT coalesce(jsonb_agg(jsonb_build_object('fromCurrency',j->>'currency',
      'fromAmount',(j->>v_basis)::numeric,'toCurrency',v_currency,
@@ -188,9 +210,9 @@ BEGIN
  IF p_day NOT BETWEEN date '1999-01-01' AND (v_now AT TIME ZONE 'Europe/Prague')::date THEN
   RAISE invalid_parameter_value;
  END IF;
- IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day) THEN RETURN 'cached'; END IF;
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day AND NOT publication_pending) THEN RETURN 'cached'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('cancellation_cnb_fetch',0));
- IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day) THEN RETURN 'cached'; END IF;
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day AND NOT publication_pending) THEN RETURN 'cached'; END IF;
  IF (SELECT count(*) FROM eshop.cancellation_cnb_fetches WHERE attempted_at>=v_now-interval '1 minute')>=12 THEN
   RETURN 'busy';
  END IF;

@@ -277,6 +277,8 @@ class _LocalSettlement extends CancellationApi {
   Completer<void>? emailGate;
   Completer<void>? fixingGate;
   bool exactFixing = false;
+  bool loadPreviousFixing = false;
+  bool previousFixing = false;
 
   @override
   Future<CancellationData> preview(
@@ -287,11 +289,17 @@ class _LocalSettlement extends CancellationApi {
     previews++;
     final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
     final waitingForFixing =
-        unpublishedFixing && !exactFixing && manualRate == null;
+        unpublishedFixing &&
+        !previousFixing &&
+        !exactFixing &&
+        manualRate == null;
     final pendingResult = requiresReview || waitingForFixing;
-    final proposal = useFallback
-        ? 180 * (manualRate ?? (exactFixing ? 25 : 24.7))
-        : 4500;
+    final feeInCents = useFallback
+        ? (18000 * (manualRate ?? (exactFixing ? 25 : 24.7))).round()
+        : 450000;
+    final proposal = feeInCents % 100 == 0
+        ? feeInCents ~/ 100
+        : feeInCents / 100;
     final fee = num.tryParse(input['fee']?.toString() ?? '') ?? proposal;
     final balance =
         num.tryParse(input['balance']?.toString() ?? '') ??
@@ -354,6 +362,8 @@ class _LocalSettlement extends CancellationApi {
               ? 'unpublished'
               : exactFixing
               ? 'exact'
+              : previousFixing
+              ? 'previous'
               : 'fallback',
           'requestedOn': '2026-12-15',
           'fixingOn': exactFixing ? '2026-12-15' : '2026-12-14',
@@ -394,6 +404,8 @@ class _LocalSettlement extends CancellationApi {
     if (gate != null) {
       await gate.future;
       exactFixing = true;
+    } else if (loadPreviousFixing) {
+      previousFixing = true;
     }
   }
 
@@ -920,8 +932,58 @@ void main() {
       lessThan(tester.getTopLeft(conversion).dy),
     );
     expect(find.text('Cancel and settle later'), findsOneWidget);
+    final gate = api.fixingGate = Completer<void>();
+    final recheck = _settlement('fx-recheck');
+    await tester.ensureVisible(recheck);
+    await tester.tap(recheck);
+    await tester.pump();
+    gate.completeError(const FunctionException(status: 503));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The CNB fixing is awaiting publication.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Try again later.'), findsOneWidget);
+    expect(find.textContaining('Could not verify the fixing.'), findsNothing);
+    expect(formula, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Previous CNB fixing is applied automatically until publication',
+    (tester) async {
+      final api = _LocalSettlement(useFallback: true, unpublishedFixing: true)
+        ..loadPreviousFixing = true;
+      await _openSettlement(tester, api, width: 900, scale: 1, tickets: [4]);
+      expect(
+        find.textContaining('Until today’s fixing is published'),
+        findsOneWidget,
+      );
+      expect(find.text('180 EUR × 24.7 = 4446 CZK'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(
+        tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+        isNotNull,
+      );
+      final recheck = _settlement('fx-recheck');
+      await tester.ensureVisible(recheck);
+      final gate = api.fixingGate = Completer<void>();
+      await tester.tap(recheck);
+      await tester.pump();
+      expect(find.text('180 EUR × 24.7 = 4446 CZK'), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('180 EUR × 25 = 4500 CZK'), findsOneWidget);
+      expect(
+        find.textContaining('Until today’s fixing is published'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('The CNB fixing is verified.'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('CNB recheck keeps a partial cancellation preview visible', (
     tester,
@@ -974,7 +1036,7 @@ void main() {
       expect(_settlement('email-review'), findsNothing);
       await _tap(tester, _settlement('check'));
       final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
-      expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
+      expect(formula, '180 EUR × 20.0 = 3600 CZK');
       expect(api.emailInputs.last['manualFxRate'], '20.0');
       expect(api.emailInputs.last['fingerprint'], 'preview-3');
       expect(api.emailInputs.length, 2);

@@ -356,9 +356,26 @@ BEGIN
  INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
  VALUES('2026-04-12','2026-04-10',1,25,'CNB_TXT') ON CONFLICT DO NOTHING;
  ASSERT public.resolve_cancellation_fx_internal('2026-04-12',0,'2026-04-12 15:00+02')->>'mode'='exact';
- ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 12:00+02')->>'mode'='unpublished';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 12:00+02')->>'mode'='previous';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 12:00+02')->>'fixingOn'='2026-04-10';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 17:00+02')->>'mode'='fallback';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-14',3,'2026-04-14 17:00+02')->>'mode'='missing';
+ INSERT INTO eshop.cancellation_cnb_rates
+  (requested_on,fixing_on,units,rate,source,publication_pending,verified_at)
+ VALUES('2026-04-13','2026-04-10',1,25,'CNB_API',true,'2026-04-13 14:35+02');
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 14:40+02')->>'mode'='previous';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 14:46+02')->>'mode'='missing';
+ ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 14:46+02')->>'mode'='fallback';
+ p:=public.calculate_cancellation_internal(rules||'{"fallbackDays":0}',
+  '2026-04-20 18:00+02','2026-04-13 12:00+02','withdrawal',
+  ARRAY[1]::bigint[],lines,moves,'[]','2026-04-13 14:40+02');
+ ASSERT p->>'status'='calculated' AND p#>>'{fx,mode}'='previous'
+  AND (p->>'balance')::numeric=4250,p::text;
+ p:=public.calculate_cancellation_internal(rules||'{"fxMode":"historical","fixingDate":"2026-04-13"}',
+  '2026-04-20 18:00+02','2026-04-13 12:00+02','withdrawal',
+  ARRAY[1]::bigint[],lines,moves,'[]','2026-04-13 14:40+02');
+ ASSERT p->>'status'='waiting_rate',p::text;
+
  p:=public.calculate_cancellation_internal(rules||'{"basis":"net"}',starts,starts-interval '20 days','withdrawal',
   ARRAY[1]::bigint[],'[{"ticket":1,"currency":"CZK","gross":2000,"net":1500,
   "discounts":[{"type":"price","amount":200},{"type":"code","amount":300}]}]',
@@ -375,4 +392,19 @@ BEGIN
  p:=public.calculate_cancellation_internal(rules||'{"fxMode":"historical","fixingDate":"2026-03-07"}',
   starts,starts-interval '30 days','withdrawal',ARRAY[1]::bigint[],lines,moves,'[]',now());
  ASSERT (p->>'balance')::numeric=-125 AND p#>>'{fx,mode}'='historical',p::text;
+END $$;
+
+DO $$
+DECLARE day date:=(clock_timestamp() AT TIME ZONE 'Europe/Prague')::date;
+BEGIN
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ DELETE FROM eshop.cancellation_cnb_rates WHERE requested_on=day;
+ PERFORM public.store_cancellation_cnb_pending_rate(day,day-1,1,24.7,'CNB_API');
+ ASSERT (SELECT publication_pending AND fixing_on=day-1
+   FROM eshop.cancellation_cnb_rates WHERE requested_on=day);
+ PERFORM public.store_cancellation_cnb_rate(day,day,1,25,'CNB_API');
+ PERFORM public.store_cancellation_cnb_pending_rate(day,day-1,1,24.7,'CNB_API');
+ ASSERT (SELECT NOT publication_pending AND fixing_on=day AND rate=25
+   FROM eshop.cancellation_cnb_rates WHERE requested_on=day);
+ ASSERT public.claim_cancellation_cnb_date(day)='cached';
 END $$;

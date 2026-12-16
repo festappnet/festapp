@@ -80,28 +80,52 @@ function isCnbBusinessDay(time: number) {
   return relativeToEaster !== 1 && (year < 2016 || relativeToEaster !== -2);
 }
 
-function verifyDated(result: ReturnType<typeof readRates>, requested: string, source: Fixing["source"]): Fixing {
+function verifyDated(
+  result: ReturnType<typeof readRates>,
+  requested: string,
+  source: Fixing["source"],
+  allowPrevious: boolean,
+): Fixing & { publicationPending?: true } {
   const eur = result.rates.EUR;
   const fixing = Date.parse(result.date);
   const requestedTime = Date.parse(requested);
   if (!eur || fixing > requestedTime || requestedTime - fixing > 7 * 86400000 || !isCnbBusinessDay(fixing)) {
     throw new Error("CNB fixing does not cover the requested date");
   }
-  // The official dated endpoint may return the latest fixing when today's rate
-  // has yet to publish. A preceding business-day fixing covers only holidays.
-  for (let day = fixing + 86400000; day <= requestedTime; day += 86400000) {
+  // An older fixing covers intervening holidays. Only a request for today may
+  // use the preceding business day's fixing while today's publication is pending.
+  for (let day = fixing + 86400000; day < requestedTime; day += 86400000) {
     if (isCnbBusinessDay(day)) throw new Error("CNB fixing does not cover the requested date");
   }
-  return { date: result.date, source, units: Number(eur.amount), rate: eur.rate };
+  const value = { date: result.date, source, units: Number(eur.amount), rate: eur.rate };
+  if (fixing < requestedTime && isCnbBusinessDay(requestedTime)) {
+    if (!allowPrevious) throw new Error("CNB fixing does not cover the requested date");
+    return { ...value, publicationPending: true };
+  }
+  return value;
 }
 
-export async function fetchCnbDated(requested: string, fetcher: typeof fetch = fetch): Promise<Fixing> {
+export async function fetchCnbDated(
+  requested: string,
+  fetcher: typeof fetch = fetch,
+  allowPrevious = false,
+): Promise<Fixing & { publicationPending?: true }> {
   if (!isFixingDate(requested)) throw new Error("Invalid requested CNB date");
+  let previous: (Fixing & { publicationPending?: true }) | undefined;
   try {
     const result = readRates(JSON.parse(await fetchRates(`${api}?date=${requested}`, fetcher)).rates);
-    return verifyDated(result, requested, "CNB_API");
+    const fixing = verifyDated(result, requested, "CNB_API", allowPrevious);
+    if (!fixing.publicationPending) return fixing;
+    previous = fixing;
   } catch {
-    const date = requested.split("-").reverse().join(".");
-    return verifyDated(readTxt(await fetchRates(`${txt}?date=${date}`, fetcher)), requested, "CNB_TXT");
+    // TXT is an independent official format for the same fixing.
+  }
+  const date = requested.split("-").reverse().join(".");
+  try {
+    const fixing = verifyDated(readTxt(await fetchRates(`${txt}?date=${date}`, fetcher)), requested, "CNB_TXT", allowPrevious);
+    return fixing.publicationPending && previous ? previous : fixing;
+  } catch (error) {
+    if (previous) return previous;
+    throw error;
   }
 }

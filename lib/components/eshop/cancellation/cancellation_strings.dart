@@ -736,6 +736,15 @@ abstract final class CancellationStrings {
       'Kurz ČNB je ověřený. Výpočet je aktuální.',
       'The CNB fixing is verified. The calculation is current.',
     ),
+    'previousFixing': ('Předchozí kurz ČNB', 'Previous CNB fixing'),
+    'previousFixingHelp': (
+      'Do zveřejnění dnešního kurzu použijeme poslední ověřený kurz ČNB.',
+      'Until today’s fixing is published, we use the latest verified CNB fixing.',
+    ),
+    'fixingNotPublished': (
+      'ČNB zveřejňuje denní kurz v pracovní dny kolem 14:30. Zkuste ověření později.',
+      'The CNB publishes its daily fixing around 14:30 Prague time on business days. Try again later.',
+    ),
     'fixingNotAvailable': (
       'Pro požadované datum zatím nemáme ověřený kurz ČNB.',
       'The CNB fixing is still unavailable for the requested date.',

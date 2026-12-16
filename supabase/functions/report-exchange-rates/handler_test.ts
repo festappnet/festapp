@@ -49,15 +49,18 @@ Deno.test("dated Sunday falls back to the official TXT and records Friday validi
   assertEquals(stored, {requested: "2026-10-04", date: "2026-10-02", source: "CNB_TXT", units: 1, rate: "25.000"});
 });
 
-Deno.test("dated cache is usable in an outage and an unpublished weekday cannot become exact", async () => {
+Deno.test("unpublished today uses the preceding official fixing and leaves the exact cache separate", async () => {
   let attempts = 0;
-  let stored = false;
+  let stored: unknown;
   let cached = false;
   const handler = createRateHandler({
     authorize: () => Promise.resolve(true),
     now: () => Date.parse("2026-10-05T07:00:00Z"),
     claimDate: () => Promise.resolve(cached ? "cached" : "fetch"),
-    storeDate: () => { stored = true; return Promise.resolve(); },
+    storeDate: (requested, fixing) => {
+      stored = {requested, ...fixing};
+      return Promise.resolve();
+    },
     fetch: input => {
       attempts++;
       return Promise.resolve(String(input).includes("api.cnb.cz")
@@ -66,10 +69,34 @@ Deno.test("dated cache is usable in an outage and an unpublished weekday cannot 
     },
   });
   const req = new Request("https://example.invalid?date=2026-10-05", {method:"POST", headers:{Authorization:"Bearer test"}});
-  assertEquals((await handler(req)).status, 503);
-  assertEquals(stored, false);
+  const previous = await handler(req);
+  assertEquals(previous.status, 200);
+  assertEquals(await previous.json(), {state: "previous", date: "2026-10-05"});
+  assertEquals(stored, {
+    requested: "2026-10-05", date: "2026-10-02", source: "CNB_API",
+    units: 1, rate: "25", publicationPending: true,
+  });
   assertEquals(attempts, 2);
   cached = true;
   assertEquals((await handler(req)).status, 200);
   assertEquals(attempts, 2);
+});
+
+
+Deno.test("a stale dated response never substitutes for today's immediately preceding fixing", async () => {
+  const handler = createRateHandler({
+    authorize: () => Promise.resolve(true),
+    now: () => Date.parse("2026-10-06T07:00:00Z"),
+    claimDate: () => Promise.resolve("fetch"),
+    storeDate: () => { throw new Error("Unexpected cache write"); },
+    fetch: input => Promise.resolve(String(input).includes("api.cnb.cz")
+      ? Response.json({rates: [{validFor: "2026-10-02", currencyCode: "EUR", amount: 1, rate: 25}]})
+      : new Response("02.10.2026 #190\nzemě|měna|množství|kód|kurz\nEMU|euro|1|EUR|25,000\n")),
+  });
+  for (const date of ["2026-10-05", "2026-10-06"]) {
+    const response = await handler(new Request(`https://example.invalid?date=${date}`, {
+      method: "POST", headers: {Authorization: "Bearer test"},
+    }));
+    assertEquals(response.status, 503);
+  }
 });
