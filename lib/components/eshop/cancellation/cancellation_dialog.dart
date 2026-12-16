@@ -1703,7 +1703,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       initiallyExpanded:
           _amountEdited ||
           _surcharge.text.isNotEmpty ||
-          preview['status'] == 'review_allocation',
+          const {'review', 'review_allocation'}.contains(preview['status']),
       childrenPadding: const EdgeInsets.symmetric(vertical: 12),
       tilePadding: EdgeInsets.zero,
       maintainState: true,
@@ -1935,8 +1935,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (preview['status'] != 'calculated') ...[
-          Text(t('deferHelp'), style: theme.textTheme.bodyMedium),
+        if (widget.caseId == null && preview['status'] != 'calculated') ...[
+          Text(
+            t(
+              preview['full'] == false
+                  ? 'deferPartialEmailHelp'
+                  : 'deferEmailHelp',
+            ),
+            style: theme.textTheme.bodyMedium,
+          ),
           const SizedBox(height: 12),
         ],
         if (message == null)
@@ -2074,6 +2081,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
           onPressed: _busy || _calculating ? null : _calculate,
           child: Text(t('check')),
         )
+      else if (preview['status'] != 'calculated')
+        OutlinedButton(
+          key: const ValueKey('cancellation-email-review'),
+          onPressed: _busy ? null : () => _reviewAndConfirm(confirmLabel),
+          child: Text(t(confirmLabel), textAlign: TextAlign.center),
+        )
       else
         FilledButton(
           key: const ValueKey('cancellation-email-review'),
@@ -2082,9 +2095,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
               : () => _reviewAndConfirm(confirmLabel),
           child: Text(
             t(
-              preview['status'] != 'calculated'
-                  ? confirmLabel
-                  : _emailMessage?['skipped'] == true
+              _emailMessage?['skipped'] == true
                   ? 'reviewCancellation'
                   : 'continueToEmail',
             ),

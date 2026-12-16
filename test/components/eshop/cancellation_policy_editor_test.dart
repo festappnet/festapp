@@ -939,7 +939,7 @@ void main() {
       tester.getTopLeft(formula).dy,
       lessThan(tester.getTopLeft(conversion).dy),
     );
-    expect(find.text('Cancel and settle later'), findsOneWidget);
+    expect(find.text('Cancel without settlement'), findsOneWidget);
     final gate = api.fixingGate = Completer<void>();
     final recheck = _settlement('fx-recheck');
     await tester.ensureVisible(recheck);
@@ -968,6 +968,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('180 EUR × 24.7 = 4446 CZK'), findsOneWidget);
+      expect(find.text('Save cancellation draft'), findsNothing);
+      expect(find.text('Cancel without settlement'), findsNothing);
       expect(find.byType(CheckboxListTile), findsNothing);
       expect(
         tester.widget<FilledButton>(_settlement('email-review')).onPressed,
@@ -1136,8 +1138,8 @@ void main() {
     final api = _LocalSettlement(requiresReview: true);
     await _openSettlement(tester, api, width: 900, scale: 1);
     expect(_settlement('rule'), findsOneWidget);
-    expect(find.text('Cancel and settle later'), findsOneWidget);
-    await _tap(tester, find.text('Save for review'));
+    expect(find.text('Cancel without settlement'), findsOneWidget);
+    await _tap(tester, find.text('Save cancellation draft'));
     expect(api.savedReviewFingerprint, 'preview-1');
     expect(api.confirmed, isNull);
   });
