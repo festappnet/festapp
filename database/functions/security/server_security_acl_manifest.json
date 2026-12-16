@@ -45,6 +45,11 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.request_cancellation_invoice_reconciliation(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.claim_cancellation_invoice_preparation()": {
       "anon": false,
       "authenticated": false,

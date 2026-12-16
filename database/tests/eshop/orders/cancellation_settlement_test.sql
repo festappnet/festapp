@@ -1,3 +1,23 @@
+DO $$
+DECLARE signature text:='public.request_cancellation_invoice_reconciliation(text)';
+BEGIN
+ ASSERT NOT has_function_privilege('anon',signature,'EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated',signature,'EXECUTE');
+ ASSERT has_function_privilege('service_role',signature,'EXECUTE');
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ BEGIN
+  PERFORM public.request_cancellation_invoice_reconciliation('https://example.invalid');
+  RAISE EXCEPTION 'A user JWT must not wake the invoice worker';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ BEGIN
+  PERFORM public.request_cancellation_invoice_reconciliation('https://example.invalid/path');
+  RAISE EXCEPTION 'Expected an HTTPS origin without a path';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='PAYMENT_RECOVERY_ORIGIN_INVALID'; END;
+ ASSERT NOT public.request_cancellation_invoice_reconciliation('https://example.invalid');
+ PERFORM set_config('request.jwt.claim.role','',true);
+END $$;
+
 UPDATE public.email_capacity SET paused=true,worker_url=NULL;
 DO $$
 DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; sibling_unit bigint; other_unit bigint; oc bigint;
@@ -127,6 +147,8 @@ BEGIN
   ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
   PERFORM set_config('request.jwt.claim.role','service_role',true);
   job:=public.claim_cancellation_invoice_preparation();
+  -- Either the only preparation is leased or it waits for accounting.
+  ASSERT NOT public.request_cancellation_invoice_reconciliation('https://example.invalid');
   IF fixture_index=3 THEN
    ASSERT job IS NULL,'Accounting confirmation must precede provider work';
   ELSE

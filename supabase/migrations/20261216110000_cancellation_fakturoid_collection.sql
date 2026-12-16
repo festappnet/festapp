@@ -210,6 +210,27 @@ REVOKE ALL ON FUNCTION public.claim_cancellation_invoice_preparation(),
 GRANT EXECUTE ON FUNCTION public.claim_cancellation_invoice_preparation(),
  public.advance_cancellation_invoice_preparation(uuid,int,uuid,text,bigint) TO service_role;
 
+-- The control database installs one scoped wake-up separately from migrations.
+CREATE OR REPLACE FUNCTION public.request_cancellation_invoice_reconciliation(p_project_url text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.require_service_role();
+ IF p_project_url IS NULL OR p_project_url !~ '^https://[A-Za-z0-9.-]+(:[0-9]+)?$' THEN
+  RAISE EXCEPTION 'PAYMENT_RECOVERY_ORIGIN_INVALID';
+ END IF;
+ IF NOT EXISTS (
+  SELECT 1 FROM eshop.cancellation_invoice_preparations
+  WHERE state='pending' AND retry_at<=statement_timestamp()
+    AND (lease_until IS NULL OR lease_until<=statement_timestamp())
+ ) THEN RETURN false; END IF;
+ PERFORM net.http_post(url:=p_project_url||'/functions/v1/payment-reconcile',
+  body:=jsonb_build_object('scope','cancellation_invoices','requestSecret',public.generate_request_secret(120)),
+  timeout_milliseconds:=90000);
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION public.request_cancellation_invoice_reconciliation(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.request_cancellation_invoice_reconciliation(text) TO service_role;
+
 -- SOURCE: cancellation_settlement/instructions.sql
 CREATE OR REPLACE FUNCTION public.issue_cancellation_payment_internal(p_case uuid,p_revision int)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$

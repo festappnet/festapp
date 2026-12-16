@@ -507,6 +507,10 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "98946777d0f7a455b2b3739166d6f971c9d65c8acb2551a96dd0a5db7f2e982a": {
+      "signature": "public.request_cancellation_invoice_reconciliation(text)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
     "863e615184ab83c5cae74f8cda8f8f14aaf91bd14d7a2347b5cc6dc9b81c0816": {
       "signature": "public.claim_cancellation_invoice_preparation()",
       "source": "database/functions/cancellation_settlement/fakturoid.sql"
