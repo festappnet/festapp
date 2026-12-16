@@ -40,6 +40,10 @@ Globální seznam `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` ve Workeru obsahuje přesné 
 
 Odhad vychází z ceníkové sazby 0,038 USD za milion vstupních tokenů před bezplatnou kvótou a slevami. Každý pokus dočasně zablokuje cenu celého kontextu 24 576 tokenů (0,000933888 USD). Jakmile model potvrdí spotřebu, do odhadu se započítají vykázané vstupní tokeny i při neplatné odpovědi. Při neznámé ceně zůstane rezervace v měsíčním limitu. Správce vidí počty kontrol, chyb a vynechání, tokeny, průměrnou dobu odezvy a čas i kategorii poslední chyby. Vyčerpání bezplatné kvóty Cloudflare a požadavek na placený tarif se liší od limitu organizace. Soukromý záznam pokusu zahrnuje verzi zadání a sazby, identifikátor pokusu a případně požadavku poskytovatele. Neobsahuje obsah zprávy ani původní odpověď modelu. Při změně ceny nebo modelu současně upravte sazbu, rezervaci a kontrolu odpovědi v SQL i Workeru.
 
+Pokud má organizace povolený seznam zaplacených účastníků, Webmail vynechá filtrování Spamu u přesné kontaktní adresy z uhrazené přihlášky této organizace, včetně minulých akcí. Počítají se placené přihlášky ve stavu Uhrazeno nebo Odesláno. Příchozí zpráva musí projít ověřením DMARC pro svou doménu. Opakovanou shodu Webmail uchová nejvýše minutu.
+
+Pokud má organizace automatický úklid Spamu zapnutý, zpráva se trvale smaže po 30 dnech ve složce. Zprávy, které ve Spamu byly při zapnutí, dostanou celých 30 dní od zapnutí. Přesunutím zprávy do jiné složky se odpočet zastaví. Koš má vlastní dobu uchování, ve výchozím nastavení 30 dní.
+
 ## Podrobnosti doručení
 
 Po rozbalení detailu příchozí zprávy Worker ověří stejné oprávnění jako pro stažení jejího originálu. Adresu „Doručeno na“ převezme z obálky SMTP uložené v soukromých metadatech originálu. U starších zpráv vyžaduje shodu potvrzeného doručení v D1 se schránkou, zprávou, kontrolním součtem a obálkou v R2. Z polí Komu a Kopie nelze určit, zda šlo o skrytou kopii nebo přeposlání.

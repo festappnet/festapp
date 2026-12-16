@@ -1,6 +1,6 @@
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
-import { authentication, spamAllowlisted } from './delivery';
+import { authentication, dmarcAlignedSender } from './delivery';
 import { inbound, legacyRecipient, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
 import { readMailPalette } from '../src/theme';
 
@@ -24,6 +24,10 @@ type Attachment = { id: string; name: string; type: string; size: number; cid?: 
 type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
 type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 const FILE_ROOT = 'mail';
+const paidSenderCache = new Map<string, number>();
+const PAID_SENDER_CACHE_MS = 60_000;
+const PAID_SENDER_CACHE_LIMIT = 2048;
+
 
 function response(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
@@ -150,16 +154,28 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
     await put(key, content, attachment.type, hash);
     refs.push({ ...attachment, id, key });
   }
-  const bypassSpam = spamAllowlisted(raw, recipient, mail.from, env.WEBMAIL_SPAM_ALLOWLIST_DOMAINS);
+  const verifiedSender = dmarcAlignedSender(raw, recipient, mail.from);
+  const domain = verifiedSender?.split('@').at(-1);
+  const senderKey = verifiedSender ? JSON.stringify([env.SUPABASE_URL, mailboxId, verifiedSender]) : null;
+  const listedDomain = domain && env.WEBMAIL_SPAM_ALLOWLIST_DOMAINS?.split(',').some(entry => entry.trim() === domain);
+  let bypassSpam = Boolean(listedDomain || (senderKey && (paidSenderCache.get(senderKey) ?? 0) > Date.now()));
   let classification;
-  if (env.AI && !recoverySilent && !bypassSpam) {
-    const state = excerpt(mail);
-    if (state.subject || state.body) {
-      // Reserve before disclosure. No retries on uncertain provider outcomes.
-      const permit = await serviceRpc<{ allowed: boolean }>(env, 'webmail_reserve_classification', {
-        p_mailbox: mailboxId, p_recipient: recipient, p_digest: mail.digest,
+  if (!bypassSpam) {
+    const state = env.AI && !recoverySilent ? excerpt(mail) : undefined;
+    const wantsClassification = Boolean(state?.subject || state?.body);
+    if (verifiedSender || wantsClassification) {
+      // Share the reservation request with the authenticated sender lookup.
+      const permit = await serviceRpc<{ allowed: boolean; paidParticipant?: boolean }>(env, 'webmail_reserve_classification', {
+        p_mailbox: mailboxId, p_recipient: recipient, p_digest: wantsClassification ? mail.digest : null,
+        ...(verifiedSender && { p_authenticated_from: verifiedSender }),
       }, 2000).catch(() => null);
-      if (permit?.allowed === true) classification = await classifySpam(env.AI, state);
+      if (senderKey && permit?.paidParticipant === true) {
+        bypassSpam = true;
+        if (paidSenderCache.size >= PAID_SENDER_CACHE_LIMIT) paidSenderCache.clear();
+        paidSenderCache.set(senderKey, Date.now() + PAID_SENDER_CACHE_MS);
+      } else if (env.AI && state && permit?.allowed === true) {
+        classification = await classifySpam(env.AI, state);
+      }
     }
   }
   try {

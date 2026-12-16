@@ -233,6 +233,8 @@ BEGIN
    THEN RAISE EXCEPTION 'webmail_invalid_move'; END IF;
    UPDATE mail.webmail_items SET folder=CASE WHEN kind='draft' AND new_folder='inbox' THEN 'drafts' ELSE coalesce(new_folder,folder) END,
     trashed_at=CASE WHEN new_folder IS NULL THEN trashed_at WHEN new_folder='trash' THEN coalesce(trashed_at,clock_timestamp()) END,
+    spammed_at=CASE WHEN new_folder IS NULL OR (new_folder='spam' AND folder='spam') THEN spammed_at
+     WHEN new_folder='spam' THEN clock_timestamp() END,
     revision=revision+CASE WHEN kind='draft' AND new_folder IS NOT NULL THEN 1 ELSE 0 END,
     workspace_folder_changed=workspace_folder_changed OR (new_folder IS NOT NULL AND
      coalesce(content->'archivedSource'='true',false)),
