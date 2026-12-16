@@ -341,7 +341,11 @@ class _LocalSettlement extends CancellationApi {
         !previousFixing &&
         !exactFixing &&
         manualRate == null;
-    final pendingResult = requiresReview || waitingForFixing;
+    final needsAmount =
+        requiresReview &&
+        !input.containsKey('balance') &&
+        !input.containsKey('fee');
+    final pendingResult = needsAmount || waitingForFixing;
     final feeInCents = useFallback
         ? (18000 * (manualRate ?? (exactFixing ? 25 : 24.7))).round()
         : 450000;
@@ -359,7 +363,7 @@ class _LocalSettlement extends CancellationApi {
       'invoiceWaitsForAccounting': invoiceReview && balance > 0,
       'status': waitingForFixing
           ? 'waiting_rate'
-          : requiresReview
+          : needsAmount
           ? 'review'
           : 'calculated',
       'full': input['tickets'] == null,
@@ -1333,8 +1337,9 @@ void main() {
     expect(find.text('Cancel without settlement'), findsOneWidget);
     expect(
       find.textContaining('Payments → Open cancellation draft'),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(find.text('Enter amount'), findsOneWidget);
     await _tap(tester, _settlement('email-review'));
     expect(
       find.textContaining('cancels only the selected places'),
@@ -1345,6 +1350,72 @@ void main() {
     await _tap(tester, find.text('Save cancellation draft'));
     expect(api.savedReviewFingerprint, 'preview-1');
     expect(api.confirmed, isNull);
+  });
+
+  testWidgets(
+    'order cancellation resumes a matching draft and settles before confirmation',
+    (tester) async {
+      final api = _LocalSettlement(requiresReview: true)
+        ..liveContext = {
+          'configured': true,
+          'canCancel': true,
+          'canAdjust': true,
+          'reasons': {'withdrawal': 'bands'},
+          'reviewDraft': {
+            'effectiveAt': '2026-12-15T10:00:00.000Z',
+            'reason': 'withdrawal',
+            'note': 'Reviewed with customer',
+            'tickets': [4],
+          },
+        };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => CancellationDialog.reviewOrder(
+                  context,
+                  api: api,
+                  order: 7848,
+                  ticketIds: [4],
+                  items: const [],
+                  canContinue: () => true,
+                  cancelWithoutPolicy: () async =>
+                      fail('Unexpected cancellation'),
+                ),
+                child: const Text('Cancel order'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, find.text('Cancel order'));
+      expect(api.previews, 0);
+      await _tap(tester, find.text('Open cancellation draft'));
+      expect(api.previewInputs.single['note'], 'Reviewed with customer');
+      await _tap(tester, _settlement('settle'));
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.enterText(_settlement('amount'), '150');
+      await tester.pumpAndSettle();
+      await _tap(tester, _settlement('check'));
+      expect(api.confirmed, isNull);
+      expect(api.savedReviewFingerprint, isNull);
+      await _confirmSettlement(tester);
+      expect(api.confirmed?['balance'], '150');
+      expect(api.confirmed?['tickets'], [4]);
+      expect(api.confirmed, isNot(contains('defer')));
+      expect(api.fingerprint, 'preview-2');
+    },
+  );
+
+  testWidgets('manual settlement stays unavailable without adjustment rights', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(requiresReview: true);
+    await _openSettlement(tester, api, width: 900, scale: 1, canAdjust: false);
+    expect(_settlement('settle'), findsNothing);
+    expect(_settlement('amount'), findsNothing);
+    expect(find.text('Save cancellation draft'), findsOneWidget);
   });
 
   testWidgets('form policy can opt out of the visible event default', (
@@ -1371,9 +1442,14 @@ void main() {
     tester,
   ) async {
     final api = _FormPolicies();
+    api.saved[1]!['organizer'] = null;
+    api.saved[1]!['organizerRules'] = null;
     await _load(tester, api, occasion: 12, form: 521, width: 360);
     expect(_action('mode-inherit'), findsOneWidget);
-    expect(find.textContaining('Podmínky pořadatele'), findsWidgets);
+    final missingDefault = find.text(
+      'The organizer has not set a default cancellation policy.',
+    );
+    expect(missingDefault, findsOneWidget);
     await _tap(tester, _action('mode-inheritOrganizer'));
     await _tap(tester, _action('reviewPublish'));
     await _tap(tester, _action('publish'));
@@ -1382,6 +1458,8 @@ void main() {
     expect(published['inheritFrom'], 'unit');
     expect(published['occasionId'], 12);
     expect(published['formIds'], [521]);
+    expect(missingDefault, findsNWidgets(2));
+    expect(find.text('For new orders'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

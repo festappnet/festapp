@@ -1,3 +1,4 @@
+import 'package:fstapp/components/eshop/views/order_detail_split_pane.dart';
 import 'package:fstapp/components/navigation/administration_loading_shell.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:auto_route/auto_route.dart';
@@ -14,14 +15,18 @@ class ReservationsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     Localizations.localeOf(context);
     return OccasionAdministrationBoundary(
-        reservations: true,
-        loadingBuilder: (_) =>
-            const AdministrationLoadingShell(reservations: true),
-        // AutoRouter defers its initial routes until the next frame. Keep
-        // the same chrome during that frame too, after access has resolved.
-        builder: (_) => AutoRouter(
-            placeholder: (_) =>
-                const AdministrationLoadingShell(reservations: true)));
+      reservations: true,
+      loadingBuilder: (_) =>
+          const AdministrationLoadingShell(reservations: true),
+      // AutoRouter defers its initial routes until the next frame. Keep
+      // the same chrome during that frame too, after access has resolved.
+      builder: (_) => OrderDetailFullscreenHost(
+        child: AutoRouter(
+          placeholder: (_) =>
+              const AdministrationLoadingShell(reservations: true),
+        ),
+      ),
+    );
   }
 }
 

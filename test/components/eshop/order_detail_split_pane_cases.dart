@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fstapp/components/eshop/views/order_detail_split_pane.dart';
+import 'package:fstapp/widgets/app_text_selection.dart';
 
 import '../../support/fixtures/widget_environment_fixture.dart';
 
@@ -31,47 +32,54 @@ void main() {
       await environment.pumpWidget(
         tester,
         MaterialApp(
-          home: StatefulBuilder(
-            builder: (context, setState) {
-              updateHost = setState;
-              return Scaffold(
-                appBar: AppBar(
-                  title: TextButton(
-                    onPressed: () => globalTaps++,
-                    child: const Text('Global navigation'),
-                  ),
-                ),
-                body: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: OrderDetailSplitPane(
-                    table: const Text('Orders table'),
-                    detail: !opened
-                        ? null
-                        : Builder(
-                            builder: (detailContext) => Column(
-                              children: [
-                                TextField(controller: editor),
-                                TextButton(
-                                  onPressed: () => showDialog<void>(
-                                    context: detailContext,
-                                    builder: (_) => const AlertDialog(
-                                      title: Text('Nested dialog'),
-                                    ),
+          builder: (_, child) => AppTextSelection(enabled: true, child: child!),
+          home: OrderDetailFullscreenHost(
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return Scaffold(
+                      appBar: AppBar(
+                        title: TextButton(
+                          onPressed: () => globalTaps++,
+                          child: const Text('Global navigation'),
+                        ),
+                      ),
+                      body: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: OrderDetailSplitPane(
+                          table: const Text('Orders table'),
+                          detail: !opened
+                              ? null
+                              : Builder(
+                                  builder: (detailContext) => Column(
+                                    children: [
+                                      TextField(controller: editor),
+                                      TextButton(
+                                        onPressed: () => showDialog<void>(
+                                          context: detailContext,
+                                          builder: (_) => const AlertDialog(
+                                            title: Text('Nested dialog'),
+                                          ),
+                                        ),
+                                        child: const Text('Open dialog'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            updateHost(() => opened = false),
+                                        child: const Text('Close detail'),
+                                      ),
+                                    ],
                                   ),
-                                  child: const Text('Open dialog'),
                                 ),
-                                TextButton(
-                                  onPressed: () =>
-                                      updateHost(() => opened = false),
-                                  child: const Text('Close detail'),
-                                ),
-                              ],
-                            ),
-                          ),
-                  ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
       );
@@ -84,6 +92,7 @@ void main() {
       await tester.tap(find.text('Open dialog'));
       await tester.pumpAndSettle();
       expect(find.text('Nested dialog').hitTestable(), findsOneWidget);
+      expect(find.text('Open dialog').hitTestable(), findsNothing);
       Navigator.of(
         tester.element(find.byType(AlertDialog)),
         rootNavigator: true,

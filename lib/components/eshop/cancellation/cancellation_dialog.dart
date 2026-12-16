@@ -87,14 +87,15 @@ class CancellationDialog extends StatefulWidget {
       builder: (dialog) => _LoadCancellationReview(
         load: () => api.context(order),
         orderLabel: orderLabel ?? '#$order',
-        fullOrder: ticketIds == null,
+        ticketIds: ticketIds,
         canContinue: canContinue,
-        buildReview: (context, capabilities) =>
+        buildReview: (context, capabilities, draft) =>
             capabilities['configured'] == true
             ? CancellationDialog(
                 api: api,
                 order: order,
                 capabilities: capabilities,
+                reviewDraft: draft,
                 ticketIds: ticketIds,
                 orderLabel: orderLabel,
               )
@@ -234,16 +235,17 @@ class _LoadCancellationReview extends StatefulWidget {
   const _LoadCancellationReview({
     required this.load,
     required this.orderLabel,
-    required this.fullOrder,
+    required this.ticketIds,
     required this.canContinue,
     required this.buildReview,
   });
 
   final Future<CancellationData> Function() load;
   final String orderLabel;
-  final bool fullOrder;
+  final List<int>? ticketIds;
   final bool Function() canContinue;
-  final Widget Function(BuildContext, CancellationData) buildReview;
+  final Widget Function(BuildContext, CancellationData, CancellationData?)
+  buildReview;
 
   @override
   State<_LoadCancellationReview> createState() =>
@@ -252,6 +254,22 @@ class _LoadCancellationReview extends StatefulWidget {
 
 class _LoadCancellationReviewState extends State<_LoadCancellationReview> {
   late Future<CancellationData> _request = widget.load();
+  bool? _resume;
+
+  CancellationData? _matchingDraft(CancellationData data) {
+    final draft = data['reviewDraft'];
+    if (data['configured'] != true || draft is! Map) return null;
+    final tickets = widget.ticketIds;
+    final saved = draft['tickets'];
+    if (tickets == null) {
+      if (saved != null) return null;
+    } else if (saved is! List ||
+        saved.length != tickets.length ||
+        !saved.toSet().containsAll(tickets)) {
+      return null;
+    }
+    return CancellationData.from(draft);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -268,12 +286,43 @@ class _LoadCancellationReviewState extends State<_LoadCancellationReview> {
                 snapshot.hasData &&
                 snapshot.data!['canCancel'] != true);
         if (!loading && !unavailable && snapshot.hasData) {
-          return widget.buildReview(context, snapshot.data!);
+          final data = snapshot.data!;
+          final draft = _matchingDraft(data);
+          if (draft != null && _resume == null) {
+            return _reviewFrame(
+              context,
+              title: t(
+                widget.ticketIds == null
+                    ? 'wholeCancellation'
+                    : 'selectedPlaces',
+              ),
+              close: close,
+              content: Text('${widget.orderLabel} · ${t('draftAvailable')}'),
+              actions: [
+                TextButton(onPressed: close, child: Text(t('cancel'))),
+                TextButton(
+                  onPressed: () => setState(() => _resume = false),
+                  child: Text(t('startNewReview')),
+                ),
+                FilledButton(
+                  onPressed: () => setState(() => _resume = true),
+                  child: Text(t('resumeReview')),
+                ),
+              ],
+            );
+          }
+          return widget.buildReview(
+            context,
+            data,
+            _resume == true ? draft : null,
+          );
         }
         final retry = !loading && !unavailable;
         return _reviewFrame(
           context,
-          title: t(widget.fullOrder ? 'wholeCancellation' : 'selectedPlaces'),
+          title: t(
+            widget.ticketIds == null ? 'wholeCancellation' : 'selectedPlaces',
+          ),
           close: close,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,6 +394,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
   Future<CancellationData?>? _emailPreview;
   final _adjustments = ExpansibleController();
+  final _amountFocus = FocusNode();
+  final _allocationStart = GlobalKey();
+  final _rateStart = GlobalKey();
   final _amount = TextEditingController();
   final _inlineBalance = TextEditingController();
   bool _editingBalance = false;
@@ -476,6 +528,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   void dispose() {
     _debounce?.cancel();
     _adjustments.dispose();
+    _amountFocus.dispose();
     for (final controller in [
       _amount,
       _inlineBalance,
@@ -1373,11 +1426,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
           _refundDate(preview),
           _refundAccounts(preview),
         ],
-        if (showingResult && balance == null && widget.caseId == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(t('deferHelp'), style: theme.textTheme.bodyMedium),
-          ),
       ],
     );
   }
@@ -1483,7 +1531,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Divider(height: 24),
-        Text(t('settlementExchangeRate'), style: theme.textTheme.titleSmall),
+        Text(
+          t('settlementExchangeRate'),
+          key: _rateStart,
+          style: theme.textTheme.titleSmall,
+        ),
         const SizedBox(height: 4),
         if (!_stale) ...[
           if (mode == 'previous')
@@ -1837,7 +1889,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         if (allocate) ...[
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Text(t('allocateHelp')),
+            child: Text(t('allocateHelp'), key: _allocationStart),
           ),
           for (final movement in movements)
             TextFormField(
@@ -1937,6 +1989,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
           const SizedBox(height: 12),
           TextFormField(
             key: const ValueKey('cancellation-amount'),
+            focusNode: _amountFocus,
             controller: _amount,
             enabled: !_busy,
             keyboardType: const TextInputType.numberWithOptions(
@@ -2227,6 +2280,49 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  ({String label, VoidCallback open})? _settlementStep(
+    CancellationData? preview,
+  ) {
+    if (preview == null) return null;
+
+    void reveal(BuildContext? Function() target, {bool expand = false}) {
+      if (expand) _adjustments.expand();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final field = target();
+        if (field != null) {
+          Scrollable.ensureVisible(field, alignment: 0.25);
+        }
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+
+    return switch (preview['status']) {
+      'review' when _canAdjust && preview['paid'] != null && !_editingBalance =>
+        (
+          label: 'enterAmount',
+          open: () => reveal(() {
+            _amountFocus.requestFocus();
+            return _amountFocus.context;
+          }, expand: true),
+        ),
+      'review_allocation'
+          when _canAdjust &&
+              preview['automaticAllocation'] != true &&
+              (preview['allocationCandidates'] as List?)?.isNotEmpty == true =>
+        (
+          label: 'assignPayments',
+          open: () =>
+              reveal(() => _allocationStart.currentContext, expand: true),
+        ),
+      'waiting_rate' when preview['fx'] != null => (
+        label: 'settlementExchangeRate',
+        open: () => reveal(() => _rateStart.currentContext),
+      ),
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
@@ -2241,6 +2337,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         : full
         ? 'wholeCancellation'
         : 'selectedPlaces';
+    final settlementStep = _settlementStep(preview);
     final confirmLabel = widget.caseId != null
         ? 'saveRevision'
         : preview?['status'] != 'calculated'
@@ -2268,15 +2365,21 @@ class _CancellationDialogState extends State<CancellationDialog> {
           onPressed: _busy || _calculating || _editingFx ? null : _calculate,
           child: Text(t('check')),
         )
-      else if (preview['status'] != 'calculated')
-        OutlinedButton(
+      else if (preview['status'] != 'calculated') ...[
+        TextButton(
           key: const ValueKey('cancellation-email-review'),
           onPressed: _busy || _editingFx
               ? null
               : () => _reviewAndConfirm(confirmLabel),
           child: Text(t(confirmLabel), textAlign: TextAlign.center),
-        )
-      else
+        ),
+        if (settlementStep != null)
+          FilledButton(
+            key: const ValueKey('cancellation-settle'),
+            onPressed: _busy || _editingFx ? null : settlementStep.open,
+            child: Text(t(settlementStep.label), textAlign: TextAlign.center),
+          ),
+      ] else
         FilledButton(
           key: const ValueKey('cancellation-email-review'),
           onPressed: _busy || _editingFx || (fallback && !_acceptFallback)
