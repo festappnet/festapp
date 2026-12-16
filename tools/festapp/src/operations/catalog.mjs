@@ -283,14 +283,14 @@ export class Operations {
                 if (this.owner.orderSummaryOnly && ['orders.list', 'orders.inspect'].includes(descriptor.id))
                     return { ...descriptor,
                         description: descriptor.id === 'orders.list'
-                            ? 'List a bounded page of orders for one selected occasion, at most 50. Search only by the exact 10-character order symbol. Returns order identifiers, stored state, ticket count and amounts. No buyer names, email addresses, registration answers, notes, QR codes or personal ticket content.'
+                            ? 'List a bounded page of orders for one selected occasion, at most 50. For another page pass nextCursor as before with the same filters. A null nextCursor means the last page. Search only by the exact 10-character order symbol. Returns order identifiers, stored state, ticket count and amounts. No buyer names, email addresses, registration answers, notes, QR codes or personal ticket content.'
                             : 'Read one order identifier, stored state, ticket count and amounts for one selected occasion. Buyer names, emails, registration answers, internal notes and personal ticket content are withheld. This connection cannot change orders or send tickets.',
                         input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
                         output: resultSchema(descriptor.id, publicOrderPage) };
                 if (this.owner.protectPersonalData && ['orders.list', 'orders.inspect'].includes(descriptor.id))
                     return { ...descriptor,
                         description: descriptor.id === 'orders.list'
-                            ? 'List orders for one selected occasion. Search only by the exact 10-character order symbol. Returns operational status, amounts and ticket counts.'
+                            ? 'List orders for one selected occasion. For another page pass nextCursor as before with the same filters. A null nextCursor means the last page. Search only by the exact 10-character order symbol. Returns operational status, amounts and ticket counts.'
                             : 'Read one order’s operational details, revision and permitted actions. Use the separate permitted tools for buyer contacts or selected registration answers.',
                         input: descriptor.id === 'orders.list' ? descriptor.input.extend({ search: publicOrderSearch.optional() }) : descriptor.input,
                         output: resultSchema(descriptor.id, operationalOrderPage) };

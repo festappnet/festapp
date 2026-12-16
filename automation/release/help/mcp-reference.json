@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "6956ac667a65520c6e6916ee3a4856a48545969d5ea99f3a528a1841fb813ea2",
+  "sourceDigest": "2f18264bd6498cb3f83924033ec390cbc029b1c8a9422f44eb6f5fbde219bd27",
   "permissions": [
     {
       "scope": "festapp:information:read",
@@ -4974,7 +4974,7 @@
     {
       "id": "exports.events",
       "name": "festapp_exports_events",
-      "description": "Export one bounded CSV page of events using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of events using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:program:read",
@@ -5045,7 +5045,7 @@
     {
       "id": "exports.feedback",
       "name": "festapp_exports_feedback",
-      "description": "Export one bounded CSV page of feedback using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of feedback using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:feedback:read",
@@ -5121,7 +5121,7 @@
     {
       "id": "exports.orders",
       "name": "festapp_exports_orders",
-      "description": "Export one bounded CSV page of orders using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of orders using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:orders:read",
@@ -5196,7 +5196,7 @@
     {
       "id": "exports.people",
       "name": "festapp_exports_people",
-      "description": "Export one bounded CSV page of people using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of people using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:people:read",
@@ -5269,7 +5269,7 @@
     {
       "id": "exports.places",
       "name": "festapp_exports_places",
-      "description": "Export one bounded CSV page of places using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of places using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:map:read",
@@ -5338,7 +5338,7 @@
     {
       "id": "exports.speakers",
       "name": "festapp_exports_speakers",
-      "description": "Export one bounded CSV page of speakers using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. Use the returned opaque nextCursor unchanged for another page; one page is not the whole event. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
+      "description": "Export one bounded CSV page of speakers using only the selected closed columns. Default columns are minimal; participant contact/birth-date columns additionally require their live contact-read right. Metadata/amounts come from existing authorized SQL sources; no new business totals. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Text is escaped for CSV/spreadsheet use. Artifacts expire and reauthorize actor, connection and resource scope on every read. No QR, hold secrets, credentials or arbitrary table/column export.",
       "scopes": [
         "festapp:ticket-layouts:read",
         "festapp:speakers:read",
@@ -20323,7 +20323,7 @@
       {
         "id": "exports.people",
         "name": "festapp_exports_people",
-        "description": "Export one bounded CSV page of people for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of people for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:people:read",
@@ -20391,7 +20391,7 @@
       {
         "id": "exports.orders",
         "name": "festapp_exports_orders",
-        "description": "Export one bounded CSV page of orders for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of orders for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:orders:read",
@@ -20467,7 +20467,7 @@
       {
         "id": "exports.events",
         "name": "festapp_exports_events",
-        "description": "Export one bounded CSV page of events for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of events for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:program:read",
@@ -20539,7 +20539,7 @@
       {
         "id": "exports.speakers",
         "name": "festapp_exports_speakers",
-        "description": "Export one bounded CSV page of speakers for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of speakers for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:speakers:read",
@@ -20605,7 +20605,7 @@
       {
         "id": "exports.places",
         "name": "festapp_exports_places",
-        "description": "Export one bounded CSV page of places for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of places for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:map:read",
@@ -20673,7 +20673,7 @@
       {
         "id": "exports.feedback",
         "name": "festapp_exports_feedback",
-        "description": "Export one bounded CSV page of feedback for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. Use the returned nextCursor unchanged for another page. Artifact access expires and is reauthorized on every read.",
+        "description": "Export one bounded CSV page of feedback for a selected occasion with live export permissions. The available columns are the public selection shown in the schema. For another page pass nextCursor unchanged as after with the same columns and options. A null nextCursor means the last page. Each page has its own CSV artifact. Artifact access expires and is reauthorized on every read.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:feedback:read",
@@ -22623,7 +22623,7 @@
       {
         "id": "orders.list",
         "name": "festapp_orders_list",
-        "description": "List a bounded page of orders for one selected occasion, at most 50. Search only by the exact 10-character order symbol. Returns order identifiers, stored state, ticket count and amounts. No buyer names, email addresses, registration answers, notes, QR codes or personal ticket content.",
+        "description": "List a bounded page of orders for one selected occasion, at most 50. For another page pass nextCursor as before with the same filters. A null nextCursor means the last page. Search only by the exact 10-character order symbol. Returns order identifiers, stored state, ticket count and amounts. No buyer names, email addresses, registration answers, notes, QR codes or personal ticket content.",
         "scopes": [
           "festapp:ticket-layouts:read",
           "festapp:orders:read"

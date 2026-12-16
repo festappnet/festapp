@@ -1215,6 +1215,205 @@ function pilotBackend(url, init) {
         return reply({ occasionId: 7, orders: page, nextCursor: orders.length > page.length ? page.at(-1).id : null });
     }
 }
+
+async function connectScenario(t, f, consent) {
+    const tokens = await connectTenant(f, consent);
+    const client = new Client({ name: 'documented-scenario-replay', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(f.config.resource), {
+        requestInit: { headers: { authorization: `Bearer ${tokens.access_token}` } },
+    }));
+    t.after(() => client.close());
+    const call = (name, args) => client.callTool({ name: 'festapp_' + name, arguments: args });
+    const read = async (name, args) => {
+        const result = await call(name, args);
+        assert.equal(result.structuredContent?.ok, true, JSON.stringify(result));
+        return result.structuredContent.data;
+    };
+    return { client, call, read };
+}
+
+// Replay the tool calls for each turn using the real MCP client and OAuth transport.
+// The test supplies the user turns and tool choices explicitly.
+test('MCP scenario: discover same-name events before reading the selected event report', async t => {
+    const occasions = [7, 9].map(id => ({
+        id, title: 'Slavnostní ples U Lípy', unitId: 3, capabilities: { 'ticket_layouts.read': true },
+    }));
+    const reports = [];
+    const f = await setup(t, { tenant: true, publicClient: true, fetchImpl: (url, init) => {
+        const path = url.pathname;
+        if (path.endsWith('/get_operator_access_v1')) {
+            const { p_occasion } = JSON.parse(init.body);
+            return reply({ units: [], occasions: occasions.filter(o => !p_occasion || o.id === p_occasion) });
+        }
+        if (path.endsWith('/get_operator_order_report_v1')) {
+            const { p_occasion } = JSON.parse(init.body);
+            reports.push(p_occasion);
+            return reply({ occasionId: p_occasion, report: { schema_version: 1, valid: { tickets: { total: 4 } } }, waitingTickets: 1 });
+        }
+    } });
+    const { client, read } = await connectScenario(t, f, {
+        clientId: 'arbitrary-summary-client', selection: { type: 'occasions', occasionIds: [7, 9] },
+    });
+    assert.match(client.getInstructions(), /more than one accessible occasion matches.*ask which occasion they mean/i);
+    const firstTurn = await read('access_inspect', {});
+    assert.deepEqual(firstTurn.occasions.filter(o => o.title === 'Slavnostní ples U Lípy').map(o => o.id).sort(), [7, 9]);
+    assert.deepEqual(reports, []);
+
+    // User selects event 9.
+    const report = await read('orders_report', { occasionId: 9 });
+    assert.deepEqual(reports, [9]);
+    assert.equal(report.occasionId, 9);
+    assert.equal(report.report.valid.tickets.total, 4);
+    assert.equal(report.waitingTickets, 1);
+});
+
+test('MCP scenario: follow order and CSV export cursors in the public profile', async t => {
+    const orderIds = [71, 72, 73];
+    const orderCursors = [];
+    const exportCursors = [];
+    const f = await setup(t, { tenant: true, publicClient: true, fetchImpl: (url, init) => {
+        const path = url.pathname;
+        if (path.endsWith('/get_operator_order_summaries_v1')) {
+            const { p_before, p_state, p_limit } = JSON.parse(init.body);
+            orderCursors.push({ before: p_before, state: p_state });
+            const pending = orderIds.toReversed().filter(id => p_before === null || id < p_before);
+            const orders = pending.slice(0, p_limit).map(id => ({
+                id, occasionId: 7, symbol: String(id).padStart(10, '0'), state: 'ordered',
+                ticketCount: 1, price: '350.00', currency: 'CZK', allowedActions: ['view'],
+                payment: { amount: '350.00', paid: '100.00', returned: '0.00' },
+            }));
+            return reply({ occasionId: 7, orders, nextCursor: pending.length > orders.length ? orders.at(-1).id : null });
+        }
+        if (path.endsWith('/get_authoring_export_page')) {
+            const { p_after, p_columns, p_dataset, p_limit } = JSON.parse(init.body);
+            exportCursors.push(p_after);
+            assert.equal(p_dataset, 'orders');
+            assert.equal(p_limit, 2);
+            const ids = p_after === null ? orderIds.slice(0, 2) : orderIds.slice(2);
+            return reply({ columns: p_columns, rows: ids.map(id => ({ id })), nextCursor: p_after === null ? 'opaque-page-2' : null });
+        }
+        if (path.endsWith('/authorize_authoring_export')) return reply(true);
+    } });
+    const { client, read } = await connectScenario(t, f, {
+        clientId: 'arbitrary-summary-client', scopes: [READ_SCOPE, 'festapp:orders:read', 'festapp:export-orders:read'],
+    });
+    const { tools } = await client.listTools();
+    assert.match(tools.find(tool => tool.name === 'festapp_orders_list').description, /nextCursor as before/);
+    assert.match(tools.find(tool => tool.name === 'festapp_exports_orders').description, /nextCursor unchanged as after/);
+    const { occasions: [event] } = await read('access_inspect', {});
+    const listArgs = { occasionId: event.id, state: 'ordered', limit: 2 };
+    const firstList = await read('orders_list', listArgs);
+    assert.equal(firstList.nextCursor, 72);
+    const lastList = await read('orders_list', { ...listArgs, before: firstList.nextCursor });
+    assert.deepEqual([...firstList.orders, ...lastList.orders].map(o => o.id), orderIds.toReversed());
+    assert.equal(lastList.nextCursor, null);
+    assert.deepEqual(orderCursors, [{ before: null, state: 'ordered' }, { before: 72, state: 'ordered' }]);
+
+    const exportArgs = { occasionId: event.id, columns: ['id'], limit: 2 };
+    const firstExport = await read('exports_orders', exportArgs);
+    assert.equal(firstExport.nextCursor, 'opaque-page-2');
+    const lastExport = await read('exports_orders', { ...exportArgs, after: firstExport.nextCursor });
+    assert.equal(lastExport.nextCursor, null);
+    assert.deepEqual(exportCursors, [null, 'opaque-page-2']);
+
+    const csvRows = [];
+    for (const page of [firstExport, lastExport]) {
+        const { contents: [resource] } = await client.readResource({ uri: page.file.uri });
+        const [header, ...rows] = Buffer.from(resource.blob, 'base64').toString('utf8').trim().split('\r\n');
+        assert.equal(header, '"id"');
+        assert.equal(rows.length, page.rowCount);
+        csvRows.push(...rows);
+    }
+    assert.deepEqual(csvRows, orderIds.map(id => `"${id}"`));
+});
+
+test('MCP scenario: inspect a ticket from its numeric ID without recording admission', async t => {
+    const f = await setup(t, { tenant: true, publicClient: true, fetchImpl: (url, init) => {
+        if (!url.pathname.endsWith('/manage_scanner_authoring')) return;
+        const { p_occasion, p_action, p_payload } = JSON.parse(init.body);
+        assert.equal(p_occasion, 7);
+        assert.equal(p_action, 'inspect');
+        assert.deepEqual(p_payload, { ticketId: 801 });
+        return reply({
+            ticketId: 801, state: 'used', settingsRevision: 1, admissionAllowed: false,
+            requiresUnpaidConfirmation: false, eligibilityFingerprint: 'a'.repeat(64),
+        });
+    } });
+    const { client, call, read } = await connectScenario(t, f, {
+        clientId: 'arbitrary-summary-client', scopes: [READ_SCOPE, 'festapp:scanner:read'],
+    });
+    const { occasions: [event] } = await read('access_inspect', {});
+    assert(!(await client.listTools()).tools.some(tool => tool.name === 'festapp_scanner_admit'));
+    const missingTicket = await call('scanner_inspect', { occasionId: event.id });
+    assert.equal(missingTicket.isError, true);
+    assert(!f.calls.some(c => c.url.pathname.endsWith('/manage_scanner_authoring')));
+
+    // User supplies the numeric ticket ID.
+    const ticket = await read('scanner_inspect', { occasionId: event.id, ticketId: 801 });
+    assert.equal(ticket.ticketId, 801);
+    assert.equal(ticket.state, 'used');
+    assert.equal(ticket.admissionAllowed, false);
+});
+
+test('MCP scenario: cancel only after the scripted approval turn and verify the saved state', async t => {
+    const symbol = '8M6K9Q6A3V';
+    const original = { ...orderRow(51), symbol, state: 'ordered' };
+    const cancelled = { ...original, state: 'cancelled', revision: 'b'.repeat(64), allowedActions: ['view'] };
+    const writes = [];
+    let order = original;
+    const f = await setup(t, { tenant: true, fetchImpl: (url, init) => {
+        const path = url.pathname;
+        if (path.endsWith('/get_operator_mcp_orders_v1')) {
+            const { p_order, p_symbol } = JSON.parse(init.body);
+            const { note, ...safe } = order;
+            const match = p_order === safe.id || p_symbol === safe.symbol;
+            return reply({ occasionId: 7, orders: match ? [safe] : [], nextCursor: null });
+        }
+        if (path.endsWith('/manage_operator_order_v1')) {
+            const args = JSON.parse(init.body);
+            const replayed = writes.some(w => w.p_command_id === args.p_command_id);
+            writes.push(args);
+            if (!replayed && order.revision !== args.p_expected_revision) return reply({ code: 409 });
+            order = cancelled;
+            return reply({ code: 200, status: 'applied',
+                mutation: { commandId: args.p_command_id, receiptId: args.p_command_id, replayed },
+                data: { occasionId: order.occasionId, orderId: order.id, revision: order.revision } });
+        }
+    } });
+    const { client, call, read } = await connectScenario(t, f, {
+        scopes: [READ_SCOPE, 'festapp:orders:read', 'festapp:orders:write'],
+    });
+    const { occasions: [event] } = await read('access_inspect', {});
+    const { orders: [target] } = await read('orders_list', { occasionId: event.id, search: symbol });
+    const targetArgs = { occasionId: event.id, orderId: target.id };
+    const { orders: [inspected] } = await read('orders_inspect', targetArgs);
+    const cancelTool = (await client.listTools()).tools.find(tool => tool.name === 'festapp_orders_cancel');
+    assert.match(cancelTool.description, /explicit user approval of the exact order/i);
+    assert.equal(cancelTool.annotations.destructiveHint, true);
+    assert(inspected.allowedActions.includes('cancel'));
+    assert.equal(writes.length, 0);
+
+    // User approves the exact proposed cancellation.
+    const args = { ...targetArgs, commandId: randomUUID(), expectedRevision: inspected.revision };
+    const result = await read('orders_cancel', args);
+    assert.equal(result.status, 'applied');
+    assert.equal(result.replayed, false);
+    assert.equal(result.commandId, args.commandId);
+    assert.equal(writes[0].p_action, 'cancel');
+    assert.equal(writes[0].p_order, target.id);
+    assert.equal(writes[0].p_expected_revision, inspected.revision);
+    const { orders: [saved] } = await read('orders_inspect', targetArgs);
+    assert.equal(saved.state, 'cancelled');
+    assert.equal(saved.revision, result.revision);
+
+    // Replay the same command after an uncertain response. A different command with the old revision conflicts.
+    assert.equal((await read('orders_cancel', args)).replayed, true);
+    assert.deepEqual(writes[0], writes[1]);
+    const stale = await call('orders_cancel', { ...args, commandId: randomUUID() });
+    assert.equal(stale.structuredContent.error.code, 'ORDER_CHANGED_RELOAD_REQUIRED');
+    assert.equal(stale.structuredContent.error.retryable, false);
+});
+
 const jsonRpc = (f, token, method, params = {}, version = '2026-07-28', signal) => fetch(f.config.resource, {
     signal,
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json',

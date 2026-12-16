@@ -29,7 +29,7 @@ test('committed MCP documentation matches the actual registry, schemas, scope de
 test('published examples reference existing tools and derive dependencies; unknown operations stop generation',()=>{
   const reference=readMcpReference(root);
   const examples=JSON.parse(fs.readFileSync(new URL('../../../automation/release/help/mcp-prompts.json',import.meta.url)));
-  for(const locale of ['cs','en']) {
+  for(const locale of ['cs','en','sk']) {
     const html=renderMcpPrompts(reference,examples,locale);
     const catalog=renderMcpReference(reference,locale);
     for(const example of examples) {
@@ -42,4 +42,15 @@ test('published examples reference existing tools and derive dependencies; unkno
     }
   }
   assert.throws(()=>renderMcpPrompts(reference,[{operations:['forms.nonexistent']}],'cs'),/Unknown MCP prompt operation/);
+});
+
+test('public ticket status example uses a supplied ticket ID', () => {
+  const reference = readMcpReference(root);
+  const examples = JSON.parse(fs.readFileSync(new URL('../../../automation/release/help/mcp-prompts.json', import.meta.url)));
+  const example = examples.find(item => item.id === 'scanner');
+  assert.deepEqual(example.operations, ['access.inspect', 'scanner.inspect']);
+  const scanner = reference.publicChatgpt.tools.find(tool => tool.id === 'scanner.inspect');
+  assert.deepEqual(scanner.inputSchema.required, ['occasionId', 'ticketId']);
+  assert.equal(scanner.readOnly, true);
+  for (const locale of ['cs', 'en', 'sk']) assert.match(example[locale].prompt, /\bID\b/);
 });
