@@ -170,6 +170,88 @@ Deno.test("replacement readback verifies all collection instructions", async () 
   });
 });
 
+Deno.test("an unpaid replacement with Fakturoid's contact name is repaired and verified", async () => {
+  const request = {
+    ...args,
+    buyer: { client_name: "Jana Nováková", client_city: "Praha" },
+  };
+  const writes: unknown[] = [];
+  let clientName = "Výchozí odběratel";
+  const gateway = stub((path, init) => {
+    if (path === base + ".json?custom_id=revision") {
+      return Response.json([{ id: 8 }]);
+    }
+    assertEquals(path, base + "/8.json");
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body));
+      writes.push(body);
+      clientName = body.client_name;
+    }
+    return Response.json({
+      ...invoice,
+      custom_id: "revision",
+      locked_at: null,
+      client_name: clientName,
+      client_city: "Praha",
+    });
+  });
+  await assertRejects(
+    () => gateway.lookUpCancellationReplacement(request),
+    Error,
+    "EVIDENCE_INVALID",
+  );
+  await assertRejects(
+    () =>
+      gateway.lookUpCancellationReplacement(
+        request,
+        () => Promise.resolve(false),
+      ),
+    Error,
+    "EVIDENCE_INVALID",
+  );
+  assertEquals(writes, []);
+  const authorize = (id: number) => Promise.resolve(id === 8);
+  assertEquals(
+    await gateway.lookUpCancellationReplacement(request, authorize),
+    { id: 8 },
+  );
+  assertEquals(
+    await gateway.lookUpCancellationReplacement(request, authorize),
+    { id: 8 },
+  );
+  assertEquals(writes, [{ client_name: "Jana Nováková" }]);
+});
+
+Deno.test("a buyer name mismatch cannot authorize a change to an unsafe document", async () => {
+  const request = {
+    ...args,
+    buyer: { client_name: "Jana Nováková", client_city: "Praha" },
+  };
+  for (
+    const fields of [
+      { client_city: "Brno" },
+      { total: "126", remaining_amount: "126" },
+      { locked_at: "2026-12-16T19:00:00Z" },
+      { status: "sent" },
+      { status: "paid" },
+    ]
+  ) {
+    await assertRejects(
+      () =>
+        read({
+          locked_at: null,
+          client_name: "Výchozí odběratel",
+          client_city: "Praha",
+          ...fields,
+        }, "revision").lookUpCancellationReplacement(request, () => {
+          throw new Error("An unsafe document must not request authorization");
+        }),
+      Error,
+      "EVIDENCE_INVALID",
+    );
+  }
+});
+
 Deno.test("lost POST response is reconciled by revision with reserved CZK/EUR references", async () => {
   for (const currency of ["CZK", "EUR"]) {
     const request = {

@@ -3569,6 +3569,20 @@
           "email_intent_valid"
         ]
       }
+    },
+    {
+      "migration": "20261216201000_cancellation_invoice_event_title.sql",
+      "active": true,
+      "header": "-- Include the event title and verify buyer name repair for cancellation invoices.",
+      "sources": [
+        "cancellation_settlement/fakturoid.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/fakturoid.sql": [
+          "claim_cancellation_invoice_preparation",
+          "advance_cancellation_invoice_preparation"
+        ]
+      }
     }
   ]
 }

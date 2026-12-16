@@ -11,6 +11,7 @@ type Job = {
   revision: number;
   token: string;
   order: number;
+  occasionTitle?: string | null;
   serviceId: number;
   mode: "replace_unpaid" | "collect_after_accounting";
   checkoutCommand: string | null;
@@ -37,12 +38,33 @@ type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Action =
   | "cancel"
   | "create"
+  | "repair_buyer_name"
   | "ready"
   | "retry"
   | "document_missing"
   | "document_changed"
   | "accounting_document"
   | "create_rejected";
+
+// Fakturoid documents a 2,000-character limit for an invoice line:
+// https://www.fakturoid.cz/zmeny-v-aplikaci#2021
+const FAKTUROID_LINE_NAME_LIMIT = 2000;
+
+function cancellationInvoiceLabel(occasionTitle?: string | null): string {
+  const title = occasionTitle?.trim();
+  const label = title ? `Storno poplatek - ${title}` : "Storno poplatek";
+  if (label.length <= FAKTUROID_LINE_NAME_LIMIT) return label;
+
+  const ellipsis = "…";
+  const availableLength = FAKTUROID_LINE_NAME_LIMIT - ellipsis.length;
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter().segment(label)) {
+    const next = index + segment.length;
+    if (next > availableLength) break;
+    end = next;
+  }
+  return label.slice(0, end).trimEnd() + ellipsis;
+}
 
 export async function reconcileCancellationInvoice(
   rpc: Rpc,
@@ -123,7 +145,12 @@ export async function reconcileCancellationInvoice(
       payment: job.payment,
       buyer: job.buyer,
     };
-    let replacement = await gateway.lookUpCancellationReplacement(params);
+    const authorizeBuyerNameRepair = async (id: number) =>
+      await advance("repair_buyer_name", id) === true;
+    let replacement = await gateway.lookUpCancellationReplacement(
+      params,
+      job.createDispatched ? authorizeBuyerNameRepair : undefined,
+    );
     if (!job.createDispatched) {
       if (replacement) return await finish("document_changed");
       if (await advance("create", originalId) !== true) {
@@ -131,9 +158,12 @@ export async function reconcileCancellationInvoice(
       }
       await gateway.createCancellationReplacement({
         ...params,
-        label: "Storno poplatek",
+        label: cancellationInvoiceLabel(job.occasionTitle),
       });
-      replacement = await gateway.lookUpCancellationReplacement(params);
+      replacement = await gateway.lookUpCancellationReplacement(
+        params,
+        authorizeBuyerNameRepair,
+      );
     }
     if (!replacement) return await finish("retry");
     // A provider payment or linked tax document can arrive during replacement.

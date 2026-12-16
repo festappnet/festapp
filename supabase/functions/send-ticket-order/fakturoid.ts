@@ -494,20 +494,42 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     if (response.status !== 204) throw new Error(`Fakturoid cancel failed ${response.status}`);
   }
 
-  async function lookUpCancellationReplacement({ config, commandId, payment, buyer }: CancellationReplacement) {
+  async function lookUpCancellationReplacement(
+    { config, commandId, payment, buyer }: CancellationReplacement,
+    authorizeBuyerNameRepair?: (documentId: number) => Promise<boolean>,
+  ) {
     const fields = cancellationFields(payment);
-    const found = await cancellationDocument(config, commandId, payment.variableSymbol, payment.currency);
+    const headers = (await access(config)).headers;
+    const read = () =>
+      cancellationDocument(config, commandId, payment.variableSymbol, payment.currency, headers);
+    const found = await read();
     if (!found) return null;
-    const { id, doc, state } = found;
-    requireEvidence(state === "unpaid" && doc.qr_payment === false && doc.payment_method === "bank" &&
-      doc.proforma_followup_document === "none" &&
-      Object.entries(buyer ?? {}).every(([field, value]) => doc[field] === value) &&
-      doc.due_on === payment.dueOn && checkedAmount(doc.total) === checkedAmount(payment.amount) &&
-      typeof doc.iban === "string" && doc.iban.replace(/\s/g, "").toUpperCase() === fields.iban &&
-      typeof doc.bank_account === "string" &&
-      doc.bank_account.replace(/\s/g, "") === fields.bank_account.replace(/\s/g, "") &&
-      (doc.note ?? "") === (fields.note ?? ""));
-    return { id };
+    const verify = ({ doc, state }: NonNullable<Awaited<ReturnType<typeof read>>>) => {
+      requireEvidence(state === "unpaid" && doc.qr_payment === false && doc.payment_method === "bank" &&
+        doc.proforma_followup_document === "none" &&
+        Object.entries(buyer ?? {}).every(([field, value]) => field === "client_name" || doc[field] === value) &&
+        doc.due_on === payment.dueOn && checkedAmount(doc.total) === checkedAmount(payment.amount) &&
+        typeof doc.iban === "string" && doc.iban.replace(/\s/g, "").toUpperCase() === fields.iban &&
+        typeof doc.bank_account === "string" &&
+        doc.bank_account.replace(/\s/g, "") === fields.bank_account.replace(/\s/g, "") &&
+        (doc.note ?? "") === (fields.note ?? ""));
+    };
+
+    verify(found);
+    const name = buyer?.client_name;
+    if (name !== undefined && found.doc.client_name !== name) {
+      requireEvidence(name.trim() && found.doc.locked_at === null && found.doc.status !== "sent" &&
+        authorizeBuyerNameRepair && await authorizeBuyerNameRepair(found.id));
+      const response = await request(
+        `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${found.id}.json`,
+        { method: "PATCH", headers, body: JSON.stringify({ client_name: name }), redirect: "error" },
+      );
+      if (!response.ok) throw new Error(`Fakturoid buyer name update failed ${response.status}`);
+      const updated = await read();
+      requireEvidence(updated?.id === found.id && updated.doc.client_name === name);
+      verify(updated);
+    }
+    return { id: found.id };
   }
 
   async function getCancellationEmailAttachment(

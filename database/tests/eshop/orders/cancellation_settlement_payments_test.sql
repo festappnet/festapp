@@ -271,7 +271,8 @@ DECLARE fixture jsonb:=pg_temp.payment_fixture(200); v_order bigint:=(fixture->>
  preview jsonb; input jsonb; result jsonb; message jsonb; snapshot jsonb; job jsonb;
 BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
- UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
+ UPDATE public.occasions SET title='Silvestrovská pouť',start_time=now()+interval '8 days'
+ WHERE id=(fixture->>'occasion')::bigint;
  UPDATE eshop.bank_accounts SET account_number=public.canonical_payment_reference_account_internal(v_bank::text||'/2010') WHERE id=v_bank;
  INSERT INTO eshop.external_services(unit,type,data) VALUES(v_unit,'FAKTUROID','{"slug":"fixture","subject_id":1,"cancellation_collection_enabled":true}');
  UPDATE eshop.orders SET data=data||'{"fakturoid_invoice_id":"test-invoice"}'::jsonb WHERE id=v_order;
@@ -299,8 +300,13 @@ BEGIN
  ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  job:=public.claim_cancellation_invoice_preparation();
- ASSERT job->>'caseId'=v_case::text AND job->>'mode'='collect_after_accounting',job::text;
+ ASSERT job->>'caseId'=v_case::text AND job->>'mode'='collect_after_accounting'
+   AND job->>'occasionTitle'='Silvestrovská pouť',job::text;
+ ASSERT NOT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'repair_buyer_name',91);
  ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'create');
+ ASSERT NOT public.advance_cancellation_invoice_preparation(v_case,1,gen_random_uuid(),'repair_buyer_name',91);
+ ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'repair_buyer_name',91);
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
  ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
  ASSERT NOT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
  PERFORM set_config('request.jwt.claim.role','authenticated',true);

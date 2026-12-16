@@ -77,6 +77,7 @@ BEGIN
  FROM eshop.cancellation_payment_instructions i JOIN eshop.payment_info pi ON pi.id=i.payment_info_id
  JOIN eshop.bank_accounts b ON b.id=pi.bank_account WHERE i.case_id=job.case_id AND i.revision=job.revision;
  RETURN jsonb_build_object('caseId',job.case_id,'revision',job.revision,'token',token,'order',o.id,
+   'occasionTitle',(SELECT oc.title FROM public.occasions oc WHERE oc.id=o.occasion),
    'mode',job.mode,'checkoutCommand',job.checkout_command,'serviceId',job.service_id,'originalId',job.original_id,'expectedSymbol',p.variable_symbol,
    'expectedCurrency',trim(p.currency_code),'expectedAmount',p.amount,'cancelDispatched',job.cancel_dispatched,
    'createDispatched',job.create_dispatched,'commandId',r.command_id,'payment',payment,
@@ -132,6 +133,10 @@ BEGIN
   THEN RETURN false; END IF;
   UPDATE eshop.cancellation_invoice_preparations SET create_dispatched=true
   WHERE case_id=p_case AND revision=p_revision;
+ WHEN 'repair_buyer_name' THEN
+  RETURN job.create_dispatched AND (job.mode<>'replace_unpaid' OR job.cancel_dispatched)
+    AND p_document IS NOT NULL AND p_document>0 AND p_document IS DISTINCT FROM job.original_id
+    AND EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions i WHERE i.case_id=p_case AND i.revision=p_revision);
  WHEN 'ready' THEN
   IF (job.mode='replace_unpaid' AND NOT job.cancel_dispatched) OR EXISTS(
     SELECT 1 FROM eshop.cancellation_payment_instructions i WHERE i.case_id=p_case AND i.revision=p_revision
