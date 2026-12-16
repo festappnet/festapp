@@ -21,25 +21,30 @@ REVOKE ALL ON FUNCTION public.webmail_space_internal(uuid,bigint),
 CREATE OR REPLACE FUNCTION public.webmail_purge_batch(p_limit integer DEFAULT 50)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE n integer:=greatest(1,least(p_limit,200)); remaining integer:=n; box record; i mail.webmail_items; removed int; jobs jsonb;
+ spam_cutoff timestamptz:=now()-interval '30 days';
 BEGIN
  PERFORM public.require_service_role();
  -- A save locks the same mailbox before it validates attachment metadata.
  -- Concurrent sends lock the item first, so skip any busy rows here.
  FOR box IN
-  SELECT b.id,b.organization,s.trash_retention_days FROM mail.webmail_boxes b
+  SELECT b.id,b.organization,s.trash_retention_days,s.spam_retention_started_at FROM mail.webmail_boxes b
   JOIN mail.webmail_settings s ON s.organization=b.organization
   WHERE EXISTS(SELECT 1 FROM mail.webmail_items x WHERE x.mailbox=b.id AND x.folder='trash'
     AND x.purged_at IS NULL AND (x.deleted_at IS NOT NULL OR x.trashed_at<=now()-make_interval(days=>s.trash_retention_days)))
+   OR (s.spam_retention_started_at<=spam_cutoff AND EXISTS(
+    SELECT 1 FROM mail.webmail_items x WHERE x.mailbox=b.id AND x.folder='spam' AND x.purged_at IS NULL
+     AND (x.spammed_at IS NULL OR x.spammed_at<=spam_cutoff)))
    OR EXISTS(SELECT 1 FROM mail.webmail_uploads u WHERE u.mailbox=b.id AND u.created_at<=now()-interval '24 hours'
     AND NOT EXISTS(SELECT 1 FROM mail.webmail_items x WHERE x.mailbox=u.mailbox AND x.kind<>'received'
      AND x.purged_at IS NULL AND x.content->'attachments' @> jsonb_build_array(jsonb_build_object('id',u.id))))
   ORDER BY b.id LIMIT n FOR UPDATE OF b SKIP LOCKED FOR SHARE OF s SKIP LOCKED
  LOOP
-  FOR i IN SELECT x.* FROM mail.webmail_items x WHERE x.mailbox=box.id AND x.folder='trash' AND x.purged_at IS NULL
-   AND (x.deleted_at IS NOT NULL OR x.trashed_at<=now()-make_interval(days=>box.trash_retention_days))
+  FOR i IN SELECT x.* FROM mail.webmail_items x WHERE x.mailbox=box.id AND x.purged_at IS NULL
+   AND ((x.folder='trash' AND (x.deleted_at IS NOT NULL OR x.trashed_at<=now()-make_interval(days=>box.trash_retention_days)))
+    OR (x.folder='spam' AND box.spam_retention_started_at<=spam_cutoff AND (x.spammed_at IS NULL OR x.spammed_at<=spam_cutoff)))
    AND NOT EXISTS(SELECT 1 FROM mail.webmail_deliveries d JOIN public.email_messages q ON q.message_id=d.queue_id
     WHERE d.mailbox=x.mailbox AND d.item=x.id AND q.workflow_state IN ('pending','blocked','preparing','sending','retry_wait','unknown'))
-   ORDER BY x.trashed_at,x.id LIMIT remaining FOR UPDATE OF x SKIP LOCKED
+   ORDER BY CASE WHEN x.folder='trash' THEN x.trashed_at ELSE greatest(x.spammed_at,box.spam_retention_started_at) END,x.id LIMIT remaining FOR UPDATE OF x SKIP LOCKED
   LOOP
    IF i.raw_key IS NOT NULL THEN
     PERFORM public.webmail_detach_incoming_internal(i.raw_key,i.content->'attachments');

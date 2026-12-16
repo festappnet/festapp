@@ -2956,7 +2956,9 @@
     },
     {
       "migration": "20261214135500_webmail_delete_trash_selection.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "b630f396f80cd1cb9367adaeddb7bf518b7e17afc59a1b2effaf8bbde303b0a8",
       "header": "-- Allow a mailbox manager to delete only the selected items in Trash.",
       "sources": [
         "webmail/rpc.sql"
@@ -3190,7 +3192,9 @@
     },
     {
       "migration": "20261215122000_webmail_read_push_items.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "64961d8310000742c6902cf2689e7781b637b20eeb3d85455059bd1761d0fbfb",
       "header": "-- Reconcile delivered mail notifications against the recipient's read flags.",
       "sources": [
         "webmail/rpc.sql",
@@ -3345,7 +3349,9 @@
     },
     {
       "migration": "20261216092100_webmail_spam_allowlist.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "db7c957b8e772dc5850184c63cf5e379922208fa7ea76d4565c4f8344b77da1e",
       "header": "-- Protect authenticated allowlisted mail from automatic filing to Spam.",
       "sources": ["webmail/transport.sql"],
       "selectors": {
@@ -3436,6 +3442,32 @@
           "validate_cancellation_rules_internal",
           "cancellation_assignment_at_internal",
           "get_cancellation_policy_context"
+        ]
+      }
+    },
+    {
+      "migration": "20261216181000_webmail_spam_retention.sql",
+      "active": true,
+      "header": "-- Track time in Spam and purge expired mail for opted-in organizations.",
+      "sources": [
+        "webmail/spam_retention_schema.sql",
+        "webmail/rpc.sql",
+        "webmail/transport.sql",
+        "webmail/workspace.sql",
+        "webmail/storage.sql"
+      ],
+      "selectors": {
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/workspace.sql": [
+          "webmail_import_workspace"
+        ],
+        "webmail/storage.sql": [
+          "webmail_purge_batch"
         ]
       }
     }

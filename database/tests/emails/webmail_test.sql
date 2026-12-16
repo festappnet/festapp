@@ -6,6 +6,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
  search_hidden uuid; search_first uuid:=gen_random_uuid(); search_second uuid:=gen_random_uuid(); search_draft uuid:=gen_random_uuid(); first_org bigint; search_results jsonb;
  contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
+ spam_entry uuid; legacy_spam uuid; other_spam uuid:=gen_random_uuid(); spam_move_time timestamptz;
  read_request jsonb; shared_viewer uuid:=gen_random_uuid(); shared_session uuid:=gen_random_uuid();
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
@@ -109,7 +110,7 @@ BEGIN
    IF public.webmail_reserve_classification(box,address,repeat('a',64))<>'{"allowed":false}'::jsonb
     THEN RAISE EXCEPTION 'duplicate reservation'; END IF;
    msg:=public.webmail_receive(inbound||'{"classification":{"outcome":"spam","model":"clef-flash","tokens":1000,"outputTokens":0,"latencyMs":120,"requestSource":"provider","requestId":"fixture-1"}}');
-   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam')
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam' AND spammed_at IS NOT NULL)
     OR EXISTS(SELECT 1 FROM public.log_notifications WHERE data->>'message'=msg->>'id')
     OR NOT public.webmail('admin',params||'{"classificationSettings":true}')
      @> '{"spentNanos":38000,"reservedNanos":0,"spam":1,"attempts":1,"completed":1}'::jsonb
@@ -818,6 +819,49 @@ BEGIN
  IF EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
       WHERE value->>'id'=archived->>'id')
  THEN RAISE EXCEPTION 'explicit archive did not remove the imported message from Inbox'; END IF;
+ -- A new import uses the time it entered Spam here, not the date of the email.
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:spam','folder','spam',
+  'digest',repeat('3',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('3',64))));
+ spam_entry:=(archived->>'id')::uuid;
+ IF (SELECT spammed_at FROM mail.webmail_items WHERE mailbox=box AND id=spam_entry) IS DISTINCT FROM now()
+  THEN RAISE EXCEPTION 'import did not start spam retention at import time'; END IF;
+ UPDATE mail.webmail_items SET spammed_at=now()-interval '30 days' WHERE mailbox=box AND id=spam_entry;
+ payload:=params||jsonb_build_object('ids',jsonb_build_array(spam_entry));
+ PERFORM public.webmail('update',payload||'{"folder":"spam","labels":[]}');
+ IF (SELECT spammed_at FROM mail.webmail_items WHERE mailbox=box AND id=spam_entry) IS DISTINCT FROM now()-interval '30 days'
+  THEN RAISE EXCEPTION 'retry or label update reset spam retention'; END IF;
+ PERFORM public.webmail('update',payload||'{"folder":"inbox"}');
+ IF EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=spam_entry AND spammed_at IS NOT NULL)
+  THEN RAISE EXCEPTION 'restoring mail did not clear spam retention'; END IF;
+ PERFORM public.webmail('update',payload||'{"folder":"spam"}');
+ SELECT spammed_at INTO spam_move_time FROM mail.webmail_items WHERE mailbox=box AND id=spam_entry;
+ IF spam_move_time IS NULL OR spam_move_time<now() THEN RAISE EXCEPTION 'new spam move did not start a new clock'; END IF;
+
+ archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:legacy-spam','folder','spam',
+  'digest',repeat('4',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('4',64))));
+ legacy_spam:=(archived->>'id')::uuid;
+ UPDATE mail.webmail_items SET spammed_at=NULL WHERE mailbox=box AND id=legacy_spam;
+ UPDATE mail.webmail_items SET spammed_at=now()-interval '30 days' WHERE mailbox=box AND id=spam_entry;
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content,spammed_at)
+ VALUES(first_box,other_spam,other_spam,'received','spam','{}',now()-interval '60 days');
+
+ UPDATE mail.webmail_settings SET spam_retention_started_at=now()-interval '30 days'+interval '1 second' WHERE organization=org;
+ PERFORM public.webmail_purge_batch();
+ IF EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id IN (spam_entry,legacy_spam) AND purged_at IS NOT NULL)
+  THEN RAISE EXCEPTION 'activation grace did not protect existing spam'; END IF;
+ UPDATE mail.webmail_settings SET spam_retention_started_at=now()-interval '30 days' WHERE organization=org;
+ UPDATE mail.webmail_items SET spammed_at=now()-interval '30 days'+interval '1 second' WHERE mailbox=box AND id=spam_entry;
+ jobs:=public.webmail_purge_batch();
+ IF NOT jobs @> jsonb_build_array(jsonb_build_object('key',replace(archive_data->>'rawKey',repeat('c',64),repeat('4',64))))
+  OR NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=legacy_spam AND purged_at IS NOT NULL AND content='{}')
+  OR EXISTS(SELECT 1 FROM mail.webmail_items WHERE id IN (spam_entry,other_spam) AND purged_at IS NOT NULL)
+  THEN RAISE EXCEPTION 'legacy spam grace, recent spam or tenant isolation failed'; END IF;
+ UPDATE mail.webmail_items SET spammed_at=now()-interval '30 days' WHERE mailbox=box AND id=spam_entry;
+ jobs:=public.webmail_purge_batch();
+ IF NOT jobs @> jsonb_build_array(jsonb_build_object('key',replace(archive_data->>'rawKey',repeat('c',64),repeat('3',64))))
+  OR NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=spam_entry AND purged_at IS NOT NULL AND content='{}')
+  OR EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=other_spam AND purged_at IS NOT NULL)
+  THEN RAISE EXCEPTION 'spam cutoff or attachment cleanup failed'; END IF;
  IF (SELECT used_bytes FROM mail.webmail_boxes WHERE id=box) IS DISTINCT FROM
   ((SELECT sum(body_bytes+incoming_bytes) FROM mail.webmail_items WHERE mailbox=box AND purged_at IS NULL)
     +(SELECT sum((metadata->>'size')::bigint) FROM mail.webmail_uploads WHERE mailbox=box))::bigint
