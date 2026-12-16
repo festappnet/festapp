@@ -1358,7 +1358,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         key: const ValueKey('cancellation-rule'),
                       ),
                     ),
-                  if (preview['invoiceReview'] == true)
+                  if (balance != null &&
+                      _directionKey(preview, balance) == 'invoiceReviewDue')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(t('invoiceReview')),

@@ -852,12 +852,12 @@ abstract final class CancellationStrings {
       'The order has no email address. Share the payment details from the cancellation history with the customer.',
     ),
     'invoiceReviewDue': (
-      'Doplatek po kontrole dokladu',
-      'Balance due after invoice review',
+      'Doplatek k vyřízení v účetnictví',
+      'Balance to collect through invoicing',
     ),
     'invoiceReview': (
-      'Festapp nevystaví novou platební výzvu. Zkontrolujte původní doklad v účetnictví.',
-      'Festapp will not issue a new payment request. Review the original invoice in your invoicing system.',
+      'Storno e-mail uvede výši doplatku a požádá zákazníka, aby zatím neplatil. Zkontrolujte původní doklad v účetnictví a pak zákazníkovi pošlete platební pokyny z účetnictví.',
+      'The cancellation email shows the amount and asks the customer to wait before paying. Check the original invoice in your invoicing system, then send the customer payment instructions from there.',
     ),
     'paymentReference': (
       'Platební referenci přidělíme při potvrzení storna. QR kód se v náhledu nezobrazuje.',

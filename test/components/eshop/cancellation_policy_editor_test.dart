@@ -249,6 +249,7 @@ class _LocalSettlement extends CancellationApi {
     this.requiresReview = false,
     this.unpublishedFixing = false,
     this.skipEmail = false,
+    this.invoiceReview = false,
   }) : super(
          SupabaseClient(
            'https://settlement.example.invalid',
@@ -258,6 +259,7 @@ class _LocalSettlement extends CancellationApi {
        );
 
   final bool useFallback, requiresReview, unpublishedFixing, skipEmail;
+  final bool invoiceReview;
   final num paid, returned;
   CancellationData? confirmed;
   CancellationData? receipt;
@@ -310,6 +312,7 @@ class _LocalSettlement extends CancellationApi {
     return {
       'fingerprint': 'preview-$previews',
       'fxFrozen': frozenFixing,
+      'invoiceReview': invoiceReview,
       'status': waitingForFixing
           ? 'waiting_rate'
           : requiresReview
@@ -704,6 +707,29 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('invoice handling is visible only when the customer owes money', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(invoiceReview: true, paid: 1000);
+    await _openSettlement(tester, api, width: 360, scale: 1.5);
+    expect(find.text('Balance to collect through invoicing'), findsWidgets);
+    expect(
+      find.textContaining('asks the customer to wait before paying'),
+      findsOneWidget,
+    );
+
+    await _tap(tester, _settlement('edit-balance'));
+    await _tap(tester, _settlement('flip-balance'));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(find.text('Refund to customer'), findsWidgets);
+    expect(
+      find.textContaining('asks the customer to wait before paying'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('inline cancellation reverses rounding and changes direction', (
     tester,
