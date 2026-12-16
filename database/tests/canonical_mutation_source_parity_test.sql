@@ -566,10 +566,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_occasion_writable(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='94c61aa699189eaecf95287d4c046d0f'),'current SQL source parity: public.check_occasion_writable(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_operator_order_scope_internal_v1(bigint,bigint,bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='dad4a5cc1bbf754c6826ad571cbac64c'),'current SQL source parity: public.check_operator_order_scope_internal_v1(bigint,bigint,bigint,boolean)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_order_delete_money_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='7280413d81a1a3045740c4cd6f9bb7b0'),'current SQL source parity: public.check_order_delete_money_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_order_is_mutable(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='691ac22e48b4d0064b3921cfba8de9c6'),'current SQL source parity: public.check_order_is_mutable(bigint)');
--- supabase/migrations/20261216191000_delete_local_cancellation_history_with_order.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_order_refund_delete_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='f1a467edddc38920ce82baf8a9cc19f2'),'current SQL source parity: public.check_order_refund_delete_internal(bigint)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_order_refund_delete_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2ad30c6dffd84e7797ff0111606fcb2b'),'current SQL source parity: public.check_order_refund_delete_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.check_payment_info_is_mutable(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='3f483b4f23f1353a916e96e1a4a6b7a9'),'current SQL source parity: public.check_payment_info_is_mutable(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -886,8 +888,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.delete_order_client_sync_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='50093c107228bb92d302875dd9cb98ec'),'current SQL source parity: public.delete_order_client_sync_v1(bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.delete_order_history_client_sync_v1(bigint,uuid,bigint,bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='35f982f84fe9f7664497c851c439a63f'),'current SQL source parity: public.delete_order_history_client_sync_v1(bigint,uuid,bigint,bigint,bigint,bigint)');
--- supabase/migrations/20261216191000_delete_local_cancellation_history_with_order.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.delete_order_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='65e324b0d4c39c1d217fa5d976f00756'),'current SQL source parity: public.delete_order_internal_v1(bigint)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.delete_order_internal_v1(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='9ab1ad1e7eaccef4047191206c20a010'),'current SQL source parity: public.delete_order_internal_v1(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.delete_owned_companion_client_sync_v1(bigint,uuid,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='7d23e5f8140acc98cf3b9d2163b0a6f2'),'current SQL source parity: public.delete_owned_companion_client_sync_v1(bigint,uuid,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1000,8 +1002,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_composition_targets_internal(uuid,bigint,bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2358566cac266889497ba62974997f41'),'current SQL source parity: public.email_composition_targets_internal(uuid,bigint,bigint,bigint)');
 -- supabase/migrations/20261214125600_email_delivery_status_timestamps.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_delivery_detail_internal(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='1caec8323e00095c08abf98c61bcdb0b'),'current SQL source parity: public.email_delivery_detail_internal(public.email_messages)');
--- supabase/migrations/20261215120000_cancellation_settlement.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_intent_valid(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='a35b8066eea5c6b2d331c498b51daf75'),'current SQL source parity: public.email_intent_valid(public.email_messages)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_intent_valid(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='078ec5590a04dce2cf591028aafd93d1'),'current SQL source parity: public.email_intent_valid(public.email_messages)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.email_report_allowed(bigint,bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='7fb0d1a008b0d778ae53d5b99e829d41'),'current SQL source parity: public.email_report_allowed(bigint,bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1486,8 +1488,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_allowed_actions_internal_v1(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='ad7f103ba184c6fe3e3901b98a5de846'),'current SQL source parity: public.get_order_allowed_actions_internal_v1(bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_catalog_counts_internal(bigint[],bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='98b49073aefa6599d43361821da06e9e'),'current SQL source parity: public.get_order_catalog_counts_internal(bigint[],bigint[])');
--- supabase/migrations/20261216191000_delete_local_cancellation_history_with_order.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_deletion_context_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='0522102f79610e808ffebfa4a2a668ff'),'current SQL source parity: public.get_order_deletion_context_v1(bigint,uuid)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_deletion_context_v1(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='480cff4b56e08ea89eebae5e4cfa8bf0'),'current SQL source parity: public.get_order_deletion_context_v1(bigint,uuid)');
 -- supabase/migrations/20261214125600_email_delivery_status_timestamps.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_email_summaries(bigint,bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='00a84ce11fa583d0a22438f668f8746d'),'current SQL source parity: public.get_order_email_summaries(bigint,bigint[])');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2386,6 +2388,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.record_bank_sync_health(bigint,bigint,timestamp with time zone,text,boolean,boolean,boolean,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='fed931d4f3ec6c3ecec33a6da53d788d'),'current SQL source parity: public.record_bank_sync_health(bigint,bigint,timestamp with time zone,text,boolean,boolean,boolean,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.record_bank_sync_pull(bigint,timestamp with time zone,text,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='45d1abff9fb1465698103aff555fff8f'),'current SQL source parity: public.record_bank_sync_pull(bigint,timestamp with time zone,text,bigint)');
+-- supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.record_cancellation_invoice_deletion(bigint,uuid,uuid,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='fe59ab11d63c4ed79b84a18c68dd6e82'),'current SQL source parity: public.record_cancellation_invoice_deletion(bigint,uuid,uuid,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.record_email_event(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='711801c2040d72704344033e5dc5e41b'),'current SQL source parity: public.record_email_event(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql

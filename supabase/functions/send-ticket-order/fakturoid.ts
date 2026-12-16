@@ -336,6 +336,16 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     return result;
   }
 
+  async function removeInvoice(config: FakturoidConfig, id: number, headers: Record<string, string>) {
+    const response = await request(
+      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${id}.json`,
+      { method: "DELETE", headers, redirect: "error" },
+    );
+    if (response.status !== 204 && response.status !== 404) {
+      throw new Error(`Fakturoid delete failed ${response.status}`);
+    }
+  }
+
   async function deleteInvoice(
     { config, commandId, variableSymbol: expected }: {
       config: FakturoidConfig;
@@ -390,13 +400,7 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     if (!Number.isSafeInteger(invoice.id) || invoice.id <= 0) {
       throw new Error("FAKTUROID_INVOICE_ID_INVALID");
     }
-    const response = await request(
-      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${invoice.id}.json`,
-      { method: "DELETE", headers },
-    );
-    if (response.status !== 204 && response.status !== 404) {
-      throw new Error(`Fakturoid delete failed ${response.status}`);
-    }
+    await removeInvoice(config, invoice.id, headers);
   }
 
   // The list proves uniqueness. Only the authenticated detail of the same
@@ -407,23 +411,62 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     symbol: string | number,
     currency: string,
     authenticatedHeaders?: Record<string, string>,
+    knownId?: number | null,
   ) {
     requireEvidence(commandId?.trim() && /^\d{1,10}$/.test(String(symbol)) &&
       ["CZK", "EUR"].includes(currency));
     const headers = authenticatedHeaders ?? (await access(config)).headers;
-    const match = await findInvoice(config, commandId, headers);
-    if (match === undefined) return null;
-    requireEvidence(Number.isSafeInteger(match?.id) && match.id > 0);
+    let id = knownId;
+    if (id == null) {
+      const match = await findInvoice(config, commandId, headers);
+      if (match === undefined) return null;
+      id = match.id;
+    }
+    requireEvidence(Number.isSafeInteger(id) && id > 0);
     const response = await request(
-      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${match.id}.json`,
+      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${id}.json`,
       { headers },
     );
+    if (knownId != null && response.status === 404) return null;
     if (!response.ok) throw new Error(`Fakturoid detail failed ${response.status}`);
     const doc: Record<string, unknown> = await response.json();
-    requireEvidence(doc?.id === match.id && doc.custom_id === commandId &&
+    requireEvidence(doc?.id === id && doc.custom_id === commandId &&
       doc.subject_id === config.subject_id && doc.variable_symbol === String(symbol) &&
       doc.currency === currency);
-    return { id: match.id, doc, state: cancellationState(doc) };
+    return { id, doc, state: cancellationState(doc) };
+  }
+
+  async function deleteCancellationInvoices(
+    config: FakturoidConfig,
+    documents: {
+      commandId: string;
+      variableSymbol: string | number;
+      currency: string;
+      amount: string | number;
+      documentId?: number | null;
+      dispatched?: boolean;
+    }[],
+    remember: (commandId: string, documentId: number) => Promise<void>,
+  ) {
+    const { headers } = await access(config);
+    const verified = new Map<number, string>();
+    for (const document of documents) {
+      const found = await cancellationDocument(
+        config, document.commandId, document.variableSymbol, document.currency, headers, document.documentId,
+      );
+      if (!found) {
+        // An uncertain create is not proof of absence. A known document can be
+        // absent on replay after a successful external deletion.
+        requireEvidence(!document.dispatched || document.documentId);
+        continue;
+      }
+      requireEvidence(found.state !== "accounting" &&
+        (document.documentId == null || document.documentId === found.id) &&
+        checkedAmount(found.doc.total) === checkedAmount(document.amount));
+      verified.set(found.id, document.commandId);
+    }
+    for (const [id, commandId] of verified) await remember(commandId, id);
+    for (const id of verified.keys()) await removeInvoice(config, id, headers);
   }
 
   async function lookUpCancellationOriginal(args: {
@@ -531,7 +574,7 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
   }
 
   return {
-    preparePayment, getEmailAttachment, deleteInvoice,
+    preparePayment, getEmailAttachment, deleteInvoice, deleteCancellationInvoices,
     lookUpCancellationOriginal, cancelCancellationOriginal,
     lookUpCancellationReplacement, createCancellationReplacement, getCancellationEmailAttachment,
   };

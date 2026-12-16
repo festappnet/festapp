@@ -266,3 +266,74 @@ Deno.test("the cancellation attachment comes from the exact confirmed proforma",
     Error, "FAKTUROID_INVOICE_PDF_NOT_READY");
   assertEquals(downloads, 4);
 });
+
+const deletionOriginal = {
+  commandId: "checkout",
+  documentId: 8,
+  variableSymbol: 2441,
+  currency: "CZK",
+  amount: 125.5,
+};
+const deletionReplacement = {
+  commandId: "revision",
+  variableSymbol: 2441,
+  currency: "CZK",
+  amount: 125.5,
+  dispatched: true,
+};
+
+Deno.test("deletion verifies both documents, records their identities, then deletes both", async () => {
+  const calls: string[] = [];
+  const gateway = stub((path, init) => {
+    if (init?.method === "DELETE") {
+      calls.push("delete " + path);
+      return new Response(null, { status: 204 });
+    }
+    if (path === base + ".json?custom_id=revision") return Response.json([{ id: 9 }]);
+    if (path === base + "/9.json") return Response.json({ ...invoice, id: 9, custom_id: "revision" });
+    assertEquals(path, base + "/8.json");
+    return Response.json({ ...invoice, status: "cancelled", cancelled_at: "2026-12-01" });
+  });
+  await gateway.deleteCancellationInvoices(config, [deletionOriginal, deletionReplacement], (key, id) => {
+    calls.push(`remember ${key} ${id}`);
+    return Promise.resolve();
+  });
+  assertEquals(calls, [
+    "remember checkout 8", "remember revision 9",
+    "delete " + base + "/8.json", "delete " + base + "/9.json",
+  ]);
+});
+
+Deno.test("deletion leaves both documents alone when the replacement is paid or uncertain", async () => {
+  for (const paid of [true, false]) {
+    const gateway = stub((path, init) => {
+      assertEquals(init?.method ?? "GET", "GET");
+      if (path === base + ".json?custom_id=revision") {
+        return Response.json(paid ? [{ id: 9 }] : []);
+      }
+      if (path === base + "/9.json") {
+        return Response.json({ ...invoice, id: 9, custom_id: "revision", status: "paid" });
+      }
+      assertEquals(path, base + "/8.json");
+      return Response.json(invoice);
+    });
+    await assertRejects(
+      () => gateway.deleteCancellationInvoices(config, [deletionOriginal, deletionReplacement], () => {
+        throw new Error("Unexpected provider deletion proof");
+      }),
+      Error,
+      "EVIDENCE_INVALID",
+    );
+  }
+});
+
+Deno.test("deletion retry can resolve a known replacement already removed by the provider", async () => {
+  const gateway = stub((path, init) => {
+    assertEquals(path, base + "/9.json");
+    assertEquals(init?.method ?? "GET", "GET");
+    return new Response(null, { status: 404 });
+  });
+  await gateway.deleteCancellationInvoices(config, [{ ...deletionReplacement, documentId: 9 }], () => {
+    throw new Error("Unexpected proof for missing document");
+  });
+});

@@ -151,6 +151,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     bool? result;
     var hasFakturoid = true;
+    var requiresFakturoid = false;
     await tester.pumpWidget(MaterialApp(builder: DependencyMaterialBridge.builder,
         home: Scaffold(
             body: Builder(
@@ -158,7 +159,8 @@ void main() {
                       onPressed: () async {
                         result = await showOrderDeleteDialog(context,
                             orders: [OrderModel(id: 1, orderSymbol: 'ORDER1')],
-                            hasFakturoid: hasFakturoid);
+                            hasFakturoid: hasFakturoid,
+                            requiresFakturoid: requiresFakturoid);
                       },
                       child: const Text('Open'),
                     )))));
@@ -192,6 +194,26 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, CommonStrings.delete));
     await tester.pumpAndSettle();
     expect(result, isFalse);
+
+    hasFakturoid = true;
+    requiresFakturoid = true;
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final checkbox = find.byType(CheckboxListTile);
+    final delete = find.widgetWithText(ElevatedButton, CommonStrings.delete);
+    expect(tester.widget<CheckboxListTile>(checkbox).value, isFalse);
+    expect(tester.widget<ElevatedButton>(delete).onPressed, isNull);
+    await tester.tap(find.text(OrdersStrings.deleteFakturoidInvoice));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(delete).onPressed, isNotNull);
+    await tester.tap(find.text(OrdersStrings.deleteFakturoidInvoice));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(delete).onPressed, isNull);
+    await tester.tap(find.text(OrdersStrings.deleteFakturoidInvoice));
+    await tester.pumpAndSettle();
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

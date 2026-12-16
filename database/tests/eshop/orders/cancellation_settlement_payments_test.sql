@@ -414,3 +414,74 @@ BEGIN
    AND preview#>>'{refundRouting,originalAccounts,0}'='CZ6508000000192000145399',preview::text;
  RESET ROLE;
 END $$;
+
+-- An unpaid replacement and its original checkout are deleted through the
+-- authorized provider fence before the canonical order command removes local data.
+DO $$
+DECLARE fixture jsonb:=pg_temp.payment_fixture();
+ v_order bigint:=(fixture->>'order')::bigint; v_unit bigint;
+ v_case uuid:=gen_random_uuid(); v_checkout uuid:=gen_random_uuid(); v_revision uuid:=gen_random_uuid();
+ v_command uuid:=gen_random_uuid(); v_actor uuid:=auth.uid();
+ v_payment bigint; v_service bigint; v_config jsonb;
+ context jsonb; result jsonb;
+BEGIN
+ SELECT oc.unit INTO STRICT v_unit FROM public.occasions oc JOIN eshop.orders o ON o.occasion=oc.id
+ WHERE o.id=v_order;
+ UPDATE eshop.orders SET state='storno' WHERE id=v_order;
+ v_config:='{"slug":"demo","subject_id":33,"cancellation_collection_enabled":true}';
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(v_unit,'FAKTUROID',v_config) RETURNING id INTO v_service;
+ INSERT INTO eshop.cancellation_cases(id,order_id,tickets,requested_at,effective_at,reason,recorded_by)
+ VALUES(v_case,v_order,'{}',now(),now(),'withdrawal',v_actor);
+ INSERT INTO eshop.cancellation_revisions(case_id,revision,command_id,command_payload,author,calculation)
+ VALUES(v_case,1,v_revision,'{}',v_actor,'{"status":"calculated"}');
+ INSERT INTO eshop.payment_info(amount,variable_symbol,payment_method,currency_code)
+ VALUES(179,228841,'bank','EUR') RETURNING id INTO v_payment;
+ INSERT INTO eshop.cancellation_payment_instructions(case_id,revision,payment_info_id,details)
+ VALUES(v_case,1,v_payment,'{"amount":179,"variableSymbol":228841,"currency":"EUR"}');
+ INSERT INTO eshop.cancellation_invoice_preparations(case_id,revision,mode,checkout_command,service_id,account_scope,
+    original_id,cancel_dispatched,create_dispatched)
+ VALUES(v_case,1,'replace_unpaid',v_checkout,v_service,public.cancellation_fakturoid_scope_internal(v_config),818,true,true);
+
+ SET LOCAL ROLE authenticated;
+ context:=public.get_order_deletion_context_v1(v_order);
+ ASSERT context->>'requiresFakturoid'='true',context::text;
+ context:=public.get_order_deletion_context_v1(v_order,v_command);
+ ASSERT context#>>'{cancellationInvoices,0,original,commandId}'=v_checkout::text;
+ ASSERT context#>>'{cancellationInvoices,0,replacement,commandId}'=v_revision::text;
+ ASSERT context#>>'{cancellationInvoices,0,replacement,dispatched}'='true';
+ BEGIN
+  PERFORM public.delete_order_client_sync_v1(v_order,v_command);
+  RAISE EXCEPTION 'Deleted before provider acknowledged cleanup';
+ EXCEPTION WHEN raise_exception THEN
+  ASSERT SQLERRM='ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY',SQLERRM;
+ END;
+ BEGIN
+  PERFORM public.record_cancellation_invoice_deletion(v_order,v_command);
+  RAISE EXCEPTION 'Authenticated caller marked its own documents deleted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ RESET ROLE;
+
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ ASSERT (public.claim_cancellation_invoice_preparation()->>'caseId') IS DISTINCT FROM v_case::text,
+  'Claimed a fenced job';
+ PERFORM public.record_cancellation_invoice_deletion(v_order,v_command,v_revision,819);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ SET LOCAL ROLE authenticated;
+ context:=public.get_order_deletion_context_v1(v_order,v_command);
+ ASSERT context->'documentRefs'->>v_revision::text='819';
+ RESET ROLE;
+
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM public.record_cancellation_invoice_deletion(v_order,v_command);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ SET LOCAL ROLE authenticated;
+ result:=public.delete_order_client_sync_v1(v_order,v_command);
+ ASSERT result->>'code'='200',result::text;
+ ASSERT public.delete_order_client_sync_v1(v_order,v_command)=result;
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=v_order);
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.payment_info WHERE id=v_payment);
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE id=v_case);
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations WHERE case_id=v_case);
+END $$;

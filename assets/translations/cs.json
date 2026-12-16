@@ -1127,6 +1127,7 @@
   "FeatureOrders": {
     "ticketEmailRetryAt": "Odeslání můžete zkusit znovu od {date}.",
     "ticketEmailsQueued": "Čeká na odeslání: {count}",
+    "deleteCancellationInvoicesNotice": "Pro smazání této objednávky zaškrtněte volbu. Smaže se i platební výzva ke stornu a příslušné neuhrazené doklady.",
     "deleteOrderNotice": "Objednávka bude trvale smazána a zákazník ji už neuvidí. Pokud chcete záznam zachovat, zvolte storno.",
     "deleteFakturoidInvoice": "Smazat také fakturu ve Fakturoidu",
     "deleteFakturoidInvoiceHelp": "Platí pro objednávky s napojeným Fakturoidem. Pokud smazání dokladu selže, objednávka zůstane zachovaná.",

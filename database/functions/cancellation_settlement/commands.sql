@@ -59,6 +59,8 @@ BEGIN
  END IF;
  IF p_command_id IS NULL OR p_fingerprint IS NULL THEN RAISE invalid_parameter_value; END IF;
  PERFORM public.lock_customer_order_change_internal(p_order);
+ IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=p_order)
+ THEN RAISE EXCEPTION 'ORDER_DELETION_IN_PROGRESS'; END IF;
  IF NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND public.can_write_orders(occasion)) THEN RAISE insufficient_privilege; END IF;
  IF (p_case IS NOT NULL OR p_input ?| ARRAY['fee','balance','allocations','surcharges','allocationConfirmed','manualFxRate','refundDueOn'])
   AND public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;

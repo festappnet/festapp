@@ -193,7 +193,15 @@ BEGIN
     DELETE FROM eshop.payment_info WHERE id = payment_info_id;
   END IF;
 
-  -- The locked deletion guard rules out linked settlement operations.
+  -- The locked guard rules out transfers and requires remote invoice cleanup.
+  -- Keep bank reference reservations and detach their now-defunct payment target.
+  WITH removed AS (
+    DELETE FROM eshop.cancellation_payment_instructions i
+    USING eshop.cancellation_cases c
+    WHERE i.case_id=c.id AND c.order_id=delete_order_internal_v1.order_id
+    RETURNING i.payment_info_id
+  )
+  DELETE FROM eshop.payment_info p USING removed WHERE p.id=removed.payment_info_id;
   DELETE FROM eshop.cancellation_revisions r
   USING eshop.cancellation_cases c
   WHERE r.case_id=c.id AND c.order_id=delete_order_internal_v1.order_id;

@@ -60,10 +60,12 @@ DECLARE job eshop.cancellation_invoice_preparations; r eshop.cancellation_revisi
  o eshop.orders; p eshop.payment_info; payment jsonb; token uuid:=gen_random_uuid();
 BEGIN
  PERFORM public.require_service_role();
- SELECT * INTO job FROM eshop.cancellation_invoice_preparations
- WHERE state='pending' AND retry_at<=clock_timestamp()
-   AND (lease_until IS NULL OR lease_until<=clock_timestamp())
- ORDER BY retry_at,case_id,revision LIMIT 1 FOR UPDATE SKIP LOCKED;
+ SELECT i.* INTO job FROM eshop.cancellation_invoice_preparations i
+ JOIN eshop.cancellation_cases c ON c.id=i.case_id
+ WHERE i.state='pending' AND i.retry_at<=clock_timestamp()
+   AND (i.lease_until IS NULL OR i.lease_until<=clock_timestamp())
+   AND NOT EXISTS(SELECT 1 FROM eshop.order_deletion_fences f WHERE f.order_id=c.order_id)
+ ORDER BY i.retry_at,i.case_id,i.revision LIMIT 1 FOR UPDATE OF i SKIP LOCKED;
  IF NOT FOUND THEN RETURN NULL; END IF;
  UPDATE eshop.cancellation_invoice_preparations SET lease_token=token,
    lease_until=clock_timestamp()+interval '3 minutes',attempts=attempts+1
@@ -89,14 +91,16 @@ END $$;
 CREATE OR REPLACE FUNCTION public.advance_cancellation_invoice_preparation(
  p_case uuid,p_revision int,p_token uuid,p_action text,p_document bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE job eshop.cancellation_invoice_preparations; order_id bigint;
+DECLARE job eshop.cancellation_invoice_preparations; v_order_id bigint;
 BEGIN
  PERFORM public.require_service_role();
- SELECT c.order_id INTO STRICT order_id FROM eshop.cancellation_cases c WHERE c.id=p_case;
- PERFORM public.lock_customer_order_change_internal(order_id);
+ SELECT c.order_id INTO STRICT v_order_id FROM eshop.cancellation_cases c WHERE c.id=p_case;
+ PERFORM public.lock_customer_order_change_internal(v_order_id);
+ IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences f WHERE f.order_id=v_order_id)
+ THEN RETURN false; END IF;
  SELECT * INTO STRICT job FROM eshop.cancellation_invoice_preparations WHERE case_id=p_case AND revision=p_revision FOR UPDATE;
  IF job.state<>'pending' OR job.lease_token IS DISTINCT FROM p_token OR job.lease_until<=clock_timestamp() THEN RETURN false; END IF;
- IF (job.mode='replace_unpaid' AND public.cancellation_invoice_has_new_payment_internal(order_id))
+ IF (job.mode='replace_unpaid' AND public.cancellation_invoice_has_new_payment_internal(v_order_id))
   OR (job.mode='collect_after_accounting' AND NOT EXISTS (
    SELECT 1 FROM eshop.cancellation_revisions r WHERE r.case_id=p_case AND r.revision=p_revision
    AND (public.cancellation_case_balance_internal(p_case)->>'balance')::numeric=r.confirmed_balance
@@ -105,13 +109,13 @@ BEGIN
  ELSIF NOT EXISTS (
    SELECT 1 FROM eshop.external_services s JOIN public.occasions oc ON oc.unit=s.unit
    JOIN eshop.orders o ON o.occasion=oc.id
-   WHERE o.id=order_id AND s.id=job.service_id AND s.type='FAKTUROID'
+   WHERE o.id=v_order_id AND s.id=job.service_id AND s.type='FAKTUROID'
      AND public.cancellation_fakturoid_scope_internal(s.data)=job.account_scope
  ) OR EXISTS (
    SELECT 1 FROM eshop.cancellation_payment_instructions i
    JOIN eshop.payment_info p ON p.id=i.payment_info_id
    WHERE i.case_id=p_case AND i.revision=p_revision AND
-   p.bank_account IS DISTINCT FROM (public.cancellation_receiving_account_internal(order_id,trim(p.currency_code))).id
+   p.bank_account IS DISTINCT FROM (public.cancellation_receiving_account_internal(v_order_id,trim(p.currency_code))).id
  ) THEN
   p_action:='document_changed';
  END IF;
@@ -160,7 +164,7 @@ BEGIN
               WHEN p_action='retry' THEN 'provider_unavailable' ELSE p_action END,
   lease_token=NULL,lease_until=NULL
  WHERE case_id=p_case AND revision=p_revision;
- PERFORM public.notification_center_order_internal(order_id,'payment_problem',
+ PERFORM public.notification_center_order_internal(v_order_id,'payment_problem',
   'cancellation:'||p_case||':invoice:'||p_revision,NULL,
   jsonb_build_object('reason','cancellation_invoice_preparation_attention','cancellationCase',p_case));
  RETURN false;
@@ -174,6 +178,8 @@ DECLARE job eshop.cancellation_invoice_preparations; r eshop.cancellation_revisi
 BEGIN
  IF auth.uid() IS NULL OR public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  PERFORM public.lock_customer_order_change_internal(p_order);
+ IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=p_order)
+ THEN RAISE EXCEPTION 'ORDER_DELETION_IN_PROGRESS'; END IF;
  IF public.can_adjust_cancellation_settlement(p_order) IS NOT TRUE
   OR NOT EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.id=p_case AND c.order_id=p_order)
  THEN RAISE insufficient_privilege; END IF;
