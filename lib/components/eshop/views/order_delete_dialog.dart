@@ -9,23 +9,38 @@ import '../orders_strings.dart';
 /// Resolve configuration without exposing the external service credentials.
 Future<Future<void> Function(OrderModel)?> prepareOrderDeletion(
     BuildContext context, List<OrderModel> orders) async {
-  final eligible = <int>{};
+  final optionalInvoices = <int>{};
+  final requiredInvoices = <int>{};
   for (final order in orders) {
-    if (await DbOrders.hasFakturoidForDeletion(order.id!)) {
-      eligible.add(order.id!);
+    final deletion = await DbOrders.fakturoidDeletion(order.id!);
+    if (deletion.required) {
+      requiredInvoices.add(order.id!);
+    } else if (deletion.available) {
+      optionalInvoices.add(order.id!);
     }
   }
   if (!context.mounted) return null;
-  final deleteInvoice = await showOrderDeleteDialog(context,
-      orders: orders, hasFakturoid: eligible.isNotEmpty);
+  final deleteInvoice = await showOrderDeleteDialog(
+    context,
+    orders: orders,
+    hasFakturoid: optionalInvoices.isNotEmpty,
+    requiresFakturoid: requiredInvoices.isNotEmpty,
+  );
   if (deleteInvoice == null) return null;
-  return (order) => DbOrders.deleteOrder(order,
-      deleteFakturoidInvoice: deleteInvoice && eligible.contains(order.id));
+  return (order) => DbOrders.deleteOrder(
+    order,
+    deleteFakturoidInvoice: requiredInvoices.contains(order.id) ||
+        (deleteInvoice && optionalInvoices.contains(order.id)),
+  );
 }
 
 /// null cancels; false deletes only orders; true includes eligible invoices.
 Future<bool?> showOrderDeleteDialog(BuildContext context,
-    {required List<OrderModel> orders, required bool hasFakturoid}) async {
+    {
+      required List<OrderModel> orders,
+      required bool hasFakturoid,
+      bool requiresFakturoid = false,
+    }) async {
   var deleteInvoice = false;
   final confirmed = await DialogHelper.showConfirmationDialogRich(
     context: context,
@@ -41,6 +56,11 @@ Future<bool?> showOrderDeleteDialog(BuildContext context,
                     message: OrdersStrings.deleteOrderNotice,
                   ),
                 ),
+                if (requiresFakturoid)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(OrdersStrings.deleteCancellationInvoicesNotice),
+                  ),
                 if (hasFakturoid)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,

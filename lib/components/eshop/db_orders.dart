@@ -6,8 +6,6 @@ import 'package:fstapp/data_services/client_sync/client_command_replacements.dar
 
 import 'orders_strings.dart';
 
-import 'package:easy_localization/easy_localization.dart';
-
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -401,12 +399,17 @@ class DbOrders {
     );
   }
 
-  static Future<bool> hasFakturoidForDeletion(int orderId) async {
+  static Future<({bool available, bool required})> fakturoidDeletion(
+    int orderId,
+  ) async {
     final context = await _supabase.rpc(
       'get_order_deletion_context_v1',
       params: {'p_order': orderId},
     );
-    return context['hasFakturoid'] == true;
+    return (
+      available: context['hasFakturoid'] == true,
+      required: context['requiresFakturoid'] == true,
+    );
   }
 
   static Future<void> deleteOrder(

@@ -146,3 +146,63 @@ Deno.test('delegated invoice deletion binds the ordinary scoped revision before 
  await deleteOrderWithInvoice(42,'delete-command',user,admin,async()=>{calls.push('provider');},scope);
  assertEquals(calls,['get_delegated_order_deletion_context','provider','delete_delegated_order_client_sync_v1']);
 });
+
+Deno.test("required cancellation invoice cleanup completes before the canonical order delete", async () => {
+  const calls: string[] = [];
+  const config = { slug: "demo", subject_id: 33 };
+  const expectedScope = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode('["demo", "33"]')),
+  );
+  const accountScope = Array.from(expectedScope, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const user = {
+    rpc(name: string) {
+      calls.push(name);
+      return Promise.resolve({
+        data: name === "get_order_deletion_context_v1"
+          ? {
+            hasFakturoid: true,
+            requiresFakturoid: true,
+            cancellationInvoices: [{
+              serviceId: 12, accountScope,
+              original: { commandId: "checkout", documentId: 8 },
+              replacement: { commandId: "revision" },
+            }],
+            documentRefs: { revision: 9 },
+          }
+          : { code: 200 },
+        error: null,
+      });
+    },
+  };
+  const admin = {
+    rpc(name: string, params: Record<string, unknown>) {
+      calls.push(name);
+      return Promise.resolve({
+        data: name === "get_external_services"
+          ? [{ id: 12, type: "FAKTUROID", data: config }]
+          : null,
+        error: name === "record_cancellation_invoice_deletion" && params.p_reference == null
+          ? "not committed"
+          : null,
+      });
+    },
+  };
+  await assertRejects(
+    () => deleteOrderWithInvoice(
+      42, "delete-command", user, admin,
+      () => { throw new Error("Ordinary invoice deletion path called"); },
+      undefined,
+      async (_, documents, remember) => {
+        assertEquals(documents.map((document) => document.documentId), [8, 9]);
+        await remember("revision", 9);
+        calls.push("removed");
+      },
+    ),
+    Error,
+    "CANCELLATION_INVOICE_DELETION_NOT_RECORDED",
+  );
+  assertEquals(calls, [
+    "get_order_deletion_context_v1", "get_external_services",
+    "record_cancellation_invoice_deletion", "removed", "record_cancellation_invoice_deletion",
+  ]);
+});

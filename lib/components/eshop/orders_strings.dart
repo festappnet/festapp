@@ -4,6 +4,8 @@ import 'package:fstapp/services/locale_date_time.dart';
 class OrdersStrings {
   static String get deleteOrderNotice =>
       'FeatureOrders.deleteOrderNotice'.tr();
+  static String get deleteCancellationInvoicesNotice =>
+      'FeatureOrders.deleteCancellationInvoicesNotice'.tr();
   static String get deleteFakturoidInvoice =>
       'FeatureOrders.deleteFakturoidInvoice'.tr();
   static String get deleteFakturoidInvoiceHelp =>

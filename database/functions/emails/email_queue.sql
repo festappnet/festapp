@@ -249,6 +249,7 @@ BEGIN
   public.payment_collection_action_internal(v_order.id)->'policyRevision' IS DISTINCT FROM p_message.data#>'{collectionAction,policyRevision}') THEN RETURN false; END IF;
  END IF;
  IF p_message.message_kind='order_storno' THEN
+  IF EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=v_order.id) THEN RETURN false; END IF;
   IF NOT p_message.data ? 'cancellationSettlement' THEN RETURN true; END IF;
   RETURN public.normalize_order_email_contact(v_order.data->>'email')=p_message.recipient AND EXISTS(
    SELECT 1 FROM eshop.cancellation_cases c JOIN eshop.cancellation_revisions r ON r.case_id=c.id

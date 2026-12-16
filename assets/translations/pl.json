@@ -1422,6 +1422,7 @@
     "surname": "Nazwisko"
   },
   "FeatureOrders": {
+    "deleteCancellationInvoicesNotice": "Usunięcie zamówienia usuwa także wezwanie do zapłaty za anulowanie oraz powiązane nieopłacone dokumenty w Fakturoid.",
     "deleteOrderNotice": "Zamówienie zostanie trwale usunięte i klient nie będzie go już widzieć. Aby zachować zapis, anuluj zamówienie.",
     "deleteFakturoidInvoice": "Usuń także fakturę w Fakturoid",
     "deleteFakturoidInvoiceHelp": "Dotyczy zamówień połączonych z Fakturoid. Jeśli usunięcie faktury się nie powiedzie, zamówienie zostanie zachowane.",

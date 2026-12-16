@@ -111,18 +111,23 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.assert_payment_refund_reservations_internal(bigint,numeric) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.check_order_refund_delete_internal(p_order bigint)
+-- Check durable money movements independently of whether invoice cleanup is planned.
+CREATE OR REPLACE FUNCTION public.check_order_delete_money_internal(p_order bigint)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 BEGIN
- -- Local cancellation records can be removed with the order. A settlement
- -- linked to a movement, payment request, or provider operation needs its history.
  IF EXISTS(SELECT 1 FROM eshop.cancellation_external_receipts WHERE order_id=p_order)
  OR EXISTS(
   SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=p_order AND (
    EXISTS(SELECT 1 FROM eshop.cancellation_movement_allocations a WHERE a.case_id=c.id)
-   OR EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions i WHERE i.case_id=c.id)
-   OR EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=c.id)
    OR EXISTS(SELECT 1 FROM eshop.cancellation_refund_links r WHERE r.case_id=c.id)
+   OR EXISTS(
+    SELECT 1 FROM eshop.cancellation_payment_instructions i
+    JOIN eshop.payment_info p ON p.id=i.payment_info_id WHERE i.case_id=c.id AND (
+      coalesce(p.paid,0)<>0 OR coalesce(p.returned,0)<>0 OR coalesce(p.paid_externally,0)<>0
+      OR EXISTS(SELECT 1 FROM eshop.transactions tx WHERE tx.payment_info=p.id)
+      OR EXISTS(SELECT 1 FROM eshop.refund_requests rr WHERE rr.payment_info=p.id)
+    )
+   )
   )
  ) THEN
   RAISE EXCEPTION 'ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY';
@@ -131,6 +136,19 @@ BEGIN
  OR EXISTS(SELECT 1 FROM eshop.orders o JOIN eshop.transactions t ON t.payment_info=o.payment_info
    JOIN eshop.refund_settlements s ON s.transaction_id=t.id WHERE o.id=p_order) THEN
   RAISE EXCEPTION 'ORDER_HAS_REFUND_HISTORY';
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.check_order_delete_money_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.check_order_refund_delete_internal(p_order bigint)
+RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.check_order_delete_money_internal(p_order);
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i
+   JOIN eshop.cancellation_cases c ON c.id=i.case_id WHERE c.order_id=p_order)
+ AND NOT EXISTS(SELECT 1 FROM eshop.order_deletion_fences
+   WHERE order_id=p_order AND cancellation_invoices_deleted) THEN
+  RAISE EXCEPTION 'ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY';
  END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.check_order_refund_delete_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;

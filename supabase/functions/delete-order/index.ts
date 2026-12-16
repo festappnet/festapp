@@ -48,6 +48,7 @@ Deno.serve(async (request) => {
       supabaseAdmin,
       fakturoidGateway.deleteInvoice,
       scope,
+      fakturoidGateway.deleteCancellationInvoices,
     );
     return reply(200, result);
   } catch (error) {
