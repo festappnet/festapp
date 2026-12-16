@@ -1758,8 +1758,8 @@ async function assertWebmailOrigins(browser) {
   assert.deepEqual(await templateColors(), ['rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(245, 245, 245)']);
   const account = passkey.getByLabel('Účet', { exact: true });
   await account.click();
-  const appearance = passkey.getByRole('group', { name: 'Vzhled', exact: true });
-  assert.equal(await appearance.getByRole('radio', { name: 'Automaticky', exact: true }).isChecked(), true);
+  const appearance = passkey.getByRole('group', { name: 'Vzhled pošty', exact: true });
+  assert.equal(await appearance.getByRole('radio', { name: 'Podle systému', exact: true }).isChecked(), true);
   await appearance.getByText('Tmavý', { exact: true }).click();
   await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
   await passkey.reload();
@@ -1857,7 +1857,7 @@ async function assertWebmailOrigins(browser) {
   await source.goto(loopback(festappSource));
   await source.evaluate(({ mail, accessToken }) => {
     let popup;
-    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1`); });
+    document.querySelector('[data-mail]').addEventListener('click', () => { popup = window.open(`${mail}/?festapp=1&theme=dark`); });
     window.addEventListener('message', (event) => {
       if (event.origin !== mail || event.source !== popup || event.data.type !== 'festapp-mail:token-request') return;
       popup.postMessage({ type: 'festapp-mail:token', nonce: event.data.nonce,
@@ -1872,6 +1872,11 @@ async function assertWebmailOrigins(browser) {
   await mail.locator('.brand').filter({ hasText: 'AV pošta' }).waitFor();
   assert.equal(await mail.title(), 'AV pošta');
   assert.equal(await mail.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-accent').trim()), tenantPalette.accent);
+  await mail.locator('html[data-mail-color-mode="auto"]').waitFor({ state: 'attached' });
+  const linkedAppearance = mail.getByRole('group', { name: 'Vzhled pošty', exact: true });
+  await mail.getByLabel('Účet', { exact: true }).click();
+  await linkedAppearance.getByText('Tmavý', { exact: true }).click();
+  await mail.getByLabel('Účet', { exact: true }).click();
   await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
   await mail.getByRole('button', { name: 'Schránka', exact: true }).click();
   await mail.getByRole('menuitemradio', { name: /Přednášky/ }).click();
@@ -1895,6 +1900,10 @@ async function assertWebmailOrigins(browser) {
   await source.evaluate(() => { document.documentElement.dataset.appTheme = 'light'; });
   await mail.reload();
   await mail.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
+  await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
+  await mail.getByLabel('Účet', { exact: true }).click();
+  await linkedAppearance.getByText('Světlý', { exact: true }).click();
+  await mail.getByLabel('Účet', { exact: true }).click();
   await mail.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'light');
   if (screenshotDir) {
     await mail.screenshot({ path: join(screenshotDir, 'webmail-velehrad-schranka.png'), fullPage: true });
@@ -2009,6 +2018,7 @@ async function assertWebmailOrigins(browser) {
   await source.getByRole('button', { name: 'Pošta' }).click();
   const signedOutMail = await signedOutPopup;
   await signedOutMail.getByRole('group', { name: 'Schránka', exact: true }).getByText(first.address).waitFor();
+  await signedOutMail.locator('html[data-mail-color-mode="light"]').waitFor({ state: 'attached' });
   assert.equal(await signedOutMail.getByRole('button', { name: 'Schránka', exact: true }).count(), 0);
   await signedOutMail.getByLabel('Účet', { exact: true }).click();
   await signedOutMail.getByText('Petr Dvořák', { exact: true }).waitFor();
@@ -2042,12 +2052,12 @@ async function assertWebmailOrigins(browser) {
       if (message.type !== 'token') return;
       const send = (detail) => window.dispatchEvent(new CustomEvent('festapp-mail:mobile-token', { detail }));
       send({ nonce: 'wrong', accessToken: nextToken });
-      if (identity) send({ nonce: message.nonce, accessToken: identity, offlineImages });
+      if (identity) send({ nonce: message.nonce, accessToken: identity, offlineImages, colorMode: 'light' });
     } };
     window.switchMailAccount = () => { identity = nextToken; };
   }, { accessToken: token, nextToken: makeToken('aal1', crypto.randomUUID()) });
   const embeddedUrl = (platform, organization = 8) =>
-    `${loopback(server)}/?festapp=1&mobile=${platform}&organization=${organization}`;
+    `${loopback(server)}/?festapp=1&mobile=${platform}&organization=${organization}&theme=light`;
   contextMailboxes = [first, second];
   for (const platform of ['ios', 'android']) {
     await embedded.goto(embeddedUrl(platform));
@@ -2056,6 +2066,14 @@ async function assertWebmailOrigins(browser) {
     assert.deepEqual(await embedded.evaluate(() => Object.keys(localStorage).filter((key) => /auth-token|festapp-webmail-location/.test(key))), []);
   }
   await embedded.getByLabel('Účet', { exact: true }).click();
+  const mobileAppearance = embedded.getByRole('group', { name: 'Vzhled pošty', exact: true });
+  assert.equal(await mobileAppearance.getByRole('radio', { name: 'Podle systému', exact: true }).isChecked(), true);
+  await mobileAppearance.getByText('Tmavý', { exact: true }).click();
+  await embedded.reload();
+  await embedded.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
+  await embedded.locator('html[data-mail-color-mode="dark"]').waitFor({ state: 'attached' });
+  await embedded.getByLabel('Účet', { exact: true }).click();
+  await mobileAppearance.getByText('Světlý', { exact: true }).click();
   const offlineImageSetting = embedded.getByRole('checkbox', { name: 'Ukládat vložené obrázky pro čtení offline' });
   assert.equal(await offlineImageSetting.isChecked(), true);
   await offlineImageSetting.uncheck();

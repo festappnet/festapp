@@ -19,8 +19,8 @@ import { contentId } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
 import { festappSession, FestappSessionDenied } from './festappSession';
-import { mailTheme, readMailColorMode, type MailColorMode } from './theme';
-import { ChangeMailAppearance, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
+import { mailTheme, type MailColorMode } from './theme';
+import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
 import { MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
@@ -892,16 +892,11 @@ function MailSession() {
   const parameters = new URLSearchParams(location.search);
   const mobile = mobileFestapp();
   const linked = Boolean(mobile) || parameters.get('festapp') === '1';
-  const [appearance] = useState(() => readMailAppearance(linked));
-  const [colorMode, setColorMode] = useState(() => appearance ?? readMailColorMode(parameters.get('theme')) ?? 'auto');
-  const override = useRef(appearance !== undefined);
+  const legacyPopup = linked && !mobile;
+  const [colorMode, setColorMode] = useState(() => readMailAppearance(legacyPopup));
   const changeAppearance = useCallback((mode: MailColorMode) => {
-    override.current = true;
-    writeMailAppearance(linked, mode);
+    writeMailAppearance(mode);
     setColorMode(mode);
-  }, [linked]);
-  const receiveAppearance = useCallback((mode: MailColorMode) => {
-    if (!override.current) setColorMode(mode);
   }, []);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [error, , reportError] = useNotice();
@@ -925,13 +920,12 @@ function MailSession() {
     return () => { delete root.dataset.mailColorMode; };
   }, [colorMode]);
   useEffect(() => {
-    if (linked) return;
     const update = (event: StorageEvent) => {
-      if (event.key === 'theme' || event.key === null) setColorMode(readMailAppearance(false) ?? 'auto');
+      if (event.key === mailAppearanceKey || event.key === null) setColorMode(readMailAppearance(legacyPopup));
     };
     window.addEventListener('storage', update);
     return () => window.removeEventListener('storage', update);
-  }, [linked]);
+  }, [legacyPopup]);
   useEffect(() => {
     if (mobile) return;
     let live = true;
@@ -953,7 +947,7 @@ function MailSession() {
     action={error ? m.reload() : undefined} activate={mobile ? reconnect : () => location.reload()} />;
   const search = new URLSearchParams(location.search);
   return <ChangeMailAppearance.Provider value={changeAppearance}><MailAppearance.Provider value={colorMode}><MailBrand.Provider value={{ name: brand, hasLogo: Boolean(connection.tenant?.appOrigin) }}>{(mobileFestapp() || search.get('festapp') === '1')
-    ? <FestappMailSession connection={connection} setColorMode={receiveAppearance}
+    ? <FestappMailSession connection={connection}
         organization={mobileFestapp() ? Number(search.get('organization')) : connection.tenant?.id ?? Number(search.get('organization'))} />
     : <DirectMailSession connection={connection} callback={callback} />}</MailBrand.Provider></MailAppearance.Provider></ChangeMailAppearance.Provider>;
 }
@@ -965,13 +959,13 @@ function SessionStatus({ message, action, activate }: { message: string; action?
   </div></main>;
 }
 
-function FestappMailSession({ connection, organization, setColorMode }: {
-  connection: Connection; organization: number; setColorMode: (mode: MailColorMode) => void;
+function FestappMailSession({ connection, organization }: {
+  connection: Connection; organization: number;
 }) {
   const mobile = mobileFestapp();
   const [offlineImages, setOfflineImages] = useState<boolean>();
-  const relay = useMemo(() => festappSession(connection.organizations, organization, setColorMode, setOfflineImages),
-    [connection, organization, setColorMode]);
+  const relay = useMemo(() => festappSession(connection.organizations, organization, setOfflineImages),
+    [connection, organization]);
   const [user, setUser] = useState<User | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
