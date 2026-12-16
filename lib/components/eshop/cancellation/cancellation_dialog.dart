@@ -194,7 +194,6 @@ Widget _standardReview(
   required bool fullOrder,
   required List<Widget> items,
 }) {
-  final theme = Theme.of(context);
   String t(String key) => CancellationStrings.text(context, key);
   void close() => Navigator.pop(context, false);
   return _reviewFrame(
@@ -213,21 +212,11 @@ Widget _standardReview(
       children: [
         ...items,
         const SizedBox(height: 12),
-        _cancellationCard(
-          context,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(t('noPolicyTitle'), style: theme.textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(t('noPolicyPayment')),
-              if (fullOrder) ...[
-                const SizedBox(height: 4),
-                Text(t('noPolicyEmail')),
-              ],
-            ],
-          ),
-        ),
+        Text(t('refundInPayments')),
+        if (fullOrder) ...[
+          const SizedBox(height: 4),
+          Text(t('cancellationEmailNotice')),
+        ],
       ],
     ),
     actions: [

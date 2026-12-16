@@ -1071,7 +1071,9 @@ void main() {
       final review = _settlement('without-policy');
       await _tap(tester, find.text('Open order'));
       expect(review, findsOneWidget);
-      expect(find.text('No cancellation policy assigned'), findsOneWidget);
+      expect(find.textContaining('policy'), findsNothing);
+      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
+      expect(find.textContaining('A cancellation notice is sent'), findsOneWidget);
       expect(find.text('Cancel the entire order'), findsOneWidget);
       expect(find.text('8P9H6V2R5P'), findsOneWidget);
       expect(_settlement('breakdown'), findsNothing);
@@ -1081,6 +1083,9 @@ void main() {
       await _tap(tester, find.text('Open item'));
       expect(review, findsOneWidget);
       expect(find.text('Partial cancellation'), findsOneWidget);
+      expect(find.textContaining('policy'), findsNothing);
+      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
+      expect(find.textContaining('A cancellation notice is sent'), findsNothing);
       await _tap(
         tester,
         find.widgetWithText(FilledButton, 'Cancel selected places'),
