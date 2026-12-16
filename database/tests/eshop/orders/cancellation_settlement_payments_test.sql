@@ -321,7 +321,14 @@ BEGIN
  EXCEPTION WHEN raise_exception THEN
   ASSERT SQLERRM='ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY',SQLERRM;
  END;
+ BEGIN
+  PERFORM public.delete_order_client_sync_v1(v_order,gen_random_uuid());
+  RAISE EXCEPTION 'Direct deletion removed an order with an issued settlement invoice';
+ EXCEPTION WHEN raise_exception THEN
+  ASSERT SQLERRM='ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY',SQLERRM;
+ END;
  RESET ROLE;
+ ASSERT EXISTS(SELECT 1 FROM eshop.orders WHERE id=v_order);
  ASSERT NOT EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=v_order);
  ASSERT (SELECT replacement_id=91 FROM eshop.cancellation_invoice_preparations WHERE case_id=v_case);
 END $$;

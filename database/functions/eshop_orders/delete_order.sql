@@ -193,6 +193,12 @@ BEGIN
     DELETE FROM eshop.payment_info WHERE id = payment_info_id;
   END IF;
 
+  -- The locked deletion guard rules out linked settlement operations.
+  DELETE FROM eshop.cancellation_revisions r
+  USING eshop.cancellation_cases c
+  WHERE r.case_id=c.id AND c.order_id=delete_order_internal_v1.order_id;
+  DELETE FROM eshop.cancellation_cases c WHERE c.order_id=delete_order_internal_v1.order_id;
+
   -- Finally, delete the order record.
   DELETE FROM eshop.orders WHERE id = delete_order_internal_v1.order_id;
 

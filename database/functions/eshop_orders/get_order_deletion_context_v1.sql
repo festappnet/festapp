@@ -57,6 +57,14 @@ BEGIN
     END IF;
   END IF;
   PERFORM public.check_order_refund_delete_internal(p_order);
+  -- Cancellation history can be deleted by the atomic local command. Do not
+  -- offer or authorize the separate external invoice workflow for those orders.
+  IF EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE order_id=p_order) THEN
+    IF p_command_id IS NULL THEN
+      RETURN jsonb_build_object('hasFakturoid',false);
+    END IF;
+    RAISE EXCEPTION 'ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY';
+  END IF;
   IF p_command_id IS NOT NULL THEN
     INSERT INTO eshop.order_deletion_fences(order_id,command_id,created_by)
     VALUES(p_order,p_command_id,auth.uid()) ON CONFLICT(order_id) DO NOTHING;

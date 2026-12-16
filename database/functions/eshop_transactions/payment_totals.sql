@@ -114,8 +114,17 @@ REVOKE ALL ON FUNCTION public.assert_payment_refund_reservations_internal(bigint
 CREATE OR REPLACE FUNCTION public.check_order_refund_delete_internal(p_order bigint)
 RETURNS void LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 BEGIN
- IF EXISTS(SELECT 1 FROM eshop.cancellation_cases WHERE order_id=p_order)
- OR EXISTS(SELECT 1 FROM eshop.cancellation_external_receipts WHERE order_id=p_order) THEN
+ -- Local cancellation records can be removed with the order. A settlement
+ -- linked to a movement, payment request, or provider operation needs its history.
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_external_receipts WHERE order_id=p_order)
+ OR EXISTS(
+  SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=p_order AND (
+   EXISTS(SELECT 1 FROM eshop.cancellation_movement_allocations a WHERE a.case_id=c.id)
+   OR EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions i WHERE i.case_id=c.id)
+   OR EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=c.id)
+   OR EXISTS(SELECT 1 FROM eshop.cancellation_refund_links r WHERE r.case_id=c.id)
+  )
+ ) THEN
   RAISE EXCEPTION 'ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY';
  END IF;
  IF EXISTS(SELECT 1 FROM eshop.refund_requests WHERE order_id=p_order)
