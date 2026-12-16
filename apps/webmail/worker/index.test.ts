@@ -254,3 +254,33 @@ test('only an authenticated allowlisted From domain skips the reservation and mo
   }
   assert.deepEqual(steps, ['allowlisted', ...Array.from({ length: 5 }, () => ['reserve', 'infer', 'error']).flat()]);
 });
+
+test('verified paid registration contact skips AI and reuses a positive mailbox cache entry', async t => {
+  const decisions: Array<[string | undefined, string | null]> = [];
+  const deliveries: boolean[] = [];
+  const env = {
+    SUPABASE_URL: 'https://participant-backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    MAIL: { async put() {} },
+    AI: { async run() { assert.fail('classification should not run'); } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    const data = JSON.parse(String(init.body));
+    if (url.pathname.endsWith('reserve_classification')) {
+      decisions.push([data.p_authenticated_from, data.p_digest]);
+      return Response.json({ allowed: false, paidParticipant: data.p_authenticated_from === 'sender@example.com' });
+    }
+    deliveries.push(data.p_data.spamAllowlisted === true);
+    return Response.json({ id: item, mailboxId: box });
+  });
+  const trace = 'Received: from host by cloudflare-email.net for <hello@example.org>; date\r\n';
+  for (const [index, result] of ['pass', 'pass', 'fail'].entries()) {
+    const auth = `Authentication-Results: mx.cloudflare.net; dmarc=${result} header.from=example.com\r\n`;
+    const message = trace + auth + example.replace('first@example.com', `participant-${index}@example.com`);
+    await worker.email({ from: 'sender@example.com', to: 'hello@example.org',
+      raw: new Response(message).body, rawSize: message.length } as unknown as ForwardableEmailMessage, env);
+  }
+  assert.deepEqual(decisions.map(([sender]) => sender), ['sender@example.com', undefined]);
+  assert.ok(decisions.every(([, digest]) => Boolean(digest)));
+  assert.deepEqual(deliveries, [true, true, false]);
+});

@@ -1,12 +1,11 @@
 import type { Check, Delivery } from '../src/delivery';
 
-export function spamAllowlisted(raw: ArrayBuffer, recipient: string, from: string, config = '') {
-  const at = from.lastIndexOf('@');
-  if (at < 1) return false;
-  const domain = from.slice(at + 1).toLowerCase();
-  if (!config.split(',').some(entry => entry.trim() === domain)) return false;
+export function dmarcAlignedSender(raw: ArrayBuffer, recipient: string, from: string) {
+  const email = from.trim().toLowerCase();
+  const at = email.lastIndexOf('@');
+  if (at < 1 || email.length > 254) return null;
   const { dmarc } = authentication(raw.slice(0, 64 * 1024), recipient);
-  return dmarc?.status === 'pass' && dmarc.domain === domain;
+  return dmarc?.status === 'pass' && dmarc.domain === email.slice(at + 1) ? email : null;
 }
 
 // Only called for an original with a server-side SMTP receipt. Keep physical

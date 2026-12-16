@@ -4250,6 +4250,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_reserve_classification(uuid,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_reserve_classification(uuid,text,text)": {
       "anon": false,
       "authenticated": false,
@@ -4502,6 +4507,7 @@
     "database/functions/users/preview_csv_sign_in_emails.sql",
     "database/functions/organization/gmail_account_merges.sql",
     "database/functions/webmail/classification.sql",
+    "database/functions/webmail/paid_participant_allowlist.sql",
     "database/functions/webmail/delivery.sql",
     "database/functions/webmail/rpc.sql",
     "database/functions/webmail/storage.sql",

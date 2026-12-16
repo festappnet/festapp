@@ -3448,9 +3448,10 @@
     {
       "migration": "20261216181000_webmail_spam_retention.sql",
       "active": true,
-      "header": "-- Track time in Spam and purge expired mail for opted-in organizations.",
+      "header": "-- Add opt-in Spam retention and a fast allowlist for paid registration contacts.",
       "sources": [
         "webmail/spam_retention_schema.sql",
+        "webmail/paid_participant_allowlist.sql",
         "webmail/rpc.sql",
         "webmail/transport.sql",
         "webmail/workspace.sql",

@@ -3805,6 +3805,10 @@
       "signature": "public.webmail_receive(jsonb)",
       "source": "database/functions/webmail/transport.sql"
     },
+    "e30fd75588f583b1f816e78565ed9eb6a4502c35aeb6b0e9527f6a2ee48842a3": {
+      "signature": "public.webmail_reserve_classification(uuid,text,text,text)",
+      "source": "database/functions/webmail/paid_participant_allowlist.sql"
+    },
     "e610ee81c74595ec0b657e5929f7dfe5c82a8e624b5428d0d967671fb1116092": {
       "signature": "public.webmail_reserve_classification(uuid,text,text)",
       "source": "database/functions/webmail/classification.sql"

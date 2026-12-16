@@ -32,6 +32,7 @@ BEGIN
   OR to_regclass('mail.webmail_ai_attempts') IS NOT NULL OR to_regclass('mail.webmail_ai_months') IS NOT NULL
  THEN RAISE EXCEPTION 'private mail billing boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text,text)','EXECUTE') OR
     has_function_privilege('service_role','public.webmail_settle_classification_internal(bigint,uuid,text,jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_inbound_receipts(text[])','EXECUTE') OR
@@ -819,6 +820,25 @@ BEGIN
  IF EXISTS (SELECT 1 FROM jsonb_array_elements(public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows')
       WHERE value->>'id'=archived->>'id')
  THEN RAISE EXCEPTION 'explicit archive did not remove the imported message from Inbox'; END IF;
+ -- A prior edition's paid registration contact is eligible in its own organization.
+ PERFORM public.webmail('configure',params||'{"receive":true}');
+ INSERT INTO eshop.orders(occasion,order_sequence,order_symbol,state,price,data)
+ SELECT contacts_event,public.next_order_sequence(contacts_event),public.generate_order_symbol(),v.state,v.price,
+  jsonb_build_object('email',v.email)
+ FROM (VALUES ('sent',100,' Former@Example.invalid '),('ordered',100,'unpaid@example.invalid'),
+  ('paid',0,'free@example.invalid'),('storno',100,'cancelled@example.invalid')) v(state,price,email);
+ IF public.webmail_reserve_classification(box,address,NULL,'former@example.invalid')<>'{"allowed":false}'::jsonb
+  THEN RAISE EXCEPTION 'paid sender allowlist was enabled by default'; END IF;
+ UPDATE mail.webmail_settings SET paid_participant_allowlist=true WHERE organization IN (org,first_org);
+ IF public.webmail_reserve_classification(box,address,NULL,'former@example.invalid') IS DISTINCT FROM
+  '{"allowed":false,"paidParticipant":true}'::jsonb
+  OR public.webmail_reserve_classification(first_box,first_address,NULL,'former@example.invalid')<>'{"allowed":false}'::jsonb
+  OR public.webmail_reserve_classification(first_box,address,NULL,'former@example.invalid')<>'{"allowed":false}'::jsonb
+  OR public.webmail_reserve_classification(box,address,NULL,'unpaid@example.invalid')<>'{"allowed":false}'::jsonb
+  OR public.webmail_reserve_classification(box,address,NULL,'free@example.invalid')<>'{"allowed":false}'::jsonb
+  OR public.webmail_reserve_classification(box,address,NULL,'cancelled@example.invalid')<>'{"allowed":false}'::jsonb
+  OR public.webmail_reserve_classification(box,address,NULL,'former+alias@example.invalid')<>'{"allowed":false}'::jsonb
+  THEN RAISE EXCEPTION 'paid sender allowlist lost address, payment or organization scope'; END IF;
  -- A new import uses the time it entered Spam here, not the date of the email.
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:spam','folder','spam',
   'digest',repeat('3',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('3',64))));
