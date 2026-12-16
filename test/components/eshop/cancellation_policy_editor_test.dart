@@ -247,6 +247,7 @@ class _LocalSettlement extends CancellationApi {
     this.returned = 0,
     this.useFallback = false,
     this.requiresReview = false,
+    this.unpublishedFixing = false,
     this.skipEmail = false,
   }) : super(
          SupabaseClient(
@@ -256,7 +257,7 @@ class _LocalSettlement extends CancellationApi {
          ),
        );
 
-  final bool useFallback, requiresReview, skipEmail;
+  final bool useFallback, requiresReview, unpublishedFixing, skipEmail;
   final num paid, returned;
   CancellationData? confirmed;
   CancellationData? receipt;
@@ -285,6 +286,9 @@ class _LocalSettlement extends CancellationApi {
   }) async {
     previews++;
     final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
+    final waitingForFixing =
+        unpublishedFixing && !exactFixing && manualRate == null;
+    final pendingResult = requiresReview || waitingForFixing;
     final proposal = useFallback
         ? 180 * (manualRate ?? (exactFixing ? 25 : 24.7))
         : 4500;
@@ -294,7 +298,11 @@ class _LocalSettlement extends CancellationApi {
         (fee - paid + returned);
     return {
       'fingerprint': 'preview-$previews',
-      'status': requiresReview ? 'review' : 'calculated',
+      'status': waitingForFixing
+          ? 'waiting_rate'
+          : requiresReview
+          ? 'review'
+          : 'calculated',
       'full': input['tickets'] == null,
       'ticketIds': input['tickets'] ?? [4, 5],
       'days': 12,
@@ -308,9 +316,9 @@ class _LocalSettlement extends CancellationApi {
       'prices': [
         {'currency': 'CZK', 'gross': 5000, 'net': 4500, 'discount': 500},
       ],
-      'fee': requiresReview ? null : proposal,
-      'balance': requiresReview ? null : proposal - paid + returned,
-      'collectionAmount': requiresReview || balance <= 0 ? null : balance,
+      'fee': pendingResult ? null : proposal,
+      'balance': pendingResult ? null : proposal - paid + returned,
+      'collectionAmount': pendingResult || balance <= 0 ? null : balance,
       'collectionCurrency': 'CZK',
       if (useFallback)
         'fxConversions': [
@@ -323,8 +331,8 @@ class _LocalSettlement extends CancellationApi {
         ],
       'collectionAccount': '1234/2010',
       'calculationBasisAmount': 4500,
-      'confirmedFee': requiresReview ? null : balance + paid - returned,
-      'confirmedBalance': requiresReview ? null : balance,
+      'confirmedFee': pendingResult ? null : balance + paid - returned,
+      'confirmedBalance': pendingResult ? null : balance,
       'paid': paid,
       'returned': returned,
       'pending': 0,
@@ -342,7 +350,11 @@ class _LocalSettlement extends CancellationApi {
         }
       else if (useFallback)
         'fx': {
-          'mode': exactFixing ? 'exact' : 'fallback',
+          'mode': waitingForFixing
+              ? 'unpublished'
+              : exactFixing
+              ? 'exact'
+              : 'fallback',
           'requestedOn': '2026-12-15',
           'fixingOn': exactFixing ? '2026-12-15' : '2026-12-14',
           'ageDays': exactFixing ? 0 : 1,
@@ -889,6 +901,27 @@ void main() {
       expect(confirmed, isTrue);
     },
   );
+
+  testWidgets('Unpublished fixing shows the formula before conversion', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true, unpublishedFixing: true);
+    await _openSettlement(tester, api, width: 360, scale: 1.5);
+    expect(
+      find.text('The CNB fixing is awaiting publication.'),
+      findsOneWidget,
+    );
+    expect(find.text('Pending calculation'), findsOneWidget);
+    expect(_settlement('edit-balance'), findsNothing);
+    final formula = _settlement('formula');
+    final conversion = _settlement('fx');
+    expect(
+      tester.getTopLeft(formula).dy,
+      lessThan(tester.getTopLeft(conversion).dy),
+    );
+    expect(find.text('Cancel and settle later'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('CNB recheck keeps a partial cancellation preview visible', (
     tester,

@@ -183,7 +183,12 @@ Widget _cancellationCard(
   return Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: error ? colors.errorContainer : colors.surfaceContainerHigh,
+      color: error
+          ? colors.errorContainer
+          : Color.alphaBlend(
+              colors.primary.withValues(alpha: 0.06),
+              colors.surfaceContainerHigh,
+            ),
       borderRadius: BorderRadius.circular(12),
     ),
     child: child,
@@ -1044,39 +1049,50 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final balance = preview?['confirmedBalance'] as num?;
-    final rule = _stale || preview == null ? '' : _rule(preview);
-    return Semantics(
+    final showingResult = preview != null && !_stale;
+    final rule = showingResult ? _rule(preview) : '';
+    final terms = showingResult && preview['policyVersion'] != null
+        ? _policyLink(preview)
+        : null;
+    final status = showingResult
+        ? _direction(preview)
+        : t(
+            _busy || _calculating || (_debounce?.isActive ?? false)
+                ? 'calculating'
+                : _previewFailed
+                ? 'loadError'
+                : 'stalePreview',
+          );
+
+    return Column(
       key: const ValueKey('cancellation-result'),
-      liveRegion: true,
-      child: _cancellationCard(
-        context,
-        error: _previewFailed,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_stale || preview == null)
-              Text(
-                t(
-                  _busy || _calculating || (_debounce?.isActive ?? false)
-                      ? 'calculating'
-                      : _previewFailed
-                      ? 'loadError'
-                      : 'stalePreview',
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: _cancellationCard(
+            context,
+            error: _previewFailed,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      status,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _previewFailed ? colors.onErrorContainer : null,
+                      ),
+                    ),
+                    if (balance == null && terms != null) terms,
+                  ],
                 ),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: _previewFailed
-                      ? colors.onErrorContainer
-                      : colors.onSurface,
-                ),
-              )
-            else
-              Text(_direction(preview), style: theme.textTheme.titleMedium),
-            if (_editingBalance && preview != null) _balanceEditor(preview),
-            if (!_stale && preview != null) ...[
-              if (balance != null || preview['policyVersion'] != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Wrap(
+                if (_editingBalance && preview != null) _balanceEditor(preview),
+                if (showingResult) ...[
+                  Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 12,
                     children: [
@@ -1089,43 +1105,41 @@ class _CancellationDialogState extends State<CancellationDialog> {
                           _resultAmount(preview),
                           style: theme.textTheme.titleLarge,
                         ),
-                      if (preview['policyVersion'] != null)
-                        _policyLink(preview),
+                      if (balance != null && terms != null) terms,
                     ],
                   ),
-                ),
-              if (preview['invoiceReview'] == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    t('invoiceReview'),
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                ),
-              if (rule.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(rule, key: const ValueKey('cancellation-rule')),
+                  if (rule.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        rule,
+                        key: const ValueKey('cancellation-rule'),
+                      ),
+                    ),
+                  if (preview['invoiceReview'] == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(t('invoiceReview')),
+                    ),
+                ],
               ],
-              const Divider(height: 20),
-            ],
-            if (preview != null &&
-                preview['fx'] != null &&
-                (!_stale || _editingFx))
-              _exchangeRate(preview),
-            if (!_stale && preview != null) ...[
-              _breakdown(preview),
-              if (balance != null && balance < 0) ...[
-                _refundDate(preview),
-                _refundAccounts(preview),
-              ],
-              if (balance == null && widget.caseId == null) ...[
-                const SizedBox(height: 8),
-                Text(t('deferHelp')),
-              ],
-            ],
-          ],
+            ),
+          ),
         ),
-      ),
+        if (showingResult) ...[const SizedBox(height: 16), _breakdown(preview)],
+        if (preview != null && preview['fx'] != null && (!_stale || _editingFx))
+          _exchangeRate(preview),
+        if (showingResult && balance != null && balance < 0) ...[
+          const Divider(height: 24),
+          _refundDate(preview),
+          _refundAccounts(preview),
+        ],
+        if (showingResult && balance == null && widget.caseId == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(t('deferHelp'), style: theme.textTheme.bodyMedium),
+          ),
+      ],
     );
   }
 
@@ -1214,6 +1228,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
       key: const ValueKey('cancellation-fx'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const Divider(height: 24),
+        Text(t('settlementExchangeRate'), style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
         if (!_stale) ...[
           if (usable) ...[
             ..._conversionRows(preview),
@@ -1315,7 +1332,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
             liveRegion: true,
             child: Text(t(feedback), style: theme.textTheme.bodyMedium),
           ),
-        const Divider(height: 20),
       ],
     );
   }
@@ -1393,8 +1409,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(10),
+            color: theme.colorScheme.surfaceContainerLow,
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1426,29 +1443,26 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   ),
               if (adjusted && preview['fee'] != null)
                 step('=', 'policyFee', _money(preview['fee'])),
-              if (balance != null) ...[
+              if (balance != null)
                 step(
                   formula != null && !adjusted ? '=' : '',
                   adjusted ? 'adjustedFee' : 'fee',
                   _money(preview['confirmedFee']),
                 ),
-                if (preview['paid'] != null)
-                  step('−', 'appliedPayment', _money(preview['paid'])),
-                if ((preview['returned'] as num? ?? 0) > 0)
-                  step('+', 'priorRefunds', _money(preview['returned'])),
-                const Divider(height: 12),
+              if (preview['paid'] != null)
+                step('−', 'appliedPayment', _money(preview['paid'])),
+              if ((preview['returned'] as num? ?? 0) > 0)
+                step('+', 'priorRefunds', _money(preview['returned'])),
+              const Divider(height: 16),
+              if (balance == null)
+                step('=', 'adjustBalance', t('balancePending'), total: true)
+              else
                 step(
                   '=',
                   balance == 0 ? 'difference' : _directionKey(preview, balance),
                   _money(balance),
                   total: true,
                 ),
-              ] else ...[
-                if (preview['paid'] != null)
-                  _label('appliedPayment', _money(preview['paid'])),
-                if ((preview['returned'] as num? ?? 0) > 0)
-                  _label('priorRefunds', _money(preview['returned'])),
-              ],
             ],
           ),
         ),
@@ -1776,6 +1790,60 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  Widget _cancellationFields({required bool sideBySide}) {
+    final reason = DropdownButtonFormField<String>(
+      initialValue: _reason,
+      isExpanded: true,
+      isDense: false,
+      itemHeight: null,
+      decoration: InputDecoration(
+        labelText: t('reason'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        border: const OutlineInputBorder(),
+      ),
+      items: _reasons
+          .map(
+            (key) => DropdownMenuItem(
+              value: key,
+              child: Text(
+                CancellationStrings.reasonLabel(
+                  context,
+                  key,
+                  labels: widget.capabilities['reasonLabels'] as Map?,
+                ),
+              ),
+            ),
+          )
+          .toList(),
+      onChanged: _busy
+          ? null
+          : (value) {
+              _reason = value!;
+              _edit();
+            },
+    );
+    final effectiveDate = ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(t('effectiveAt')),
+      subtitle: Text(DateFormat.yMd(_locale).add_jm().format(_effective)),
+      onTap: _busy ? null : _pickEffective,
+      trailing: const Icon(Icons.calendar_today_outlined),
+    );
+    if (!sideBySide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [reason, effectiveDate],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: reason),
+        const SizedBox(width: 24),
+        Expanded(child: effectiveDate),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
@@ -1804,6 +1872,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
         media.textScaler.scale(16) > 24;
     final actions = [
       TextButton(onPressed: close, child: Text(t('cancel'))),
+      if (!_stale &&
+          widget.caseId == null &&
+          preview != null &&
+          preview['status'] != 'calculated')
+        TextButton(
+          onPressed: _busy ? null : _saveReview,
+          child: Text(t('saveReview')),
+        ),
       if (_stale || preview == null)
         FilledButton(
           key: const ValueKey('cancellation-check'),
@@ -1870,50 +1946,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 ),
                 if (widget.caseId == null) ...[
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: _reason,
-                    isExpanded: true,
-                    isDense: false,
-                    itemHeight: null,
-                    decoration: InputDecoration(
-                      labelText: t('reason'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: _reasons
-                        .map(
-                          (key) => DropdownMenuItem(
-                            value: key,
-                            child: Text(
-                              CancellationStrings.reasonLabel(
-                                context,
-                                key,
-                                labels:
-                                    widget.capabilities['reasonLabels'] as Map?,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _busy
-                        ? null
-                        : (value) {
-                            _reason = value!;
-                            _edit();
-                          },
+                  _cancellationFields(
+                    sideBySide:
+                        media.size.width >= 640 &&
+                        media.textScaler.scale(16) <= 21,
                   ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(t('effectiveAt')),
-                    subtitle: Text(
-                      DateFormat.yMd(_locale).add_jm().format(_effective),
-                    ),
-                    onTap: _busy ? null : _pickEffective,
-                    trailing: const Icon(Icons.calendar_today_outlined),
-                  ),
+                  const SizedBox(height: 12),
                 ] else
                   const SizedBox(height: 12),
                 if (widget.caseId == null && !full)
@@ -1932,16 +1970,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
                     ),
                   ),
                 _summary(preview),
-                if (preview != null) ...[
-                  if (_canAdjust) _editMoney(preview),
-                  if (!_stale &&
-                      widget.caseId == null &&
-                      preview['status'] != 'calculated')
-                    OutlinedButton(
-                      onPressed: _busy ? null : _saveReview,
-                      child: Text(t('saveReview')),
-                    ),
-                ],
+                if (preview != null && _canAdjust) _editMoney(preview),
                 if (inlineActions) AppDialogActions(actions: actions),
               ],
             ),
