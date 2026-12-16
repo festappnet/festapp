@@ -639,15 +639,11 @@ abstract final class CancellationStrings {
       'Account not yet confirmed',
     ),
     'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
-    'noPolicyTitle': (
-      'Bez přiřazených storno podmínek',
-      'No cancellation policy assigned',
-    ),
-    'noPolicyPayment': (
+    'refundInPayments': (
       'Případnou vratku můžete vyřídit v Platbách.',
       'You can handle any refund in Payments.',
     ),
-    'noPolicyEmail': (
+    'cancellationEmailNotice': (
       'Pokud má objednávka kontaktní e-mail, odešle se oznámení o stornu.',
       'A cancellation notice is sent if the order has a contact email.',
     ),
