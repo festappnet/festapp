@@ -3,6 +3,7 @@
 SET search_path = public, extensions AS $$
     DECLARE
         occasion_id bigint;
+        order_state text;
     BEGIN
         -- Retrieve the occasion_id from the order
         SELECT occasion INTO occasion_id FROM eshop.orders WHERE id = order_id;
@@ -13,13 +14,16 @@ SET search_path = public, extensions AS $$
         END IF;
 
         -- Check if the user has the right to edit the given occasion
-        IF (can_write_orders(occasion_id)) <> TRUE THEN
+        IF public.can_write_orders(occasion_id) IS NOT TRUE THEN
             -- Return an error if the user is not authorized
             RETURN jsonb_build_object('code', 403, 'message', 'User is not authorized to edit this occasion');
         END IF;
 
         PERFORM public.lock_order_capacity_scope_internal(ARRAY[order_id]);
-        IF (SELECT state FROM eshop.orders WHERE id=order_id)NOT IN ('waitlisted','stock') THEN
+        SELECT state INTO order_state FROM eshop.orders WHERE id = order_id;
+        IF order_state = 'storno' THEN
+          PERFORM public.check_occasion_writable(occasion_id);
+        ELSIF order_state NOT IN ('waitlisted','stock') THEN
           PERFORM public.check_order_is_mutable(order_id);
         END IF;
 
