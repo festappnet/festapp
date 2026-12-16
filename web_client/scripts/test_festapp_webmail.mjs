@@ -761,7 +761,7 @@ try {
         '<p><strong>Změna sálu</strong><br>Přednáška od 14&nbsp;hodin.</p>' +
         '<table><tr><td>Vstup</td><td>zdarma</td></tr></table><span hidden>Skrytá poznámka</span>',
     });
-    Object.assign(newMail[1], { text: '\n'.repeat(140) + 'Sraz v hale.\r\n\r\nRegistrace je u vstupu.' });
+    Object.assign(newMail[1], { text: '\n'.repeat(140) + 'Sraz v hale.\r\n\r\nRegistrace je u vstupu od &#269;ty&#345; hodin.&nbsp;A&amp;B &amp;lt; <tým>' });
     await page.clock.runFor(16_000);
     const messagePages = page.locator('.pagination');
     await messagePages.getByText('1 - 50 z 106', { exact: true }).waitFor();
@@ -776,7 +776,7 @@ try {
     await messagePages.getByText('1 - 50 z 106', { exact: true }).waitFor();
     for (const [subject, expected] of [
       ['Přípravy programu 1', 'Změna sálu Přednáška od 14 hodin. Vstup zdarma'],
-      ['Přípravy programu 2', 'Sraz v hale. Registrace je u vstupu.'],
+      ['Přípravy programu 2', 'Sraz v hale. Registrace je u vstupu od čtyř hodin. A&B &lt; <tým>'],
     ]) {
       const message = page.locator('.message-open').filter({ has: page.getByText(subject, { exact: true }) });
       await message.waitFor();

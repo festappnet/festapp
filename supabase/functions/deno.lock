@@ -7,6 +7,7 @@
     "npm:@festapp/banksync@0.5.4": "0.5.4",
     "npm:acorn@8.15.0": "8.15.0",
     "npm:bidi-js@1.1.0": "1.1.0",
+    "npm:entities@8.1.0": "8.1.0",
     "npm:fflate@0.8.3": "0.8.3",
     "npm:fontkit@3.0.0": "3.0.0",
     "npm:harfbuzzjs@1.6.3": "1.6.3",
