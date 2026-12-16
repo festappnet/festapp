@@ -211,6 +211,13 @@ class _FormPolicies extends _LocalPolicies {
       'current': eventPolicy,
       'inherited': eventPolicy,
       'inheritedRules': base['rules'],
+      'organizer': {
+        'name': 'Podmínky pořadatele',
+        'scope': 'unit',
+        'source': 'unit',
+        'version': 1,
+      },
+      'organizerRules': base['rules'],
       'rules': null,
       'effectiveRules': null,
       'effectiveVersion': null,
@@ -243,14 +250,14 @@ class _FormPolicies extends _LocalPolicies {
       rules,
       expectedDraft: expectedDraft,
     );
+    final directOrganizer = rules['inheritFrom'] == 'unit';
     return saved[unit] = {
       ...published,
-      'mode': 'disabled',
-      'current': {
-        'scope': 'disabled',
-        'source': 'form',
-        'version': version + 1,
-      },
+      'mode': directOrganizer ? 'inherit' : 'disabled',
+      'effectiveRules': rules,
+      'current': directOrganizer
+          ? saved[unit]!['organizer']
+          : {'scope': 'disabled', 'source': 'form', 'version': version + 1},
     };
   }
 }
@@ -1357,6 +1364,24 @@ void main() {
     expect(published['occasionId'], 12);
     expect(published['formIds'], [521]);
     expect(published['scope'], 'disabled');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('form policy can inherit directly from its organizer', (
+    tester,
+  ) async {
+    final api = _FormPolicies();
+    await _load(tester, api, occasion: 12, form: 521, width: 360);
+    expect(_action('mode-inherit'), findsOneWidget);
+    expect(find.textContaining('Podmínky pořadatele'), findsWidgets);
+    await _tap(tester, _action('mode-inheritOrganizer'));
+    await _tap(tester, _action('reviewPublish'));
+    await _tap(tester, _action('publish'));
+    final published = api.publications[1]!;
+    expect(published['scope'], 'inherit');
+    expect(published['inheritFrom'], 'unit');
+    expect(published['occasionId'], 12);
+    expect(published['formIds'], [521]);
     expect(tester.takeException(), isNull);
   });
 

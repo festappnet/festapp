@@ -6,25 +6,38 @@ extension _PolicyContext on CancellationPolicyEditorState {
   String get _ownScope => widget.form == null ? 'occasion' : 'forms';
 
   String _contextMode(PolicyDraft rules) => switch (rules.value('scope')) {
-    'inherit' => 'inherit',
+    'inherit' =>
+      rules.value('inheritFrom') == 'unit' ? 'inheritOrganizer' : 'inherit',
     'disabled' => 'disabled',
     _ => 'own',
   };
 
   String _contextChoiceKey(String mode) => switch (mode) {
     'inherit' => widget.form == null ? 'inheritUnit' : 'inheritEvent',
+    'inheritOrganizer' => 'inheritUnit',
     'disabled' => 'withoutPolicy',
     _ => widget.form == null ? 'ownEvent' : 'ownForm',
   };
 
   CancellationData _target(String mode) => {
-    'scope': mode == 'own' ? _ownScope : mode,
+    'scope': switch (mode) {
+      'own' => _ownScope,
+      'inheritOrganizer' => 'inherit',
+      _ => mode,
+    },
+    if (mode == 'inheritOrganizer') 'inheritFrom': 'unit',
     'occasionId': widget.occasion,
     'formIds': [if (widget.form != null) widget.form!],
   };
 
   PolicyDraft _contextBase(CancellationData data) {
-    final mode = data['mode'] as String;
+    final effectiveRules = data['effectiveRules'] as Map?;
+    final mode =
+        widget.form != null &&
+            data['mode'] == 'inherit' &&
+            effectiveRules?['inheritFrom'] == 'unit'
+        ? 'inheritOrganizer'
+        : data['mode'] as String;
     final rules = data['currentRules'] as Map?;
     return PolicyDraft({
       if (mode == 'own' && rules != null) ...CancellationData.from(rules),
@@ -35,7 +48,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
   }
 
   CancellationData _anchoredRules(PolicyDraft draft) => {
-    ...draft.toJson(_profile),
+    ...(draft.toJson(_profile)..remove('inheritFrom')),
     ..._target(_contextMode(draft)),
   };
 
@@ -112,7 +125,9 @@ extension _PolicyContext on CancellationPolicyEditorState {
   List<Widget> _contextChoices(PolicyDraft rules) {
     final mode = _contextMode(rules);
     final readOnly = !_showDraft && _hasDraft;
-    final inherited = _data!['inheritedRules'] as Map?;
+    final inherited =
+        _data![mode == 'inheritOrganizer' ? 'organizerRules' : 'inheritedRules']
+            as Map?;
     return [
       if (readOnly)
         _row(t('scope'), t(_contextChoiceKey(mode)))
@@ -122,7 +137,13 @@ extension _PolicyContext on CancellationPolicyEditorState {
           onChanged: _selectMode,
           child: Column(
             children: [
-              for (final option in ['inherit', 'own', 'disabled'])
+              for (final option in [
+                'inherit',
+                if (widget.form != null && _data!.containsKey('organizer'))
+                  'inheritOrganizer',
+                'own',
+                'disabled',
+              ])
                 RadioListTile<String>(
                   key: ValueKey('policy-mode-$option'),
                   contentPadding: EdgeInsets.zero,
@@ -130,6 +151,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
                   title: Text(t(_contextChoiceKey(option))),
                   subtitle: Text(switch (option) {
                     'inherit' => _resolved(_data!['inherited']),
+                    'inheritOrganizer' => _resolved(_data!['organizer']),
                     'own' => t(
                       widget.form == null ? 'ownEventHelp' : 'ownFormHelp',
                     ),
@@ -139,7 +161,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
             ],
           ),
         ),
-      if (mode == 'inherit' &&
+      if ((mode == 'inherit' || mode == 'inheritOrganizer') &&
           inherited != null &&
           inherited['scope'] != 'disabled')
         _inheritedDetails(PolicyDraft(CancellationData.from(inherited))),
