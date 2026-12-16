@@ -440,7 +440,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
   bool _recalculate = false;
   bool _changedReview = false;
 
-  bool get _canAdjust => widget.capabilities['canAdjust'] == true;
+  bool get _simulationOnly => widget.capabilities['simulationOnly'] == true;
+  bool get _canAdjust =>
+      !_simulationOnly && widget.capabilities['canAdjust'] == true;
   String t(String key) => CancellationStrings.text(context, key);
   String get _locale => Localizations.localeOf(context).toLanguageTag();
   String _date(Object? value) {
@@ -455,6 +457,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   String _direction(CancellationData data) {
+    if (_simulationOnly) return t('modelOnly');
     final balance = data['confirmedBalance'] as num?;
     if (balance == null) {
       final fx = data['fx'] as Map?;
@@ -493,35 +496,39 @@ class _CancellationDialogState extends State<CancellationDialog> {
     super.initState();
     if (widget.reviewDraft case final input?) {
       _effective = DateTime.parse(input['effectiveAt'] as String).toLocal();
-      _refundDueEdited = input.containsKey('refundDueOn');
-      _refundDueOn = DateTime.tryParse(input['refundDueOn']?.toString() ?? '');
       final reason = input['reason'] as String?;
       if (reason != null && _reasons.contains(reason)) _reason = reason;
-      _allocationConfirmed = input['allocationConfirmed'] == true;
-      _allocationEvidence.text = input['allocationEvidence']?.toString() ?? '';
-      if (input['allocations'] case final Map allocations) {
-        for (final entry in allocations.entries) {
-          _allocationInputs[int.parse(entry.key.toString())] =
-              TextEditingController(text: entry.value.toString());
-        }
-      }
-      _adjust = input.containsKey('fee') ? 'fee' : 'balance';
-      _amount.text = input[_adjust]?.toString() ?? '';
-      _amountEdited = _amount.text.isNotEmpty;
-      if (_canAdjust && input['manualFxRate'] != null) {
-        _appliedFxRate = input['manualFxRate'].toString();
-      }
       _note.text = input['note']?.toString() ?? '';
-      if (input['surcharges'] case final List charges when charges.isNotEmpty) {
-        final first = charges.first as Map;
-        _surcharge.text = first['amount'].toString();
-        _surchargeCurrency = first['currency'] as String;
-        _surchargeEvidence.text = first['evidence'].toString();
-      }
+      if (!_simulationOnly) _restoreFinancialDraft(input);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _calculate();
     });
+  }
+
+  void _restoreFinancialDraft(CancellationData input) {
+    _refundDueEdited = input.containsKey('refundDueOn');
+    _refundDueOn = DateTime.tryParse(input['refundDueOn']?.toString() ?? '');
+    _allocationConfirmed = input['allocationConfirmed'] == true;
+    _allocationEvidence.text = input['allocationEvidence']?.toString() ?? '';
+    if (input['allocations'] case final Map allocations) {
+      for (final entry in allocations.entries) {
+        _allocationInputs[int.parse(entry.key.toString())] =
+            TextEditingController(text: entry.value.toString());
+      }
+    }
+    _adjust = input.containsKey('fee') ? 'fee' : 'balance';
+    _amount.text = input[_adjust]?.toString() ?? '';
+    _amountEdited = _amount.text.isNotEmpty;
+    if (_canAdjust && input['manualFxRate'] != null) {
+      _appliedFxRate = input['manualFxRate'].toString();
+    }
+    if (input['surcharges'] case final List charges when charges.isNotEmpty) {
+      final first = charges.first as Map;
+      _surcharge.text = first['amount'].toString();
+      _surchargeCurrency = first['currency'] as String;
+      _surchargeEvidence.text = first['evidence'].toString();
+    }
   }
 
   @override
@@ -1390,6 +1397,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         key: const ValueKey('cancellation-rule'),
                       ),
                     ),
+                  if (_simulationOnly)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(t('modelHelp')),
+                    ),
                   if (preview['prepareInvoice'] == true)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -2174,7 +2186,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
         if (widget.caseId == null && preview['status'] != 'calculated') ...[
           Text(
             t(
-              preview['full'] == false
+              _simulationOnly
+                  ? 'modelHelp'
+                  : preview['full'] == false
                   ? 'deferPartialEmailHelp'
                   : 'deferEmailHelp',
             ),
@@ -2283,7 +2297,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   ({String label, VoidCallback open})? _settlementStep(
     CancellationData? preview,
   ) {
-    if (preview == null) return null;
+    if (preview == null || _simulationOnly) return null;
 
     void reveal(BuildContext? Function() target, {bool expand = false}) {
       if (expand) _adjustments.expand();
@@ -2365,7 +2379,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
           onPressed: _busy || _calculating || _editingFx ? null : _calculate,
           child: Text(t('check')),
         )
-      else if (preview['status'] != 'calculated') ...[
+      else if (preview['status'] != 'calculated' && !_simulationOnly) ...[
         TextButton(
           key: const ValueKey('cancellation-email-review'),
           onPressed: _busy || _editingFx

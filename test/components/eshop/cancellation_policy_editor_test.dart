@@ -507,6 +507,7 @@ Future<void> _openSettlement(
   required double scale,
   List<int>? tickets,
   bool canAdjust = true,
+  bool simulationOnly = false,
   String? caseId,
 }) async {
   tester.view.physicalSize = Size(width, 800);
@@ -529,6 +530,7 @@ Future<void> _openSettlement(
               order: 7848,
               capabilities: {
                 'canAdjust': canAdjust,
+                if (simulationOnly) 'simulationOnly': true,
                 'reasons': {'withdrawal': 'bands'},
               },
               ticketIds: tickets,
@@ -1405,6 +1407,31 @@ void main() {
       expect(api.confirmed?['tickets'], [4]);
       expect(api.confirmed, isNot(contains('defer')));
       expect(api.fingerprint, 'preview-2');
+    },
+  );
+
+  testWidgets(
+    'model-only cancellation proceeds to email without an amount override',
+    (tester) async {
+      final api = _LocalSettlement(requiresReview: true, paid: 0);
+      await _openSettlement(
+        tester,
+        api,
+        width: 900,
+        scale: 1,
+        simulationOnly: true,
+      );
+      expect(find.text('Simulation only'), findsOneWidget);
+      expect(_settlement('settle'), findsNothing);
+      expect(_settlement('adjust'), findsNothing);
+      await _tap(tester, find.text('Continue to email'));
+      expect(find.textContaining('handled separately'), findsWidgets);
+      expect(find.textContaining('Finish settlement'), findsNothing);
+      expect(api.confirmed, isNull);
+      await _tap(tester, _settlement('confirm'));
+      expect(api.confirmed?['defer'], isTrue);
+      expect(api.confirmed, isNot(contains('fee')));
+      expect(api.confirmed, isNot(contains('balance')));
     },
   );
 

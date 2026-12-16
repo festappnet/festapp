@@ -166,6 +166,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final effective = DateTime.parse(entry['effectiveAt'] as String).toLocal();
     final balance = live['balance'] as num?;
+    final simulationOnly = data['simulationOnly'] == true;
+    final canRevise = !simulationOnly && data['canAdjust'] == true;
     final pending = live['pending'] as num? ?? 0;
     final placeCount = (entry['tickets'] as List?)?.length;
     final pendingLabel = '${t('pending')} · ${_money(pending, currency)}';
@@ -176,7 +178,13 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         : live['directionBlocked'] == true
         ? t('blockedDue')
         : balance == null
-        ? t(last['status'] == 'waiting_rate' ? 'waitingRate' : 'reviewStatus')
+        ? t(
+            simulationOnly
+                ? 'modelOnly'
+                : last['status'] == 'waiting_rate'
+                ? 'waitingRate'
+                : 'reviewStatus',
+          )
         : balance == 0
         ? t('even')
         : '${t(balance > 0 ? 'customerDue' : 'refund')} ${_money(balance.abs(), currency)}';
@@ -186,7 +194,7 @@ class _CancellationHistoryState extends State<CancellationHistory> {
           invoicePending ||
           invoiceAccounting ||
           invoiceAttention ||
-          (balance == null && widget.canEdit && data['canAdjust'] == true),
+          (balance == null && widget.canEdit && canRevise),
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       title: Text(result),
@@ -279,8 +287,7 @@ class _CancellationHistoryState extends State<CancellationHistory> {
                   ),
                   child: Text(t('prepareRefund')),
                 ),
-              if (data['canAdjust'] == true &&
-                  last['invoiceCanRevise'] != false)
+              if (canRevise && last['invoiceCanRevise'] != false)
                 OutlinedButton(
                   onPressed: () => _open(data, caseId: caseId),
                   child: Text(
