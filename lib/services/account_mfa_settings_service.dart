@@ -252,6 +252,22 @@ class AccountMfaSettingsService {
     );
   }
 
+  static Future<bool> passkeyEnrollmentAvailable() async {
+    if (!supportsChannel || !supportsWebAuthnCreation) return false;
+    final service = open();
+    try {
+      final channel = await service._channel(session: service._session());
+      final passkey = channel['methods']?['passkey'];
+      return passkey?['offer'] == true &&
+          passkey?['registration'] == true &&
+          passkey?['signIn'] == true;
+    } catch (_) {
+      return false;
+    } finally {
+      service.dispose();
+    }
+  }
+
   static Future<bool> passkeySignInAvailable({
     bool forCurrentSession = false,
   }) async {
@@ -270,18 +286,18 @@ class AccountMfaSettingsService {
     }
   }
 
-  Future<Session> signInWithPasskey({
+  Future<String> provePasskeySignIn({
+    required String codeChallenge,
     required bool Function() isActive,
     Session? replacingSession,
   }) async {
-    bool canInstall() =>
+    bool active() =>
         isActive() &&
         AppConfig.organization == _organization &&
         _client.auth.currentSession?.accessToken == replacingSession?.accessToken;
-    if (!await _supportsPasskeySignIn() || !canInstall()) {
+    if (!await _supportsPasskeySignIn() || !active()) {
       throw const AuthException('passkey_operation_unavailable');
     }
-    final proof = _pkce();
     final signIn = 'festapp/passkey/sign-in';
     final options = await _request(
       '$signIn/options',
@@ -292,14 +308,14 @@ class AccountMfaSettingsService {
         'clientId': _clientId,
         'organization': _organization,
         'redirectUri': _callback.toString(),
-        'codeChallenge': proof.challenge,
+        'codeChallenge': codeChallenge,
       },
     );
-    if (!canInstall()) throw const AuthException('invalid_session');
+    if (!active()) throw const AuthException('invalid_session');
     final credential = await _takePasskeyAssertion(
       Map<String, Object?>.from(options['options'] as Map),
     );
-    if (!canInstall()) throw const AuthException('invalid_session');
+    if (!active()) throw const AuthException('invalid_session');
     final verification = await _request(
       '$signIn/verify',
       provider: true,
@@ -308,7 +324,24 @@ class AccountMfaSettingsService {
       data: {'challengeId': options['challenge_id'], 'credential': credential},
     );
     final code = _handoffCode(verification, 'passkey_code');
-    if (!canInstall()) throw const AuthException('invalid_session');
+    if (!active()) throw const AuthException('invalid_session');
+    return code;
+  }
+
+  Future<Session> signInWithPasskey({
+    required bool Function() isActive,
+    Session? replacingSession,
+  }) async {
+    bool canInstall() =>
+        isActive() &&
+        AppConfig.organization == _organization &&
+        _client.auth.currentSession?.accessToken == replacingSession?.accessToken;
+    final proof = _pkce();
+    final code = await provePasskeySignIn(
+      codeChallenge: proof.challenge, isActive: isActive,
+      replacingSession: replacingSession,
+    );
+    final signIn = 'festapp/passkey/sign-in';
     final result = await _request(
       '$signIn/exchange',
       provider: true,
@@ -397,13 +430,16 @@ class AccountMfaSettingsService {
   Future<({Session session, String receipt})> _registrationReceipt(
     String method, {
     String? recoveryCode,
+    Session? pendingEnrollment,
   }) async {
     final recovery = recoveryCode != null;
     if (recoveryCode != null &&
         !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(recoveryCode)) {
       throw const AuthException('invalid_recovery_code');
     }
-    final session = recovery ? _session() : await _fresh();
+    final session = pendingEnrollment != null
+        ? _session(pendingEnrollment)
+        : recovery ? _session() : await _fresh();
     final proof = _pkce();
     final start = await _request(
       'registration/start',
@@ -426,6 +462,7 @@ class AccountMfaSettingsService {
         'organization': _organization,
         'code': code,
         'codeVerifier': proof.verifier,
+        'method': method,
         if (recovery) 'recovery': true,
       },
     );
@@ -525,11 +562,16 @@ class AccountMfaSettingsService {
     await _checkEnrollmentSession(installed, recovery: recoveryCode != null);
   }
 
-  Future<void> enrollPasskey() async {
+  Future<void> enrollPasskey({
+    Session? pendingEnrollment,
+    bool Function()? isActive,
+  }) async {
     if (!supportsWebAuthnCreation) {
       throw const AuthException('invalid_webauthn_challenge');
     }
-    final registration = await _registrationReceipt('passkey');
+    final registration = await _registrationReceipt(
+      'passkey', pendingEnrollment: pendingEnrollment,
+    );
     final session = registration.session;
     final scope = {'receipt': registration.receipt};
     final options = await _request(
@@ -550,6 +592,9 @@ class AccountMfaSettingsService {
         'displayName': accountLabel(user['displayName'] as String),
       },
     });
+    if (isActive?.call() == false) {
+      throw const AuthException('invalid_session');
+    }
     await _request(
       'festapp/passkey/registration/verify',
       provider: true,

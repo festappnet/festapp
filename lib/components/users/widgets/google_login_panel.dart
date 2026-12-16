@@ -187,6 +187,7 @@ class _GoogleLoginPanelState extends State<GoogleLoginPanel> {
         'attempt_expired' => UserStrings.googleExpired,
         'account_proof_failed' => UserStrings.googleProofError,
         'mfa_required' => UserStrings.googleMfa,
+        'passkey_enrollment_required' => UserStrings.accountSecurity('passkeyEnrollmentHint'),
         _ => UserStrings.googleError
       };
   @override

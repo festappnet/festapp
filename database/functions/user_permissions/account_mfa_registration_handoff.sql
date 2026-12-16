@@ -44,7 +44,7 @@ CREATE OR REPLACE FUNCTION public.issue_mfa_registration_handoff_v1(
 )
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, extensions AS $$
-DECLARE v_policy jsonb; v_id uuid; v_recovery uuid;
+DECLARE v_policy jsonb; v_id uuid; v_recovery uuid; v_enrollment boolean := false;
 BEGIN
   PERFORM public.require_service_role();
   IF p_method IS NULL OR p_method NOT IN ('totp', 'webauthn', 'passkey') THEN
@@ -61,6 +61,30 @@ BEGIN
   ELSIF EXISTS (SELECT FROM public.account_mfa_recovery_holds WHERE user_id = p_user) THEN
     RETURN false;
   END IF;
+  IF p_method = 'passkey' THEN
+    PERFORM 1 FROM public.user_info WHERE id = p_user AND organization = p_organization FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    SELECT EXISTS (
+      SELECT FROM public.account_passkey_assignments a
+      JOIN auth.sessions s ON s.id = p_session AND s.user_id = a.user_id
+      WHERE a.user_id = p_user AND a.organization = p_organization
+        AND (s.created_at IS NULL OR s.created_at >= a.assigned_at)
+    ) INTO v_enrollment;
+    IF v_enrollment AND NOT EXISTS (
+      SELECT FROM auth.webauthn_credentials WHERE user_id = p_user
+    ) THEN
+      IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user)
+        OR NOT EXISTS (
+          SELECT FROM auth.mfa_amr_claims live WHERE live.session_id = p_session
+            AND live.authentication_method = 'password'
+            AND live.updated_at BETWEEN clock_timestamp() - interval '300 seconds' AND clock_timestamp()
+        ) THEN
+        RETURN false;
+      END IF;
+    ELSE
+      v_enrollment := false;
+    END IF;
+  END IF;
   v_policy := public.resolve_mfa_channel_policy_v1(p_client_id, p_organization, p_origin, p_redirect_uri);
   IF v_policy->'methods'->p_method->'registration' IS DISTINCT FROM 'true'::jsonb
     OR (v_recovery IS NULL AND NOT public.mfa_registration_actor_matches_v1(v_policy->'methods'->p_method, p_user))
@@ -75,11 +99,11 @@ BEGIN
   END IF;
   INSERT INTO public.account_mfa_registration_handoffs (
     user_id, session_id, client_id, organization, origin, redirect_uri,
-    method, code_hash, registration_revision, challenge, expires_at, recovery_case_id
+    method, code_hash, registration_revision, challenge, expires_at, recovery_case_id, required_passkey_enrollment
   ) VALUES (
     p_user, p_session, p_client_id, p_organization, p_origin, p_redirect_uri,
     p_method, p_code_hash, (v_policy->'methods'->p_method->>'registrationRevision')::bigint,
-    p_challenge, clock_timestamp() + interval '90 seconds', v_recovery
+    p_challenge, clock_timestamp() + interval '90 seconds', v_recovery, v_enrollment
   )
   ON CONFLICT (session_id, method) DO UPDATE SET
     id = gen_random_uuid(),
@@ -96,9 +120,12 @@ BEGIN
     factor_id = NULL,
     provider_challenge_id = NULL,
     recovery_case_id = excluded.recovery_case_id,
+    required_passkey_enrollment = excluded.required_passkey_enrollment,
     verifying = false,
     verified_at = NULL
   WHERE account_mfa_registration_handoffs.expires_at <= clock_timestamp()
+    OR (excluded.required_passkey_enrollment AND account_mfa_registration_handoffs.required_passkey_enrollment
+      AND NOT account_mfa_registration_handoffs.verifying)
   RETURNING id INTO v_id;
   IF v_id IS NOT NULL AND v_recovery IS NOT NULL THEN
     UPDATE public.account_mfa_recovery_holds SET replacement_code_hash = NULL, replacement_session_id = p_session

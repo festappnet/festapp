@@ -1,4 +1,5 @@
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:fstapp/app_config.dart';
 import '../../support/fixtures/widget_environment_fixture.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -13,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:fstapp/components/users/views/login_page.dart';
+import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/users/user_strings.dart';
 
@@ -23,6 +25,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Completer<http.Response> contextLoad;
   late List<String> requests;
+  var assurance = 'allowed';
+  int? assuranceOrganization;
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
@@ -46,13 +50,16 @@ void main() {
             return Future.value(http.Response('{}', 200));
           }
           if (request.url.path == '/rest/v1/rpc/get_account_assurance_v1') {
-            return Future.value(http.Response('"allowed"', 200,
-                headers: {'content-type': 'application/json'}));
+            assuranceOrganization = (jsonDecode(request.body) as Map)['p_organization'] as int?;
+            return Future.value(http.Response(jsonEncode(assurance), 200,
+                request: request, headers: {'content-type': 'application/json'}));
           }
           return contextLoad.future;
         }));
   });
   setUp(() async {
+    assurance = 'allowed';
+    assuranceOrganization = null;
     contextLoad = Completer<http.Response>();
     requests = [];
     FlutterSecureStorage.setMockInitialValues({});
@@ -81,6 +88,27 @@ void main() {
     }
   });
   tearDownAll(() async => Supabase.instance.dispose());
+  for (final organization in [3, 8]) {
+    test('tenant $organization resumes required passkey enrollment with one assurance request',
+        () async {
+      final originalOrganization = AppConfig.organization;
+      AppConfig.organization = organization;
+      addTearDown(() => AppConfig.organization = originalOrganization);
+      assurance = 'passkey_enrollment_required';
+
+      final pending = await AuthService.pendingAccountVerification()
+          .timeout(const Duration(seconds: 5));
+      expect(pending?.passkeyEnrollmentRequired, true);
+      expect(pending?.passkeyRequired, false);
+      expect(assuranceOrganization, organization);
+      expect(requests, ['/rest/v1/rpc/get_account_assurance_v1']);
+
+      await AuthService.cancelAccountVerification(pending!);
+      expect(Supabase.instance.client.auth.currentSession, isNull);
+      expect(requests, ['/rest/v1/rpc/get_account_assurance_v1', '/auth/v1/logout']);
+    });
+  }
+
   testWidgetsWithEnvironment(() => _environment,
       'restored web session never renders the sign-in form while admin context loads',
       (tester) async {
@@ -131,4 +159,6 @@ void main() {
     });
     await tester.pump(const Duration(seconds: 16));
   });
+
+
 }

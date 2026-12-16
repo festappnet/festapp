@@ -261,19 +261,25 @@ export class LoginModal extends HTMLElement {
         if (this.currentView === 'google_completing') return `<h2>${CommonStrings.signIn}</h2><p role="status">${CommonStrings.googleCompleting}</p>`;
         if (this.currentView === 'account_recovery') return `<h2>${LocalizationService.tr('AccountSecurity.recoveryTitle')}</h2>`;
         if (this.currentView === 'mfa') {
-            if (this._verification?.passkeyRequired || this._passkeyReturnPath !== undefined) {
+            const enrollment = this._verification?.passkeyEnrollmentRequired;
+            if (enrollment || this._verification?.passkeyRequired || this._passkeyReturnPath !== undefined) {
+                const text = key => LocalizationService.tr(`AccountSecurity.${key}`);
                 const stepUp = this._verification?.passkeyRequired;
-                const capable = stepUp ? PasskeyService.credentialSupport() : this.passkeyEnabled;
-                const title = stepUp
-                    ? LocalizationService.tr('AccountSecurity.passkeyVerificationTitle')
-                    : CommonStrings.passkeySignIn;
-                const hint = LocalizationService.tr(capable ? 'AccountSecurity.passkeyRequiredSignIn' : 'AccountSecurity.passkeyRequiredBrowser');
-                const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" aria-describedby="passkey-hint" ${this.isLoading ? 'disabled' : ''}>${LocalizationService.tr('AccountSecurity.verifyWithPasskey')}</button>` : '';
+                const capable = enrollment ? PasskeyService.supportsRegistration() :
+                    stepUp ? PasskeyService.credentialSupport() : this.passkeyEnabled;
+                const title = enrollment ? text('passkeyEnrollmentTitle')
+                    : stepUp ? text('passkeyVerificationTitle') : CommonStrings.passkeySignIn;
+                const hint = text(!capable ? 'passkeyRequiredBrowser'
+                    : enrollment ? 'passkeyEnrollmentHint' : 'passkeyRequiredSignIn');
+                const action = capable ? `<button type="button" class="btn-primary" id="passkey-start" aria-describedby="passkey-hint" ${this.isLoading ? 'disabled' : ''}>${text(enrollment ? 'passkeyEnrollmentAction' : 'verifyWithPasskey')}</button>` : '';
+                const signOut = this._verification ? `<button type="button" class="btn-secondary" id="passkey-sign-out" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.signOut}</button>` : '';
+                const password = enrollment ? `<button type="button" class="btn-secondary" id="passkey-password" ${this.isLoading ? 'disabled' : ''}>${text('passkeyEnrollmentPassword')}</button>` : '';
                 return `<div class="passkey-verification">
                     <h2>${title}</h2>
+                    <p>${text('passkeyAccountRequired')}</p>
                     <p class="auth-subtitle" id="passkey-hint">${hint}</p>
                     <div class="passkey-feedback" aria-live="polite"></div>
-                    ${action}
+                    ${action}${password}${signOut}
                 </div>`;
             }
             const googleKey = this.googleResult?.mfaMethod === 'webauthn';
@@ -404,6 +410,9 @@ export class LoginModal extends HTMLElement {
         this.authContainer.querySelector('#google-start')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#google-restart')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#passkey-start')?.addEventListener('click', () => this._startPasskey());
+        this.authContainer.querySelector('#passkey-sign-out')?.addEventListener('click', () => this.modal.close());
+        this.authContainer.querySelector('#passkey-password')?.addEventListener('click', () => this._restartWithPassword());
+
         if (this.currentView === 'mfa') {
             const addOptions = (selector, factors, name) => {
                 const selection = this.authContainer.querySelector(selector);
@@ -504,7 +513,7 @@ export class LoginModal extends HTMLElement {
             submitBtn.textContent = loading ? CommonStrings.loading : this._getSubmitButtonLabel();
         }
 
-        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #webauthn-verify, #google-start, [data-auth-mode]');
+        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #passkey-sign-out, #passkey-password, #webauthn-verify, #google-start, [data-auth-mode]');
         inputs.forEach(input => input.disabled = loading);
     }
 
@@ -680,9 +689,27 @@ export class LoginModal extends HTMLElement {
         }
     }
 
+    async _restartWithPassword() {
+        if (this.isLoading) return;
+        this._setLoading(true);
+        try {
+            await AuthService.cancelVerification(this._verification);
+            this._verification = null;
+            this._setView('login');
+        } catch {
+            ToastHelper.showError(CommonStrings.error);
+        } finally {
+            this._setLoading(false);
+        }
+    }
+
     async _startPasskey() {
         if (this.isLoading) return;
         await this._runCredentialPrompt(async signal => {
+            if (this._verification?.passkeyEnrollmentRequired) {
+                this._showVerification(await AuthService.enrollRequiredPasskey(this._verification, signal));
+                return;
+            }
             const result = await AuthService.loginWithPasskey(signal, this._verification);
             if (result?.verification) this._showVerification(result.verification);
             else {
@@ -710,7 +737,8 @@ export class LoginModal extends HTMLElement {
         const verification = this._verification;
         const factor = this.authContainer.querySelector('#webauthn-factor')?.value || verification.webauthn[0].id;
         await this._runCredentialPrompt(async signal => {
-            await AuthService.verifyWebAuthn(verification, factor, signal);
+            const pending = await AuthService.verifyWebAuthn(verification, factor, signal);
+            if (pending) return this._showVerification(pending);
             this._verification = null;
             await this._finishSignIn();
         });
@@ -730,7 +758,8 @@ export class LoginModal extends HTMLElement {
                 this._verification = null;
                 this._setView('login');
             }
-            const message = error.name === 'NotAllowedError'
+            const message = error.message === 'registration_proof_required'
+                ? LocalizationService.tr('AccountSecurity.passkeyEnrollmentHint') : error.name === 'NotAllowedError'
                 ? CommonStrings.passkeyCancelled
                 : ['passkey_verification_failed', 'passkey_account_mismatch'].includes(error.message)
                     ? CommonStrings.passkeyRetry : CommonStrings.passkeyFailed;
@@ -755,7 +784,8 @@ export class LoginModal extends HTMLElement {
         const factorId = this.authContainer.querySelector('#mfa-factor')?.value || verification.factors[0].id;
         this._setLoading(true);
         try {
-            await AuthService.verifyLogin(verification, factorId, input.value);
+            const pending = await AuthService.verifyLogin(verification, factorId, input.value);
+            if (pending) return this._showVerification(pending);
             this._verification = null;
             await this._finishSignIn();
         } catch (error) {
@@ -772,6 +802,7 @@ export class LoginModal extends HTMLElement {
     _googleErrorText() {
         if (this.googleError === 'provider_cancelled') return CommonStrings.googleCancelled;
         if (this.googleError === 'attempt_expired') return CommonStrings.googleExpired;
+        if (this.googleError === 'passkey_enrollment_required') return LocalizationService.tr('AccountSecurity.passkeyEnrollmentHint');
         if (this.googleError === 'account_proof_failed') return CommonStrings.googleProofError;
         return CommonStrings.googleError;
     }
@@ -791,6 +822,14 @@ export class LoginModal extends HTMLElement {
         this.googleResult = result;
         this.googleError = '';
         this.isLoading = false;
+        if (result.status === 'needs_passkey_enrollment') {
+            this._passkeyReturnPath = passkeySignInDestination(result.returnPath);
+            this.googleResult = null;
+            this.googleError = 'passkey_enrollment_required';
+            this._setView('login');
+            this.authContainer.querySelector('#email')?.focus();
+            return;
+        }
         if (result.status === 'needs_passkey') {
             void this.showPasskeySignIn(result.returnPath);
             return;

@@ -32,6 +32,7 @@ func enrollmentFactorName(name string) string {
 
 type registrationActor struct {
 	Decision       string `json:"decision"`
+	Organization   int64  `json:"organization"`
 	UserID         string `json:"userId"`
 	SessionID      string `json:"sessionId"`
 	Recovery       bool   `json:"-"`
@@ -53,6 +54,7 @@ type claimRegistration struct {
 	Code         string `json:"code"`
 	Verifier     string `json:"codeVerifier"`
 	Recovery     bool   `json:"recovery"`
+	Method       string `json:"method"`
 }
 
 type registrationReceipt struct {
@@ -92,7 +94,7 @@ func (store *channelStore) rpc(ctx context.Context, name, token string, args any
 	return json.NewDecoder(io.LimitReader(response.Body, 70*1024)).Decode(result)
 }
 
-func (store *channelStore) registrationActor(w http.ResponseWriter, r *http.Request, organization *int64, recovery bool) *registrationActor {
+func (store *channelStore) registrationActor(w http.ResponseWriter, r *http.Request, organization *int64, recovery bool, method string) *registrationActor {
 	bearer, ok := bearerToken(r.Header.Get("Authorization"))
 	if !ok {
 		authError(w, http.StatusUnauthorized, "invalid_session")
@@ -102,6 +104,8 @@ func (store *channelStore) registrationActor(w http.ResponseWriter, r *http.Requ
 	procedure := "get_mfa_registration_actor_v1"
 	if recovery {
 		procedure = "get_mfa_recovery_registration_actor_v1"
+	} else if method == "passkey" {
+		procedure = "get_passkey_registration_actor_v1"
 	}
 	if err := store.rpc(r.Context(), procedure, bearer,
 		map[string]*int64{"p_organization": organization}, &actor); err != nil {
@@ -109,7 +113,11 @@ func (store *channelStore) registrationActor(w http.ResponseWriter, r *http.Requ
 		return nil
 	}
 	if actor.Decision != "allowed" || actor.UserID == "" || actor.SessionID == "" {
-		authError(w, http.StatusForbidden, "registration_proof_required")
+		code := "registration_proof_required"
+		if method == "passkey" && actor.Decision == "passkey_required" {
+			code = "passkey_required"
+		}
+		authError(w, http.StatusForbidden, code)
 		return nil
 	}
 	actor.Recovery = recovery
@@ -193,7 +201,7 @@ func (store *channelStore) startRegistration(w http.ResponseWriter, r *http.Requ
 		authError(w, http.StatusBadRequest, "invalid_mfa_registration")
 		return
 	}
-	actor := store.registrationActor(w, r, &input.Organization, input.RecoveryCode != "")
+	actor := store.registrationActor(w, r, &input.Organization, input.RecoveryCode != "", input.Method)
 	if actor == nil {
 		return
 	}
@@ -240,7 +248,7 @@ func (store *channelStore) claimRegistration(w http.ResponseWriter, r *http.Requ
 		authError(w, http.StatusBadRequest, "invalid_mfa_registration")
 		return
 	}
-	actor := store.registrationActor(w, r, &input.Organization, input.Recovery)
+	actor := store.registrationActor(w, r, &input.Organization, input.Recovery, input.Method)
 	if actor == nil {
 		return
 	}
@@ -256,7 +264,7 @@ func (store *channelStore) claimRegistration(w http.ResponseWriter, r *http.Requ
 		authError(w, http.StatusServiceUnavailable, "mfa_channel_unavailable")
 		return
 	}
-	if receipt == nil {
+	if receipt == nil || (input.Method != "" && receipt.Method != input.Method) {
 		authError(w, http.StatusForbidden, "registration_unavailable")
 		return
 	}

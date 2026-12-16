@@ -7,6 +7,7 @@ import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, passkeyAssertion, signInWithPasskey } from './passkey';
 import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type GoogleCallback, type GoogleStep } from './googleSignIn';
 import { MailBrandLabel } from './brand';
+import { exactAppOrigin } from './festappSession';
 
 export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
   const dedicatedOrganization = connection.tenant;
@@ -187,7 +188,8 @@ export function Verification({ connection, signOut }: { connection: Connection; 
 
 export function PasskeyVerification({ connection, userId, email, signOut }: { connection: Connection; userId: string; email: string; signOut: () => void }) {
   const prefix = email.match(/^(\d+)\+/)?.[1];
-  const defaultOrganization = connection.organizations.find(({ id }) => String(id) === prefix)?.id ?? connection.organizations[0]?.id;
+  const defaultOrganization = connection.tenant?.id ??
+    connection.organizations.find(({ id }) => String(id) === prefix)?.id ?? connection.organizations[0]?.id;
   const [error, setError, reportError] = useNotice();
   const [busy, setBusy] = useState(false);
   async function approve() {
@@ -198,8 +200,24 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     catch (reason) { reportError(reason); }
     finally { setBusy(false); }
   }
-  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1>
+  return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1><p>{m.passkeyAccountRequired()}</p>
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
+  </div></main>;
+}
+
+export function PasskeyEnrollment({ connection, email, signOut }: {
+  connection: Connection; email: string; signOut: () => void;
+}) {
+  const tenant = connection.tenant ??
+    connection.organizations.find(({ id }) => email.startsWith(`${id}+`));
+  const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
+  return <main className="login-wrap"><div className="panel login">
+    <LanguagePicker /><MailBrandLabel /><h1>{m.passkeyEnrollmentTitle()}</h1>
+    <p>{m.passkeyAccountRequired()}</p><p>{m.passkeyEnrollmentHint()}</p>
+    <div className="actions">
+      {origin && <a className="primary" href={new URL('/login', origin).href} target="_blank" rel="noopener noreferrer">{m.passkeyEnrollmentOpenApp()}</a>}
+      <button onClick={signOut}>{m.signOut()}</button>
+    </div>
   </div></main>;
 }

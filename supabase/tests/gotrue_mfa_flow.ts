@@ -4,6 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { issueExistingUserSession } from '../functions/_shared/issueExistingUserSession.ts';
+import { handleMcpExchange } from '../functions/mcp-session-exchange/handler.ts';
 import { accountAssurance } from '../functions/_shared/accountAssurance.ts';
 import { handleGoogleAuth } from '../functions/_shared/googleAuthFlow.ts';
 import { hash, randomSecret } from '../functions/_shared/googleAuthProtocol.ts';
@@ -230,8 +231,8 @@ type Ceremony = (
     operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified?: boolean,
 ) => Promise<any>;
 
-async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) => Promise<T>): Promise<T> {
-    const driver = spawn('node', ['tools/festapp/test/webauthn-browser-helper.mjs', origin], {
+async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) => Promise<T>, tenantFixture = false): Promise<T> {
+    const driver = spawn('node', ['tools/festapp/test/webauthn-browser-helper.mjs', origin, ...(tenantFixture ? ['--tenant-fixture'] : [])], {
         stdio: ['pipe', 'pipe', 'inherit'],
         env: { PATH: env('PATH'), HOME: env('HOME') },
     });
@@ -457,7 +458,9 @@ async function qualifySupportRecovery(ceremony?: Ceremony) {
         AND tracking_policy = 'disabled'`) === '1', 'Recovery must notify the original contact without tracking');
     ensure(await decision(jwt) === 'account_recovery', 'The durable hold must precede session revocation');
     // Model an opted-in account after the operator has removed its last lost passkey.
-    await sql(`INSERT INTO public.account_passkey_requirements (user_id) VALUES ('${targetId}');`);
+    await sql(`INSERT INTO public.account_passkey_requirements (user_id) VALUES ('${targetId}');
+        INSERT INTO public.account_passkey_assignments (user_id, organization, assigned_at)
+        VALUES ('${targetId}', ${organization}, clock_timestamp());`);
     ensure(await redeemFile() === false, 'Recovery must close already issued private file grants');
     await expectDenied(await issueFile(), 'account_recovery');
     const approve = (actor: string, proof: string) =>
@@ -620,7 +623,14 @@ async function qualifySupportRecovery(ceremony?: Ceremony) {
     const signedIn = await requireJson(await direct(`factors/${factorId}/verify`, {
         jwt: afterRecovery, body: { challenge_id: challenge.id, ...proof },
     }), 'Post-recovery second factor');
-    ensure(await decision(signedIn.access_token) === 'allowed', 'Only fresh MFA re-opens private access after recovery');
+    ensure(await decision(signedIn.access_token) === 'passkey_enrollment_required',
+        'Fresh password and replacement MFA still need first passkey enrollment after recovery');
+    const registration = await requireJson(await rest('rpc/get_passkey_registration_actor_v1', signedIn.access_token, {
+        method: 'POST', body: { p_organization: organization },
+    }), 'Recovered passkey enrollment actor');
+    ensure(registration.decision === 'allowed', 'A fresh password and verified replacement MFA must permit first enrollment');
+    await sql(`DELETE FROM public.account_passkey_assignments WHERE user_id = '${targetId}' AND organization = ${organization};`);
+    ensure(await decision(signedIn.access_token) === 'allowed', 'Without the assignment fresh MFA re-opens access');
 
     if (ceremony) await qualifyGoogleAccountProof(targetEmail, targetPassword, targetId, { ceremony });
 }
@@ -1465,9 +1475,11 @@ if (Deno.env.get('FESTAPP_LOCAL_GMAIL_ALIAS_PROOF') === '1') {
     });
 }
 await qualifyGoogleHandoff();
+const assignedPasskeyTenants = env('FESTAPP_MFA_BROWSER_PROOF') === '1' ? await qualifyAssignedPasskeyTenants() : undefined;
+
 
 console.log(JSON.stringify({
-    oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
+    assignedPasskeyTenants, oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
     passkeyUserVerification, webauthn, recoveryCode, afterRemoval, afterRevocation,
     delegatedSessionIndependent: true, refreshRetainsMfaTime: true, expiredStepUpRejected: true,
     recoveryHoldSurvivesLastFactorRemoval: true, supportRecoveryRevocation: true, privateImageGrantRevocation: true,
@@ -1476,3 +1488,269 @@ console.log(JSON.stringify({
     ...(webauthn && { brokeredRecoveryReplacement: true, brokeredWebAuthnRecoveryReplacement: true, supportRecoveryCompletion: true, atomicMfaRegistrationHandoff: true, brokeredTOTPEnrollment: true, brokeredWebAuthnEnrollment: true, brokeredPasskeyRegistration: true, brokeredPasskeySignIn: true, brokeredPasskeyPrimaryProof: true, brokeredFactorRemoval: true, passkeyManagement: true, webClientAgainstPinnedAuth: true, guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true, googleWebAuthnWithPinnedAuth: true, accountSettingsAgainstPinnedAuth: true, accountRecoveryAgainstPinnedAuth: true }),
     guardedRestGraphQlAndAppContext: true,
 }));
+
+async function qualifyAssignedPasskeyTenants() {
+    const auth = JSON.parse(env('FESTAPP_ASSIGNMENT_TEST_AUTH')) as Record<string, string>;
+    const tenants = [
+        { id: 3, origin: 'https://vstupenky.online', registrationOnFlutter: false },
+        { id: 8, origin: 'https://app.absolventskyvelehrad.cz', registrationOnFlutter: true },
+    ];
+    const displayEmail = `selected-${crypto.randomUUID()}@example.invalid`;
+    async function createAccount(id: number, address: string) {
+        const email = `${id}+${address}`;
+        const password = crypto.randomUUID();
+        const result = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+        const user = result.data.user?.id;
+        ensure(user && /^[a-f0-9-]{36}$/.test(user), 'Could not create an isolated account');
+        await sql(`INSERT INTO public.user_info(id, organization, email_readonly) VALUES ('${user}', ${id}, '${address}');`);
+        return { user, email, password };
+    }
+    const signIn = async (account: {user: string; email: string; password: string}) => {
+        const local = client(anonKey);
+        const result = await local.auth.signInWithPassword({ email: account.email, password: account.password });
+        ensure(result.data.session && result.data.user.id === account.user, 'The namespaced password sign-in selected the wrong account');
+        return { local, session: result.data.session };
+    };
+    const fixtures = [];
+    for (const tenant of tenants) {
+        const { id, origin, registrationOnFlutter } = tenant;
+        await sql(`INSERT INTO public.organizations (id, title, data) OVERRIDING SYSTEM VALUE
+            VALUES (${id}, 'Disposable tenant', jsonb_build_object('DEFAULT_URL', '${origin}'))
+            ON CONFLICT (id) DO UPDATE SET data = coalesce(organizations.data, '{}') || excluded.data;
+            INSERT INTO public.external_login_clients (client_id, organization, platform, origin, redirect_uri, provisioned)
+            VALUES ('${id}:web:${origin}', ${id}, 'web', '${origin}', '${origin}/google-auth', true),
+                   ('${id}:flutter-web:${origin}', ${id}, 'flutter-web', '${origin}', '${origin}/app/google-auth', true)
+            ON CONFLICT (client_id) DO NOTHING;
+            SELECT public.set_mfa_channel_method_v1('${id}:web:${origin}', 'passkey', true, true, true);
+            SELECT public.set_mfa_channel_method_v1('${id}:flutter-web:${origin}', 'passkey', true, ${registrationOnFlutter}, true);
+            ${id === 8 ? `
+            INSERT INTO public.external_login_clients (client_id, organization, platform, origin, redirect_uri, provisioned)
+            VALUES ('8:web:https://mail.absolventskyvelehrad.cz', 8, 'web', 'https://mail.absolventskyvelehrad.cz',
+                    'https://mail.absolventskyvelehrad.cz/google-auth', true)
+            ON CONFLICT (client_id) DO NOTHING;
+            SELECT public.set_mfa_channel_method_v1('8:web:https://mail.absolventskyvelehrad.cz', 'passkey', true, false, true);` : ''}`);
+        const assigned = await createAccount(id, displayEmail);
+        const outside = await createAccount(id, `outside-${crypto.randomUUID()}@example.invalid`);
+        const operator = await createAccount(id, `operator-${crypto.randomUUID()}@example.invalid`);
+        await sql(`INSERT INTO public.organization_users ("user", organization, is_admin) VALUES ('${operator.user}', ${id}, true);
+            ${id === 3 ? `SELECT public.set_passkey_pilot_user_v1('${id}:web:${origin}', '${assigned.user}');
+            SELECT public.set_passkey_pilot_user_v1('${id}:flutter-web:${origin}', '${assigned.user}');` : ''}`);
+        const { session: existingSession } = await signIn(assigned);
+        const { session: operatorSession } = await signIn(operator);
+        fixtures.push({ ...tenant, assigned, outside, existingSession, operatorSession });
+    }
+
+    const reports = [];
+    for (const fixture of fixtures) {
+        const { id, origin, assigned, outside, existingSession, operatorSession } = fixture;
+        const foreign = fixtures.find(candidate => candidate.id !== id)!;
+        const assign = (p_users: string[], p_preview: boolean, p_assign = true, p_organization = id) =>
+            rest('rpc/manage_account_passkey_assignment_v1', operatorSession.access_token, {
+                method: 'POST', body: { p_organization, p_users, p_assign, p_preview, p_reason: 'Disposable assignment fixture' },
+            });
+        await expectDenied(await assign([foreign.assigned.user], false, true, foreign.id), 'passkey_assignment_forbidden');
+        const preview = await requireJson(await assign([assigned.user, foreign.assigned.user], true), 'Assignment preview');
+        ensure(preview.find((row: any) => row.user_id === assigned.user)?.outcome === 'would_assign' &&
+            preview.find((row: any) => row.user_id === foreign.assigned.user)?.outcome === 'account_not_in_organization',
+            'Preview must bind the namespaced account to its organization');
+        if (id === 3) {
+            const refused = await requireJson(await assign([outside.user], true), 'Pilot preview');
+            ensure(refused[0]?.outcome === 'passkey_enrollment_channel_unavailable', 'Assignment must respect the registration pilot');
+        }
+        const applied = await requireJson(await assign([assigned.user], false), 'Apply assignment');
+        const repeated = await requireJson(await assign([assigned.user], false), 'Repeat assignment');
+        ensure(applied[0]?.outcome === 'assigned' && repeated[0]?.outcome === 'already_assigned' &&
+            applied[0]?.assigned_at === repeated[0]?.assigned_at, 'An assignment retry must preserve its initial timestamp');
+        ensure(await decision(existingSession.access_token, false, id) === 'allowed', 'Previously open session was interrupted');
+        const current = await signIn(assigned);
+        const jwt = current.session.access_token;
+        await expectDenied(await rest('user_info?id=eq.' + assigned.user, jwt), 'passkey_enrollment_required');
+        await expectDenied(await rest('user_info?id=eq.' + assigned.user, jwt, {
+            method: 'PATCH', body: { name: 'Restricted fixture write' },
+        }), 'passkey_enrollment_required');
+        ensure(await decision(jwt, false, foreign.id) === 'invalid_session', 'A foreign organization accepted the session');
+        const blockedMint = await issueExistingUserSession({targetUserId: assigned.user, expectedAuthEmail: assigned.email},
+            admin, client(anonKey)).catch((error: Error) => error.message);
+        ensure(blockedMint === 'passkey_enrollment_required', 'Alternative issuance bypassed mandatory enrollment');
+
+        // Deliberately age the live password proof after issuing the signed JWT.
+        const sessionId = JSON.parse(decodeClaimSet(jwt)).session_id;
+        const fresh = () => rest('rpc/get_passkey_registration_actor_v1', jwt, {
+            method: 'POST', body: { p_organization: id },
+        });
+        ensure((await requireJson(await fresh(), 'Fresh password actor')).decision === 'allowed', 'Fresh password must allow enrollment');
+        await sql(`UPDATE auth.sessions SET created_at =
+            (SELECT assigned_at FROM public.account_passkey_assignments WHERE user_id = '${assigned.user}' AND organization = ${id})
+            WHERE id = '${sessionId}';`);
+        ensure(await decision(jwt, false, id) === 'passkey_enrollment_required', 'Assignment must apply at the exact activation instant');
+        await sql(`UPDATE auth.mfa_amr_claims SET updated_at = clock_timestamp() - interval '301 seconds'
+            WHERE session_id = '${sessionId}' AND authentication_method = 'password';`);
+        ensure((await requireJson(await fresh(), 'Stale password actor')).decision === 'proof_required', 'An old password must be refused');
+
+        ensure(await decision(jwt, true, id) === 'proof_required',
+            'Account-security inquiry must never grant access to an enrollment-only session');
+        const deniedOrigin = await fetch(auth[id] + '/auth/v1/festapp/mfa/registration/start', {
+            method: 'POST', headers: { Origin: foreign.origin, Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId: `${id}:web:${origin}`, organization: id, redirectUri: origin + '/google-auth',
+                method: 'passkey', codeChallenge: 'b'.repeat(43) }),
+        });
+        ensure(!deniedOrigin.ok, 'The enrollment channel accepted a foreign origin');
+
+        const channel = async (clientOrigin: string, platform: string, callback: string, jwt?: string) => {
+            const query = new URLSearchParams({ client_id: `${id}:${platform}:${clientOrigin}`,
+                organization: String(id), redirect_uri: clientOrigin + callback });
+            return (await requireJson(await fetch(auth[id] + '/auth/v1/festapp/mfa/channel?' + query, {
+                headers: { Origin: clientOrigin, ...(jwt ? { Authorization: 'Bearer ' + jwt } : {}) },
+            }), 'Exact passkey channel')).methods.passkey;
+        };
+        const flutter = await channel(origin, 'flutter-web', '/app/google-auth', jwt);
+        ensure(flutter.offer && flutter.signIn && flutter.registration === fixture.registrationOnFlutter,
+            'Flutter web must advertise exactly its configured capabilities');
+        if (id === 8) {
+            const webmail = await channel('https://mail.absolventskyvelehrad.cz', 'web', '/google-auth', jwt);
+            ensure(webmail.offer && webmail.signIn && !webmail.registration,
+                'Webmail may sign in and must leave registration to the application');
+        }
+
+        const registration = async (token: string) => {
+            const verifier = randomSecret();
+            const grant = (part: string, body: Record<string, unknown>, bearer = token) =>
+                fetch(auth[id] + '/auth/v1/festapp/mfa/registration/' + part, {
+                    method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+            const start = await requireJson(await grant('start', { clientId: `${id}:web:${origin}`, organization: id,
+                redirectUri: origin + '/google-auth', method: 'passkey', codeChallenge: await hash(verifier), inPlace: true }),
+                'Required enrollment handoff');
+            const claim = { organization: id, method: 'passkey', codeVerifier: verifier, code: new URL(start.callback).searchParams.get('mfa_code') };
+            ensure((await grant('claim', claim, existingSession.access_token)).status === 403, 'A foreign session claimed the handoff');
+            const receipt = await requireJson(await grant('claim', claim), 'Scoped enrollment receipt');
+            ensure((await grant('claim', claim)).status === 403, 'Registration handoff claim accepted a replay');
+            const options = await requireJson(await fetch(auth[id] + '/auth/v1/festapp/passkey/registration/options', {
+                method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ receipt: receipt.id }),
+            }), 'Scoped enrollment options');
+            return { p_receipt: receipt.id, p_user: assigned.user, p_origin: origin,
+                p_session: JSON.parse(decodeClaimSet(token)).session_id, p_challenge: options.challenge_id };
+        };
+        // GoTrue creates different challenges. Reserve both concurrently through
+        // the same operation the authenticated broker uses before provider verify.
+        const [first, second] = await Promise.all([signIn(assigned), signIn(assigned)]);
+        const receipts = await Promise.all([first, second].map(({ session }) => registration(session.access_token)));
+        const advances = receipts.map(scope => (operation: string) =>
+            admin.rpc('advance_passkey_registration_v1', { ...scope, p_operation: operation }));
+        const reservations = await Promise.all(advances.map(advance => advance('verify')));
+        ensure(reservations.every(result => !result.error) &&
+            reservations.filter(result => result.data === true).length === 1,
+            'Two sessions reserved simultaneous first-passkey verification');
+        const winner = advances[reservations.findIndex(result => result.data === true)];
+        ensure((await winner('verify')).data === false && (await winner('reject')).data === true,
+            'A first-passkey verification must be single-use and a definitive rejection must allow retry');
+
+        // Model the historical shared RP: the foreign organization has an
+        // independently provisioned channel on the same origin. A WebAuthn
+        // signature valid for that RP still cannot cross the account boundary.
+        const sharedRpClient = `fixture-shared-rp:${foreign.id}:${id}`;
+        await sql(`INSERT INTO public.external_login_clients
+            (client_id, organization, platform, origin, redirect_uri, provisioned)
+            VALUES ('${sharedRpClient}', ${foreign.id}, 'web', '${origin}', '${origin}/google-auth', true);
+            SELECT public.set_mfa_channel_method_v1('${sharedRpClient}', 'passkey', true, false, true);`);
+        const report = await withCeremonyBrowser(origin, async ceremony => {
+            const report = await ceremony('client_sign_in', {
+                assignedPasskeys: true, organization: id, anonKey, auth: auth[id], rest: base,
+                existingSession, assigned, ordinary: outside, foreignOrganization: foreign.id, sharedRpClient,
+            });
+            await qualifyAssignedPasskeyDelegation(fixture, auth[id], ceremony);
+            return { ...report, delegatedPasskey: true };
+        }, true);
+        reports.push(report);
+        const withKey = await signIn(assigned);
+        ensure(await decision(withKey.session.access_token, false, id) === 'passkey_required', 'New password sign-in with a key was not blocked');
+        const old = await signIn(outside);
+        ensure(await decision(old.session.access_token, false, id) === 'allowed', 'An unselected account was restricted');
+        const credential = await sql(`SELECT id FROM auth.webauthn_credentials WHERE user_id = '${assigned.user}';`);
+        ensure(/^[a-f0-9-]{36}$/.test(credential), 'Enrollment must save exactly one key');
+        const removedKey = await admin.rpc('begin_account_passkey_removal_v1', {
+            p_user: assigned.user, p_session: JSON.parse(decodeClaimSet(existingSession.access_token)).session_id,
+            p_credential: credential, p_password_proven: true,
+        });
+        ensure(removedKey.data?.state === 'last_passkey_required', 'An existing session was able to remove the last assigned key');
+        const removed = await requireJson(await assign([assigned.user, foreign.assigned.user], false, false), 'Remove assignment');
+        ensure(removed.find((row: any) => row.user_id === assigned.user)?.outcome === 'removed' &&
+            removed.find((row: any) => row.user_id === foreign.assigned.user)?.outcome === 'account_not_in_organization',
+            'Assignment removal must be scoped to the target organization');
+        ensure(await decision(withKey.session.access_token, false, id) === 'allowed', 'Assignment removal must restore the prior rules');
+        ensure(await sql(`SELECT count(*) FROM public.account_passkey_assignment_audit
+            WHERE organization = ${id} AND user_id = '${assigned.user}' AND actor_id = '${operatorSession.user.id}';`) === '2',
+            'Only assignment and removal may produce audit records');
+    }
+    return reports;
+}
+
+async function qualifyAssignedPasskeyDelegation(
+    fixture: { id: number; origin: string; assigned: { user: string }; existingSession: { access_token: string } },
+    gateway: string,
+    ceremony: Ceremony,
+) {
+    const { id, origin, assigned, existingSession } = fixture;
+    const lease = randomSecret(), request = randomSecret();
+    const sourceSession = JSON.parse(decodeClaimSet(existingSession.access_token)).session_id;
+    const config = { tenantId: 'disposable-' + id, tenantOrigin: origin, organizationId: id,
+        issuer: 'https://mcp.local-fixture.invalid', brokerSecret: randomSecret() };
+    let state: 'pending' | 'preparing' | 'approved' = 'pending';
+    let delegatedToken: string | undefined;
+    const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    const handle = (body: Record<string, unknown>) => handleMcpExchange(new Request(base + '/mcp', {
+        method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + existingSession.access_token },
+        body: JSON.stringify({ request, operation: 'approve', ...body }),
+    }), {
+        config, admin, makeAnon: () => client(anonKey), passkeyAuthOrigin: origin,
+        assurance: jwt => accountAssurance(userRequest(jwt), id),
+        issue: () => Promise.reject(new Error('Passkey delegation attempted OTP')),
+        fetch: (_input, init) => {
+            const sent = JSON.parse(String(init?.body));
+            ensure(sent.request === request && sent.organizationId === id && sent.sourceSession === sourceSession,
+                'Delegation must bind the tenant request and its original live session');
+            if (sent.operation === 'prepare' && state === 'pending') {
+                state = 'preparing';
+                return Promise.resolve(json({ userId: assigned.user, organizationId: id, lease }));
+            }
+            if (state !== 'preparing' || sent.lease !== lease) return Promise.resolve(json({}, 403));
+            if (sent.operation === 'check') return Promise.resolve(json({ valid: true, userId: assigned.user }));
+            if (sent.operation === 'abandonPasskey') {
+                state = 'pending';
+                return Promise.resolve(json({ status: 'pending' }));
+            }
+            if (sent.operation === 'complete') {
+                delegatedToken = sent.session.access_token;
+                state = 'approved';
+                return Promise.resolve(json({ resumeUrl: config.issuer + '/connect/disposable/finish?resume=' + randomSecret() }));
+            }
+            return Promise.resolve(json({}, 403));
+        },
+        redeemPasskey: (input, init) => fetch(gateway + new URL(String(input)).pathname, init),
+    });
+
+    const approval = await requireJson(await handle({ access: { type: 'occasions', occasionIds: [1] } }),
+        'Delegated passkey approval challenge');
+    ensure(approval.passkeyApproval?.lease === lease && !approval.session && !approval.passkeyApproval.verifier,
+        'Only the public approval challenge may reach the browser');
+    const clientId = `${id}:web:${origin}`;
+    const signIn = (part: string, input: unknown) => fetch(gateway + '/auth/v1/festapp/passkey/sign-in/' + part, {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    });
+    const options = await requireJson(await signIn('options', { clientId, organization: id,
+        redirectUri: origin + '/google-auth', codeChallenge: approval.passkeyApproval.challenge }), 'Independent passkey options');
+    const answer = await requireJson(await signIn('verify', { challengeId: options.challenge_id,
+        credential: await ceremony('get', options.options) }), 'Independent passkey confirmation');
+    const proof = { lease, code: new URL(answer.callback).searchParams.get('passkey_code'), platform: 'web' };
+    const accepted = await requireJson(await handle({ passkey: proof }), 'Delegated passkey exchange');
+    ensure(accepted.resumeUrl?.startsWith(config.issuer + '/') && !accepted.session && delegatedToken,
+        'Only the trusted OAuth broker receives delegated credentials');
+    ensure(JSON.parse(decodeClaimSet(delegatedToken)).session_id !== sourceSession &&
+        await decision(delegatedToken, false, id) === 'allowed' &&
+        await decision(existingSession.access_token, false, id) === 'allowed',
+        'The independent delegated session must preserve the main session and pass assurance');
+    ensure(!(await handle({ passkey: proof })).ok, 'A delegated passkey proof must be single-use');
+}

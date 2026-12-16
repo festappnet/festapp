@@ -4,6 +4,7 @@ export type AccountAssuranceDecision =
   | "allowed"
   | "mfa_required"
   | "passkey_required"
+  | "passkey_enrollment_required"
   | "proof_required"
   | "account_recovery"
   | "invalid_session"
@@ -22,6 +23,7 @@ export async function accountAssurance(
     case "allowed":
     case "mfa_required":
     case "passkey_required":
+    case "passkey_enrollment_required":
     case "proof_required":
     case "account_recovery":
     case "invalid_session":

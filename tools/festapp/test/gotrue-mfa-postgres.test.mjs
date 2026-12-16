@@ -74,7 +74,7 @@ async function qualifyRequestHookInstallation(db) {
 }
 
 test('production-pinned GoTrue qualifies MFA, independent delegation and live session changes',
-{skip:!connection,timeout:120000},async t=>{
+{skip:!connection,timeout:240000},async t=>{
     const db=await openDisposableDatabase(connection);t.after(()=>db.end());
     t.diagnostic(JSON.stringify({realtimeInventory:await qualifyRealtimeInventory(db)}));
     await db.query('BEGIN');const f=await fixture(db,1);await db.query('COMMIT');
@@ -97,6 +97,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     const key=Buffer.from(secret),token=role=>new SignJWT({role,aud:'authenticated'}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('1h').sign(key);
     const serviceToken=await token('service_role');
     let authPort,restPort,authIngress=false,strictAuthUrl='',aliasClientRoute=false;
+    const tenantAuth={};
     const activation=JSON.stringify({backend:'canonical',generation:1,schemaVersion:1,tenantId:'fixture'});
     const browserProof=process.env.FESTAPP_MFA_BROWSER_PROOF==='1';
     const aliasRateProof=process.env.FESTAPP_GMAIL_ALIAS_RATE_PROOF==='1';
@@ -152,11 +153,11 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         await exec('go',['build','-mod=readonly','-o',binary,'.'],{
             cwd:new URL('../../../automation/hetzner-supabase/auth-ingress/',import.meta.url),
         });
-        const args=[
-            '-direct-gotrue','-upstream','http://127.0.0.1:'+authPort,
-            '-policy-origin','http://127.0.0.1:'+proxy.address().port,
-        ];
-        async function startIngress(extraArgs){
+        async function startIngress(extraArgs, providerPort=authPort){
+            const args=[
+                '-direct-gotrue','-upstream','http://127.0.0.1:'+providerPort,
+                '-policy-origin','http://127.0.0.1:'+proxy.address().port,
+            ];
             const gateway=spawn(binary,[...args,...extraArgs],
                 {stdio:['ignore','pipe','inherit'],env:{FESTAPP_AUTH_POLICY_SERVICE_TOKEN:serviceToken,FESTAPP_PASSKEY_HANDOFF_KEY:randomBytes(32).toString("hex")}});
             const closed=once(gateway,'close');
@@ -173,6 +174,28 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         strictAuthUrl='http://'+strictHost;
         if(browserProof){
             const host=await startIngress(['-qualify-provider']);
+            for (const [id, rp, related] of [
+                [3, 'vstupenky.online', []],
+                [8, 'app.absolventskyvelehrad.cz', ['https://mail.absolventskyvelehrad.cz']],
+            ]) {
+                const tenantName=name+'-org-'+id;
+                const tenantEnvironment={...authEnvironment,
+                    GOTRUE_WEBAUTHN_RP_ID:rp,
+                    GOTRUE_WEBAUTHN_RP_ORIGINS:['https://'+rp,...related].join(','),
+                };
+                t.after(async()=>{await exec('docker',['rm','-f',tenantName]).catch(()=>{});});
+                await exec('docker',['run','-d','--name',tenantName,'--memory','192m','--cpus','0.5',
+                    '--label','festapp.owned-mfa-test='+project,'-p','127.0.0.1::9999',
+                    ...names.flatMap(k=>['-e',k]),image],{env:{...process.env,...tenantEnvironment}});
+                const port=Number((await exec('docker',['port',tenantName,'9999/tcp'])).stdout.trim().split(':').at(-1));
+                let ready=false;
+                for(let attempt=0;attempt<120;attempt++){
+                    try{if((await fetch('http://127.0.0.1:'+port+'/health')).ok){ready=true;break;}}catch{}
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                }
+                assert(ready,'Owned GoTrue for organization '+id+' did not become healthy');
+                tenantAuth[id]='http://'+await startIngress([],port);
+            }
             authPort=Number(host.split(':')[1]);
             authIngress=true;
             await exec('python3',['automation/hetzner-supabase/auth-ingress/check-caddy.py'],{
@@ -346,7 +369,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     }
     const env={PATH:process.env.PATH,HOME:process.env.HOME,FESTAPP_MCP_TEST_DATABASE_URL:connection,FESTAPP_LOCAL_AUTH_URL:origin,FESTAPP_LOCAL_AUTH_ANON:await token('anon'),
         FESTAPP_LOCAL_AUTH_SERVICE:serviceToken,FESTAPP_LOCAL_AUTH_ORGANIZATION:String(f.org),
-        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_GMAIL_ALIAS_PROOF:aliasProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl};
+        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_GMAIL_ALIAS_PROOF:aliasProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl,FESTAPP_ASSIGNMENT_TEST_AUTH:JSON.stringify(tenantAuth)};
     const result=await new Promise(resolve=>{
         const child=spawn('deno',['run','--quiet','--check','--frozen','--lock=supabase/functions/deno.lock','--allow-env','--allow-read','--allow-net',
             browserProof?'--allow-run=psql,node':'--allow-run=psql','supabase/tests/gotrue_mfa_flow.ts'],{cwd:new URL('../../../',import.meta.url),env,stdio:['ignore','pipe','pipe']});
@@ -365,6 +388,10 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         assert.equal(report.googleWebAuthnWithPinnedAuth,true);
         assert.equal(report.accountSettingsAgainstPinnedAuth,true);
         assert.equal(report.accountRecoveryAgainstPinnedAuth,true);
+        assert.deepEqual(report.assignedPasskeyTenants, [
+            {organization: 3, startupExtraChecks: 0, refreshExtraChecks: 0, delegatedPasskey: true},
+            {organization: 8, startupExtraChecks: 0, refreshExtraChecks: 0, delegatedPasskey: true},
+        ]);
     }
     t.diagnostic(JSON.stringify(report));
 });

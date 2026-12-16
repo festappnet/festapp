@@ -1,0 +1,27 @@
+# Required passkeys for selected accounts
+
+Use the application's canonical Auth identity and profile UUID. For each organization, verify the live app origin, passkey provider and RP configuration independently before selecting any accounts. On enrollment-capable web clients, verify browser registration and a subsequent sign-in. On sign-in-only clients, verify sign-in with a key enrolled on the organization's main web origin. Include any existing credentials in that check before assigning the requirement. The assignment operation checks the channel registry and pilot membership. Provider routing and an existing authenticator's compatibility require a ceremony.
+
+Call the operation with the authenticated organization administrator's fresh account-security proof. Use a bound UUID array, a ticket or other concrete reason and the target organization's ID. The same operation provides preview, assignment and removal.
+
+```sql
+SELECT * FROM public.manage_account_passkey_assignment_v1(
+  p_organization => $1,
+  p_users => $2::uuid[],
+  p_assign => $3,
+  p_reason => $4,
+  p_preview => $5
+);
+```
+
+1. Preview with `p_assign = true` and `p_preview = true`. Review the outcome for each UUID. An unavailable enrollment channel requires resolving the existing channel or pilot configuration before assignment.
+2. Apply the reviewed UUIDs with `p_preview = false`. Read back with the preview call and verify `already_assigned` and the activation time. Repeating the assignment preserves that time. The private audit records the actor, reason, account, organization and timestamp of each change.
+3. To remove an assignment, preview and apply with `p_assign = false`. Verify `not_assigned` on readback. The account's keys and personal passkey setting retain their own lifecycle.
+
+An Auth session created before activation keeps its existing access rules. To invalidate access to a compromised device, use the existing session revocation or account recovery workflow. A new session without a key requires a fresh password and any enrolled MFA before the user can create a key. On supported clients, creating a key is followed by a separate passkey sign-in. Escalate accounts that have lost all keys through the verified recovery workflow.
+
+## MCP and REST API consent
+
+The tenant consent page uses the same account assurance and operation authorization for both transports. Approving a new connection for a passkey-required account creates a separate Auth session. The Edge exchange binds the passkey challenge to the original live browser session, tenant and one-time consent lease. The application receives the public challenge and submits the broker's one-time code. The resulting access and refresh credentials go from the Edge exchange to the issuer. Verified TOTP is still required when the account had an enrolled second factor for delegation. Privileged REST operations retain their existing strong-authentication and OAuth proof requirements.
+
+The Functions runtime obtains the Auth ingress origin for this exchange from its protected `FESTAPP_MCP_PASSKEY_AUTH_ORIGIN` setting. The self-hosted overlay sets it from `SUPABASE_PUBLIC_URL`. Check that it resolves to the same canonical backend as the tenant activation and that the registered web or Flutter web channel accepts passkeys before enabling assignments. The setting is used only while completing an explicitly approved connection.

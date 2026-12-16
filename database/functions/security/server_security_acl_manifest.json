@@ -4399,6 +4399,16 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.get_passkey_registration_actor_v1(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.manage_account_passkey_assignment_v1(bigint,uuid[],boolean,text,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {

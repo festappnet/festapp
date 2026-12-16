@@ -160,7 +160,7 @@ export class PasskeyService {
         }, settings);
         const code = this.callbackCode(callback, channel, 'mfa_code');
         const receipt = await this.request('festapp/mfa/registration/claim', {
-            organization: channel.organization, code, codeVerifier, ...(recoveryCode ? { recovery: true } : {}),
+            organization: channel.organization, code, codeVerifier, method, ...(recoveryCode ? { recovery: true } : {}),
         }, settings);
         if (receipt.method !== method) throw new Error('invalid_passkey_handoff');
         return receipt.id;
@@ -191,7 +191,7 @@ export class PasskeyService {
         }
     }
 
-    static async signIn(signal) {
+    static async proveSignIn(codeChallenge, signal) {
         const channel = this.channel();
         const endpoint = SupabaseService.endpoint;
         const assertCurrentChannel = () => {
@@ -201,7 +201,6 @@ export class PasskeyService {
             }
         };
         const settings = { signal };
-        const { codeVerifier, codeChallenge } = await this.pkce();
         const { challenge_id, options } = await this.request('festapp/passkey/sign-in/options', {
             ...channel, codeChallenge,
         }, settings);
@@ -213,12 +212,15 @@ export class PasskeyService {
         }, settings);
         assertCurrentChannel();
         const code = this.callbackCode(callback, channel, 'passkey_code');
+        return { channel, code, passkeyUser: { rpId: options.rpId, userId: credential.response?.userHandle } };
+    }
+
+    static async signIn(signal) {
+        const { codeVerifier, codeChallenge } = await this.pkce();
+        const { channel, code, passkeyUser } = await this.proveSignIn(codeChallenge, signal);
         const result = await this.request('festapp/passkey/sign-in/exchange', {
             clientId: channel.clientId, organization: channel.organization, code, codeVerifier,
-        }, settings);
-        return {
-            ...result,
-            passkeyUser: { rpId: options.rpId, userId: credential.response?.userHandle },
-        };
+        }, { signal });
+        return { ...result, passkeyUser };
     }
 }

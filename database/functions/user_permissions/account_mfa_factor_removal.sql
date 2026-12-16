@@ -83,7 +83,9 @@ BEGIN
     RETURN jsonb_build_object('state', 'busy');
   END IF;
   IF NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user AND id <> p_credential) THEN
-    IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user) THEN
+    IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user)
+      OR EXISTS (SELECT FROM public.account_passkey_assignments
+        WHERE user_id = p_user AND organization = v_profile.organization) THEN
       RETURN jsonb_build_object('state', 'last_passkey_required');
     END IF;
     IF p_password_proven IS DISTINCT FROM true OR NOT EXISTS (

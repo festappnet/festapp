@@ -13,7 +13,8 @@ Deno.serve(req => {
   if (!tenants.length) return Response.json({ error: "connection_unavailable" }, { status: 503 });
   const config = selectMcpTenant(tenants, req.headers.get("origin"), req.headers.get("x-festapp-mcp-issuer"));
   if (!config) return Response.json({ error: "forbidden" }, { status: 403 });
-  return handleMcpExchange(req, { admin, makeAnon, config, assurance: accessToken =>
+  return handleMcpExchange(req, { admin, makeAnon, config,
+    passkeyAuthOrigin: Deno.env.get("FESTAPP_MCP_PASSKEY_AUTH_ORIGIN"), assurance: accessToken =>
     accountAssurance(createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
       ...options,
       global: { ...options.global, headers: { Authorization: `Bearer ${accessToken}` } },

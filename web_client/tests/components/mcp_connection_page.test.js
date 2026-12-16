@@ -621,3 +621,43 @@ test('read-only consent clears outbound personal-data permission while retaining
  await f.page.call('approve');assert.deepEqual(f.calls.at(-1).access.sensitivePermissions,[participant]);
  assert(!f.calls.at(-1).access.permissions.includes(outbound));
 });
+
+test('passkey approval sends only the one-time code and continues through the issuer', async t => {
+    const { PasskeyService } = await import('../../src/services/passkey_service.js');
+    const lease = 'L'.repeat(43), challenge = 'C'.repeat(43), code = 'P'.repeat(43);
+    const ceremony = t.mock.method(PasskeyService, 'proveSignIn', async received => {
+        assert.equal(received, challenge);
+        return { code };
+    });
+    const f = fixture({ invoke: body => ({ data:
+        body.operation === 'details' ? { client: 'Codex', occasions: [{ id: 99, title: 'Ples' }] }
+            : body.passkey ? { issuer, resumeUrl: resume } : { passkeyApproval: { lease, challenge } },
+    }) });
+    await f.page.init();
+    assert.equal(ceremony.mock.callCount(), 0);
+    f.page.selected.add(99);
+    await f.page.finish('approve');
+    assert.equal(ceremony.mock.callCount(), 1);
+    assert.deepEqual(f.calls.at(-1).passkey, { lease, code, platform: 'web' });
+    assert.deepEqual(f.navigation, [resume]);
+});
+
+test('leaving during passkey approval releases the consent lease without prompting', async t => {
+    const { PasskeyService } = await import('../../src/services/passkey_service.js');
+    const ceremony = t.mock.method(PasskeyService, 'proveSignIn', async () => {});
+    const lease = 'L'.repeat(43);
+    const prepared = Promise.withResolvers();
+    const f = fixture({ invoke: body =>
+        body.operation === 'details' ? { data: { client: 'Codex', occasions: [{ id: 99, title: 'Ples' }] } }
+            : body.operation === 'approve' ? prepared.promise : { data: { status: 'pending' } },
+    });
+    await f.page.init();
+    f.page.selected.add(99);
+    const approval = f.page.finish('approve');
+    f.page.dispose();
+    prepared.resolve({ data: { passkeyApproval: { lease, challenge: 'C'.repeat(43) } } });
+    await approval;
+    assert.equal(ceremony.mock.callCount(), 0);
+    assert.deepEqual(f.calls.at(-1), { request, operation: 'abandonPasskey', passkey: { lease } });
+    assert.deepEqual(f.navigation, []);
+});

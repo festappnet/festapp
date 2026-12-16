@@ -3,4 +3,4 @@
 from migration_forward_owners import migration_cli
 
 if __name__ == '__main__':
-    migration_cli('20261216110000_cancellation_fakturoid_collection.sql')
+    migration_cli('20261216113000_cancellation_fakturoid_collection.sql')

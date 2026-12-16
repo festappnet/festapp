@@ -296,6 +296,10 @@ class GoogleAuthService {
         try {
           await AuthService.completeExternalLogin(result);
         } on AccountVerificationRequired catch (error) {
+          if (error.verification.passkeyEnrollmentRequired) {
+            await AuthService.cancelAccountVerification(error.verification);
+            throw const AuthException('passkey_enrollment_required');
+          }
           if (!error.verification.passkeyRequired) rethrow;
           await AuthService.cancelAccountVerification(error.verification);
           throw const AuthException('passkey_required');
@@ -379,6 +383,11 @@ class GoogleAuthService {
   static void _error(Object error) {
     final code =
         error is AuthException ? error.message : 'auth_temporarily_unavailable';
+    if (code == 'passkey_enrollment_required') {
+      _pending = null;
+      state.value = GoogleLoginState(GoogleLoginStatus.retryableError, error: code);
+      return;
+    }
     if (code == 'passkey_required') {
       final returnPath = _pending?['returnPath'];
       _pending = null;

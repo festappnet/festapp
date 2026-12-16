@@ -39,25 +39,33 @@ Future<bool> showAccountVerification(
     );
     return false;
   }
-  final canUsePasskey =
-      verification.passkeyRequired &&
-      await AccountMfaSettingsService.passkeySignInAvailable(
-        forCurrentSession: true,
-      );
+  final enrollment = verification.passkeyEnrollmentRequired;
+  final needsPasskey = verification.passkeyRequired || enrollment;
+  final canUsePasskey = enrollment
+      ? await AccountMfaSettingsService.passkeyEnrollmentAvailable()
+      : verification.passkeyRequired &&
+          await AccountMfaSettingsService.passkeySignInAvailable(
+            forCurrentSession: true,
+          );
   if (!context.mounted) {
     await AuthService.cancelAccountVerification(verification);
     return false;
   }
-  final verified = verification.passkeyRequired
+  final verified = needsPasskey
       ? await showPasskeyVerification(
           context,
+          enrollment: enrollment,
+          signOutOnDismiss: true,
           verify: canUsePasskey
               ? (dialogContext) => signInWithAccountVerification(
                   dialogContext,
-                  () => AuthService.verifyRequiredPasskey(
-                    verification,
-                    isActive: () => dialogContext.mounted,
-                  ),
+                  () => enrollment
+                      ? AuthService.enrollRequiredPasskey(
+                          verification, isActive: () => dialogContext.mounted,
+                        )
+                      : AuthService.verifyRequiredPasskey(
+                          verification, isActive: () => dialogContext.mounted,
+                        ),
                 )
               : null,
           openBrowser: () async {
@@ -76,10 +84,10 @@ Future<bool> showAccountVerification(
           builder: (dialogContext) => AuthenticatorCodeForm(
             factors: verification.factors,
             securityKeys: verification.securityKeys,
-            verify: (factorId, code) =>
-                AuthService.verifyAccountLogin(verification, factorId!, code),
-            verifySecurityKey: (factorId) =>
-                AuthService.verifyAccountWebAuthn(verification, factorId),
+            verify: (factorId, code) => _verifyExistingFactor(dialogContext,
+                () => AuthService.verifyAccountLogin(verification, factorId!, code)),
+            verifySecurityKey: (factorId) => _verifyExistingFactor(dialogContext,
+                () => AuthService.verifyAccountWebAuthn(verification, factorId)),
             onDismiss: (verified) => Navigator.of(dialogContext).pop(verified),
           ),
         );
@@ -88,22 +96,37 @@ Future<bool> showAccountVerification(
   return false;
 }
 
+Future<void> _verifyExistingFactor(
+  BuildContext context,
+  Future<void> Function() verify,
+) async {
+  if (!await signInWithAccountVerification(context, verify)) {
+    throw const AuthException('invalid_session');
+  }
+}
+
 Future<bool> showPasskeyVerification(
   BuildContext context, {
   Future<bool> Function(BuildContext)? verify,
   Future<void> Function()? openBrowser,
   String? title,
   bool autoStart = false,
+  bool enrollment = false,
+  bool signOutOnDismiss = false,
 }) async =>
     await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _RequiredPasskeyDialog(
         verify: verify,
-        openBrowser: !kIsWeb || AccountMfaSettingsService.supportsWebAuthnVerification
+        openBrowser: enrollment || !kIsWeb || AccountMfaSettingsService.supportsWebAuthnVerification
             ? openBrowser
             : null,
-        title: title ?? UserStrings.accountSecurity('passkeyVerificationTitle'),
+        title: title ?? UserStrings.accountSecurity(
+          enrollment ? 'passkeyEnrollmentTitle' : 'passkeyVerificationTitle',
+        ),
+        enrollment: enrollment,
+        signOutOnDismiss: signOutOnDismiss,
         autoStart: autoStart,
       ),
     ) == true;
@@ -114,12 +137,16 @@ class _RequiredPasskeyDialog extends StatefulWidget {
     required this.openBrowser,
     required this.title,
     required this.autoStart,
+    required this.enrollment,
+    required this.signOutOnDismiss,
   });
 
   final Future<bool> Function(BuildContext)? verify;
   final Future<void> Function()? openBrowser;
   final String title;
   final bool autoStart;
+  final bool enrollment;
+  final bool signOutOnDismiss;
 
   @override
   State<_RequiredPasskeyDialog> createState() => _RequiredPasskeyDialogState();
@@ -157,7 +184,9 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          _error = error is AuthException && widget.verify != null
+          _error = error is AuthException && error.message == 'registration_proof_required'
+              ? UserStrings.accountSecurity('passkeyEnrollmentHint')
+              : error is AuthException && widget.verify != null
               ? UserStrings.passkeySignInError(error.message)
               : UserStrings.accountSecurity('error');
         });
@@ -177,9 +206,11 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(UserStrings.accountSecurity(widget.verify != null
-              ? 'passkeyRequiredSignIn'
-              : 'passkeyRequiredBrowser')),
+          Text(UserStrings.accountSecurity('passkeyAccountRequired')),
+          const SizedBox(height: 8),
+          Text(UserStrings.accountSecurity(widget.enrollment
+              ? (widget.verify == null ? 'passkeyEnrollmentOpenApp' : 'passkeyEnrollmentHint')
+              : (widget.verify != null ? 'passkeyRequiredSignIn' : 'passkeyRequiredBrowser'))),
           if (_error != null)
             Semantics(
               liveRegion: true,
@@ -190,14 +221,14 @@ class _RequiredPasskeyDialogState extends State<_RequiredPasskeyDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: Text(CommonStrings.cancel),
+          child: Text(widget.signOutOnDismiss ? UserStrings.signOut : CommonStrings.cancel),
         ),
         if (widget.verify != null || widget.openBrowser != null)
           FilledButton(
             onPressed: _busy ? null : _continue,
             child: Text(widget.verify != null
-                ? UserStrings.accountSecurity('verifyWithPasskey')
-                : UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+                ? UserStrings.accountSecurity(widget.enrollment ? 'passkeyEnrollmentAction' : 'verifyWithPasskey')
+                : UserStrings.accountSecurity(widget.enrollment ? 'passkeyEnrollmentOpenPage' : 'passkeyRequiredOpenBrowser')),
           ),
       ],
     ),

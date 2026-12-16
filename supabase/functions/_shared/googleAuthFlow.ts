@@ -24,6 +24,7 @@ const responseHeaders = {
 const publicErrors = new Set([
   "mfa_required",
   "passkey_required",
+  "passkey_enrollment_required",
   "provider_cancelled",
   "attempt_expired",
   "invalid_provider_proof",
@@ -448,7 +449,7 @@ export async function handleGoogleAuth(
       if (a.target_user) {
         const { data: target, error } = await admin.rpc("resolve_existing_user_session_v1", { p_user: a.target_user });
         if (error || target?.organization !== a.organization) throw new Error("account_identity_inconsistent");
-        if (target.requiresPasskey) throw new Error("passkey_required");
+        if (target.requiresPasskey) throw new Error(target.requiresPasskeyEnrollment ? "passkey_enrollment_required" : "passkey_required");
       }
     } else {
       if (stored.continuation_hash !== secret) {
@@ -474,9 +475,14 @@ export async function handleGoogleAuth(
         if (proof.error || proof.data.user?.id !== target.userId) {
           throw new Error("account_proof_failed");
         }
-        if (target.requiresPasskey) {
+        const current = await admin.rpc("resolve_existing_user_session_v1", { p_user: target.userId });
+        if (current.error || current.data?.organization !== client.organization || current.data?.userId !== target.userId) {
           await proofClient.auth.signOut({ scope: "local" });
-          throw new Error("passkey_required");
+          throw new Error("account_proof_failed");
+        }
+        if (current.data.requiresPasskey) {
+          await proofClient.auth.signOut({ scope: "local" });
+          throw new Error(current.data.requiresPasskeyEnrollment ? "passkey_enrollment_required" : "passkey_required");
         }
         const factors = proof.data.user.factors?.filter((f) =>
           f.status === "verified"
@@ -606,7 +612,9 @@ export async function handleGoogleAuth(
         try {
           const policy = await proofClient.rpc("get_account_assurance_v1", { p_organization: stored.organization });
           const legacyWithoutAssurance = proof.method !== "webauthn" && policy.error?.code === "PGRST202";
-          if (policy.data === "passkey_required") throw new Error("passkey_required");
+          if (policy.data === "passkey_required" || policy.data === "passkey_enrollment_required") {
+            throw new Error(policy.data);
+          }
           if (!legacyWithoutAssurance && (policy.error || policy.data !== "allowed")) {
             throw new Error("account_proof_failed");
           }

@@ -33,6 +33,7 @@ async function request<T>(connection: Connection, organization: number, endpoint
   if (error || !data || data.error) {
     const response = error?.context;
     const failure = data?.error ?? (response instanceof Response ? (await response.json().catch(() => null))?.error : undefined);
+    if (failure === 'passkey_enrollment_required') throw new MailError(m.passkeyEnrollmentHint);
     if (failure === 'passkey_required') throw new MailError(m.verifyPasskey);
     if (failure === 'account_proof_failed') throw new MailError(m.googleProofFailed);
     if (failure === 'provider_cancelled') throw new MailError(m.googleCancelled);

@@ -27,6 +27,8 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
         return { uid: entry.uid, flow };
     };
     const save = (uid, flow) => storage.put('Connect', uid, flow, Math.max(1, (flow.expiresAt - Date.now()) / 1000));
+    const reopenConsent = (uid, flow) => save(uid, { ...flow, state: 'pending', sourceSession: undefined, lease: undefined,
+        userId: undefined, selected: undefined, permissions: undefined, connection: undefined });
     app.post('/tenant-connection', express.json({ limit: '24kb' }), async (req, res) => {
         check(equal(req.headers['x-festapp-mcp-broker'], brokerSecret), 'FORBIDDEN');
         const requestId = req.body?.request;
@@ -60,12 +62,26 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
             return res.json({ resumeUrl: `${config.issuer}/connect/${uid}/finish?resume=${resume}` });
         }
         const userOwner = owner(uid, config);
-        if (operation === 'check' || operation === 'complete') {
+        if (['check', 'complete', 'abandonPasskey'].includes(operation)) {
             check(clientPolicy(config, flow.clientId) && clientAllowsSelection(flow.clientId, flow.selected), 'FORBIDDEN');
-            check(flow.state === 'preparing' && equal(req.body.lease, flow.lease), 'FORBIDDEN');
+            check(flow.state === 'preparing' && equal(req.body.lease, flow.lease) &&
+                (!flow.sourceSession || equal(req.body.sourceSession, flow.sourceSession)), 'FORBIDDEN');
             if (operation === 'check') return res.json({ valid: true, userId: flow.userId });
+            if (operation === 'abandonPasskey') {
+                check(flow.sourceSession, 'FORBIDDEN');
+                reopenConsent(uid, flow);
+                return res.json({ status: 'pending' });
+            }
             save(uid, { ...flow, state: 'completing' });
-            await userOwner.adoptSession(req.body.session, flow.userId);
+            try {
+                await userOwner.adoptSession(req.body.session, flow.userId);
+            } catch (error) {
+                const current = storage.get('Connect', uid);
+                if (flow.sourceSession && current?.state === 'completing' && equal(current.lease, flow.lease)) {
+                    reopenConsent(uid, flow);
+                }
+                throw error;
+            }
             const resume = nonce();
             save(uid, { ...flow, state: 'approved', lease: undefined, resumeHash: digest(resume) });
             return res.json({ resumeUrl: `${config.issuer}/connect/${uid}/finish?resume=${resume}` });
@@ -96,7 +112,10 @@ export function tenantBridge(app, { config: serviceConfig, storage, brokerSecret
         // Re-read after remote authorization so concurrent approval cannot fork a mint.
         check(read(request).flow.state === 'pending', 'FORBIDDEN');
         const lease = nonce();
-        save(uid, { ...flow, state: 'preparing', lease, userId: proof.userId,
+        const sourceSession = req.body.sourceSession;
+        check(sourceSession === undefined || (typeof sourceSession === 'string' &&
+            /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(sourceSession)), 'FORBIDDEN');
+        save(uid, { ...flow, state: 'preparing', lease, sourceSession, userId: proof.userId,
             selected, permissions, connection });
         return res.json({ lease, userId: proof.userId, organizationId: config.profile.organizationId });
     });
