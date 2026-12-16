@@ -93,7 +93,7 @@ func (store *channelStore) totpRegistration(w http.ResponseWriter, r *http.Reque
 		authError(w, http.StatusBadRequest, "invalid_totp_registration")
 		return
 	}
-	actor := store.registrationActor(w, r, nil, input.Recovery)
+	actor := store.registrationActor(w, r, nil, input.Recovery, "")
 	if actor == nil {
 		return
 	}

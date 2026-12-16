@@ -8,6 +8,7 @@ class McpConnectionService {
     String operation,
     Map<String, dynamic> access, {
     Map<String, String>? mfa,
+    Map<String, String>? passkey,
   }) async {
     final response = await Supabase.instance.client.functions.invoke(
       'mcp-session-exchange',
@@ -20,6 +21,7 @@ class McpConnectionService {
         'operation': operation,
         'access': access,
         'mfa': ?mfa,
+        'passkey': ?passkey,
       },
     );
     return Map<String, dynamic>.from(response.data as Map);

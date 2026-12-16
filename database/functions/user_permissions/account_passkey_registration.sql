@@ -9,6 +9,8 @@ SET search_path = public, extensions AS $$
 DECLARE handoff public.account_mfa_registration_handoffs%rowtype;
 BEGIN
   PERFORM public.require_service_role();
+  PERFORM 1 FROM public.user_info WHERE id = p_user FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
   SELECT * INTO handoff FROM public.account_mfa_registration_handoffs
   WHERE id = p_receipt AND user_id = p_user AND session_id = p_session
     AND origin = p_origin AND method = 'passkey' AND claimed_at IS NOT NULL
@@ -24,6 +26,25 @@ BEGIN
     RETURN false;
   END IF;
 
+  IF handoff.required_passkey_enrollment AND p_operation IN ('options', 'bind', 'verify') AND (
+    EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user)
+    OR EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user)
+    OR EXISTS (SELECT FROM public.account_mfa_factor_removals WHERE user_id = p_user)
+    OR NOT EXISTS (
+      SELECT FROM public.account_passkey_assignments a
+      JOIN public.user_info profile ON profile.id = a.user_id AND profile.organization = a.organization
+      JOIN auth.sessions s ON s.id = p_session AND s.user_id = a.user_id
+      JOIN auth.mfa_amr_claims live ON live.session_id = s.id AND live.authentication_method = 'password'
+      WHERE a.user_id = p_user AND a.organization = handoff.organization
+        AND (s.created_at IS NULL OR s.created_at >= a.assigned_at)
+        AND (s.not_after IS NULL OR s.not_after > clock_timestamp())
+        AND s.oauth_client_id IS NULL
+        AND live.updated_at BETWEEN clock_timestamp() - interval '300 seconds' AND clock_timestamp()
+    )
+  ) THEN
+    RETURN false;
+  END IF;
+
   CASE p_operation
     WHEN 'options' THEN
       IF handoff.enrollment_started_at IS NOT NULL THEN RETURN false; END IF;
@@ -36,8 +57,21 @@ BEGIN
       WHERE id = handoff.id;
     WHEN 'verify' THEN
       IF p_challenge IS NULL OR handoff.provider_challenge_id IS DISTINCT FROM p_challenge
-        OR handoff.verifying THEN RETURN false; END IF;
-      UPDATE public.account_mfa_registration_handoffs SET verifying = true WHERE id = handoff.id;
+        OR handoff.verifying OR EXISTS (
+          SELECT FROM public.account_mfa_registration_handoffs other
+          WHERE other.user_id = p_user AND other.method = 'passkey' AND other.verifying
+            AND other.expires_at > clock_timestamp()
+            AND (handoff.required_passkey_enrollment OR other.required_passkey_enrollment)
+        ) THEN RETURN false; END IF;
+      -- Keep the reservation live throughout the bounded provider verification.
+      UPDATE public.account_mfa_registration_handoffs
+      SET verifying = true, expires_at = greatest(expires_at, clock_timestamp() + interval '30 seconds')
+      WHERE id = handoff.id;
+    WHEN 'reject' THEN
+      IF NOT handoff.required_passkey_enrollment OR p_challenge IS NULL OR handoff.provider_challenge_id IS DISTINCT FROM p_challenge
+        OR NOT handoff.verifying THEN RETURN false; END IF;
+      UPDATE public.account_mfa_registration_handoffs
+      SET verifying = false, expires_at = clock_timestamp() WHERE id = handoff.id;
     WHEN 'finish' THEN
       IF p_challenge IS NULL OR handoff.provider_challenge_id IS DISTINCT FROM p_challenge
         OR NOT handoff.verifying OR NOT EXISTS (

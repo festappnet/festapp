@@ -3,6 +3,8 @@ import { MCP_PERMISSIONS, MCP_CONSENT_MODES, MCP_PERSONAL_DATA_SCOPES, permissio
 import { ACCOUNT_CONNECTIONS_PATH } from '../users/account_connections_links.js';
 import { renderSingleOccasionPicker } from './single_occasion_picker.js';
 import { CommonStrings } from '../shared/common_strings.js';
+import { PasskeyService } from '../../services/passkey_service.js';
+import { AuthService } from '../../services/auth_service.js';
 import { AppConfig } from '../../app_config.js';
 import { connectionPageStyles } from '../users/connection_page_styles.js';
 import { SupabaseService } from '../../services/supabase_service.js';
@@ -33,7 +35,10 @@ export class McpConnectionPage {
     constructor(container, { client = SupabaseService.getClient(), browser = window,
         resume = mcpResumeUrl, login = async () => {
             const { LoginModal } = await import('../users/login_modal.js');
-            document.body.appendChild(new LoginModal());
+            const modal = new LoginModal();
+            document.body.appendChild(modal);
+            const verification = await AuthService.resumeVerification().catch(() => null);
+            if (verification && modal.isConnected) modal._showVerification(verification);
         }, pause = () => new Promise(resolve => setTimeout(resolve, 1000)) } = {}) {
         this.container = container;
         this.client = client;
@@ -55,13 +60,16 @@ export class McpConnectionPage {
 
     text(key, args = {}) { return LocalizationService.tr(`McpConnection.${key}`, args); }
 
-    async call(operation, mfa) {
+    async call(operation, mfa, passkey) {
         const { data, error } = await this.client.functions.invoke('mcp-session-exchange', {
             headers: new URL(this.browser.location.href).searchParams.has('issuer')
                 ? { 'X-Festapp-Mcp-Issuer': new URL(this.browser.location.href).searchParams.get('issuer') } : {},
-            body: { request: this.request, operation, ...(mfa ? { mfa } : {}), ...(operation === 'approve' ? { access: this.connection || Array.isArray(this.details?.requestedPermissions) ? { consentVersion: 2, selection: this.access, permissions: permissionsForConsent(this.details?.requestedPermissions ?? [], this.permissionMode, this.selectedSensitivePermissions), sensitivePermissions: this.selectedSensitivePermissions, ...(this.details?.api ? {apiReview:{...this.details.api,version:1}} : {}), ...(this.connection ? { connection: this.connection } : {}) } : this.access } : {}) },
+            body: { request: this.request, operation, ...(mfa ? { mfa } : {}), ...(passkey ? { passkey } : {}), ...(operation === 'approve' ? { access: this.connection || Array.isArray(this.details?.requestedPermissions) ? { consentVersion: 2, selection: this.access, permissions: permissionsForConsent(this.details?.requestedPermissions ?? [], this.permissionMode, this.selectedSensitivePermissions), sensitivePermissions: this.selectedSensitivePermissions, ...(this.details?.api ? {apiReview:{...this.details.api,version:1}} : {}), ...(this.connection ? { connection: this.connection } : {}) } : this.access } : {}) },
         });
-        if (error || data?.error || !data) throw new Error('Connection failed');
+        if (error || data?.error || !data) {
+            const failure = await error?.context?.json?.().catch(() => null);
+            throw new Error(failure?.error || data?.error || 'connection_unavailable');
+        }
         return data;
     }
 
@@ -94,7 +102,7 @@ export class McpConnectionPage {
                 units.some(u => u.id === id && (!create || (this.details.canRequestCreate && u.canCreateOccasions))));
     }
 
-    dispose() { this.generation++; }
+    dispose() { this.generation++; this.passkeyPrompt?.abort(); }
 
     async init() {
         const generation = ++this.generation;
@@ -114,16 +122,19 @@ export class McpConnectionPage {
             if (!this.user) this.state = 'login';
             else {
                 this.mfaFactor = this.user.factors?.find(f => f.status === 'verified' && f.factor_type === 'totp');
-                if (this.user.factors?.some(f => f.status === 'verified')) {
-                    const assurance = await this.client.auth.mfa.getAuthenticatorAssuranceLevel();
-                    if (assurance.error) throw assurance.error;
-                    if (assurance.data.currentLevel !== 'aal2') {
+                let details;
+                try {
+                    details = await this.call('details');
+                } catch (error) {
+                    if (generation !== this.generation) return;
+                    if (['mfa_required', 'proof_required'].includes(error.message)) {
                         this.state = this.mfaFactor ? 'mfaLogin' : 'mfaUnsupported';
-                        this.render();
-                        return;
-                    }
+                    } else if (['passkey_required', 'passkey_enrollment_required'].includes(error.message)) {
+                        this.state = 'login';
+                    } else throw error;
+                    this.render();
+                    return;
                 }
-                const details = await this.call('details');
                 if (generation !== this.generation) return;
                 this.details = details;
                 this.sensitivePermissions.clear();
@@ -173,8 +184,20 @@ export class McpConnectionPage {
         this.busy = true;
         this.render();
         let dispatched = false;
+        let passkeyLease;
         try {
-            const result = await this.call(operation, mfa);
+            let result = await this.call(operation, mfa);
+            passkeyLease = operation === 'approve' ? result.passkeyApproval?.lease : undefined;
+            if (generation !== this.generation) throw new Error('invalid_session');
+            if (passkeyLease) {
+                const { lease, challenge } = result.passkeyApproval;
+                this.passkeyPrompt = new AbortController();
+                const { code } = await PasskeyService.proveSignIn(challenge, this.passkeyPrompt.signal);
+                this.passkeyPrompt = null;
+                if (generation !== this.generation) throw new Error('invalid_session');
+                result = await this.call('approve', mfa, { lease, code, platform: 'web' });
+                passkeyLease = undefined;
+            }
             if (generation !== this.generation) { callback?.close(); return; }
             const destination = this.resume(result.resumeUrl, result.issuer);
             if (!callback) {
@@ -200,11 +223,13 @@ export class McpConnectionPage {
             }
             this.state = 'completionUnknown';
         } catch {
+            if (passkeyLease) await this.call('abandonPasskey', undefined, { lease: passkeyLease }).catch(() => {});
             if (generation !== this.generation) { callback?.close(); return; }
             if (!dispatched) callback?.close();
             // Losing observation after dispatch must never offer another approval.
             this.state = dispatched ? 'completionUnknown' : 'error';
         }
+        this.passkeyPrompt = null;
         this.busy = false;
         this.render();
     }

@@ -26,7 +26,7 @@ RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, extensions AS $$
 DECLARE
   v_jwt jsonb := auth.jwt();
-  v_session auth.sessions%rowtype;
+  v_session record;
   v_aal text := v_jwt->>'aal';
   v_now timestamptz := statement_timestamp();
   v_epoch bigint := floor(extract(epoch FROM v_now));
@@ -35,6 +35,7 @@ DECLARE
   v_proof_at bigint;
   v_brokered_passkey boolean := false;
   v_passkey_required boolean;
+  v_enrollment_required boolean := false;
 BEGIN
   IF p_account_security IS NULL
     OR v_jwt->>'role' IS DISTINCT FROM 'authenticated'
@@ -49,10 +50,15 @@ BEGIN
     RETURN 'invalid_session';
   END IF;
 
-  SELECT s.* INTO v_session
+  SELECT s.*, ui.organization AS account_organization,
+    voluntary.user_id IS NOT NULL AS voluntary_passkey, assignment.assigned_at
+  INTO v_session
   FROM auth.sessions s
   JOIN auth.users u ON u.id = s.user_id
   JOIN public.user_info ui ON ui.id = s.user_id
+  LEFT JOIN public.account_passkey_requirements voluntary ON voluntary.user_id = ui.id
+  LEFT JOIN public.account_passkey_assignments assignment
+    ON assignment.user_id = ui.id AND assignment.organization = ui.organization
   WHERE s.id = (v_jwt->>'session_id')::uuid
     AND s.user_id = (v_jwt->>'sub')::uuid
     AND (p_organization IS NULL OR ui.organization = p_organization)
@@ -68,15 +74,19 @@ BEGIN
     RETURN 'account_recovery';
   END IF;
 
-  v_passkey_required := EXISTS (
-    SELECT FROM public.account_passkey_requirements WHERE user_id = v_session.user_id
-  );
+  v_passkey_required := v_session.voluntary_passkey;
+  IF NOT v_passkey_required AND v_session.assigned_at IS NOT NULL
+    AND (v_session.created_at IS NULL OR v_session.created_at >= v_session.assigned_at) THEN
+    v_passkey_required := EXISTS (
+      SELECT FROM auth.webauthn_credentials WHERE user_id = v_session.user_id
+    );
+    v_enrollment_required := NOT v_passkey_required;
+  END IF;
   IF (v_passkey_required OR v_aal = 'aal1' OR p_account_security)
     AND v_amr @> '[{"method":"passkey"}]'::jsonb THEN
     SELECT EXISTS (
       SELECT FROM public.account_passkey_primary_proofs proof
-      JOIN public.user_info profile ON profile.id = v_session.user_id AND profile.organization = proof.organization
-      WHERE proof.session_id = v_session.id
+      WHERE proof.session_id = v_session.id AND proof.organization = v_session.account_organization
     ) INTO v_brokered_passkey;
   END IF;
 
@@ -96,7 +106,7 @@ BEGIN
       RETURN 'invalid_session';
     END IF;
     IF NOT p_account_security THEN
-      RETURN 'allowed';
+      RETURN CASE WHEN v_enrollment_required THEN 'passkey_enrollment_required' ELSE 'allowed' END;
     END IF;
     -- OTP also represents reset and internal session minting. The fallback
     -- for account security requires a recent password proof.
@@ -115,6 +125,9 @@ BEGIN
     IF v_method IS NULL THEN
       RETURN 'mfa_required';
     END IF;
+  END IF;
+  IF v_enrollment_required AND NOT p_account_security THEN
+    RETURN 'passkey_enrollment_required';
   END IF;
   IF jsonb_typeof(v_amr) IS DISTINCT FROM 'array' THEN
     RETURN 'proof_required';
@@ -150,8 +163,48 @@ BEGIN
   ) THEN
     RETURN 'proof_required';
   END IF;
-  RETURN 'allowed';
+  RETURN CASE WHEN v_enrollment_required THEN 'passkey_enrollment_required' ELSE 'allowed' END;
 END $$;
+
+CREATE OR REPLACE FUNCTION public.get_passkey_registration_actor_v1(p_organization bigint)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public, extensions AS $$
+DECLARE
+  v_decision text := public.get_account_assurance_v1(p_organization, true);
+  v_now timestamptz := statement_timestamp();
+  v_epoch bigint := floor(extract(epoch FROM v_now));
+  v_password_at bigint;
+BEGIN
+  IF v_decision = 'passkey_enrollment_required' THEN
+    -- The account-security check has already validated this session and its
+    -- existing MFA, including freshness. Enrollment also needs fresh password
+    -- evidence from both the signed JWT and the matching live Auth record.
+    SELECT max(least(
+      CASE WHEN claim->>'timestamp' ~ '^[0-9]{1,12}$' THEN (claim->>'timestamp')::bigint END,
+      floor(extract(epoch FROM live.updated_at))::bigint
+    )) INTO v_password_at
+    FROM auth.mfa_amr_claims live
+    CROSS JOIN jsonb_array_elements(auth.jwt()->'amr') claim
+    WHERE live.session_id = (auth.jwt()->>'session_id')::uuid AND live.authentication_method = 'password'
+      AND live.updated_at IS NOT NULL AND live.updated_at <= v_now AND claim->>'method' = 'password'
+      AND CASE WHEN claim->>'timestamp' ~ '^[0-9]{1,12}$'
+        THEN (claim->>'timestamp')::bigint BETWEEN 1 AND v_epoch END;
+    IF v_epoch - v_password_at BETWEEN 0 AND 300 THEN
+      v_decision := 'allowed';
+    ELSE
+      v_decision := 'proof_required';
+    END IF;
+  END IF;
+  IF v_decision <> 'allowed' THEN
+    RETURN jsonb_build_object('decision', v_decision);
+  END IF;
+  RETURN jsonb_build_object('decision', 'allowed', 'userId', auth.uid(), 'sessionId', auth.jwt()->>'session_id',
+    'organization', (SELECT organization FROM public.user_info WHERE id = auth.uid()));
+END $$;
+
+REVOKE ALL ON FUNCTION public.get_passkey_registration_actor_v1(bigint)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_passkey_registration_actor_v1(bigint) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.get_account_assurance_v1(bigint,boolean) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.get_account_assurance_v1(bigint,boolean) TO authenticated;
@@ -169,7 +222,7 @@ BEGIN
   END IF;
   IF current_setting('request.path',true) IN (
     '/rpc/get_account_assurance_v1', '/rpc/can_use_existing_mfa_factor_v1',
-    '/rpc/get_passkey_sign_in_actor_v1', '/rpc/get_mfa_recovery_registration_actor_v1'
+    '/rpc/get_passkey_sign_in_actor_v1', '/rpc/get_passkey_registration_actor_v1', '/rpc/get_mfa_recovery_registration_actor_v1'
   ) THEN
     v_headers := nullif(current_setting('request.headers',true),'')::jsonb;
     IF coalesce(v_headers->>'content-profile','public') = 'public'

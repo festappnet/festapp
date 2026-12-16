@@ -35,7 +35,7 @@ export async function issueExistingUserSession(
     acquired = !lease.error && matches(lease.data);
     if (acquired && lease.data.requiresPasskey && options.purpose !== "revoke") {
       safelyFinished = true;
-      throw new SessionIssuanceError("passkey_required");
+      throw new SessionIssuanceError(lease.data.requiresPasskeyEnrollment ? "passkey_enrollment_required" : "passkey_required");
     }
     if (acquired && lease.data.requiresMfa && options.purpose !== "revoke" && !(options.purpose === "delegation" && options.completeMfa)) { safelyFinished = true; throw new SessionIssuanceError("mfa_required"); }
     if (!acquired || Date.now() - started > 20_000) throw new SessionIssuanceError();
@@ -65,7 +65,7 @@ export async function issueExistingUserSession(
     if (live.error || !matches(live.data) || Date.now() - started > 20_000 || (options.validateContext && !await options.validateContext())) throw new SessionIssuanceError();
     if (live.data.requiresPasskey && options.purpose !== "revoke") {
       safelyFinished = true;
-      throw new SessionIssuanceError("passkey_required");
+      throw new SessionIssuanceError(live.data.requiresPasskeyEnrollment ? "passkey_enrollment_required" : "passkey_required");
     }
     // Revocation callers hold the lease until their global signout completes.
     if (options.useSession) await options.useSession(session);
@@ -75,7 +75,7 @@ export async function issueExistingUserSession(
     if (finalLease.error || !matches(finalLease.data) || (finalLease.data.requiresMfa && options.purpose !== "revoke" && !strongSession)) throw new SessionIssuanceError();
     if (finalLease.data.requiresPasskey && options.purpose !== "revoke") {
       safelyFinished = true;
-      throw new SessionIssuanceError("passkey_required");
+      throw new SessionIssuanceError(finalLease.data.requiresPasskeyEnrollment ? "passkey_enrollment_required" : "passkey_required");
     }
     if (options.validateContext && !await options.validateContext()) throw new SessionIssuanceError();
     if (Date.now() - started > 20_000) throw new SessionIssuanceError();

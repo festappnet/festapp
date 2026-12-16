@@ -104,3 +104,31 @@ Deno.test("valid login QR returns only a normal session after marking use", asyn
     token_type: "bearer",
   });
 });
+
+Deno.test("a reception QR cannot create or consume a session for a passkey-required account", async () => {
+  for (const requiresPasskeyEnrollment of [false, true]) {
+    const calls: string[] = [];
+    const identity = { userId: "selected-user", authEmail: "8+selected@example.invalid" };
+    const admin = {
+      rpc(name: string) {
+        calls.push(name);
+        if (name === "resolve_reception_login_qr_v1") return Promise.resolve({ data: identity, error: null });
+        if (name === "acquire_existing_user_session_lease_v1") {
+          return Promise.resolve({
+            data: { ...identity, requiresPasskey: true, requiresPasskeyEnrollment },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      },
+    } as unknown as SupabaseClient;
+    assertEquals(await exchangeLoginCredential(
+      { payload: `festapp-login:v1:42:${"A".repeat(43)}` }, admin, {} as SupabaseClient,
+    ), null);
+    assertEquals(calls, [
+      "resolve_reception_login_qr_v1",
+      "acquire_existing_user_session_lease_v1",
+      "release_existing_user_session_lease_v1",
+    ]);
+  }
+});

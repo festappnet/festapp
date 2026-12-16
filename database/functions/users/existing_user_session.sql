@@ -24,6 +24,7 @@ GRANT ALL ON public.existing_user_session_leases TO service_role;
 CREATE OR REPLACE FUNCTION public.resolve_existing_user_session_v1(p_user uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE v_profile public.user_info%rowtype; v_auth auth.users%rowtype;
+  v_voluntary boolean; v_assigned boolean;
 BEGIN
   PERFORM public.require_service_role();
   SELECT * INTO v_profile FROM public.user_info WHERE id=p_user;
@@ -35,10 +36,15 @@ BEGIN
     OR v_auth.email IS DISTINCT FROM public.format_auth_email(v_profile.organization,v_profile.email_readonly) THEN
     RETURN NULL;
   END IF;
+  v_voluntary := EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user);
+  v_assigned := EXISTS (SELECT FROM public.account_passkey_assignments
+    WHERE user_id = p_user AND organization = v_profile.organization);
   RETURN jsonb_build_object('userId', v_auth.id, 'authEmail', v_auth.email,
     'organization', v_profile.organization,
     'requiresMfa', EXISTS (SELECT FROM auth.mfa_factors WHERE user_id = p_user AND status = 'verified'),
-    'requiresPasskey', EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user));
+    'requiresPasskey', v_voluntary OR v_assigned,
+    'requiresPasskeyEnrollment', v_assigned AND NOT v_voluntary
+      AND NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user));
 END $$;
 
 CREATE OR REPLACE FUNCTION public.acquire_existing_user_session_lease_v1(p_user uuid,p_owner uuid)

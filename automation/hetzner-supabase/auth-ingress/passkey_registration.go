@@ -28,12 +28,7 @@ func (store *channelStore) passkeyRegistration(w http.ResponseWriter, r *http.Re
 	if verify && !requireWebAuthnCredential(w, input.Credential, true, origin) {
 		return
 	}
-	var organization *int64
-	if store.avPasskeyOrigin(origin) {
-		av := avPasskeyOrganization
-		organization = &av
-	}
-	actor := store.registrationActor(w, r, organization, false)
+	actor := store.registrationActor(w, r, nil, false, "passkey")
 	if actor == nil {
 		return
 	}
@@ -69,14 +64,15 @@ func (store *channelStore) passkeyRegistration(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	var org int64
-	if organization != nil {
-		org = *organization
-	}
-	status, body := store.passkeyProviderPOST(r, org, origin, "/passkeys/registration/"+operation, payload)
+	status, body := store.passkeyProviderPOST(r, actor.Organization, origin, "/passkeys/registration/"+operation, payload)
 	if status == 0 || status >= 500 {
 		authError(w, http.StatusBadGateway, "passkey_registration_unavailable")
 		return
+	}
+	if verify && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) {
+		// The provider definitively rejected the credential. Transport failures
+		// keep the reservation in place for reconciliation by the next attempt.
+		_, _ = advance("reject", input.ChallengeID, "")
 	}
 	if status >= 200 && status < 300 {
 		var result struct {

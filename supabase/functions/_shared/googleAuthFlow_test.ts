@@ -29,6 +29,7 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
   let idToken='', minted=false;
   const passkeyActor = '00000000-0000-4000-8000-000000000001';
   let requiresPasskey = false;
+  let requiresPasskeyEnrollment = false;
   const json=(data:unknown)=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
   const calls:string[]=[];
   globalThis.fetch=async(input,init)=>{
@@ -57,7 +58,7 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     }
     if (url.pathname.endsWith('/resolve_existing_user_session_v1')) {
       assertEquals(body.p_user, passkeyActor);
-      return json({ organization: client.organization, requiresPasskey });
+      return json({ organization: client.organization, requiresPasskey, requiresPasskeyEnrollment });
     }
     if(url.pathname.endsWith('/google_auth_transition_v1')){
       const p=body.p_payload;
@@ -128,6 +129,11 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     const restricted = await post('complete', body);
     assertEquals(restricted.status, 400);
     assertEquals(await restricted.json(), { error: 'passkey_required' });
+    requiresPasskeyEnrollment = true;
+    attempt = { ...attempt, status: 'provider_verified' };
+    const enrollment = await post('complete', body);
+    assertEquals(enrollment.status, 400);
+    assertEquals(await enrollment.json(), { error: 'passkey_enrollment_required' });
     assertEquals(minted, false);
   } finally {
     globalThis.fetch=originalFetch;

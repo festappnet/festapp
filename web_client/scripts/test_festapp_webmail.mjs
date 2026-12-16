@@ -510,7 +510,11 @@ try {
     const failures = [];
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+    try {
+      await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+    } catch (error) {
+      throw new Error(`The initial mail login did not render: ${failures.join('; ') || 'no browser exception'}`, { cause: error });
+    }
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.reload();
@@ -1709,6 +1713,33 @@ async function assertWebmailOrigins(browser) {
   deniedPassword = false;
   requiresMfa = false;
   await direct.close();
+
+  const enrollment = await browser.newPage({ colorScheme: 'light' });
+  let enrollmentChecks = 0;
+  let protectedRequests = 0;
+  await enrollment.route('**/rest/v1/rpc/get_account_assurance_v1', route => {
+    enrollmentChecks++;
+    assert.equal(route.request().postDataJSON().p_organization, 8);
+    return route.fulfill({ json: 'passkey_enrollment_required' });
+  });
+  enrollment.on('request', request => {
+    if (new URL(request.url()).pathname === '/rest/v1/rpc/webmail') protectedRequests++;
+  });
+  await enrollment.goto(loopback(server));
+  await enrollment.getByLabel('E-mail').fill('tester@example.org');
+  await enrollment.getByLabel('Heslo').fill('example-password');
+  await enrollment.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+  await enrollment.getByRole('heading', { name: 'Vytvořte si přístupový klíč.' }).waitFor();
+  const destination = enrollment.getByRole('link', { name: 'Otevřít přihlašovací stránku' });
+  assert.equal(await destination.getAttribute('href'), loopback(festappSource) + '/login');
+  assert.equal(await destination.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await enrollment.getByRole('button', { name: 'Vytvořit přístupový klíč' }).count(), 0);
+  assert.equal(enrollmentChecks, 1);
+  assert.equal(protectedRequests, 0);
+  await enrollment.getByRole('button', { name: 'Odhlásit se', exact: true }).click();
+  await enrollment.getByRole('dialog', { name: 'Přihlášení' }).waitFor();
+  await enrollment.close();
+
   const google = await browser.newPage({ colorScheme: 'light' });
   await google.goto(loopback(server));
   await google.getByRole('button', { name: 'Přihlásit se přes Google', exact: true }).click();

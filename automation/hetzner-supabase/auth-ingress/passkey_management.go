@@ -35,7 +35,7 @@ func (store *channelStore) managePasskeys(w http.ResponseWriter, r *http.Request
 		authError(w, http.StatusBadRequest, "invalid_passkey_management")
 		return
 	}
-	actor := store.registrationActor(w, r, nil, false)
+	actor := store.registrationActor(w, r, nil, false, "")
 	if actor == nil {
 		return
 	}

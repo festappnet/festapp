@@ -104,7 +104,7 @@ export class SessionOwner {
             check(data.user.id === expectedUser, 'AUTHENTICATION_REQUIRED');
         const assurance = await client.rpc('get_account_assurance_v1');
         upstream(assurance.error);
-        check(!['mfa_required', 'proof_required'].includes(assurance.data), 'MFA_REQUIRED');
+        check(!['mfa_required', 'proof_required', 'passkey_required', 'passkey_enrollment_required'].includes(assurance.data), 'MFA_REQUIRED');
         check(assurance.data !== 'invalid_session', 'AUTHENTICATION_REQUIRED');
         check(assurance.data !== 'account_recovery', 'FORBIDDEN');
         check(assurance.data === 'allowed', 'UPSTREAM_CONTRACT_FAILURE');

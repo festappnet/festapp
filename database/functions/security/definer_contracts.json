@@ -3904,6 +3904,14 @@
     "ebb878993c6c9b1bc1dcbeaa913960b61dd15299499a345a16379e1930500179": {
       "signature": "public.apply_cancellation_policy_backfill(bigint,uuid,integer,date,text,text)",
       "source": "database/functions/cancellation_settlement/backfill.sql"
+    },
+    "f1d880b76ab2d422ecbbbfa9cd8e2bf516b094200f6e96cf7348a16aea882e15": {
+      "signature": "public.get_passkey_registration_actor_v1(bigint)",
+      "source": "database/functions/user_permissions/session_assurance.sql"
+    },
+    "97151bea7d4c5731354d8655e98bd6245485b4d6776a2e391aa0a5fbda31cbb0": {
+      "signature": "public.manage_account_passkey_assignment_v1(bigint,uuid[],boolean,text,boolean)",
+      "source": "database/functions/user_permissions/account_passkey_assignments.sql"
     }
   }
 }

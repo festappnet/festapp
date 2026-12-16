@@ -415,8 +415,21 @@ for(const endpointId of ['global-api','regional-api'])test(`first-party API cons
  assert.equal((await broker('prepare',{accessToken:supabaseToken,access})).status,403,'old UI cannot silently consent to a new API target');
  assert.equal((await broker('prepare',{accessToken:supabaseToken,access:{...access,apiReview:{version:1,resource:f.config.resource,dataProfile:'operator'}}})).status,403);
  assert.equal(f.storage.values('Delegation').length,0);
- response=await broker('prepare',{accessToken:supabaseToken,access:{...access,apiReview:{...info.api,version:1}}});assert.equal(response.status,200,await response.clone().text());const prepared=await response.json();
- response=await broker('complete',{lease:prepared.lease,session:{access_token:supabaseToken,refresh_token:'independent-api-broker-refresh'}});assert.equal(response.status,200);const {resumeUrl}=await response.json();
+ const sourceSession=randomUUID(), reviewed={...access,apiReview:{...info.api,version:1}};
+ const prepare=async()=>{
+  const result=await broker('prepare',{accessToken:supabaseToken,access:reviewed,sourceSession});
+  assert.equal(result.status,200,await result.clone().text());
+  return (await result.json()).lease;
+ };
+ const cancelled=await prepare();
+ assert.equal((await broker('check',{lease:cancelled,sourceSession:randomUUID()})).status,403);
+ assert.equal((await broker('abandonPasskey',{lease:cancelled,sourceSession})).status,200);
+ assert.equal((await broker('check',{lease:cancelled,sourceSession})).status,403);
+ const rejected=await prepare();
+ assert.notEqual((await broker('complete',{lease:rejected,sourceSession,session:{}})).status,200);
+ const lease=await prepare();
+ assert.equal((await broker('complete',{lease,sourceSession:randomUUID(),session:{}})).status,403);
+ response=await broker('complete',{lease,sourceSession,session:{access_token:supabaseToken,refresh_token:'independent-api-broker-refresh'}});assert.equal(response.status,200);const {resumeUrl}=await response.json();
  response=await f.browser(resumeUrl);let target=response.headers.get('location');
  for(let i=0;i<8&&!new URL(target,f.issuer).pathname.startsWith('/callback');i++){response=await f.browser(target);target=response.headers.get('location');}
  const code=new URL(target,f.issuer).searchParams.get('code');assert(code);
@@ -707,3 +720,43 @@ test('participant and feedback exports require the matching personal data permis
     assert.equal((await apiRequest(f, approved.tokens, 'exports.feedback', { occasionId: 7, columns: ['note'] })).status, 422);
     assert.deepEqual(exports.at(-1), ['email']);
 });
+
+for (const decision of ['passkey_required', 'passkey_enrollment_required']) {
+    test(`HTTP and MCP agree before operation execution for ${decision}`, async t => {
+        const {Client, StreamableHTTPClientTransport} = await import('@modelcontextprotocol/client');
+        const {publicCatalog} = await import('../src/remote/api-contract.mjs');
+        const scopes = [READ_SCOPE, 'festapp:products:read'];
+        const op = publicCatalog().find(entry => entry.id === 'products.list');
+        let assurance = 'allowed';
+        const f = await setup(t, {
+            fetchImpl(url) {
+                if (url.pathname.endsWith('/get_account_assurance_v1')) return reply(assurance);
+                if (url.pathname.endsWith('/get_product_catalog_page')) {
+                    return reply({occasionId: 7, nextCursor: null, catalog: {
+                        products: [], product_inventory_contexts: [], forms: [], product_types: [], inventory_contexts: [],
+                    }});
+                }
+            },
+        });
+        const api = await connect(f, {scope: scopes.join(' '), occasionIds: [7]});
+        f.clearBrowserCookies();
+        const mcp = await connect(f, {clientId: 'chatgpt-fixture', resources: [f.config.resource],
+            scope: scopes.join(' '), occasionIds: [7]});
+        const sdk = new Client({name: 'assurance-parity', version: '1'});
+        t.after(() => sdk.close());
+        await sdk.connect(new StreamableHTTPClientTransport(new URL(f.config.resource), {
+            requestInit: {headers: {authorization: 'Bearer ' + mcp.tokens.access_token}},
+        }));
+        const request = {occasionId: 7};
+        assert.equal((await apiRequest(f, api.tokens, op.id, request)).status, 200);
+        assert.equal((await sdk.callTool({name: op.name, arguments: request})).structuredContent.ok, true);
+        assurance = decision;
+        const before = f.calls.length;
+        const response = await apiRequest(f, api.tokens, op.id, request);
+        const tool = await sdk.callTool({name: op.name, arguments: request});
+        assert.equal(response.status, 401);
+        assert.equal((await response.json()).code, 'MFA_REQUIRED');
+        assert.equal(tool.structuredContent.error.code, 'MFA_REQUIRED');
+        assert(!f.calls.slice(before).some(call => call.url.pathname.endsWith('/get_product_catalog_page')), 'Denied call reached product data');
+    });
+}
