@@ -1790,7 +1790,7 @@ async function assertWebmailOrigins(browser) {
   const account = passkey.getByLabel('Účet', { exact: true });
   await account.click();
   const appearance = passkey.getByRole('group', { name: 'Vzhled pošty', exact: true });
-  assert.equal(await appearance.getByRole('radio', { name: 'Podle systému', exact: true }).isChecked(), true);
+  assert.equal(await appearance.getByRole('radio', { name: 'Automaticky', exact: true }).isChecked(), true);
   await appearance.getByText('Tmavý', { exact: true }).click();
   await passkey.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === 'dark');
   await passkey.reload();
@@ -2098,7 +2098,7 @@ async function assertWebmailOrigins(browser) {
   }
   await embedded.getByLabel('Účet', { exact: true }).click();
   const mobileAppearance = embedded.getByRole('group', { name: 'Vzhled pošty', exact: true });
-  assert.equal(await mobileAppearance.getByRole('radio', { name: 'Podle systému', exact: true }).isChecked(), true);
+  assert.equal(await mobileAppearance.getByRole('radio', { name: 'Automaticky', exact: true }).isChecked(), true);
   await mobileAppearance.getByText('Tmavý', { exact: true }).click();
   await embedded.reload();
   await embedded.getByRole('button', { name: 'Schránka', exact: true }).waitFor();
