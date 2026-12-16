@@ -291,6 +291,12 @@ The Flutter editor may additionally overlay its permission-checked occasion
 product examples; MCP deliberately uses frozen synthetic facts. Shared cases
 cover languages, currency/payment states, substitution and inherited wrappers.
 
+Cancellation authoring opens with a plain confirmation. The financial examples
+use the catalog products and their currency when available. The settlement card
+appears at the authored `{{cancellationSettlement}}` slot. When a custom template
+omits it, the shared renderer supplies the cancellation scope, balance and next
+steps. Actual order previews and delivery read the canonical settlement snapshot.
+
 The three old public mutation signatures remain for already released clients.
 They contain the same existing domain persistence used by the new commands,
 not another business engine. Remove their public grants only after all supported

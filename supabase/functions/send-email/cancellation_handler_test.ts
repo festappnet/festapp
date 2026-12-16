@@ -7,7 +7,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
   let handler: ((request:Request)=>Promise<Response>) | undefined;
   const queued: Record<string,unknown>[]=[];
   let editor=true, state="accepted";
-  let scenario = "pay", wrapperAvailable = true, inlineQr = true;
+  let scenario = "pay", wrapperAvailable = true, inlineQr = true, detailedSettlement = true;
   const unexpected: string[] = [];
   const json=(data:unknown)=>Response.json(data);
   globalThis.fetch=async(input,init)=>{
@@ -25,6 +25,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
         emailRecipient:scenario==="missing"?null:"buyer@example.invalid",
         emailSnapshot:{revision:1,full:true,ticketCount:1,balance:scenario==="zero"?0:500,
           fee:scenario==="zero"?0:500,paid:0,returned:0,pending:0,directionBlocked:false,
+          band:{method:"fixed",value:500,currency:"CZK",per:"order"},
           invoiceReview:scenario==="invoice",currency:"CZK",originalCurrency:"EUR",originalPrice:40,
           dueOn:"2026-12-29",payment:scenario==="pay"?{amount:20,currency:"EUR",
             account:"CZ6508000000192000145399",creditor:"Klub"}:null}});
@@ -32,7 +33,8 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
     if (url.pathname.endsWith("/get_email_template_and_wrapper")) {
       assertEquals(args,{p_code:"TICKET_ORDER_STORNO",p_context:{organization:1,unit:2,occasion:12}});
       return json({template:{id:7,subject:"Storno {{orderSymbol}}",
-        html:"<p>Text pořadatele</p>{{orderCommunication}}{{cancellationSettlement}}{{order_overview_button}}"},
+        html:"<p>Text pořadatele</p>{{orderCommunication}}" +
+          (detailedSettlement ? "{{cancellationSettlement}}" : "") + "{{order_overview_button}}"},
         wrapper:wrapperAvailable?{html:'<section><img src="https://img.festapp.net/images/klub.webp">{{content}}<p>Patička</p></section>'}:null});
     }
     if(url.pathname.endsWith("/get_order_details_for_email")) return json({code:200,data:{
@@ -93,6 +95,14 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       assertEquals(message.attachments,undefined);
     }
     scenario="pay";
+    detailedSettlement=false;
+    const customPreview=await (await handler(preview())).json();
+    assertEquals(customPreview.html.includes("Vyúčtování storna"),false);
+    assertStringIncludes(customPreview.html,"Text pořadatele");
+    assertStringIncludes(customPreview.html,"500 CZK");
+    assertStringIncludes(customPreview.html,"20 EUR");
+    assertEquals(customPreview.inlineImages.length,1);
+    detailedSettlement=true;
     inlineQr=false;
     const attachmentPreview=await (await handler(preview())).json();
     assertEquals(attachmentPreview.inlineImages, []);
