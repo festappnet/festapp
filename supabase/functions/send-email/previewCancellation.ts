@@ -53,10 +53,10 @@ export async function previewCancellation(
   const message = await renderOrderEmail(
     { ...rendered.context, recipient, code: "TICKET_ORDER_STORNO" },
     rendered,
-    undefined,
+    rendered.formData,
     rendered.hasOverview ? "https://preview.invalid/order" : null,
     [],
-    undefined,
+    rendered.lang,
     async (code, context) => {
       const resolved = await getEmailTemplateAndWrapper(code, context);
       wrapper = resolved?.wrapper?.html ?? null;
@@ -69,6 +69,10 @@ export async function previewCancellation(
     subject: message.subject,
     html: message.html,
     wrapper,
+    inlineImages: message.attachments.filter((part) => part.disposition === "INLINE")
+      .map(({ contentId, content }) => ({ contentId, content })),
     pendingReference: draft.emailSnapshot.payment != null,
+    pendingInvoice: draft.emailSnapshot.payment != null &&
+      (draft.prepareInvoice === true || draft.invoiceWaitsForAccounting === true),
   }, { headers });
 }

@@ -555,6 +555,8 @@
     "placeName": "Miejsce wydarzenia",
     "placeNameHelp": "Opcjonalne. Nazwa obiektu lub adres. Pojawi się na bilecie po dodaniu do szablonu.",
     "configure": "Skonfiguruj",
+    "confirmEnableFeature": "Czy włączyć funkcję „{}” dla tego wydarzenia?",
+    "confirmDisableFeature": "Czy wyłączyć funkcję „{}” dla tego wydarzenia?",
     "enabled": "Włączona",
     "disabled": "Wyłączona",
     "featureEnabled": "Funkcja włączona",

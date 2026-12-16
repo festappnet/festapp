@@ -15,7 +15,6 @@ import 'package:fstapp/components/email_delivery/email_delivery_status_help.dart
 
 import 'package:material_ui/material_ui.dart';
 import 'package:file_saver/file_saver.dart';
-import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'package:fstapp/services/launch_url_service.dart';
 import 'package:fstapp/services/utilities_all.dart';
@@ -91,6 +90,7 @@ class OrderDetailView extends StatefulWidget {
     required this.onClose,
     this.onEscape,
     required this.onChanged,
+    this.onCancelled,
     this.onPrevious,
     this.onNext,
     this.outsideFilter = false,
@@ -109,6 +109,7 @@ class OrderDetailView extends StatefulWidget {
   final bool outsideFilter;
   final int formCount;
   final Future<void> Function() onChanged;
+  final Future<void> Function(int)? onCancelled;
   final VoidCallback? onPrevious, onNext;
   final String? messageId;
   final int? ticketId;
@@ -212,11 +213,20 @@ class _OrderDetailViewState extends State<OrderDetailView>
 
   OrderDetailController get c => widget.controller;
   OrderAdminDetail get d => c.detail!;
-  Future<void> _refresh() async {
-    final ok = await c.load();
-    if (mounted) setState(() => _revision++);
+  Future<void> _refresh({bool afterCancellation = false}) async {
+    final detail = c;
+    final ok = await detail.load();
+    if (!mounted || !identical(c, detail)) return;
+    setState(() => _revision++);
     try {
-      await widget.onChanged();
+      final onCancelled = widget.onCancelled;
+      if (afterCancellation &&
+          detail.detail?.model.state == OrderModel.stornoState &&
+          onCancelled != null) {
+        await onCancelled(detail.orderId);
+      } else {
+        await widget.onChanged();
+      }
     } catch (_) {
       /* persisted command remains confirmed */
     }
@@ -1189,7 +1199,9 @@ class _OrderDetailViewState extends State<OrderDetailView>
           }
         },
       );
-      if (changed && mounted && identical(c, detail)) await _refresh();
+      if (changed && mounted && identical(c, detail)) {
+        await _refresh(afterCancellation: true);
+      }
     } finally {
       _reviewingCancellation = false;
     }

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:auto_route/auto_route.dart';
 import 'package:festapp_core/forms.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +39,8 @@ class OccasionFeaturesSection extends StatefulWidget {
   final bool isEditingEnabled;
   final int occasionId;
   final int settingsSaveRevision;
+  final bool isSaving;
+  final Future<bool> Function(Feature, bool)? onSaveToggle;
   final Future<void> Function(TicketFeature)? onSaveTicket;
   final TicketLayoutService? ticketLayoutService;
   final OccasionFeaturesController controller;
@@ -54,6 +54,8 @@ class OccasionFeaturesSection extends StatefulWidget {
     required this.occasionId,
     required this.controller,
     this.settingsSaveRevision = 0,
+    this.isSaving = false,
+    this.onSaveToggle,
     this.onReveal,
     this.loadPaymentTimingForms = DbForms.getPaymentTimingForms,
     this.onSaveTicket,
@@ -71,6 +73,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   bool _newsletterAccessFailed = false;
   NewsletterCampaignOccasion? _newsletterCampaignOccasion;
   int _newsletterAccessRequest = 0;
+  bool _confirmingToggle = false;
 
   Feature? get _newsletterFeature => _supported
       .where((feature) => feature.code == FeatureConstants.newsletterCollection)
@@ -78,6 +81,9 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
 
   bool _canToggle(Feature feature) =>
       widget.isEditingEnabled &&
+      !widget.isSaving &&
+      !_confirmingToggle &&
+      widget.onSaveToggle != null &&
       feature.canBeDisabled &&
       (feature.code != FeatureConstants.newsletterCollection ||
           feature.isEnabled ||
@@ -340,6 +346,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
         oldWidget.settingsSaveRevision != widget.settingsSaveRevision;
     if (savedSettingsChanged) _readSavedNewsletterSettings();
     if (savedSettingsChanged ||
+        oldWidget.isSaving != widget.isSaving ||
         oldWidget.isEditingEnabled != widget.isEditingEnabled) {
       _refreshFeatureDialog();
     }
@@ -503,15 +510,48 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     _closing = false;
   }
 
-  void _toggle(Feature feature, bool value) {
+  Future<void> _toggle(Feature feature, bool value) async {
     if (!_canToggle(feature)) return;
-    widget.controller.saveFeature(feature.code);
-    setState(() {
-      feature.isEnabled = value;
-      _visited.add(feature.code);
-    });
-    _refreshDialog?.call(() {});
-    EditorDraftScope.changed(context);
+    setState(() => _confirmingToggle = true);
+    _refreshFeatureDialog();
+    try {
+      final title = FeatureMetadata.getTitle(feature.code);
+      final action = value ? CommonStrings.enable : CommonStrings.disable;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AppAlertDialog(
+          onClose: () => Navigator.pop(dialogContext, false),
+          content: Text(
+            OccasionSettingsStrings.confirmFeatureToggle(title, enabled: value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(CommonStrings.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      );
+      final saveToggle = widget.onSaveToggle;
+      if (!mounted ||
+          confirmed != true ||
+          !widget.isEditingEnabled ||
+          widget.isSaving ||
+          saveToggle == null) {
+        return;
+      }
+      final saved = await saveToggle(feature, value);
+      if (mounted && saved) _visited.add(feature.code);
+    } finally {
+      if (mounted) {
+        setState(() => _confirmingToggle = false);
+        _refreshFeatureDialog();
+      }
+    }
   }
 
   @override
@@ -542,6 +582,10 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (visible) ...[
+            Text(FeatureMetadata.getDescription(feature.code)),
+            const SizedBox(height: 8),
+          ],
           if (feature.canBeDisabled || !feature.isEnabled) ...[
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -595,134 +639,28 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       ),
     ),
   );
-  _FeatureTileExtent _measureTiles(double tileWidth) {
-    final theme = Theme.of(context).textTheme;
-    final inheritedStyle = DefaultTextStyle.of(context).style;
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    final locale = Localizations.localeOf(context);
-    // Container padding plus its border, matching the rendered tile below.
-    final contentWidth = math.max(1.0, tileWidth - 34);
-    Size measure(String text, TextStyle? style, double width) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: inheritedStyle.merge(style)),
-        textDirection: direction,
-        textScaler: scaler,
-        locale: locale,
-      )..layout(maxWidth: width);
-      final size = painter.size;
-      painter.dispose();
-      return size;
-    }
-
-    final actionNatural = measure(
-      OccasionSettingsStrings.configure,
-      theme.labelLarge,
-      double.infinity,
-    );
-    final actionWidth = math.min(
-      contentWidth,
-      math.max(64.0, actionNatural.width.ceilToDouble() + 24),
-    );
-    final actionHeight = math.max(
-      48.0,
-      measure(
-            OccasionSettingsStrings.configure,
-            theme.labelLarge,
-            math.max(1.0, actionWidth - 24),
-          ).height.ceilToDouble() +
-          16,
-    );
-    final statuses = [
-      OccasionSettingsStrings.enabled,
-      OccasionSettingsStrings.disabled,
-    ];
-    final statusWidth = statuses
-        .map((text) => measure(text, theme.labelMedium, double.infinity).width)
-        .reduce(math.max);
-    final stacked = statusWidth + 68 + 12 + actionWidth > contentWidth;
-    final statusHeight = statuses
-        .map(
-          (text) => measure(
-            text,
-            theme.labelMedium,
-            stacked ? contentWidth - 68 : contentWidth - actionWidth - 80,
-          ).height,
-        )
-        .reduce(math.max);
-    final footerHeight = stacked
-        ? math.max(48.0, statusHeight) + 8 + actionHeight
-        : math.max(math.max(48.0, statusHeight), actionHeight);
-    var bodyHeight = 0.0;
-    // Measure the entire supported catalog, not only the current search/group.
-    // A toggle or search therefore never changes the common tile extent.
-    for (final feature in _supported) {
-      final title = measure(
-        FeatureMetadata.getTitle(feature.code),
-        theme.titleMedium,
-        contentWidth,
-      );
-      final description = measure(
-        FeatureMetadata.getDescription(feature.code),
-        theme.bodyMedium,
-        contentWidth,
-      );
-      bodyHeight = math.max(bodyHeight, title.height + 8 + description.height);
-    }
-    return _FeatureTileExtent(
-      height: (34 + bodyHeight + 16 + footerHeight).ceilToDouble() + 2,
-      footerHeight: footerHeight.ceilToDouble(),
-      actionWidth: actionWidth,
-      actionHeight: actionHeight,
-      stackedFooter: stacked,
-    );
-  }
-
-  Widget _tile(Feature feature, _FeatureTileExtent extent) {
+  Widget _tile(Feature feature) {
     final selected = _selected == feature.code;
     final colors = Theme.of(context).colorScheme;
-    final status = Row(
-      children: [
-        Semantics(
-          container: true,
-          label: FeatureMetadata.getTitle(feature.code),
-          child: Switch(
-            key: ValueKey('toggle-${feature.code}'),
-            value: feature.isEnabled,
-            onChanged: _canToggle(feature)
-                ? (value) => _toggle(feature, value)
-                : null,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            feature.isEnabled
-                ? OccasionSettingsStrings.enabled
-                : OccasionSettingsStrings.disabled,
-            style: Theme.of(context).textTheme.labelMedium,
-          ),
-        ),
-      ],
+    final description = FeatureMetadata.getDescription(feature.code);
+    final toggle = Semantics(
+      container: true,
+      label: FeatureMetadata.getTitle(feature.code),
+      child: Switch(
+        key: ValueKey('toggle-${feature.code}'),
+        value: feature.isEnabled,
+        onChanged: _canToggle(feature)
+            ? (value) => _toggle(feature, value)
+            : null,
+      ),
     );
-    final action = SizedBox(
-      width: extent.actionWidth,
-      height: extent.actionHeight,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          minimumSize: const Size(64, 48),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-          textStyle: Theme.of(context).textTheme.labelLarge,
-        ),
-        focusNode: _buttons[feature.code],
-        key: ValueKey('configure-${feature.code}'),
-        onPressed: () => _select(feature),
-        child: Text(
-          OccasionSettingsStrings.configure,
-          textAlign: TextAlign.center,
-        ),
+    final action = TextButton(
+      focusNode: _buttons[feature.code],
+      key: ValueKey('configure-${feature.code}'),
+      onPressed: () => _select(feature),
+      child: Text(
+        OccasionSettingsStrings.configure,
+        textAlign: TextAlign.center,
       ),
     );
     return Material(
@@ -746,8 +684,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
           borderRadius: BorderRadius.circular(12),
           child: Container(
             key: ValueKey('feature-tile-${feature.code}'),
-            height: extent.height,
-            padding: const EdgeInsets.all(17),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -755,35 +692,26 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
                   FeatureMetadata.getTitle(feature.code),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  FeatureMetadata.getDescription(feature.code),
-                  style: Theme.of(context).textTheme.bodyMedium,
+                const SizedBox(height: 4),
+                Tooltip(
+                  message: description,
+                  child: Text(
+                    description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 4),
                 const Spacer(),
                 SizedBox(
                   width: double.infinity,
-                  height: extent.footerHeight,
-                  child: extent.stackedFooter
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            status,
-                            const Spacer(),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: action,
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(child: status),
-                            const SizedBox(width: 12),
-                            action,
-                          ],
-                        ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [toggle, action],
+                  ),
                 ),
               ],
             ),
@@ -820,8 +748,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
                 : constraints.maxWidth / textScale >= 600
                 ? 2
                 : 1);
-      final tileWidth = (constraints.maxWidth - 12 * (columns - 1)) / columns;
-      final tileExtent = _measureTiles(tileWidth);
       final children = <Widget>[
         TextField(
           controller: _search,
@@ -839,7 +765,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 12),
       ];
       for (final enabled in [true, false]) {
         final group = projection.where((f) => f.isEnabled == enabled).toList();
@@ -860,18 +786,20 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
           children.add(
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var cell = 0; cell < columns; cell++) ...[
-                    if (cell > 0) const SizedBox(width: 12),
-                    Expanded(
-                      child: cell < row.length
-                          ? _tile(row[cell], tileExtent)
-                          : const SizedBox.shrink(),
-                    ),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var cell = 0; cell < columns; cell++) ...[
+                      if (cell > 0) const SizedBox(width: 12),
+                      Expanded(
+                        child: cell < row.length
+                            ? _tile(row[cell])
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           );
@@ -893,17 +821,4 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       );
     },
   );
-}
-
-/// One measured geometry shared by every tile, including both feature groups.
-class _FeatureTileExtent {
-  final double height, footerHeight, actionWidth, actionHeight;
-  final bool stackedFooter;
-  const _FeatureTileExtent({
-    required this.height,
-    required this.footerHeight,
-    required this.actionWidth,
-    required this.actionHeight,
-    required this.stackedFooter,
-  });
 }

@@ -8,7 +8,6 @@ import { authorizeRequest, AuthError } from "../_shared/auth.ts";
 import {
   aggregateMetaSurchargeSums,
   extractMetaSurcharge,
-  formatSignedMetaSurcharge,
   MetaSurchargeAmount,
 } from "../_shared/metaSurcharge.ts";
 import { Buffer } from "node:buffer";
@@ -49,7 +48,8 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
 
-  const page = pdfDoc.addPage(PageSizes.A4);
+  let page = pdfDoc.addPage(PageSizes.A4);
+  const firstPage = page;
   const { width, height } = page.getSize();
 
   let font: PDFFont, boldFont: PDFFont;
@@ -263,79 +263,96 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
 
   let leftY = y;
 
-  const headerLabelY = leftY - smallFontSize - 1;
   const tableHeaderHeight = smallFontSize + spaceBelowLabel + 4;
   const colPriceX = margin + colDescW;
   const colCountX = colPriceX + colPrice1W;
   const colTotalX = colCountX + colNumPersW;
-  page.drawRectangle({
-    x: margin, y: leftY - tableHeaderHeight, width: calculationTableWidth,
-    height: tableHeaderHeight, color: headerFill,
-  });
-  drawLabel("Položka", margin + fieldTextPadding, headerLabelY);
-  drawLabel("Za osobu", colPriceX + fieldTextPadding, headerLabelY);
-  drawLabel("Osob", colCountX + fieldTextPadding, headerLabelY);
-  drawLabel(data.calculation.discount ? "Před slevou" : "Cena", colTotalX + fieldTextPadding, headerLabelY);
+  const columnEdges = [margin, colPriceX, colCountX, colTotalX, margin + calculationTableWidth];
+  const signatureLineY = margin + 30;
+  const termsLineHeight = smallFontSize + 2.5;
+  const termsLines = wrapText(data.termsClause || '', font, smallFontSize, contentWidth - 10);
+  const termsBlockTopY = signatureLineY + 15 + termsLines.length * termsLineHeight;
+  const paymentClauseLines = wrapText(data.paymentClause || '', font, smallFontSize, contentWidth);
+  const bodyBottom = termsBlockTopY + 24 + paymentClauseLines.length * (smallFontSize + 2);
 
-  leftY -= tableHeaderHeight;
+  function drawCalculationHeader(top: number) {
+    const baseline = top - smallFontSize - 1;
+    page.drawRectangle({
+      x: margin, y: top - tableHeaderHeight, width: calculationTableWidth,
+      height: tableHeaderHeight, color: headerFill,
+    });
+    drawLabel("Položka", margin + fieldTextPadding, baseline);
+    drawLabel("Za osobu", colPriceX + fieldTextPadding, baseline);
+    drawLabel("Osob", colCountX + fieldTextPadding, baseline);
+    drawLabel(data.calculation.discount ? "Před slevou" : "Cena", colTotalX + fieldTextPadding, baseline);
+    return top - tableHeaderHeight;
+  }
 
-  (data.calculation.items || []).forEach((item: any) => {
-    const pricePerPersonText = formatDisplayNumber((item.pricePerPerson ?? 0), 'cs-CZ') + ` ${item.currency || 'Kč'}`;
-
-    // Wrap any meta surcharge sub-line and compute how much extra height the row needs.
-    // The cell rectangles are drawn at rowHeight (not just fieldHeight) so the main item
-    // text and the meta surcharge text sit inside the same bordered row — reads as one
-    // logical entry rather than overflowing into the gap below.
-    const metaLineHeight = smallFontSize + 2;
-    const metaTopPadding = 3;
-    const metaBottomPadding = 4;
-    const metaLines: string[] = item.metaSurcharge
-      ? wrapText(item.metaSurcharge, font, smallFontSize, calculationTableWidth - 12)
-      : [];
-    const metaExtraHeight = metaLines.length > 0
-      ? metaTopPadding + metaLines.length * metaLineHeight + metaBottomPadding
-      : 0;
-    const rowHeight = fieldHeight + metaExtraHeight;
-
-    const cells: Array<{ x: number; w: number; text: string; align: 'left' | 'center' | 'right' }> = [];
-    let cx = margin;
-    cells.push({ x: cx, w: colDescW,      text: item.description || '', align: 'left'   }); cx += colDescW;
-    cells.push({ x: cx, w: colPrice1W,    text: pricePerPersonText,     align: 'right'  }); cx += colPrice1W;
-    cells.push({ x: cx, w: colNumPersW,   text: '1',                    align: 'center' }); cx += colNumPersW;
-    cells.push({ x: cx, w: colTotalItemW, text: pricePerPersonText,     align: 'right'  });
-
-    for (const cell of cells) {
+  function drawCalculationRow(
+    top: number, rowHeight: number, labels: string[], amount: string, count: string,
+    fontSize: number, surcharge = false,
+  ) {
+    const color = surcharge ? colorPrimaryBlue : colorDataText;
+    for (let i = 0; i < columnEdges.length - 1; i++) {
       page.drawRectangle({
-        x: cell.x, y: leftY - rowHeight, width: cell.w, height: rowHeight,
+        x: columnEdges[i], y: top - rowHeight, width: columnEdges[i + 1] - columnEdges[i],
+        height: rowHeight, color: surcharge ? fieldFill : undefined,
         borderColor: fieldBorderColor, borderWidth: lineThickness,
       });
-      const tw = font.widthOfTextAtSize(cell.text, dataFontSize);
-      let tx = cell.x + fieldTextPadding;
-      if (cell.align === 'center') tx = cell.x + (cell.w - tw) / 2;
-      else if (cell.align === 'right') tx = cell.x + cell.w - tw - fieldTextPadding;
-      // Main text sits in the TOP fieldHeight band of the (possibly taller) cell.
-      const ty = getTextBaselineInField(leftY, fieldHeight, dataFontSize);
-      page.drawText(cell.text, { x: tx, y: ty, font, size: dataFontSize, color: colorDataText });
     }
+    const labelLineHeight = fontSize + 2;
+    labels.forEach((line, index) => {
+      const rowCenter = getTextBaselineInField(top, rowHeight, fontSize);
+      const baseline = rowCenter + ((labels.length - 1) / 2 - index) * labelLineHeight;
+      drawLabel(line, margin + fieldTextPadding, baseline, font, fontSize, color);
+    });
+    const moneyWidth = font.widthOfTextAtSize(amount, fontSize);
+    const moneySize = moneyWidth > 0
+      ? Math.min(fontSize, fontSize * (colPrice1W - 2 * fieldTextPadding) / moneyWidth)
+      : fontSize;
+    const valueWidth = font.widthOfTextAtSize(amount, moneySize);
+    const baseline = getTextBaselineInField(top, rowHeight, moneySize);
+    for (const right of [colCountX, margin + calculationTableWidth]) {
+      drawLabel(amount, right - fieldTextPadding - valueWidth, baseline, font, moneySize, color);
+    }
+    if (count) {
+      const countX = colCountX + (colNumPersW - font.widthOfTextAtSize(count, fontSize)) / 2;
+      drawLabel(count, countX, getTextBaselineInField(top, rowHeight, fontSize), font, fontSize, color);
+    }
+  }
 
-    if (metaLines.length > 0) {
-      // First meta baseline: just below the main text band, offset by top padding.
-      // ~0.75 * fontSize approximates the ascender so visible top sits at the padding line.
-      let metaY = leftY - fieldHeight - metaTopPadding - smallFontSize * 0.75;
-      for (const line of metaLines) {
-        page.drawText(line, {
-          x: margin + 6,
-          y: metaY,
-          font,
-          size: smallFontSize,
-          color: colorLabelText,
-        });
-        metaY -= metaLineHeight;
+  leftY = drawCalculationHeader(leftY);
+  const itemLabelWidth = colDescW - 2 * fieldTextPadding;
+  for (const item of data.calculation.items) {
+    const priceText = `${formatDisplayNumber(item.pricePerPerson ?? 0, 'cs-CZ')} ${item.currency || 'Kč'}`;
+    const itemLines = wrapCellLabel(item.description || '', font, dataFontSize, itemLabelWidth);
+    const itemHeight = fieldHeight + Math.max(0, itemLines.length - 1) * (dataFontSize + 2);
+    const surchargeLines = item.metaSurcharge
+      ? wrapCellLabel(data.calculation.metaSurchargeLabel, font, smallFontSize, itemLabelWidth)
+      : [];
+    const surchargeHeight = surchargeLines.length
+      ? fieldHeight + (surchargeLines.length - 1) * (smallFontSize + 2)
+      : 0;
+
+    if (leftY - itemHeight - surchargeHeight < bodyBottom) {
+      if (pdfDoc.getPageCount() >= limits.pages || height - margin - 22 - tableHeaderHeight -
+          itemHeight - surchargeHeight < bodyBottom) {
+        throw new AuthError('Document output too large', 429);
       }
+      page = pdfDoc.addPage(PageSizes.A4);
+      drawLabel("Cena a platba (pokračování)", margin, height - margin, boldFont, sectionTitleFontSize, colorPrimaryBlue);
+      leftY = drawCalculationHeader(height - margin - 16);
     }
 
-    leftY -= (rowHeight + spaceBetweenRows * 0.6);
-  });
+    drawCalculationRow(leftY, itemHeight, itemLines, priceText, '1', dataFontSize);
+    leftY -= itemHeight;
+    if (surchargeHeight) {
+      drawCalculationRow(leftY, surchargeHeight, surchargeLines, item.metaSurcharge, '', smallFontSize, true);
+      leftY -= surchargeHeight;
+    }
+  }
+  const calculationLastPage = page;
+  page = firstPage;
 
   const paymentColumnGap = 34;
   const paymentPadding = 10;
@@ -350,7 +367,7 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
     x: paymentBlockX, y: rightY - tableHeaderHeight, width: paymentBlockWidth,
     height: tableHeaderHeight, color: headerFill,
   });
-  drawLabel("Platba", paymentContentX, headerLabelY);
+  drawLabel("Platba", paymentContentX, y - smallFontSize - 1);
   rightY -= tableHeaderHeight + 13;
 
   const paymentLineHeight = regularFontSize + 4;
@@ -405,24 +422,58 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   }
 
   rightY -= 8;
-  page.drawRectangle({
-    x: paymentBlockX, y: rightY - 8, width: paymentBlockWidth,
-    height: 25, color: colorPrimaryBlue,
+  const surchargeTotals: string[] = data.calculation.metaSurchargeTotals;
+  const totalLabel = surchargeTotals.length
+    ? data.calculation.paymentMethod === 'bank' ? "Celkem převodem" : "Celkem k úhradě"
+    : discount ? "Celkem po slevě" : "Celkem";
+  const totalRowHeight = 25;
+  const totalBlockTop = rightY + 17;
+  const summaryRows = surchargeTotals.map((amount) => {
+    const amountWidth = font.widthOfTextAtSize(amount, regularFontSize + 3);
+    const labelWidth = Math.max(36, paymentContentWidth - amountWidth - fieldTextPadding);
+    const labels = wrapCellLabel(data.calculation.metaSurchargeLabel, font, regularFontSize, labelWidth);
+    return { amount, labels, height: totalRowHeight + Math.max(0, labels.length - 1) * paymentLineHeight };
   });
-  const totalLabel = discount ? "Celkem po slevě" : "Celkem";
+
+  page.drawRectangle({
+    x: paymentBlockX, y: totalBlockTop - totalRowHeight, width: paymentBlockWidth,
+    height: totalRowHeight, color: colorPrimaryBlue,
+  });
   drawLabel(totalLabel, paymentContentX, rightY, font, regularFontSize, colorWhite);
   drawPaymentValue(data.calculation.totalPriceForDisplay || '', rightY, regularFontSize + 3, colorWhite);
+  rightY = totalBlockTop - totalRowHeight;
 
-  // The on-site surcharge is shown separately from the bank total.
-  rightY -= 8;
-  for (const line of data.calculation.metaSurchargeSumLines || []) {
-    rightY -= paymentLineHeight;
-    drawPaymentValue(line, rightY);
+  let paymentLastPage = firstPage;
+  for (const row of summaryRows) {
+    if (rightY - row.height < bodyBottom) {
+      if (pdfDoc.getPageCount() >= limits.pages || height - margin - row.height < bodyBottom) {
+        throw new AuthError('Document output too large', 429);
+      }
+      page = pdfDoc.addPage(PageSizes.A4);
+      paymentLastPage = page;
+      rightY = height - margin;
+    }
+    page.drawRectangle({
+      x: paymentBlockX, y: rightY - row.height, width: paymentBlockWidth,
+      height: row.height, color: colorPrimaryBlue,
+    });
+    page.drawLine({
+      start: { x: paymentContentX, y: rightY },
+      end: { x: paymentContentRight, y: rightY },
+      thickness: lineThickness, color: colorSeparatorLine,
+    });
+    row.labels.forEach((label, index) => {
+      drawLabel(label, paymentContentX, rightY - 17 - index * paymentLineHeight, font, regularFontSize, colorWhite);
+    });
+    drawPaymentValue(row.amount, rightY - 17, regularFontSize + 3, colorWhite);
+    rightY -= row.height;
   }
 
-  y = Math.min(leftY, rightY) - 20;
+  page = paymentLastPage === firstPage ? calculationLastPage : paymentLastPage;
+  y = (calculationLastPage === paymentLastPage
+    ? Math.min(leftY, rightY)
+    : page === paymentLastPage ? rightY : leftY) - 20;
 
-  const paymentClauseLines = wrapText(data.paymentClause || '', font, smallFontSize, contentWidth);
   paymentClauseLines.forEach(line => {
     const textWidth = font.widthOfTextAtSize(line, smallFontSize);
     page.drawText(line, { x: margin + (contentWidth - textWidth)/2, y: y, font: font, size: smallFontSize, color: colorLabelText});
@@ -430,18 +481,13 @@ async function generateAgreement(data: any, config: AgreementConfig, limits: Ret
   });
 
   const signatureLineWidth = (contentWidth - gap) / 2;
-  const signatureLineY = margin + 30;
   const signatureLabelBaselineY = signatureLineY - smallFontSize - 3;
 
-  const termsLineHeight = smallFontSize + 2.5;
-  const termsLines = wrapText(data.termsClause || '', font, smallFontSize, contentWidth - 10);
-  const termsBlockHeight = termsLines.length * termsLineHeight;
-  let termsBlockTopY = signatureLineY + 15 + termsBlockHeight; // Positioned relative to signature
-
-  for (const line of termsLines) {
-    page.drawText(line, { x: margin + 5, y: termsBlockTopY, font: font, size: smallFontSize, color: colorDataText });
-    termsBlockTopY -= termsLineHeight;
-  }
+  termsLines.forEach((line, index) => {
+    page.drawText(line, {
+      x: margin + 5, y: termsBlockTopY - index * termsLineHeight, font, size: smallFontSize, color: colorDataText,
+    });
+  });
 
   const podpisZakaznikaLabelText = "Podpis zákazníka";
   page.drawLine({ start: {x: margin, y: signatureLineY}, end: {x: margin + signatureLineWidth, y: signatureLineY}, thickness: lineThickness, color: colorSecondaryBlue });
@@ -491,6 +537,22 @@ function wrapText(text: string, currentFont: PDFFont, fontSize: number, maxWidth
   }
   lines.push(currentLine);
   return lines;
+}
+
+function wrapCellLabel(text: string, font: PDFFont, size: number, width: number): string[] {
+  const cleanText = text.trim().replace(/\s+/g, ' ');
+  const lines = wrapText(cleanText, font, size, width);
+  const maxLines = 2;
+  return lines.slice(0, maxLines).map((line, index) => {
+    const truncated = font.widthOfTextAtSize(line, size) > width
+      || (index === maxLines - 1 && lines.length > maxLines);
+    if (!truncated) return line;
+    const chars = Array.from(line);
+    while (chars.length && font.widthOfTextAtSize(chars.join('').trimEnd() + '…', size) > width) {
+      chars.pop();
+    }
+    return chars.join('').trimEnd() + '…';
+  });
 }
 
 // --- MAIN DENO SERVER ---
@@ -578,13 +640,10 @@ Deno.serve(async (req: Request) => {
 
     const depositFeatureRaw = occasion?.features?.find((f: any) => f.code === 'deposit');
     const depositFeature = depositFeatureRaw?.is_enabled ? depositFeatureRaw : null;
-    // Meta surcharge data only relevant in virtual mode. Real mode = payment-linked deposit; no per-item surcharge text.
     const isVirtualMode = depositFeature?.deposit_mode === 'virtual';
-    const metaSurchargeDescription = isVirtualMode &&
-            depositFeature?.meta_surcharge_description &&
-            String(depositFeature.meta_surcharge_description).trim().length > 0
-        ? String(depositFeature.meta_surcharge_description).trim()
-        : null;
+    const configuredSurchargeLabel = depositFeature?.meta_surcharge_description;
+    const metaSurchargeLabel = (typeof configuredSurchargeLabel === 'string' && configuredSurchargeLabel.trim())
+        || 'Doplatek na místě';
 
     // Flatten products across ALL tickets in the order so multi-person contracts list every item.
     // Tickets are 1-indexed in the contract label (e.g. "Lístek 1: ...").
@@ -595,7 +654,7 @@ Deno.serve(async (req: Request) => {
     );
 
     // Per-product meta surcharge amounts collected during the items.map below.
-    // Aggregated per currency and rendered as sub-lines under "Celkem:".
+    // Aggregate per currency for the payment summary.
     const metaSurchargeAmounts: MetaSurchargeAmount[] = [];
     // PDF uses raw 3-letter codes ("150 EUR") to match the organizer info section,
     // unlike the email which prefers Intl currency style ("150 €").
@@ -605,60 +664,18 @@ Deno.serve(async (req: Request) => {
     const calculationItems = flatProducts.map((p: any) => {
         const title = p.title || '';
         const typeTitle = p.type_title || '';
-        // Define the absolute maximum character length for the entire description field.
-        const MAX_LENGTH = 42;
-
-        // 1. Construct the ideal, full description string.
-        //    Multi-ticket orders prepend "Lístek N: " so each row is unambiguous.
         const ticketPrefix = multipleTickets ? `Lístek ${p._ticketIndex}: ` : '';
-        const fullDescription = typeTitle
+        const description = typeTitle
             ? `${ticketPrefix}${title} (${typeTitle})`
             : `${ticketPrefix}${title}`;
-
-        let finalDescription = fullDescription;
-
-        // 2. Check if the full description exceeds the maximum length.
-        if (fullDescription.length > MAX_LENGTH) {
-            const suffix = typeTitle ? ` (${typeTitle})` : '';
-            // Reserve space for the prefix when truncating.
-            const maxTitleLength = MAX_LENGTH - suffix.length - ticketPrefix.length;
-
-            // 3. Decide on the truncation strategy.
-            // If the suffix is too long and leaves no meaningful space for the title (e.g., < 5 chars),
-            // then we just truncate the entire combined string. This is our fallback.
-            if (maxTitleLength < 5) {
-                let raw = fullDescription.substring(0, MAX_LENGTH - 3);
-                // Trim trailing single characters (e.g. "Title A" -> "Title")
-                raw = raw.replace(/(\s\S)+$/, "").trim();
-                finalDescription = raw + '...';
-            } else {
-                // Otherwise, the "smart" approach: truncate the main title and append the full suffix.
-                // This preserves the (type_title) information completely.
-                let raw = title.substring(0, maxTitleLength - 3);
-                // Trim trailing single characters
-                raw = raw.replace(/(\s\S)+$/, "").trim();
-                finalDescription = `${ticketPrefix}${raw}...${suffix}`;
-            }
-        }
-
-        // Visual-only meta surcharge text shown under the item. Only renders in virtual
-        // mode — real mode uses payment-linked deposit so the per-item text is suppressed.
-        // The amount is also collected for the per-currency sum under "Celkem:".
-        let metaSurcharge: string | null = null;
-        const meta = extractMetaSurcharge(p, depositFeature?.deposit_mode);
-        if (meta) {
-            metaSurchargeAmounts.push(meta);
-            const amountText = formatSignedMetaSurcharge(meta.amount, meta.currency, pdfFormatAmount);
-            metaSurcharge = metaSurchargeDescription
-                ? `${amountText} — ${metaSurchargeDescription}`
-                : amountText;
-        }
+        const surcharge = extractMetaSurcharge(p, depositFeature?.deposit_mode);
+        if (surcharge) metaSurchargeAmounts.push(surcharge);
 
         return {
-            description: finalDescription,
+            description,
             pricePerPerson: (agreement_discount ? p.base_price : p.price) ?? p.price ?? 0,
             currency: p.currency_code || 'Kč',
-            metaSurcharge,
+            metaSurcharge: surcharge ? pdfFormatAmount(surcharge.amount, surcharge.currency) : null,
         };
     });
 
@@ -698,8 +715,8 @@ Deno.serve(async (req: Request) => {
         : 'N/A';
 
     // Format per-currency meta surcharge sums for the PDF.
-    const metaSurchargeSumLines = aggregateMetaSurchargeSums(metaSurchargeAmounts).map(
-        ({ currency, sum }) => formatSignedMetaSurcharge(sum, currency, pdfFormatAmount),
+    const metaSurchargeTotals = aggregateMetaSurchargeSums(metaSurchargeAmounts).map(
+        ({ currency, sum }) => pdfFormatAmount(sum, currency),
     );
 
     const calculationData = {
@@ -718,7 +735,9 @@ Deno.serve(async (req: Request) => {
         isDepositPayment,
         discount,
         totalPriceForDisplay: totalPriceDisplay,
-        metaSurchargeSumLines,
+        paymentMethod: payment_info?.payment_method || rpcOrder.payment_method,
+        metaSurchargeLabel,
+        metaSurchargeTotals,
     };
 
     const dataForPdf = {

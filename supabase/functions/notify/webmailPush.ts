@@ -1,4 +1,6 @@
+import { decodeHTMLStrict } from "npm:entities@8.1.0/decode";
 import { Parser } from "npm:htmlparser2@12.0.0";
+import { webmailPreviewText } from "../_shared/webmailPreviewText.ts";
 
 const minimumVersion = [0, 20, 729];
 // OneSignal reports Android's versionCode. Keep the canonical build for each
@@ -104,15 +106,6 @@ function htmlText(value: string) {
   return text.join("");
 }
 
-// Some senders put HTML character references in the text/plain alternative.
-// Decode them once before truncation, without interpreting literal tags or
-// consuming unterminated ampersands in prose and query strings.
-function plainText(value: string) {
-  if (!value.includes("&")) return value;
-  return htmlText(value.replace(/<|&(?!(?:#[0-9]{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});)/gi,
-    (char) => char === "<" ? "&lt;" : "&amp;"));
-}
-
 export type WebmailDelivery = {
   id: string;
   organization: number;
@@ -170,7 +163,7 @@ export async function buildWebmailPush(
   if (!ids.length) return null;
   const sender = preview(record.notification_sender, 80);
   const { body, forwardedSubject } = messageExcerpt(
-    plainText(record.notification_text?.trim() ?? "") || htmlText(record.notification_html ?? ""),
+    webmailPreviewText(record.notification_text, decodeHTMLStrict, () => htmlText(record.notification_html ?? "")),
   );
   const subject = cleanSubject(record.notification_subject) || forwardedSubject;
   const heading = sender || subject;

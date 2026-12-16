@@ -35,6 +35,8 @@ import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/database_tables/tb.dart';
 import 'package:fstapp/components/occasion/db_occasions.dart';
 import 'package:fstapp/data_services/rights_service.dart';
+import 'package:fstapp/components/features/feature.dart';
+import 'package:fstapp/components/features/feature_metadata.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/features/form_feature.dart';
@@ -286,6 +288,56 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
     });
   }
 
+  void _setSaving(bool saving) {
+    if (mounted) setState(() => _isSaving = saving);
+  }
+
+  Future<bool> _saveFeatureToggle(Feature feature, bool enabled) async {
+    final current = occasion;
+    if (_isSaving ||
+        current == null ||
+        current.id == null ||
+        current.link != occasionLink ||
+        !current.features.contains(feature) ||
+        !RightsService.canEditOccasion()) {
+      return false;
+    }
+
+    _setSaving(true);
+    try {
+      final patch = _featureDraft.togglePatch(feature.code, enabled);
+      final version = await widget.io.saveFeature(
+        current.id!,
+        current.aggregateVersion,
+        patch,
+      );
+      if (!mounted || !identical(current, occasion)) return false;
+      setState(() {
+        current.aggregateVersion = version;
+        feature.isEnabled = enabled;
+        _featureDraft.acceptToggle(feature.code, enabled);
+        _settingsSaveRevision++;
+      });
+      ToastHelper.Show(
+        context,
+        "${CommonStrings.saved}: ${FeatureMetadata.getTitle(feature.code)}",
+      );
+      final link = current.link!;
+      if (link == occasionLink) {
+        await ExceptionHandler.guardVoid(
+          context,
+          futureFunction: () => widget.io.refreshSaved(context, link, link),
+        );
+      }
+      return true;
+    } catch (error) {
+      if (mounted && identical(current, occasion)) _showSaveError(error);
+      return false;
+    } finally {
+      _setSaving(false);
+    }
+  }
+
   Future<void> _saveSettings() async {
     await ExceptionHandler.guardVoid(
       context,
@@ -295,6 +347,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
   }
 
   Future<void> _performHtmlSave() async {
+    if (_isSaving) return;
     // 1. Validate the form. If it's not valid, do nothing.
     final baseErrors = _formKey.currentState?.validateGranularly();
     final featureErrors = _featuresController.validateGranularly();
@@ -325,13 +378,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
 
     try {
       await runOccasionSaveAction(
-        setSaving: (isSaving) {
-          if (mounted) {
-            setState(() {
-              _isSaving = isSaving;
-            });
-          }
-        },
+        setSaving: _setSaving,
         action: () async {
           // 3. Save the form fields to update the local state variables.
           _formKey.currentState!.save();
@@ -456,30 +503,32 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
         }
         return;
       }
-      if (mounted) {
-        var message = error.toString();
-        for (final code in [
-          'CAPACITY_BELOW_COMMITTED',
-          'WAITLIST_HAS_ACTIVE_ENTRIES',
-          'BLUEPRINT_CONFLICT',
-        ]) {
-          if (message.contains(code)) {
-            message = WaitlistStrings.text(code);
-            break;
-          }
-        }
-        for (final code in ['ASSIGNMENTS_EXIST', 'MODE_CHANGED']) {
-          if (message.contains(code)) {
-            message = SeatingStrings.reason(code);
-            break;
-          }
-        }
-        if (message.contains('ROOM_FORM_SEX_FIELD_REQUIRED')) {
-          message = InventoryStrings.roomSetupFormFieldRequired;
-        }
-        ToastHelper.Show(context, message, severity: ToastSeverity.NotOk);
+      if (mounted) _showSaveError(error);
+    }
+  }
+
+  void _showSaveError(Object error) {
+    var message = error.toString();
+    for (final code in [
+      'CAPACITY_BELOW_COMMITTED',
+      'WAITLIST_HAS_ACTIVE_ENTRIES',
+      'BLUEPRINT_CONFLICT',
+    ]) {
+      if (message.contains(code)) {
+        message = WaitlistStrings.text(code);
+        break;
       }
     }
+    for (final code in ['ASSIGNMENTS_EXIST', 'MODE_CHANGED']) {
+      if (message.contains(code)) {
+        message = SeatingStrings.reason(code);
+        break;
+      }
+    }
+    if (message.contains('ROOM_FORM_SEX_FIELD_REQUIRED')) {
+      message = InventoryStrings.roomSetupFormFieldRequired;
+    }
+    ToastHelper.Show(context, message, severity: ToastSeverity.NotOk);
   }
 
   Future<void> _deleteOccasion() async {
@@ -901,9 +950,19 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                   isEditingEnabled: isEditingEnabled,
                   occasionId: occasion!.id!,
                   settingsSaveRevision: _settingsSaveRevision,
-                  onSaveTicket: (draft) => widget.saveTicketLayout != null
-                      ? widget.saveTicketLayout!(occasion!, draft)
-                      : TicketLayoutSaver().save(occasion!, draft),
+                  isSaving: _isSaving,
+                  onSaveToggle: _saveFeatureToggle,
+                  onSaveTicket: (draft) async {
+                    if (_isSaving)
+                      throw StateError(CommonStrings.unexpectedError);
+                    final current = occasion!;
+                    await runOccasionSaveAction(
+                      setSaving: _setSaving,
+                      action: () => widget.saveTicketLayout != null
+                          ? widget.saveTicketLayout!(current, draft)
+                          : TicketLayoutSaver().save(current, draft),
+                    );
+                  },
                 ),
                 deletion:
                     RightsService.hasCapability(
@@ -961,8 +1020,14 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
           enabled: !_isSaving && isEditingEnabled,
           onSave: _saveSettings,
           onDiscard: () async {
-            await _loadData();
-            if (mounted) _htmlSave.markSaved();
+            if (_isSaving) return;
+            await runOccasionSaveAction(
+              setSaving: _setSaving,
+              action: () async {
+                await _loadData();
+                if (mounted) _htmlSave.markSaved();
+              },
+            );
           },
         ),
       ),

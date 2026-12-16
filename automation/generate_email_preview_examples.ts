@@ -1,4 +1,4 @@
-import { cancellationOrderTemplateValues, cancellationSettlementEmail, type CancellationEmailSnapshot } from "../supabase/functions/_shared/cancellationSettlementEmail.ts";
+import { cancellationOrderTemplateValues, cancellationSettlementEmail, cancellationSettlementFallback, type CancellationEmailSnapshot } from "../supabase/functions/_shared/cancellationSettlementEmail.ts";
 import { waitlistEmailCopy, waitlistCountPhrase } from "../supabase/functions/_shared/waitlistEmailCopy.ts";
 import { emailVariableContract } from "../supabase/functions/_shared/emailVariables.ts";
 import { orderCommunication, orderTemplateValues } from "../supabase/functions/_shared/emailCommunication.ts";
@@ -6,7 +6,7 @@ import { communicationTones, type Tone } from "../supabase/functions/_shared/com
 import { saleOpeningSubstitutions } from '../supabase/functions/_shared/saleOpeningPresentation.ts';
 import { confirmationPaymentSubstitutions, providerPaymentSubstitutions, updateBalanceReasoning, paidPaymentSubstitutions, reminderBalanceReasoning } from "../supabase/functions/_shared/orderEmailPresentation.ts";
 import { generateFullOrder } from "../supabase/functions/_shared/orderOverview.ts";
-import { generateChangeOverview } from "../supabase/functions/_shared/changeOverview.ts";
+import { generateChangeOverview, orderChangeRow, orderChangeSection } from "../supabase/functions/_shared/changeOverview.ts";
 import { csTranslations } from "../supabase/functions/_shared/translations/translations.cs.ts";
 import { enTranslations } from "../supabase/functions/_shared/translations/translations.en.ts";
 import {
@@ -376,29 +376,24 @@ for (const locale of ['cs','en'] as const) {
 }
 for (const locale of ["cs", "en"] as const) {
   for (const tone of communicationTones) {
-    for (const [scenario, balance] of [
-      ["settlement-collection", 4250], ["settlement-refund", -125],
-      ["settlement-even", 0], ["settlement-confirmation", null],
+    // Illustrate full payment or a full refund. Only the displayed order total
+    // varies with the catalog. No client-side policy or exchange-rate simulation.
+    const total = 800;
+    for (const [scenario, balance, fee, paid] of [
+      ["settlement-confirmation", null, null, null],
+      ["settlement-collection", total, total, 0],
+      ["settlement-refund", -total, 0, total],
+      ["settlement-even", 0, total, total],
     ] as const) {
       const snapshot: CancellationEmailSnapshot = {
-        revision: 1, full: scenario !== "settlement-refund", ticketCount: 1, balance,
-        fee: balance == null ? null : balance < 0 ? 125 : 4250,
-        calculatedFee: balance == null ? null : balance < 0 ? 125 : 4250,
-        paid: balance == null ? null : balance < 0 ? 250 : balance === 0 ? 4250 : 0,
-        returned: 0, days: 3, band: { method: "percent", value: 50, from: 0, to: 7 },
+        revision: 1, full: true, ticketCount: 2, balance, fee, calculatedFee: fee, paid,
+        returned: 0, days: 3, band: fee === 0 ? { method: "zero" } : { method: "percent", value: 100 },
         currency: "CZK", pending: 0, directionBlocked: false, dueOn: "2027-01-15",
-        originalPrice: 8750, originalCurrency: "CZK",
-        showBreakdown: true, basis: "net",
-        calculationBasisAmount: balance === -125 ? 250 : 8500,
-        priceSummary: balance === -125 ? [{currency: "CZK", gross: 250, discount: 0, net: 250}]
-          : balance === 4250 ? [{currency: "EUR", gross: 350, discount: 10, net: 340}]
-          : [{currency: "CZK", gross: 8750, discount: 250, net: 8500}],
-        fx: balance === 4250 ? {rate: 25, units: 1, mode: "manual"} : null,
-        fxConversions: balance === 4250 ? [{fromCurrency: "EUR", fromAmount: 340, toCurrency: "CZK", toAmount: 8500}] : undefined,
-        collectionAmount: balance === 4250 ? 4250 : undefined,
-        collectionCurrency: balance === 4250 ? "CZK" : undefined,
-        payment: balance === 4250 ? {
-          amount: 4250, currency: "CZK", account: "CZ6508000000192000145399",
+        originalPrice: total, originalCurrency: "CZK",
+        showBreakdown: true, basis: "net", calculationBasisAmount: total,
+        priceSummary: [{currency: "CZK", gross: total, discount: 0, net: total}],
+        payment: balance === total ? {
+          amount: total, currency: "CZK", account: fixture.iban,
           creditor: locale === "cs" ? "Pořadatel ukázkové akce" : "Sample event organizer",
           variableSymbol: 2045, creditorReference: null,
         } : null,
@@ -408,9 +403,10 @@ for (const locale of ["cs", "en"] as const) {
         values: {
           ...cancellationOrderTemplateValues(fixture.occasionTitle, fixture.orderSymbol, tone, locale, snapshot),
           ...overviewEmailSubstitutions(fixture.overviewUrl, locale, []),
-          amount: formatCurrency(8750, "CZK"),
-          cancellationSettlement: cancellationSettlementEmail(snapshot, locale, tone),
+          amount: formatCurrency(total, "CZK"),
+          cancellationSettlement: cancellationSettlementEmail(snapshot, locale, tone, true),
         },
+        cancellationFallback: cancellationSettlementFallback(snapshot, locale, tone, true),
         requiredLinks: overviewRequiredLinks(fixture.overviewUrl, locale, []),
       });
     }
@@ -531,7 +527,29 @@ for (const record of records) {
         .replace(/0 CZK/g, "{{preview_zero_explanation}}"),
     ]),
   );
-  record.contextTemplates = contextualize(templates);
+  // The financial renderer prints ISO currency codes, unlike fullOrder.
+  // Bind whole amounts so 0 CZK cannot match the tail of a nonzero price.
+  const settlement = values.cancellationSettlement;
+  const settlementSlots = (html: string) => html.replace(/(?<!\d)(800|0) CZK/g,
+    (_, amount) => amount === "800" ? "{{preview_settlement_total}}" : "{{preview_zero_explanation}}");
+  const settlementTemplate = (count: number) => orderChangeSection(
+    record.locale === "cs" ? "Ukázka stornovaných položek" : "Sample cancelled items",
+    tickets.slice(0, count).map((_: unknown, i: number) =>
+      orderChangeRow(`{{preview_product_${i}_title}}`, `{{preview_price_${i}}}`)).join(""),
+  ) + settlementSlots(settlement);
+  if (settlement) {
+    Object.assign(record.contextDefaults as object, { preview_settlement_total: "800 CZK" });
+    // Preserve the financial greeting. The generic cancellation introduction
+    // would otherwise repeat the cancellation scope already in the notice.
+    templates.orderCommunication = values.orderCommunication;
+  }
+  record.contextTemplates = {
+    ...contextualize(templates),
+    ...(settlement ? {
+      cancellationSettlement: settlementTemplate(2),
+      cancellationFallback: settlementSlots(String(record.cancellationFallback)),
+    } : {}),
+  };
   const applicationFeatures = fixture.features.map((feature: any) => feature.code === "ticket"
     ? { ...feature, is_enabled: false } : feature);
   const singleChanges = structuredClone(changes);
@@ -550,7 +568,11 @@ for (const record of records) {
       applicationFeatures, record.locale as "cs" | "en", fixture.orderSymbol),
     changeOverview: zero || !values.changeOverview ? "" : generateChangeOverview(singleChanges, record.locale as "cs" | "en"),
   });
+  if (settlement) {
+    Object.assign(record.singleApplicationTemplates as object, { cancellationSettlement: settlementTemplate(1) });
+  }
   record.singleApplicationDefaults = {
+    ...(settlement ? { preview_settlement_total: "450 CZK" } : {}),
     preview_total: formatCurrency(zero ? 0 : 450),
     preview_total_number: zero ? "0" : "450",
     preview_remaining: formatCurrency(zero ? 0 : 150),
@@ -663,7 +685,7 @@ const rawReferenceHtml =
         r.templateCode === "waitlist_offer" ? values.offer_button : "",
       ].join("")
       : String(r.templateCode).startsWith("TICKET")
-      ? (values.balanceReasoning ?? "") + (values.fullOrder ?? "") +
+      ? (values.cancellationSettlement ?? "") + (values.balanceReasoning ?? "") + (values.fullOrder ?? "") +
         (r.templateCode === "TICKET_ORDER_UPDATE" ? values.changeOverview : "")
       : values.appLinks;
     // The reference document itself has no actionable links or remote images.
@@ -688,6 +710,7 @@ const scenariosDestination = new URL('supabase/functions/_shared/emailPreviewSce
 const runtimeScenarios = JSON.stringify({version:1, sourceDigest, records:records.map(r => ({
   templateCode:r.templateCode, scenario:r.scenario, locale:r.locale, tone:r.tone,
   values:r.values, richCodes:r.richCodes, requiredLinks:r.requiredLinks,
+  cancellationFallback:r.cancellationFallback,
 }))}) + '\n';
 if (Deno.args.includes("--check")) {
   if (await Deno.readTextFile(scenariosDestination) !== runtimeScenarios) throw new Error('Runtime email preview scenarios are stale');

@@ -322,6 +322,7 @@
   "forward": "Forward",
   "pickMessage": "Select a message.",
   "loadingMail": "Loading mail…",
+  "loadingMessage": "Loading message…",
   "reload": "Reload",
   "verifying": "Verifying sign-in…",
   "verificationRequired": "Verify your identity to use this account.",

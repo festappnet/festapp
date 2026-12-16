@@ -236,3 +236,33 @@ Deno.test("documented create rejection and uncertain server error stay distinct"
     assertEquals(failure.definitelyNotCreated, status === 422);
   }
 });
+
+Deno.test("the cancellation attachment comes from the exact confirmed proforma", async () => {
+  const pdf = new Uint8Array([37, 80, 68, 70, 45]);
+  let downloads = 0;
+  let pdfReadyAt = 2;
+  const gateway = stub((path, init) => {
+    assertEquals(init?.method ?? "GET", "GET");
+    if (path === base + ".json?custom_id=revision") return Response.json([{ id: 8 }]);
+    if (path === base + "/8.json") return Response.json({ ...invoice, custom_id: "revision" });
+    assertEquals(path, base + "/8/download.pdf");
+    assertEquals(init?.redirect, "error");
+    downloads++;
+    return downloads >= pdfReadyAt
+      ? new Response(pdf, { headers: { "content-type": "application/pdf" } })
+      : new Response(null, { status: 204 });
+  });
+  for (const mismatch of [{ ...args, documentId: 9 },
+    { ...args, documentId: 8, payment: { ...payment, amount: 125.51 } }]) {
+    await assertRejects(() => gateway.getCancellationEmailAttachment(mismatch), Error, "EVIDENCE_INVALID");
+  }
+  assertEquals(downloads, 0);
+  assertEquals(await gateway.getCancellationEmailAttachment({ ...args, documentId: 8 }), {
+    filename: "proforma-storno-8.pdf", content: pdf, encoding: "binary", contentType: "application/pdf",
+  });
+  assertEquals(downloads, 2);
+  pdfReadyAt = Infinity;
+  await assertRejects(() => gateway.getCancellationEmailAttachment({ ...args, documentId: 8 }),
+    Error, "FAKTUROID_INVOICE_PDF_NOT_READY");
+  assertEquals(downloads, 4);
+});

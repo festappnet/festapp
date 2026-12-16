@@ -574,6 +574,7 @@ Deno.test("payment QR remains downloadable and only appears inline when enabled"
   const inlineWithoutTone = paymentQrEmailHtml(true, "cid:payment-fixture");
   assertMatch(inlineWithoutTone, /Zaplaťte pomocí QR kódu.*src="cid:payment-fixture"/);
   assert(inlineWithoutTone.includes("border-radius:8px"));
+  assertMatch(inlineWithoutTone, /<p align="center" style="margin:0;text-align:center"><img[^>]+display:inline-block/);
 
   const czech = await render(true, "cs");
   assertEquals(czech.attachments.map(part => part.filename), [

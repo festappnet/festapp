@@ -249,6 +249,7 @@ class _OrdersContentState extends State<OrdersContent> {
   int? _openedOrder;
   int? _occasionId;
   OrderDetailController? _detail;
+  OrderDetailController? _deletedDetail;
   final _blueprints = OrderBlueprintCache();
   bool _syncingDetail = false;
   int? _focusedDetailOrder;
@@ -308,6 +309,7 @@ class _OrdersContentState extends State<OrdersContent> {
   }
 
   Future<bool> _allowDetailLeave() async {
+    if (identical(_detail, _deletedDetail)) return true;
     if (_detail?.busy == true) return false;
     if (_detail?.dirty != true) return true;
     final discard =
@@ -430,6 +432,7 @@ class _OrdersContentState extends State<OrdersContent> {
             occasionId: _occasionId!,
             blueprints: _blueprints,
           );
+    _deletedDetail = null;
     _openedOrder = id;
     _focusedDetailOrder = null;
     controller?.activeDetailRowId.value = id;
@@ -687,7 +690,14 @@ class _OrdersContentState extends State<OrdersContent> {
 
     final newController = SingleDataGridController<OrderModel>(
       onRowActivate: (order) => _navigateDetail(order.id),
-      prepareDeletion: prepareOrderDeletion,
+      prepareDeletion: (context, orders) async {
+        final delete = await prepareOrderDeletion(context, orders);
+        if (delete == null) return null;
+        return (order) async {
+          await delete(order);
+          await _closeDeletedDetail(order.id!);
+        };
+      },
       columnHelp: {
         EshopColumnIds.PAYMENT_INFO_RETURNED: OrdersStrings.gridReturnedHelp,
       },
@@ -925,7 +935,9 @@ class _OrdersContentState extends State<OrdersContent> {
     final active = _detail;
     final query = context.router.root.urlState.uri.queryParameters;
     return NavigationDraftBoundary(
-      isDirty: () => _detail?.dirty == true || _detail?.busy == true,
+      isDirty: () =>
+          !identical(_detail, _deletedDetail) &&
+          (_detail?.dirty == true || _detail?.busy == true),
       confirm: _allowDetailLeave,
       child: OrderDetailSplitPane(
         table: Column(
@@ -1048,6 +1060,8 @@ class _OrdersContentState extends State<OrdersContent> {
                         await _navigateDetail(null, replace: true);
                       }
                     },
+                    onCancelled: (id) =>
+                        _refreshCancelledOrders(controller!, {id}),
                     onChanged: () async {
                       await controller?.reloadIfClean();
                       if (mounted) setState(() {});
@@ -1057,6 +1071,45 @@ class _OrdersContentState extends State<OrdersContent> {
               ),
       ),
     );
+  }
+
+  Future<void> _closeDeletedDetail(int orderId) async {
+    if (!mounted || _detail?.orderId != orderId) return;
+    // The confirmed deletion invalidates drafts for this detail instance.
+    _deletedDetail = _detail;
+    final query = context.router.root.urlState.uri.queryParameters;
+    if (isVisibleRouteInstance(context) &&
+        query['orderId'] == '$orderId') {
+      await _navigateDetail(null, replace: true);
+    }
+  }
+
+  Future<void> _refreshCancelledOrders(
+    SingleDataGridController<OrderModel> grid,
+    Set<int> ids,
+  ) async {
+    bool ownsGrid() => mounted && identical(controller, grid) && grid.isGridLoaded;
+    await grid.reloadIfClean(canApply: ownsGrid);
+    // Restore focus after grid reload has restored the old scroll position.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!ownsGrid()) return;
+    final manager = grid.stateManager;
+    bool matches(TrinaRow row) {
+      final order = OrderGridFilters.order(row);
+      return order?.state == OrderModel.stornoState && ids.contains(order?.id);
+    }
+    if (!manager.refRows.originalList.any(matches)) return;
+    if (grid.additionalFilterEnabled) grid.toggleAdditionalFilter(false);
+    final rows = manager.refRows.filterOrOriginalList;
+    final index = rows.indexWhere(matches);
+    if (index >= 0) {
+      manager.setCurrentCell(
+        rows[index].cells[EshopColumnIds.ORDER_SYMBOL],
+        index,
+      );
+      manager.moveScrollByRow(TrinaMoveDirection.down, index);
+    }
+    setState(() {});
   }
 
   bool _reviewingCancellation = false;
@@ -1072,7 +1125,7 @@ class _OrdersContentState extends State<OrdersContent> {
   }
 
   Future<void> _reviewSelectedOrders(SingleDataGridController singleDataGrid) async {
-    var selected = _getChecked(singleDataGrid);
+    final selected = _getChecked(singleDataGrid);
     if (selected.isEmpty || selected.any((o) => !o.allows('cancel'))) {
       return;
     }
@@ -1102,7 +1155,9 @@ class _OrdersContentState extends State<OrdersContent> {
           },
         ),
       );
-      if (changed == true && mounted) refreshData();
+      if (changed == true && mounted) {
+        await _refreshCancelledOrders(controller!, {id});
+      }
       return;
     }
 
@@ -1145,7 +1200,12 @@ class _OrdersContentState extends State<OrdersContent> {
         changed = true;
       }
     }
-    if (changed && mounted) refreshData();
+    if (changed && mounted) {
+      await _refreshCancelledOrders(
+        controller!,
+        selected.map((order) => order.id!).toSet(),
+      );
+    }
   }
 
   Future<void> sendTicketsOrConfirmations(

@@ -136,12 +136,17 @@ void main() {
       for (final record in records.where(
         (r) => r.values.containsKey('orderCommunication'),
       )) {
-        final value = record
-            .withContext(
-              const EmailPreviewContext(occasionTitle: '<Ples & hosté>'),
-            )
-            .values['orderCommunication']!;
-        if (record.templateCode != 'TICKET_ORDER_REMINDER') {
+        final preview = record.withContext(
+          const EmailPreviewContext(occasionTitle: '<Ples & hosté>'),
+        );
+        final value = preview.values['orderCommunication']!;
+        final hasSettlement = record.isCancellationSettlement &&
+            (preview.values['cancellationSettlement']?.isNotEmpty ?? false);
+        if (hasSettlement) {
+          // The settlement supplies the cancellation scope, including partial cancellations.
+          expect(preview.values['occasionTitle'], '<Ples & hosté>');
+          expect(value, isNot(contains(record.values['occasionTitle'])));
+        } else if (record.templateCode != 'TICKET_ORDER_REMINDER') {
           expect(value, contains('&lt;Ples &amp; hosté&gt;'));
         }
         expect(value, isNot(contains('{{preview_')));

@@ -29,6 +29,7 @@ import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertS
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailFavicon } from './useMailFavicon';
 import { useMailRefresh } from './useMailRefresh';
+import { MailListCache } from './mailListCache';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 import { listenToMailHistory, readMailRoute, writeMailRoute, type MailRoute } from './mailRoute';
@@ -56,6 +57,14 @@ function date(value?: string, compact = false) {
     : timestamp.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' }
     : { dateStyle: 'short' };
   return new Intl.DateTimeFormat(getLocale(), options).format(timestamp);
+}
+
+function MailSkeleton({ message, kind = 'list' }: { message: string; kind?: 'list' | 'search' | 'reader' }) {
+  return <div role="status" className={`mail-skeleton mail-skeleton-${kind}${kind === 'search' ? ' search-loading' : ''}`}>
+    <span className="mail-sr-only">{message}</span>
+    {Array.from({ length: kind === 'reader' ? 4 : 6 }, (_, row) =>
+      <div key={row} aria-hidden="true"><i /><i /><i /></div>)}
+  </div>;
 }
 
 function messageButton(pane: HTMLElement, mailboxId: string, id: string) {
@@ -130,11 +139,15 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   const [checked, setChecked] = useState<string[]>([]);
   const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
   const [error, setError, reportError] = useNotice();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listUnavailable, setListUnavailable] = useState(false);
+  const [pendingReader, setPendingReader] = useState<{ navigation: object }>();
   const [selected, setSelected] = useState('');
   const [showFolders, setShowFolders] = useState(false);
   const [copying, setCopying] = useState(false);
+  const hasListSnapshot = useRef(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
+  const readerLoadingBack = useRef<HTMLButtonElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
   const linkedArticle = useRef<HTMLElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
@@ -185,31 +198,6 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     const rail = foldersPanel.current;
     (rail?.querySelector<HTMLElement>('[aria-current]') ?? rail?.querySelector('button'))?.focus();
   }, [showFolders]);
-
-  useLayoutEffect(() => {
-    const pane = workspace.current;
-    if (!pane || view !== 'mail') return;
-    if (readerOpen) {
-      const article = selected === linkedId ? linkedArticle.current : null;
-      if (article) {
-        const padding = Number.parseFloat(getComputedStyle(pane).scrollPaddingBlockStart) || 0;
-        pane.scrollTop += article.getBoundingClientRect().top - pane.getBoundingClientRect().top - padding;
-        article.focus({ preventScroll: true });
-      } else {
-        pane.scrollTop = 0;
-        readerHeading.current?.focus({ preventScroll: true });
-      }
-    } else if (returnToList.current) {
-      returnToList.current = false;
-      const { top, mailboxId, messageId, offset } = listScroll.current;
-      const source = messageButton(pane, mailboxId, messageId);
-      // A background refresh can insert new rows while a conversation is open.
-      pane.scrollTop = source
-        ? pane.scrollTop + source.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
-        : top;
-      (source ?? listHeading.current)?.focus({ preventScroll: true });
-    }
-  }, [readerOpen, readerMailboxId, view, linkedId, selected]);
 
   const organization = context?.organizations.find((item) => item.id === organizationId);
   const historyCutoff = organization?.historyCutoff;
@@ -292,8 +280,12 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     saveDraftWorkspace(userId, drafts, draftOwner || (unresolvedDrafts.length ? savedWorkspace.owner : ''), unresolvedDrafts);
   }, [drafts, draftOwner, savedWorkspace.owner, unresolvedDrafts, userId]);
 
-  const searchAccess = globalSearch ? [...byId.keys()].sort().join(',') : '';
-  const navigation = useMemo(() => ({}), [api, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, searchAccess, page, filters, historyCutoff]);
+  const accessScope = JSON.stringify(context?.mailboxes
+    .filter((item) => context.organizations.some((org) => org.enabled && org.id === item.organization))
+    .map(({ organization, id }) => `${organization}/${id}`).sort());
+  const listCache = useMemo(() => new MailListCache(), [api, userId, tenant, accessScope]);
+  const navigation = useMemo(() => ({}), [listCache, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, page, filters, historyCutoff]);
+  const readerLoading = pendingReader?.navigation === navigation;
   const currentNavigation = useRef(navigation);
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
@@ -335,6 +327,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     ...(filters.unread ? { unread: true } : {}), ...(filters.hasAttachments ? { hasAttachments: true } : {}),
     ...(after ? { after } : {}), ...(before ? { before } : {}),
     offset: page * PAGE_SIZE, limit: PAGE_SIZE + 1 };
+  const listKey = JSON.stringify([organizationId, listInput]);
 
   function applyRows(messages: Message[], count?: number) {
     // Older servers only return the extra lookahead row. Never present that as a total.
@@ -348,12 +341,44 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   useLayoutEffect(() => {
     workspace.current?.scrollTo(0, 0);
     listScroll.current = { top: 0, mailboxId: '', messageId: '', offset: 0 };
-    setRows([]);
+    const cached = canSavePosition && view === 'mail' ? listCache.read(listKey) : undefined;
+    hasListSnapshot.current = Boolean(cached);
+    applyRows(cached?.rows ?? [], cached?.total);
     setChecked([]);
-    setHasMore(false);
-    setTotal(undefined);
-    setLoading(false);
+    setLoading(!cached);
+    setListUnavailable(false);
+    setPendingReader(undefined);
   }, [navigation]);
+
+  useLayoutEffect(() => {
+    const pane = workspace.current;
+    if (!pane || view !== 'mail') return;
+    if (readerLoading) {
+      pane.scrollTop = 0;
+      readerLoadingBack.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (readerOpen) {
+      const article = selected === linkedId ? linkedArticle.current : null;
+      if (article) {
+        const padding = Number.parseFloat(getComputedStyle(pane).scrollPaddingBlockStart) || 0;
+        pane.scrollTop += article.getBoundingClientRect().top - pane.getBoundingClientRect().top - padding;
+        article.focus({ preventScroll: true });
+      } else {
+        pane.scrollTop = 0;
+        readerHeading.current?.focus({ preventScroll: true });
+      }
+    } else if (returnToList.current) {
+      returnToList.current = false;
+      const { top, mailboxId, messageId, offset } = listScroll.current;
+      const source = messageButton(pane, mailboxId, messageId);
+      // A background refresh can insert new rows while a conversation is open.
+      pane.scrollTop = source
+        ? pane.scrollTop + source.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
+        : top;
+      (source ?? listHeading.current)?.focus({ preventScroll: true });
+    }
+  }, [readerLoading, readerOpen, readerMailboxId, view, linkedId, selected]);
 
   // The foreground list already returns counts. In other views and background
   // tabs only request the aggregate, without refreshing messages or search.
@@ -372,30 +397,47 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
 
   const refreshRows = useMailRefresh(mailbox && organization?.enabled && view === 'mail' ? navigation : null,
     MESSAGE_REFRESH_MS, async (signal, interactive) => {
-      if (interactive) setLoading(true);
+      const revision = listCache.revision;
+      const accept = (messages: Message[], count?: number) => {
+        if (signal.aborted || currentNavigation.current !== navigation) return false;
+        const authorized = messages.filter((row) => globalSearch ? byId.has(row.mailboxId) : row.mailboxId === mailboxId);
+        const total = authorized.length === messages.length ? count : undefined;
+        listCache.write(listKey, { rows: authorized, total }, Boolean(filters.unread), revision);
+        hasListSnapshot.current = true;
+        applyRows(authorized, total);
+        setListUnavailable(false);
+        return true;
+      };
       try {
         if (query) {
           const result = await api.call<Message[] | { rows: Message[]; total: number }>(
             'search_mailboxes', { ...listInput, includeTotal: true }, signal);
-          if (signal.aborted) return;
-          const messages = Array.isArray(result) ? result : result.rows;
-          const authorized = messages.filter((message) => globalSearch ? byId.has(message.mailboxId) : message.mailboxId === mailboxId);
-          applyRows(authorized, Array.isArray(result) || authorized.length !== messages.length ? undefined : result.total);
+          if (Array.isArray(result)) accept(result);
+          else accept(result.rows, result.total);
           return;
         }
         const snapshot = await api.call<{ rows: Message[]; total?: number; inboxUnread: { mailboxId: string; count: number }[] }>(
           'list_snapshot', listInput, signal);
-        if (!signal.aborted) {
-          applyRows(snapshot.rows, snapshot.total);
-          applyCounts(snapshot.inboxUnread);
-        }
+        if (accept(snapshot.rows, snapshot.total)) applyCounts(snapshot.inboxUnread);
       } catch (reason) {
-        if (!signal.aborted) {
-          if (!query) setUnread({ organization: organizationId, unavailable: true });
-          if (interactive) reportError(reason);
+        if (!signal.aborted && currentNavigation.current === navigation) {
+          const denied = reason instanceof MailError && reason.translate === m.permissionDenied;
+          if (denied) {
+            listCache.clear();
+            hasListSnapshot.current = false;
+            applyRows([]);
+            setThread([]);
+            setSelected('');
+            ++openSequence.current;
+            setPendingReader(undefined);
+            void refreshContext();
+          }
+          if (!hasListSnapshot.current) setListUnavailable(true);
+          if (!query && !hasListSnapshot.current) setUnread({ organization: organizationId, unavailable: true });
+          if (interactive || denied) reportError(reason);
         }
       }
-      finally { if (!signal.aborted && interactive) setLoading(false); }
+      finally { if (!signal.aborted && currentNavigation.current === navigation) setLoading(false); }
     });
 
   const readerMessage = mailboxThread.find((item) => item.id === selected) ?? mailboxThread[0];
@@ -443,7 +485,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     setFilters((current) => current.unread === route.filters.unread && current.hasAttachments === route.filters.hasAttachments &&
       current.after === route.filters.after && current.before === route.filters.before ? current : route.filters);
     setPage(route.page); setView(route.view === 'admin' && !org.admin ? 'mail' : route.view);
-    setDraftOwner(''); setThread([]); setSelected(''); setShowFolders(false); setError();
+    setDraftOwner(''); setThread([]); setSelected(''); setShowFolders(false); setPendingReader(undefined); setError();
     setLinkedId(route.message);
     setTarget(route.message ? { message: route.message, owner: route.owner ?? route.mailboxId,
       mailboxId: route.mailboxId, organization: org.id, reply: false, threadId: null } : null);
@@ -463,9 +505,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     ++openSequence.current;
     setTarget(null); setLinkedId(null);
     setDraftOwner('');
-    if (next !== folder) setRows([]);
     setPosition({ mailboxId: nextMailboxId, folder: next });
-    setView('mail'); setThread([]); setSelected(''); setPage(0); setShowFolders(false);
+    setView('mail'); setThread([]); setSelected(''); setPage(0); setShowFolders(false); setPendingReader(undefined);
     setError(); setQuery(''); setSearch(''); setFilters(clearMessageFilters);
     workspace.current?.scrollTo(0, 0);
   }
@@ -480,16 +521,19 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     replaceRoute.current = readerOpen;
     setTarget(null); setLinkedId(null);
     ++openSequence.current;
-    returnToList.current = readerOpen;
+    returnToList.current = readerOpen || readerLoading;
+    setPendingReader(undefined);
     setThread([]);
     setSelected('');
   }
 
-  async function update(ids: string[], fields: object, closeThread = false, ownerId = mailboxId) {
+  async function update(ids: string[], fields: Partial<Pick<Message, 'read' | 'folder' | 'starred' | 'labels'>>, closeThread = false, ownerId = mailboxId) {
     const request = openSequence.current;
     setError();
     try {
       await api.call('update', { mailboxId: ownerId, ids, ...fields });
+      if (fields.read !== undefined && Object.keys(fields).length === 1) listCache.updateRead(ownerId, ids, fields.read);
+      else listCache.clear();
       if (currentNavigation.current !== navigation) return;
       if (query && ('read' in fields || 'folder' in fields)) void refreshSearchCounts();
       if (request !== openSequence.current) return refreshRows();
@@ -503,6 +547,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     setError();
     try {
       await api.call('delete_trash_selection', { mailboxId, ids });
+      listCache.clear();
       if (currentNavigation.current !== navigation) return;
       setChecked((current) => current.filter((id) => !ids.includes(id)));
       await refreshRows();
@@ -514,6 +559,13 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     const ownerId = message.mailboxId;
     if (!byId.has(ownerId) || (!globalSearch && ownerId !== mailboxId)) return;
     const request = ++openSequence.current;
+    const pane = workspace.current;
+    const source = pane && messageButton(pane, ownerId, message.id);
+    if (pane && source) listScroll.current = {
+      top: pane.scrollTop, mailboxId: ownerId, messageId: message.id,
+      offset: source.getBoundingClientRect().top - pane.getBoundingClientRect().top,
+    };
+    setPendingReader({ navigation });
     setError();
     try {
       const detail = await api.call<Message>('get', { mailboxId: ownerId, id: message.id });
@@ -522,17 +574,19 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       if (detail.folder === 'drafts' && !detail.archivedSource) { compose(detail); return; }
       const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId: ownerId, threadId: detail.threadId }) : [detail];
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
-      const pane = workspace.current;
-      const source = pane && messageButton(pane, ownerId, message.id);
-      if (pane && source) listScroll.current = {
-        top: pane.scrollTop, mailboxId: ownerId, messageId: message.id,
-        offset: source.getBoundingClientRect().top - pane.getBoundingClientRect().top,
-      };
       setSelected(message.id);
       setThread(messages.filter((item) => item.mailboxId === ownerId));
+      setPendingReader(undefined);
       if (!detail.read) await update([detail.id], { read: true }, false, ownerId);
       if (currentNavigation.current === navigation && request === openSequence.current) return detail;
-    } catch (reason) { if (currentNavigation.current === navigation && request === openSequence.current) reportError(reason); }
+    } catch (reason) {
+      if (currentNavigation.current === navigation && request === openSequence.current) {
+        returnToList.current = !readerOpen;
+        reportError(reason);
+      }
+    } finally {
+      if (currentNavigation.current === navigation && request === openSequence.current) setPendingReader(undefined);
+    }
   }
 
   const replyToLinkedMessage = useEffectEvent((mail: Message) => {
@@ -550,6 +604,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         if (detail && next.reply) replyToLinkedMessage(detail);
       } else if (next.threadId) {
         const request = ++openSequence.current;
+        setPendingReader({ navigation });
         try {
           const messages = await api.call<Message[]>('thread', { mailboxId, threadId: next.threadId });
           if (request === openSequence.current && currentNavigation.current === navigation) {
@@ -557,6 +612,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           }
         } catch (reason) {
           if (request === openSequence.current && currentNavigation.current === navigation) reportError(reason);
+        } finally {
+          if (request === openSequence.current && currentNavigation.current === navigation) setPendingReader(undefined);
         }
       }
     } finally { setTarget((current) => current === next ? null : current); }
@@ -580,6 +637,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         : body;
       const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
       if ('conflict' in saved) throw new MailError(m.copyFailed);
+      listCache.clear();
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
       compose(saved);
       void refreshRows();
@@ -591,6 +649,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     const request = openSequence.current;
     try {
       const draft = await api.call<Message>('cancel', { mailboxId: mail.mailboxId, id: mail.id });
+      listCache.clear();
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
       compose(draft);
       closeReader();
@@ -603,7 +662,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     ++openSequence.current;
     setShowFolders(false);
     workspace.current?.scrollTo(0, 0);
-    setPage(next); setThread([]); setSelected(''); setChecked([]);
+    setPage(next); setThread([]); setSelected(''); setChecked([]); setPendingReader(undefined);
   }
   function compose(initial: Message, replyAction?: ReplyAction) {
     if (drafts.length >= MAX_DRAFT_WINDOWS && !drafts.some((window) => draftKey(window.initial) === draftKey(initial))) {
@@ -701,17 +760,27 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
         noticeTenant={noticeTenant} noticeSender={noticeSender} /> :
       view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
-      !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1><p>{!context ? m.loading() : !organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>
+      !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1>{!context && !error ? <MailSkeleton message={m.loadingMail()} /> : context && <p>{!organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>}
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
           : <p>{m.askForMailbox()}</p>)}</section> :
-      (!readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
+      (readerLoading ? <section className="panel thread" onKeyDown={(event) => {
+        if (event.key === 'Escape') closeReader();
+      }}>
+        <header className="panel-heading thread-heading">
+          <button ref={readerLoadingBack} type="button" className="quiet" onClick={closeReader}><MailIcon name="back" />{m.backToMail()}</button>
+        </header>
+        <MailSkeleton message={m.loadingMessage()} kind="reader" />
+      </section> : !readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div></header>
           <MessageFilters filters={filters} change={changeFilters} editions={Boolean(historyCutoff)} />
           {((!globalSearch && mailboxRows.length > 0) || showPager || total !== undefined) && <div className="actions bulk">
             {!globalSearch && mailboxRows.length > 0 && <label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>}
             {mailboxRows.length > 0 && folder === 'trash' && !filtered && mailbox.manage && <button type="button" className="quiet" onClick={() => {
-              if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => { setThread([]); return refreshRows(); }).catch((reason) => reportError(reason));
+              if (confirm(m.confirmEmptyTrash())) void api.call('empty_trash', { mailboxId }).then(() => {
+                listCache.clear();
+                if (currentNavigation.current === navigation) { setThread([]); return refreshRows(); }
+              }).catch((reason) => reportError(reason));
             }}>{m.emptyTrash()}</button>}
             {selectedIds.length > 0 && <><button onClick={() => void update(selectedIds, { folder: 'archive' }, true)}>{m.archive()}</button>
               {folder === 'trash'
@@ -731,11 +800,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
               </>}
             </div>}
           </div>}
-          {loading && query && mailboxRows.length === 0 && <div role="status" className="search-loading">
-            <span className="mail-sr-only">{m.searchingMessages()}</span>
-            {[0, 1, 2, 3].map((row) => <div key={row} aria-hidden="true"><i /><i /><i /></div>)}
-          </div>}
-          {!loading && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">
+          {loading && mailboxRows.length === 0 && <MailSkeleton message={query ? m.searchingMessages() : m.loadingMail()} kind={query ? 'search' : 'list'} />}
+          {!loading && !listUnavailable && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">
             {filtered ? m.noMatchingMessages() : folder === 'sent' ? m.emptySent() : m.emptyList()}
           </p>}
           {(mailboxRows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
@@ -844,10 +910,14 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
           timeZone={configuredOrganizations.find(({ id }) => id === owner.organization)?.timeZone}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
-          markPersisted={() => setDrafts((current) => current.some((entry) => draftKey(entry.initial) === key && entry.blank)
-            ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
-            : current)}
+          markPersisted={() => {
+            listCache.clear();
+            setDrafts((current) => current.some((entry) => draftKey(entry.initial) === key && entry.blank)
+              ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
+              : current);
+          }}
           close={(submitted) => {
+            listCache.clear();
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === composerMailboxId && currentNavigation.current === navigation) {
               const reply = submitted && initial.replyToId && submitted.replyToId === initial.replyToId &&

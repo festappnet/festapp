@@ -12,6 +12,8 @@ U přijaté zprávy otevře tlačítko **Profil odesílatele** přehled akcí a 
 
 Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlížeči vrátíte do naposledy použité schránky a složky v dané organizaci. Odkaz na konkrétní schránku má přednost. Pokud ke schránce už nemáte přístup, otevře se první dostupná schránka. Pokud uložená složka zmizela, otevře se složka Doručené.
 
+Při návratu do nedávno otevřené složky se seznam zobrazí hned a na pozadí se aktualizuje. Při prvním načtení složky nebo otevření zprávy uvidíte zástupné řádky. Seznamy se dočasně uchovávají v paměti otevřené karty.
+
 Informační ikonu najdete hned vedle názvu vybrané schránky v přepínači i ve správě schránek. Zobrazuje se, když mají všechny její adresy vypnutý příjem i odesílání. Historické zprávy v takové schránce zůstávají dostupné podle vašich oprávnění.
 
 ## Vzhled zpráv

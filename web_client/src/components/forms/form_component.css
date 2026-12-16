@@ -550,16 +550,6 @@ body:has(.order-preview-overlay:is(.visible, .closing)) > #floating-price-widget
     color: var(--primary-color, black);
 }
 
-.preview-actions {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: calc(24px * var(--font-scale));
-}
-.preview-actions .btn {
-    flex: 1; 
-}
-
 .btn-clear-selection {
     display: none; /* Hidden by default */
     margin-top: 4px;

@@ -2160,6 +2160,8 @@
     "preview": "Náhled akce",
     "previewLoadFailed": "Náhled karty se nepodařilo načíst.",
     "configure": "Nastavit",
+    "confirmEnableFeature": "Chcete pro tuto akci zapnout funkci „{}“?",
+    "confirmDisableFeature": "Chcete pro tuto akci vypnout funkci „{}“?",
     "enabled": "Zapnuto",
     "appearanceVisibility": "Vzhled a viditelnost",
     "eventDetails": "Údaje o akci",

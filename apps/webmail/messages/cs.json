@@ -322,6 +322,7 @@
   "forward": "Přeposlat",
   "pickMessage": "Vyberte zprávu.",
   "loadingMail": "Pošta se načítá…",
+  "loadingMessage": "Zpráva se načítá…",
   "reload": "Načíst znovu",
   "verifying": "Ověřuje se přihlášení…",
   "verificationRequired": "Pro tento účet je třeba dokončit ověření identity.",

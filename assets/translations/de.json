@@ -551,6 +551,8 @@
     "placeName": "Veranstaltungsort",
     "placeNameHelp": "Optional. Name des Veranstaltungsorts oder Adresse. Wird nach dem Hinzufügen zur Vorlage auf dem Ticket angezeigt.",
     "configure": "Einstellen",
+    "confirmEnableFeature": "Möchten Sie „{}“ für diese Veranstaltung aktivieren?",
+    "confirmDisableFeature": "Möchten Sie „{}“ für diese Veranstaltung deaktivieren?",
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
     "featureEnabled": "Funktion aktiviert",

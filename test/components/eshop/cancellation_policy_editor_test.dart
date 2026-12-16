@@ -211,6 +211,13 @@ class _FormPolicies extends _LocalPolicies {
       'current': eventPolicy,
       'inherited': eventPolicy,
       'inheritedRules': base['rules'],
+      'organizer': {
+        'name': 'Podmínky pořadatele',
+        'scope': 'unit',
+        'source': 'unit',
+        'version': 1,
+      },
+      'organizerRules': base['rules'],
       'rules': null,
       'effectiveRules': null,
       'effectiveVersion': null,
@@ -243,14 +250,14 @@ class _FormPolicies extends _LocalPolicies {
       rules,
       expectedDraft: expectedDraft,
     );
+    final directOrganizer = rules['inheritFrom'] == 'unit';
     return saved[unit] = {
       ...published,
-      'mode': 'disabled',
-      'current': {
-        'scope': 'disabled',
-        'source': 'form',
-        'version': version + 1,
-      },
+      'mode': directOrganizer ? 'inherit' : 'disabled',
+      'effectiveRules': rules,
+      'current': directOrganizer
+          ? saved[unit]!['organizer']
+          : {'scope': 'disabled', 'source': 'form', 'version': version + 1},
     };
   }
 }
@@ -317,6 +324,7 @@ class _LocalSettlement extends CancellationApi {
   bool previousFixing = false;
   bool frozenFixing = false;
   int fixingRequests = 0;
+  final previewInputs = <CancellationData>[];
   Exception? fixingFailure;
 
   @override
@@ -326,6 +334,7 @@ class _LocalSettlement extends CancellationApi {
     String? caseId,
   }) async {
     previews++;
+    previewInputs.add(CancellationData.from(input));
     final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
     final waitingForFixing =
         unpublishedFixing &&
@@ -760,19 +769,23 @@ void main() {
       await tester.enterText(field, '-2');
       await tester.pump(const Duration(milliseconds: 200));
       await tester.enterText(field, '-245,75');
-      final gate = api.emailGate = Completer<void>();
       await tester.pump(const Duration(milliseconds: 450));
       expect(api.previews, 2);
-      expect(api.emailInputs.last['balance'], '-245.75');
-      expect(_settlement('email-review'), findsNothing);
-      api.emailGate = null;
+      expect(api.previewInputs.last['balance'], '-245.75');
+      expect(api.emailInputs, isEmpty);
       await tester.enterText(field, '0');
       await tester.pump(const Duration(milliseconds: 450));
-      gate.complete();
       await tester.pumpAndSettle();
       expect(find.text('Settled'), findsWidgets);
-      expect(api.emailInputs.last['balance'], '0');
-      await _tap(tester, _settlement('email-review'));
+      expect(api.emailInputs, isEmpty);
+      final gate = api.emailGate = Completer<void>();
+      await tester.ensureVisible(_settlement('email-review'));
+      await tester.tap(_settlement('email-review'));
+      await tester.pump();
+      expect(api.emailInputs.single['balance'], '0');
+      expect(_settlement('confirm'), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<EmailReceivedMessage>(find.byType(EmailReceivedMessage))
@@ -792,11 +805,9 @@ void main() {
   ) async {
     final api = _LocalSettlement(invoiceReview: true, paid: 1000);
     await _openSettlement(tester, api, width: 360, scale: 1.5);
-    expect(find.text('Balance to collect through invoicing'), findsWidgets);
+    expect(find.text('Balance due after document review'), findsWidgets);
     expect(
-      find.textContaining(
-        'email the customer the amount and payment instructions',
-      ),
+      find.textContaining('A payment is already recorded.'),
       findsOneWidget,
     );
 
@@ -810,12 +821,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();
     expect(find.text('Refund to customer'), findsWidgets);
-    expect(
-      find.textContaining(
-        'email the customer the amount and payment instructions',
-      ),
-      findsNothing,
-    );
+    expect(find.textContaining('A payment is already recorded.'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -831,16 +837,16 @@ void main() {
     await _tap(tester, flip);
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();
-    expect(api.emailInputs.last['balance'], '-4499.95');
+    expect(api.previewInputs.last['balance'], '-4499.95');
     await _tap(tester, round);
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();
-    expect(api.emailInputs.last['balance'], '-4500');
+    expect(api.previewInputs.last['balance'], '-4500');
     expect(tester.widget<FilterChip>(round).selected, isTrue);
     await _tap(tester, round);
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pumpAndSettle();
-    expect(api.emailInputs.last['balance'], '-4499.95');
+    expect(api.previewInputs.last['balance'], '-4499.95');
     await _confirmSettlement(tester);
     expect(api.confirmed?['balance'], '-4499.95');
     expect(tester.takeException(), isNull);
@@ -869,8 +875,8 @@ void main() {
       await tester.enterText(field, '-410,25');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(api.emailInputs.last['balance'], '-410.25');
-      expect(api.emailInputs.last.containsKey('fee'), isFalse);
+      expect(api.previewInputs.last['balance'], '-410.25');
+      expect(api.previewInputs.last.containsKey('fee'), isFalse);
       await _tap(tester, _settlement('reset'));
       expect(field, findsNothing);
       expect(api.previews, 4);
@@ -1005,7 +1011,7 @@ void main() {
         find.descendant(of: result, matching: find.text('Settled')),
         findsOneWidget,
       );
-      expect(api.emailInputs.last['balance'], '0');
+      expect(api.previewInputs.last['balance'], '0');
       await _tap(tester, _settlement('email-review'));
       expect(
         tester
@@ -1072,7 +1078,9 @@ void main() {
       final review = _settlement('without-policy');
       await _tap(tester, find.text('Open order'));
       expect(review, findsOneWidget);
-      expect(find.text('No cancellation policy assigned'), findsOneWidget);
+      expect(find.textContaining('policy'), findsNothing);
+      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
+      expect(find.textContaining('A cancellation notice is sent'), findsOneWidget);
       expect(find.text('Cancel the entire order'), findsOneWidget);
       expect(find.text('8P9H6V2R5P'), findsOneWidget);
       expect(_settlement('breakdown'), findsNothing);
@@ -1082,6 +1090,9 @@ void main() {
       await _tap(tester, find.text('Open item'));
       expect(review, findsOneWidget);
       expect(find.text('Partial cancellation'), findsOneWidget);
+      expect(find.textContaining('policy'), findsNothing);
+      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
+      expect(find.textContaining('A cancellation notice is sent'), findsNothing);
       await _tap(
         tester,
         find.widgetWithText(FilledButton, 'Cancel selected places'),
@@ -1170,13 +1181,14 @@ void main() {
       ..previousFixing = true
       ..fixingFailure = TimeoutException('Test lookup timeout');
     await _openSettlement(tester, api, width: 900, scale: 1);
-    expect(api.fixingRequests, 1);
+    expect(api.fixingRequests, 0);
     expect(_settlement('formula'), findsOneWidget);
     expect(
       tester.widget<FilledButton>(_settlement('email-review')).onPressed,
       isNotNull,
     );
-    expect(api.emailInputs.single['fingerprint'], 'preview-1');
+    expect(api.previews, 1);
+    expect(api.emailInputs, isEmpty);
   });
 
   testWidgets('A confirmed settlement shows its saved CNB fixing', (
@@ -1234,7 +1246,8 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(formula).data, '180 EUR × 25 = 4500 CZK');
-    expect(api.emailInputs.last['fingerprint'], 'preview-3');
+    expect(api.previews, 3);
+    expect(api.emailInputs, isEmpty);
     expect(find.byType(CheckboxListTile), findsNothing);
     expect(
       tester.widget<FilledButton>(_settlement('email-review')).onPressed,
@@ -1264,25 +1277,14 @@ void main() {
 
       await _tap(tester, _settlement('fx-edit'));
       await tester.enterText(input, '20,0');
-      final gate = api.emailGate = Completer<void>();
-      final apply = _settlement('fx-apply');
-      await tester.ensureVisible(apply);
-      await tester.tap(apply);
-      await tester.pump();
-      expect(tester.widget<Text>(formula).data, original);
-      expect(
-        tester.widget<FilledButton>(_settlement('email-review')).onPressed,
-        isNull,
-      );
-      gate.complete();
-      await tester.pumpAndSettle();
+      await _tap(tester, _settlement('fx-apply'));
       expect(input, findsNothing);
       expect(tester.widget<Text>(formula).data, '180 EUR × 20.0 = 3600 CZK');
-      expect(api.emailInputs.last['manualFxRate'], '20.0');
-      expect(api.emailInputs.last['fingerprint'], 'preview-3');
-      expect(api.emailInputs.length, 2);
+      expect(api.previewInputs.last['manualFxRate'], '20.0');
+      expect(api.emailInputs, isEmpty);
       expect(find.byType(CheckboxListTile), findsNothing);
       await _confirmSettlement(tester);
+      expect(api.emailInputs.single['fingerprint'], 'preview-3');
       expect(api.confirmed?['manualFxRate'], '20.0');
       expect(api.confirmed?.containsKey('balance'), isFalse);
       expect(api.confirmed?.containsKey('fee'), isFalse);
@@ -1300,10 +1302,10 @@ void main() {
       await _tap(tester, _settlement('refund-date'));
       await _tap(tester, find.text('8'));
       await _tap(tester, find.widgetWithText(TextButton, 'OK'));
-      expect(api.emailInputs.last['refundDueOn'], '2027-01-08');
+      expect(api.previewInputs.last['refundDueOn'], '2027-01-08');
       await _tap(tester, _settlement('refund-date-reset'));
-      expect(api.emailInputs.last.containsKey('refundDueOn'), isTrue);
-      expect(api.emailInputs.last['refundDueOn'], isNull);
+      expect(api.previewInputs.last.containsKey('refundDueOn'), isTrue);
+      expect(api.previewInputs.last['refundDueOn'], isNull);
       await _tap(tester, _settlement('refund-date'));
       await _tap(tester, find.text('9'));
       await _tap(tester, find.widgetWithText(TextButton, 'OK'));
@@ -1362,6 +1364,24 @@ void main() {
     expect(published['occasionId'], 12);
     expect(published['formIds'], [521]);
     expect(published['scope'], 'disabled');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('form policy can inherit directly from its organizer', (
+    tester,
+  ) async {
+    final api = _FormPolicies();
+    await _load(tester, api, occasion: 12, form: 521, width: 360);
+    expect(_action('mode-inherit'), findsOneWidget);
+    expect(find.textContaining('Podmínky pořadatele'), findsWidgets);
+    await _tap(tester, _action('mode-inheritOrganizer'));
+    await _tap(tester, _action('reviewPublish'));
+    await _tap(tester, _action('publish'));
+    final published = api.publications[1]!;
+    expect(published['scope'], 'inherit');
+    expect(published['inheritFrom'], 'unit');
+    expect(published['occasionId'], 12);
+    expect(published['formIds'], [521]);
     expect(tester.takeException(), isNull);
   });
 

@@ -27,3 +27,18 @@ Deno.test('all generated template/currency/language scenarios use the saved temp
   assertEquals(response.status,200,JSON.stringify(req));const body=await response.json();assertEquals(body.html.split('<main>').length,2);assertEquals(body.html.split('</main>').length,2);
  }
 });
+
+Deno.test('a custom cancellation preview keeps the amount due without inserting the detailed card', async () => {
+ const req = {...input, code:'TICKET_ORDER_STORNO', scenario:'settlement-collection'};
+ for (const includeSettlement of [false, true]) {
+  const html = '<p>Text pořadatele</p>' + (includeSettlement ? '{{cancellationSettlement}}' : '');
+  const response = await authoringPreviewResponse(req, 'Bearer fixture', {
+   senderAddress:'preview@festapp.net', read:async()=>({...resolved, template:{...resolved.template,html}}),
+  });
+  assertEquals(response.status, 200);
+  const body = await response.json();
+  assertStringIncludes(body.html, 'Text pořadatele');
+  assertStringIncludes(body.html, 'K úhradě:');
+  assertEquals(body.html.includes('Vyúčtování storna'), includeSettlement);
+ }
+});

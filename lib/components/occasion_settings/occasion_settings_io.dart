@@ -13,11 +13,13 @@ import 'occasion_save_state.dart';
 class OccasionSettingsIo {
   final Future<void> Function(OccasionModel, List<Map<String, dynamic>>)
   saveSettings;
+  final Future<int> Function(int, int, Map<String, dynamic>) saveFeature;
   final Future<void> Function(BuildContext, String, String) refreshSaved;
   final Future<OccasionModel> Function(int) reloadOccasion;
   final Future<String> Function(Uint8List, int?) uploadImage;
   const OccasionSettingsIo({
     this.saveSettings = DbOccasions.saveOccasionSettings,
+    this.saveFeature = DbOccasions.saveOccasionFeature,
     this.refreshSaved = _refreshSaved,
     this.reloadOccasion = _reloadOccasion,
     this.uploadImage = _uploadImage,

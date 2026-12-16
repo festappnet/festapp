@@ -639,15 +639,11 @@ abstract final class CancellationStrings {
       'Account not yet confirmed',
     ),
     'refundDateDefault': ('Použít lhůtu z podmínek', 'Use policy deadline'),
-    'noPolicyTitle': (
-      'Bez přiřazených storno podmínek',
-      'No cancellation policy assigned',
-    ),
-    'noPolicyPayment': (
+    'refundInPayments': (
       'Případnou vratku můžete vyřídit v Platbách.',
       'You can handle any refund in Payments.',
     ),
-    'noPolicyEmail': (
+    'cancellationEmailNotice': (
       'Pokud má objednávka kontaktní e-mail, odešle se oznámení o stornu.',
       'A cancellation notice is sent if the order has a contact email.',
     ),
@@ -900,8 +896,8 @@ abstract final class CancellationStrings {
       'We could not verify the original document. Find it in Fakturoid and finish the settlement in your invoicing system.',
     ),
     'invoiceAccountingDone': (
-      'Doklad je vyřešený',
-      'Original document is settled',
+      'Potvrdit kontrolu dokladu',
+      'Confirm document review',
     ),
     'invoicePreparePayment': (
       'Připravit platební výzvu',
@@ -912,20 +908,32 @@ abstract final class CancellationStrings {
       'Confirm that the original document has been handled in your invoicing system. Festapp will prepare a payment request for the remaining amount and email it to the customer.',
     ),
     'invoiceReviewDue': (
-      'Doplatek k vyřízení v účetnictví',
-      'Balance to collect through invoicing',
+      'Doplatek po kontrole dokladu',
+      'Balance due after document review',
     ),
     'legacyInvoiceReview': (
       'Zkontrolujte původní doklad v účetnictví a platební údaje pošlete zákazníkovi odtud.',
       'Check the original invoice and send the customer payment instructions from your invoicing system.',
     ),
     'invoiceReview': (
-      'Vyřešte původní doklad v účetnictví. Pak v historii storna zvolte „Doklad je vyřešený“. Festapp zákazníkovi pošle e-mail s částkou a platebními pokyny.',
-      'Handle the original document in your invoicing system, then select “Original document is settled” in the cancellation history. Festapp will email the customer the amount and payment instructions.',
+      'Zkontrolujte původní doklad ve Fakturoidu. Pak v historii storna zvolte „Potvrdit kontrolu dokladu“. Festapp vystaví výzvu na zbývající doplatek a pošle ji zákazníkovi.',
+      'Check the original document in Fakturoid, then use “Confirm document review” in the cancellation history. Festapp will issue and email the request for the remaining amount.',
+    ),
+    'invoiceReviewPaid': (
+      'U objednávky už je evidovaná platba. Zkontrolujte původní doklad ve Fakturoidu a v historii storna zvolte „Potvrdit kontrolu dokladu“. Festapp pak vystaví a odešle výzvu na zbývající doplatek.',
+      'A payment is already recorded. Check the original document in Fakturoid and use “Confirm document review” in the cancellation history. Festapp will then issue and send the request for the remaining amount.',
     ),
     'paymentReference': (
-      'Platební referenci přidělíme při potvrzení storna. QR kód se v náhledu nezobrazuje.',
-      'The payment reference is assigned on confirmation. The preview omits the QR code.',
+      'Platební referenci přidělíme po potvrzení storna.',
+      'The payment reference is assigned after confirmation.',
+    ),
+    'pendingInvoiceAttachment': (
+      'K e-mailu přiložíme PDF zálohové faktury k doplatku, až ji Fakturoid vystaví.',
+      'We’ll attach the PDF payment request once Fakturoid issues it.',
+    ),
+    'paymentQrPreview': (
+      'QR kód v náhledu slouží jen jako ukázka. Zákazník dostane platební kód.',
+      'The QR code in the preview is a sample. The customer will receive a payable code.',
     ),
     'due': ('Splatnost', 'Due date'),
     'count': ('Počet stornovaných míst', 'Places cancelled'),

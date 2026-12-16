@@ -3222,7 +3222,9 @@
     },
     {
       "migration": "20261215150000_cancellation_policy_context.sql",
-      "active": true,
+      "active": false,
+      "sha256": "5d7b0b7848273bcba244eae7aff164e41d4c50eba80f237dd671f21df55cc22f",
+      "checkSources": true,
       "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
       "sources": ["cancellation_settlement/policy.sql"]
     },
@@ -3386,7 +3388,9 @@
     },
     {
       "migration": "20261216113000_cancellation_fakturoid_collection.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "178fcc040bb7cd4c3867b9f27cc67dd5b02099f0046846bc95477534a4811d55",
       "header": "-- Keep one verified Fakturoid payment request per confirmed cancellation revision.",
       "sources": [
         "cancellation_settlement/fakturoid.sql",
@@ -3408,6 +3412,30 @@
         "cancellation_settlement/commands.sql": [
           "enqueue_cancellation_settlement_internal",
           "confirm_cancellation_settlement"
+        ]
+      }
+    },
+    {
+      "migration": "20261216133000_cancellation_invoice_email_attachment.sql",
+      "active": true,
+      "header": "-- Bind the issued Fakturoid PDF to its confirmed cancellation notice.",
+      "sources": ["cancellation_settlement/commands.sql"],
+      "selectors": {
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+      }
+    },
+    {
+      "migration": "20261216170000_form_cancellation_inherit_organizer.sql",
+      "active": true,
+      "header": "-- Allow a form to adopt the organizer's cancellation policy directly.",
+      "sources": [
+        "cancellation_settlement/policy.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/policy.sql": [
+          "validate_cancellation_rules_internal",
+          "cancellation_assignment_at_internal",
+          "get_cancellation_policy_context"
         ]
       }
     }

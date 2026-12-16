@@ -220,6 +220,19 @@ class DbOccasions {
     occasion.markTicketLayoutSaved();
   }
 
+  static Future<int> saveOccasionFeature(
+    int occasionId,
+    int expectedVersion,
+    Map<String, dynamic> change,
+  ) async {
+    final saved = await _commands.saveFeature(
+      occasionId,
+      expectedVersion,
+      change,
+    );
+    return saved.aggregateVersion;
+  }
+
   static final _duplicator = OccasionDuplicator(
     commands: _commands,
     principalBinding: () =>

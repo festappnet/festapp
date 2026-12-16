@@ -206,6 +206,7 @@ class EmailPreviewScenario {
   final Map<String, String> singleApplicationDefaults;
   final Map<String, String> contextDefaults;
   final List<EmailRequiredLink> requiredLinks;
+  final String cancellationFallback;
   final String inlinePaymentQrHtml;
   final Map<String, Object>? paymentQrSample;
   const EmailPreviewScenario({
@@ -221,6 +222,7 @@ class EmailPreviewScenario {
     this.singleApplicationDefaults = const {},
     this.contextDefaults = const {},
     required this.requiredLinks,
+    this.cancellationFallback = '',
     this.inlinePaymentQrHtml = '',
     this.paymentQrSample,
   });
@@ -247,6 +249,7 @@ class EmailPreviewScenario {
         tone: json['tone'] as String,
         values: Map<String, String>.from(json['values'] as Map),
         richCodes: Set<String>.from(json['richCodes'] as List),
+        cancellationFallback: json['cancellationFallback'] as String? ?? '',
         inlinePaymentQrHtml: json['inlinePaymentQrHtml'] as String? ?? '',
         requiredLinks: (json['requiredLinks'] as List)
             .map(
@@ -283,6 +286,7 @@ class EmailPreviewScenario {
         if (codes.contains(entry.key)) entry.key: entry.value,
     },
     requiredLinks: requiredLinks,
+    cancellationFallback: cancellationFallback,
     inlinePaymentQrHtml: inlinePaymentQrHtml,
     paymentQrSample: paymentQrSample,
   );
@@ -298,7 +302,7 @@ class EmailPreviewScenario {
     final bindings = {
       ...contextDefaults,
       if (context.singleApplication) ...singleApplicationDefaults,
-      ...context.bindings(zero: scenario == 'zero'),
+      ...context.bindings(zero: scenario == 'zero', locale: locale),
       if (!bankCollection) 'preview_account_number': '',
       if (!bankCollection) 'preview_iban': '',
     };
@@ -323,9 +327,7 @@ class EmailPreviewScenario {
       if (context.ticketsEnabled == false) ...applicationContextTemplates,
       if (context.singleApplication) ...singleApplicationTemplates,
     };
-    for (final entry in templates.entries) {
-      if (!result.containsKey(entry.key)) continue;
-      result[entry.key] = entry.value.replaceAllMapped(
+    String bind(String template) => template.replaceAllMapped(
         EmailTemplateRules.tokenPattern,
         (m) {
           if (!bindings.containsKey(m[1])) return m[0]!;
@@ -341,6 +343,8 @@ class EmailPreviewScenario {
               : escaped;
         },
       );
+    for (final entry in templates.entries) {
+      if (result.containsKey(entry.key)) result[entry.key] = bind(entry.value);
     }
     if ((context.products.isNotEmpty || context.singleApplication) &&
         result.containsKey('amount'))
@@ -395,6 +399,7 @@ class EmailPreviewScenario {
                   html: _withoutOverviewChanges(link.html),
                 ),
             ],
+      cancellationFallback: bind(templates['cancellationFallback'] ?? cancellationFallback),
       inlinePaymentQrHtml: showQr ? inlinePaymentQrHtml : '',
       paymentQrSample: showQr
           ? {
@@ -455,6 +460,7 @@ class EmailPreviewScenario {
     var inTag = false;
     var quote = '';
     var rawElement = '';
+    var settlementRendered = false;
     while (offset < html.length) {
       if (!inTag && html.startsWith('<!--', offset)) {
         final end = html.indexOf('-->', offset + 4);
@@ -489,6 +495,14 @@ class EmailPreviewScenario {
           if (separatePaymentAction && paymentAction.isNotEmpty && (code == 'balanceReasoning' || code == 'paymentDetails')) value = value?.replaceAll(paymentAction, '');
           if (value != null &&
               (!inTag || (quote.isNotEmpty && !richCodes.contains(code)))) {
+            if (isCancellationSettlement && code == 'cancellationSettlement' &&
+                value.isNotEmpty) {
+              if (settlementRendered) {
+                offset = match.end;
+                continue;
+              }
+              settlementRendered = true;
+            }
             if (capture != null && richCodes.contains(code)) {
               capture.spans.add(
                 _PreviewTokenSpan(
@@ -522,10 +536,12 @@ class EmailPreviewScenario {
     }
     if (isCancellationSettlement) {
       final settlement = values['cancellationSettlement'] ?? '';
-      final notice = settlement.isNotEmpty
-          ? settlement
-          : values['orderCommunication'] ?? '';
-      if (notice.isNotEmpty && !out.toString().contains(notice)) {
+      final notice = settlement.isEmpty
+          ? values['orderCommunication'] ?? ''
+          : cancellationFallback;
+      if (notice.isNotEmpty &&
+          !settlementRendered &&
+          !out.toString().contains(notice)) {
         out.write(notice);
         capture?.trailing.write(notice);
       }

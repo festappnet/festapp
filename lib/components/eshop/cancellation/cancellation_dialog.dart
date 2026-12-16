@@ -194,7 +194,6 @@ Widget _standardReview(
   required bool fullOrder,
   required List<Widget> items,
 }) {
-  final theme = Theme.of(context);
   String t(String key) => CancellationStrings.text(context, key);
   void close() => Navigator.pop(context, false);
   return _reviewFrame(
@@ -213,21 +212,11 @@ Widget _standardReview(
       children: [
         ...items,
         const SizedBox(height: 12),
-        _cancellationCard(
-          context,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(t('noPolicyTitle'), style: theme.textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(t('noPolicyPayment')),
-              if (fullOrder) ...[
-                const SizedBox(height: 4),
-                Text(t('noPolicyEmail')),
-              ],
-            ],
-          ),
-        ),
+        Text(t('refundInPayments')),
+        if (fullOrder) ...[
+          const SizedBox(height: 4),
+          Text(t('cancellationEmailNotice')),
+        ],
       ],
     ),
     actions: [
@@ -354,7 +343,7 @@ Widget _cancellationCard(
 
 class _CancellationDialogState extends State<CancellationDialog> {
   final _form = GlobalKey<FormState>();
-  CancellationData? _emailMessage;
+  Future<CancellationData?>? _emailPreview;
   final _adjustments = ExpansibleController();
   final _amount = TextEditingController();
   final _inlineBalance = TextEditingController();
@@ -506,7 +495,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     _debounce?.cancel();
     _previewRevision++;
     _calculating = false;
-    _emailMessage = null;
+    _emailPreview = null;
     _stale = true;
     _previewFailed = false;
     _fixingFeedback = null;
@@ -642,8 +631,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       if (refreshRate &&
           first['fxFrozen'] != true &&
           fx?['requestedOn'] is String &&
-          fx?['mode'] != 'manual' &&
-          fx?['mode'] != 'exact') {
+          const {'fallback', 'missing', 'unpublished'}.contains(fx?['mode'])) {
         try {
           await widget.api.checkFixing(fx!['requestedOn'] as String);
           return await widget.api.preview(
@@ -676,21 +664,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
       );
     }
     if (!current()) return;
-    CancellationData? message;
-    if (result != null) {
-      try {
-        message = await widget.api.previewEmail(
-          widget.order,
-          input,
-          result['fingerprint'] as String,
-          caseId: widget.caseId,
-        );
-      } on Exception {
-        // Keep the settlement available when the template cannot be rendered.
-        // Never show a previous calculation's email or fabricate a substitute.
-      }
-    }
-    if (!current()) return;
     final calculated = result;
     setState(() {
       _calculating = false;
@@ -721,7 +694,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       }
       if (calculated != null) {
         _preview = calculated;
-        _emailMessage = message;
+        _emailPreview = null;
         _stale = false;
         _command = null;
         _frozenInput = input;
@@ -1382,7 +1355,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
                       child: Text(
                         t(
                           preview['invoiceWaitsForAccounting'] == true
-                              ? 'invoiceReview'
+                              ? _invoiceReviewKey(preview)
                               : 'legacyInvoiceReview',
                         ),
                       ),
@@ -2042,45 +2015,83 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  Future<CancellationData?> _loadEmail(
+    CancellationData preview,
+    CancellationData input,
+  ) async {
+    try {
+      return await widget.api.previewEmail(
+        widget.order,
+        input,
+        preview['fingerprint'] as String,
+        caseId: widget.caseId,
+      );
+    } on Exception {
+      return null;
+    }
+  }
+
   Future<void> _reviewAndConfirm(String confirmLabel) async {
     final preview = _preview;
-    if (_busy || _stale || _editingFx || preview == null) return;
-    final message = _emailMessage;
-    final hasRecipient = message != null && message['skipped'] != true;
+    final input = _frozenInput;
+    if (_busy || _stale || _editingFx || preview == null || input == null) {
+      return;
+    }
+    final revision = _previewRevision;
+    final email = _emailPreview ??= _loadEmail(preview, input);
     final outcome = await showDialog<bool>(
       context: context,
-      builder: (dialog) => AppAlertDialog(
-        title: Text(t(hasRecipient ? 'email' : 'reviewCancellation')),
-        onClose: () => Navigator.pop(dialog),
-        scrollable: true,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-        content: SizedBox(width: 640, child: _email(preview, message)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: Text(t('back')),
-          ),
-          if (message == null)
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(t('retryEmail')),
-            )
-          else
-            FilledButton(
-              key: const ValueKey('cancellation-confirm'),
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(
-                t(
-                  hasRecipient && preview['invoiceWaitsForAccounting'] != true
-                      ? 'confirmSendEmail'
-                      : confirmLabel,
-                ),
-              ),
+      builder: (dialog) => FutureBuilder<CancellationData?>(
+        future: email,
+        builder: (_, snapshot) {
+          final loading = snapshot.connectionState != ConnectionState.done;
+          final message = snapshot.data;
+          final hasRecipient = message != null && message['skipped'] != true;
+          return AppAlertDialog(
+            title: Text(
+              t(message?['skipped'] == true ? 'reviewCancellation' : 'email'),
             ),
-        ],
+            onClose: () => Navigator.pop(dialog),
+            scrollable: true,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 16,
+            ),
+            content: SizedBox(
+              width: 640,
+              child: loading
+                  ? const LinearProgressIndicator()
+                  : _email(preview, message),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(t('back')),
+              ),
+              if (!loading && message == null)
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: Text(t('retryEmail')),
+                )
+              else if (message != null)
+                FilledButton(
+                  key: const ValueKey('cancellation-confirm'),
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: Text(
+                    t(
+                      hasRecipient &&
+                              preview['invoiceWaitsForAccounting'] != true
+                          ? 'confirmSendEmail'
+                          : confirmLabel,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
-    if (!mounted || outcome == null) return;
+    if (!mounted || outcome == null || revision != _previewRevision) return;
     if (outcome) {
       await _confirm();
     } else {
@@ -2088,8 +2099,16 @@ class _CancellationDialogState extends State<CancellationDialog> {
     }
   }
 
+  String _invoiceReviewKey(CancellationData preview) =>
+      (preview['paid'] as num? ?? 0) > 0
+      ? 'invoiceReviewPaid'
+      : 'invoiceReview';
+
   Widget _email(CancellationData preview, CancellationData? message) {
     final theme = Theme.of(context);
+    final inlineImages = emailPreviewInlinePngs(
+      message?['inlineImages'] as List? ?? const [],
+    );
     return Column(
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2097,7 +2116,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         if (preview['invoiceWaitsForAccounting'] == true)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(t('invoiceReview')),
+            child: Text(t(_invoiceReviewKey(preview))),
           ),
         if (widget.caseId == null && preview['status'] != 'calculated') ...[
           Text(
@@ -2130,6 +2149,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 color: theme.colorScheme.error,
               ),
             ),
+          if (inlineImages.isNotEmpty) Text(t('paymentQrPreview')),
+          if (message['pendingInvoice'] == true)
+            Text(t('pendingInvoiceAttachment')),
           const SizedBox(height: 8),
           EmailPreviewVariants(
             html: EmailReceivedMessage(
@@ -2138,6 +2160,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
               senderAddress: message['from'] as String,
               recipientLabel: message['to'] as String,
               html: message['html'] as String,
+              imageBytesResolver: (source) => inlineImages[source],
               allowedRemoteImageSources: EmailAuthoringContext(
                 senderAddress: '',
                 wrapperHtml: message['wrapper'] as String?,
@@ -2259,14 +2282,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
           onPressed: _busy || _editingFx || (fallback && !_acceptFallback)
               ? null
               : () => _reviewAndConfirm(confirmLabel),
-          child: Text(
-            t(
-              _emailMessage?['skipped'] == true
-                  ? 'reviewCancellation'
-                  : 'continueToEmail',
-            ),
-            textAlign: TextAlign.center,
-          ),
+          child: Text(t('continueToEmail'), textAlign: TextAlign.center),
         ),
     ];
     return PopScope(

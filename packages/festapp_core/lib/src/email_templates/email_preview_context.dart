@@ -67,7 +67,7 @@ class EmailPreviewContext {
         paymentAccount: account ?? paymentAccount,
       );
 
-  Map<String, String> bindings({required bool zero}) {
+  Map<String, String> bindings({required bool zero, String locale = 'cs'}) {
     final paymentBindings = {
       if (paymentAccount != null)
         'preview_account_number': paymentAccount!.accountNumber,
@@ -112,6 +112,8 @@ class EmailPreviewContext {
       'preview_price_0': money(zero ? 0 : first.price),
       'preview_price_1': money(zero ? 0 : second.price),
       'preview_total': money(total),
+      'preview_settlement_total':
+          '${formatDisplayNumber(total, locale: locale)} ${first.currency}',
       'preview_total_number': total.toString(),
       'preview_deposit_number': deposit.toString(),
       'preview_deposit': money(deposit),
