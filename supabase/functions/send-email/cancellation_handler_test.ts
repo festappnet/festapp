@@ -78,7 +78,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       for(const value of ["20 EUR","CZ65 0800","29. 12. 2026","Přidělíme při potvrzení storna"]) {
         assertEquals(message.html.replace(/<[^>]+>/g,"").includes(value),scenario==="pay",value);
       }
-      assertEquals(message.html.includes("zálohovou fakturu"),scenario==="invoice");
+      assertEquals(message.html.includes("Platební údaje obdržíte společně s dokladem"),scenario==="invoice");
       assertEquals(message.html.includes("Vyúčtování storna"),scenario!=="zero");
       assertEquals(/12345|cid:|#pay=|undefined/.test(message.html),false);
       assertEquals(message.attachments,undefined);

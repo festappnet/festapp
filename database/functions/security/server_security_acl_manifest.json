@@ -45,6 +45,21 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.claim_cancellation_invoice_preparation()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.advance_cancellation_invoice_preparation(uuid,integer,uuid,text,bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.confirm_cancellation_invoice_accounting(bigint,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)": {
       "anon": false,
       "authenticated": false,
@@ -4383,6 +4398,7 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/cancellation_settlement/fakturoid.sql",
     "database/functions/newsletter/navigation.sql",
     "database/functions/organizer_email/order_delivery.sql",
     "database/functions/organizer_email/settings.sql",

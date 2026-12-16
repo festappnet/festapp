@@ -6,6 +6,7 @@ DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; s
  p jsonb; result jsonb; input jsonb; start_at timestamptz;
  backfill_from date; backfill_order bigint; backfill_ticket bigint; backfill_product bigint;
  legacy_orders bigint[]:='{}'; fixture_index int; booking_time timestamptz; unit_profile uuid;
+ invoice_order bigint; invoice_payment bigint; checkout uuid; case_id uuid; job jsonb;
 BEGIN
  PERFORM public.create_user_for_test('settlement-manager','settlement-manager@example.invalid');
  actor:=public.get_user_id('settlement-manager');
@@ -87,6 +88,56 @@ BEGIN
  ASSERT (SELECT (data#>>'{cancellationSettlement,balance}')::numeric=50 FROM public.email_messages WHERE order_id=ord);
  ASSERT (SELECT note IS NULL AND (calculation->>'balance')::numeric=0 AND confirmed_fee=50
          FROM eshop.cancellation_revisions WHERE command_id=v_command);
+
+ -- A full unpaid Fakturoid cancellation waits for verified retirement before customer delivery.
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(un,'FAKTUROID','{"slug":"fixture","subject_id":1}');
+ FOR fixture_index IN 1..3 LOOP
+  checkout:=gen_random_uuid();
+  case_id:=gen_random_uuid();
+  INSERT INTO eshop.payment_info(amount,payment_method,currency_code,variable_symbol)
+   VALUES(1000,'bank','CZK',70000+fixture_index) RETURNING id INTO invoice_payment;
+  INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data,payment_info)
+   VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',1000,'CZK',
+    '{"email":"invoice-test@example.invalid"}',invoice_payment) RETURNING id INTO invoice_order;
+  INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence)
+   SELECT invoice_order,id,start_at,'[]','fixture' FROM eshop.cancellation_policies WHERE unit_id=un;
+  IF fixture_index<>3 THEN
+   INSERT INTO public.email_messages(target_time,code,organization,occasion,unit,order_id,message_kind,dedupe_key,input_hash,recipient,data)
+   VALUES(now(),'TICKET_ORDER_CONFIRMATION',org,oc,un,invoice_order,'order_confirmation',
+    checkout::text,checkout::text,'invoice-test@example.invalid',jsonb_build_object('command_id',checkout));
+  END IF;
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  SET LOCAL ROLE authenticated;
+  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',CASE WHEN fixture_index=3 THEN 50 ELSE 0 END);
+  p:=public.preview_cancellation_settlement(invoice_order,input);
+  ASSERT (p->>'prepareInvoice')::boolean=(fixture_index<>3),p::text;
+  result:=public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id);
+  ASSERT result#>>'{email,reason}'='invoice_preparation',result::text;
+  ASSERT (public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id)->>'replayed')::boolean;
+  RESET ROLE;
+  ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+  PERFORM set_config('request.jwt.claim.role','service_role',true);
+  job:=public.claim_cancellation_invoice_preparation();
+  IF fixture_index=3 THEN
+   ASSERT job IS NULL,'Accounting confirmation must precede provider work';
+  ELSE
+   ASSERT job->>'caseId'=case_id::text AND job->>'checkoutCommand'=checkout::text,job::text;
+   ASSERT public.claim_cancellation_invoice_preparation() IS NULL;
+   ASSERT NOT public.advance_cancellation_invoice_preparation(case_id,1,gen_random_uuid(),'cancel',20);
+   IF fixture_index=2 THEN UPDATE eshop.payment_info SET paid=100 WHERE id=invoice_payment; END IF;
+   ASSERT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'cancel',20)=(fixture_index=1);
+   IF fixture_index=1 THEN
+    ASSERT NOT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'cancel',20);
+    ASSERT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'ready');
+    ASSERT (SELECT count(*)=1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+   ELSE
+    ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+    ASSERT EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=(job->>'caseId')::uuid AND i.reason='payment_received');
+   END IF;
+  END IF;
+ END LOOP;
+ DELETE FROM eshop.external_services WHERE unit=un AND type='FAKTUROID';
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
 
  -- Published, draft and scheduled profiles have independent identities.
  INSERT INTO public.forms(occasion,title,link) VALUES(oc,'Registrace',gen_random_uuid()::text)

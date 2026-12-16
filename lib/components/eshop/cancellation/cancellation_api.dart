@@ -250,6 +250,16 @@ class CancellationApi {
     },
   );
 
+  Future<CancellationData> confirmInvoiceAccounting(
+    int order,
+    String caseId,
+    int revision,
+  ) => _read('confirm_cancellation_invoice_accounting', {
+    'p_order': order,
+    'p_case': caseId,
+    'p_revision': revision,
+  });
+
   Future<void> resend(
     int order,
     String caseId,

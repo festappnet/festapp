@@ -264,17 +264,18 @@ BEGIN
  ASSERT (SELECT state='storno' FROM eshop.orders WHERE id=v_order);
 END $$;
 
--- A separately issued payment demand remains in accounting. Storno records
--- its new balance but cannot issue a competing transfer request automatically.
+-- Accounting approval releases one verified replacement request and one email.
 DO $$
 DECLARE fixture jsonb:=pg_temp.payment_fixture(200); v_order bigint:=(fixture->>'order')::bigint;
  v_bank bigint:=(fixture->>'bank')::bigint; v_case uuid:=gen_random_uuid(); v_unit bigint;
- preview jsonb; input jsonb; result jsonb; snapshot jsonb;
+ preview jsonb; input jsonb; result jsonb; snapshot jsonb; job jsonb;
 BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
  UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
- UPDATE eshop.bank_accounts SET account_number=v_bank::text||'/2010' WHERE id=v_bank;
+ UPDATE eshop.bank_accounts SET account_number=public.canonical_payment_reference_account_internal(v_bank::text||'/2010') WHERE id=v_bank;
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(v_unit,'FAKTUROID','{"slug":"fixture","subject_id":1}');
  UPDATE eshop.orders SET data=data||'{"fakturoid_invoice_id":"test-invoice"}'::jsonb WHERE id=v_order;
+ PERFORM pg_temp.payment_pair(fixture,200);
  PERFORM public.publish_cancellation_policy(v_unit,0,now(),
   '{"name":"Zkušební podmínky","scope":"unit","formIds":[],"timezone":"Europe/Prague",
     "startSource":"occasion","currency":"CZK","basis":"net","dueDays":14,
@@ -283,15 +284,30 @@ BEGIN
  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now());
  SET LOCAL ROLE authenticated;
  preview:=public.preview_cancellation_settlement(v_order,input);
- ASSERT (preview->>'invoiceReview')::boolean AND preview->>'collectionAccount' IS NULL
-   AND (preview->>'confirmedBalance')::numeric=500,preview::text;
+ ASSERT (preview->>'invoiceWaitsForAccounting')::boolean AND preview->>'prepareInvoice'='false'
+   AND (preview->>'confirmedBalance')::numeric=300,preview::text;
  result:=public.confirm_cancellation_settlement(v_order,input,preview->>'fingerprint',v_case);
  RESET ROLE;
  ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_payment_instructions WHERE case_id=v_case);
+ ASSERT result#>>'{email,invoiceState}'='accounting',result::text;
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
+ SET LOCAL ROLE authenticated;
+ ASSERT public.confirm_cancellation_invoice_accounting(v_order,v_case,1)->>'state'='pending';
+ ASSERT public.confirm_cancellation_invoice_accounting(v_order,v_case,1)->>'state'='pending';
+ RESET ROLE;
+ ASSERT (SELECT count(*)=1 FROM eshop.cancellation_payment_instructions WHERE case_id=v_case);
+ ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=v_order AND message_kind='order_storno');
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ job:=public.claim_cancellation_invoice_preparation();
+ ASSERT job->>'caseId'=v_case::text AND job->>'mode'='collect_after_accounting',job::text;
+ ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'create');
+ ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
+ ASSERT NOT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
  SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
  WHERE order_id=v_order AND message_kind='order_storno';
- ASSERT (snapshot->>'invoiceReview')::boolean AND snapshot->>'payment' IS NULL,snapshot::text;
- ASSERT snapshot-'caseId'=(preview->'emailSnapshot')-'caseId',snapshot::text;
+ ASSERT snapshot->>'invoiceReview'='false' AND snapshot#>>'{payment,variableSymbol}' IS NOT NULL,snapshot::text;
+ ASSERT (snapshot#>>'{payment,amount}')::numeric=300,snapshot::text;
  ASSERT (SELECT data->>'fakturoid_invoice_id'='test-invoice' FROM eshop.orders WHERE id=v_order);
 END $$;
 

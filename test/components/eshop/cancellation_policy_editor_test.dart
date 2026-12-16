@@ -313,6 +313,7 @@ class _LocalSettlement extends CancellationApi {
       'fingerprint': 'preview-$previews',
       'fxFrozen': frozenFixing,
       'invoiceReview': invoiceReview,
+      'invoiceWaitsForAccounting': invoiceReview && balance > 0,
       'status': waitingForFixing
           ? 'waiting_rate'
           : requiresReview
@@ -715,9 +716,16 @@ void main() {
     await _openSettlement(tester, api, width: 360, scale: 1.5);
     expect(find.text('Balance to collect through invoicing'), findsWidgets);
     expect(
-      find.textContaining('asks the customer to wait before paying'),
+      find.textContaining(
+        'email the customer the amount and payment instructions',
+      ),
       findsOneWidget,
     );
+
+    await _tap(tester, _settlement('email-review'));
+    expect(find.text('Confirm and send email'), findsNothing);
+    expect(find.text('Cancel order'), findsOneWidget);
+    await _tap(tester, find.text('Back'));
 
     await _tap(tester, _settlement('edit-balance'));
     await _tap(tester, _settlement('flip-balance'));
@@ -725,7 +733,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Refund to customer'), findsWidgets);
     expect(
-      find.textContaining('asks the customer to wait before paying'),
+      find.textContaining(
+        'email the customer the amount and payment instructions',
+      ),
       findsNothing,
     );
     expect(tester.takeException(), isNull);

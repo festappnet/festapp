@@ -39,7 +39,10 @@ BEGIN
  SELECT * INTO STRICT r FROM eshop.cancellation_revisions WHERE case_id=p_case AND revision=p_revision;
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=c.order_id;
  IF coalesce(r.confirmed_balance,0)<=0 OR r.calculation->'directionBlocked'='true'::jsonb
-   OR r.calculation->'invoiceReview'='true'::jsonb THEN RETURN NULL; END IF;
+   OR (r.calculation->'invoiceReview'='true'::jsonb AND r.calculation->>'invoiceCheckout' IS NULL AND NOT EXISTS (
+      SELECT 1 FROM eshop.cancellation_invoice_preparations doc WHERE doc.case_id=p_case AND doc.revision=p_revision
+       AND doc.state='pending' AND doc.accounting_confirmed_at IS NOT NULL))
+ THEN RETURN NULL; END IF;
  v_currency:=coalesce(r.calculation->>'collectionCurrency',r.calculation->>'currency');
  v_rate:=coalesce((r.calculation#>>'{fx,rate}')::numeric/(r.calculation#>>'{fx,units}')::numeric,1);
  v_amount:=round(public.cancellation_fx_internal(r.confirmed_balance,r.calculation->>'currency',v_currency,v_rate),2);

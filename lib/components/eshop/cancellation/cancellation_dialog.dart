@@ -430,7 +430,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
   String _directionKey(CancellationData data, num balance) {
     if (balance == 0) return 'even';
     if (data['directionBlocked'] == true) return 'blockedDue';
-    if (balance > 0 && data['invoiceReview'] == true) {
+    if (balance > 0 &&
+        data['invoiceReview'] == true &&
+        data['prepareInvoice'] != true) {
       return 'invoiceReviewDue';
     }
     return balance > 0 ? 'customerDue' : 'refund';
@@ -789,7 +791,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
     if (!mounted) return;
     if (confirmed != null) {
       final email = confirmed['email'];
-      if (email is Map && email['reason'] == 'no_recipient') {
+      if (email is Map && email['reason'] == 'invoice_preparation') {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(t('invoicePreparing'))));
+      } else if (email is Map && email['reason'] == 'no_recipient') {
         final message = t(
           confirmed['payment'] is Map
               ? 'emailNoRecipientSharePayment'
@@ -1358,7 +1363,18 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         key: const ValueKey('cancellation-rule'),
                       ),
                     ),
-                  if (balance != null &&
+                  if (preview['prepareInvoice'] == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        t(
+                          balance == 0
+                              ? 'invoiceCancelOld'
+                              : 'invoiceReplaceOld',
+                        ),
+                      ),
+                    )
+                  else if (balance != null &&
                       _directionKey(preview, balance) == 'invoiceReviewDue')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -2020,7 +2036,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
             FilledButton(
               key: const ValueKey('cancellation-confirm'),
               onPressed: () => Navigator.pop(dialog, true),
-              child: Text(t(hasRecipient ? 'confirmSendEmail' : confirmLabel)),
+              child: Text(
+                t(
+                  hasRecipient && preview['invoiceWaitsForAccounting'] != true
+                      ? 'confirmSendEmail'
+                      : confirmLabel,
+                ),
+              ),
             ),
         ],
       ),
@@ -2039,6 +2061,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (preview['invoiceWaitsForAccounting'] == true)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(t('invoiceReview')),
+          ),
         if (widget.caseId == null && preview['status'] != 'calculated') ...[
           Text(
             t(

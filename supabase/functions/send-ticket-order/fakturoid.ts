@@ -1,3 +1,4 @@
+import { isValidIban } from "../_shared/paymentPresentation.ts";
 import {
   assertFakturoidVariableSymbol,
   buildFakturoidInvoicePayload,
@@ -40,6 +41,83 @@ export type FakturoidAttachment = {
   contentType: "application/pdf";
   encoding: "binary";
 };
+
+export type CancellationPayment = {
+  amount: number;
+  currency: string;
+  dueOn: string;
+  account: string;
+  accountNumberHumanReadable?: string;
+  variableSymbol: number;
+  creditorReference?: string | null;
+};
+
+export type CancellationInvoiceBuyer = Partial<Record<
+  "client_name" | "client_street" | "client_city" | "client_zip" | "client_country",
+  string
+>>;
+
+type CancellationReplacement = {
+  config: FakturoidConfig;
+  commandId: string;
+  payment: CancellationPayment;
+  buyer?: CancellationInvoiceBuyer;
+};
+
+function requireEvidence(condition: unknown): asserts condition {
+  if (!condition) throw new Error("FAKTUROID_CANCELLATION_EVIDENCE_INVALID");
+}
+
+function checkedAmount(value: unknown): string {
+  requireEvidence(typeof value === "number" || typeof value === "string");
+  const match = /^(\d+)(?:\.(\d{1,2})0*)?$/.exec(String(value));
+  requireEvidence(match && Number(value) > 0);
+  return match[1] + "." + (match[2] ?? "").padEnd(2, "0");
+}
+
+function cancellationState(doc: Record<string, unknown>): "accounting" | "cancelled" | "unpaid" {
+  if (
+    ["partial_proforma", "invoice", "tax_document", "final_invoice", "correction"].includes(String(doc.document_type)) ||
+    doc.status === "paid" || doc.paid_on != null || doc.related_id != null ||
+    (Array.isArray(doc.payments) && doc.payments.length) ||
+    (Array.isArray(doc.paid_advances) && doc.paid_advances.length) ||
+    (Array.isArray(doc.tax_document_ids) && doc.tax_document_ids.length)
+  ) return "accounting";
+
+  requireEvidence(
+    doc.document_type === "proforma" && doc.paid_on === null && doc.related_id === null &&
+    Array.isArray(doc.payments) && Array.isArray(doc.paid_advances) &&
+    (doc.tax_document_ids === undefined || Array.isArray(doc.tax_document_ids)) &&
+    checkedAmount(doc.total) === checkedAmount(doc.remaining_amount)
+  );
+  if (doc.status === "cancelled") {
+    requireEvidence(typeof doc.cancelled_at === "string" && Number.isFinite(Date.parse(doc.cancelled_at)));
+    return "cancelled";
+  }
+  requireEvidence(doc.cancelled_at === null &&
+    (doc.status === "open" || doc.status === "sent" || doc.status === "overdue"));
+  return "unpaid";
+}
+
+function cancellationFields(payment: CancellationPayment) {
+  const iban = payment.account.replace(/\s/g, "").toUpperCase();
+  requireEvidence(isValidIban(iban) && ["CZK", "EUR"].includes(payment.currency) &&
+    /^[1-9]\d{0,9}$/.test(String(payment.variableSymbol)) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(payment.dueOn) &&
+    new Date(payment.dueOn).toISOString().slice(0, 10) === payment.dueOn);
+  return {
+    iban,
+    bank_account: payment.accountNumberHumanReadable?.trim() || iban,
+    currency: payment.currency,
+    variable_symbol: String(payment.variableSymbol),
+    note: payment.currency === "EUR"
+      ? fakturoidSepaReferenceLine({
+        variable_symbol: payment.variableSymbol,
+        creditor_reference: payment.creditorReference,
+      })
+      : "",
+  };
+}
 
 type Invoice = {
   id: number;
@@ -321,7 +399,111 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     }
   }
 
-  return { preparePayment, getEmailAttachment, deleteInvoice };
+  // The list proves uniqueness. Only the authenticated detail of the same
+  // account and checkout can prove whether a proforma may be cancelled.
+  async function cancellationDocument(
+    config: FakturoidConfig,
+    commandId: string,
+    symbol: string | number,
+    currency: string,
+  ) {
+    requireEvidence(commandId?.trim() && /^\d{1,10}$/.test(String(symbol)) &&
+      ["CZK", "EUR"].includes(currency));
+    const { headers } = await access(config);
+    const match = await findInvoice(config, commandId, headers);
+    if (match === undefined) return null;
+    requireEvidence(Number.isSafeInteger(match?.id) && match.id > 0);
+    const response = await request(
+      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${match.id}.json`,
+      { headers },
+    );
+    if (!response.ok) throw new Error(`Fakturoid detail failed ${response.status}`);
+    const doc: Record<string, unknown> = await response.json();
+    requireEvidence(doc?.id === match.id && doc.custom_id === commandId &&
+      doc.subject_id === config.subject_id && doc.variable_symbol === String(symbol) &&
+      doc.currency === currency);
+    return { id: match.id, doc, state: cancellationState(doc) };
+  }
+
+  async function lookUpCancellationOriginal(args: {
+    config: FakturoidConfig;
+    checkoutCommand: string;
+    expectedSymbol: string | number;
+    expectedCurrency: string;
+    expectedAmount: number;
+  }) {
+    const found = await cancellationDocument(
+      args.config, args.checkoutCommand, args.expectedSymbol, args.expectedCurrency,
+    );
+    if (!found) return null;
+    requireEvidence(checkedAmount(found.doc.total) === checkedAmount(args.expectedAmount));
+    return { id: found.id, state: found.state };
+  }
+
+  async function cancelCancellationOriginal({ config, id }: { config: FakturoidConfig; id: number }) {
+    requireEvidence(Number.isSafeInteger(id) && id > 0);
+    const { headers } = await access(config);
+    const response = await request(
+      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${id}/fire.json?event=cancel`,
+      { method: "POST", headers, redirect: "error" },
+    );
+    if (response.status !== 204) throw new Error(`Fakturoid cancel failed ${response.status}`);
+  }
+
+  async function lookUpCancellationReplacement({ config, commandId, payment, buyer }: CancellationReplacement) {
+    const fields = cancellationFields(payment);
+    const found = await cancellationDocument(config, commandId, payment.variableSymbol, payment.currency);
+    if (!found) return null;
+    const { id, doc, state } = found;
+    requireEvidence(state === "unpaid" && doc.qr_payment === false && doc.payment_method === "bank" &&
+      doc.proforma_followup_document === "none" &&
+      Object.entries(buyer ?? {}).every(([field, value]) => doc[field] === value) &&
+      doc.due_on === payment.dueOn && checkedAmount(doc.total) === checkedAmount(payment.amount) &&
+      typeof doc.iban === "string" && doc.iban.replace(/\s/g, "").toUpperCase() === fields.iban &&
+      typeof doc.bank_account === "string" &&
+      doc.bank_account.replace(/\s/g, "") === fields.bank_account.replace(/\s/g, "") &&
+      (doc.note ?? "") === (fields.note ?? ""));
+    return { id };
+  }
+
+  // Caller durably marks dispatch first and always reconciles by custom_id,
+  // even when the response is lost. Never retry a write inside the gateway.
+  async function createCancellationReplacement(
+    { config, commandId, payment, buyer, label }: CancellationReplacement & { label: string },
+  ) {
+    const fields = cancellationFields(payment);
+    const issued = new Date().toISOString().slice(0, 10);
+    const due = (Date.parse(payment.dueOn) - Date.parse(issued)) / 86_400_000;
+    requireEvidence(commandId?.trim() && label?.trim() && due >= 0);
+    const payload = {
+      ...fields,
+      ...buyer,
+      custom_id: commandId,
+      document_type: "proforma",
+      proforma_followup_document: "none",
+      subject_id: config.subject_id,
+      issued_on: issued,
+      due,
+      payment_method: "bank",
+      footer_note: "",
+      qr_payment: false,
+      paypal: false,
+      gopay: false,
+      lines: [{ name: label, quantity: 1, unit_price: checkedAmount(payment.amount), vat_rate: 0 }],
+    };
+    const { headers } = await access(config);
+    const response = await request(
+      `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices.json`,
+      { method: "POST", headers, body: JSON.stringify(payload), redirect: "error" },
+    );
+    if (!response.ok) throw new FakturoidInvoiceCreateRejected(response.status);
+  }
+
+  return {
+    preparePayment, getEmailAttachment, deleteInvoice,
+    lookUpCancellationOriginal, cancelCancellationOriginal,
+    lookUpCancellationReplacement, createCancellationReplacement,
+  };
 }
 
 export const fakturoidGateway = createFakturoidGateway();

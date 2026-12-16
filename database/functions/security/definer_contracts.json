@@ -507,6 +507,18 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "863e615184ab83c5cae74f8cda8f8f14aaf91bd14d7a2347b5cc6dc9b81c0816": {
+      "signature": "public.claim_cancellation_invoice_preparation()",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
+    "da685f5fbc07c2a12d193b16e685d2afb2af202ddda690d9918313363c1ccaf0": {
+      "signature": "public.advance_cancellation_invoice_preparation(uuid,integer,uuid,text,bigint)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
+    "785cad94dfc4432626f21de01a21dcbc24663c1fad4174fd389819e0d151614b": {
+      "signature": "public.confirm_cancellation_invoice_accounting(bigint,uuid,integer)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
     "604e255f71904ed240b5df9c0d3b5bd3b722d479b5f5a3b880d3a517b90a209c": {
       "signature": "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)",
       "source": "database/functions/organizer_email/order_delivery.sql"

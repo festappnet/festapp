@@ -451,6 +451,7 @@
       "effects": [
         "database-rpc",
         "stripe-api",
+        "fakturoid-api",
         "barion-sandbox-api"
       ],
       "mutates_authority": true
