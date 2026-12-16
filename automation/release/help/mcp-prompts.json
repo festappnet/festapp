@@ -26,15 +26,15 @@
     ],
     "cs": {
       "title": "Neuhrazené objednávky",
-      "prompt": "Vypiš všechny neuhrazené objednávky Slavnostního plesu U Lípy se symboly a dlužnými částkami."
+      "prompt": "Vypiš všechny neuhrazené objednávky Slavnostního plesu U Lípy se symboly a dlužnými částkami. Projdi všechny stránky výsledků."
     },
     "en": {
       "title": "Unpaid orders",
-      "prompt": "List all unpaid Linden Hall Ball orders with their symbols and outstanding amounts."
+      "prompt": "List all unpaid Linden Hall Ball orders with their symbols and outstanding amounts. Check every page of results."
     },
     "sk": {
       "title": "Neuhradené objednávky",
-      "prompt": "Vypíš všetky neuhradené objednávky Slávnostného plesu Pod lipou so symbolmi a dlžnými sumami."
+      "prompt": "Vypíš všetky neuhradené objednávky Slávnostného plesu Pod lipou so symbolmi a dlžnými sumami. Prejdi všetky strany výsledkov."
     }
   },
   {
@@ -46,15 +46,15 @@
     ],
     "cs": {
       "title": "Kontrola konkrétní objednávky",
-      "prompt": "Podle symbolu objednávky Slavnostního plesu U Lípy ukaž její stav, vstupenky a platby. Symbol pošlu."
+      "prompt": "Podle symbolu objednávky Slavnostního plesu U Lípy ukaž její stav, počet vstupenek a platby. Symbol pošlu."
     },
     "en": {
       "title": "Check an order",
-      "prompt": "Show the state, tickets and payments for a Linden Hall Ball order. I’ll send its symbol."
+      "prompt": "Show the state, ticket count and payments for a Linden Hall Ball order. I’ll send its symbol."
     },
     "sk": {
       "title": "Kontrola konkrétnej objednávky",
-      "prompt": "Podľa symbolu objednávky Slávnostného plesu Pod lipou ukáž jej stav, vstupenky a platby. Symbol pošlem."
+      "prompt": "Podľa symbolu objednávky Slávnostného plesu Pod lipou ukáž jej stav, počet vstupeniek a platby. Symbol pošlem."
     }
   },
   {
@@ -338,21 +338,22 @@
     "id": "scanner",
     "operations": [
       "access.inspect",
-      "orders.list",
-      "orders.inspect",
       "scanner.inspect"
     ],
     "cs": {
       "title": "Ověřit vstupenku bez odbavení",
-      "prompt": "U objednávky Slavnostního plesu U Lípy zkontroluj platnost a použití vybrané vstupenky, bez odbavení. Symbol objednávky pošlu."
+      "prompt": "Na Slavnostním plese U Lípy zkontroluj stav vybrané vstupenky a případné odbavení. Číselné ID vstupenky pošlu. Vstupenku neodbavuj.",
+      "note": "Ke kontrole je potřeba číselné ID vstupenky. Veřejný přehled objednávky uvádí počet vstupenek a jejich ID nezobrazuje."
     },
     "en": {
       "title": "Check a ticket without admission",
-      "prompt": "Check a selected Linden Hall Ball ticket’s validity and usage without admitting it. I’ll send the order symbol."
+      "prompt": "Check the status and admission of a selected Linden Hall Ball ticket. I’ll send the numeric ticket ID. Do not admit the ticket holder.",
+      "note": "The check requires a numeric ticket ID. The public order summary shows the ticket count and withholds ticket IDs."
     },
     "sk": {
       "title": "Overenie vstupenky bez potvrdenia vstupu",
-      "prompt": "Pri objednávke Slávnostného plesu Pod lipou skontroluj platnosť a použitie vybranej vstupenky bez potvrdenia vstupu. Symbol objednávky pošlem."
+      "prompt": "Na Slávnostnom plese Pod lipou skontroluj stav vybranej vstupenky a prípadné potvrdenie vstupu. Číselné ID vstupenky pošlem. Vstup nepotvrdzuj.",
+      "note": "Na kontrolu treba číselné ID vstupenky. Verejný prehľad objednávky uvádza počet vstupeniek a ich ID nezobrazuje."
     }
   },
   {
@@ -481,15 +482,15 @@
     ],
     "cs": {
       "title": "Export objednávek",
-      "prompt": "Vyexportuj všechny objednávky Slavnostního plesu U Lípy."
+      "prompt": "Vyexportuj všechny objednávky Slavnostního plesu U Lípy. Projdi všechny stránky a přilož všechny soubory CSV v pořadí."
     },
     "en": {
       "title": "Export orders",
-      "prompt": "Export all Linden Hall Ball orders."
+      "prompt": "Export all Linden Hall Ball orders. Fetch every page and attach all CSV files in order."
     },
     "sk": {
       "title": "Export objednávok",
-      "prompt": "Exportuj všetky objednávky Slávnostného plesu Pod lipou."
+      "prompt": "Exportuj všetky objednávky Slávnostného plesu Pod lipou. Prejdi všetky strany a prilož všetky súbory CSV v poradí."
     }
   },
   {
