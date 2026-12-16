@@ -716,6 +716,11 @@ BEGIN
  WHERE message_kind IN ('webmail_unread_digest','registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
  AND (workflow_state IN ('accepted','dead','cancelled','suppressed','expired') OR expires_at<now()) AND prepared IS NOT NULL;
  UPDATE public.email_messages SET prepared=NULL,data=jsonb_build_object('command_id',data->'command_id')
+  || CASE WHEN data->>'systemOrderDelivery'='checkout' THEN
+      jsonb_build_object('systemOrderDelivery','checkout')
+      || CASE WHEN data ? 'fakturoid_pending' THEN jsonb_build_object('fakturoid_pending',data->'fakturoid_pending')
+              ELSE '{}'::jsonb END
+     ELSE '{}'::jsonb END
  WHERE created_at<now()-interval '30 days' AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired') AND prepared IS NOT NULL;
  PERFORM public.notification_center_prepared_invalidate(e.id) FROM public.email_messages m JOIN public.notification_center_events e
   ON e.organization=m.organization AND e.kind='email_problem' AND e.data->>'messageId'=m.message_id::text
