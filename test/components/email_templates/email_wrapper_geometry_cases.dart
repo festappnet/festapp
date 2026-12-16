@@ -64,6 +64,19 @@ void main() {
     expect(tester.widget<ClipRRect>(clip).borderRadius, BorderRadius.circular(8));
     expect(tester.getRect(find.byType(FittedBox)).width, lessThanOrEqualTo(180));
     expect(find.byIcon(Icons.image_outlined), findsNothing);
+
+    const paymentQr = 'cid:fixture-payment';
+    final message = await _render(
+      tester,
+      '<p align="center" style="margin:0;text-align:center">'
+      '<img src="$paymentQr" alt="QR platba" width="280" '
+      'style="display:inline-block;width:280px;max-width:100%;height:auto;border-radius:8px;background:#ffffff">'
+      '</p>$_message',
+      480,
+      imageBytesResolver: (source) => source == paymentQr ? png : null,
+    );
+    expect(tester.getCenter(find.byType(Image)).dx, closeTo(240, 1));
+    expect(message.left, closeTo(0, 1));
   });
 
   testWidgets('missing artwork still shows a nonpayable sample QR and captions',
