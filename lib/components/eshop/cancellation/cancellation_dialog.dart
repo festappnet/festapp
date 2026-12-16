@@ -1693,6 +1693,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
   Widget _breakdown(CancellationData preview) {
     final balance = preview['confirmedBalance'] as num?;
     final prices = (preview['prices'] as List? ?? []).cast<Map>();
+    final onSiteCharges = (preview['onSiteCharges'] as List? ?? [])
+        .whereType<Map>()
+        .toList();
+    final convertedPrices = {
+      for (final entry
+          in (preview['fxConversions'] as List? ?? []).whereType<Map>())
+        entry['fromCurrency']: entry['toAmount'],
+    };
     final band = preview['band'] as Map?;
     final basis = preview['basis'] == 'gross' ? 'gross' : 'net';
     final tickets = preview['ticketIds'] as List? ?? widget.ticketIds;
@@ -1702,7 +1710,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final basisAmount = preview['calculationBasisAmount'];
     final basisLabel = basisAmount != null
         ? _money(basisAmount)
-        : prices.length == 1
+        : onSiteCharges.isEmpty && prices.length == 1
         ? _money(prices.single[basis], prices.single['currency'])
         : null;
     final theme = Theme.of(context);
@@ -1721,6 +1729,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
         "${_money(band!['value'], band['currency'])} × ${tickets.length}",
       _ => null,
     };
+
+    String basisComponent(Object? amount, Object? currency, Object? converted) {
+      final original = _money(amount, currency);
+      return converted != null && currency != preview['currency']
+          ? '$original → ${_money(converted)}'
+          : original;
+    }
 
     Widget step(String sign, String label, String value, {bool total = false}) {
       final style = total
@@ -1770,15 +1785,29 @@ class _CancellationDialogState extends State<CancellationDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final charge
-                  in (preview['onSiteCharges'] as List? ?? []).whereType<Map>())
+              if (onSiteCharges.isNotEmpty)
+                for (final price in prices)
+                  _label(
+                    basis,
+                    basisComponent(
+                      price[basis],
+                      price['currency'],
+                      convertedPrices[price['currency']],
+                    ),
+                  ),
+              for (final charge in onSiteCharges)
                 _label(
                   'onSiteFeeBasis',
-                  charge['convertedAmount'] != null &&
-                          charge['currency'] != preview['currency']
-                      ? "${_money(charge['amount'], charge['currency'])} → ${_money(charge['convertedAmount'])}"
-                      : _money(charge['amount'], charge['currency']),
+                  basisComponent(
+                    charge['amount'],
+                    charge['currency'],
+                    charge['convertedAmount'],
+                  ),
                 ),
+              if (onSiteCharges.isNotEmpty && basisAmount != null) ...[
+                _label('basis', _money(basisAmount)),
+                const Divider(height: 16),
+              ],
               if (formula != null)
                 Text(
                   formula,
