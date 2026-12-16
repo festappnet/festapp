@@ -17,7 +17,7 @@ guard = migration.guard
 KEYS = ('WEBMAIL_TRANSPORT_TOKEN', 'WEBMAIL_WORKSPACE_ORGANIZATION',
         'WEBMAIL_STORAGE_URL', 'WEBMAIL_STORAGE_TOKEN')
 # An old filter passes unknown keys to every privileged worker.
-FILTER_SHA256 = '494cc52471a92593282e7772f0de304180a9a374d8c2d01195f15376ce0a376e'
+FILTER_SHA256 = 'baeae6ba0b9e390219a26d0b44e7e12fde84b07936c92360895d76e53fa89019'
 
 
 def planned_files(env, overlay, credentials):

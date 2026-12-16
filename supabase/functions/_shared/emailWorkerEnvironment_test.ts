@@ -109,7 +109,7 @@ Deno.test("existing sealed order, payment and Wallet consumers retain the payloa
   }
 });
 
-Deno.test("caller-scoped workers receive only public inputs and runtime metadata", () => {
+Deno.test("only the CNB writer receives the rate-cache database credential among caller-scoped workers", () => {
   const publicInputs = {
     SUPABASE_URL: "https://api.fixture.invalid",
     SUPABASE_ANON_KEY: "fixture-public-key",
@@ -125,7 +125,9 @@ Deno.test("caller-scoped workers receive only public inputs and runtime metadata
       STRIPE_SECRET_KEY: "fixture-provider",
       DEFAULT_EMAIL: "unused-service-default",
       FUTURE_PRIVILEGED_INPUT: "fixture-unknown-secret",
-    })), expected);
+    })), service === "report-exchange-rates"
+      ? { ...expected, SUPABASE_SERVICE_ROLE_KEY: "fixture-service-role" }
+      : expected);
   }
 });
 

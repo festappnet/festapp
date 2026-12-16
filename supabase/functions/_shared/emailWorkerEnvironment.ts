@@ -11,7 +11,7 @@ const payloadWorkers = new Set([
   'stripe-webhook', 'sync-ticket-wallet', 'ticket-wallet', 'waitlist-commands',
 ]);
 
-// These workers forward caller identity or read public data without a privileged client.
+// Limit these workers to caller inputs, plus the rate cache writer credential.
 const callerScopedWorkers = new Set([
   'fetch-http-data', 'probe-complianz', 'report-exchange-rates',
 ]);
@@ -27,7 +27,8 @@ export function emailWorkerEnvironment(
 ): Array<[string, string]> {
   if (callerScopedWorkers.has(service)) {
     return Object.entries(environment).filter(([name]) =>
-      callerScopedEnvironment.has(name)
+      callerScopedEnvironment.has(name) ||
+      (service === 'report-exchange-rates' && name === 'SUPABASE_SERVICE_ROLE_KEY')
     );
   }
   const control = ['bank-sync-manage', 'bank-sync-reconcile'].includes(service);
