@@ -268,7 +268,7 @@ END $$;
 DO $$
 DECLARE fixture jsonb:=pg_temp.payment_fixture(200); v_order bigint:=(fixture->>'order')::bigint;
  v_bank bigint:=(fixture->>'bank')::bigint; v_case uuid:=gen_random_uuid(); v_unit bigint;
- preview jsonb; input jsonb; result jsonb; snapshot jsonb; job jsonb;
+ preview jsonb; input jsonb; result jsonb; message jsonb; snapshot jsonb; job jsonb;
 BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
  UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
@@ -304,11 +304,26 @@ BEGIN
  ASSERT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
  ASSERT NOT public.advance_cancellation_invoice_preparation(v_case,1,(job->>'token')::uuid,'ready',91);
  PERFORM set_config('request.jwt.claim.role','authenticated',true);
- SELECT data->'cancellationSettlement' INTO STRICT snapshot FROM public.email_messages
+ SELECT data INTO STRICT message FROM public.email_messages
  WHERE order_id=v_order AND message_kind='order_storno';
+ snapshot:=message->'cancellationSettlement';
+ ASSERT (message#>>'{cancellationInvoice,id}')::bigint=91 AND
+   message#>>'{cancellationInvoice,commandId}'=job->>'commandId' AND
+   message#>>'{cancellationInvoice,serviceId}'=job->>'serviceId',message::text;
  ASSERT snapshot->>'invoiceReview'='false' AND snapshot#>>'{payment,variableSymbol}' IS NOT NULL,snapshot::text;
  ASSERT (snapshot#>>'{payment,amount}')::numeric=300,snapshot::text;
  ASSERT (SELECT data->>'fakturoid_invoice_id'='test-invoice' FROM eshop.orders WHERE id=v_order);
+ -- The external deletion preflight must refuse before acquiring a provider fence.
+ SET LOCAL ROLE authenticated;
+ BEGIN
+  PERFORM public.get_order_deletion_context_v1(v_order,gen_random_uuid());
+  RAISE EXCEPTION 'Settled order reached external deletion preflight';
+ EXCEPTION WHEN raise_exception THEN
+  ASSERT SQLERRM='ORDER_HAS_CANCELLATION_SETTLEMENT_HISTORY',SQLERRM;
+ END;
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.order_deletion_fences WHERE order_id=v_order);
+ ASSERT (SELECT replacement_id=91 FROM eshop.cancellation_invoice_preparations WHERE case_id=v_case);
 END $$;
 
 -- EUR stays the refund currency even when an older policy selected CZK.

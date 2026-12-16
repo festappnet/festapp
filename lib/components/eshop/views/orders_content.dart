@@ -1048,6 +1048,8 @@ class _OrdersContentState extends State<OrdersContent> {
                         await _navigateDetail(null, replace: true);
                       }
                     },
+                    onCancelled: (id) =>
+                        _refreshCancelledOrders(controller!, {id}),
                     onChanged: () async {
                       await controller?.reloadIfClean();
                       if (mounted) setState(() {});
@@ -1057,6 +1059,34 @@ class _OrdersContentState extends State<OrdersContent> {
               ),
       ),
     );
+  }
+
+  Future<void> _refreshCancelledOrders(
+    SingleDataGridController<OrderModel> grid,
+    Set<int> ids,
+  ) async {
+    bool ownsGrid() => mounted && identical(controller, grid) && grid.isGridLoaded;
+    await grid.reloadIfClean(canApply: ownsGrid);
+    // Restore focus after grid reload has restored the old scroll position.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!ownsGrid()) return;
+    final manager = grid.stateManager;
+    bool matches(TrinaRow row) {
+      final order = OrderGridFilters.order(row);
+      return order?.state == OrderModel.stornoState && ids.contains(order?.id);
+    }
+    if (!manager.refRows.originalList.any(matches)) return;
+    if (grid.additionalFilterEnabled) grid.toggleAdditionalFilter(false);
+    final rows = manager.refRows.filterOrOriginalList;
+    final index = rows.indexWhere(matches);
+    if (index >= 0) {
+      manager.setCurrentCell(
+        rows[index].cells[EshopColumnIds.ORDER_SYMBOL],
+        index,
+      );
+      manager.moveScrollByRow(TrinaMoveDirection.down, index);
+    }
+    setState(() {});
   }
 
   bool _reviewingCancellation = false;
@@ -1072,7 +1102,7 @@ class _OrdersContentState extends State<OrdersContent> {
   }
 
   Future<void> _reviewSelectedOrders(SingleDataGridController singleDataGrid) async {
-    var selected = _getChecked(singleDataGrid);
+    final selected = _getChecked(singleDataGrid);
     if (selected.isEmpty || selected.any((o) => !o.allows('cancel'))) {
       return;
     }
@@ -1102,7 +1132,9 @@ class _OrdersContentState extends State<OrdersContent> {
           },
         ),
       );
-      if (changed == true && mounted) refreshData();
+      if (changed == true && mounted) {
+        await _refreshCancelledOrders(controller!, {id});
+      }
       return;
     }
 
@@ -1145,7 +1177,12 @@ class _OrdersContentState extends State<OrdersContent> {
         changed = true;
       }
     }
-    if (changed && mounted) refreshData();
+    if (changed && mounted) {
+      await _refreshCancelledOrders(
+        controller!,
+        selected.map((order) => order.id!).toSet(),
+      );
+    }
   }
 
   Future<void> sendTicketsOrConfirmations(
