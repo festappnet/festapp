@@ -911,7 +911,7 @@ void main() {
       find.text('The CNB fixing is awaiting publication.'),
       findsOneWidget,
     );
-    expect(find.text('Pending calculation'), findsOneWidget);
+    expect(find.text('Pending calculation'), findsNothing);
     expect(_settlement('edit-balance'), findsNothing);
     final formula = _settlement('formula');
     final conversion = _settlement('fx');

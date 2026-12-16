@@ -672,7 +672,6 @@ abstract final class CancellationStrings {
     'adjustField': ('Co chcete upravit?', 'What would you like to adjust?'),
     'editBalance': ('Upravit výslednou částku', 'Edit final amount'),
     'adjustBalance': ('Výsledná částka', 'Final amount'),
-    'balancePending': ('Čeká na výpočet', 'Pending calculation'),
     'settlementExchangeRate': ('Přepočet měny', 'Currency conversion'),
     'amountHelp': (
       'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',
@@ -696,6 +695,19 @@ abstract final class CancellationStrings {
     ),
     'settlement': ('Vypořádání storna', 'Cancellation settlement'),
     'check': ('Zobrazit návrh', 'Calculate preview'),
+    'loadingOrderTerms': (
+      'Načítám storno podmínky…',
+      'Loading cancellation terms…',
+    ),
+    'orderTermsLoadError': (
+      'Storno podmínky se nepodařilo načíst.',
+      'Could not load cancellation terms.',
+    ),
+    'reviewUnavailable': (
+      'Objednávku teď nelze stornovat. Obnovte její detail a zkontrolujte stav.',
+      'This order cannot be cancelled now. Refresh its details and check its status.',
+    ),
+    'retryOrderTerms': ('Zkusit znovu', 'Try again'),
     'defer': ('Stornovat, částku doplnit později', 'Cancel and settle later'),
     'effectiveAt': (
       'Datum a čas účinku storna',
